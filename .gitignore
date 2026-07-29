@@ -1,0 +1,58 @@
+### Spring Initializr 생성물 ###
+HELP.md
+
+.gradle
+build/
+!gradle/wrapper/gradle-wrapper.jar
+!**/src/main/**/build/
+!**/src/test/**/build/
+
+### STS ###
+.apt_generated
+.classpath
+.factorypath
+.project
+.settings
+.springBeans
+.sts4-cache
+bin/
+!**/src/main/**/bin/
+!**/src/test/**/bin/
+
+### IntelliJ IDEA ###
+.idea
+*.iws
+*.iml
+*.ipr
+out/
+!**/src/main/**/out/
+!**/src/test/**/out/
+
+### NetBeans ###
+/nbproject/private/
+/nbbuild/
+/dist/
+/nbdist/
+/.nb-gradle/
+
+### VS Code ###
+.vscode/
+
+### Claude Code ###
+.claude/
+CLAUDE.local.md
+
+### macOS ###
+.DS_Store
+.AppleDouble
+.LSOverride
+
+### 로그 · 임시 파일 ###
+*.log
+*.tmp
+*.swp
+
+### 로컬 전용 설정 (자격증명이 들어갈 수 있음) ###
+application-local.properties
+application-local.yml
+*.local.properties

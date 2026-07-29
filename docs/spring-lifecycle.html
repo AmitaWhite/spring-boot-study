@@ -1,0 +1,798 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spring Boot 생명주기 · 요청 흐름 · 어노테이션</title>
+<style>
+  :root {
+    --bg: #f6f7f9;
+    --panel: #ffffff;
+    --ink: #1a1d21;
+    --muted: #6b7280;
+    --line: #e2e5ea;
+    --accent: #6db33f;        /* Spring green */
+    --accent-ink: #3d7a1c;
+    --warn: #d97706;
+    --danger: #dc2626;
+    --code-bg: #f1f3f5;
+    --active-bg: #eaf6e0;
+    --shadow: 0 1px 3px rgba(0,0,0,.06), 0 4px 12px rgba(0,0,0,.04);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #16181c;
+      --panel: #1f2227;
+      --ink: #e6e8eb;
+      --muted: #9aa2ad;
+      --line: #333941;
+      --accent: #8ed15f;
+      --accent-ink: #a8e07f;
+      --warn: #f0b45e;
+      --danger: #f87171;
+      --code-bg: #14161a;
+      --active-bg: #2a3520;
+      --shadow: 0 1px 3px rgba(0,0,0,.3), 0 4px 12px rgba(0,0,0,.2);
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 0;
+    background: var(--bg); color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard",
+                 "Malgun Gothic", system-ui, sans-serif;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  code, .mono {
+    font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+    font-size: .875em;
+  }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 28px 20px 80px; }
+
+  header h1 { font-size: 1.5rem; margin: 0 0 6px; letter-spacing: -.01em; }
+  header p { margin: 0 0 22px; color: var(--muted); font-size: .9rem; }
+
+  /* ---- tabs ---- */
+  .tabs { display: flex; gap: 6px; border-bottom: 2px solid var(--line); margin-bottom: 24px; flex-wrap: wrap; }
+  .tab {
+    appearance: none; border: 0; background: none; cursor: pointer;
+    padding: 10px 16px; font-size: .92rem; font-weight: 600;
+    color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -2px;
+    font-family: inherit; transition: color .15s;
+  }
+  .tab:hover { color: var(--ink); }
+  .tab[aria-selected="true"] { color: var(--accent-ink); border-bottom-color: var(--accent); }
+  .panel[hidden] { display: none; }
+
+  /* ---- shared ---- */
+  .controls { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 18px; }
+  button.btn {
+    appearance: none; cursor: pointer; font-family: inherit; font-size: .85rem; font-weight: 600;
+    padding: 7px 14px; border-radius: 7px; border: 1px solid var(--line);
+    background: var(--panel); color: var(--ink); transition: all .15s;
+  }
+  button.btn:hover { border-color: var(--accent); color: var(--accent-ink); }
+  button.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.btn.primary:hover { filter: brightness(1.07); color: #fff; }
+  button.btn:disabled { opacity: .45; cursor: not-allowed; }
+  .hint { color: var(--muted); font-size: .82rem; }
+
+  .split { display: grid; grid-template-columns: minmax(0,1.15fr) minmax(0,1fr); gap: 20px; align-items: start; }
+  @media (max-width: 860px) { .split { grid-template-columns: 1fr; } }
+
+  .card {
+    background: var(--panel); border: 1px solid var(--line);
+    border-radius: 10px; padding: 16px 18px; box-shadow: var(--shadow);
+  }
+  .card h3 { margin: 0 0 10px; font-size: .95rem; }
+  .sticky { position: sticky; top: 16px; }
+
+  /* ---- pipeline steps ---- */
+  .steps { list-style: none; margin: 0; padding: 0; }
+  .step {
+    position: relative; padding: 11px 14px 11px 46px; margin-bottom: 6px;
+    border: 1px solid var(--line); border-radius: 9px; background: var(--panel);
+    cursor: pointer; transition: all .2s ease;
+  }
+  .step:hover { border-color: var(--accent); }
+  .step .num {
+    position: absolute; left: 12px; top: 50%; transform: translateY(-50%);
+    width: 24px; height: 24px; border-radius: 50%;
+    background: var(--code-bg); color: var(--muted);
+    display: grid; place-items: center; font-size: .72rem; font-weight: 700;
+    transition: all .2s;
+  }
+  .step .label { font-weight: 600; font-size: .88rem; }
+  .step .sub { color: var(--muted); font-size: .78rem; }
+  .step.done { opacity: .55; }
+  .step.done .num { background: var(--accent); color: #fff; }
+  .step.active {
+    border-color: var(--accent); background: var(--active-bg);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
+    transform: translateX(3px);
+  }
+  .step.active .num { background: var(--accent); color: #fff; transform: translateY(-50%) scale(1.12); }
+  .step.phase-destroy.active { border-color: var(--danger); background: color-mix(in srgb, var(--danger) 10%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 15%, transparent); }
+  .step.phase-destroy.active .num { background: var(--danger); }
+
+  .badge {
+    display: inline-block; padding: 1px 7px; border-radius: 999px;
+    font-size: .68rem; font-weight: 700; margin-left: 6px; vertical-align: 1px;
+  }
+  .badge.hook { background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--accent-ink); }
+  .badge.proxy { background: color-mix(in srgb, var(--warn) 25%, transparent); color: var(--warn); }
+  .divider-label {
+    text-align: center; color: var(--muted); font-size: .74rem; font-weight: 700;
+    letter-spacing: .08em; margin: 12px 0; position: relative;
+  }
+  .divider-label::before, .divider-label::after {
+    content: ''; position: absolute; top: 50%; width: calc(50% - 60px); height: 1px; background: var(--line);
+  }
+  .divider-label::before { left: 0; } .divider-label::after { right: 0; }
+
+  /* ---- state inspector ---- */
+  .state-row { display: flex; gap: 10px; padding: 7px 0; border-bottom: 1px dashed var(--line); font-size: .82rem; }
+  .state-row:last-child { border-bottom: 0; }
+  .state-row .k { color: var(--muted); flex: 0 0 108px; }
+  .state-row .v { font-family: ui-monospace, Menlo, monospace; font-size: .78rem; word-break: break-all; }
+  .v.null { color: var(--danger); font-weight: 700; }
+  .v.ok { color: var(--accent-ink); font-weight: 700; }
+  .note {
+    margin-top: 12px; padding: 10px 12px; border-radius: 8px;
+    background: var(--code-bg); font-size: .82rem; border-left: 3px solid var(--accent);
+  }
+  .note.warn { border-left-color: var(--warn); }
+  .note strong { color: var(--accent-ink); }
+
+  /* ---- request flow ---- */
+  .presets { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 16px; }
+  .preset {
+    appearance: none; cursor: pointer; font-family: ui-monospace, Menlo, monospace;
+    font-size: .78rem; padding: 6px 11px; border-radius: 6px;
+    border: 1px solid var(--line); background: var(--panel); color: var(--ink); transition: all .15s;
+  }
+  .preset:hover { border-color: var(--accent); }
+  .preset.sel { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .preset.err.sel { background: var(--danger); border-color: var(--danger); }
+
+  .flow { list-style: none; margin: 0; padding: 0; }
+  .fstep {
+    display: flex; gap: 12px; align-items: flex-start;
+    padding: 10px 13px; margin-bottom: 5px; border-radius: 9px;
+    border: 1px solid var(--line); background: var(--panel);
+    opacity: .35; transform: translateY(4px);
+    transition: opacity .3s, transform .3s, border-color .3s, background .3s;
+  }
+  .fstep.on { opacity: 1; transform: none; border-color: var(--accent); background: var(--active-bg); }
+  .fstep.stop { border-color: var(--danger); background: color-mix(in srgb, var(--danger) 10%, transparent); opacity: 1; transform: none; }
+  .fstep .icon { flex: 0 0 26px; height: 26px; border-radius: 6px; background: var(--code-bg); display: grid; place-items: center; font-size: .8rem; }
+  .fstep.on .icon { background: var(--accent); color: #fff; }
+  .fstep.stop .icon { background: var(--danger); color: #fff; }
+  .fstep .body { min-width: 0; flex: 1; }
+  .fstep .t { font-weight: 600; font-size: .86rem; }
+  .fstep .d { color: var(--muted); font-size: .78rem; }
+  .fstep .detail {
+    margin-top: 5px; font-family: ui-monospace, Menlo, monospace; font-size: .75rem;
+    background: var(--code-bg); padding: 5px 8px; border-radius: 5px; word-break: break-all;
+  }
+  .layer-tag {
+    font-size: .66rem; font-weight: 700; padding: 1px 6px; border-radius: 4px;
+    background: var(--code-bg); color: var(--muted); margin-left: 6px;
+  }
+
+  pre.out {
+    margin: 0; padding: 12px; border-radius: 8px; background: var(--code-bg);
+    font-size: .76rem; overflow-x: auto; white-space: pre-wrap; word-break: break-all;
+    font-family: ui-monospace, Menlo, monospace; line-height: 1.5;
+  }
+
+  /* ---- annotation explorer ---- */
+  .filters { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 16px; }
+  .chip {
+    appearance: none; cursor: pointer; font-family: inherit; font-size: .78rem; font-weight: 600;
+    padding: 5px 12px; border-radius: 999px; border: 1px solid var(--line);
+    background: var(--panel); color: var(--muted); transition: all .15s;
+  }
+  .chip.sel { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(215px, 1fr)); gap: 10px; }
+  .acard {
+    border: 1px solid var(--line); border-radius: 9px; padding: 12px 13px;
+    background: var(--panel); cursor: pointer; transition: all .18s;
+  }
+  .acard:hover { border-color: var(--accent); transform: translateY(-2px); box-shadow: var(--shadow); }
+  .acard.sel { border-color: var(--accent); background: var(--active-bg); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 15%, transparent); }
+  .acard .name { font-family: ui-monospace, Menlo, monospace; font-weight: 700; font-size: .84rem; color: var(--accent-ink); }
+  .acard .desc { color: var(--muted); font-size: .77rem; margin-top: 3px; }
+  .acard .cat { font-size: .66rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin-top: 6px; }
+
+  .decomp { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 12px 0; }
+  .atom {
+    font-family: ui-monospace, Menlo, monospace; font-size: .8rem; font-weight: 700;
+    padding: 6px 11px; border-radius: 7px; border: 1px solid var(--accent);
+    background: var(--active-bg); color: var(--accent-ink);
+    animation: pop .32s cubic-bezier(.34,1.56,.64,1) backwards;
+  }
+  .atom.base { border-color: var(--muted); background: var(--code-bg); color: var(--ink); }
+  @keyframes pop { from { opacity: 0; transform: scale(.7) translateY(6px); } to { opacity: 1; transform: none; } }
+  .op { color: var(--muted); font-weight: 700; font-size: 1rem; }
+
+  table.mini { width: 100%; border-collapse: collapse; font-size: .8rem; margin-top: 10px; }
+  table.mini th, table.mini td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  table.mini th { color: var(--muted); font-weight: 600; font-size: .74rem; }
+  table.mini code { background: var(--code-bg); padding: 1px 5px; border-radius: 4px; }
+
+  .tree { font-family: ui-monospace, Menlo, monospace; font-size: .78rem; line-height: 1.9; }
+  .tree .node { cursor: pointer; padding: 1px 5px; border-radius: 4px; }
+  .tree .node:hover { background: var(--code-bg); }
+  .tree .node.sel { background: var(--accent); color: #fff; }
+  .tree .anno { color: var(--accent-ink); font-weight: 700; }
+  .tree .node.sel .anno { color: #fff; }
+  .tree .cmt { color: var(--muted); }
+  .tree .node.sel .cmt { color: rgba(255,255,255,.85); }
+
+  .usage { font-size: .78rem; color: var(--muted); margin-top: 8px; }
+  .usage code { background: var(--code-bg); padding: 1px 5px; border-radius: 4px; font-size: .95em; }
+  .empty { color: var(--muted); font-size: .84rem; text-align: center; padding: 30px 0; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <h1>Spring Boot 생명주기 · 요청 흐름 · 어노테이션</h1>
+  <p>
+    <code>com.example.demo</code> 프로젝트 기준 ·
+    개념은 <code>SPRING_CONCEPT.md</code>, 실습은 <code>SPRING_RUNBOOK.md</code>
+  </p>
+</header>
+
+<div class="tabs" role="tablist">
+  <button class="tab" role="tab" aria-selected="true"  data-panel="p-life">Bean 생명주기</button>
+  <button class="tab" role="tab" aria-selected="false" data-panel="p-req">요청 흐름 (DispatcherServlet)</button>
+  <button class="tab" role="tab" aria-selected="false" data-panel="p-anno">어노테이션 조합</button>
+</div>
+
+<!-- ============================ TAB A ============================ -->
+<section class="panel" id="p-life" role="tabpanel">
+  <div class="controls">
+    <button class="btn primary" id="lf-play">▶ 재생</button>
+    <button class="btn" id="lf-step">한 단계 ▸</button>
+    <button class="btn" id="lf-reset">↺ 리셋</button>
+    <span class="hint" id="lf-hint">단계를 직접 클릭해도 된다</span>
+  </div>
+
+  <div class="split">
+    <div>
+      <ol class="steps" id="lf-steps"></ol>
+    </div>
+    <div class="card sticky">
+      <h3 id="lf-title">이 시점의 <code>DataLoader</code></h3>
+      <div id="lf-state"></div>
+      <div class="note" id="lf-note"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================ TAB B ============================ -->
+<section class="panel" id="p-req" role="tabpanel" hidden>
+  <div class="presets" id="rq-presets"></div>
+  <div class="controls">
+    <button class="btn primary" id="rq-send">▶ 요청 보내기</button>
+    <button class="btn" id="rq-reset">↺ 리셋</button>
+    <span class="hint">각 단계가 순서대로 켜진다</span>
+  </div>
+
+  <div class="split">
+    <div><ol class="flow" id="rq-flow"></ol></div>
+    <div class="card sticky">
+      <h3>응답</h3>
+      <pre class="out" id="rq-out">요청을 보내면 여기에 표시된다.</pre>
+      <div class="note" id="rq-note"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================ TAB C ============================ -->
+<section class="panel" id="p-anno" role="tabpanel" hidden>
+  <div class="split">
+    <div>
+      <div class="filters" id="an-filters"></div>
+      <div class="grid" id="an-grid"></div>
+    </div>
+    <div class="card sticky">
+      <h3 id="an-title">어노테이션을 선택하세요</h3>
+      <div id="an-detail">
+        <p class="hint" style="margin-top:0">
+          카드를 클릭하면 어떤 어노테이션의 조합인지 분해해서 보여준다.
+        </p>
+        <h3 style="margin-top:18px">@Component 계층</h3>
+        <div class="tree" id="an-tree"></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+</div>
+
+<script>
+'use strict';
+
+/* ===================== tabs ===================== */
+document.querySelectorAll('.tab').forEach(function (t) {
+  t.addEventListener('click', function () {
+    document.querySelectorAll('.tab').forEach(function (x) { x.setAttribute('aria-selected', 'false'); });
+    document.querySelectorAll('.panel').forEach(function (p) { p.hidden = true; });
+    t.setAttribute('aria-selected', 'true');
+    document.getElementById(t.dataset.panel).hidden = false;
+  });
+});
+
+/* ===================================================================
+   TAB A — Bean lifecycle
+   =================================================================== */
+var LIFE = [
+  {
+    n: 1, label: '인스턴스화 (생성자)', sub: 'new DataLoader(coffeeRepository)',
+    phase: 'init',
+    state: { repo: 'SimpleJpaRepository 프록시', repoOk: true, name: '(아직 없음)', usable: false },
+    note: '<strong>생성자 주입은 여기서 이미 끝난다.</strong> 컨테이너가 <code>CoffeeRepository</code> 빈을 찾아 인자로 넘겨준 뒤 <code>new</code>를 호출한다. 인자를 없애면 이 통로 자체가 사라진다.'
+  },
+  {
+    n: 2, label: '의존성 주입 (필드 · 세터)', sub: '@Autowired 필드가 채워지는 시점',
+    phase: 'init',
+    state: { repo: 'SimpleJpaRepository 프록시', repoOk: true, name: '(아직 없음)', usable: false },
+    note: '<code>@Autowired</code> <b>필드</b> 주입이었다면 1단계에서는 <code>null</code>이었다가 <b>여기서야</b> 값이 들어온다. 생성자 주입과의 결정적 차이.'
+  },
+  {
+    n: 3, label: 'Aware 콜백', sub: 'BeanNameAware.setBeanName()', hook: 'Aware',
+    phase: 'init',
+    state: { repo: 'SimpleJpaRepository 프록시', repoOk: true, name: 'dataLoader', usable: false },
+    note: '컨테이너가 자기 정보를 빈에게 알려준다. 빈 이름은 <b>클래스명 첫 글자를 소문자로</b> 바꾼 것이다.'
+  },
+  {
+    n: 4, label: 'BeanPostProcessor.before', sub: 'postProcessBeforeInitialization()',
+    phase: 'init',
+    state: { repo: 'SimpleJpaRepository 프록시', repoOk: true, name: 'dataLoader', usable: false },
+    note: '<b>모든 빈</b>에 대해 호출되는 확장 지점. <code>@Value</code>, <code>@PostConstruct</code> 처리도 사실 이 메커니즘 위에 얹혀 있다.'
+  },
+  {
+    n: 5, label: '@PostConstruct', sub: 'loadData() — 커피 3건 저장', hook: '@PostConstruct',
+    phase: 'init',
+    state: { repo: 'SimpleJpaRepository 프록시', repoOk: true, name: 'dataLoader', usable: false },
+    note: '<strong>DataLoader.loadData()가 실행되는 지점.</strong> 주입이 끝났으므로 <code>coffeeRepository</code>를 안전하게 쓸 수 있다. 인자 없는 생성자였다면 <b>여기서 NPE</b>가 난다.'
+  },
+  {
+    n: 6, label: 'InitializingBean.afterPropertiesSet()', sub: '@PostConstruct 다음',
+    phase: 'init',
+    state: { repo: 'SimpleJpaRepository 프록시', repoOk: true, name: 'dataLoader', usable: false },
+    note: 'Spring 인터페이스에 직접 결합되므로 앱 코드에서는 <code>@PostConstruct</code>를 쓰는 편이 낫다.'
+  },
+  {
+    n: 7, label: '@Bean(initMethod)', sub: '자바 설정으로 지정한 초기화',
+    phase: 'init',
+    state: { repo: 'SimpleJpaRepository 프록시', repoOk: true, name: 'dataLoader', usable: false },
+    note: '<b>내가 소스를 수정할 수 없는 외부 라이브러리</b> 클래스에 초기화 훅을 걸 때 쓴다. 어노테이션을 붙일 수 없으니 설정에서 지정하는 것.'
+  },
+  {
+    n: 8, label: 'BeanPostProcessor.after', sub: '★ AOP 프록시가 여기서 씌워진다', badge: 'proxy',
+    phase: 'init',
+    state: { repo: 'SimpleJpaRepository 프록시', repoOk: true, name: 'dataLoader', usable: false, proxy: true },
+    note: '<strong>@Transactional · @Async 프록시가 만들어지는 지점.</strong> <code>@PostConstruct</code>(5단계)는 이보다 <b>앞</b>이라, 거기서 자기 <code>@Transactional</code> 메서드를 호출해도 트랜잭션이 걸리지 않는다.<br><br>실측: <code>ProductRepository</code>는 <code>@Repository</code> 때문에 <code>$$SpringCGLIB$$0</code> 프록시가 붙지만, <code>@Service</code>인 <code>ProductService</code>는 원본 그대로다.'
+  },
+  {
+    n: 9, label: '사용 가능', sub: '요청을 처리하는 정상 상태', divider: true,
+    phase: 'ready',
+    state: { repo: 'SimpleJpaRepository 프록시', repoOk: true, name: 'dataLoader', usable: true },
+    note: '이후 <code>ApplicationRunner</code> → <code>ApplicationReadyEvent</code> 순으로 실행된다. 이때는 <b>웹 서버까지 기동 완료</b>된 상태다.'
+  },
+  {
+    n: 10, label: '@PreDestroy', sub: '컨테이너 종료 시작', hook: '@PreDestroy',
+    phase: 'destroy',
+    state: { repo: 'SimpleJpaRepository 프록시', repoOk: true, name: 'dataLoader', usable: false },
+    note: '<b>prototype 스코프 빈은 이 콜백을 받지 못한다.</b> 컨테이너가 만들어주기만 하고 이후 관리하지 않기 때문이다.'
+  },
+  {
+    n: 11, label: 'DisposableBean.destroy()', sub: '생성의 역순으로 소멸',
+    phase: 'destroy',
+    state: { repo: '(정리됨)', repoOk: false, name: 'dataLoader', usable: false },
+    note: '소멸은 <b>생성의 역순</b>이다. 나중에 만들어진 빈이 먼저 정리돼야, 그것이 의존하던 빈이 살아 있는 상태에서 안전하게 뒷정리할 수 있다.'
+  }
+];
+
+var lfIdx = -1, lfTimer = null;
+var lfSteps = document.getElementById('lf-steps');
+
+LIFE.forEach(function (s, i) {
+  if (s.divider) {
+    var d = document.createElement('div');
+    d.className = 'divider-label';
+    d.textContent = '준비 완료';
+    lfSteps.appendChild(d);
+  }
+  var li = document.createElement('li');
+  li.className = 'step phase-' + s.phase;
+  li.dataset.i = i;
+  li.innerHTML =
+    '<span class="num">' + s.n + '</span>' +
+    '<div class="label">' + s.label +
+      (s.hook ? '<span class="badge hook">' + s.hook + '</span>' : '') +
+      (s.badge === 'proxy' ? '<span class="badge proxy">프록시</span>' : '') +
+    '</div>' +
+    '<div class="sub mono">' + s.sub + '</div>';
+  li.addEventListener('click', function () { lfStop(); lfGo(i); });
+  lfSteps.appendChild(li);
+});
+
+function lfRender() {
+  document.querySelectorAll('#lf-steps .step').forEach(function (el) {
+    var i = +el.dataset.i;
+    el.classList.toggle('active', i === lfIdx);
+    el.classList.toggle('done', i < lfIdx);
+  });
+  var box = document.getElementById('lf-state');
+  var note = document.getElementById('lf-note');
+  if (lfIdx < 0) {
+    box.innerHTML = '<p class="hint" style="margin:0">재생을 누르거나 단계를 클릭하면 그 시점의 객체 상태가 표시된다.</p>';
+    note.innerHTML = '<code>DataLoader</code>는 <code>@Component</code>가 붙어 컨테이너가 관리한다. 아래 단계는 그 빈 하나에 대해 벌어지는 일이다.';
+    return;
+  }
+  var s = LIFE[lfIdx];
+  box.innerHTML =
+    row('단계', s.n + ' / ' + LIFE.length) +
+    row('coffeeRepository', s.state.repo, s.state.repoOk ? 'ok' : 'null') +
+    row('빈 이름', s.state.name) +
+    row('AOP 프록시', s.state.proxy ? '적용됨' : '아직 없음', s.state.proxy ? 'ok' : 'null') +
+    row('요청 처리', s.state.usable ? '가능' : '불가', s.state.usable ? 'ok' : 'null');
+  note.innerHTML = s.note;
+  note.className = 'note' + (s.phase === 'destroy' ? ' warn' : '');
+}
+function row(k, v, cls) {
+  return '<div class="state-row"><span class="k">' + k + '</span>' +
+         '<span class="v ' + (cls || '') + '">' + v + '</span></div>';
+}
+function lfGo(i) {
+  lfIdx = Math.max(-1, Math.min(LIFE.length - 1, i));
+  lfRender();
+  var el = document.querySelector('#lf-steps .step[data-i="' + lfIdx + '"]');
+  if (el) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+function lfStop() {
+  clearInterval(lfTimer); lfTimer = null;
+  document.getElementById('lf-play').textContent = '▶ 재생';
+}
+document.getElementById('lf-play').addEventListener('click', function () {
+  if (lfTimer) { lfStop(); return; }
+  if (lfIdx >= LIFE.length - 1) lfIdx = -1;
+  this.textContent = '⏸ 일시정지';
+  lfTimer = setInterval(function () {
+    if (lfIdx >= LIFE.length - 1) { lfStop(); return; }
+    lfGo(lfIdx + 1);
+  }, 1500);
+});
+document.getElementById('lf-step').addEventListener('click', function () { lfStop(); lfGo(lfIdx + 1); });
+document.getElementById('lf-reset').addEventListener('click', function () { lfStop(); lfGo(-1); });
+lfRender();
+
+/* ===================================================================
+   TAB B — DispatcherServlet request flow
+   =================================================================== */
+var REQ = [
+  {
+    id: 'coffees', method: 'GET', path: '/api/coffees',
+    handler: 'RestApiDemoController#getCoffees()',
+    rest: true,
+    body: '[\n  {"id":"a3e02eaf-...","name":"Espresso"},\n  {"id":"98671472-...","name":"Latte"},\n  {"id":"5728ae2a-...","name":"Cappuccino"}\n]',
+    status: '200 OK',
+    args: '없음',
+    extra: 'Hibernate: select c1_0.id, c1_0.name from coffee c1_0',
+    note: '<code>DataLoader</code>가 <code>@PostConstruct</code>에서 넣은 3건이 그대로 나온다. 반환된 <code>Iterable&lt;Coffee&gt;</code>를 <b>Jackson</b>이 JSON 배열로 직렬화했다.'
+  },
+  {
+    id: 'coffee-post', method: 'POST', path: '/api/coffees',
+    handler: 'RestApiDemoController#postCoffee(Coffee)',
+    rest: true,
+    body: '{"id":"f1c2...","name":"Flat White"}',
+    status: '200 OK',
+    args: '@RequestBody Coffee coffee  ← 요청 본문 JSON을 객체로 변환',
+    note: '요청 본문의 JSON을 <code>Coffee</code> 객체로 바꾸는 것도 <b>같은 HttpMessageConverter</b>가 반대 방향으로 하는 일이다. <code>Coffee</code>에 <code>@JsonCreator</code>가 붙은 이유 — 생성자가 3개라 어느 것을 쓸지 알려줘야 한다.'
+  },
+  {
+    id: 'greeting', method: 'GET', path: '/greeting',
+    handler: 'GreetingController#getGreeting()',
+    rest: true,
+    body: 'amita',
+    status: '200 OK',
+    args: '없음',
+    note: '<code>@Value("${greeting-name: Mirage}")</code>인데 <b>amita</b>가 나온다. <code>application.properties</code>의 값이 코드의 기본값을 이겼기 때문이다.<br><br>우선순위: <b>CLI 인자 &gt; 환경변수 &gt; properties &gt; 기본값</b>'
+  },
+  {
+    id: 'product', method: 'GET', path: '/products/1',
+    handler: 'ProductController#getProduct(int)',
+    rest: true,
+    body: '(저장된 상품 이름)',
+    status: '200 OK',
+    args: '@PathVariable("productId") int productId  ← URL 경로에서 추출',
+    note: '<code>{productId}</code> 자리의 <code>1</code>을 뽑아 <code>int</code>로 변환한 뒤 인자로 넘긴다. 이 변환을 <b>ArgumentResolver</b>가 담당한다.'
+  },
+  {
+    id: 'notfound', method: 'GET', path: '/nope', err: true,
+    handler: null,
+    body: '{\n  "timestamp": "...",\n  "status": 404,\n  "error": "Not Found",\n  "path": "/nope"\n}',
+    status: '404 Not Found',
+    note: '<b>④ HandlerMapping에서 멈춘다.</b> 등록된 URL 표에 <code>/nope</code>가 없으니 컨트롤러까지 가지도 못한다. 이후 단계는 실행되지 않는다.'
+  }
+];
+
+var FLOW = [
+  { icon: '①', t: '내장 Tomcat', d: '소켓 수신 · HTTP 파싱 → HttpServletRequest 생성', layer: '서블릿 컨테이너' },
+  { icon: '②', t: 'Filter Chain', d: '인코딩 · CORS · Spring Security', layer: '서블릿' },
+  { icon: '③', t: 'DispatcherServlet', d: '모든 요청의 단일 진입점 (프론트 컨트롤러)', layer: 'Spring MVC' },
+  { icon: '④', t: 'HandlerMapping', d: '"이 URL은 누가 처리하지?" — 기동 시 만들어둔 표를 조회', layer: 'Spring MVC', showsHandler: true },
+  { icon: '⑤', t: 'HandlerAdapter', d: '찾은 핸들러를 호출 가능한 형태로 변환', layer: 'Spring MVC' },
+  { icon: '⑥', t: 'Interceptor.preHandle', d: '인증 · 인가 · 로깅 (어느 컨트롤러가 처리할지 알고 있음)', layer: 'Spring MVC' },
+  { icon: '⑦', t: 'ArgumentResolver', d: '@PathVariable · @RequestBody 를 실제 값으로 변환', layer: 'Spring MVC', showsArgs: true },
+  { icon: '★', t: '컨트롤러 메서드', d: '내가 작성한 코드가 실행되는 유일한 지점', layer: '내 코드', showsHandler: true, showsExtra: true },
+  { icon: '⑨', t: 'HttpMessageConverter', d: 'Jackson: 반환 객체 → JSON', layer: 'Spring MVC', restOnly: true },
+  { icon: '⑩', t: 'Interceptor.afterCompletion', d: '뒷정리 · 응답 반환', layer: 'Spring MVC' }
+];
+
+var rqSel = REQ[0], rqTimer = null;
+var pres = document.getElementById('rq-presets');
+REQ.forEach(function (r) {
+  var b = document.createElement('button');
+  b.className = 'preset' + (r.err ? ' err' : '') + (r === rqSel ? ' sel' : '');
+  b.textContent = r.method + ' ' + r.path;
+  b.addEventListener('click', function () {
+    rqSel = r;
+    document.querySelectorAll('.preset').forEach(function (x) { x.classList.remove('sel'); });
+    b.classList.add('sel');
+    rqReset();
+  });
+  pres.appendChild(b);
+});
+
+var rqFlow = document.getElementById('rq-flow');
+function rqBuild() {
+  rqFlow.innerHTML = '';
+  FLOW.forEach(function (f, i) {
+    var li = document.createElement('li');
+    li.className = 'fstep';
+    li.dataset.i = i;
+    var detail = '';
+    if (f.showsHandler && rqSel.handler) detail = rqSel.handler;
+    if (f.showsArgs && rqSel.args) detail = rqSel.args;
+    if (f.showsExtra && rqSel.extra) detail = rqSel.handler + '\n' + rqSel.extra;
+    li.innerHTML =
+      '<span class="icon">' + f.icon + '</span>' +
+      '<div class="body"><div class="t">' + f.t + '<span class="layer-tag">' + f.layer + '</span></div>' +
+      '<div class="d">' + f.d + '</div>' +
+      (detail ? '<div class="detail">' + detail + '</div>' : '') + '</div>';
+    rqFlow.appendChild(li);
+  });
+}
+function rqReset() {
+  clearTimeout(rqTimer);
+  rqBuild();
+  document.getElementById('rq-out').textContent = '요청을 보내면 여기에 표시된다.';
+  document.getElementById('rq-note').innerHTML =
+    '<code>' + rqSel.method + ' ' + rqSel.path + '</code> 를 보낼 준비가 됐다.';
+  document.getElementById('rq-note').className = 'note';
+}
+function rqSend() {
+  clearTimeout(rqTimer);
+  rqBuild();
+  // 404는 HandlerMapping(index 3)에서 멈춘다
+  var last = rqSel.err ? 3 : FLOW.length - 1;
+  var i = 0;
+  (function tick() {
+    if (i > last) {
+      var out = document.getElementById('rq-out');
+      out.textContent = rqSel.status + '\n\n' + rqSel.body;
+      var note = document.getElementById('rq-note');
+      note.innerHTML = rqSel.note;
+      note.className = 'note' + (rqSel.err ? ' warn' : '');
+      return;
+    }
+    var el = rqFlow.querySelector('.fstep[data-i="' + i + '"]');
+    if (el) {
+      if (rqSel.err && i === last) {
+        el.classList.add('stop');
+        el.querySelector('.body').insertAdjacentHTML('beforeend',
+          '<div class="detail">✕ 일치하는 핸들러 없음 → 여기서 중단, 404 반환</div>');
+      } else {
+        el.classList.add('on');
+      }
+    }
+    i++;
+    rqTimer = setTimeout(tick, 420);
+  })();
+}
+document.getElementById('rq-send').addEventListener('click', rqSend);
+document.getElementById('rq-reset').addEventListener('click', rqReset);
+rqReset();
+
+/* ===================================================================
+   TAB C — Annotation explorer
+   =================================================================== */
+var ANNOS = [
+  { name: '@SpringBootApplication', cat: 'stereo', desc: '애플리케이션 진입점',
+    parts: ['@Configuration', '@EnableAutoConfiguration', '@ComponentScan'],
+    used: 'DemoApplication.java',
+    detail: '<code>@ComponentScan</code>이 <b>이 클래스가 있는 패키지와 그 하위 전체</b>를 스캔한다. <code>com.example.demo</code>에 있으므로 <code>coffee</code>·<code>product</code>·<code>lifecycle</code>이 모두 포함된다. 바깥 패키지에 <code>@Component</code>를 두면 등록되지 않는다.' },
+  { name: '@RestController', cat: 'stereo', desc: 'JSON을 반환하는 컨트롤러',
+    parts: ['@Controller', '@ResponseBody'],
+    used: 'RestApiDemoController, GreetingController, ProductController, LifecycleController',
+    detail: '<code>@ResponseBody</code>가 없으면 반환한 <code>String</code>이 <b>뷰 이름</b>으로 해석되어 템플릿을 찾으러 간다. 있으면 <code>HttpMessageConverter</code>를 태워 <b>응답 본문 자체</b>로 쓴다.<br><br>실측 로그: <code>No view rendering, null ModelAndView returned</code>' },
+  { name: '@Controller', cat: 'stereo', desc: '웹 요청 처리 (뷰 반환)',
+    parts: ['@Component'], plus: '핸들러 매핑 대상이 됨',
+    detail: '<code>@Component</code>와 등록 방식은 같지만, <code>HandlerMapping</code>이 이 어노테이션을 보고 <b>URL 매핑 표를 만든다</b>는 실제 기능 차이가 있다.' },
+  { name: '@Service', cat: 'stereo', desc: '비즈니스 로직 계층',
+    parts: ['@Component'], plus: '없음 (순수 마커)',
+    used: 'ProductService',
+    detail: '<b>기능 차이가 전혀 없다.</b> <code>@Component</code>로 바꿔도 똑같이 동작한다. 존재 이유는 코드를 읽는 사람에게 계층을 알려주는 것.<br><br>실측: <code>/actuator/beans</code>에서 <code>ProductService</code>는 프록시 없이 <code>com.example.demo.product.ProductService</code> 원본 그대로다.' },
+  { name: '@Repository', cat: 'stereo', desc: '데이터 접근 계층',
+    parts: ['@Component'], plus: '예외 변환 (JDBC/JPA 예외 → DataAccessException)',
+    used: 'ProductRepository',
+    detail: '<b>스테레오타입 중 유일하게 실질적 기능이 붙는다.</b> <code>PersistenceExceptionTranslationPostProcessor</code>가 프록시를 씌워 벤더별 예외를 Spring 공통 예외로 바꿔준다.<br><br>실측 증거: <code>ProductRepository</code>의 실제 타입은 <code>ProductRepository$$SpringCGLIB$$0</code> — 프록시가 붙어 있다. 같은 계열인 <code>@Service</code>에는 없다.' },
+  { name: '@Configuration', cat: 'stereo', desc: '자바 기반 설정 클래스',
+    parts: ['@Component'], plus: '@Bean 메서드 프록시',
+    used: 'LifecycleConfig',
+    detail: '<code>@Bean</code> 메서드를 여러 번 호출해도 <b>같은 인스턴스</b>를 돌려주도록 CGLIB이 가로챈다.<br><br>실측: <code>LifecycleConfig$$SpringCGLIB$$0</code>' },
+  { name: '@Component', cat: 'stereo', desc: '가장 기본이 되는 빈 등록',
+    parts: [], base: true,
+    used: 'DataLoader, LifecycleDemoBean, SingletonCounter, StartupOrderRunner',
+    detail: '모든 스테레오타입의 뿌리. Java 어노테이션은 <b>다른 어노테이션 위에 겹쳐 붙일 수 있고(메타 어노테이션)</b> Spring이 이를 재귀적으로 인식하기 때문에 <code>@Service</code> 같은 파생이 성립한다.' },
+
+  { name: '@GetMapping', cat: 'map', desc: 'GET 요청 매핑',
+    parts: ['@RequestMapping(method = GET)'],
+    used: 'getCoffees(), getGreeting(), getProduct()',
+    detail: '<code>HandlerMapping</code>의 URL 표에 한 줄을 등록하는 일을 한다. <code>/actuator/mappings</code>로 그 표를 직접 볼 수 있다.' },
+  { name: '@PostMapping', cat: 'map', desc: 'POST 요청 매핑', parts: ['@RequestMapping(method = POST)'], used: 'postCoffee(), saveProduct()' },
+  { name: '@RequestMapping', cat: 'map', desc: '클래스/메서드 공통 경로', parts: [], base: true,
+    used: '@RequestMapping("/api"), @RequestMapping("/greeting")',
+    detail: '클래스에 붙이면 <b>공통 접두어</b>가 된다. <code>@RequestMapping("/api")</code> + <code>@GetMapping("/coffees")</code> = <code>/api/coffees</code>' },
+  { name: '@RestControllerAdvice', cat: 'map', desc: '전역 예외 처리', parts: ['@ControllerAdvice', '@ResponseBody'],
+    detail: '컨트롤러 전체에서 발생한 예외를 한 곳에서 잡아 JSON 응답으로 바꾼다. <code>@ExceptionHandler</code>와 함께 쓴다.' },
+
+  { name: '@PathVariable', cat: 'param', desc: 'URL 경로에서 값 추출', parts: [], base: true,
+    used: '/coffees/{id} → getCoffeeById(String id)',
+    detail: '<code>/api/coffees/{id}</code>의 <code>{id}</code> 자리 값을 뽑는다. 변환은 <b>ArgumentResolver</b>가 한다.' },
+  { name: '@RequestBody', cat: 'param', desc: '요청 본문 JSON → 객체', parts: [], base: true,
+    used: 'postCoffee(@RequestBody Coffee coffee)',
+    detail: '<code>HttpMessageConverter</code>가 <b>응답과 반대 방향</b>으로 동작한다. <code>Coffee</code>에 <code>@JsonCreator</code>/<code>@JsonProperty</code>가 필요한 이유 — 생성자가 3개라 Jackson에게 어느 것을 쓸지 알려줘야 한다.' },
+  { name: '@RequestParam', cat: 'param', desc: '쿼리스트링 / 폼 값', parts: [], base: true,
+    detail: '<code>?name=latte</code> 같은 쿼리 파라미터. <code>required</code>·<code>defaultValue</code> 지정 가능.' },
+  { name: '@ModelAttribute', cat: 'param', desc: '쿼리·폼을 객체로 바인딩', parts: [], base: true },
+
+  { name: '@Value', cat: 'config', desc: '프로퍼티 값 하나 주입', parts: [], base: true,
+    used: 'GreetingController: @Value("${greeting-name: Mirage}")',
+    detail: '콜론 뒤가 <b>기본값</b>이다. <code>application.properties</code>에 <code>greeting-name=amita</code>가 있어 실제로는 <code>amita</code>가 주입된다.<br><br>우선순위: <b>CLI 인자 &gt; 환경변수 &gt; properties &gt; 기본값</b>' },
+  { name: '@ConfigurationProperties', cat: 'config', desc: '여러 값을 객체로 묶어 주입', parts: [], base: true,
+    detail: '<code>@Value</code>를 여러 개 쓰는 대신 접두어로 한 번에 바인딩한다. <b>타입 안전</b>하고 값이 많을 때 유리하다.' },
+  { name: '@Profile', cat: 'config', desc: '특정 프로파일에서만 등록', parts: [], base: true,
+    detail: '<code>@Profile("dev")</code>면 dev 프로파일일 때만 빈으로 등록된다. 개발/운영 설정 분리에 쓴다.' },
+  { name: '@ConditionalOnMissingBean', cat: 'config', desc: '조건부 등록', parts: [], base: true,
+    detail: '<b>자동 설정의 핵심 도구.</b> "사용자가 직접 만든 빈이 없을 때만 기본값을 등록"하는 식으로 동작해, 내가 빈을 정의하면 자동 설정이 알아서 물러난다.' },
+
+  { name: '@Autowired', cat: 'di', desc: '의존성 주입 지시', parts: [], base: true,
+    used: 'ProductService, ProductController (필드)',
+    detail: '<b>생성자가 하나뿐이면 생략할 수 있다</b> (Spring 4.3+). <code>DataLoader</code>가 <code>@Autowired</code> 없이도 주입받는 이유.<br><br>⚠️ <code>ProductService</code>는 <code>@Autowired</code> 필드와 생성자를 <b>둘 다</b> 갖고 있다 — 생성자가 먼저 채우고 필드 주입이 같은 값을 한 번 더 덮어쓰는 중복이다.' },
+  { name: '@Qualifier', cat: 'di', desc: '같은 타입 빈이 여럿일 때 지정', parts: [], base: true },
+  { name: '@Primary', cat: 'di', desc: '기본으로 선택될 빈', parts: [], base: true },
+  { name: '@Lazy', cat: 'di', desc: '실제 사용 시점까지 생성 미룸', parts: [], base: true,
+    detail: '순환참조 <b>임시 회피</b>에도 쓰이지만 설계 문제는 그대로 남는다. 근본 해결은 공통 로직을 제3의 빈으로 분리하는 것.' },
+  { name: '@Bean', cat: 'di', desc: '메서드 반환값을 빈으로 등록', parts: [], base: true,
+    used: 'LifecycleConfig#initMethodDemoBean(), #prototypeCounter()',
+    detail: '<code>@Component</code>가 "이 클래스를 스캔해서 등록해줘"라면 <code>@Bean</code>은 "이 메서드가 반환하는 객체를 등록해줘"다. <b>내가 소스를 수정할 수 없는 외부 라이브러리</b> 클래스를 빈으로 올릴 때 쓴다.' },
+
+  { name: '@PostConstruct', cat: 'life', desc: '주입 완료 직후 초기화', parts: [], base: true,
+    used: 'DataLoader.loadData(), LifecycleDemoBean, StartupOrderRunner',
+    detail: '<code>jakarta.annotation</code> 표준이라 Spring에 결합되지 않는다. <b>가장 권장되는 초기화 훅.</b><br><br>⚠️ AOP 프록시가 씌워지기 <b>전</b>에 실행되므로 여기서 자기 <code>@Transactional</code> 메서드를 호출해도 트랜잭션이 걸리지 않는다.' },
+  { name: '@PreDestroy', cat: 'life', desc: '소멸 직전 콜백', parts: [], base: true,
+    used: 'LifecycleDemoBean',
+    detail: '<b>prototype 스코프 빈은 호출되지 않는다.</b> 컨테이너가 만들어주기만 하고 이후 관리하지 않기 때문.' },
+  { name: '@Scope', cat: 'life', desc: '빈 스코프 지정', parts: [], base: true,
+    used: 'LifecycleConfig#prototypeCounter()',
+    detail: '기본은 <code>singleton</code>. <code>prototype</code>은 꺼낼 때마다 새 인스턴스를 만든다.<br><br>⚠️ prototype 빈을 싱글톤에 <b>직접 주입하면</b> 주입 시점의 인스턴스가 굳어버린다. 매번 새로 받으려면 <code>ObjectProvider</code>를 써야 한다.' },
+  { name: '@Transactional', cat: 'life', desc: '트랜잭션 경계', parts: [], base: true,
+    detail: '<b>프록시 기반</b>이라 두 가지 함정이 있다.<br>① 같은 클래스 안에서 <code>this.method()</code>로 직접 호출하면 프록시를 안 거쳐 <b>동작하지 않는다</b> (자기호출 문제)<br>② <code>@PostConstruct</code>에서 호출해도 아직 프록시가 없어 동작하지 않는다' },
+  { name: '@Entity', cat: 'life', desc: 'JPA 엔티티 매핑', parts: [], base: true,
+    used: 'Coffee',
+    detail: '<b>Spring 어노테이션이 아니라 <code>jakarta.persistence</code> 표준이다.</b> 엔티티는 빈이 아니다 — 요청마다 새로 만들어지는 데이터 운반체이지 컨테이너가 관리할 기능 제공자가 아니다.' }
+];
+
+var CATS = [
+  { id: 'all',    label: '전체' },
+  { id: 'stereo', label: '스테레오타입' },
+  { id: 'map',    label: '매핑' },
+  { id: 'param',  label: '파라미터' },
+  { id: 'config', label: '설정' },
+  { id: 'di',     label: '주입' },
+  { id: 'life',   label: '생명주기' }
+];
+
+var anCat = 'all', anSel = null;
+var anFilters = document.getElementById('an-filters');
+CATS.forEach(function (c) {
+  var b = document.createElement('button');
+  b.className = 'chip' + (c.id === 'all' ? ' sel' : '');
+  b.textContent = c.label;
+  b.addEventListener('click', function () {
+    anCat = c.id;
+    document.querySelectorAll('#an-filters .chip').forEach(function (x) { x.classList.remove('sel'); });
+    b.classList.add('sel');
+    anGrid();
+  });
+  anFilters.appendChild(b);
+});
+
+var CAT_LABEL = { stereo: '스테레오타입', map: '매핑', param: '파라미터', config: '설정', di: '주입', life: '생명주기' };
+
+function anGrid() {
+  var g = document.getElementById('an-grid');
+  g.innerHTML = '';
+  var list = ANNOS.filter(function (a) { return anCat === 'all' || a.cat === anCat; });
+  if (!list.length) { g.innerHTML = '<p class="empty">해당 항목이 없다.</p>'; return; }
+  list.forEach(function (a) {
+    var d = document.createElement('div');
+    d.className = 'acard' + (anSel === a ? ' sel' : '');
+    d.innerHTML =
+      '<div class="name">' + a.name + '</div>' +
+      '<div class="desc">' + a.desc + '</div>' +
+      '<div class="cat">' + (CAT_LABEL[a.cat] || '') + '</div>';
+    d.addEventListener('click', function () { anSel = a; anGrid(); anDetail(a); });
+    g.appendChild(d);
+  });
+}
+
+function anDetail(a) {
+  document.getElementById('an-title').innerHTML = '<code>' + a.name + '</code>';
+  var h = '';
+  if (a.parts && a.parts.length) {
+    h += '<div class="decomp"><span class="atom">' + a.name + '</span><span class="op">=</span>';
+    a.parts.forEach(function (p, i) {
+      if (i) h += '<span class="op">+</span>';
+      h += '<span class="atom base" style="animation-delay:' + (i * 0.09 + 0.09) + 's">' + p + '</span>';
+    });
+    h += '</div>';
+  } else if (a.base) {
+    h += '<div class="decomp"><span class="atom">' + a.name + '</span>' +
+         '<span class="hint" style="margin-left:4px">더 이상 분해되지 않는 기본 어노테이션</span></div>';
+  }
+  if (a.plus) {
+    h += '<table class="mini"><tr><th style="width:88px">추가 기능</th><td>' + a.plus + '</td></tr></table>';
+  }
+  if (a.detail) h += '<div class="note">' + a.detail + '</div>';
+  if (a.used) h += '<div class="usage">이 프로젝트에서: <code>' + a.used + '</code></div>';
+  h += '<h3 style="margin-top:20px">@Component 계층</h3><div class="tree">' + TREE_HTML + '</div>';
+  document.getElementById('an-detail').innerHTML = h;
+  bindTree();
+}
+
+var TREE_HTML =
+  '<div class="node" data-a="@Component"><span class="anno">@Component</span> <span class="cmt">— 뿌리</span></div>' +
+  '<div style="padding-left:14px">' +
+    '├─ <span class="node" data-a="@Service"><span class="anno">@Service</span> <span class="cmt">기능 차이 없음</span></span><br>' +
+    '├─ <span class="node" data-a="@Repository"><span class="anno">@Repository</span> <span class="cmt">+ 예외 변환 ★</span></span><br>' +
+    '├─ <span class="node" data-a="@Controller"><span class="anno">@Controller</span> <span class="cmt">+ 핸들러 매핑</span></span><br>' +
+    '│&nbsp;&nbsp;&nbsp;└─ <span class="node" data-a="@RestController"><span class="anno">@RestController</span> <span class="cmt">+ @ResponseBody</span></span><br>' +
+    '└─ <span class="node" data-a="@Configuration"><span class="anno">@Configuration</span> <span class="cmt">+ @Bean 프록시</span></span>' +
+  '</div>';
+
+function bindTree() {
+  document.querySelectorAll('.tree .node').forEach(function (n) {
+    n.classList.toggle('sel', anSel && anSel.name === n.dataset.a);
+    n.addEventListener('click', function () {
+      var found = ANNOS.filter(function (x) { return x.name === n.dataset.a; })[0];
+      if (found) { anSel = found; anGrid(); anDetail(found); }
+    });
+  });
+}
+
+document.getElementById('an-tree').innerHTML = TREE_HTML;
+bindTree();
+anGrid();
+</script>
+</body>
+</html>

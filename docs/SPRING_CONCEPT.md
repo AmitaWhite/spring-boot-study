@@ -1,0 +1,605 @@
+# Spring Boot 개념 정리
+
+이 프로젝트(`com.example.demo`)의 실제 코드를 예제로 삼아 정리한 문서다.
+따라 하며 확인하는 절차는 [SPRING_RUNBOOK.md](SPRING_RUNBOOK.md), 그림으로 보려면 [spring-lifecycle.html](spring-lifecycle.html)을 브라우저로 열면 된다.
+
+## 목차
+
+1. [IoC와 DI — 왜 내가 `new` 하지 않는가](#1-ioc와-di--왜-내가-new-하지-않는가)
+2. [애플리케이션 부팅 순서](#2-애플리케이션-부팅-순서)
+3. [Bean 생명주기 전 단계](#3-bean-생명주기-전-단계)
+4. [초기화 훅 3종 비교](#4-초기화-훅-3종-비교)
+5. [요청 처리 흐름 — DispatcherServlet](#5-요청-처리-흐름--dispatcherservlet)
+6. [어노테이션 지도 — 무엇 + 무엇 = 무엇](#6-어노테이션-지도--무엇--무엇--무엇)
+7. [스코프](#7-스코프)
+8. [주입 방식 3종 비교](#8-주입-방식-3종-비교)
+9. [이 프로젝트 코드 진단](#9-이-프로젝트-코드-진단)
+
+---
+
+## 1. IoC와 DI — 왜 내가 `new` 하지 않는가
+
+### 출발점이 된 코드
+
+```java
+// src/main/java/com/example/demo/coffee/DataLoader.java
+@Component
+public class DataLoader {
+    private final CoffeeRepository coffeeRepository;
+
+    public DataLoader(CoffeeRepository coffeeRepository) {   // ← 이 인자
+        this.coffeeRepository = coffeeRepository;
+    }
+
+    @PostConstruct
+    public void loadData() {
+        coffeeRepository.saveAll(List.of(new Coffee("Espresso"), ...));
+    }
+}
+```
+
+### 생성자 인자를 없애면 왜 에러가 나는가
+
+두 가지 서로 다른 실패가 있고, `final` 유무에 따라 갈린다.
+
+**(1) `final`을 유지한 채 인자를 없앤 경우 → 컴파일 에러**
+
+```java
+private final CoffeeRepository coffeeRepository;
+
+public DataLoader() { }   // coffeeRepository에 값을 넣을 방법이 없음
+```
+
+```
+error: variable coffeeRepository might not have been initialized
+```
+
+`final` 필드는 **생성자가 끝나는 시점까지 반드시 값이 할당돼야 한다**는 Java 언어 규칙이 있다. Spring과 무관하게 컴파일러가 먼저 막는다.
+
+**(2) `final`을 떼고 인자를 없앤 경우 → 런타임 NPE**
+
+```java
+private CoffeeRepository coffeeRepository;   // final 제거
+
+public DataLoader() { }                       // 컴파일은 통과
+```
+
+기동은 되지만 `@PostConstruct`가 붙은 `loadData()`에서 터진다.
+
+```
+java.lang.NullPointerException:
+  Cannot invoke "CoffeeRepository.saveAll(Iterable)" because "this.coffeeRepository" is null
+```
+
+### 그러면 직접 `new` 하면 되지 않나
+
+```java
+this.coffeeRepository = new CoffeeRepository();   // 불가능
+```
+
+`CoffeeRepository`는 **인터페이스**다.
+
+```java
+// src/main/java/com/example/demo/coffee/CoffeeRepository.java
+public interface CoffeeRepository extends CrudRepository<Coffee, String> {
+}
+```
+
+메서드 본문이 한 줄도 없는데 `findAll()`, `saveAll()`이 동작한다. Spring Data JPA가 **런타임에 구현체를 생성해서** 컨테이너에 등록해두기 때문이다. 내가 `new`로 만들 수 있는 클래스가 애초에 존재하지 않는다.
+
+> 실제 주입된 객체의 타입은 실습으로 확인할 수 있다 → `GET /lifecycle/bean-info`
+
+### 이것이 IoC(제어의 역전)
+
+| | 일반적인 코드 | Spring |
+|---|---|---|
+| 객체를 만드는 주체 | 내가 `new` | 컨테이너 |
+| 의존 객체를 넣는 주체 | 내가 인자로 전달 | 컨테이너가 주입(DI) |
+| 생명주기 관리 | 내가 (또는 GC) | 컨테이너 |
+
+**제어의 역전**은 "객체를 만들고 연결하는 제어권이 나 → 프레임워크로 넘어갔다"는 뜻이고, **의존성 주입(DI)**은 그 제어권을 행사하는 구체적 방법이다.
+
+그래서 `DataLoader`의 생성자 인자는 **"나는 `CoffeeRepository`가 필요하다"는 컨테이너를 향한 선언**이다. 인자를 지우면 그 선언이 사라지고, 컨테이너는 넣어줄 근거를 잃는다.
+
+---
+
+## 2. 애플리케이션 부팅 순서
+
+```java
+// DemoApplication.java
+@SpringBootApplication
+public class DemoApplication {
+    public static void main(String[] args) {
+        SpringApplication.run(DemoApplication.class, args);
+    }
+}
+```
+
+이 한 줄 뒤에서 벌어지는 일:
+
+| 단계 | 하는 일 | 이 프로젝트에서 |
+|---|---|---|
+| 1 | **애플리케이션 타입 판단** | classpath에 `spring-boot-starter-web`이 있음 → 서블릿 웹 애플리케이션으로 결정 |
+| 2 | **`Environment` 준비** | `application.properties` 로드 → `greeting-name=amita`, CLI 인자, 환경변수를 우선순위대로 병합 |
+| 3 | **`ApplicationContext` 생성** | `AnnotationConfigServletWebServerApplicationContext` |
+| 4 | **컴포넌트 스캔** | `@ComponentScan`이 `com.example.demo` **하위 전체**를 뒤져 `@Component` 계열을 찾음 |
+| 5 | **BeanDefinition 등록** | 아직 **객체 생성 전**. "이런 빈을 만들 것"이라는 설계도만 등록 |
+| 6 | **자동 설정 적용** | `@EnableAutoConfiguration`이 classpath를 보고 DataSource, JPA, DispatcherServlet, Jackson 등을 자동 등록 |
+| 7 | **`refresh()` — 싱글톤 미리 생성** | 여기서 실제로 객체가 만들어지고 주입된다. **3장의 생명주기가 이 안에서 일어난다** |
+| 8 | **내장 Tomcat 기동** | 8080 포트 리스닝 시작 |
+| 9 | **Runner 실행** | `ApplicationRunner` / `CommandLineRunner` 호출 |
+| 10 | **`ApplicationReadyEvent` 발행** | 완전히 준비됨 |
+
+### 컴포넌트 스캔 범위가 중요한 이유
+
+`@SpringBootApplication`이 붙은 `DemoApplication`은 `com.example.demo` 패키지에 있다.
+스캔 범위는 **이 클래스가 위치한 패키지와 그 하위 전체**다.
+
+```
+com.example.demo          ← DemoApplication (스캔 시작점)
+├── coffee                ← 스캔됨
+├── product               ← 스캔됨
+└── lifecycle             ← 스캔됨
+```
+
+만약 `com.other.something`에 `@Component`를 두면 **아무리 어노테이션이 맞아도 등록되지 않는다.** 빈을 못 찾는다는 에러의 가장 흔한 원인이다.
+
+---
+
+## 3. Bean 생명주기 전 단계
+
+부팅 7단계(`refresh()`) 안에서 **빈 하나하나마다** 아래 순서가 반복된다.
+
+```
+ ① 인스턴스화             생성자 호출
+ ② 의존성 주입            필드/세터 주입은 여기서 채워짐
+ ③ Aware 콜백             BeanNameAware, ApplicationContextAware ...
+ ④ BeanPostProcessor.before
+ ⑤ @PostConstruct
+ ⑥ InitializingBean.afterPropertiesSet()
+ ⑦ @Bean(initMethod = "...")
+ ⑧ BeanPostProcessor.after   ← AOP 프록시가 여기서 씌워진다
+ ─────────── 사용 가능 ───────────
+ ⑨ @PreDestroy
+ ⑩ DisposableBean.destroy() / @Bean(destroyMethod = "...")
+```
+
+### 각 단계 상세
+
+| 단계 | 시점 | 개입 방법 | 주의 |
+|---|---|---|---|
+| ① 인스턴스화 | 객체 생성 | **생성자 주입은 여기서 이미 완료** | 필드/세터 주입 값은 아직 `null` |
+| ② 의존성 주입 | 필드·세터 채우기 | `@Autowired` 필드/세터 | 순환참조가 여기서 해소됨 |
+| ③ Aware | 컨테이너 정보 전달 | `BeanNameAware` 등 | 프레임워크에 결합되므로 앱 코드에선 잘 안 씀 |
+| ④/⑧ BeanPostProcessor | 모든 빈 전후 가공 | `BeanPostProcessor` 구현 | **`@Transactional`, `@Async` 프록시가 ⑧에서 생성** |
+| ⑤ `@PostConstruct` | 주입 완료 직후 | 표준(`jakarta.annotation`) | **가장 권장.** 이 빈 자신의 초기화용 |
+| ⑥ `afterPropertiesSet` | ⑤ 다음 | `InitializingBean` 구현 | Spring 인터페이스에 결합됨 |
+| ⑦ `initMethod` | ⑥ 다음 | `@Bean(initMethod=...)` | **소스를 수정할 수 없는 외부 라이브러리용** |
+| ⑨ `@PreDestroy` | 종료 시작 | 표준 | prototype 스코프는 **호출되지 않음** |
+
+### ⑧이 왜 중요한가 — 프록시
+
+`@PostConstruct`(⑤)는 **프록시가 씌워지기 전(⑧ 이전)**에 실행된다.
+그래서 `@PostConstruct` 안에서 자기 자신의 `@Transactional` 메서드를 호출해도 **트랜잭션이 걸리지 않는다.**
+
+```java
+@Component
+public class Foo {
+    @PostConstruct
+    public void init() {
+        doWork();   // ⚠️ @Transactional 이 동작하지 않음 — 아직 프록시가 없다
+    }
+
+    @Transactional
+    public void doWork() { ... }
+}
+```
+
+같은 이유로 **같은 클래스 내부에서 `this.someTransactionalMethod()`를 호출하면 트랜잭션이 안 걸린다**(자기호출 문제). 프록시를 거치지 않고 원본 객체 메서드를 직접 부르기 때문이다.
+
+> 실습으로 확인 → `SPRING_RUNBOOK.md` 실습 2
+
+---
+
+## 4. 초기화 훅 3종 비교
+
+| | `@PostConstruct` | `ApplicationRunner` | `@EventListener(ApplicationReadyEvent)` |
+|---|---|---|---|
+| 실행 시점 | 그 빈 하나가 준비된 직후 | **모든 빈 + 웹 서버 기동 완료 후** | 러너까지 전부 끝난 뒤 |
+| 다른 빈 상태 | 아직 준비 안 됐을 수 있음 | 전부 준비됨 | 전부 준비됨 |
+| 프록시(AOP) | ❌ 아직 없음 | ✅ 있음 | ✅ 있음 |
+| 실행 인자 접근 | ❌ | ✅ `ApplicationArguments` | ❌ |
+| 예외 발생 시 | 기동 실패 | 기동 실패 | 기동은 성공, 로그만 남음 |
+| 용도 | **이 빈 자신의 초기화** | **애플리케이션 차원의 시작 작업** | 알림, 워밍업 등 부수 작업 |
+
+### 지금 `DataLoader`는 어떤가
+
+```java
+@PostConstruct
+public void loadData() {
+    coffeeRepository.saveAll(...);
+}
+```
+
+연습용으로는 문제없이 동작한다. 다만 **초기 데이터 적재는 "이 빈 자신의 초기화"가 아니라 "애플리케이션 차원의 시작 작업"**이므로 성격상 `ApplicationRunner` 쪽이다.
+
+`@PostConstruct`를 쓸 때의 실제 위험:
+
+- 아직 프록시가 없어 `@Transactional`이 안 걸린다 (여러 건을 원자적으로 넣어야 한다면 문제)
+- 다른 빈이 아직 준비되지 않았을 수 있다
+- 여기서 예외가 나면 기동 자체가 실패한다
+
+**권장 형태:**
+
+```java
+@Component
+public class DataLoader implements ApplicationRunner {
+    private final CoffeeRepository coffeeRepository;
+
+    public DataLoader(CoffeeRepository coffeeRepository) {
+        this.coffeeRepository = coffeeRepository;
+    }
+
+    @Override
+    public void run(ApplicationArguments args) {
+        coffeeRepository.saveAll(List.of(
+                new Coffee("Espresso"), new Coffee("Latte"), new Coffee("Cappuccino")));
+    }
+}
+```
+
+> 실행 시점 차이는 `StartupOrderRunner`가 콘솔에 직접 찍어준다 → 실습 3
+
+---
+
+## 5. 요청 처리 흐름 — DispatcherServlet
+
+기억하던 "Dispatcher 뭐시기"가 이것이다. Spring MVC의 **프론트 컨트롤러**로, 모든 HTTP 요청이 여기를 거친다.
+
+### `GET /api/coffees` 하나가 지나가는 길
+
+```
+브라우저
+  │
+  ▼
+① 내장 Tomcat            소켓 수신, HTTP 파싱 → HttpServletRequest 생성
+  ▼
+② Filter Chain           서블릿 레벨. 인코딩, CORS, Spring Security가 여기
+  ▼
+③ DispatcherServlet      모든 요청의 단일 진입점 (프론트 컨트롤러)
+  ▼
+④ HandlerMapping         "GET /api/coffees 를 누가 처리하지?"
+  │                      → RestApiDemoController.getCoffees()
+  ▼
+⑤ HandlerAdapter         찾은 핸들러를 실제로 호출할 수 있는 형태로 변환
+  ▼
+⑥ HandlerInterceptor.preHandle    Spring MVC 레벨. 인증, 로깅
+  ▼
+⑦ ArgumentResolver       @PathVariable, @RequestBody 등을 실제 값으로 변환
+  ▼
+⑧ ★ 컨트롤러 메서드      RestApiDemoController.getCoffees()
+  │                      → coffeeRepository.findAll()
+  ▼
+⑨ 반환값 처리 — 여기서 갈린다
+  │
+  ├─ @Controller      → ViewResolver → 템플릿 렌더링 → HTML
+  └─ @RestController  → HttpMessageConverter(Jackson) → JSON   ← 이 프로젝트
+  ▼
+⑩ postHandle / afterCompletion
+  ▼
+브라우저   [{"id":"...","name":"Espresso"}, ...]
+```
+
+### Filter와 Interceptor의 차이
+
+|  | Filter (②) | Interceptor (⑥) |
+|---|---|---|
+| 소속 | 서블릿 표준 | Spring MVC |
+| 위치 | DispatcherServlet **밖** | DispatcherServlet **안** |
+| 아는 것 | Request/Response만 | **어떤 컨트롤러 메서드가 처리할지** 알고 있음 |
+| 용도 | 인코딩, CORS, 보안 | 인증/인가, 로깅, 공통 모델 |
+
+### 이 프로젝트의 매핑 표
+
+| 요청 | 처리 클래스·메서드 | 반환 |
+|---|---|---|
+| `GET /api/coffees` | `RestApiDemoController.getCoffees()` | `Iterable<Coffee>` → JSON 배열 |
+| `POST /api/coffees` | `RestApiDemoController.postCoffee()` | `@RequestBody`로 JSON → `Coffee` 객체 |
+| `GET /greeting` | `GreetingController.getGreeting()` | `String` → 평문 |
+| `GET /products/{id}` | `ProductController.getProduct()` | `String` |
+| `GET /lifecycle/scope` | `LifecycleController.scope()` | `Map` → JSON |
+
+> `/actuator/mappings`로 이 표를 컨테이너에서 직접 뽑아볼 수 있다 → 실습 5
+
+---
+
+## 6. 어노테이션 지도 — 무엇 + 무엇 = 무엇
+
+핵심 질문이었던 "`@Component`에 뭘 덧붙이면 이게 되는가"에 대한 답.
+
+### 스테레오타입 계층
+
+```
+@Component  ─┬─ @Service        의미만 다름. 기능은 @Component와 동일
+             ├─ @Repository     + 예외 변환 (기능 차이 있음)
+             ├─ @Controller     + 핸들러 매핑 대상이 됨
+             └─ @Configuration  + @Bean 메서드 프록시
+```
+
+Java 어노테이션은 **다른 어노테이션 위에 겹쳐 붙일 수 있고(메타 어노테이션)**, Spring은 이를 재귀적으로 인식한다. `@Service` 정의를 열어보면 실제로 이렇게 생겼다:
+
+```java
+@Component                      // ← 여기
+public @interface Service { }
+```
+
+그래서 `@Service`가 붙은 클래스는 `@Component`가 붙은 것과 동일하게 스캔·등록된다.
+
+### 조합 공식
+
+| 조합 결과 | 구성 |
+|---|---|
+| `@RestController` | `@Controller` + `@ResponseBody` |
+| `@SpringBootApplication` | `@Configuration` + `@EnableAutoConfiguration` + `@ComponentScan` |
+| `@GetMapping` | `@RequestMapping(method = GET)` |
+| `@PostMapping` | `@RequestMapping(method = POST)` |
+| `@RestControllerAdvice` | `@ControllerAdvice` + `@ResponseBody` |
+| `@SpringBootTest` | `@BootstrapWith` + `@ExtendWith(SpringExtension)` |
+
+`@RestController`가 왜 필요한지 풀어보면:
+
+```java
+// 이 둘은 완전히 같다
+@RestController
+class A { }
+
+@Controller
+@ResponseBody
+class B { }
+```
+
+`@ResponseBody`가 없으면 반환한 `String`이 **뷰 이름**으로 해석되어 템플릿을 찾으러 간다. `@ResponseBody`가 있으면 `HttpMessageConverter`를 태워 **응답 본문 그 자체**로 쓴다.
+
+### 스테레오타입 4형제 — 진짜 차이
+
+| 어노테이션 | 실제 기능 차이 | 붙이는 곳 |
+|---|---|---|
+| `@Component` | 기준 | 어디에도 안 맞을 때 |
+| `@Service` | **없음** (순수 마커) | 비즈니스 로직 |
+| `@Repository` | **있음** — JDBC/JPA 예외를 Spring의 `DataAccessException`으로 변환 | 데이터 접근 |
+| `@Controller` | **있음** — `HandlerMapping`의 스캔 대상이 됨 | 웹 요청 처리 |
+
+`ProductRepository`에 `// @Component`가 주석으로 남아 있는데, **둘 중 아무거나 써도 빈 등록은 된다.** 다만 `@Repository`를 써야 예외 변환이 붙고, 코드를 읽는 사람에게 계층이 드러난다.
+
+### 파라미터 계열 — 값이 어디서 오는가
+
+| 어노테이션 | 값의 출처 | 예 |
+|---|---|---|
+| `@PathVariable` | URL 경로 | `/coffees/{id}` → `id` |
+| `@RequestParam` | 쿼리스트링 / 폼 | `?name=latte` |
+| `@RequestBody` | 요청 본문 (JSON) | `POST` 바디 → 객체 |
+| `@ModelAttribute` | 쿼리+폼을 객체로 바인딩 | 폼 전송 |
+| `@RequestHeader` | HTTP 헤더 | `Authorization` |
+
+`Coffee`가 `@JsonCreator` / `@JsonProperty`를 쓰는 이유가 여기 있다. `@RequestBody`로 JSON을 받을 때 Jackson이 어느 생성자로 객체를 만들지 알려주는 것이다. (`Coffee`엔 생성자가 3개라 지정이 필요하다.)
+
+### 설정 계열
+
+| 어노테이션 | 용도 |
+|---|---|
+| `@Value("${key:기본값}")` | 프로퍼티 값 하나 주입 |
+| `@ConfigurationProperties(prefix=)` | 여러 값을 객체로 묶어 주입 (타입 안전, 값이 많을 때 권장) |
+| `@Profile("dev")` | 특정 프로파일에서만 빈 등록 |
+| `@ConditionalOnMissingBean` 등 | 조건부 등록. **자동 설정의 핵심 도구** |
+
+```java
+// GreetingController.java
+@Value("${greeting-name: Mirage}")
+private String name;
+```
+
+`greeting-name`이 없으면 `Mirage`, `application.properties`에 있으면 `amita`. 우선순위는 **CLI 인자 > 환경변수 > `application.properties` > 코드의 기본값**.
+
+### 주입 제어
+
+| 어노테이션 | 용도 |
+|---|---|
+| `@Autowired` | 주입 지시. **생성자가 하나뿐이면 생략 가능** (Spring 4.3+) |
+| `@Qualifier("name")` | 같은 타입 빈이 여럿일 때 이름으로 지정 |
+| `@Primary` | 같은 타입 빈이 여럿일 때 기본으로 선택될 것 |
+| `@Lazy` | 실제로 쓰일 때까지 생성 미룸. 순환참조 회피에도 사용 |
+| `@Bean` | 메서드 반환값을 빈으로 등록 (외부 라이브러리용) |
+
+### 생명주기·기타
+
+| 어노테이션 | 용도 |
+|---|---|
+| `@PostConstruct` / `@PreDestroy` | 초기화 / 소멸 훅 |
+| `@Scope` | 빈 스코프 지정 |
+| `@Transactional` | 트랜잭션 경계. **프록시 기반이라 자기호출 시 동작 안 함** |
+| `@Entity` / `@Id` | JPA 매핑 (`jakarta.persistence`, Spring 것이 아님) |
+| `@ExceptionHandler` | 예외를 응답으로 변환 |
+
+---
+
+## 7. 스코프
+
+| 스코프 | 인스턴스 개수 | `@PreDestroy` | 용도 |
+|---|---|---|---|
+| `singleton` (기본) | 컨테이너당 1개 | ✅ | 거의 모든 경우 |
+| `prototype` | 요청할 때마다 새로 | ❌ **호출 안 됨** | 상태를 가지는 객체 |
+| `request` | HTTP 요청당 1개 | ✅ | 요청 범위 데이터 |
+| `session` | HTTP 세션당 1개 | ✅ | 로그인 정보 등 |
+
+### 싱글톤에 상태를 두면 안 되는 이유
+
+`ProductRepository`를 보자.
+
+```java
+@Repository
+public class ProductRepository {
+    private Map<Integer, Product> db = new HashMap<>();
+    private int idCounter = 1;      // ← 공유 상태
+    ...
+}
+```
+
+이 빈은 싱글톤이므로 `db`와 `idCounter`를 **모든 요청이 공유**한다.
+동시에 두 요청이 `saveProduct()`를 호출하면 `idCounter++`가 겹쳐 데이터가 덮어써질 수 있다 (`HashMap`도 스레드 안전하지 않다).
+
+연습용 인메모리 저장소로는 의도된 동작이지만, 싱글톤 빈에 가변 상태를 두면 이런 일이 생긴다는 것은 알아둬야 한다. 실무의 `@Service`/`@Repository`가 **필드로 다른 빈만 갖고 데이터를 갖지 않는** 이유가 이것이다.
+
+### prototype의 함정
+
+```java
+@Autowired
+private PrototypeCounter counter;   // ⚠️ 컨트롤러 생성 시 딱 한 번만 주입됨
+```
+
+prototype 빈을 싱글톤 빈에 그냥 주입하면, **주입 시점에 한 번 만들어진 인스턴스가 계속 재사용**되어 사실상 싱글톤이 된다. 매번 새 객체가 필요하면 `ObjectProvider`로 꺼내 써야 한다.
+
+```java
+private final ObjectProvider<PrototypeCounter> provider;
+...
+PrototypeCounter c = provider.getObject();   // 호출할 때마다 새 인스턴스
+```
+
+> 실습으로 확인 → `GET /lifecycle/scope`
+
+---
+
+## 8. 주입 방식 3종 비교
+
+```java
+// ① 생성자 주입 — 권장
+@Component
+public class A {
+    private final B b;
+    public A(B b) { this.b = b; }        // @Autowired 생략 가능
+}
+
+// ② 필드 주입
+@Component
+public class A {
+    @Autowired private B b;
+}
+
+// ③ 세터 주입
+@Component
+public class A {
+    private B b;
+    @Autowired public void setB(B b) { this.b = b; }
+}
+```
+
+| | 생성자 | 필드 | 세터 |
+|---|---|---|---|
+| `final` 사용 | ✅ | ❌ | ❌ |
+| 불변 보장 | ✅ | ❌ | ❌ |
+| 순수 Java로 테스트 | ✅ `new A(mockB)` | ❌ 리플렉션 필요 | △ |
+| 순환참조 발견 시점 | **기동 시 즉시 실패** | 런타임까지 숨음 | 런타임까지 숨음 |
+| 의존성 과다 감지 | ✅ 생성자가 길어져 눈에 띔 | ❌ 무한정 늘려도 티 안 남 | ❌ |
+| 코드 길이 | 길다 (Lombok `@RequiredArgsConstructor`로 해결) | 짧다 | 중간 |
+
+**생성자 주입을 쓰는 이유는 `final`을 쓸 수 있어서**다. `final`이면 객체가 만들어진 순간 의존성이 확정되고 이후 바뀌지 않는다.
+
+### 순환참조
+
+```java
+@Component class A { A(B b) {...} }
+@Component class B { B(A a) {...} }
+```
+
+생성자 주입에서는 A를 만들려면 B가, B를 만들려면 A가 필요해 **기동 자체가 실패한다.**
+
+```
+The dependencies of some of the beans in the application context form a cycle:
+┌─────┐
+|  a defined in file [A.class]
+↑     ↓
+|  b defined in file [B.class]
+└─────┘
+```
+
+기동 실패는 나쁜 게 아니라 **설계 문제를 배포 전에 알려주는 신호**다. 필드 주입이면 이게 조용히 통과되어 런타임에 터진다.
+
+Spring Boot 2.6부터 순환참조는 기본 금지다. 임시 회피는 `@Lazy`지만, 근본 해결은 공통 로직을 제3의 빈으로 분리하는 것이다.
+
+> 실습으로 재현 → 실습 9
+
+---
+
+## 9. 이 프로젝트 코드 진단
+
+### ✅ 1. `@Autowired` 필드 + 생성자 중복 — **정리 완료**
+
+원래 `ProductService`와 `ProductController`는 이런 형태였다.
+
+```java
+@Service
+public class ProductService {
+    @Autowired                                    // ← 불필요
+    private ProductRepository productRepository;
+
+    ProductService(ProductRepository productRepository) {
+        this.productRepository = productRepository;
+    }
+}
+```
+
+**동작에는 문제가 없었지만** 두 주입 방식이 섞여 있었다.
+
+실제 벌어지던 일: 생성자가 먼저 실행되어 값이 채워지고(생명주기 ①), 그 다음 `@Autowired` 필드 주입 단계(②)에서 **같은 빈이 한 번 더 대입**된다. 결과가 같아 티가 안 날 뿐 중복 작업이다.
+
+**현재 코드 (정리 후):**
+
+```java
+@Service
+public class ProductService {
+    private final ProductRepository productRepository;   // final 추가
+
+    ProductService(ProductRepository productRepository) {  // @Autowired 생략 (생성자 1개)
+        this.productRepository = productRepository;
+    }
+}
+```
+
+`@Autowired`를 지우고 `final`을 붙여 `DataLoader`와 동일한 형태가 됐고, 의존성이 불변으로 고정됐다.
+
+**왜 `@Autowired`를 지워도 되는가** — 생성자가 하나뿐이면 Spring 4.3+부터 자동으로 그 생성자를 주입에 쓴다. `DataLoader`가 `@Autowired` 없이도 주입받는 것과 같은 이유다.
+
+> 이 변경으로 동작이 달라지지 않는다는 것은 `/products/1`, `/note` 응답과
+> `/actuator/beans`의 `dependencies` 값이 그대로임으로 확인했다.
+
+### ⚠️ 2. `ProductRepository`의 `// @Component` 주석
+
+```java
+// @Component
+@Repository
+public class ProductRepository { ... }
+```
+
+6장에서 본 대로 **둘 다 등록은 되지만** `@Repository`가 맞다. 예외 변환이 붙고 계층이 드러난다. 주석은 지워도 된다.
+
+### 💡 3. `DataLoader`의 `@PostConstruct`
+
+4장 참고. 연습용으론 동작하지만 `ApplicationRunner`가 성격에 맞다.
+
+### 💡 4. `Coffee.java`에 두 클래스가 들어 있음
+
+`Coffee.java` 안에 `@Entity Coffee`와 `@RestController RestApiDemoController`가 같이 있다. 컴파일은 되지만(package-private) 엔티티와 컨트롤러는 역할이 완전히 달라 파일을 분리하는 편이 낫다.
+
+### 💡 5. `Product`는 빈이 아니다
+
+`Product`에는 어노테이션이 없다. **이건 올바르다.** `Product`는 데이터를 담는 값 객체(DTO/도메인)이지 컨테이너가 관리할 서비스가 아니다.
+
+> **빈으로 만들 것 vs 만들지 말 것**
+> - 빈: 서비스, 리포지토리, 컨트롤러, 설정 — 애플리케이션당 하나면 충분한 **기능 제공자**
+> - 빈 아님: DTO, 엔티티, 요청/응답 객체 — 요청마다 새로 만들어지는 **데이터 운반체**
+
+---
+
+## 다음
+
+- 직접 실행하며 확인 → [SPRING_RUNBOOK.md](SPRING_RUNBOOK.md)
+- 그림으로 보기 → [spring-lifecycle.html](spring-lifecycle.html) (브라우저로 열기)
