@@ -1,4 +1,4 @@
-package com.example.demo.lifecycle;
+package com.example.demo.notes.lifecycle;
 
 /**
  * 클래스 자체에는 어떤 Spring 어노테이션도 없다.

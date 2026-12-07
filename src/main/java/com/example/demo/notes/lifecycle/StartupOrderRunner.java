@@ -1,4 +1,4 @@
-package com.example.demo.lifecycle;
+package com.example.demo.notes.lifecycle;
 
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;

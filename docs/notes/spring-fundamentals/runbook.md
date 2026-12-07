@@ -1,6 +1,6 @@
 # Spring Boot 실습 런북
 
-[SPRING_CONCEPT.md](SPRING_CONCEPT.md)의 내용을 **직접 실행해서 확인**하는 절차다.
+[concept.md](concept.md)의 내용을 **직접 실행해서 확인**하는 절차다.
 아래 기대 출력은 전부 이 프로젝트에서 실제로 실행해 받은 값이다.
 
 ## 사전 준비
@@ -20,9 +20,11 @@ export JAVA_HOME=~/.sdkman/candidates/java/17.0.18-amzn
 ```
 
 > **포트 8080이 이미 사용 중이라면** — IDE에서 이미 앱을 띄워둔 경우다. 기존 것을 끄거나, 다른 포트로 실행한다.
+>
 > ```bash
 > ./gradlew bootRun --args='--server.port=8081'
 > ```
+>
 > 이 문서의 예시는 **8080** 기준이다. 다른 포트를 쓴다면 URL을 바꿔 읽으면 된다.
 
 ### 포트를 점유한 프로세스 확인
@@ -35,7 +37,7 @@ lsof -nP -iTCP:8080 -sTCP:LISTEN
 
 ## 실습 1 — 생성자 인자를 없애면 무슨 일이 생기는가
 
-**목표** — `DataLoader`의 생성자 주입이 왜 필수인지 두 가지 실패로 확인한다. ([개념 1장](SPRING_CONCEPT.md#1-ioc와-di--왜-내가-new-하지-않는가))
+**목표** — `DataLoader`의 생성자 주입이 왜 필수인지 두 가지 실패로 확인한다. ([개념 1장](concept.md#1-ioc와-di--왜-내가-new-하지-않는가))
 
 ### 1-A. `final`을 유지한 채 인자 제거 → 컴파일 에러
 
@@ -54,7 +56,7 @@ public DataLoader() {          // ← 인자 제거
 
 **기대 출력**
 
-```
+```text
 DataLoader.java:15: error: variable coffeeRepository might not have been initialized
 ```
 
@@ -75,7 +77,7 @@ public DataLoader() {
 
 **기대 출력**
 
-```
+```text
 APPLICATION FAILED TO START
 ...
 java.lang.NullPointerException: Cannot invoke
@@ -86,6 +88,7 @@ java.lang.NullPointerException: Cannot invoke
 **왜** — 컨테이너가 값을 넣어줄 통로(생성자 인자)가 사라졌으니 필드는 `null`이다. 그 상태로 `@PostConstruct`의 `loadData()`가 실행돼 터진다.
 
 > ⚠️ **확인 후 반드시 원래대로 되돌린다.**
+>
 > ```java
 > private final CoffeeRepository coffeeRepository;
 >
@@ -98,7 +101,7 @@ java.lang.NullPointerException: Cannot invoke
 
 ## 실습 2 — Bean 생명주기 순서를 로그로 본다
 
-**목표** — 생성자 → Aware → `@PostConstruct` → `afterPropertiesSet` 순서를 눈으로 확인한다. ([개념 3장](SPRING_CONCEPT.md#3-bean-생명주기-전-단계))
+**목표** — 생성자 → Aware → `@PostConstruct` → `afterPropertiesSet` 순서를 눈으로 확인한다. ([개념 3장](concept.md#3-bean-생명주기-전-단계))
 
 ```bash
 ./gradlew bootRun | grep -E "LIFECYCLE|STARTUP"
@@ -106,7 +109,7 @@ java.lang.NullPointerException: Cannot invoke
 
 **실제 출력**
 
-```
+```text
 [LIFECYCLE] LifecycleDemoBean 1. 생성자 실행 — coffeeRepository = $Proxy129
 [LIFECYCLE] LifecycleDemoBean 2. BeanNameAware.setBeanName() — 컨테이너가 부여한 이름 = lifecycleDemoBean
 [LIFECYCLE] LifecycleDemoBean 3. @PostConstruct — 의존성 주입 완료 직후
@@ -127,7 +130,7 @@ java.lang.NullPointerException: Cannot invoke
 
 앱을 `Ctrl+C`로 끄면:
 
-```
+```text
 [LIFECYCLE] InitMethodDemoBean @Bean(destroyMethod="tearDown") 실행
 [LIFECYCLE] LifecycleDemoBean 5. @PreDestroy — 컨테이너 종료 시작
 [LIFECYCLE] LifecycleDemoBean 6. DisposableBean.destroy() — @PreDestroy 다음
@@ -139,7 +142,7 @@ java.lang.NullPointerException: Cannot invoke
 
 ## 실습 3 — `@PostConstruct` vs `ApplicationRunner` 실행 시점
 
-**목표** — 초기화 훅 3종의 순서와 "웹 서버 기동 전/후" 경계를 확인한다. ([개념 4장](SPRING_CONCEPT.md#4-초기화-훅-3종-비교))
+**목표** — 초기화 훅 3종의 순서와 "웹 서버 기동 전/후" 경계를 확인한다. ([개념 4장](concept.md#4-초기화-훅-3종-비교))
 
 ```bash
 ./gradlew bootRun | grep -E "STARTUP|Tomcat started|Started DemoApplication"
@@ -147,7 +150,7 @@ java.lang.NullPointerException: Cannot invoke
 
 **실제 출력**
 
-```
+```text
 [STARTUP] (A) @PostConstruct — 컨텍스트 준비 중, 웹 서버 아직 없음
 ... Tomcat started on port 8080 (http) with context path '/'
 ... Started DemoApplication in 4.652 seconds
@@ -211,7 +214,7 @@ for k in ['productRepository','productService']:
 
 **실제 출력**
 
-```
+```text
 productRepository    com.example.demo.product.ProductRepository$$SpringCGLIB$$0
 productService       com.example.demo.product.ProductService
 ```
@@ -234,7 +237,7 @@ curl -s localhost:8080/lifecycle/beans
   "우리가_만든_빈": {
     "dataLoader": "com.example.demo.coffee.DataLoader",
     "coffeeRepository": "com.example.demo.coffee.CoffeeRepository",
-    "lifecycleConfig": "com.example.demo.lifecycle.LifecycleConfig$$SpringCGLIB$$0",
+    "lifecycleConfig": "com.example.demo.notes.lifecycle.LifecycleConfig$$SpringCGLIB$$0",
     "productRepository": "com.example.demo.product.ProductRepository$$SpringCGLIB$$0",
     "productService": "com.example.demo.product.ProductService",
     ...
@@ -248,7 +251,7 @@ curl -s localhost:8080/lifecycle/beans
 
 ## 실습 5 — HandlerMapping이 들고 있는 URL 표
 
-**목표** — DispatcherServlet이 "이 URL은 누가 처리하지?"를 어떻게 아는지 확인한다. ([개념 5장](SPRING_CONCEPT.md#5-요청-처리-흐름--dispatcherservlet))
+**목표** — DispatcherServlet이 "이 URL은 누가 처리하지?"를 어떻게 아는지 확인한다. ([개념 5장](concept.md#5-요청-처리-흐름--dispatcherservlet))
 
 ```bash
 curl -s localhost:8080/actuator/mappings | python3 -c "
@@ -263,7 +266,7 @@ for m in d:
 
 **실제 출력**
 
-```
+```text
 {GET [/api/coffees]}              -> coffee.RestApiDemoController#getCoffees()
 {GET [/api/coffees/{id}]}         -> coffee.RestApiDemoController#getCoffeeById(String)
 {POST [/api/coffees]}             -> coffee.RestApiDemoController#postCoffee(Coffee)
@@ -291,7 +294,7 @@ curl -s localhost:8080/api/coffees
 
 **실제 출력 (앱 콘솔)**
 
-```
+```text
 TRACE o.s.web.servlet.DispatcherServlet : GET "/api/coffees", parameters={}, headers={masked} in DispatcherServlet 'dispatcherServlet'
 Hibernate: select c1_0.id,c1_0.name from coffee c1_0
 TRACE o.s.web.servlet.DispatcherServlet : No view rendering, null ModelAndView returned.
@@ -319,7 +322,7 @@ DEBUG o.s.web.servlet.DispatcherServlet : Completed 200 OK
 curl -s -o /dev/null -w "%{http_code}\n" localhost:8080/nope
 ```
 
-```
+```text
 404
 ```
 
@@ -329,7 +332,7 @@ curl -s -o /dev/null -w "%{http_code}\n" localhost:8080/nope
 
 ## 실습 7 — 스코프 비교
 
-**목표** — 싱글톤과 프로토타입의 인스턴스 생성 차이를 확인한다. ([개념 7장](SPRING_CONCEPT.md#7-스코프))
+**목표** — 싱글톤과 프로토타입의 인스턴스 생성 차이를 확인한다. ([개념 7장](concept.md#7-스코프))
 
 ```bash
 curl -s localhost:8080/lifecycle/scope
@@ -365,12 +368,12 @@ curl -s localhost:8080/lifecycle/scope
 
 **읽는 법**
 
-| 관찰 | 의미 |
-|---|---|
+| 관찰                                                   | 의미                                                        |
+| ------------------------------------------------------ | ----------------------------------------------------------- |
 | singleton의 `identityHashCode`가 두 번 다 `1280821776` | 컨테이너에 **딱 하나**만 존재. 모든 요청이 같은 객체를 공유 |
-| singleton의 `hitCount`가 1 → 2로 누적 | **싱글톤에 상태를 두면 요청 간에 값이 섞인다** |
-| prototype `같은객체인가: false` | 한 요청 안에서 두 번 꺼냈을 뿐인데 서로 다른 객체 |
-| prototype 총개수가 2 → 4 | 꺼낼 때마다 새로 생성 |
+| singleton의 `hitCount`가 1 → 2로 누적                  | **싱글톤에 상태를 두면 요청 간에 값이 섞인다**              |
+| prototype `같은객체인가: false`                        | 한 요청 안에서 두 번 꺼냈을 뿐인데 서로 다른 객체           |
+| prototype 총개수가 2 → 4                               | 꺼낼 때마다 새로 생성                                       |
 
 **소멸 콜백** — 앱을 종료해도 `PrototypeCounter`는 소멸 로그를 남기지 않는다. 컨테이너는 프로토타입 빈을 **만들어주기만 하고 이후 관리하지 않기 때문**이다. 정리가 필요한 자원(커넥션 등)을 프로토타입으로 두면 안 되는 이유다.
 
@@ -386,7 +389,7 @@ curl -s localhost:8080/lifecycle/scope
 curl -s localhost:8080/greeting
 ```
 
-```
+```text
 amita
 ```
 
@@ -402,7 +405,7 @@ amita
 curl -s localhost:8080/greeting
 ```
 
-```
+```text
 hello-cli
 ```
 
@@ -435,7 +438,7 @@ curl -s localhost:8080/actuator/env/greeting-name | python3 -m json.tool
 
 **우선순위 요약**
 
-```
+```text
 CLI 인자  >  환경변수  >  application.properties  >  @Value의 기본값
 ```
 
@@ -443,14 +446,14 @@ CLI 인자  >  환경변수  >  application.properties  >  @Value의 기본값
 
 ## 실습 9 — 순환참조 재현
 
-**목표** — 생성자 주입이 순환참조를 **기동 시점에** 잡아준다는 것을 확인한다. ([개념 8장](SPRING_CONCEPT.md#8-주입-방식-3종-비교))
+**목표** — 생성자 주입이 순환참조를 **기동 시점에** 잡아준다는 것을 확인한다. ([개념 8장](concept.md#8-주입-방식-3종-비교))
 
 > 이 실습은 **애플리케이션 기동을 실패시킨다.** 확인 후 파일을 삭제한다.
 
-`src/main/java/com/example/demo/lifecycle/CycleDemo.java`를 새로 만든다.
+`src/main/java/com/example/demo/notes/lifecycle/CycleDemo.java`를 새로 만든다.
 
 ```java
-package com.example.demo.lifecycle;
+package com.example.demo.notes.lifecycle;
 
 import org.springframework.stereotype.Component;
 
@@ -473,7 +476,7 @@ class Beta {
 
 **기대 출력**
 
-```
+```text
 ***************************
 APPLICATION FAILED TO START
 ***************************
@@ -539,13 +542,13 @@ class Alpha {
 
 **목표** — JPA가 만든 테이블과 `DataLoader`가 넣은 데이터를 SQL로 직접 본다.
 
-브라우저에서 http://localhost:8080/h2-console 접속 후:
+브라우저에서 <http://localhost:8080/h2-console> 접속 후:
 
-| 항목 | 값 |
-|---|---|
-| JDBC URL | `jdbc:h2:mem:demodb` |
-| User Name | `sa` |
-| Password | (비움) |
+| 항목      | 값                   |
+| --------- | -------------------- |
+| JDBC URL  | `jdbc:h2:mem:demodb` |
+| User Name | `sa`                 |
+| Password  | (비움)               |
 
 ```sql
 SELECT * FROM COFFEE;
@@ -562,7 +565,7 @@ SELECT * FROM COFFEE;
 실습이 끝나면 아래를 지워도 기존 기능은 그대로 동작한다.
 
 ```bash
-rm -rf src/main/java/com/example/demo/lifecycle
+rm -rf src/main/java/com/example/demo/notes/lifecycle
 ```
 
 `application.properties`의 `# 학습용 설정` 아래 블록도 함께 지운다.
@@ -572,5 +575,5 @@ rm -rf src/main/java/com/example/demo/lifecycle
 
 ## 참고
 
-- 개념 정리 → [SPRING_CONCEPT.md](SPRING_CONCEPT.md)
-- 그림으로 보기 → [spring-lifecycle.html](spring-lifecycle.html)
+- 개념 정리 → [concept.md](concept.md)
+- 그림으로 보기 → [visual.html](visual.html)

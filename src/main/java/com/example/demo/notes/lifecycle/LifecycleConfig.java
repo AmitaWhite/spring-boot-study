@@ -1,4 +1,4 @@
-package com.example.demo.lifecycle;
+package com.example.demo.notes.lifecycle;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;

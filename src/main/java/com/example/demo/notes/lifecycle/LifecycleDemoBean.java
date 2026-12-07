@@ -1,4 +1,4 @@
-package com.example.demo.lifecycle;
+package com.example.demo.notes.lifecycle;
 
 import org.springframework.beans.factory.BeanNameAware;
 import org.springframework.beans.factory.DisposableBean;

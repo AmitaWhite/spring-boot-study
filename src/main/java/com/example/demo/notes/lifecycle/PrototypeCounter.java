@@ -1,4 +1,4 @@
-package com.example.demo.lifecycle;
+package com.example.demo.notes.lifecycle;
 
 import java.util.concurrent.atomic.AtomicInteger;
 

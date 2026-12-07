@@ -1,6 +1,7 @@
 # Spring Playground
 
-여러 책과 자료로 학습한 Spring / Spring Boot 개념을 **직접 실행해서 확인**하며 정리하는 연습용 프로젝트다.
+「처음부터 제대로 배우는 스프링부트」를 따라가며 만든 프로젝트에, 책 밖에서 파고든 주제와
+현업에서 생긴 고민까지 **직접 실행해서 확인**하며 정리해 나가는 학습 레포다.
 
 - **Spring Boot** 3.5.15
 - **Java** 17
@@ -11,16 +12,22 @@
 
 ## 학습 자료
 
-| 문서 | 내용 |
-|---|---|
-| [docs/SPRING_CONCEPT.md](docs/SPRING_CONCEPT.md) | 개념 정리 — IoC/DI, Bean 생명주기, DispatcherServlet, 어노테이션 조합, 스코프 |
-| [docs/SPRING_RUNBOOK.md](docs/SPRING_RUNBOOK.md) | 실습 10개 — 직접 실행하며 확인하는 절차 |
-| [docs/spring-lifecycle.html](docs/spring-lifecycle.html) | 인터랙티브 시각화 (브라우저로 열기) |
+전체 목차는 **[docs/README.md](docs/README.md)**.
+
+```text
+docs/
+├── book/     책 진도 (장 순서)
+└── notes/    주제별 노트 — 주제마다 concept.md · runbook.md · visual.html
+```
+
+| 주제                                                             | 문서                                                                                                                                                               |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Spring 기초 — IoC/DI, 빈 생명주기, DispatcherServlet, 어노테이션 | [concept](docs/notes/spring-fundamentals/concept.md) · [runbook](docs/notes/spring-fundamentals/runbook.md) · [visual](docs/notes/spring-fundamentals/visual.html) |
 
 시각화 페이지는 의존성이 없는 단일 HTML이라 클론 후 바로 열면 된다.
 
 ```bash
-open docs/spring-lifecycle.html
+open docs/notes/spring-fundamentals/visual.html
 ```
 
 ---
@@ -49,41 +56,41 @@ JAVA_HOME=$(/usr/libexec/java_home -v 17) ./gradlew bootRun
 
 ### coffee — JPA + `CrudRepository`
 
-| 메서드 | 경로 | 설명 |
-|---|---|---|
-| `GET` | `/api/coffees` | 전체 조회 |
-| `GET` | `/api/coffees/{id}` | 단건 조회 |
-| `POST` | `/api/coffees` | 등록 |
-| `PUT` | `/api/coffees/{id}` | 수정 (없으면 201) |
-| `DELETE` | `/api/coffees/{id}` | 삭제 |
-| `GET` | `/greeting` | `@Value` 프로퍼티 주입 확인 |
+| 메서드   | 경로                | 설명                        |
+| -------- | ------------------- | --------------------------- |
+| `GET`    | `/api/coffees`      | 전체 조회                   |
+| `GET`    | `/api/coffees/{id}` | 단건 조회                   |
+| `POST`   | `/api/coffees`      | 등록                        |
+| `PUT`    | `/api/coffees/{id}` | 수정 (없으면 201)           |
+| `DELETE` | `/api/coffees/{id}` | 삭제                        |
+| `GET`    | `/greeting`         | `@Value` 프로퍼티 주입 확인 |
 
 ### product — 인메모리 `Map` 기반 3계층
 
-| 메서드 | 경로 | 설명 |
-|---|---|---|
-| `GET` | `/products/{id}` | 상품명 조회 |
-| `GET` | `/productsDetail/{id}` | 상품 상세 |
-| `POST` | `/products` | 등록 |
-| `GET` | `/note` | Repository 직접 호출 |
+| 메서드 | 경로                   | 설명                 |
+| ------ | ---------------------- | -------------------- |
+| `GET`  | `/products/{id}`       | 상품명 조회          |
+| `GET`  | `/productsDetail/{id}` | 상품 상세            |
+| `POST` | `/products`            | 등록                 |
+| `GET`  | `/note`                | Repository 직접 호출 |
 
 ### lifecycle — 학습 전용
 
-| 메서드 | 경로 | 설명 |
-|---|---|---|
-| `GET` | `/lifecycle/scope` | 싱글톤 vs 프로토타입 인스턴스 비교 |
-| `GET` | `/lifecycle/bean-info` | 주입된 객체의 실제 런타임 타입 |
-| `GET` | `/lifecycle/beans` | 컨테이너에 등록된 빈 목록 |
+| 메서드 | 경로                   | 설명                               |
+| ------ | ---------------------- | ---------------------------------- |
+| `GET`  | `/lifecycle/scope`     | 싱글톤 vs 프로토타입 인스턴스 비교 |
+| `GET`  | `/lifecycle/bean-info` | 주입된 객체의 실제 런타임 타입     |
+| `GET`  | `/lifecycle/beans`     | 컨테이너에 등록된 빈 목록          |
 
 ### 컨테이너 들여다보기 (Actuator)
 
-| 경로 | 설명 |
-|---|---|
-| `/actuator/beans` | 등록된 모든 빈과 의존 관계 |
-| `/actuator/mappings` | URL → 핸들러 메서드 매핑 표 |
-| `/actuator/env` | 프로퍼티와 그 출처·우선순위 |
-| `/actuator/conditions` | 자동 설정이 적용/미적용된 이유 |
-| `/h2-console` | JDBC URL `jdbc:h2:mem:demodb`, User `sa`, 비밀번호 없음 |
+| 경로                   | 설명                                                    |
+| ---------------------- | ------------------------------------------------------- |
+| `/actuator/beans`      | 등록된 모든 빈과 의존 관계                              |
+| `/actuator/mappings`   | URL → 핸들러 메서드 매핑 표                             |
+| `/actuator/env`        | 프로퍼티와 그 출처·우선순위                             |
+| `/actuator/conditions` | 자동 설정이 적용/미적용된 이유                          |
+| `/h2-console`          | JDBC URL `jdbc:h2:mem:demodb`, User `sa`, 비밀번호 없음 |
 
 > ⚠️ `application.properties`의 actuator 노출 설정과 `management.endpoint.env.show-values=ALWAYS`는
 > **학습용**이다. 내부 구조와 설정값이 그대로 드러나므로 운영 환경에서는 켜면 안 된다.
@@ -92,12 +99,13 @@ JAVA_HOME=$(/usr/libexec/java_home -v 17) ./gradlew bootRun
 
 ## 패키지 구조
 
-```
+```text
 com.example.demo
-├── coffee      JPA + Spring Data 리포지토리
-├── product     인메모리 3계층 (@Repository / @Service / @RestController)
-└── lifecycle   생명주기·스코프 실습 전용 (삭제해도 나머지는 동작)
+├── coffee          책 실습 — JPA + Spring Data 리포지토리
+├── product         책 실습 — 인메모리 3계층 (@Repository / @Service / @RestController)
+└── notes           주제별 노트의 예제 코드
+    └── lifecycle   생명주기·스코프 실습 (삭제해도 나머지는 동작)
 ```
 
-`lifecycle` 패키지는 학습이 끝나면 통째로 지워도 된다. 자세한 내용은
-[해당 패키지 README](src/main/java/com/example/demo/lifecycle/README.md) 참고.
+`notes/` 아래 패키지는 각각 독립적이라 하나씩 지워도 나머지는 동작한다.
+`lifecycle`에 대한 자세한 내용은 [해당 패키지 README](src/main/java/com/example/demo/notes/lifecycle/README.md) 참고.

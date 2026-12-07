@@ -1,7 +1,7 @@
 # Spring Boot 개념 정리
 
 이 프로젝트(`com.example.demo`)의 실제 코드를 예제로 삼아 정리한 문서다.
-따라 하며 확인하는 절차는 [SPRING_RUNBOOK.md](SPRING_RUNBOOK.md), 그림으로 보려면 [spring-lifecycle.html](spring-lifecycle.html)을 브라우저로 열면 된다.
+따라 하며 확인하는 절차는 [runbook.md](runbook.md), 그림으로 보려면 [visual.html](visual.html)을 브라우저로 열면 된다.
 
 ## 목차
 
@@ -50,7 +50,7 @@ private final CoffeeRepository coffeeRepository;
 public DataLoader() { }   // coffeeRepository에 값을 넣을 방법이 없음
 ```
 
-```
+```text
 error: variable coffeeRepository might not have been initialized
 ```
 
@@ -66,7 +66,7 @@ public DataLoader() { }                       // 컴파일은 통과
 
 기동은 되지만 `@PostConstruct`가 붙은 `loadData()`에서 터진다.
 
-```
+```text
 java.lang.NullPointerException:
   Cannot invoke "CoffeeRepository.saveAll(Iterable)" because "this.coffeeRepository" is null
 ```
@@ -91,11 +91,11 @@ public interface CoffeeRepository extends CrudRepository<Coffee, String> {
 
 ### 이것이 IoC(제어의 역전)
 
-| | 일반적인 코드 | Spring |
-|---|---|---|
-| 객체를 만드는 주체 | 내가 `new` | 컨테이너 |
+|                       | 일반적인 코드    | Spring              |
+| --------------------- | ---------------- | ------------------- |
+| 객체를 만드는 주체    | 내가 `new`       | 컨테이너            |
 | 의존 객체를 넣는 주체 | 내가 인자로 전달 | 컨테이너가 주입(DI) |
-| 생명주기 관리 | 내가 (또는 GC) | 컨테이너 |
+| 생명주기 관리         | 내가 (또는 GC)   | 컨테이너            |
 
 **제어의 역전**은 "객체를 만들고 연결하는 제어권이 나 → 프레임워크로 넘어갔다"는 뜻이고, **의존성 주입(DI)**은 그 제어권을 행사하는 구체적 방법이다.
 
@@ -117,25 +117,25 @@ public class DemoApplication {
 
 이 한 줄 뒤에서 벌어지는 일:
 
-| 단계 | 하는 일 | 이 프로젝트에서 |
-|---|---|---|
-| 1 | **애플리케이션 타입 판단** | classpath에 `spring-boot-starter-web`이 있음 → 서블릿 웹 애플리케이션으로 결정 |
-| 2 | **`Environment` 준비** | `application.properties` 로드 → `greeting-name=amita`, CLI 인자, 환경변수를 우선순위대로 병합 |
-| 3 | **`ApplicationContext` 생성** | `AnnotationConfigServletWebServerApplicationContext` |
-| 4 | **컴포넌트 스캔** | `@ComponentScan`이 `com.example.demo` **하위 전체**를 뒤져 `@Component` 계열을 찾음 |
-| 5 | **BeanDefinition 등록** | 아직 **객체 생성 전**. "이런 빈을 만들 것"이라는 설계도만 등록 |
-| 6 | **자동 설정 적용** | `@EnableAutoConfiguration`이 classpath를 보고 DataSource, JPA, DispatcherServlet, Jackson 등을 자동 등록 |
-| 7 | **`refresh()` — 싱글톤 미리 생성** | 여기서 실제로 객체가 만들어지고 주입된다. **3장의 생명주기가 이 안에서 일어난다** |
-| 8 | **내장 Tomcat 기동** | 8080 포트 리스닝 시작 |
-| 9 | **Runner 실행** | `ApplicationRunner` / `CommandLineRunner` 호출 |
-| 10 | **`ApplicationReadyEvent` 발행** | 완전히 준비됨 |
+| 단계 | 하는 일                            | 이 프로젝트에서                                                                                          |
+| ---- | ---------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| 1    | **애플리케이션 타입 판단**         | classpath에 `spring-boot-starter-web`이 있음 → 서블릿 웹 애플리케이션으로 결정                           |
+| 2    | **`Environment` 준비**             | `application.properties` 로드 → `greeting-name=amita`, CLI 인자, 환경변수를 우선순위대로 병합            |
+| 3    | **`ApplicationContext` 생성**      | `AnnotationConfigServletWebServerApplicationContext`                                                     |
+| 4    | **컴포넌트 스캔**                  | `@ComponentScan`이 `com.example.demo` **하위 전체**를 뒤져 `@Component` 계열을 찾음                      |
+| 5    | **BeanDefinition 등록**            | 아직 **객체 생성 전**. "이런 빈을 만들 것"이라는 설계도만 등록                                           |
+| 6    | **자동 설정 적용**                 | `@EnableAutoConfiguration`이 classpath를 보고 DataSource, JPA, DispatcherServlet, Jackson 등을 자동 등록 |
+| 7    | **`refresh()` — 싱글톤 미리 생성** | 여기서 실제로 객체가 만들어지고 주입된다. **3장의 생명주기가 이 안에서 일어난다**                        |
+| 8    | **내장 Tomcat 기동**               | 8080 포트 리스닝 시작                                                                                    |
+| 9    | **Runner 실행**                    | `ApplicationRunner` / `CommandLineRunner` 호출                                                           |
+| 10   | **`ApplicationReadyEvent` 발행**   | 완전히 준비됨                                                                                            |
 
 ### 컴포넌트 스캔 범위가 중요한 이유
 
 `@SpringBootApplication`이 붙은 `DemoApplication`은 `com.example.demo` 패키지에 있다.
 스캔 범위는 **이 클래스가 위치한 패키지와 그 하위 전체**다.
 
-```
+```text
 com.example.demo          ← DemoApplication (스캔 시작점)
 ├── coffee                ← 스캔됨
 ├── product               ← 스캔됨
@@ -150,32 +150,32 @@ com.example.demo          ← DemoApplication (스캔 시작점)
 
 부팅 7단계(`refresh()`) 안에서 **빈 하나하나마다** 아래 순서가 반복된다.
 
-```
- ① 인스턴스화             생성자 호출
- ② 의존성 주입            필드/세터 주입은 여기서 채워짐
- ③ Aware 콜백             BeanNameAware, ApplicationContextAware ...
- ④ BeanPostProcessor.before
- ⑤ @PostConstruct
- ⑥ InitializingBean.afterPropertiesSet()
- ⑦ @Bean(initMethod = "...")
- ⑧ BeanPostProcessor.after   ← AOP 프록시가 여기서 씌워진다
- ─────────── 사용 가능 ───────────
- ⑨ @PreDestroy
- ⑩ DisposableBean.destroy() / @Bean(destroyMethod = "...")
+```text
+① 인스턴스화             생성자 호출
+② 의존성 주입            필드/세터 주입은 여기서 채워짐
+③ Aware 콜백             BeanNameAware, ApplicationContextAware ...
+④ BeanPostProcessor.before
+⑤ @PostConstruct
+⑥ InitializingBean.afterPropertiesSet()
+⑦ @Bean(initMethod = "...")
+⑧ BeanPostProcessor.after   ← AOP 프록시가 여기서 씌워진다
+─────────── 사용 가능 ───────────
+⑨ @PreDestroy
+⑩ DisposableBean.destroy() / @Bean(destroyMethod = "...")
 ```
 
 ### 각 단계 상세
 
-| 단계 | 시점 | 개입 방법 | 주의 |
-|---|---|---|---|
-| ① 인스턴스화 | 객체 생성 | **생성자 주입은 여기서 이미 완료** | 필드/세터 주입 값은 아직 `null` |
-| ② 의존성 주입 | 필드·세터 채우기 | `@Autowired` 필드/세터 | 순환참조가 여기서 해소됨 |
-| ③ Aware | 컨테이너 정보 전달 | `BeanNameAware` 등 | 프레임워크에 결합되므로 앱 코드에선 잘 안 씀 |
-| ④/⑧ BeanPostProcessor | 모든 빈 전후 가공 | `BeanPostProcessor` 구현 | **`@Transactional`, `@Async` 프록시가 ⑧에서 생성** |
-| ⑤ `@PostConstruct` | 주입 완료 직후 | 표준(`jakarta.annotation`) | **가장 권장.** 이 빈 자신의 초기화용 |
-| ⑥ `afterPropertiesSet` | ⑤ 다음 | `InitializingBean` 구현 | Spring 인터페이스에 결합됨 |
-| ⑦ `initMethod` | ⑥ 다음 | `@Bean(initMethod=...)` | **소스를 수정할 수 없는 외부 라이브러리용** |
-| ⑨ `@PreDestroy` | 종료 시작 | 표준 | prototype 스코프는 **호출되지 않음** |
+| 단계                   | 시점               | 개입 방법                          | 주의                                               |
+| ---------------------- | ------------------ | ---------------------------------- | -------------------------------------------------- |
+| ① 인스턴스화           | 객체 생성          | **생성자 주입은 여기서 이미 완료** | 필드/세터 주입 값은 아직 `null`                    |
+| ② 의존성 주입          | 필드·세터 채우기   | `@Autowired` 필드/세터             | 순환참조가 여기서 해소됨                           |
+| ③ Aware                | 컨테이너 정보 전달 | `BeanNameAware` 등                 | 프레임워크에 결합되므로 앱 코드에선 잘 안 씀       |
+| ④/⑧ BeanPostProcessor  | 모든 빈 전후 가공  | `BeanPostProcessor` 구현           | **`@Transactional`, `@Async` 프록시가 ⑧에서 생성** |
+| ⑤ `@PostConstruct`     | 주입 완료 직후     | 표준(`jakarta.annotation`)         | **가장 권장.** 이 빈 자신의 초기화용               |
+| ⑥ `afterPropertiesSet` | ⑤ 다음             | `InitializingBean` 구현            | Spring 인터페이스에 결합됨                         |
+| ⑦ `initMethod`         | ⑥ 다음             | `@Bean(initMethod=...)`            | **소스를 수정할 수 없는 외부 라이브러리용**        |
+| ⑨ `@PreDestroy`        | 종료 시작          | 표준                               | prototype 스코프는 **호출되지 않음**               |
 
 ### ⑧이 왜 중요한가 — 프록시
 
@@ -197,20 +197,20 @@ public class Foo {
 
 같은 이유로 **같은 클래스 내부에서 `this.someTransactionalMethod()`를 호출하면 트랜잭션이 안 걸린다**(자기호출 문제). 프록시를 거치지 않고 원본 객체 메서드를 직접 부르기 때문이다.
 
-> 실습으로 확인 → `SPRING_RUNBOOK.md` 실습 2
+> 실습으로 확인 → `runbook.md` 실습 2
 
 ---
 
 ## 4. 초기화 훅 3종 비교
 
-| | `@PostConstruct` | `ApplicationRunner` | `@EventListener(ApplicationReadyEvent)` |
-|---|---|---|---|
-| 실행 시점 | 그 빈 하나가 준비된 직후 | **모든 빈 + 웹 서버 기동 완료 후** | 러너까지 전부 끝난 뒤 |
-| 다른 빈 상태 | 아직 준비 안 됐을 수 있음 | 전부 준비됨 | 전부 준비됨 |
-| 프록시(AOP) | ❌ 아직 없음 | ✅ 있음 | ✅ 있음 |
-| 실행 인자 접근 | ❌ | ✅ `ApplicationArguments` | ❌ |
-| 예외 발생 시 | 기동 실패 | 기동 실패 | 기동은 성공, 로그만 남음 |
-| 용도 | **이 빈 자신의 초기화** | **애플리케이션 차원의 시작 작업** | 알림, 워밍업 등 부수 작업 |
+|                | `@PostConstruct`          | `ApplicationRunner`                | `@EventListener(ApplicationReadyEvent)` |
+| -------------- | ------------------------- | ---------------------------------- | --------------------------------------- |
+| 실행 시점      | 그 빈 하나가 준비된 직후  | **모든 빈 + 웹 서버 기동 완료 후** | 러너까지 전부 끝난 뒤                   |
+| 다른 빈 상태   | 아직 준비 안 됐을 수 있음 | 전부 준비됨                        | 전부 준비됨                             |
+| 프록시(AOP)    | ❌ 아직 없음              | ✅ 있음                            | ✅ 있음                                 |
+| 실행 인자 접근 | ❌                        | ✅ `ApplicationArguments`          | ❌                                      |
+| 예외 발생 시   | 기동 실패                 | 기동 실패                          | 기동은 성공, 로그만 남음                |
+| 용도           | **이 빈 자신의 초기화**   | **애플리케이션 차원의 시작 작업**  | 알림, 워밍업 등 부수 작업               |
 
 ### 지금 `DataLoader`는 어떤가
 
@@ -258,7 +258,7 @@ public class DataLoader implements ApplicationRunner {
 
 ### `GET /api/coffees` 하나가 지나가는 길
 
-```
+```text
 브라우저
   │
   ▼
@@ -292,22 +292,22 @@ public class DataLoader implements ApplicationRunner {
 
 ### Filter와 Interceptor의 차이
 
-|  | Filter (②) | Interceptor (⑥) |
-|---|---|---|
-| 소속 | 서블릿 표준 | Spring MVC |
-| 위치 | DispatcherServlet **밖** | DispatcherServlet **안** |
-| 아는 것 | Request/Response만 | **어떤 컨트롤러 메서드가 처리할지** 알고 있음 |
-| 용도 | 인코딩, CORS, 보안 | 인증/인가, 로깅, 공통 모델 |
+|         | Filter (②)               | Interceptor (⑥)                               |
+| ------- | ------------------------ | --------------------------------------------- |
+| 소속    | 서블릿 표준              | Spring MVC                                    |
+| 위치    | DispatcherServlet **밖** | DispatcherServlet **안**                      |
+| 아는 것 | Request/Response만       | **어떤 컨트롤러 메서드가 처리할지** 알고 있음 |
+| 용도    | 인코딩, CORS, 보안       | 인증/인가, 로깅, 공통 모델                    |
 
 ### 이 프로젝트의 매핑 표
 
-| 요청 | 처리 클래스·메서드 | 반환 |
-|---|---|---|
-| `GET /api/coffees` | `RestApiDemoController.getCoffees()` | `Iterable<Coffee>` → JSON 배열 |
-| `POST /api/coffees` | `RestApiDemoController.postCoffee()` | `@RequestBody`로 JSON → `Coffee` 객체 |
-| `GET /greeting` | `GreetingController.getGreeting()` | `String` → 평문 |
-| `GET /products/{id}` | `ProductController.getProduct()` | `String` |
-| `GET /lifecycle/scope` | `LifecycleController.scope()` | `Map` → JSON |
+| 요청                   | 처리 클래스·메서드                   | 반환                                  |
+| ---------------------- | ------------------------------------ | ------------------------------------- |
+| `GET /api/coffees`     | `RestApiDemoController.getCoffees()` | `Iterable<Coffee>` → JSON 배열        |
+| `POST /api/coffees`    | `RestApiDemoController.postCoffee()` | `@RequestBody`로 JSON → `Coffee` 객체 |
+| `GET /greeting`        | `GreetingController.getGreeting()`   | `String` → 평문                       |
+| `GET /products/{id}`   | `ProductController.getProduct()`     | `String`                              |
+| `GET /lifecycle/scope` | `LifecycleController.scope()`        | `Map` → JSON                          |
 
 > `/actuator/mappings`로 이 표를 컨테이너에서 직접 뽑아볼 수 있다 → 실습 5
 
@@ -319,7 +319,7 @@ public class DataLoader implements ApplicationRunner {
 
 ### 스테레오타입 계층
 
-```
+```text
 @Component  ─┬─ @Service        의미만 다름. 기능은 @Component와 동일
              ├─ @Repository     + 예외 변환 (기능 차이 있음)
              ├─ @Controller     + 핸들러 매핑 대상이 됨
@@ -337,14 +337,14 @@ public @interface Service { }
 
 ### 조합 공식
 
-| 조합 결과 | 구성 |
-|---|---|
-| `@RestController` | `@Controller` + `@ResponseBody` |
+| 조합 결과                | 구성                                                             |
+| ------------------------ | ---------------------------------------------------------------- |
+| `@RestController`        | `@Controller` + `@ResponseBody`                                  |
 | `@SpringBootApplication` | `@Configuration` + `@EnableAutoConfiguration` + `@ComponentScan` |
-| `@GetMapping` | `@RequestMapping(method = GET)` |
-| `@PostMapping` | `@RequestMapping(method = POST)` |
-| `@RestControllerAdvice` | `@ControllerAdvice` + `@ResponseBody` |
-| `@SpringBootTest` | `@BootstrapWith` + `@ExtendWith(SpringExtension)` |
+| `@GetMapping`            | `@RequestMapping(method = GET)`                                  |
+| `@PostMapping`           | `@RequestMapping(method = POST)`                                 |
+| `@RestControllerAdvice`  | `@ControllerAdvice` + `@ResponseBody`                            |
+| `@SpringBootTest`        | `@BootstrapWith` + `@ExtendWith(SpringExtension)`                |
 
 `@RestController`가 왜 필요한지 풀어보면:
 
@@ -362,35 +362,35 @@ class B { }
 
 ### 스테레오타입 4형제 — 진짜 차이
 
-| 어노테이션 | 실제 기능 차이 | 붙이는 곳 |
-|---|---|---|
-| `@Component` | 기준 | 어디에도 안 맞을 때 |
-| `@Service` | **없음** (순수 마커) | 비즈니스 로직 |
-| `@Repository` | **있음** — JDBC/JPA 예외를 Spring의 `DataAccessException`으로 변환 | 데이터 접근 |
-| `@Controller` | **있음** — `HandlerMapping`의 스캔 대상이 됨 | 웹 요청 처리 |
+| 어노테이션    | 실제 기능 차이                                                     | 붙이는 곳           |
+| ------------- | ------------------------------------------------------------------ | ------------------- |
+| `@Component`  | 기준                                                               | 어디에도 안 맞을 때 |
+| `@Service`    | **없음** (순수 마커)                                               | 비즈니스 로직       |
+| `@Repository` | **있음** — JDBC/JPA 예외를 Spring의 `DataAccessException`으로 변환 | 데이터 접근         |
+| `@Controller` | **있음** — `HandlerMapping`의 스캔 대상이 됨                       | 웹 요청 처리        |
 
 `ProductRepository`에 `// @Component`가 주석으로 남아 있는데, **둘 중 아무거나 써도 빈 등록은 된다.** 다만 `@Repository`를 써야 예외 변환이 붙고, 코드를 읽는 사람에게 계층이 드러난다.
 
 ### 파라미터 계열 — 값이 어디서 오는가
 
-| 어노테이션 | 값의 출처 | 예 |
-|---|---|---|
-| `@PathVariable` | URL 경로 | `/coffees/{id}` → `id` |
-| `@RequestParam` | 쿼리스트링 / 폼 | `?name=latte` |
-| `@RequestBody` | 요청 본문 (JSON) | `POST` 바디 → 객체 |
-| `@ModelAttribute` | 쿼리+폼을 객체로 바인딩 | 폼 전송 |
-| `@RequestHeader` | HTTP 헤더 | `Authorization` |
+| 어노테이션        | 값의 출처               | 예                     |
+| ----------------- | ----------------------- | ---------------------- |
+| `@PathVariable`   | URL 경로                | `/coffees/{id}` → `id` |
+| `@RequestParam`   | 쿼리스트링 / 폼         | `?name=latte`          |
+| `@RequestBody`    | 요청 본문 (JSON)        | `POST` 바디 → 객체     |
+| `@ModelAttribute` | 쿼리+폼을 객체로 바인딩 | 폼 전송                |
+| `@RequestHeader`  | HTTP 헤더               | `Authorization`        |
 
 `Coffee`가 `@JsonCreator` / `@JsonProperty`를 쓰는 이유가 여기 있다. `@RequestBody`로 JSON을 받을 때 Jackson이 어느 생성자로 객체를 만들지 알려주는 것이다. (`Coffee`엔 생성자가 3개라 지정이 필요하다.)
 
 ### 설정 계열
 
-| 어노테이션 | 용도 |
-|---|---|
-| `@Value("${key:기본값}")` | 프로퍼티 값 하나 주입 |
+| 어노테이션                          | 용도                                                      |
+| ----------------------------------- | --------------------------------------------------------- |
+| `@Value("${key:기본값}")`           | 프로퍼티 값 하나 주입                                     |
 | `@ConfigurationProperties(prefix=)` | 여러 값을 객체로 묶어 주입 (타입 안전, 값이 많을 때 권장) |
-| `@Profile("dev")` | 특정 프로파일에서만 빈 등록 |
-| `@ConditionalOnMissingBean` 등 | 조건부 등록. **자동 설정의 핵심 도구** |
+| `@Profile("dev")`                   | 특정 프로파일에서만 빈 등록                               |
+| `@ConditionalOnMissingBean` 등      | 조건부 등록. **자동 설정의 핵심 도구**                    |
 
 ```java
 // GreetingController.java
@@ -402,34 +402,34 @@ private String name;
 
 ### 주입 제어
 
-| 어노테이션 | 용도 |
-|---|---|
-| `@Autowired` | 주입 지시. **생성자가 하나뿐이면 생략 가능** (Spring 4.3+) |
-| `@Qualifier("name")` | 같은 타입 빈이 여럿일 때 이름으로 지정 |
-| `@Primary` | 같은 타입 빈이 여럿일 때 기본으로 선택될 것 |
-| `@Lazy` | 실제로 쓰일 때까지 생성 미룸. 순환참조 회피에도 사용 |
-| `@Bean` | 메서드 반환값을 빈으로 등록 (외부 라이브러리용) |
+| 어노테이션           | 용도                                                       |
+| -------------------- | ---------------------------------------------------------- |
+| `@Autowired`         | 주입 지시. **생성자가 하나뿐이면 생략 가능** (Spring 4.3+) |
+| `@Qualifier("name")` | 같은 타입 빈이 여럿일 때 이름으로 지정                     |
+| `@Primary`           | 같은 타입 빈이 여럿일 때 기본으로 선택될 것                |
+| `@Lazy`              | 실제로 쓰일 때까지 생성 미룸. 순환참조 회피에도 사용       |
+| `@Bean`              | 메서드 반환값을 빈으로 등록 (외부 라이브러리용)            |
 
 ### 생명주기·기타
 
-| 어노테이션 | 용도 |
-|---|---|
-| `@PostConstruct` / `@PreDestroy` | 초기화 / 소멸 훅 |
-| `@Scope` | 빈 스코프 지정 |
-| `@Transactional` | 트랜잭션 경계. **프록시 기반이라 자기호출 시 동작 안 함** |
-| `@Entity` / `@Id` | JPA 매핑 (`jakarta.persistence`, Spring 것이 아님) |
-| `@ExceptionHandler` | 예외를 응답으로 변환 |
+| 어노테이션                       | 용도                                                      |
+| -------------------------------- | --------------------------------------------------------- |
+| `@PostConstruct` / `@PreDestroy` | 초기화 / 소멸 훅                                          |
+| `@Scope`                         | 빈 스코프 지정                                            |
+| `@Transactional`                 | 트랜잭션 경계. **프록시 기반이라 자기호출 시 동작 안 함** |
+| `@Entity` / `@Id`                | JPA 매핑 (`jakarta.persistence`, Spring 것이 아님)        |
+| `@ExceptionHandler`              | 예외를 응답으로 변환                                      |
 
 ---
 
 ## 7. 스코프
 
-| 스코프 | 인스턴스 개수 | `@PreDestroy` | 용도 |
-|---|---|---|---|
-| `singleton` (기본) | 컨테이너당 1개 | ✅ | 거의 모든 경우 |
-| `prototype` | 요청할 때마다 새로 | ❌ **호출 안 됨** | 상태를 가지는 객체 |
-| `request` | HTTP 요청당 1개 | ✅ | 요청 범위 데이터 |
-| `session` | HTTP 세션당 1개 | ✅ | 로그인 정보 등 |
+| 스코프             | 인스턴스 개수      | `@PreDestroy`     | 용도               |
+| ------------------ | ------------------ | ----------------- | ------------------ |
+| `singleton` (기본) | 컨테이너당 1개     | ✅                | 거의 모든 경우     |
+| `prototype`        | 요청할 때마다 새로 | ❌ **호출 안 됨** | 상태를 가지는 객체 |
+| `request`          | HTTP 요청당 1개    | ✅                | 요청 범위 데이터   |
+| `session`          | HTTP 세션당 1개    | ✅                | 로그인 정보 등     |
 
 ### 싱글톤에 상태를 두면 안 되는 이유
 
@@ -492,14 +492,14 @@ public class A {
 }
 ```
 
-| | 생성자 | 필드 | 세터 |
-|---|---|---|---|
-| `final` 사용 | ✅ | ❌ | ❌ |
-| 불변 보장 | ✅ | ❌ | ❌ |
-| 순수 Java로 테스트 | ✅ `new A(mockB)` | ❌ 리플렉션 필요 | △ |
-| 순환참조 발견 시점 | **기동 시 즉시 실패** | 런타임까지 숨음 | 런타임까지 숨음 |
-| 의존성 과다 감지 | ✅ 생성자가 길어져 눈에 띔 | ❌ 무한정 늘려도 티 안 남 | ❌ |
-| 코드 길이 | 길다 (Lombok `@RequiredArgsConstructor`로 해결) | 짧다 | 중간 |
+|                    | 생성자                                          | 필드                      | 세터            |
+| ------------------ | ----------------------------------------------- | ------------------------- | --------------- |
+| `final` 사용       | ✅                                              | ❌                        | ❌              |
+| 불변 보장          | ✅                                              | ❌                        | ❌              |
+| 순수 Java로 테스트 | ✅ `new A(mockB)`                               | ❌ 리플렉션 필요          | △               |
+| 순환참조 발견 시점 | **기동 시 즉시 실패**                           | 런타임까지 숨음           | 런타임까지 숨음 |
+| 의존성 과다 감지   | ✅ 생성자가 길어져 눈에 띔                      | ❌ 무한정 늘려도 티 안 남 | ❌              |
+| 코드 길이          | 길다 (Lombok `@RequiredArgsConstructor`로 해결) | 짧다                      | 중간            |
 
 **생성자 주입을 쓰는 이유는 `final`을 쓸 수 있어서**다. `final`이면 객체가 만들어진 순간 의존성이 확정되고 이후 바뀌지 않는다.
 
@@ -512,7 +512,7 @@ public class A {
 
 생성자 주입에서는 A를 만들려면 B가, B를 만들려면 A가 필요해 **기동 자체가 실패한다.**
 
-```
+```text
 The dependencies of some of the beans in the application context form a cycle:
 ┌─────┐
 |  a defined in file [A.class]
@@ -594,6 +594,7 @@ public class ProductRepository { ... }
 `Product`에는 어노테이션이 없다. **이건 올바르다.** `Product`는 데이터를 담는 값 객체(DTO/도메인)이지 컨테이너가 관리할 서비스가 아니다.
 
 > **빈으로 만들 것 vs 만들지 말 것**
+>
 > - 빈: 서비스, 리포지토리, 컨트롤러, 설정 — 애플리케이션당 하나면 충분한 **기능 제공자**
 > - 빈 아님: DTO, 엔티티, 요청/응답 객체 — 요청마다 새로 만들어지는 **데이터 운반체**
 
@@ -601,5 +602,5 @@ public class ProductRepository { ... }
 
 ## 다음
 
-- 직접 실행하며 확인 → [SPRING_RUNBOOK.md](SPRING_RUNBOOK.md)
-- 그림으로 보기 → [spring-lifecycle.html](spring-lifecycle.html) (브라우저로 열기)
+- 직접 실행하며 확인 → [runbook.md](runbook.md)
+- 그림으로 보기 → [visual.html](visual.html) (브라우저로 열기)
