@@ -27,6 +27,8 @@ dependencies {
 	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 
 	runtimeOnly 'com.h2database:h2'
+	// docs/notes/transactions: Spring 실험을 MySQL 로도 돌려 보기 (txmysql 프로필에서만 쓴다)
+	runtimeOnly 'com.mysql:mysql-connector-j'
 	implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
 
 	// docs/notes/thread-model: MVC와 비교할 WebFlux 앱(ReactiveThreadsApplication)용.
@@ -80,6 +82,7 @@ tasks.register('bootRunReactive', org.springframework.boot.gradle.tasks.run.Boot
 //   ./gradlew -q txLab -Pscenario=stock
 //   ./gradlew -q txLab -Pscenario=longtx -Pthreads=40
 //   ./gradlew -q txLab -Pscenario=pool -Ppool=6
+//   ./gradlew -q txLab -Pscenario=stock -Pdb=mysql
 tasks.register('txLab', JavaExec) {
 	group = 'notes'
 	description = 'docs/notes/transactions 의 Spring 트랜잭션 실험을 실행한다 (-Pscenario=...)'
@@ -89,6 +92,10 @@ tasks.register('txLab', JavaExec) {
 	args "--tx.scenario=${providers.gradleProperty('scenario').getOrElse('all')}"
 	if (project.hasProperty('threads')) {
 		args "--tx.threads=${project.property('threads')}"
+	}
+	// DB 바꾸기: -Pdb=mysql → txmysql 프로필 (docs/notes/transactions 의 Docker MySQL)
+	if (project.hasProperty('db')) {
+		args "--spring.profiles.include=tx${project.property('db')}"
 	}
 	// 커넥션 풀 크기: -Ppool=6
 	if (project.hasProperty('pool')) {

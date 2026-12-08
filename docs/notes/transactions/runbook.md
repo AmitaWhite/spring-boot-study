@@ -19,6 +19,7 @@
 - [⑤ 재고 100개, 여섯 가지 전략](#-재고-100개-여섯-가지-전략)
 - [⑥ 커넥션 풀 — 언제 잡나, 풀 데드락, 긴 트랜잭션](#-커넥션-풀--언제-잡나-풀-데드락-긴-트랜잭션)
 - [⑦ Redis 분산 락](#-redis-분산-락)
+- [⑧ 같은 Spring 실험을 MySQL로](#-같은-spring-실험을-mysql로)
 - [더 해 볼 것](#더-해-볼-것)
 - [정리 — 끄고 지우기](#정리--끄고-지우기)
 
@@ -1283,15 +1284,182 @@ A의 해제는 `0`(남의 락이라 안 지움), B의 락 `token-B`는 그대로
 
 ---
 
+## ⑧ 같은 Spring 실험을 MySQL로
+
+④~⑥은 H2 인메모리 DB에서 돌렸다. 같은 코드를 ①~③에서 쓴 Docker MySQL에 붙여 다시 돌린다.
+MySQL 드라이버(`com.mysql:mysql-connector-j`)는 `build.gradle`에 들어 있어서 첫 실행 때 Gradle이 내려받는다.
+
+```bash
+docker compose up -d mysql
+```
+
+`-Pdb=mysql`을 붙이면 `txmysql` 프로필(`application-txmysql.properties`, 포트 3308)이 켜진다. 프로젝트 루트에서:
+
+```bash
+./gradlew -q txLab -Pscenario=stock -Pdb=mysql
+```
+
+H2가 아닐 때는 맨 위에 어느 DB에서 돌렸는지 찍힌다. 테이블은 실험이 끝나면 지워진다(`create-drop`).
+
+### 8-1. 결과가 H2와 같은 것
+
+`rollback` · `propagation` · `readonly` · `event` · `acquire`(`txlazy` 포함)는 **숫자와 문장까지 H2와 같았다.**
+`@Transactional`의 동작은 프록시와 Spring이 정하는 것이라 DB를 바꿔도 같다. NESTED도 MySQL에서 똑같이 `NestedTransactionNotSupportedException`이다(막는 건 DB가 아니라 JPA다).
+
+```text
+DB: MySQL 8.0.46, 기본 격리 수준 REPEATABLE READ
+
+== rollback — 어떤 예외에서 롤백되나
+  메서드                 던진 예외              저장한 행
+  uncheckedException     IllegalStateException  없음 (롤백)
+  checkedException       IOException            남음 (커밋)
+  checked + rollbackFor  IOException            없음 (롤백)
+  exceptionSwallowed     (없음)                 남음 (커밋)
+```
+
+`txlazy`와 같이 쓰려면 프로필을 한 번에 넘긴다(`-Pdb`와 `-Pargs`의 include는 서로 덮어쓴다).
+
+```bash
+./gradlew -q txLab -Pscenario=acquire \
+  -Pargs=--spring.profiles.include=txmysql,txlazy
+```
+
+### 8-2. 재고 — 틀리는 건 여전히 틀린다
+
+```text
+DB: MySQL 8.0.46, 기본 격리 수준 REPEATABLE READ
+
+== stock — 재고 100개에 주문 100건, 스레드 32개
+  전략                        판매  남음  실패     ms
+  ① 잠금 없음                  100    79     0    161  ← 안 맞음
+  ② synchronized (tx 안)       100    51     0    211  ← 안 맞음
+  ③ synchronized (tx 밖)       100     0     0    763
+  ④ 비관적 FOR UPDATE          100     0     0    311
+  ⑤ 낙관적 @Version+재시도     100     0     0    571
+                            (재시도 408번)
+  ⑥ 원자적 UPDATE              100     0     0    126
+
+== stock — 재고 50개에 주문 100건, 스레드 32개
+  전략                        판매  남음  실패     ms
+  ① 잠금 없음                  100    26     0    112  ← 안 맞음
+  ② synchronized (tx 안)       100     0     0    123  ← 안 맞음
+  ③ synchronized (tx 밖)        50     0     0    321
+  ④ 비관적 FOR UPDATE           50     0     0    162
+  ⑤ 낙관적 @Version+재시도      50     0     0    305
+                            (재시도 244번)
+  ⑥ 원자적 UPDATE               50     0     0     90
+```
+
+| 재고 50개       | H2 (⑤) | MySQL     |
+| --------------- | ------ | --------- |
+| ② sync (tx 안)  | 98건   | **100건** |
+| ⑤ 재시도        | 149번  | 244번     |
+| ⑥ 원자적 UPDATE | 16ms   | 90ms      |
+
+- ① · ②는 MySQL에서도 안 맞는다. ②는 재고 50개에 100건을 다 팔았다(한 번 돌린 값이라 돌릴 때마다 다르다).
+- ③~⑥은 MySQL에서도 정확하다. 시간만 2~6배 늘었다. 네트워크 왕복과 디스크 로그 쓰기가 생겨서다.
+- ⑤의 재시도가 늘었다. 한 번의 시도가 길어진 만큼 그사이 남이 먼저 고칠 확률이 커진다.
+
+### 8-3. 커넥션 풀 — H2에서는 없던 실패
+
+```text
+DB: MySQL 8.0.46, 기본 격리 수준 REPEATABLE READ
+
+== pool — 커넥션을 쥔 채 REQUIRES_NEW (풀 10개)
+  동시 요청   성공  실패      ms
+  5              4     1    3542
+      첫 실패:
+        SQLTransientConnectionException: HikariPool-1 - Connection is
+        not available, request timed out after 3011ms (total=10,
+        active=10, idle=0, waiting=0)
+  9              9     0     344
+  10             0    10    3324
+      첫 실패:
+        SQLTransientConnectionException: HikariPool-1 - Connection is
+        not available, request timed out after 3008ms (total=10,
+        active=10, idle=0, waiting=1)
+  12             0    12    3329
+      첫 실패:
+        SQLTransientConnectionException: HikariPool-1 - Connection is
+        not available, request timed out after 3006ms (total=10,
+        active=10, idle=0, waiting=5)
+```
+
+**동시 요청 5개에서 1건이 실패했다.** H2에서는 5건 모두 0.3초에 끝났고, MySQL에서는 세 번 돌려 세 번 다 `4 / 1 / 약 3.5초`였다.
+5개 × 커넥션 2개 = 10개라 풀에 딱 맞아야 한다. Hibernate SQL 로그를 켜서 원인을 찾았다.
+
+```bash
+./gradlew -q txLab -Pscenario=pool "-Pargs=\
+--spring.profiles.include=txmysql \
+--logging.level.org.hibernate.SQL=DEBUG"
+```
+
+`tx_audit_log_seq`가 들어간 줄만 골라, 시각 · 스레드 · SQL만 남겼다.
+
+```text
+07:27:44.033 main      create table tx_audit_log_seq (next_val bigint)
+                         engine=InnoDB
+07:27:44.056 main      insert into tx_audit_log_seq values ( 1 )
+07:27:48.873 thread-3  select next_val as id_val from tx_audit_log_seq
+                         for update
+07:27:48.875 thread-3  update tx_audit_log_seq set next_val= ? where
+                         next_val=?
+```
+
+- `AuditLog`의 id는 `@GeneratedValue`(AUTO)다. MySQL에는 시퀀스가 없어서 Hibernate가 **테이블(`tx_audit_log_seq`)로 시퀀스를 흉내 낸다.**
+- 이 번호 받기는 지금 트랜잭션과 분리해야 해서 **커넥션을 하나 더 빌려** 한다. 풀 10개가 다 차 있으니 그 요청이 3초 기다리다 실패했다.
+- 그 요청이 실패해서 커넥션 2개를 반납한 뒤에야(위 로그의 48.873초) 다른 스레드가 번호를 받았다.
+- 번호는 50개씩 미리 받으므로 둘째 경우(9개)부터는 번호를 받으러 가지 않았다.
+
+확인: `propagation`을 먼저 돌려 번호를 미리 받아 둔 뒤 `pool`을 돌린다(시나리오는 쉼표로 이어 쓸 수 있다).
+
+```bash
+./gradlew -q txLab -Pscenario=propagation,pool -Pdb=mysql
+```
+
+```text
+== pool — 커넥션을 쥔 채 REQUIRES_NEW (풀 10개)
+  동시 요청   성공  실패      ms
+  5              5     0     358
+  9              9     0     347
+  10             0    10    3333
+      첫 실패:
+        SQLTransientConnectionException: HikariPool-1 - Connection is
+        not available, request timed out after 3006ms (total=10,
+        active=10, idle=0, waiting=0)
+  12             0    12    3324
+      첫 실패:
+        SQLTransientConnectionException: HikariPool-1 - Connection is
+        not available, request timed out after 3005ms (total=10,
+        active=10, idle=0, waiting=6)
+```
+
+5개가 **0.36초에 전부 성공**했다. 풀 크기 공식(concept 14-2)의 "스레드 하나가 쥐는 커넥션 수"에는 이렇게 **코드에 안 보이는 커넥션**도 들어간다.
+MySQL에서는 id를 `@GeneratedValue(strategy = GenerationType.IDENTITY)`로 두는 게 일반적인 이유 중 하나다.
+
+### 8-4. 긴 트랜잭션
+
+```text
+DB: MySQL 8.0.46, 기본 격리 수준 REPEATABLE READ
+
+== longtx — 0.5초 외부 호출, 동시 요청 60개 (풀 10개)
+  외부 호출 위치   성공  실패     ms  최대 사용  최대 대기
+  트랜잭션 안       60     0   3263         10         50
+  트랜잭션 밖       60     0    557         10         40
+```
+
+H2와 같은 모양이다. 트랜잭션 안에서 외부 호출을 하면 3.3초, 밖으로 빼면 0.56초.
+
+---
+
 ## 더 해 볼 것
 
-| 실험                     | 어떻게                                                                                                                                                                                                   | 확인할 것                                              |
-| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
-| ①을 READ COMMITTED로     | `sql/x01_lost_update.sh`의 `begin REPEATABLE READ`를 `begin READ COMMITTED`로                                                                                                                            | PG도 갱신 분실이 생기나? (생긴다 — RC는 에러를 안 냄)  |
-| ①을 원자적 UPDATE로      | A · B의 UPDATE를 `balance = balance - 10` / `- 20`으로                                                                                                                                                   | 두 엔진 모두 70이 되나                                 |
-| 데드락 순서 고정         | `sql/x07_deadlock.sh`에서 B도 1번 → 2번 순서로                                                                                                                                                           | 데드락 대신 대기만 생기나                              |
-| 갭 락에서 범위 밖 INSERT | `m01`의 B에 `INSERT ... (5, 'b')` 추가                                                                                                                                                                   | 10보다 작은 5도 막히나                                 |
-| 재고 실험을 MySQL에서    | `build.gradle`에 `runtimeOnly 'com.mysql:mysql-connector-j'` 추가 후 `-Pargs='--spring.datasource.url=jdbc:mysql://localhost:3308/tx --spring.datasource.username=root --spring.datasource.password=tx'` | ①의 숫자가 H2와 어떻게 다른가 (드라이버 다운로드 필요) |
+| 실험                     | 어떻게                                                                        | 확인할 것                                             |
+| ------------------------ | ----------------------------------------------------------------------------- | ----------------------------------------------------- |
+| ①을 READ COMMITTED로     | `sql/x01_lost_update.sh`의 `begin REPEATABLE READ`를 `begin READ COMMITTED`로 | PG도 갱신 분실이 생기나? (생긴다 — RC는 에러를 안 냄) |
+| ①을 원자적 UPDATE로      | A · B의 UPDATE를 `balance = balance - 10` / `- 20`으로                        | 두 엔진 모두 70이 되나                                |
+| 데드락 순서 고정         | `sql/x07_deadlock.sh`에서 B도 1번 → 2번 순서로                                | 데드락 대신 대기만 생기나                             |
+| 갭 락에서 범위 밖 INSERT | `m01`의 B에 `INSERT ... (5, 'b')` 추가                                        | 10보다 작은 5도 막히나                                |
 
 ---
 
@@ -1307,4 +1475,4 @@ docker compose down -v
 docker image rm mysql:8.0 postgres:16-alpine redis:7-alpine
 ```
 
-Spring 실험은 H2 인메모리라 끝나면 아무것도 남지 않는다.
+Spring 실험은 H2 인메모리, MySQL로 돌렸을 때도 `create-drop`이라 끝나면 테이블이 남지 않는다.

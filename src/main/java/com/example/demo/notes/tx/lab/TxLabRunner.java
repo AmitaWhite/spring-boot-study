@@ -1,5 +1,6 @@
 package com.example.demo.notes.tx.lab;
 
+import java.sql.Connection;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
@@ -7,6 +8,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.function.LongPredicate;
+
+import javax.sql.DataSource;
 
 import org.springframework.aop.support.AopUtils;
 import org.springframework.boot.CommandLineRunner;
@@ -46,11 +49,12 @@ public class TxLabRunner implements CommandLineRunner {
     private final EventLab events;
     private final PoolLab poolLab;
     private final PoolStats pool;
+    private final DataSource dataSource;
 
     public TxLabRunner(ConfigurableApplicationContext ctx, Environment env, StockRepository stocks,
             VersionedStockRepository versioned, AuditLogRepository logs, StockService stockService,
             StockFacades facades, PropagationLab propagation, RollbackLab rollback, SelfInvocationLab self,
-            ReadOnlyLab readOnly, EventLab events, PoolLab poolLab, PoolStats pool) {
+            ReadOnlyLab readOnly, EventLab events, PoolLab poolLab, PoolStats pool, DataSource dataSource) {
         this.ctx = ctx;
         this.env = env;
         this.stocks = stocks;
@@ -65,10 +69,30 @@ public class TxLabRunner implements CommandLineRunner {
         this.events = events;
         this.poolLab = poolLab;
         this.pool = pool;
+        this.dataSource = dataSource;
+    }
+
+    /** H2(기본)가 아니면 어느 DB 에서 돌렸는지 맨 위에 찍는다. H2 출력은 runbook 과 같은 모양으로 둔다. */
+    private void printDatabase() throws Exception {
+        try (Connection c = dataSource.getConnection()) {
+            var meta = c.getMetaData();
+            if (meta.getDatabaseProductName().equals("H2")) {
+                return;
+            }
+            String iso = switch (c.getTransactionIsolation()) {
+                case Connection.TRANSACTION_READ_COMMITTED -> "READ COMMITTED";
+                case Connection.TRANSACTION_REPEATABLE_READ -> "REPEATABLE READ";
+                case Connection.TRANSACTION_SERIALIZABLE -> "SERIALIZABLE";
+                default -> "READ UNCOMMITTED";
+            };
+            System.out.printf("%nDB: %s %s, 기본 격리 수준 %s%n", meta.getDatabaseProductName(),
+                    meta.getDatabaseProductVersion(), iso);
+        }
     }
 
     @Override
     public void run(String... args) throws Exception {
+        printDatabase();
         String scenario = env.getProperty("tx.scenario", "all");
         List<String> all = List.of("proxy", "rollback", "propagation", "readonly", "event", "stock", "pool",
                 "longtx", "acquire");
