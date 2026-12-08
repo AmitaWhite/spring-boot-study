@@ -9,7 +9,10 @@ version = '0.0.1-SNAPSHOT'
 
 java {
 	toolchain {
-		languageVersion = JavaLanguageVersion.of(17)
+		// 21: 가상 스레드 API(Thread.ofVirtual 등)를 쓰기 위해 17에서 올림 (docs/notes/thread-model)
+		languageVersion = JavaLanguageVersion.of(21)
+		// SDKMAN 에 21 이 둘(Corretto · GraalVM)이라 실행마다 갈리지 않게 고정
+		vendor = JvmVendorSpec.AMAZON
 	}
 }
 
@@ -22,11 +25,49 @@ dependencies {
 	implementation 'org.springframework.boot:spring-boot-starter-actuator'
 	testImplementation 'org.springframework.boot:spring-boot-starter-test'
 	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
-	
+
 	runtimeOnly 'com.h2database:h2'
 	implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
+
+	// docs/notes/thread-model: MVC와 비교할 WebFlux 앱(ReactiveThreadsApplication)용.
+	// web(서블릿)과 함께 있으면 DemoApplication은 그대로 MVC로 뜬다.
+	implementation 'org.springframework.boot:spring-boot-starter-webflux'
+}
+
+// main 메서드가 있는 클래스가 여럿이라 bootRun · bootJar 의 진입점을 못 박는다
+springBoot {
+	mainClass = 'com.example.demo.DemoApplication'
 }
 
 tasks.named('test') {
 	useJUnitPlatform()
+}
+
+// ---------------------------------------------------------------------------
+// docs/notes 실습용 태스크
+// ---------------------------------------------------------------------------
+
+// Spring 없이 main 만 있는 학습 예제 실행
+//   ./gradlew -q runMain -Pmain=com.example.demo.notes.threads.basics.RaceConditionDemo
+tasks.register('runMain', JavaExec) {
+	group = 'notes'
+	description = 'Spring 없이 main 메서드만 있는 학습 예제를 실행한다 (-Pmain=FQCN)'
+	classpath = sourceSets.main.runtimeClasspath
+	mainClass = providers.gradleProperty('main')
+	// 직접 등록한 JavaExec 는 toolchain 을 따르지 않고 Gradle 을 띄운 JDK 로 돈다 → 명시
+	javaLauncher = javaToolchains.launcherFor(java.toolchain)
+	// 인자: -Pargs='platform 5000'
+	if (project.hasProperty('args')) {
+		args project.property('args').toString().split(' ')
+	}
+}
+
+// WebFlux(Netty) 앱 실행 — MVC 앱과 동시에 띄워 비교할 수 있게 포트가 다르다 (8082)
+//   ./gradlew bootRunReactive
+tasks.register('bootRunReactive', org.springframework.boot.gradle.tasks.run.BootRun) {
+	group = 'notes'
+	description = 'docs/notes/thread-model 의 WebFlux 비교용 앱을 실행한다'
+	mainClass = 'com.example.demo.notes.threads.reactive.ReactiveThreadsApplication'
+	classpath = sourceSets.main.runtimeClasspath
+	javaLauncher = javaToolchains.launcherFor(java.toolchain)
 }

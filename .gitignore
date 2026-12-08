@@ -56,3 +56,6 @@ CLAUDE.local.md
 application-local.properties
 application-local.yml
 *.local.properties
+
+# docs/notes/thread-model/nginx 의 self-signed 인증서 (run-nginx.sh 가 생성)
+docs/notes/thread-model/nginx/certs/

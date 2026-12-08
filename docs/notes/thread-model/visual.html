@@ -1,0 +1,1058 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>스레드 모델 — Tomcat 대기열 · 가상 스레드 · WebFlux · nginx</title>
+<style>
+  :root {
+    --bg: #f6f7f9;
+    --panel: #ffffff;
+    --ink: #1a1d21;
+    --muted: #6b7280;
+    --line: #e2e5ea;
+    --accent: #6db33f;        /* Spring green */
+    --accent-ink: #3d7a1c;
+    --warn: #d97706;
+    --danger: #dc2626;
+    --blue: #2563eb;
+    --violet: #7c3aed;
+    --code-bg: #f1f3f5;
+    --active-bg: #eaf6e0;
+    --shadow: 0 1px 3px rgba(0,0,0,.06), 0 4px 12px rgba(0,0,0,.04);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #16181c;
+      --panel: #1f2227;
+      --ink: #e6e8eb;
+      --muted: #9aa2ad;
+      --line: #333941;
+      --accent: #8ed15f;
+      --accent-ink: #a8e07f;
+      --warn: #f0b45e;
+      --danger: #f87171;
+      --blue: #60a5fa;
+      --violet: #a78bfa;
+      --code-bg: #14161a;
+      --active-bg: #2a3520;
+      --shadow: 0 1px 3px rgba(0,0,0,.3), 0 4px 12px rgba(0,0,0,.2);
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 0;
+    background: var(--bg); color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard",
+                 "Malgun Gothic", system-ui, sans-serif;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: var(--accent-ink); }
+  code, .mono {
+    font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+    font-size: .875em;
+  }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 28px 20px 80px; }
+
+  header h1 { font-size: 1.5rem; margin: 0 0 6px; letter-spacing: -.01em; }
+  header p { margin: 0 0 22px; color: var(--muted); font-size: .9rem; }
+
+  /* ---- tabs ---- */
+  .tabs { display: flex; gap: 6px; border-bottom: 2px solid var(--line); margin-bottom: 24px; flex-wrap: wrap; }
+  .tab {
+    appearance: none; border: 0; background: none; cursor: pointer;
+    padding: 10px 14px; font-size: .9rem; font-weight: 600;
+    color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -2px;
+    font-family: inherit; transition: color .15s;
+  }
+  .tab:hover { color: var(--ink); }
+  .tab[aria-selected="true"] { color: var(--accent-ink); border-bottom-color: var(--accent); }
+  .panel[hidden] { display: none; }
+
+  /* ---- shared ---- */
+  .controls { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 14px; }
+  button.btn {
+    appearance: none; cursor: pointer; font-family: inherit; font-size: .85rem; font-weight: 600;
+    padding: 7px 14px; border-radius: 7px; border: 1px solid var(--line);
+    background: var(--panel); color: var(--ink); transition: all .15s;
+  }
+  button.btn:hover { border-color: var(--accent); color: var(--accent-ink); }
+  button.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.btn.primary:hover { filter: brightness(1.07); color: #fff; }
+  button.btn.sel { border-color: var(--accent); color: var(--accent-ink); background: var(--active-bg); }
+  .hint { color: var(--muted); font-size: .82rem; }
+
+  .split { display: grid; grid-template-columns: minmax(0,1.15fr) minmax(0,1fr); gap: 20px; align-items: start; }
+  .split.even { grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
+  @media (max-width: 860px) { .split, .split.even { grid-template-columns: 1fr; } }
+
+  .card {
+    background: var(--panel); border: 1px solid var(--line);
+    border-radius: 10px; padding: 16px 18px; box-shadow: var(--shadow); margin-bottom: 16px;
+  }
+  .card h3 { margin: 0 0 10px; font-size: .95rem; }
+  .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
+
+  .note {
+    margin-top: 12px; padding: 10px 12px; border-radius: 8px;
+    background: var(--code-bg); font-size: .82rem; border-left: 3px solid var(--accent);
+  }
+  .note.warn { border-left-color: var(--warn); }
+  .note.danger { border-left-color: var(--danger); }
+  .note strong { color: var(--accent-ink); }
+
+  /* 무엇을 확인하나 / 왜 이런 결과인가 */
+  .why { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 18px; }
+  @media (max-width: 760px) { .why { grid-template-columns: 1fr; } }
+  .why > div { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; font-size: .84rem; }
+  .why h4 { margin: 0 0 4px; font-size: .78rem; color: var(--muted); letter-spacing: .03em; }
+  .why .rb { display: inline-block; margin-top: 6px; font-size: .74rem; color: var(--muted); }
+
+  .badge {
+    display: inline-block; padding: 1px 7px; border-radius: 999px;
+    font-size: .68rem; font-weight: 700; margin-left: 6px; vertical-align: 1px;
+  }
+  .badge.real { background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--accent-ink); }
+  .badge.sim  { background: color-mix(in srgb, var(--blue) 18%, transparent); color: var(--blue); }
+
+  .presets { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 14px; }
+  .preset {
+    appearance: none; cursor: pointer; font-family: inherit;
+    font-size: .8rem; padding: 6px 11px; border-radius: 6px;
+    border: 1px solid var(--line); background: var(--panel); color: var(--ink); transition: all .15s;
+  }
+  .preset:hover { border-color: var(--accent); }
+  .preset.sel { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+  pre.out {
+    margin: 0; padding: 12px; border-radius: 8px; background: var(--code-bg);
+    font-size: .76rem; overflow: auto; white-space: pre; max-height: 260px;
+    font-family: ui-monospace, Menlo, monospace; line-height: 1.5;
+  }
+  table.mini { width: 100%; border-collapse: collapse; font-size: .8rem; margin-top: 10px; }
+  table.mini th, table.mini td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  table.mini th { color: var(--muted); font-weight: 600; font-size: .74rem; }
+  table.mini td.num { text-align: right; font-family: ui-monospace, Menlo, monospace; }
+  table.mini code { background: var(--code-bg); padding: 1px 5px; border-radius: 4px; }
+
+  canvas { display: block; width: 100%; }
+
+  /* ---- simulator ---- */
+  .sliders { display: grid; grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: 10px 16px; margin-bottom: 12px; }
+  .sliders label { font-size: .78rem; color: var(--muted); display: block; }
+  .sliders label b { color: var(--ink); font-family: ui-monospace, Menlo, monospace; font-size: .85rem; }
+  .sliders input { width: 100%; accent-color: var(--accent); }
+  .live { display: flex; gap: 10px; flex-wrap: wrap; margin: 10px 0; font-family: ui-monospace, Menlo, monospace; font-size: .8rem; }
+  .live > div { background: var(--code-bg); border-radius: 7px; padding: 6px 10px; }
+  .live .k { color: var(--muted); margin-right: 6px; font-family: inherit; }
+
+  /* ---- bar charts ---- */
+  .bars { font-size: .8rem; }
+  .bar-row { display: grid; grid-template-columns: 150px 1fr 90px; gap: 8px; align-items: center; margin: 5px 0; }
+  .bar-row .lbl { color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bar-track { background: var(--code-bg); border-radius: 5px; height: 16px; position: relative; overflow: hidden; }
+  .bar-fill { height: 100%; border-radius: 5px; background: var(--accent); transition: width .6s cubic-bezier(.2,.8,.2,1); }
+  .bar-fill.warn { background: var(--warn); } .bar-fill.danger { background: var(--danger); }
+  .bar-fill.blue { background: var(--blue); } .bar-fill.violet { background: var(--violet); }
+  .bar-row .val { font-family: ui-monospace, Menlo, monospace; text-align: right; font-size: .76rem; }
+  .bar-row.sel .lbl { font-weight: 700; color: var(--accent-ink); }
+  .limit { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--danger); }
+
+  /* ---- state machine ---- */
+  svg text { font-family: ui-monospace, Menlo, monospace; }
+  .snode { cursor: pointer; }
+  .snode rect { fill: var(--panel); stroke: var(--line); stroke-width: 1.5; transition: all .2s; }
+  .snode:hover rect { stroke: var(--accent); }
+  .snode.sel rect { fill: var(--active-bg); stroke: var(--accent); stroke-width: 2.5; }
+  .snode text { fill: var(--ink); font-size: 13px; font-weight: 700; }
+  .sedge { stroke: var(--muted); stroke-width: 1.4; fill: none; }
+  .sedge.hot { stroke: var(--accent); stroke-width: 2.4; }
+  .elabel { fill: var(--muted); font-size: 10.5px; }
+  .elabel.hot { fill: var(--accent-ink); font-weight: 700; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <h1>스레드 모델 — Tomcat 대기열 · 가상 스레드 · WebFlux · nginx</h1>
+  <p>
+    <code>com.example.demo.notes.threads</code> 실습 기준 · 개념은 <a href="concept.md"><code>concept.md</code></a>,
+    실습은 <a href="runbook.md"><code>runbook.md</code></a> ·
+    <span class="badge real">실측</span> = 이 맥(i5-8259U, 8 논리코어, JDK 21.0.10)에서 실제로 잰 값,
+    <span class="badge sim">시뮬레이션</span> = 그 동작을 재현한 애니메이션
+  </p>
+</header>
+
+<div class="tabs" role="tablist">
+  <button class="tab" role="tab" aria-selected="true"  data-panel="p-sim">Tomcat 대기열 시뮬레이터</button>
+  <button class="tab" role="tab" aria-selected="false" data-panel="p-model">MVC · 가상 · WebFlux</button>
+  <button class="tab" role="tab" aria-selected="false" data-panel="p-pin">가상 스레드 &amp; pinning</button>
+  <button class="tab" role="tab" aria-selected="false" data-panel="p-c10k">C10K</button>
+  <button class="tab" role="tab" aria-selected="false" data-panel="p-nginx">nginx 역할 4가지</button>
+  <button class="tab" role="tab" aria-selected="false" data-panel="p-state">스레드 상태 · 경쟁 조건</button>
+</div>
+
+<!-- ============================ TAB 1: simulator ============================ -->
+<section class="panel" id="p-sim" role="tabpanel">
+  <div class="why">
+    <div><h4>무엇을 확인하나</h4>
+      요청이 <b>OS backlog(acceptCount) → Tomcat 연결 → executor 큐 → 워커 스레드</b> 순으로 어디서 기다리는지.
+      스레드가 모자라면 <b>executor 큐</b>에서, 연결 수(max-connections)까지 차면 <b>OS backlog</b>에서, 그것마저 차면 SYN 이 버려진다.
+      <span class="rb">runbook ③ 풀 고갈 · ④ acceptCount</span></div>
+    <div><h4>왜 이런 결과인가</h4>
+      acceptCount 는 "스레드가 바쁠 때의 대기열"이 <b>아니다</b> — Tomcat 이 아직 <code>accept()</code> 하지 않은 연결의 커널 대기열(listen backlog)이다.
+      backlog 가 차면 macOS 는 <b>RST 없이 SYN 을 조용히 버리고</b>, 클라이언트는 재전송하다 connect timeout 으로 실패한다.</div>
+  </div>
+
+  <div class="presets" id="sim-presets"></div>
+  <div class="sliders" id="sim-sliders"></div>
+  <div class="controls">
+    <button class="btn primary" id="sim-start">▶ 요청 발사</button>
+    <button class="btn" id="sim-reset">↺ 리셋</button>
+    <span class="hint">속도</span>
+    <span id="sim-speed"></span>
+    <span class="hint" id="sim-clock">t = 0.00s</span>
+  </div>
+
+  <div class="card" style="padding:12px">
+    <canvas id="sim-cv"></canvas>
+    <div class="live">
+      <div><span class="k">TomcatPoolMonitor</span><span id="sim-pool">[pool] busy=0/2  queued=0  connections=1/8192</span></div>
+      <div><span class="k">netstat -Lan</span><span id="sim-net">0/0/100  *.8081</span></div>
+    </div>
+    <div class="hint">● 회색 = 아직 안 보냄 · <span style="color:var(--warn)">●</span> SYN 시도/재전송 대기 · <span style="color:var(--blue)">●</span> 대기 중 ·
+      <span style="color:var(--accent-ink)">●</span> 처리 중(호 = 진행률) · <span style="color:var(--danger)">✕</span> connect timeout</div>
+  </div>
+
+  <div class="split even">
+    <div class="card"><h3>시뮬레이션 결과 <span class="badge sim">시뮬레이션</span></h3>
+      <pre class="out" id="sim-result">요청을 발사하면 load.sh 와 같은 형식으로 결과가 나온다.</pre>
+      <h3 style="margin-top:12px">이벤트 로그</h3>
+      <pre class="out" id="sim-log" style="max-height:180px"></pre>
+    </div>
+    <div class="card"><h3>실측 (runbook) <span class="badge real">실측</span></h3>
+      <pre class="out" id="sim-real">프리셋을 고르면 runbook 의 실제 출력이 여기 뜬다.</pre>
+      <div class="note" id="sim-note"></div>
+      <div class="note warn"><b>connections 가 요청 수 +1 인 이유</b> — Tomcat Acceptor 는 <code>accept()</code> 를 부르기 <b>전에</b>
+        LimitLatch 자리를 하나 먼저 잡는다. 그래서 놀 때도 <code>connections=1</code>, 요청 6개면 <code>7/8192</code>.
+        한도에 닿으면 그 "미리 잡기"가 막히므로 <code>2/2</code> 처럼 한도와 같아진다.</div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================ TAB 2: models ============================ -->
+<section class="panel" id="p-model" role="tabpanel" hidden>
+  <div class="why">
+    <div><h4>무엇을 확인하나</h4>
+      똑같이 "1초 블로킹 대기" 요청 <b>100개 동시</b>를 여섯 가지 실행 모델로 처리했을 때 걸린 시간과 <b>OS 스레드 수</b>.
+      <span class="rb">runbook ⑥ MVC·가상·WebFlux 비교</span></div>
+    <div><h4>왜 이런 결과인가</h4>
+      MVC 는 요청 1개 = OS 스레드 1개를 대기 내내 쥔다. 가상 스레드는 대기하는 동안 캐리어(OS 스레드)를 놓는다.
+      WebFlux 는 애초에 기다리는 동안 아무 스레드도 안 쓴다 — 단, 이벤트 루프에서 블로킹하면 <b>최악</b>이 된다.</div>
+  </div>
+  <div class="presets" id="md-presets"></div>
+  <div class="controls">
+    <button class="btn primary" id="md-play">▶ 재생</button>
+    <span class="hint" id="md-clock">t = 0.0s</span>
+    <span class="hint">위: OS 스레드(칸 하나 = 스레드 하나) · 아래: 요청 100개(줄 하나 = 요청 하나, 연한 색 = 기다림, 진한 색 = 처리 중)</span>
+  </div>
+  <div class="split">
+    <div class="card" style="padding:12px"><canvas id="md-cv"></canvas></div>
+    <div>
+      <div class="card"><h3 id="md-title"></h3><pre class="out" id="md-real"></pre><div class="note" id="md-note"></div></div>
+    </div>
+  </div>
+  <div class="grid2">
+    <div class="card bars"><h3>전체 소요 시간 <span class="badge real">실측</span></h3><div id="md-bar-time"></div></div>
+    <div class="card bars"><h3>측정 직후 platformThreads (OS 스레드) <span class="badge real">실측</span></h3><div id="md-bar-thr"></div></div>
+  </div>
+  <div class="note">스레드가 바뀌는 순간 (WebFlux <code>/reactive/delay?ms=500</code>, <span class="badge real">실측</span>):
+    <code>delayed 500ms (accepted on reactor-http-nio-4, resumed on parallel-1)</code> — 요청을 받은 스레드와 응답을 만든 스레드가 다르다.
+    기다리는 0.5초 동안은 어느 스레드도 이 요청을 들고 있지 않았다는 뜻.</div>
+</section>
+
+<!-- ============================ TAB 3: pinning ============================ -->
+<section class="panel" id="p-pin" role="tabpanel" hidden>
+  <div class="why">
+    <div><h4>무엇을 확인하나</h4>
+      가상 스레드가 <code>sleep</code>(블로킹) 할 때 캐리어에서 <b>내려오는지(unmount)</b>, 아니면 <b>붙박이(pinning)</b>가 되는지.
+      요청마다 락 객체가 달라서 <b>서로 기다릴 이유는 없다</b> — 그런데도 줄을 서면 원인은 pinning.
+      <span class="rb">runbook ⑦ pinning</span></div>
+    <div><h4>왜 이런 결과인가</h4>
+      JDK 21 은 <code>synchronized</code> 블록 안에서 블로킹하면 가상 스레드를 캐리어에서 떼어낼 수 없다(모니터가 OS 스레드에 묶임).
+      캐리어는 코어 수 = 8개라 8개씩 파도. <code>ReentrantLock</code> 은 unmount 가 되므로 20개가 한 번에.
+      JDK 24(JEP 491)부터 synchronized pinning 은 사라졌지만 이 프로젝트는 JDK 21 이다.</div>
+  </div>
+  <div class="presets" id="pin-presets"></div>
+  <div class="controls">
+    <button class="btn primary" id="pin-play">▶ 재생</button>
+    <span class="hint" id="pin-clock">t = 0.00s</span>
+  </div>
+  <div class="card" style="padding:12px"><canvas id="pin-cv"></canvas></div>
+  <div class="card"><h3>실측 <span class="badge real">실측</span></h3><pre class="out" id="pin-real"></pre><div class="note" id="pin-note"></div></div>
+</section>
+
+<!-- ============================ TAB 4: C10K ============================ -->
+<section class="panel" id="p-c10k" role="tabpanel" hidden>
+  <div class="why">
+    <div><h4>무엇을 확인하나</h4>
+      "동시에 대기 중인 작업 N개"를 플랫폼 스레드와 가상 스레드로 각각 몇 개까지 띄울 수 있는지 (<code>PlatformVsVirtualDemo</code>).
+      <span class="rb">runbook ② C10K</span></div>
+    <div><h4>왜 이런 결과인가</h4>
+      플랫폼 스레드 = OS 스레드 1:1. macOS 는 프로세스당 <code>kern.num_taskthreads=2048</code> 이 한도라 2,021번째에서
+      <code>pthread_create</code> 가 EAGAIN — 힙이 아니라 <b>OS 가 거절</b>해서 나는 OOM 이다. 가상 스레드는 힙의 객체라 100만 개도 캐리어 8개로 돈다.</div>
+  </div>
+  <div class="controls">
+    <button class="btn primary" id="c10k-play">▶ 플랫폼 스레드 생성 재생</button>
+    <span class="hint">칸 하나 = OS 스레드 하나 (2,048칸 = macOS 프로세스당 한도)</span>
+  </div>
+  <div class="split">
+    <div class="card" style="padding:12px"><canvas id="c10k-cv"></canvas>
+      <pre class="out" id="c10k-out" style="margin-top:10px"></pre></div>
+    <div>
+      <div class="card bars"><h3>동시 작업 수 (로그 스케일) <span class="badge real">실측</span></h3><div id="c10k-bars"></div>
+        <div class="hint" style="margin-top:6px">빨간 선 = 2,048 (macOS 프로세스당 스레드 한도)</div></div>
+      <div class="card bars"><h3>그때 쓴 OS 스레드 수 <span class="badge real">실측</span></h3><div id="c10k-os"></div></div>
+    </div>
+  </div>
+  <div class="card"><h3>측정값 <span class="badge real">실측</span></h3>
+    <table class="mini">
+      <tr><th>모드</th><th>목표</th><th>결과</th><th>생성 시간</th><th>모두 끝날 때까지</th><th>OS 스레드</th></tr>
+      <tr><td>platform</td><td class="num">1,000</td><td>성공</td><td class="num">99ms</td><td>—</td><td class="num">1,006</td></tr>
+      <tr><td>platform</td><td class="num">10,000</td><td style="color:var(--danger)"><b>2,021번째에서 OOM</b></td><td>—</td><td>—</td><td class="num">2,026</td></tr>
+      <tr><td>virtual</td><td class="num">10,000</td><td>성공</td><td class="num">57ms</td><td class="num">1,096ms</td><td class="num">15</td></tr>
+      <tr><td>virtual</td><td class="num">100,000</td><td>성공</td><td class="num">421ms</td><td class="num">1,491ms</td><td class="num">15</td></tr>
+      <tr><td>virtual</td><td class="num">1,000,000</td><td>성공</td><td class="num">1,362ms</td><td class="num">12,228ms</td><td class="num">15</td></tr>
+    </table>
+    <div class="note">가상 스레드는 모두 1초 잠든다 → 이상적이면 전부 ≈1초에 끝난다. 10만 개까지는 거의 그렇고(1.5초), 100만 개는 객체 생성 · GC · 스케줄링 비용이 보이기 시작한다(12.2초).
+      그래도 캐리어는 늘 <b>8개</b>. 실행 중인 가상 스레드의 <code>toString()</code>: <code>VirtualThread[#23]/runnable@ForkJoinPool-1-worker-3</code></div>
+  </div>
+</section>
+
+<!-- ============================ TAB 5: nginx ============================ -->
+<section class="panel" id="p-nginx" role="tabpanel" hidden>
+  <div class="why">
+    <div><h4>무엇을 확인하나</h4>
+      Tomcat 앞에 nginx(OrbStack 컨테이너 <code>nginx:alpine</code>, 1.31.10)를 세웠을 때의 네 가지 역할 — 특히 <b>느린 클라이언트</b>가 Tomcat 스레드를 붙잡는 문제를 nginx 가 어떻게 끊는지.
+      <span class="rb">runbook ⑤ 느린 클라이언트 &amp; nginx</span></div>
+    <div><h4>왜 이런 결과인가</h4>
+      Tomcat NIO 는 <b>헤더</b>는 Poller 가 워커 없이 받아 주지만, 서블릿이 <b>본문</b>을 읽는 순간부터는 워커 스레드가 블로킹된다.
+      nginx 는 <code>proxy_request_buffering on</code>(기본값)으로 본문을 끝까지 받아 둔 뒤 한 번에 넘기므로 Tomcat 은 1–2ms 만 쓴다.</div>
+  </div>
+  <div class="presets" id="ng-presets"></div>
+  <div class="controls">
+    <button class="btn primary" id="ng-play">▶ 재생</button>
+    <span class="hint" id="ng-clock">t = 0.0s</span>
+    <span class="hint">느린 클라이언트 2개(1초에 1바이트 × 10바이트, POST /threads/upload) + 1.5초 뒤 빠른 GET 1개, Tomcat 스레드 2개</span>
+  </div>
+  <div class="split">
+    <div class="card" style="padding:12px"><canvas id="ng-cv"></canvas></div>
+    <div class="card"><h3>실측 <span class="badge real">실측</span></h3><pre class="out" id="ng-real"></pre><div class="note" id="ng-note"></div></div>
+  </div>
+  <div class="grid2">
+    <div class="card"><h3>① 정적 파일 <span class="badge real">실측</span></h3>
+      <pre class="out">$ curl -si localhost:8090/static/hello.txt
+HTTP/1.1 200 OK
+Server: nginx/1.31.10
+static file served by nginx — Tomcat 은 이 요청을 모른다
+
+Tomcat 로그 증가: 8081 +0줄</pre>
+      <div class="note"><code>location /static/</code> 은 nginx 가 디스크에서 바로 준다. Tomcat 스레드 0개.</div></div>
+    <div class="card bars"><h3>② 로드밸런싱 (라운드로빈) <span class="badge real">실측</span></h3>
+      <pre class="out">instance=:8081 …
+instance=:8083 …
+instance=:8081 …
+instance=:8083 …</pre>
+      <div class="hint" style="margin:8px 0 2px">2초 요청 8개 동시 — 걸린 시간</div>
+      <div class="bar-row"><span class="lbl">Tomcat 직접 (스레드 2)</span><div class="bar-track"><div class="bar-fill warn" style="width:98.8%"></div></div><span class="val">8.1s · 2/2/2/2</span></div>
+      <div class="bar-row"><span class="lbl">nginx → 2대 (2+2)</span><div class="bar-track"><div class="bar-fill" style="width:50%"></div></div><span class="val">4.1s · 4/4</span></div></div>
+    <div class="card"><h3>③ 느린 클라이언트 방어 <span class="badge real">실측</span></h3>
+      <table class="mini">
+        <tr><th></th><th>Tomcat 스레드가 본문 읽기에 묶인 시간</th><th>빠른 요청</th></tr>
+        <tr><td>느린 <b>본문</b> · 직접</td><td class="num" style="color:var(--danger)">10,032ms</td><td class="num" style="color:var(--danger)">8.6s</td></tr>
+        <tr><td>느린 <b>본문</b> · nginx 경유</td><td class="num">1–2ms</td><td class="num">0.005s</td></tr>
+        <tr><td>느린 <b>헤더</b> · 직접</td><td>0 (Poller 가 받음)</td><td class="num">0.003s</td></tr>
+      </table>
+      <div class="note warn">Tomcat NIO 혼자서도 느린 <b>헤더</b>는 막아 준다. 못 막는 건 느린 <b>본문</b> — 그게 nginx 의 몫.</div></div>
+    <div class="card"><h3>④ SSL 종료 <span class="badge real">실측</span></h3>
+      <pre class="out">client ──TLSv1.3──▶ nginx :443 ──평문 http──▶ Tomcat :8081
+
+$ curl -sk https://localhost:8443/threads/whoami
+instance=:8081  tomcatSaw=http://localhost
+  X-Forwarded-For=192.168.215.1  X-Forwarded-Proto=https</pre>
+      <div class="note">인증서 · 핸드셰이크는 nginx 가. Tomcat 은 <code>http</code> 로 받았다고 보지만 헤더로 원래 <code>https</code> 였음을 안다.</div></div>
+  </div>
+</section>
+
+<!-- ============================ TAB 6: states ============================ -->
+<section class="panel" id="p-state" role="tabpanel" hidden>
+  <div class="why">
+    <div><h4>무엇을 확인하나</h4>
+      <code>Thread.State</code> 6가지를 실제로 하나씩 만들어 본 결과(<code>ThreadStateDemo</code>)와, 공유 변수를 여러 스레드가 고칠 때의 경쟁 조건(<code>RaceConditionDemo</code>).
+      <span class="rb">runbook ① basics</span></div>
+    <div><h4>왜 이런 결과인가</h4>
+      jstack 에서 Tomcat 워커가 <code>TIMED_WAITING (sleeping)</code> 으로 보이는 게 바로 "스레드를 쥔 채 기다리는" 상태다.
+      <code>count++</code> 는 읽기 → 더하기 → 쓰기 세 단계라 끼어들면 증가분이 사라진다.</div>
+  </div>
+  <div class="split">
+    <div class="card"><h3>상태를 클릭</h3><svg id="st-svg" viewBox="0 0 600 310" width="100%"></svg></div>
+    <div class="card"><h3 id="st-title"></h3><div id="st-detail"></div></div>
+  </div>
+  <div class="card bars"><h3>경쟁 조건 — 스레드 4개 × 1,000,000번 증가 (기대값 4,000,000) <span class="badge real">실측</span></h3>
+    <div id="race-bars"></div>
+    <div class="note">보호 없음은 매번 결과가 다르다(잃어버린 증가 210만~300만). <code>synchronized</code> 는 모니터 락 경합 때문에, <code>AtomicInteger</code>(CAS)보다 약 3배 느리다.</div>
+  </div>
+</section>
+
+</div>
+
+<script>
+'use strict';
+
+/* ===================== common ===================== */
+var showHooks = {};
+document.querySelectorAll('.tab').forEach(function (t) {
+  t.addEventListener('click', function () {
+    document.querySelectorAll('.tab').forEach(function (x) { x.setAttribute('aria-selected', 'false'); });
+    document.querySelectorAll('.panel').forEach(function (p) { p.hidden = true; });
+    t.setAttribute('aria-selected', 'true');
+    document.getElementById(t.dataset.panel).hidden = false;
+    if (showHooks[t.dataset.panel]) showHooks[t.dataset.panel]();
+  });
+});
+function $(id) { return document.getElementById(id); }
+function css(name) { return getComputedStyle(document.documentElement).getPropertyValue('--' + name).trim(); }
+function pal() {
+  return { bg: css('panel'), ink: css('ink'), muted: css('muted'), line: css('line'), accent: css('accent'),
+           accentInk: css('accent-ink'), warn: css('warn'), danger: css('danger'), blue: css('blue'),
+           violet: css('violet'), code: css('code-bg'), active: css('active-bg') };
+}
+// devicePixelRatio 대응 캔버스. 너비가 0(숨은 탭)이면 null
+function fit(cv, h) {
+  var w = cv.clientWidth; if (!w) return null;
+  var dpr = window.devicePixelRatio || 1;
+  if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) {
+    cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); cv.style.height = h + 'px';
+  }
+  var ctx = cv.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  return { ctx: ctx, w: w, h: h };
+}
+function rrect(ctx, x, y, w, h, r) {
+  ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+}
+function pad(s, n) { s = String(s); while (s.length < n) s = ' ' + s; return s; }
+function rep(c, n) { var s = ''; for (var i = 0; i < n; i++) s += c; return s; }
+function fmtN(n) { return n.toLocaleString('en-US'); }
+function presetBar(el, list, onPick) {
+  list.forEach(function (p, i) {
+    var b = document.createElement('button');
+    b.className = 'preset'; b.textContent = p.label;
+    b.addEventListener('click', function () {
+      el.querySelectorAll('.preset').forEach(function (x) { x.classList.remove('sel'); });
+      b.classList.add('sel'); onPick(p, i);
+    });
+    el.appendChild(b);
+  });
+  el.querySelector('.preset').click();
+}
+function bars(el, rows, max, opts) {
+  opts = opts || {};
+  el.innerHTML = rows.map(function (r) {
+    var pct = opts.log ? (Math.log10(Math.max(r.v, 1)) - opts.log[0]) / (opts.log[1] - opts.log[0]) * 100 : r.v / max * 100;
+    var lim = opts.limit != null ? '<span class="limit" style="left:' + opts.limit + '%"></span>' : '';
+    return '<div class="bar-row' + (r.sel ? ' sel' : '') + '"><span class="lbl" title="' + r.k + '">' + r.k + '</span>' +
+      '<div class="bar-track"><div class="bar-fill ' + (r.cls || '') + '" style="width:' + Math.max(pct, 0.8).toFixed(1) + '%"></div>' + lim + '</div>' +
+      '<span class="val">' + r.t + '</span></div>';
+  }).join('');
+}
+// load.sh 와 같은 출력 형식
+function histogram(n, items, wall, failMsg) {
+  var ok = 0, buckets = {}, max = 0;
+  items.forEach(function (it) {
+    var s = Math.round(it.t); if (s > max) max = s;
+    buckets[s] = buckets[s] || { ok: 0, fail: 0 };
+    if (it.ok) { buckets[s].ok++; ok++; } else buckets[s].fail++;
+  });
+  var out = '요청 ' + n + '개 동시 발사 → 성공 ' + ok + ', 실패 ' + (n - ok) + ', 전체 ' + wall.toFixed(1) + 's\n';
+  for (var s = 0; s <= max; s++) {
+    var b = buckets[s]; if (!b) continue;
+    out += '  ≈' + pad(s, 3) + 's ' + pad(b.ok + b.fail, 4) + '  ' + rep('█', b.ok) + rep('x', b.fail) + '\n';
+  }
+  if (n - ok > 0 && failMsg) out += '  실패 원인: ' + failMsg + ' (' + (n - ok) + '건)\n';
+  return out;
+}
+
+/* ===================================================================
+   TAB 1 — Tomcat 대기열 시뮬레이터
+   시간은 0.01초 단위 tick(정수)으로 진행한다.
+   =================================================================== */
+var OPT = {
+  T:  { label: 'threads.max',      vals: [1, 2, 3, 4, 5, 8, 10, 20, 50] },
+  MC: { label: 'max-connections',  vals: [1, 2, 3, 4, 5, 8, 10, 20, 50, 100, 8192] },
+  AC: { label: 'accept-count',     vals: [1, 2, 3, 5, 10, 20, 50, 100] },
+  D:  { label: '요청 처리 시간(s)', vals: [0.5, 1, 2, 3, 4, 5] },
+  N:  { label: '동시 요청 수',      vals: [1, 2, 3, 4, 6, 8, 10, 12, 16, 20, 30, 50, 100, 150, 200] },
+  CT: { label: 'curl --connect-timeout', vals: [0, 1, 2, 3, 5, 10], fmt: function (v) { return v ? v + 's' : '없음'; } }
+};
+// macOS SYN 재전송 시각(누적 초) — 시뮬레이션용 근사. 실측 23.1s(⓪④⑧⑫⑲ 출발) 패턴과 맞춘 값
+var SYN_RETRY = [1, 2, 3, 4, 5, 7, 11, 19, 35, 67];
+var SIM_PRESETS = [
+  { label: 'ⓐ 스레드 2 · 2초 요청 6개', p: { T: 2, MC: 8192, AC: 100, D: 2, N: 6, CT: 0 }, speed: 2,
+    real: '$ ./load.sh \'localhost:8081/threads/slow?ms=2000\' 6\n요청 6개 동시 발사 → 성공 6, 실패 0, 전체 6.1s\n  ≈  2s    2  ██\n  ≈  4s    2  ██\n  ≈  6s    2  ██\n\n23:30:49.871 [pool] busy=2/2  queued=4  connections=7/8192\n23:30:51.869 [pool] busy=2/2  queued=2  connections=5/8192\n23:30:53.868 [pool] busy=2/2  queued=0  connections=3/8192\n23:30:55.872 [pool] busy=0/2  queued=0  connections=1/8192',
+    note: '스레드 2개가 2개씩 처리하고 나머지 4개는 <b>executor 큐(queued=4)</b>에서 기다린다. 연결은 모두 Tomcat 이 받아 둔 상태라 acceptCount 는 아무 역할이 없다.' },
+  { label: 'ⓑ max-conn 2 · accept-count 2 · timeout 3s', p: { T: 2, MC: 2, AC: 2, D: 4, N: 10, CT: 3 }, speed: 2,
+    real: '$ ./load.sh \'localhost:8081/threads/slow?ms=4000\' 10 --connect-timeout 3 -m 30\n(netstat -Lan  t+0.5s ~ t+3.5s)  2/0/2  *.8081\n요청 10개 동시 발사 → 성공 4, 실패 6, 전체 8.1s\n  ≈  3s    6  xxxxxx\n  ≈  4s    2  ██\n  ≈  8s    2  ██\n  실패 원인: Failed to connect to localhost port 8081 after N ms: Timeout was reached (6건)\n\n23:31:04.765 [pool] busy=2/2  queued=0  connections=2/2',
+    note: '2개는 Tomcat 이 받아 처리, 2개는 <b>커널 backlog</b>(qlen 2/0/2)에서 핸드셰이크만 끝낸 채 대기 → 8초에 성공. 나머지 6개는 SYN 이 응답 없이 버려져 3초에 connect timeout. "Connection refused" 가 <b>아니다</b>.' },
+  { label: 'ⓒ ⓑ에서 timeout 없음', p: { T: 2, MC: 2, AC: 2, D: 4, N: 10, CT: 0 }, speed: 4,
+    real: '$ ./load.sh \'localhost:8081/threads/slow?ms=4000\' 10 -m 60\n요청 10개 동시 발사 → 성공 10, 실패 0, 전체 23.1s\n  ≈  4s    2  ██\n  ≈  8s    2  ██\n  ≈ 12s    2  ██\n  ≈ 16s    2  ██\n  ≈ 23s    2  ██\n\n23:31:15.460 slow start (exec-1, exec-2)   ← t=0\n23:31:19.492 slow start                    ← t=4\n23:31:23.508 slow start                    ← t=8\n23:31:27.522 slow start                    ← t=12\n23:31:31.560 [pool] busy=0/2 … connections=1/2   ← 서버는 놀고 있는데\n23:31:34.452 slow start                    ← t=19 (3초 공백)',
+    note: '모두 성공하지만 늦다. 16초에 서버가 비었는데도 마지막 2개는 <b>19초</b>에야 들어온다 — 버려진 SYN 의 재전송 간격이 지수적으로 늘어나(백오프) 그 사이 서버가 3초 논다.' },
+  { label: 'ⓓ 스레드 2 · 1초 요청 100개', p: { T: 2, MC: 8192, AC: 100, D: 1, N: 100, CT: 0 }, speed: 10,
+    real: '$ ./load.sh \'localhost:8081/threads/slow?ms=1000\' 100\n요청 100개 동시 발사 → 성공 100, 실패 0, 전체 50.6s\n  ≈  1s    2  ██\n  ≈  2s    2  ██\n  ≈  3s    2  ██\n   … (매초 2개씩)\n  ≈ 49s    2  ██\n  ≈ 50s    2  ██',
+    note: '100 ÷ 2 = 50 파도. 연결은 다 받아 두므로 실패는 없지만 마지막 요청은 50초를 기다린다. 스레드 20개면 5.2초, 200개면 1.4초(⑥ 탭).' }
+];
+var sim = { p: null, speed: 2, k: 0, reqs: [], backlog: [], queue: [], workers: [], held: 0, running: false, done: false, acc: 0, lastPool: '', log: [] };
+
+(function buildSliders() {
+  var box = $('sim-sliders');
+  Object.keys(OPT).forEach(function (key) {
+    var o = OPT[key];
+    var lab = document.createElement('label');
+    lab.innerHTML = o.label + ' = <b id="sv-' + key + '"></b><input type="range" min="0" max="' + (o.vals.length - 1) + '" step="1" id="sl-' + key + '">';
+    box.appendChild(lab);
+    lab.querySelector('input').addEventListener('input', function () { simReadSliders(); simReset(); });
+  });
+  var sp = $('sim-speed');
+  [1, 2, 4, 10].forEach(function (s) {
+    var b = document.createElement('button');
+    b.className = 'btn'; b.style.padding = '4px 9px'; b.textContent = s + '×'; b.dataset.s = s;
+    b.addEventListener('click', function () { sim.speed = s; simSpeedUi(); });
+    sp.appendChild(b);
+  });
+})();
+function simSpeedUi() { document.querySelectorAll('#sim-speed .btn').forEach(function (b) { b.classList.toggle('sel', +b.dataset.s === sim.speed); }); }
+function simSetSliders(p) {
+  Object.keys(OPT).forEach(function (key) {
+    var i = OPT[key].vals.indexOf(p[key]); $('sl-' + key).value = i < 0 ? 0 : i;
+  });
+  simReadSliders();
+}
+function simReadSliders() {
+  var p = {};
+  Object.keys(OPT).forEach(function (key) {
+    var o = OPT[key], v = o.vals[+$('sl-' + key).value];
+    p[key] = v; $('sv-' + key).textContent = o.fmt ? o.fmt(v) : v;
+  });
+  sim.p = p;
+}
+function simReset() {
+  var p = sim.p;
+  sim.k = 0; sim.acc = 0; sim.running = false; sim.done = false; sim.held = 0;
+  sim.backlog = []; sim.queue = []; sim.workers = []; sim.log = []; sim.lastPool = '';
+  for (var w = 0; w < p.T; w++) sim.workers.push(null);
+  sim.reqs = [];
+  for (var i = 0; i < p.N; i++) sim.reqs.push({ id: i, st: 'new', next: 0, tries: 0, x: 0, y: 0, placed: false, flash: -1 });
+  $('sim-result').textContent = '요청을 발사하면 load.sh 와 같은 형식으로 결과가 나온다.';
+  $('sim-log').textContent = '';
+  $('sim-clock').textContent = 't = 0.00s';
+  simPool(true);
+}
+function connDisplay() { var p = sim.p; return sim.held < p.MC ? sim.held + 1 : p.MC; } // Acceptor 가 미리 잡는 +1
+function simPool(force) {
+  var p = sim.p, busy = sim.workers.filter(Boolean).length;
+  var line = '[pool] busy=' + busy + '/' + p.T + '  queued=' + sim.queue.length + '  connections=' + connDisplay() + '/' + p.MC;
+  $('sim-pool').textContent = line;
+  $('sim-net').textContent = sim.backlog.length + '/0/' + p.AC + '  *.8081';
+  if (line !== sim.lastPool && !force) simLog(line);
+  sim.lastPool = line;
+}
+function simLog(s) {
+  sim.log.push('t=' + (sim.k / 100).toFixed(2) + 's  ' + s);
+  var el = $('sim-log'); el.textContent = sim.log.join('\n'); el.scrollTop = el.scrollHeight;
+}
+function acceptLoop() {
+  while (sim.backlog.length && sim.held < sim.p.MC) {
+    var r = sim.backlog.shift(); r.st = 'queued'; sim.held++; sim.queue.push(r);
+  }
+}
+function dispatch() {
+  for (var w = 0; w < sim.workers.length; w++) {
+    if (!sim.workers[w] && sim.queue.length) {
+      var r = sim.queue.shift(); r.st = 'run'; r.worker = w; r.start = sim.k;
+      r.doneAt = sim.k + Math.round(sim.p.D * 100) + 1; sim.workers[w] = r;
+    }
+  }
+}
+function simTick() {
+  var p = sim.p, k = sim.k, closed = 0, dropped = 0, failed = 0;
+  // 1) 처리 완료 → 응답, 연결 닫힘(curl 은 요청마다 연결을 끊는다)
+  for (var w = 0; w < sim.workers.length; w++) {
+    var r = sim.workers[w];
+    if (r && k >= r.doneAt) { r.st = 'done'; r.end = k; sim.workers[w] = null; sim.held--; closed++; }
+  }
+  if (closed) { acceptLoop(); dispatch(); }
+  // 2) SYN 시도 — 하나 들어올 때마다 Acceptor 가 바로 accept 할 수 있으면 가져간다
+  sim.reqs.forEach(function (r) {
+    if (r.st !== 'syn') return;
+    if (p.CT && k >= p.CT * 100) { r.st = 'fail'; r.end = p.CT * 100; failed++; return; }
+    if (k >= r.next) {
+      if (sim.backlog.length < p.AC) { r.st = 'backlog'; sim.backlog.push(r); acceptLoop(); dispatch(); }
+      else { dropped++; r.flash = performance.now(); r.next = (SYN_RETRY[r.tries++] || 1e9) * 100; }
+    }
+  });
+  if (dropped) simLog('SYN ' + dropped + '건 무시됨 — backlog ' + sim.backlog.length + '/' + p.AC + ' 가득, RST 없음 → 클라이언트는 재전송 대기');
+  if (failed) simLog('connect timeout ' + failed + '건 (' + p.CT + 's)');
+  simPool(false);
+  var left = sim.reqs.some(function (r) { return r.st !== 'done' && r.st !== 'fail'; });
+  if (!left) simFinish();
+  sim.k++;
+}
+function simFinish() {
+  sim.running = false; sim.done = true;
+  var items = sim.reqs.map(function (r) { return { t: r.end / 100, ok: r.st === 'done' }; });
+  var wall = Math.max.apply(null, items.map(function (i) { return i.t; }));
+  $('sim-result').textContent = '(시뮬레이션) threads.max=' + sim.p.T + ' max-connections=' + sim.p.MC + ' accept-count=' + sim.p.AC + '\n' +
+    histogram(sim.p.N, items, wall, 'Failed to connect … Timeout was reached');
+}
+$('sim-start').addEventListener('click', function () {
+  if (sim.done || sim.k > 0) simReset();
+  sim.reqs.forEach(function (r) { r.st = 'syn'; });
+  sim.running = true;
+  simLog('요청 ' + sim.p.N + '개 동시 발사');
+});
+$('sim-reset').addEventListener('click', simReset);
+
+function simDraw(now) {
+  var c = fit($('sim-cv'), 300); if (!c) return;
+  var ctx = c.ctx, P = pal(), p = sim.p;
+  var cols = [
+    { k: 'client', t: '클라이언트 (curl)', s: 'SYN 보냄' },
+    { k: 'backlog', t: 'OS listen backlog', s: 'acceptCount=' + p.AC + ' · Tomcat 이 아직 accept() 안 함' },
+    { k: 'queue', t: 'Tomcat 연결 · executor 큐', s: 'connections ≤ ' + p.MC + ' · 놀고 있는 워커 대기' },
+    { k: 'workers', t: '워커 스레드', s: 'http-nio-8081-exec-* × ' + p.T },
+    { k: 'done', t: '응답 완료', s: '' }
+  ];
+  var gap = 18, bw = (c.w - gap * 4) / 5, top = 44, bh = c.h - top - 6;
+  var arrows = ['SYN', 'accept()', 'dispatch', '응답'];
+  ctx.textBaseline = 'alphabetic';
+  cols.forEach(function (col, i) {
+    var x = i * (bw + gap);
+    col.x = x;
+    ctx.fillStyle = P.ink; ctx.font = '600 12px -apple-system, sans-serif'; ctx.fillText(col.t, x + 2, 16);
+    ctx.fillStyle = P.muted; ctx.font = '10px -apple-system, sans-serif';
+    var sub = col.s; while (sub && ctx.measureText(sub).width > bw - 2) sub = sub.slice(0, -2);
+    ctx.fillText(sub, x + 2, 32);
+    rrect(ctx, x, top, bw, bh, 8); ctx.fillStyle = P.code; ctx.fill(); ctx.strokeStyle = P.line; ctx.stroke();
+    if (i < 4) {
+      ctx.fillStyle = P.muted; ctx.font = '10px ui-monospace, monospace';
+      var ax = x + bw + 2, ay = top + bh / 2;
+      ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(ax + gap - 4, ay); ctx.lineTo(ax + gap - 8, ay - 3); ctx.moveTo(ax + gap - 4, ay); ctx.lineTo(ax + gap - 8, ay + 3);
+      ctx.strokeStyle = P.muted; ctx.stroke();
+    }
+  });
+  // 칸(slot) 윤곽: backlog = acceptCount, workers = threads.max
+  var small = p.N > 60, rad = small ? 3 : 5;
+  function slots(colIdx, n, cell) {
+    cell = cell || (small ? 9 : 16);
+    var perRow = Math.max(1, Math.floor((bw - 12) / cell)), x0 = cols[colIdx].x + 8, y0 = top + 10, res = [];
+    for (var i = 0; i < n; i++) res.push({ x: x0 + (i % perRow) * cell + 7, y: y0 + Math.floor(i / perRow) * cell + 7 });
+    return res;
+  }
+  var bCell = p.AC > 40 ? 9 : 16, bSlots = slots(1, Math.min(p.AC, 120), bCell), wSlots = slots(3, p.T, 16);
+  ctx.setLineDash([2, 2]); ctx.strokeStyle = P.muted;
+  bSlots.forEach(function (s) { ctx.beginPath(); ctx.arc(s.x, s.y, bCell / 2 - 1.5, 0, 7); ctx.stroke(); });
+  ctx.setLineDash([]);
+  wSlots.forEach(function (s) { rrect(ctx, s.x - 7, s.y - 7, 14, 14, 3); ctx.strokeStyle = P.accent; ctx.stroke(); });
+  // 각 요청의 목표 위치
+  var groups = { client: [], backlog: sim.backlog, queue: sim.queue, done: [] };
+  sim.reqs.forEach(function (r) {
+    if (r.st === 'new' || r.st === 'syn' || r.st === 'fail') groups.client.push(r);
+    else if (r.st === 'done') groups.done.push(r);
+  });
+  function place(list, colIdx, fixed) {
+    var s = fixed || slots(colIdx, list.length);
+    list.forEach(function (r, i) { if (s[i]) { r.tx = s[i].x; r.ty = s[i].y; } });
+  }
+  place(groups.client, 0); place(groups.backlog, 1, bSlots); place(groups.queue, 2); place(groups.done, 4);
+  sim.workers.forEach(function (r, w) { if (r && wSlots[w]) { r.tx = wSlots[w].x; r.ty = wSlots[w].y; } });
+  sim.reqs.forEach(function (r) {
+    if (r.tx == null) return;
+    if (!r.placed) { r.x = r.tx; r.y = r.ty; r.placed = true; }
+    r.x += (r.tx - r.x) * 0.22; r.y += (r.ty - r.y) * 0.22;
+    var color = { new: P.muted, syn: P.warn, backlog: P.blue, queued: P.blue, run: P.accent, done: P.accentInk, fail: P.danger }[r.st];
+    if (r.st === 'fail') {
+      ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.beginPath();
+      ctx.moveTo(r.x - rad + 1, r.y - rad + 1); ctx.lineTo(r.x + rad - 1, r.y + rad - 1); ctx.moveTo(r.x + rad - 1, r.y - rad + 1); ctx.lineTo(r.x - rad + 1, r.y + rad - 1); ctx.stroke(); ctx.lineWidth = 1;
+      return;
+    }
+    ctx.globalAlpha = r.st === 'syn' ? 0.55 + 0.45 * Math.abs(Math.sin(now / 250 + r.id)) : 1;
+    ctx.beginPath(); ctx.arc(r.x, r.y, r.st === 'run' ? 5 : rad, 0, 7); ctx.fillStyle = color; ctx.fill(); ctx.globalAlpha = 1;
+    if (r.st === 'run') { // 진행률 호
+      var prog = Math.min(1, (sim.k - r.start) / (r.doneAt - r.start));
+      ctx.beginPath(); ctx.arc(r.x, r.y, 8.5, -Math.PI / 2, -Math.PI / 2 + prog * Math.PI * 2); ctx.strokeStyle = P.accent; ctx.lineWidth = 2; ctx.stroke(); ctx.lineWidth = 1;
+    }
+    if (r.flash > 0 && now - r.flash < 500) { // SYN 드롭 순간
+      ctx.beginPath(); ctx.arc(r.x, r.y, 5 + (now - r.flash) / 40, 0, 7); ctx.strokeStyle = P.danger; ctx.globalAlpha = 1 - (now - r.flash) / 500; ctx.stroke(); ctx.globalAlpha = 1;
+    }
+  });
+  if (p.AC > 120) { ctx.fillStyle = P.muted; ctx.font = '10px sans-serif'; ctx.fillText('(칸은 120개까지만 그림)', cols[1].x + 8, top + bh - 8); }
+}
+
+presetBar($('sim-presets'), SIM_PRESETS, function (pr) {
+  simSetSliders(pr.p); sim.speed = pr.speed; simSpeedUi(); simReset();
+  $('sim-real').textContent = pr.real; $('sim-note').innerHTML = pr.note;
+});
+
+/* ===================================================================
+   TAB 2 — 실행 모델 비교 (100 동시 × 1초)
+   =================================================================== */
+function waves(sizes) { // [4, 8, 8 …] → 요청별 {s, e}
+  var out = [], t = 0;
+  sizes.forEach(function (n) { for (var i = 0; i < n; i++) out.push({ s: t, e: t + 1 }); t++; });
+  return out;
+}
+function rep2(v, n) { var a = []; for (var i = 0; i < n; i++) a.push(v); return a; }
+var flash = function (t, at) { return Math.abs(t - at) < 0.09 ? 'run' : 'idle'; };
+var MODELS = [
+  { label: 'MVC · threads.max=200', color: 'warn', time: 1.4, thr: 116, sched: waves([100]),
+    groups: [{ name: 'http-nio-8081-exec-*', n: 100, st: function (i, t) { return t < 1 ? 'sleep' : 'idle'; } }],
+    real: '-- 부하 중 jstack: 이름별 스레드 수 (상위)\n 100 http-nio-8081-exec-*\n   8 GC Thread#*\n-- 부하 중 sleep 하고 있는 스레드 수: 101\n요청 100개 동시 발사 → 성공 100, 실패 0, 전체 1.4s\n  ≈  1s  100  ████…\n-- 측정 후 stats\nplatformThreads=116 peak=116',
+    note: '요청 100개 = OS 스레드 100개가 각자 <code>TIMED_WAITING (sleeping)</code>. 빠르지만 스레드 수가 곧 동시 처리 한도다(+1 은 Tomcat 의 <code>container-0</code>).' },
+  { label: 'MVC · threads.max=20', color: 'warn', time: 5.2, thr: 35, sched: waves([20, 20, 20, 20, 20]),
+    groups: [{ name: 'http-nio-8081-exec-*', n: 20, st: function (i, t) { return t < 5 ? 'sleep' : 'idle'; } }],
+    real: '-- 부하 중 jstack: 이름별 스레드 수 (상위)\n  20 http-nio-8081-exec-*\n-- 부하 중 sleep 하고 있는 스레드 수: 21\n요청 100개 동시 발사 → 성공 100, 실패 0, 전체 5.2s\n  ≈  1s   20  ████████████████████\n  ≈  2s   20  ████████████████████\n  ≈  3s   20  ████████████████████\n  ≈  4s   20  ████████████████████\n  ≈  5s   20  ████████████████████\n-- 측정 후 stats\nplatformThreads=35 peak=36',
+    note: '20개씩 5파도. 나머지 80개는 executor 큐에서 기다린다.' },
+  { label: 'MVC · 가상 스레드', color: 'violet', time: 1.4, thr: 25, sched: waves([100]), virt: true,
+    groups: [{ name: 'ForkJoinPool-1-worker-* (캐리어)', n: 7, st: function (i, t) { return flash(t, 0) === 'run' || flash(t, 1) === 'run' ? 'run' : 'idle'; } }],
+    real: '$ ./gradlew bootRun --args=\'--spring.profiles.active=threads --spring.threads.virtual.enabled=true\'\n-- 부하 중 jstack: 이름별 스레드 수 (상위)\n   8 GC Thread#*\n   7 ForkJoinPool-1-worker-*\n-- 부하 중 sleep 하고 있는 스레드 수: 1   ← container-0 뿐\n요청 100개 동시 발사 → 성공 100, 실패 0, 전체 1.4s\n  ≈  1s  100  ████…\nplatformThreads=25 peak=25\n\n$ jcmd <pid> Thread.dump_to_file -format=text vt.txt\n#256 "tomcat-handler-204" virtual\n#257 "tomcat-handler-205" virtual   … 100개, 전부 SlowController.slow',
+    note: 'jstack 에는 가상 스레드가 <b>안 보인다</b>(캐리어 7개뿐). <code>jcmd Thread.dump_to_file</code> 로 봐야 100개가 잠들어 있는 게 보인다. 잠든 가상 스레드는 힙의 객체일 뿐 OS 스레드를 쥐지 않는다.' },
+  { label: 'WebFlux · Mono.delay', color: 'blue', time: 1.5, thr: 26, sched: waves([100]),
+    groups: [{ name: 'reactor-http-nio-* (이벤트 루프)', n: 8, st: function (i, t) { return flash(t, 0); } },
+             { name: 'parallel-* (타이머 완료)', n: 8, st: function (i, t) { return flash(t, 1); } }],
+    real: '-- 부하 중 jstack: 이름별 스레드 수 (상위)\n   8 reactor-http-nio-*\n   8 parallel-*\n-- 부하 중 sleep 하고 있는 스레드 수: 0\n요청 100개 동시 발사 → 성공 100, 실패 0, 전체 1.5s\n  ≈  1s  100  ████…\nplatformThreads=26 peak=26',
+    note: '기다리는 동안 <b>잠든 스레드 0개</b>. 루프 8개가 받고, 타이머가 끝나면 <code>parallel</code> 스레드가 이어서 응답을 만든다.' },
+  { label: 'WebFlux · 이벤트 루프에서 sleep', color: 'danger', time: 13.2, thr: 26, sched: waves([4].concat(rep2(8, 12))),
+    groups: [{ name: 'reactor-http-nio-* (이벤트 루프)', n: 8, st: function (i, t) { return (t < 1 && i < 4) || (t >= 1 && t < 13) ? 'sleep' : 'idle'; } }],
+    real: '-- 부하 중 sleep 하고 있는 스레드 수: 4\n요청 100개 동시 발사 → 성공 100, 실패 0, 전체 13.2s\n  ≈  1s    4  ████\n  ≈  2s    8  ████████\n  ≈  3s    8  ████████\n   … (매초 8개)\n  ≈ 13s    8  ████████\nplatformThreads=26 peak=26',
+    note: '<b>하면 안 되는 방식.</b> 루프 하나가 잠들면 그 루프에 붙은 모든 연결이 멈춘다. 루프는 코어 수(8)뿐이라 MVC 20스레드보다도 느리다.' },
+  { label: 'WebFlux · boundedElastic 로 offload', color: '', time: 2.1, thr: 105, sched: waves([80, 20]),
+    groups: [{ name: 'reactor-http-nio-*', n: 8, st: function (i, t) { return flash(t, 0); } },
+             { name: 'boundedElastic-* (최대 10×코어=80)', n: 80, st: function (i, t) { return t < 1 || (t < 2 && i < 20) ? 'sleep' : 'idle'; } }],
+    real: '-- 부하 중 jstack: 이름별 스레드 수 (상위)\n  80 boundedElastic-*\n   8 reactor-http-nio-*\n-- 부하 중 sleep 하고 있는 스레드 수: 80\n요청 100개 동시 발사 → 성공 100, 실패 0, 전체 2.1s\n  ≈  1s   80  ████…\n  ≈  2s   20  ████████████████████\nplatformThreads=105 peak=105',
+    note: '블로킹 라이브러리를 써야 할 때의 탈출구. 결국 스레드 풀 모델로 돌아간 것이라 OS 스레드가 80개 늘고, 풀 한도(80)를 넘는 20개는 기다린다.' }
+];
+var md = { m: MODELS[0], t: 0, playing: false, last: 0 };
+presetBar($('md-presets'), MODELS, function (m) {
+  md.m = m; md.t = 0; md.playing = false;
+  $('md-title').textContent = m.label; $('md-real').textContent = m.real; $('md-note').innerHTML = m.note;
+  bars($('md-bar-time'), MODELS.map(function (x) { return { k: x.label, v: x.time, t: x.time + 's', cls: x.color, sel: x === m }; }), 14);
+  bars($('md-bar-thr'), MODELS.map(function (x) { return { k: x.label, v: x.thr, t: String(x.thr), cls: x.color, sel: x === m }; }), 120);
+});
+$('md-play').addEventListener('click', function () { md.t = 0; md.playing = true; md.last = performance.now(); });
+function mdDraw() {
+  var m = md.m, P = pal(), T = 14;
+  var thrCount = m.groups.reduce(function (a, g) { return a + g.n; }, 0);
+  var cell = 9, perRow = 0, c = $('md-cv'), w = c.clientWidth || 600;
+  perRow = Math.floor((w - 4) / (cell + 2));
+  var gh = 0; m.groups.forEach(function (g) { gh += 16 + Math.ceil(g.n / perRow) * (cell + 2) + 4; });
+  if (m.virt) gh += 16 + 2 * 8 + 6;
+  var top = gh + 12, rowH = 2.6, H = top + 100 * rowH + 26;
+  var cc = fit(c, H); if (!cc) return;
+  var ctx = cc.ctx, y = 0, t = md.t;
+  var col = { warn: P.warn, violet: P.violet, blue: P.blue, danger: P.danger, '': P.accent }[m.color];
+  ctx.font = '11px ui-monospace, monospace';
+  m.groups.forEach(function (g) {
+    ctx.fillStyle = P.muted; ctx.fillText(g.name + ' × ' + g.n, 0, y + 11); y += 16;
+    for (var i = 0; i < g.n; i++) {
+      var st = g.st(i, t), x = (i % perRow) * (cell + 2), yy = y + Math.floor(i / perRow) * (cell + 2);
+      ctx.fillStyle = st === 'sleep' ? P.danger : st === 'run' ? P.accent : P.code;
+      ctx.fillRect(x, yy, cell, cell); ctx.strokeStyle = P.line; ctx.strokeRect(x + .5, yy + .5, cell - 1, cell - 1);
+    }
+    y += Math.ceil(g.n / perRow) * (cell + 2) + 4;
+  });
+  if (m.virt) { // 가상 스레드 100개 = 힙의 객체
+    ctx.fillStyle = P.muted; ctx.fillText('가상 스레드 100개 (힙의 객체 · OS 스레드 아님) — 잠든 동안 캐리어에서 내려와 있음', 0, y + 11); y += 16;
+    for (var v = 0; v < 100; v++) {
+      ctx.beginPath(); ctx.arc(4 + (v % 50) * 9, y + 4 + Math.floor(v / 50) * 8, 3, 0, 7);
+      ctx.fillStyle = t > 0 && t < 1 ? P.violet : P.code; ctx.fill();
+    }
+  }
+  // 요청 타임라인
+  var x0 = 0, xw = cc.w - 4;
+  ctx.fillStyle = P.muted; ctx.fillText('요청 100개 — 0 ~ ' + T + 's', 0, top - 2);
+  m.sched.forEach(function (r, i) {
+    var yy = top + 4 + i * rowH;
+    var ws = Math.min(r.s, t), we = Math.min(r.e, t);
+    if (t > 0) { ctx.globalAlpha = .28; ctx.fillStyle = col; ctx.fillRect(x0, yy, ws / T * xw, rowH - .6); ctx.globalAlpha = 1; }
+    if (t > r.s) { ctx.fillStyle = col; ctx.fillRect(x0 + r.s / T * xw, yy, (we - r.s) / T * xw, rowH - .6); }
+  });
+  var axisY = top + 4 + 100 * rowH + 4;
+  ctx.strokeStyle = P.line; ctx.beginPath(); ctx.moveTo(0, axisY); ctx.lineTo(xw, axisY); ctx.stroke();
+  ctx.fillStyle = P.muted;
+  for (var s = 0; s <= T; s += 2) ctx.fillText(s + 's', Math.min(s / T * xw, xw - 20), axisY + 13);
+  ctx.strokeStyle = P.ink; ctx.beginPath(); ctx.moveTo(t / T * xw, top); ctx.lineTo(t / T * xw, axisY); ctx.stroke();
+  $('md-clock').textContent = 't = ' + t.toFixed(1) + 's';
+}
+
+/* ===================================================================
+   TAB 3 — pinning (가상 스레드 20개, 캐리어 8개)
+   =================================================================== */
+var PIN = [
+  { label: '/threads/pinned — synchronized 안에서 sleep', pinned: true,
+    real: '$ java -Djdk.tracePinnedThreads=short -jar … --spring.threads.virtual.enabled=true\n$ ./load.sh \'localhost:8081/threads/pinned?ms=1000\' 20\n요청 20개 동시 발사 → 성공 20, 실패 0, 전체 3.1s\n  ≈  1s    8  ████████\n  ≈  2s    8  ████████\n  ≈  3s    4  ████\n\n-- 서버 로그: pinned 요청이 탄 캐리어\n   3 ForkJoinPool-1-worker-1 … 2 ForkJoinPool-1-worker-8  (8개)\n\n-- tracePinnedThreads\nVirtualThread[#47,tomcat-handler-2]/runnable@ForkJoinPool-1-worker-4 reason:MONITOR\n    com.example.demo.notes.threads.web.SlowController.pinned(SlowController.java:49) <== monitors:1',
+    note: '요청마다 <code>new Object()</code> 로 락을 따로 잡으니 경합은 없다. 그런데도 8개씩 — 잠든 가상 스레드가 캐리어를 <b>놓지 못해서</b>(reason:MONITOR) 캐리어 8개가 곧 동시 처리 한도가 됐다.' },
+  { label: '/threads/locked — ReentrantLock 안에서 sleep', pinned: false,
+    real: '$ ./load.sh \'localhost:8081/threads/locked?ms=1000\' 20\n요청 20개 동시 발사 → 성공 20, 실패 0, 전체 1.1s\n  ≈  1s   20  ████████████████████',
+    note: '<code>java.util.concurrent</code> 락은 가상 스레드를 unmount 할 수 있다. 20개가 잠든 동안 캐리어는 비어 있고, 1초 뒤 한꺼번에 깨어난다. JDK 21 에서 가상 스레드를 쓸 땐 오래 블로킹하는 <code>synchronized</code> 를 피하는 이유.' }
+];
+var pin = { m: PIN[0], t: 0, playing: false, last: 0, vt: [] };
+function pinState(i, t, pinned) { // 각 가상 스레드의 상태와 캐리어
+  if (!pinned) return t < 0.06 ? { st: 'mount', c: i % 8 } : t < 1 ? { st: 'park' } : t < 1.08 ? { st: 'mount', c: i % 8 } : { st: 'done' };
+  var w = Math.floor(i / 8);
+  return t < w ? { st: 'wait' } : t < w + 1 ? { st: 'pinned', c: i % 8 } : { st: 'done' };
+}
+presetBar($('pin-presets'), PIN, function (m) {
+  pin.m = m; pin.t = 0; pin.playing = false; pin.vt = [];
+  $('pin-real').textContent = m.real; $('pin-note').innerHTML = m.note;
+});
+$('pin-play').addEventListener('click', function () { pin.t = 0; pin.playing = true; pin.last = performance.now(); pin.vt = []; });
+function pinDraw() {
+  var c = fit($('pin-cv'), 300); if (!c) return;
+  var ctx = c.ctx, P = pal(), t = pin.t, W = c.w;
+  var zones = { wait: { x: 0, y: 40, w: W * .3, h: 150, t: '대기 (마운트할 캐리어 없음)' },
+                park: { x: W * .35, y: 200, w: W * .3, h: 90, t: '힙에 park (캐리어 놓음)' },
+                done: { x: W * .7, y: 40, w: W * .3, h: 150, t: '응답 완료' } };
+  var cw = (W * .3 - 7 * 6) / 8, cx0 = W * .35, cy = 70;
+  ctx.font = '600 12px -apple-system, sans-serif'; ctx.fillStyle = P.ink;
+  ctx.fillText('캐리어 = ForkJoinPool-1-worker-1~8 (OS 스레드)', cx0, 30);
+  Object.keys(zones).forEach(function (k) {
+    var z = zones[k]; rrect(ctx, z.x, z.y, z.w, z.h, 8); ctx.fillStyle = P.code; ctx.fill(); ctx.strokeStyle = P.line; ctx.stroke();
+    ctx.fillStyle = P.muted; ctx.font = '11px -apple-system, sans-serif'; ctx.fillText(z.t, z.x + 6, z.y - 6);
+  });
+  var cars = [];
+  for (var k = 0; k < 8; k++) {
+    var x = cx0 + k * (cw + 6); cars.push({ x: x + cw / 2, y: cy + 40 });
+    rrect(ctx, x, cy, cw, 80, 6); ctx.fillStyle = P.bg; ctx.fill(); ctx.strokeStyle = P.accent; ctx.stroke();
+    ctx.fillStyle = P.muted; ctx.font = '10px ui-monospace, monospace'; ctx.fillText('w' + (k + 1), x + 4, cy + 76);
+  }
+  var counts = { wait: 0, park: 0, done: 0 };
+  for (var i = 0; i < 20; i++) {
+    var s = pinState(i, t, pin.m.pinned), tx, ty;
+    if (s.c != null) { tx = cars[s.c].x; ty = cars[s.c].y - 8; }
+    else {
+      var z = zones[s.st], n = counts[s.st]++;
+      var per = Math.max(4, Math.floor((z.w - 20) / 20)); tx = z.x + 16 + (n % per) * 20; ty = z.y + 18 + Math.floor(n / per) * 20;
+    }
+    var v = pin.vt[i] || (pin.vt[i] = { x: tx, y: ty });
+    v.x += (tx - v.x) * .25; v.y += (ty - v.y) * .25;
+    ctx.beginPath(); ctx.arc(v.x, v.y, 7, 0, 7);
+    ctx.fillStyle = s.st === 'pinned' ? P.danger : s.st === 'done' ? P.accentInk : P.violet; ctx.fill();
+    if (s.st === 'pinned') { ctx.fillStyle = '#fff'; ctx.font = '9px sans-serif'; ctx.fillText('🔒', v.x - 5, v.y + 3); }
+  }
+  ctx.fillStyle = P.muted; ctx.font = '11px -apple-system, sans-serif';
+  ctx.fillText(pin.m.pinned ? '빨강 🔒 = synchronized 안에서 잠들어 캐리어에 붙박인 가상 스레드' : '보라 = 가상 스레드 · 잠드는 순간 캐리어에서 내려와 힙으로', 0, 296);
+  $('pin-clock').textContent = 't = ' + t.toFixed(2) + 's · 완료 ' + counts.done + '/20';
+}
+
+/* ===================================================================
+   TAB 4 — C10K
+   =================================================================== */
+var c10k = { n: 0, playing: false, last: 0 };
+bars($('c10k-bars'), [
+  { k: 'platform 1,000', v: 1000, t: '성공 99ms', cls: 'warn' },
+  { k: 'platform 10,000', v: 2020, t: '2,021번째 OOM', cls: 'danger' },
+  { k: 'virtual 10,000', v: 10000, t: '1,096ms', cls: 'violet' },
+  { k: 'virtual 100,000', v: 100000, t: '1,491ms', cls: 'violet' },
+  { k: 'virtual 1,000,000', v: 1000000, t: '12,228ms', cls: 'violet' }
+], 0, { log: [2, 6], limit: (Math.log10(2048) - 2) / 4 * 100 });
+bars($('c10k-os'), [
+  { k: 'platform (실패 직전)', v: 2026, t: '2,026', cls: 'danger' },
+  { k: 'virtual 1,000,000', v: 15, t: '15 (캐리어 8)', cls: 'violet' }
+], 2048);
+$('c10k-play').addEventListener('click', function () { c10k.n = 0; c10k.playing = true; c10k.last = performance.now(); });
+function c10kOut() {
+  var n = c10k.n, lines = ['모드=platform, 목표 동시 작업 수=10,000, CPU 코어=8'];
+  for (var k = 500; k <= Math.min(n, 2000); k += 500) lines.push('  ' + pad(fmtN(k), 6) + '개 생성 (JVM 스레드 ' + fmtN(k + 6) + ')');
+  if (n >= 2020) lines.push('[0.341s][warning][os,thread] Failed to start thread "Unknown thread" - pthread_create failed (EAGAIN) for attributes: stacksize: 1024k, guardsize: 4k, detached.',
+    '실패: 2,021개째에서 OutOfMemoryError', '  → unable to create native thread: possibly out of memory or process/resource limits reached',
+    '  그 순간 JVM 스레드 수 2,026 (macOS 프로세스당 한도 kern.num_taskthreads=2048)');
+  $('c10k-out').textContent = lines.join('\n') + (n < 2020 && !c10k.playing ? '\n(▶ 를 누르면 실측 출력이 재현된다)' : '');
+}
+function c10kDraw() {
+  var c = fit($('c10k-cv'), 200); if (!c) return;
+  var ctx = c.ctx, P = pal(), colsN = 64, cell = Math.min(c.w / colsN, 6), n = c10k.n;
+  for (var i = 0; i < 2048; i++) {
+    var x = (i % colsN) * cell, y = Math.floor(i / colsN) * cell;
+    ctx.fillStyle = i < 6 ? P.muted : i < n + 6 ? P.warn : i >= 2026 ? P.danger : P.code;
+    if (i >= 2026) ctx.globalAlpha = n >= 2020 ? 1 : .25;
+    ctx.fillRect(x, y, cell - 1, cell - 1); ctx.globalAlpha = 1;
+  }
+  ctx.fillStyle = P.muted; ctx.font = '11px -apple-system, sans-serif';
+  ctx.fillText('회색 = JVM 기본 스레드 6 · 주황 = 만든 스레드 ' + fmtN(Math.min(n, 2020)) + ' · 빨강 = 한도까지 남은 칸(못 씀)', 0, 32 * cell + 16);
+  ctx.fillStyle = P.violet;
+  ctx.fillText('가상 스레드 1,000,000개를 띄울 때 OS 스레드는 이 중 15칸', 0, 32 * cell + 32);
+}
+
+/* ===================================================================
+   TAB 5 — nginx · 느린 클라이언트
+   =================================================================== */
+var NG = [
+  { label: '느린 본문 · Tomcat 직접', via: false,
+    real: '$ python3 slowclient.py body & python3 slowclient.py body &\n$ curl … localhost:8081/threads/slow?ms=0\n[slow-body] 10.0s 후 응답: read 10 bytes in 10032ms\n[slow-body] 10.0s 후 응답: read 10 bytes in 10032ms\n[fast] GET /threads/slow?ms=0 → 8.621006s 걸림\n\n[nio-8081-exec-1] upload start (본문 읽는 중)\n[nio-8081-exec-2] upload start (본문 읽는 중)\n[pool] busy=2/2  queued=1  connections=4/8192   ← 빠른 요청이 큐에\n… 10초 뒤\n[nio-8081-exec-1] upload end   10 bytes, 본문 읽기에 10032ms 묶여 있었음',
+    note: '본문을 1초에 1바이트씩 보내는 클라이언트 2개가 워커 2개를 <b>10초 동안</b> <code>readAllBytes()</code> 에 묶는다. 빠른 요청은 처리 시간 0ms 인데도 큐에서 8.6초.' },
+  { label: '느린 본문 · nginx 경유', via: true,
+    real: '$ python3 slowclient.py body 8090 & python3 slowclient.py body 8090 &\n$ curl … localhost:8090/threads/slow?ms=0\n[fast] GET /threads/slow?ms=0 → 0.005460s 걸림\n[slow-body] 10.1s 후 응답: read 10 bytes in 1ms\n[slow-body] 10.1s 후 응답: read 10 bytes in 2ms\n\n-- 8081\n[nio-8081-exec-1] upload end   10 bytes, 본문 읽기에 1ms 묶여 있었음\n-- 8083\n[nio-8083-exec-1] upload end   10 bytes, 본문 읽기에 2ms 묶여 있었음',
+    note: 'nginx(<code>proxy_request_buffering on</code>)가 본문 10바이트를 다 받을 때까지 Tomcat 에 아무것도 안 보낸다. 다 모이면 한 번에 넘기므로 워커는 1–2ms 만 쓴다. 클라이언트 쪽 체감(10.1s)은 같지만 <b>서버 스레드는 자유</b>.' },
+  { label: '느린 헤더 · Tomcat 직접', via: false, header: true,
+    real: '$ python3 slowclient.py header & python3 slowclient.py header &\n$ curl … localhost:8081/threads/slow?ms=0\n[fast] GET /threads/slow?ms=0 → 0.002789s 걸림\n[slow-header] 9.0s 후 응답: slept 0ms on http-nio-8081-exec-1\n[slow-header] 9.0s 후 응답: slept 0ms on http-nio-8081-exec-2',
+    note: 'Tomcat NIO 의 Poller 는 헤더가 다 올 때까지 워커를 배정하지 않는다. 그래서 느린 <b>헤더</b>는 nginx 없이도 스레드를 못 잡는다. 문제는 본문(서블릿이 직접 읽는 구간)뿐.' }
+];
+var ng = { m: NG[0], t: 0, playing: false, last: 0 };
+presetBar($('ng-presets'), NG, function (m) {
+  ng.m = m; ng.t = 0; ng.playing = false; $('ng-real').textContent = m.real; $('ng-note').innerHTML = m.note;
+});
+$('ng-play').addEventListener('click', function () { ng.t = 0; ng.playing = true; ng.last = performance.now(); });
+// 행마다 [시작, 끝, 색] 구간들. 1–5ms 짜리 구간은 최소 폭으로 그린다
+function ngRows(m, P) {
+  if (m.header) return [
+    { k: '느린 헤더 A', segs: [[0, 9, P.warn]], txt: '헤더 1줄/초' },
+    { k: '느린 헤더 B', segs: [[0, 9, P.warn]] },
+    { k: 'NIO Poller', segs: [[0, 9, P.violet]], txt: '헤더를 모으는 중 — 워커 아님' },
+    { k: '빠른 GET', segs: [[1.5, 1.503, P.blue]], txt: '0.003s' },
+    { k: 'exec-1', w: true, segs: [[1.5, 1.503, P.blue], [9, 9.01, P.danger]] },
+    { k: 'exec-2', w: true, segs: [[9, 9.01, P.danger]] }];
+  if (m.via) return [
+    { k: '느린 본문 A', segs: [[0, 10.03, P.warn]], txt: '1바이트/초 → nginx' },
+    { k: '느린 본문 B', segs: [[0, 10.03, P.warn]] },
+    { k: 'nginx 버퍼', segs: [[0, 10.03, P.violet]], txt: '본문을 모으는 중 (Tomcat 은 모름)' },
+    { k: '빠른 GET', segs: [[1.5, 1.505, P.blue]], txt: '0.005s' },
+    { k: 'exec-1', w: true, segs: [[1.5, 1.505, P.blue], [10.03, 10.031, P.danger]], txt: '다 모인 본문 1ms', txtAt: 7.2 },
+    { k: 'exec-2', w: true, segs: [[10.03, 10.032, P.danger]], txt: '다 모인 본문 2ms', txtAt: 7.2 }];
+  return [
+    { k: '느린 본문 A', segs: [[0, 10.03, P.warn]], txt: '1바이트/초' },
+    { k: '느린 본문 B', segs: [[0, 10.03, P.warn]] },
+    { k: '빠른 GET', segs: [[1.5, 10.1, P.blue]], txt: '워커가 없어 executor 큐에서 8.6s' },
+    { k: 'exec-1', w: true, segs: [[0, 10.03, P.danger]], txt: 'readAllBytes() 에 묶임 10,032ms' },
+    { k: 'exec-2', w: true, segs: [[0, 10.03, P.danger]], txt: 'readAllBytes() 에 묶임 10,032ms' }];
+}
+function ngDraw() {
+  var rows = ngRows(ng.m, pal()), H = 30 + rows.length * 40;
+  var c = fit($('ng-cv'), H); if (!c) return;
+  var ctx = c.ctx, P = pal(), t = ng.t, T = 10.5, lx = 92, xw = c.w - lx - 6;
+  function X(s) { return lx + s / T * xw; }
+  ctx.font = '11px ui-monospace, monospace';
+  rows.forEach(function (r, i) {
+    var y = 6 + i * 40;
+    ctx.fillStyle = r.w ? P.accentInk : P.ink; ctx.fillText(r.k, 0, y + 15);
+    ctx.fillStyle = P.code; ctx.fillRect(lx, y, xw, 22);
+    r.segs.forEach(function (g) {
+      if (t <= g[0]) return;
+      ctx.fillStyle = g[2]; ctx.fillRect(X(g[0]), y, Math.max(3, X(Math.min(g[1], t)) - X(g[0])), 22);
+    });
+    if (r.txt && t > r.segs[0][0]) {
+      var g0 = r.segs[0], onBar = r.txtAt == null && X(Math.min(g0[1], t)) - X(g0[0]) > ctx.measureText(r.txt).width + 14;
+      ctx.fillStyle = onBar ? '#fff' : P.ink; ctx.fillText(r.txt, r.txtAt != null ? X(r.txtAt) : X(g0[0]) + 8, y + 15);
+    }
+  });
+  var ay = 6 + rows.length * 40;
+  ctx.fillStyle = P.muted;
+  for (var s = 0; s <= 10; s += 2) ctx.fillText(s + 's', X(s) - 6, ay + 10);
+  ctx.strokeStyle = P.ink; ctx.beginPath(); ctx.moveTo(X(t), 2); ctx.lineTo(X(t), ay - 10); ctx.stroke();
+  $('ng-clock').textContent = 't = ' + t.toFixed(1) + 's · 아래 두 줄(초록 이름)이 Tomcat 워커 스레드';
+}
+
+/* ===================================================================
+   TAB 6 — 스레드 상태 · 경쟁 조건
+   =================================================================== */
+var STATES = {
+  NEW: { x: 10, y: 140, out: 'new Thread() 직후          worker   → NEW',
+    d: '객체만 있고 OS 스레드는 아직 없다. <code>start()</code> 를 불러야 RUNNABLE 이 된다. <code>run()</code> 을 직접 부르면 새 스레드 없이 main 에서 그냥 실행되고 상태는 그대로 NEW (<code>ThreadCreationDemo</code> 실측: <code>run() 직접 호출 → 실행 스레드: main</code>, <code>wrong.getState() = NEW</code>).' },
+  RUNNABLE: { x: 210, y: 140, out: 'start() 후 계산 중           worker   → RUNNABLE',
+    d: 'CPU 에서 도는 중이거나, OS 가 스케줄해 주길 기다리는 중 — 자바는 둘을 구분하지 않는다. 소켓 read 처럼 <b>네이티브 I/O 에서 막힌 스레드도 RUNNABLE</b> 로 보인다.' },
+  BLOCKED: { x: 450, y: 30, out: 'synchronized 진입 대기       blocked  → BLOCKED',
+    d: '<code>synchronized</code> 모니터를 다른 스레드가 쥐고 있어 들어가지 못하는 상태. 락이 풀리면 RUNNABLE 로.' },
+  WAITING: { x: 450, y: 140, out: 'latch.await() 중          waiter   → WAITING',
+    d: '<code>wait()</code>, <code>join()</code>, <code>LockSupport.park()</code>, <code>latch.await()</code> — 시간 제한 없이 누가 깨워 줘야(<code>notify</code> / <code>countDown</code> / <code>unpark</code>) 한다.' },
+  TIMED_WAITING: { x: 450, y: 250, out: 'Thread.sleep(1000) 중     sleeper  → TIMED_WAITING',
+    d: '<code>sleep(ms)</code>, <code>wait(ms)</code>, <code>join(ms)</code> — 시간이 지나면 스스로 깬다. 실습 ③의 jstack 에서 Tomcat 워커가 바로 이 상태였다:<br><code>"http-nio-8081-exec-1" … TIMED_WAITING (sleeping) at SlowController.slow(SlowController.java:36)</code>' },
+  TERMINATED: { x: 192, y: 260, out: 'run() 종료 후               worker   → TERMINATED',
+    d: '<code>run()</code> 이 끝났다. 다시 <code>start()</code> 하면 <code>IllegalThreadStateException</code> (실측: <code>t1 상태: TERMINATED</code>). 스레드는 한 번만 시작할 수 있다.' }
+};
+// 화살표는 좌표를 직접 준다: [from, to, 라벨, path, 라벨x, 라벨y, anchor]
+var EDGES = [
+  ['NEW', 'RUNNABLE', 'start()', 'M150 160 L206 160', 178, 152, 'middle'],
+  ['RUNNABLE', 'BLOCKED', 'synchronized 대기', 'M300 140 Q320 50 446 50', 318, 76, 'end'],
+  ['BLOCKED', 'RUNNABLE', '락 획득', 'M455 70 L352 144', 412, 114, 'start'],
+  ['RUNNABLE', 'WAITING', 'wait/join/park', 'M350 153 L446 153', 398, 147, 'middle'],
+  ['WAITING', 'RUNNABLE', 'notify/unpark', 'M450 168 L354 168', 402, 184, 'middle'],
+  ['RUNNABLE', 'TIMED_WAITING', 'sleep(ms)', 'M300 180 Q320 270 446 270', 322, 258, 'end'],
+  ['TIMED_WAITING', 'RUNNABLE', '시간 경과', 'M455 250 L352 176', 412, 212, 'start'],
+  ['RUNNABLE', 'TERMINATED', 'run() 끝', 'M262 180 L262 256', 270, 222, 'start']
+];
+var stSel = 'RUNNABLE';
+function stRender() {
+  var W = 140, H = 40, svg = $('st-svg');
+  var h = '<defs>' + ['m', 'h'].map(function (id) {
+    return '<marker id="ar-' + id + '" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--' + (id === 'h' ? 'accent' : 'muted') + ')"/></marker>';
+  }).join('') + '</defs>';
+  EDGES.forEach(function (e) {
+    var hot = e[0] === stSel || e[1] === stSel;
+    h += '<path class="sedge' + (hot ? ' hot' : '') + '" d="' + e[3] + '" marker-end="url(#ar-' + (hot ? 'h' : 'm') + ')"/>' +
+         '<text class="elabel' + (hot ? ' hot' : '') + '" x="' + e[4] + '" y="' + e[5] + '" text-anchor="' + e[6] + '">' + e[2] + '</text>';
+  });
+  Object.keys(STATES).forEach(function (k) {
+    var s = STATES[k];
+    h += '<g class="snode' + (k === stSel ? ' sel' : '') + '" data-k="' + k + '"><rect x="' + s.x + '" y="' + s.y + '" width="' + W + '" height="' + H + '" rx="8"/>' +
+         '<text x="' + (s.x + W / 2) + '" y="' + (s.y + 25) + '" text-anchor="middle">' + k + '</text></g>';
+  });
+  svg.innerHTML = h;
+  svg.querySelectorAll('.snode').forEach(function (g) { g.addEventListener('click', function () { stSel = g.dataset.k; stRender(); }); });
+  var s = STATES[stSel];
+  $('st-title').textContent = stSel;
+  $('st-detail').innerHTML = '<p style="margin-top:0;font-size:.86rem">' + s.d + '</p><h3>ThreadStateDemo 실측 출력 <span class="badge real">실측</span></h3><pre class="out">' +
+    Object.keys(STATES).map(function (k) { return (k === stSel ? '▶ ' : '  ') + STATES[k].out; }).join('\n') + '</pre>';
+}
+stRender();
+bars($('race-bars'), [
+  { k: '보호 없음 · 1회차', v: 1886347, t: '1,886,347', cls: 'danger' },
+  { k: '보호 없음 · 2회차', v: 954534, t: '954,534', cls: 'danger' },
+  { k: '보호 없음 · 3회차', v: 1042244, t: '1,042,244', cls: 'danger' },
+  { k: 'synchronized', v: 4000000, t: '4,000,000 · 212–267ms', cls: 'warn' },
+  { k: 'AtomicInteger', v: 4000000, t: '4,000,000 · 72–75ms', cls: '' }
+], 4000000);
+document.querySelectorAll('#race-bars .bar-row').forEach(function (r) { r.style.gridTemplateColumns = '150px 1fr 170px'; });
+
+/* ===================== 하나의 애니메이션 루프 ===================== */
+function visible(id) { return !$(id).hidden; }
+function advance(o, now, rate, end) {
+  if (!o.playing) return;
+  o.t += (now - o.last) / 1000 * rate; o.last = now;
+  if (o.t >= end) { o.t = end; o.playing = false; }
+}
+function loop(now) {
+  if (sim.running) {
+    sim.acc += Math.min(now - (sim.lastNow || now), 100) / 1000 * sim.speed * 100;
+    var n = 0;
+    while (sim.acc >= 1 && sim.running && n++ < 5000) { simTick(); sim.acc -= 1; }
+    $('sim-clock').textContent = 't = ' + (sim.k / 100).toFixed(2) + 's';
+  }
+  sim.lastNow = now;
+  advance(md, now, 2, md.m.sched[md.m.sched.length - 1].e + 0.3);
+  advance(pin, now, 1, pin.m.pinned ? 3.3 : 1.3);
+  advance(ng, now, 2, 10.5);
+  if (c10k.playing) { c10k.n = Math.min(2020, c10k.n + (now - c10k.last) / 1000 * 1200); c10k.last = now; if (c10k.n >= 2020) c10k.playing = false; c10kOut(); }
+  if (visible('p-sim')) simDraw(now);
+  if (visible('p-model')) mdDraw();
+  if (visible('p-pin')) pinDraw();
+  if (visible('p-c10k')) c10kDraw();
+  if (visible('p-nginx')) ngDraw();
+  requestAnimationFrame(loop);
+}
+c10kOut();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

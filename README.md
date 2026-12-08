@@ -4,7 +4,7 @@
 현업에서 생긴 고민까지 **직접 실행해서 확인**하며 정리해 나가는 학습 레포다.
 
 - **Spring Boot** 3.5.15
-- **Java** 17
+- **Java** 21 (Gradle toolchain — Gradle 자체는 17로 띄워도 된다)
 - **Gradle** (wrapper 포함)
 - **H2** 인메모리 DB + Spring Data JPA
 
@@ -20,14 +20,19 @@ docs/
 └── notes/    주제별 노트 — 주제마다 concept.md · runbook.md · visual.html
 ```
 
-| 주제                                                             | 문서                                                                                                                                                               |
-| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Spring 기초 — IoC/DI, 빈 생명주기, DispatcherServlet, 어노테이션 | [concept](docs/notes/spring-fundamentals/concept.md) · [runbook](docs/notes/spring-fundamentals/runbook.md) · [visual](docs/notes/spring-fundamentals/visual.html) |
+| 주제                                                                         | 문서                                                                                                                                                               |
+| ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Spring 기초 — IoC/DI, 빈 생명주기, DispatcherServlet, 어노테이션             | [concept](docs/notes/spring-fundamentals/concept.md) · [runbook](docs/notes/spring-fundamentals/runbook.md) · [visual](docs/notes/spring-fundamentals/visual.html) |
+| 스레드 모델 — Tomcat 풀 · acceptCount · nginx · WebFlux · 가상 스레드 · C10K | [concept](docs/notes/thread-model/concept.md) · [runbook](docs/notes/thread-model/runbook.md) · [visual](docs/notes/thread-model/visual.html)                      |
 
 시각화 페이지는 의존성이 없는 단일 HTML이라 클론 후 바로 열면 된다.
 
 ```bash
 open docs/notes/spring-fundamentals/visual.html
+```
+
+```bash
+open docs/notes/thread-model/visual.html
 ```
 
 ---
@@ -38,7 +43,7 @@ open docs/notes/spring-fundamentals/visual.html
 ./gradlew bootRun
 ```
 
-`Unable to locate a Java Runtime`이 나오면 JDK 17을 지정한다.
+`Unable to locate a Java Runtime`이 나오면 Gradle을 띄울 JDK를 지정한다(컴파일 · 실행용 21은 toolchain이 SDKMAN에서 찾는다).
 
 ```bash
 JAVA_HOME=$(/usr/libexec/java_home -v 17) ./gradlew bootRun
@@ -82,6 +87,30 @@ JAVA_HOME=$(/usr/libexec/java_home -v 17) ./gradlew bootRun
 | `GET`  | `/lifecycle/bean-info` | 주입된 객체의 실제 런타임 타입     |
 | `GET`  | `/lifecycle/beans`     | 컨테이너에 등록된 빈 목록          |
 
+### threads — 학습 전용 (`threads` 프로필, 포트 8081)
+
+`./gradlew bootRun --args='--spring.profiles.active=threads'` 로 띄웠을 때만 등록된다. Tomcat 워커가 일부러 2개다.
+
+| 메서드 | 경로                      | 설명                                              |
+| ------ | ------------------------- | ------------------------------------------------- |
+| `GET`  | `/threads/slow?ms=2000`   | ms만큼 블로킹 대기 (DB · 외부 API 흉내)           |
+| `GET`  | `/threads/pinned?ms=1000` | `synchronized` 안에서 대기 — 가상 스레드 pinning  |
+| `GET`  | `/threads/locked?ms=1000` | `ReentrantLock` 안에서 대기 — pinning 없음        |
+| `POST` | `/threads/upload`         | 본문을 끝까지 읽음 — 느린 클라이언트 실험         |
+| `GET`  | `/threads/stats`          | JVM의 OS 스레드 수(이름별)                        |
+| `GET`  | `/threads/whoami`         | nginx 뒤에서 받은 인스턴스 · 프로토콜 · 전달 헤더 |
+
+### reactive — WebFlux 비교 앱 (포트 8082)
+
+`./gradlew bootRunReactive` 로 따로 띄우는 Netty 앱이다.
+
+| 메서드 | 경로                         | 설명                                             |
+| ------ | ---------------------------- | ------------------------------------------------ |
+| `GET`  | `/reactive/delay?ms=1000`    | 논블로킹 대기 (`Mono.delay`)                     |
+| `GET`  | `/reactive/blocking?ms=1000` | 이벤트 루프에서 `Thread.sleep` — 하면 안 되는 예 |
+| `GET`  | `/reactive/offload?ms=1000`  | `boundedElastic`으로 넘긴 블로킹                 |
+| `GET`  | `/reactive/stats`            | JVM의 OS 스레드 수(이름별)                       |
+
 ### 컨테이너 들여다보기 (Actuator)
 
 | 경로                   | 설명                                                    |
@@ -104,8 +133,9 @@ com.example.demo
 ├── coffee          책 실습 — JPA + Spring Data 리포지토리
 ├── product         책 실습 — 인메모리 3계층 (@Repository / @Service / @RestController)
 └── notes           주제별 노트의 예제 코드
-    └── lifecycle   생명주기·스코프 실습 (삭제해도 나머지는 동작)
+    ├── lifecycle   생명주기·스코프 실습 (삭제해도 나머지는 동작)
+    └── threads     스레드 모델 실습 — basics · c10k(main 예제), web(threads 프로필), reactive(WebFlux 앱)
 ```
 
 `notes/` 아래 패키지는 각각 독립적이라 하나씩 지워도 나머지는 동작한다.
-`lifecycle`에 대한 자세한 내용은 [해당 패키지 README](src/main/java/com/example/demo/notes/lifecycle/README.md) 참고.
+패키지별 자세한 내용은 [lifecycle README](src/main/java/com/example/demo/notes/lifecycle/README.md) · [threads README](src/main/java/com/example/demo/notes/threads/README.md) 참고.
