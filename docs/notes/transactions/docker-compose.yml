@@ -1,0 +1,42 @@
+# 트랜잭션 · 동시성 실습 환경 — docs/notes/transactions
+#
+#   docker compose up -d          세 개 다 띄우기
+#   ./db.sh mysql                 mysql 클라이언트 (대화형)
+#   ./db.sh pg                    psql (대화형)
+#   ./lab.sh sql/m01_gap_lock.sh  두 세션 실험 하나 돌리기
+#   docker compose down -v        내리고 데이터까지 지우기
+#
+# 이미지는 mysql:8.0 · postgres:16-alpine · redis:7-alpine.
+# 같은 SQL 을 두 엔진에서 돌려 "같은 격리 수준 이름, 다른 동작"을 비교한다.
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: tx-mysql
+    environment:
+      # 로컬 실습 전용 비밀번호. 실제 서버에는 절대 이렇게 두지 않는다.
+      MYSQL_ROOT_PASSWORD: tx
+      MYSQL_DATABASE: tx
+      TZ: Asia/Seoul
+    ports:
+      - "3308:3306"
+    volumes:
+      - ./my.cnf:/etc/mysql/conf.d/tx.cnf:ro
+    mem_limit: 1g
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: tx-postgres
+    environment:
+      POSTGRES_PASSWORD: tx
+      POSTGRES_DB: tx
+      TZ: Asia/Seoul
+    ports:
+      - "5433:5432"
+    mem_limit: 512m
+
+  redis:
+    image: redis:7-alpine
+    container_name: tx-redis
+    ports:
+      - "6380:6379"
+    mem_limit: 128m

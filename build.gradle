@@ -75,3 +75,28 @@ tasks.register('bootRunReactive', org.springframework.boot.gradle.tasks.run.Boot
 	classpath = sourceSets.main.runtimeClasspath
 	javaLauncher = javaToolchains.launcherFor(java.toolchain)
 }
+
+// docs/notes/transactions 실습 — 웹 서버 없이 시나리오를 돌리고 끝난다
+//   ./gradlew -q txLab -Pscenario=stock
+//   ./gradlew -q txLab -Pscenario=longtx -Pthreads=40
+//   ./gradlew -q txLab -Pscenario=pool -Ppool=6
+tasks.register('txLab', JavaExec) {
+	group = 'notes'
+	description = 'docs/notes/transactions 의 Spring 트랜잭션 실험을 실행한다 (-Pscenario=...)'
+	classpath = sourceSets.main.runtimeClasspath
+	mainClass = 'com.example.demo.notes.tx.TxLabApplication'
+	javaLauncher = javaToolchains.launcherFor(java.toolchain)
+	args "--tx.scenario=${providers.gradleProperty('scenario').getOrElse('all')}"
+	if (project.hasProperty('threads')) {
+		args "--tx.threads=${project.property('threads')}"
+	}
+	// 커넥션 풀 크기: -Ppool=6
+	if (project.hasProperty('pool')) {
+		args "--spring.datasource.hikari.maximum-pool-size=${project.property('pool')}",
+			"--spring.datasource.hikari.minimum-idle=${project.property('pool')}"
+	}
+	// 그 밖의 스프링 설정: -Pargs='--spring.datasource.hikari.maximum-pool-size=5'
+	if (project.hasProperty('args')) {
+		args project.property('args').toString().split(' ')
+	}
+}
