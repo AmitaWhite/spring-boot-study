@@ -1,0 +1,873 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MySQL 8 쿼리 튜닝 — 인덱스 · 실행 계획 · LATERAL · CTE · 통계</title>
+<style>
+  :root {
+    --bg: #f6f7f9;
+    --panel: #ffffff;
+    --ink: #1a1d21;
+    --muted: #6b7280;
+    --line: #e2e5ea;
+    --accent: #00758f;        /* MySQL teal */
+    --accent-ink: #005a6e;
+    --warn: #d97706;
+    --danger: #dc2626;
+    --blue: #2563eb;
+    --violet: #7c3aed;
+    --green: #16a34a;
+    --code-bg: #f1f3f5;
+    --active-bg: #e0f2f5;
+    --shadow: 0 1px 3px rgba(0,0,0,.06), 0 4px 12px rgba(0,0,0,.04);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #16181c;
+      --panel: #1f2227;
+      --ink: #e6e8eb;
+      --muted: #9aa2ad;
+      --line: #333941;
+      --accent: #3fb8d0;
+      --accent-ink: #7fd3e3;
+      --warn: #f0b45e;
+      --danger: #f87171;
+      --blue: #60a5fa;
+      --violet: #a78bfa;
+      --green: #4ade80;
+      --code-bg: #14161a;
+      --active-bg: #173038;
+      --shadow: 0 1px 3px rgba(0,0,0,.3), 0 4px 12px rgba(0,0,0,.2);
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 0;
+    background: var(--bg); color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard",
+                 "Malgun Gothic", system-ui, sans-serif;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: var(--accent-ink); }
+  code, .mono {
+    font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+    font-size: .875em;
+  }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 28px 20px 80px; }
+
+  header h1 { font-size: 1.5rem; margin: 0 0 6px; letter-spacing: -.01em; }
+  header p { margin: 0 0 22px; color: var(--muted); font-size: .9rem; }
+
+  /* ---- tabs ---- */
+  .tabs { display: flex; gap: 6px; border-bottom: 2px solid var(--line); margin-bottom: 24px; flex-wrap: wrap; }
+  .tab {
+    appearance: none; border: 0; background: none; cursor: pointer;
+    padding: 10px 14px; font-size: .9rem; font-weight: 600;
+    color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -2px;
+    font-family: inherit; transition: color .15s;
+  }
+  .tab:hover { color: var(--ink); }
+  .tab[aria-selected="true"] { color: var(--accent-ink); border-bottom-color: var(--accent); }
+  .panel[hidden] { display: none; }
+
+  /* ---- shared ---- */
+  .controls { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 14px; }
+  button.btn {
+    appearance: none; cursor: pointer; font-family: inherit; font-size: .85rem; font-weight: 600;
+    padding: 7px 14px; border-radius: 7px; border: 1px solid var(--line);
+    background: var(--panel); color: var(--ink); transition: all .15s;
+  }
+  button.btn:hover { border-color: var(--accent); color: var(--accent-ink); }
+  button.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.btn.primary:hover { filter: brightness(1.07); color: #fff; }
+  button.btn.sel { border-color: var(--accent); color: var(--accent-ink); background: var(--active-bg); }
+  .hint { color: var(--muted); font-size: .82rem; }
+
+  .split { display: grid; grid-template-columns: minmax(0,1.15fr) minmax(0,1fr); gap: 20px; align-items: start; }
+  .split.even { grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
+  @media (max-width: 860px) { .split, .split.even { grid-template-columns: 1fr; } }
+
+  .card {
+    background: var(--panel); border: 1px solid var(--line);
+    border-radius: 10px; padding: 16px 18px; box-shadow: var(--shadow); margin-bottom: 16px;
+  }
+  .card h3 { margin: 0 0 10px; font-size: .95rem; }
+
+  .note {
+    margin-top: 12px; padding: 10px 12px; border-radius: 8px;
+    background: var(--code-bg); font-size: .82rem; border-left: 3px solid var(--accent);
+  }
+  .note.warn { border-left-color: var(--warn); }
+  .note.danger { border-left-color: var(--danger); }
+  .note strong { color: var(--accent-ink); }
+
+  .why { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 18px; }
+  @media (max-width: 760px) { .why { grid-template-columns: 1fr; } }
+  .why > div { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; font-size: .84rem; }
+  .why h4 { margin: 0 0 4px; font-size: .78rem; color: var(--muted); letter-spacing: .03em; }
+  .why .rb { display: inline-block; margin-top: 6px; font-size: .74rem; color: var(--muted); }
+
+  .badge {
+    display: inline-block; padding: 1px 7px; border-radius: 999px;
+    font-size: .68rem; font-weight: 700; margin-left: 6px; vertical-align: 1px;
+  }
+  .badge.real { background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--accent-ink); }
+  .badge.sim  { background: color-mix(in srgb, var(--blue) 18%, transparent); color: var(--blue); }
+
+  .presets { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; align-items: center; }
+  .presets .hint { margin-right: 4px; }
+  .preset {
+    appearance: none; cursor: pointer; font-family: inherit;
+    font-size: .8rem; padding: 6px 11px; border-radius: 6px;
+    border: 1px solid var(--line); background: var(--panel); color: var(--ink); transition: all .15s;
+  }
+  .preset:hover { border-color: var(--accent); }
+  .preset.sel { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+  pre.out {
+    margin: 0; padding: 12px; border-radius: 8px; background: var(--code-bg);
+    font-size: .76rem; overflow: auto; white-space: pre; max-height: 300px;
+    font-family: ui-monospace, Menlo, monospace; line-height: 1.5;
+  }
+  table.mini { width: 100%; border-collapse: collapse; font-size: .8rem; margin-top: 10px; }
+  table.mini th, table.mini td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  table.mini th { color: var(--muted); font-weight: 600; font-size: .74rem; }
+  table.mini td.num { text-align: right; font-family: ui-monospace, Menlo, monospace; }
+  table.mini code { background: var(--code-bg); padding: 1px 5px; border-radius: 4px; }
+  table.mini tr.click { cursor: pointer; }
+  table.mini tr.click:hover td { background: var(--code-bg); }
+  table.mini tr.sel td { background: var(--active-bg); }
+
+  /* ---- bar charts ---- */
+  .bars { font-size: .8rem; }
+  .bar-row { display: grid; grid-template-columns: 190px 1fr 96px; gap: 8px; align-items: center; margin: 5px 0; }
+  .bar-row .lbl { color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bar-track { background: var(--code-bg); border-radius: 5px; height: 16px; position: relative; overflow: hidden; }
+  .bar-fill { height: 100%; border-radius: 5px; background: var(--accent); transition: width .6s cubic-bezier(.2,.8,.2,1); }
+  .bar-fill.warn { background: var(--warn); } .bar-fill.danger { background: var(--danger); }
+  .bar-fill.blue { background: var(--blue); } .bar-fill.violet { background: var(--violet); }
+  .bar-fill.green { background: var(--green); }
+  .bar-row .val { font-family: ui-monospace, Menlo, monospace; text-align: right; font-size: .76rem; }
+  .bar-row.sel .lbl { font-weight: 700; color: var(--accent-ink); }
+  .bar-row.na .val { color: var(--muted); font-family: inherit; }
+
+  /* ---- svg diagram ---- */
+  svg { display: block; width: 100%; height: auto; }
+  svg text { font-family: ui-monospace, Menlo, monospace; fill: var(--ink); }
+  .bx rect { fill: var(--panel); stroke: var(--line); stroke-width: 1.5; transition: all .25s; }
+  .bx text { font-size: 11px; }
+  .bx .t { font-weight: 700; font-size: 12px; }
+  .bx.hot rect { fill: var(--active-bg); stroke: var(--accent); stroke-width: 2.5; }
+  .bx.off { opacity: .25; }
+  .ln { stroke: var(--muted); stroke-width: 1.3; fill: none; transition: all .25s; }
+  .ln.hot { stroke: var(--accent); stroke-width: 2.6; }
+  .ln.off { opacity: .2; }
+  .lbl-s { font-size: 10.5px; fill: var(--muted); }
+  .lbl-s.hot { fill: var(--accent-ink); font-weight: 700; }
+  .zone { fill: none; stroke: var(--line); stroke-dasharray: 4 4; }
+  .zone-t { font-size: 11px; fill: var(--muted); font-weight: 700; }
+
+  /* ---- ladder ---- */
+  .ladder { display: flex; flex-direction: column; gap: 6px; }
+  .rung {
+    display: grid; grid-template-columns: 74px 1fr 92px; gap: 10px; align-items: center;
+    padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer;
+    background: var(--panel); transition: all .15s; font-size: .82rem;
+  }
+  .rung:hover { border-color: var(--accent); }
+  .rung.sel { background: var(--active-bg); border-color: var(--accent); }
+  .rung .ty { font-family: ui-monospace, Menlo, monospace; font-weight: 700; }
+  .rung .rw { font-family: ui-monospace, Menlo, monospace; text-align: right; color: var(--muted); font-size: .76rem; }
+  .rung .meter { height: 4px; border-radius: 2px; margin-top: 4px; background: var(--accent); }
+
+  .slider-row { display: flex; gap: 12px; align-items: center; margin: 6px 0 12px; }
+  .slider-row input { flex: 1; accent-color: var(--accent); }
+  .plan-chip { display: inline-block; padding: 2px 10px; border-radius: 999px; font-weight: 700;
+    font-family: ui-monospace, Menlo, monospace; font-size: .85rem; }
+  .plan-chip.range { background: color-mix(in srgb, var(--green) 20%, transparent); color: var(--green); }
+  .plan-chip.all { background: color-mix(in srgb, var(--danger) 18%, transparent); color: var(--danger); }
+
+  /* ---- fan-out table anim ---- */
+  .tbls { display: grid; grid-template-columns: 1fr 1fr 1.4fr; gap: 12px; font-size: .78rem; }
+  @media (max-width: 760px) { .tbls { grid-template-columns: 1fr; } }
+  .tbls table { width: 100%; border-collapse: collapse; }
+  .tbls th, .tbls td { padding: 4px 6px; border-bottom: 1px solid var(--line); font-family: ui-monospace, Menlo, monospace; }
+  .tbls th { color: var(--muted); font-weight: 600; font-family: inherit; }
+  .tbls caption { text-align: left; font-weight: 700; padding-bottom: 4px; font-size: .82rem; }
+  .tbls tr { transition: background .3s, opacity .3s; }
+  .tbls tr.hot td { background: var(--active-bg); }
+  .tbls tr.dup td { background: color-mix(in srgb, var(--danger) 14%, transparent); }
+  .tbls tr.hide { opacity: 0; }
+  .sum-line { margin-top: 8px; font-family: ui-monospace, Menlo, monospace; font-size: .82rem; }
+  .sum-line b.bad { color: var(--danger); } .sum-line b.ok { color: var(--green); }
+
+  .foot { margin-top: 30px; color: var(--muted); font-size: .76rem; border-top: 1px solid var(--line); padding-top: 12px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <h1>MySQL 8 쿼리 튜닝 — 인덱스 · 실행 계획 · LATERAL · CTE · 통계</h1>
+  <p>
+    실습 SQL 은 <code>sql/01~08</code>, 설명은 <a href="README.md"><code>README.md</code></a> 와 <code>labs/</code> ·
+    <span class="badge real">실측</span> = 이 저장소의 Docker MySQL 에서 실제로 잰 값,
+    <span class="badge sim">시뮬레이션</span> = 그 동작을 단순화해 보여 주는 그림
+  </p>
+</header>
+
+<div class="tabs" role="tablist">
+  <button class="tab" role="tab" aria-selected="true"  data-panel="p-tree">B+Tree · 클러스터드</button>
+  <button class="tab" role="tab" aria-selected="false" data-panel="p-type">실행 계획 type 사다리</button>
+  <button class="tab" role="tab" aria-selected="false" data-panel="p-lat">LATERAL 루프 비용</button>
+  <button class="tab" role="tab" aria-selected="false" data-panel="p-cte">CTE 병합 vs 구체화</button>
+  <button class="tab" role="tab" aria-selected="false" data-panel="p-fan">1:N 조인 뻥튀기</button>
+  <button class="tab" role="tab" aria-selected="false" data-panel="p-stat">통계 · 히스토그램</button>
+</div>
+
+<!-- ============================ TAB 1: B+Tree ============================ -->
+<section class="panel" id="p-tree" role="tabpanel">
+  <div class="why">
+    <div><h4>무엇을 확인하나</h4>
+      보조 인덱스(<code>idx_orders_date</code>)의 잎에는 <b>(order_date, PK)</b> 만 있다.
+      나머지 컬럼(amount 등)이 필요하면 PK 로 <b>클러스터드 인덱스를 한 번 더</b> 내려가야 한다.
+      필요한 컬럼이 전부 보조 인덱스에 있으면(커버링) 두 번째 여행이 사라진다.
+      <span class="rb">02_innodb_index.sql · labs/02</span></div>
+    <div><h4>왜 이런 결과인가</h4>
+      InnoDB 테이블은 그 자체가 PK 순서의 B+Tree(클러스터드 인덱스)다. Oracle 의 힙 + ROWID 와 달리
+      보조 인덱스는 "주소" 대신 <b>PK 값</b>을 들고 있다. 그래서 보조 인덱스로 찾은 행 하나마다
+      PK 트리를 다시 탄다 — 행이 많으면 이 왕복이 풀 스캔보다 비싸진다.</div>
+  </div>
+
+  <div class="controls">
+    <button class="btn primary" id="tr-play">▶ 찾아가기</button>
+    <button class="btn" id="tr-q1">SELECT COUNT(*) … (커버링)</button>
+    <button class="btn sel" id="tr-q2">SELECT SUM(amount) … (PK 왕복)</button>
+    <span class="hint" id="tr-step">조건: order_date &gt;= '2025-12-01' AND &lt; '2025-12-02'</span>
+  </div>
+
+  <div class="card" style="padding:10px">
+    <svg id="tr-svg" viewBox="0 0 1060 400" role="img" aria-label="보조 인덱스와 클러스터드 인덱스"></svg>
+  </div>
+
+  <div class="split even">
+    <div class="card"><h3>실측 — 반년치 범위 <span class="badge real">실측</span></h3>
+      <table class="mini">
+        <tr><th>쿼리</th><th>계획</th><th>결과</th></tr>
+        <tr><td><code>COUNT(*)</code> 반년</td><td>range, <b>Using index</b></td><td class="num">0.03~0.04 s<br>Handler_read_next 82,652</td></tr>
+        <tr><td><code>SUM(amount)</code> 반년</td><td>옵티마이저가 <b>ALL</b> 선택</td><td class="num">0.13~0.16 s</td></tr>
+        <tr><td>같은 SUM + FORCE INDEX</td><td>range + PK 왕복</td><td class="num">0.17~0.20 s<br>(첫 실행 0.49 s)</td></tr>
+      </table>
+      <div class="note">커버링이면 잎만 옆으로 훑는다(Using index). amount 하나가 끼는 순간
+        8만 번의 PK 왕복이 붙고, 옵티마이저는 차라리 통째 읽기를 고른다.</div>
+    </div>
+    <div class="card"><h3>인덱스 크기 <span class="badge real">실측</span></h3>
+      <div class="bars" id="tr-size"></div>
+      <div class="note warn">PRIMARY 의 크기 = 테이블 데이터 크기. 보조 인덱스는 (키 + PK) 만 들고 있어 훨씬 작다.
+        나중에 한꺼번에 만든 인덱스(idx_*_status)는 INSERT 중에 채워진 것보다 촘촘하다(페이지 분할 없음).</div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================ TAB 2: type ladder ============================ -->
+<section class="panel" id="p-type" role="tabpanel" hidden>
+  <div class="why">
+    <div><h4>무엇을 확인하나</h4>
+      EXPLAIN 의 <code>type</code> 은 "테이블을 어떤 방식으로 읽나". 위로 갈수록 적게 읽는다.
+      단, <b>ALL 이 항상 나쁜 건 아니다</b> — 범위가 넓어지면 옵티마이저가 일부러 ALL 을 고른다.
+      <span class="rb">01_explain.sql · 02_innodb_index.sql · 08_stats_hints.sql</span></div>
+    <div><h4>왜 이런 결과인가</h4>
+      인덱스 범위 읽기는 행마다 PK 왕복(무작위 읽기)이 붙고, 풀 스캔은 순서대로 쭉 읽는다.
+      옵티마이저는 둘의 <b>비용 추정치</b>를 비교한다. 이 데이터에선 3개월(74,300행)까지 range, 반년부터 ALL.</div>
+  </div>
+
+  <div class="split">
+    <div class="card"><h3>type 사다리 — 눌러 보기 <span class="badge real">실측 rows</span></h3>
+      <div class="ladder" id="ty-ladder"></div>
+    </div>
+    <div class="card"><h3 id="ty-title">const</h3>
+      <pre class="out" id="ty-sql"></pre>
+      <div class="note" id="ty-note"></div>
+    </div>
+  </div>
+
+  <div class="card"><h3>어디서 ALL 로 넘어가나 — 날짜 범위 슬라이더 <span class="badge real">실측</span></h3>
+    <div class="slider-row">
+      <span class="hint">1일</span><input type="range" id="tp-r" min="0" max="4" step="1" value="0"><span class="hint">1년</span>
+    </div>
+    <div style="display:flex; gap:16px; align-items:center; flex-wrap:wrap; margin-bottom:8px">
+      <b id="tp-label">1일</b><span class="plan-chip range" id="tp-chip">range</span>
+      <span class="mono" id="tp-rows">rows 441</span>
+    </div>
+    <div class="bar-track" style="height:22px"><div class="bar-fill" id="tp-bar" style="width:0"></div></div>
+    <div class="hint" style="margin-top:4px">막대 = EXPLAIN rows 추정 / 전체 50만 행 · <code>SELECT *</code> 기준</div>
+    <div class="note" id="tp-note"></div>
+  </div>
+
+  <div class="card"><h3>반년치 SUM(amount) — 옵티마이저 트레이스의 비용 <span class="badge real">실측</span></h3>
+    <div class="bars" id="tp-cost"></div>
+    <div class="note">트레이스: <code>range_scan_alternatives</code> → idx_orders_date rows 173,610 cost 60763.8,
+      <code>"chosen": false, "cause": "cost"</code>. <code>Last_query_cost</code> 도 기본 50375.8 vs FORCE INDEX 78124.8.
+      실제 시간도 풀 스캔이 빨랐다(0.14 s vs 0.23 s) — 이번엔 옵티마이저가 옳았다.</div>
+  </div>
+</section>
+
+<!-- ============================ TAB 3: LATERAL ============================ -->
+<section class="panel" id="p-lat" role="tabpanel" hidden>
+  <div class="why">
+    <div><h4>무엇을 확인하나</h4>
+      "상품마다 최근 주문 3건" 을 LATERAL 로 짜면 안쪽 쿼리가 <b>바깥 행 수만큼</b> 다시 실행된다
+      (<code>Materialize (invalidate on row from p)</code>, <code>loops=N</code>).
+      그래서 <b>시간 ≈ 바깥 행 수 × 한 번 도는 비용</b>. 현업 증상(70건 0.8초, 1,700건 20초)을 그대로 재현했다.
+      <span class="rb">04_lateral.sql · labs/04</span></div>
+    <div><h4>왜 이런 결과인가</h4>
+      한 번 도는 비용은 <b>안쪽이 어떤 인덱스를 타느냐</b>로 정해진다. 연결 컬럼 인덱스가 없으면 날짜 인덱스를 거꾸로
+      수천 행씩 훑고(A1), 있으면 250행 + 정렬(B), 복합 인덱스 + ORDER BY 에 연결 컬럼까지 넣으면 3행만 읽고 끝(C′).</div>
+  </div>
+
+  <div class="presets" id="lat-n"><span class="hint">바깥 행 수</span></div>
+  <div class="presets" id="lat-v"><span class="hint">방식</span></div>
+
+  <div class="split">
+    <div class="card"><h3>바깥 행 <span id="lat-nlbl">70</span>개일 때 — 전체 시간 <span class="badge real">실측</span></h3>
+      <div class="bars" id="lat-bars"></div>
+      <div class="hint" style="margin-top:6px">막대는 로그 눈금이 아니라 그대로 — A1 이 얼마나 튀는지 보자</div>
+      <h3 style="margin-top:14px">루프 시뮬레이션 <span class="badge sim">시뮬레이션</span></h3>
+      <div class="controls" style="margin-bottom:6px">
+        <button class="btn primary" id="lat-play">▶ 루프 돌리기</button>
+        <span class="hint mono" id="lat-clock">loops 0 / 70</span>
+      </div>
+      <canvas id="lat-cv"></canvas>
+    </div>
+    <div class="card"><h3 id="lat-vt">방식</h3>
+      <pre class="out" id="lat-plan"></pre>
+      <div class="note" id="lat-note"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================ TAB 4: CTE ============================ -->
+<section class="panel" id="p-cte" role="tabpanel" hidden>
+  <div class="why">
+    <div><h4>무엇을 확인하나</h4>
+      CTE 는 <b>병합(merge)</b>되면 그냥 인라인 뷰처럼 풀려서 원래 테이블의 인덱스를 쓴다.
+      <b>구체화(materialize)</b>되면 결과를 임시 테이블로 한 번 만들고, 그 뒤로는 원래 인덱스 대신
+      자동 인덱스 <code>&lt;auto_key0&gt;</code> 와 정렬로 버틴다.
+      <span class="rb">05_cte.sql · labs/05</span></div>
+    <div><h4>왜 이런 결과인가</h4>
+      구체화는 "한 번 만드는 고정 비용" + "매 루프 auto_key 조회·정렬" 이다.
+      바깥 행이 적을수록 고정 비용이 상대적으로 커서 손해가 크다(70행에서 36배).
+      CTE 는 가독성 도구이지 성능 도구가 아니다 — 계획은 EXPLAIN 으로 확인한다.</div>
+  </div>
+
+  <div class="controls">
+    <button class="btn sel" id="cte-m">병합 (기본)</button>
+    <button class="btn" id="cte-x">NO_MERGE(recent) — 구체화</button>
+  </div>
+  <div class="card" style="padding:10px">
+    <svg id="cte-svg" viewBox="0 0 1060 300" role="img" aria-label="CTE 병합과 구체화"></svg>
+  </div>
+  <div class="split even">
+    <div class="card"><h3>실측 — LATERAL 안의 CTE <span class="badge real">실측</span></h3>
+      <div class="bars" id="cte-bars"></div>
+      <div class="note warn">힌트는 <b>읽는 쪽 쿼리 블록</b>에서 <b>별칭</b>으로 건다. 위치나 이름이 틀리면
+        에러 없이 Warning 3128 만 남기고 무시된다 — EXPLAIN 후 SHOW WARNINGS.</div>
+    </div>
+    <div class="card"><h3 id="cte-pt">계획 (FORMAT=TREE 요약)</h3>
+      <pre class="out" id="cte-plan"></pre>
+    </div>
+  </div>
+</section>
+
+<!-- ============================ TAB 5: fan-out ============================ -->
+<section class="panel" id="p-fan" role="tabpanel" hidden>
+  <div class="why">
+    <div><h4>무엇을 확인하나</h4>
+      "주소도 같이 보자" 며 1:N 테이블을 조인하는 순간, 주문 한 건이 <b>주소 개수만큼 복제</b>되고
+      SUM · COUNT 가 부푼다. 에러도 경고도 없다. 결과가 그럴듯해서 더 위험하다.
+      <span class="rb">06_know_your_table.sql · labs/06</span></div>
+    <div><h4>왜 이런 결과인가</h4>
+      조인은 "짝이 맞는 모든 조합"을 만든다. customer_address 의 한 행은 고객이 아니라 <b>배송지</b>다
+      (PK = address_id, customer_id 는 UNIQUE 아님). 테이블을 처음 보면 <code>COUNT(*)</code> vs
+      <code>COUNT(DISTINCT 키)</code> 부터 비교한다.</div>
+  </div>
+
+  <div class="controls">
+    <button class="btn primary" id="fan-play">▶ 조인하기</button>
+    <button class="btn" id="fan-fix">고침: is_default = 1</button>
+    <button class="btn" id="fan-reset">↺ 처음으로</button>
+    <span class="hint">예시 데이터 <span class="badge sim">시뮬레이션</span></span>
+  </div>
+  <div class="card">
+    <div class="tbls">
+      <table id="fan-o"><caption>orders</caption>
+        <tr><th>order_id</th><th>customer</th><th>amount</th></tr>
+        <tr data-c="7"><td>101</td><td>7</td><td>10,000</td></tr>
+        <tr data-c="9"><td>102</td><td>9</td><td>20,000</td></tr>
+      </table>
+      <table id="fan-a"><caption>customer_address</caption>
+        <tr><th>addr_id</th><th>customer</th><th>default</th></tr>
+        <tr data-c="7" data-d="1"><td>11</td><td>7</td><td>1</td></tr>
+        <tr data-c="7" data-d="0"><td>12</td><td>7</td><td>0</td></tr>
+        <tr data-c="7" data-d="0"><td>13</td><td>7</td><td>0</td></tr>
+        <tr data-c="9" data-d="1"><td>14</td><td>9</td><td>1</td></tr>
+      </table>
+      <table id="fan-r"><caption>조인 결과</caption>
+        <tr><th>order_id</th><th>addr_id</th><th>amount</th></tr>
+      </table>
+    </div>
+    <div class="sum-line" id="fan-sum">원래 SUM(amount) = 30,000 (주문 2건)</div>
+  </div>
+
+  <div class="card"><h3>실측 — 2025년 12월 주문 <span class="badge real">실측</span></h3>
+    <div class="bars" id="fan-bars"></div>
+    <table class="mini">
+      <tr><th>쿼리</th><th>건수</th><th>합계</th></tr>
+      <tr><td>orders 만</td><td class="num">13,733</td><td class="num">1,384,932,800</td></tr>
+      <tr><td>+ JOIN customer_address</td><td class="num" style="color:var(--danger)">27,451</td><td class="num" style="color:var(--danger)">2,771,839,700</td></tr>
+      <tr><td>SUM(DISTINCT amount) 로 "때우기"</td><td class="num">—</td><td class="num" style="color:var(--danger)">199,922,300</td></tr>
+      <tr><td>고침 1: <code>AND a.is_default = 1</code></td><td class="num">13,733</td><td class="num">1,384,932,800</td></tr>
+      <tr><td>고침 2: 양쪽을 고객 단위로 먼저 집계</td><td class="num">고객 9,876</td><td class="num">1,384,932,800</td></tr>
+      <tr><td>고침 3: <code>EXISTS</code></td><td class="num">13,733</td><td class="num">1,384,932,800</td></tr>
+    </table>
+    <div class="note danger">SUM(DISTINCT) 는 "금액이 같은 다른 주문"까지 하나로 합친다 — 정답의 1/7 도 안 된다.
+      고객당 주소는 1~3개(평균 2.0)라 이 데이터에선 정확히 약 2배로 부풀었다.</div>
+  </div>
+</section>
+
+<!-- ============================ TAB 6: stats ============================ -->
+<section class="panel" id="p-stat" role="tabpanel" hidden>
+  <div class="why">
+    <div><h4>무엇을 확인하나</h4>
+      인덱스 없는 컬럼 조건(<code>grade='N'</code>, <code>status='REFUND'</code>)은 추정 근거가 없어
+      옵티마이저가 <b>10%</b> 로 가정한다. 히스토그램은 그 분포표를 만들어 준다 — 인덱스가 아니라 <b>통계</b>다.
+      <span class="rb">08_stats_hints.sql · labs/08</span></div>
+    <div><h4>왜 이런 결과인가</h4>
+      grade='N' 은 실제 85%(16,969명)인데 2,011명으로 추정 → 고객을 먼저 읽고 주문을 16,969번 찾아감.
+      히스토그램이 생기자 REFUND(1%)를 먼저 걸러 4,969번만 고객을 찾는다. 결과는 같고 <b>시간만</b> 바뀐다.</div>
+  </div>
+
+  <div class="controls">
+    <button class="btn sel" id="st-off">히스토그램 없음</button>
+    <button class="btn" id="st-on">히스토그램 있음</button>
+    <button class="btn" id="st-hint">있음 + JOIN_ORDER(c, o)</button>
+  </div>
+  <div class="split">
+    <div class="card"><h3>조인 순서 <span class="badge real">실측</span></h3>
+      <svg id="st-svg" viewBox="0 0 560 260" role="img" aria-label="조인 순서"></svg>
+      <table class="mini" id="st-tbl"></table>
+    </div>
+    <div class="card"><h3>시간 <span class="badge real">실측</span></h3>
+      <div class="bars" id="st-bars"></div>
+      <pre class="out" id="st-plan" style="margin-top:12px"></pre>
+      <div class="note warn" id="st-note"></div>
+    </div>
+  </div>
+</section>
+
+<div class="foot">
+  측정: MySQL 8.0.46 (Docker, OrbStack, macOS) · innodb_buffer_pool_size 256M · performance_schema OFF ·
+  orders 500,000 / customer 20,000 / customer_address 40,047 / product 2,000.
+  시간은 두 번 이상 돌린 따뜻한(warm) 캐시 기준이며 실행마다 ±수십 % 흔들린다. 숫자보다 <b>배수와 모양</b>을 보자.
+</div>
+
+</div>
+
+<script>
+'use strict';
+
+/* ===================== common ===================== */
+var showHooks = {};
+document.querySelectorAll('.tab').forEach(function (t) {
+  t.addEventListener('click', function () {
+    document.querySelectorAll('.tab').forEach(function (x) { x.setAttribute('aria-selected', 'false'); });
+    document.querySelectorAll('.panel').forEach(function (p) { p.hidden = true; });
+    t.setAttribute('aria-selected', 'true');
+    document.getElementById(t.dataset.panel).hidden = false;
+    if (showHooks[t.dataset.panel]) showHooks[t.dataset.panel]();
+  });
+});
+function $(id) { return document.getElementById(id); }
+function css(name) { return getComputedStyle(document.documentElement).getPropertyValue('--' + name).trim(); }
+function fmtN(n) { return n.toLocaleString('en-US'); }
+var SVGNS = 'http://www.w3.org/2000/svg';
+function el(tag, attrs, parent, text) {
+  var e = document.createElementNS(SVGNS, tag);
+  for (var k in attrs) e.setAttribute(k, attrs[k]);
+  if (text != null) e.textContent = text;
+  if (parent) parent.appendChild(e);
+  return e;
+}
+function box(svg, id, x, y, w, h, title, lines) {
+  var g = el('g', { 'class': 'bx', id: id }, svg);
+  el('rect', { x: x, y: y, width: w, height: h, rx: 7 }, g);
+  el('text', { x: x + 10, y: y + 18, 'class': 't' }, g, title);
+  (lines || []).forEach(function (s, i) { el('text', { x: x + 10, y: y + 36 + i * 15 }, g, s); });
+  return g;
+}
+function line(svg, id, x1, y1, x2, y2, label, lx, ly) {
+  var p = el('path', { 'class': 'ln', id: id, d: 'M' + x1 + ' ' + y1 + ' L' + x2 + ' ' + y2, 'marker-end': 'url(#arr)' }, svg);
+  if (label) el('text', { x: lx, y: ly, 'class': 'lbl-s', id: id + '-t' }, svg, label);
+  return p;
+}
+function defs(svg) {
+  var d = el('defs', {}, svg);
+  var m = el('marker', { id: 'arr', viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto-start-reverse' }, d);
+  el('path', { d: 'M0 0 L10 5 L0 10 z', fill: css('muted') }, m);
+}
+function cls(id, c, on) { var e = $(id); if (e) e.classList.toggle(c, on); }
+// bars: [{l, v, cls, na, txt}] ; max auto
+function bars(target, rows, unit, max, selIdx) {
+  var m = max || Math.max.apply(null, rows.map(function (r) { return r.v || 0; }));
+  target.innerHTML = rows.map(function (r, i) {
+    var w = r.na ? 0 : Math.max(0.6, (r.v / m) * 100);
+    var val = r.na ? '측정 안 함' : (r.txt || (r.v + unit));
+    return '<div class="bar-row' + (i === selIdx ? ' sel' : '') + (r.na ? ' na' : '') + '"><div class="lbl" title="' + r.l + '">' + r.l + '</div>' +
+      '<div class="bar-track"><div class="bar-fill ' + (r.cls || '') + '" style="width:0" data-w="' + w + '"></div></div>' +
+      '<div class="val">' + val + '</div></div>';
+  }).join('');
+  requestAnimationFrame(function () {
+    target.querySelectorAll('.bar-fill').forEach(function (f) { f.style.width = f.dataset.w + '%'; });
+  });
+}
+function selBtn(ids, on) { ids.forEach(function (id) { $(id).classList.toggle('sel', id === on); }); }
+
+/* ===================== TAB 1: B+Tree ===================== */
+var tr = { covering: false, timers: [] };
+(function buildTree() {
+  var s = $('tr-svg'); defs(s);
+  el('rect', { x: 10, y: 10, width: 500, height: 380, rx: 10, 'class': 'zone' }, s);
+  el('text', { x: 22, y: 30, 'class': 'zone-t' }, s, '보조 인덱스 idx_orders_date  (키 + PK)');
+  el('rect', { x: 550, y: 10, width: 500, height: 380, rx: 10, 'class': 'zone' }, s);
+  el('text', { x: 562, y: 30, 'class': 'zone-t' }, s, '클러스터드 인덱스 PRIMARY = 테이블 본체');
+
+  box(s, 's-root', 170, 44, 180, 50, '루트', ['… | 2025-07 | …']);
+  box(s, 's-br',   170, 134, 180, 50, '가지', ['… | 2025-12 | …']);
+  box(s, 's-l1',   24,  236, 150, 132, '잎 (이전)', ['11-30 23:57 → 615356', '11-30 23:58 → 200166', '…']);
+  box(s, 's-l2',   186, 236, 150, 132, '잎 ★', ['12-01 00:01 → 268074', '12-01 00:04 → 493203', '12-01 00:08 → 359235', '… (471행)']);
+  box(s, 's-l3',   348, 236, 150, 132, '잎 (다음)', ['12-01 …', '12-02 00:05 → 344618', '…']);
+  line(s, 's-a1', 260, 94, 260, 132);
+  line(s, 's-a2', 260, 184, 261, 234, '키로 내려간다', 268, 214);
+  el('path', { 'class': 'ln', id: 's-next', d: 'M336 330 L346 330', 'marker-end': 'url(#arr)' }, s);
+  el('text', { x: 186, y: 386, 'class': 'lbl-s', id: 's-next-t' }, s, '잎끼리 연결 → 옆으로 훑기(range)');
+
+  box(s, 'c-root', 710, 44, 180, 50, '루트', ['PK … | 300000 | …']);
+  box(s, 'c-br',   710, 134, 180, 50, '가지', ['PK … | 260000 | …']);
+  box(s, 'c-leaf', 640, 236, 320, 132, '잎 = 행 전체', ['order_id   268074', 'order_no   ORD2025…', 'customer_id, product_id', 'status, amount ← 필요!', 'order_date 12-01 00:01']);
+  line(s, 'c-a1', 800, 94, 800, 132);
+  line(s, 'c-a2', 800, 184, 800, 234);
+  line(s, 'x-hop', 336, 270, 706, 70, 'PK 268074 로 다시 루트부터', 450, 150);
+})();
+var TR_STEPS = ['s-root', 's-a1', 's-br', 's-a2', 's-l2', 's-next', 'x-hop', 'c-root', 'c-a1', 'c-br', 'c-a2', 'c-leaf'];
+function trReset() {
+  tr.timers.forEach(clearTimeout); tr.timers = [];
+  TR_STEPS.forEach(function (id) { cls(id, 'hot', false); cls(id + '-t', 'hot', false); });
+  ['x-hop', 'x-hop-t', 'c-root', 'c-a1', 'c-br', 'c-a2', 'c-leaf'].forEach(function (id) { cls(id, 'off', tr.covering); });
+  $('tr-step').textContent = tr.covering
+    ? 'COUNT(*): 필요한 값이 인덱스 잎에 다 있다 → PK 쪽은 갈 필요 없음 (Extra: Using index)'
+    : 'SUM(amount): amount 는 잎에 없다 → 행마다 PK 트리를 다시 탄다';
+}
+function trPlay() {
+  trReset();
+  var steps = tr.covering ? TR_STEPS.slice(0, 6) : TR_STEPS;
+  var msgs = { 's-root': '① 루트에서 2025-12-01 이 속한 가지를 고른다', 's-br': '② 가지 → 잎', 's-l2': '③ 잎에서 첫 키 발견 (12-01 00:01 → PK 268074)',
+    's-next': tr.covering ? '④ 잎만 옆으로 훑으며 센다. 끝 — 471행 × 0번 왕복' : '④ 다음 키로 넘어가기 전에…',
+    'x-hop': '⑤ PK 268074 를 들고 클러스터드 인덱스 루트로', 'c-leaf': '⑥ 행 전체에서 amount 읽기. 이걸 471번 반복 (반년이면 17만 번)' };
+  steps.forEach(function (id, i) {
+    tr.timers.push(setTimeout(function () {
+      cls(id, 'hot', true); cls(id + '-t', 'hot', true);
+      if (msgs[id]) $('tr-step').textContent = msgs[id];
+    }, i * 380));
+  });
+}
+$('tr-play').onclick = trPlay;
+$('tr-q1').onclick = function () { tr.covering = true; selBtn(['tr-q1', 'tr-q2'], 'tr-q1'); trReset(); };
+$('tr-q2').onclick = function () { tr.covering = false; selBtn(['tr-q1', 'tr-q2'], 'tr-q2'); trReset(); };
+trReset();
+bars($('tr-size'), [
+  { l: 'PRIMARY (= 데이터)', v: 36.6, cls: 'blue' }, { l: 'uk_order_no', v: 26.6 }, { l: 'idx_orders_date', v: 18.5 },
+  { l: 'idx_orders_customer', v: 16.5 }, { l: 'idx_orders_product', v: 16.5 },
+  { l: 'idx_date_status (나중에)', v: 13.5, cls: 'green' }, { l: 'idx_status_date (나중에)', v: 13.5, cls: 'green' }
+], ' MB');
+
+/* ===================== TAB 2: type ladder ===================== */
+var LADDER = [
+  { t: 'const', rows: 1, m: 'PK·UNIQUE 를 상수로 = 최대 1행. 최적화 중에 미리 읽어 상수 취급',
+    sql: "EXPLAIN SELECT * FROM orders WHERE order_id = 1;\n-- type const  key PRIMARY  rows 1" },
+  { t: 'eq_ref', rows: 1, m: '조인에서 상대 행 하나당 PK·UNIQUE 로 정확히 1행',
+    sql: "SELECT … FROM orders o JOIN product p\n  ON p.product_id = o.product_id\nWHERE o.customer_id = 777;\n-- o: ref (31)   p: eq_ref PRIMARY rows 1" },
+  { t: 'ref', rows: 31, m: 'UNIQUE 아닌 인덱스를 = 로. 여러 행 가능',
+    sql: "EXPLAIN SELECT * FROM orders WHERE customer_id = 777;\n-- type ref  key idx_orders_customer  rows 31\n-- 실제: Handler_read_key 1, read_next 31" },
+  { t: 'range', rows: 471, m: '인덱스의 한 구간을 훑는다 (BETWEEN, <, >, IN, LIKE \'abc%\')',
+    sql: "EXPLAIN SELECT * FROM orders\nWHERE order_date >= '2025-12-01'\n  AND order_date <  '2025-12-02';\n-- type range  rows 471  Using index condition" },
+  { t: 'index', rows: 497908, m: '인덱스 전체를 처음부터 끝까지. 테이블보다 작을 뿐 "전부" 읽는다',
+    sql: "EXPLAIN SELECT COUNT(*) FROM orders;\n-- type index  key idx_orders_customer  rows 497908\n-- 가장 작은 보조 인덱스를 통째로 센다" },
+  { t: 'ALL', rows: 497908, m: '테이블(클러스터드 인덱스) 전체 스캔',
+    sql: "EXPLAIN SELECT * FROM orders WHERE status = 'REFUND';\n-- type ALL  rows 497908  filtered 10.00\n-- 추정 약 4.98만 vs 실제 4,969 (status 는 인덱스·통계 없음)\n-- 실제: Handler_read_rnd_next 500,001" }
+];
+(function buildLadder() {
+  var box = $('ty-ladder');
+  LADDER.forEach(function (r, i) {
+    var d = document.createElement('div'); d.className = 'rung'; d.dataset.i = i;
+    var pct = Math.max(1, Math.log10(r.rows + 1) / Math.log10(500001) * 100);
+    d.innerHTML = '<div class="ty">' + r.t + '</div><div>' + r.m + '<div class="meter" style="width:' + pct + '%;background:' +
+      (i < 3 ? 'var(--green)' : i < 4 ? 'var(--accent)' : 'var(--danger)') + '"></div></div><div class="rw">rows ' + fmtN(r.rows) + '</div>';
+    d.onclick = function () { tyPick(i); };
+    box.appendChild(d);
+  });
+})();
+function tyPick(i) {
+  document.querySelectorAll('.rung').forEach(function (r) { r.classList.toggle('sel', +r.dataset.i === i); });
+  var r = LADDER[i];
+  $('ty-title').textContent = 'type = ' + r.t;
+  $('ty-sql').textContent = r.sql;
+  $('ty-note').innerHTML = i <= 3
+    ? '막대 길이는 rows 의 <b>로그</b> 눈금. 위로 갈수록 읽는 양이 자릿수 단위로 준다.'
+    : '<b>index</b> 와 <b>ALL</b> 은 둘 다 "전부 읽기". 다만 <code>Using index</code> 가 붙은 index 는 작은 트리만 읽어 ALL 보다 싸다.';
+}
+tyPick(0);
+
+var TP = [
+  { l: '1일', rows: 441, plan: 'range', n: '하루치 441행. 인덱스로 찾아가는 게 당연히 싸다.' },
+  { l: '1개월', rows: 24990, plan: 'range', n: '약 2.5만 행(5%)도 아직 range.' },
+  { l: '3개월', rows: 74300, plan: 'range', n: '약 7.4만 행(15%)까지 range.' },
+  { l: '반년 (SUM)', rows: 173610, plan: 'ALL', n: '트레이스 추정 17만 행(35%). PK 왕복 17만 번 > 통째 읽기 → ALL (filtered 34.85).' },
+  { l: '1년', rows: 498138, plan: 'ALL', n: '전체 스캔 + filtered 50.00. 인덱스는 후보(possible_keys)에만 남는다.' }
+];
+function tpShow() {
+  var t = TP[+$('tp-r').value];
+  $('tp-label').textContent = t.l;
+  var c = $('tp-chip'); c.textContent = t.plan; c.className = 'plan-chip ' + (t.plan === 'ALL' ? 'all' : 'range');
+  $('tp-rows').textContent = (t.plan === 'ALL' ? '범위 추정 ' : 'rows ') + fmtN(t.rows);
+  var b = $('tp-bar'); b.style.width = (t.rows / 500000 * 100) + '%'; b.className = 'bar-fill ' + (t.plan === 'ALL' ? 'danger' : 'green');
+  $('tp-note').innerHTML = t.n + ' <span class="hint">(02_innodb_index.sql)</span>';
+}
+$('tp-r').oninput = tpShow; tpShow();
+bars($('tp-cost'), [
+  { l: '풀 스캔 cost (채택)', v: 50377.9, cls: 'green', txt: '50,377.9' },
+  { l: 'idx_orders_date range', v: 60763.8, cls: 'danger', txt: '60,763.8' },
+  { l: '풀 스캔 시간', v: 0.14, cls: 'green', txt: '0.14 s' },
+  { l: 'FORCE INDEX 시간', v: 0.23, cls: 'danger', txt: '0.23 s' }
+], '', null);
+// 비용과 시간은 단위가 달라 각각 정규화
+(function () {
+  var fills = $('tp-cost').querySelectorAll('.bar-fill');
+  var w = [50377.9 / 60763.8 * 100, 100, 0.14 / 0.23 * 100, 100];
+  fills.forEach(function (f, i) { f.dataset.w = w[i]; });
+  requestAnimationFrame(function () { fills.forEach(function (f) { f.style.width = f.dataset.w + '%'; }); });
+})();
+
+/* ===================== TAB 3: LATERAL ===================== */
+var LAT = {
+  A1: { name: 'A1 · 연결 컬럼 인덱스 없음', short: 'A1 날짜 인덱스 역순', cls: 'danger', t: { 70: 0.98, 500: 6.57, 1700: 24.29 },
+        per: { 70: 6501, 500: 5913, 1700: 5905 }, perMs: 13.5,
+        plan: "-> Nested loop inner join\n   -> Index range scan on p (PRIMARY)   rows=N\n   -> Materialize (invalidate on row from p)  loops=N\n      -> Limit: 3\n         -> Filter: o.product_id = p.product_id\n            -> Index scan on o using idx_orders_date\n               (reverse)  rows≈5,900~6,500  loops=N",
+        note: '<b>현업 증상 재현</b>(70건 0.8초 / 1,700건 20초). 날짜 인덱스를 최신부터 거꾸로 훑으며 "이 상품인가?" 를 확인 — 3건 찾을 때까지 루프마다 약 6천 행, 약 13.5 ms. 둘 다 끄면(A2) 풀 스캔 + 정렬로 루프당 약 175 ms (10건 1.76 s).' },
+  B:  { name: 'B · 연결 컬럼 인덱스만', short: 'B 연결 컬럼 인덱스', cls: 'warn', t: { 70: 0.06, 500: 0.40, 1700: 0.99 },
+        per: { 70: 252, 500: 250, 1700: 250 }, perMs: 0.55,
+        plan: "-> Materialize (invalidate on row from p)  loops=N\n   -> Limit: 3\n      -> Sort: o.order_date DESC, limit input to 3\n         -> Index lookup on o using idx_orders_product\n            (product_id=p.product_id)  rows≈250  loops=N",
+        note: 'idx_orders_product 로 그 상품 주문 약 250행을 모두 가져와 <b>정렬</b>한 뒤 3건. 루프당 0.55~0.76 ms. 1,700건이면 약 1초 — 여전히 행 수에 비례한다.' },
+  C2: { name: 'C′ · 복합 인덱스 + ORDER BY 에 연결 컬럼', short: "C′ 복합 + ORDER BY 보정", cls: 'green', t: { 70: 0.02, 500: 0.05, 1700: 0.13 },
+        per: { 70: 3, 500: 3, 1700: 3 }, perMs: 0.07,
+        plan: "-- 인덱스 (product_id, order_date) +\n-- ORDER BY o.product_id DESC, o.order_date DESC\n-> Materialize (invalidate on row from p)  loops=N\n   -> Limit: 3\n      -> Index lookup on o using idx_orders_product_date\n         (product_id=p.product_id) (reverse)  rows=3",
+        note: '정렬 없이 인덱스를 거꾸로 3행만 읽고 끝. <b>복합 인덱스만으로는 Sort 가 남았다</b>(8.0 옵티마이저 한계) — ORDER BY 에 연결 컬럼을 넣어야 인덱스 순서를 그대로 쓴다. 1,700건 24.29 s → 0.13 s (약 190배).' },
+  D:  { name: 'D · ROW_NUMBER() 로 다시 쓰기', short: 'D ROW_NUMBER', cls: 'violet', t: { 70: 0.06, 500: null, 1700: 1.36 },
+        per: null, perMs: null,
+        plan: "-- LATERAL 대신 한 번에:\n-- 먼저 orders 를 거르고(product_id <= N) 창 함수로 번호\n-> Window: row_number() OVER (PARTITION BY product_id\n                              ORDER BY order_date DESC)\n   -> Sort  (1,700건: 425,090행)\n      -> Table scan on o  (500,000행)",
+        note: '루프가 없다 — 대신 대상 전체를 한 번 읽고 정렬. 바깥 행이 적을 땐 괜찮지만(70건 0.06 s), 1,700건이면 42만 행 정렬로 1.36 s. 인덱스를 못 만들 때의 대안 정도.' }
+};
+var lat = { n: 70, v: 'A1', anim: null };
+(function () {
+  [70, 500, 1700].forEach(function (n) {
+    var b = document.createElement('button'); b.className = 'preset'; b.textContent = fmtN(n) + '행'; b.dataset.n = n;
+    b.onclick = function () { lat.n = n; latShow(); }; $('lat-n').appendChild(b);
+  });
+  Object.keys(LAT).forEach(function (k) {
+    var b = document.createElement('button'); b.className = 'preset'; b.textContent = LAT[k].short; b.dataset.v = k;
+    b.onclick = function () { lat.v = k; latShow(); }; $('lat-v').appendChild(b);
+  });
+})();
+function latShow() {
+  $('lat-n').querySelectorAll('.preset').forEach(function (b) { b.classList.toggle('sel', +b.dataset.n === lat.n); });
+  $('lat-v').querySelectorAll('.preset').forEach(function (b) { b.classList.toggle('sel', b.dataset.v === lat.v); });
+  $('lat-nlbl').textContent = fmtN(lat.n);
+  var keys = Object.keys(LAT);
+  bars($('lat-bars'), keys.map(function (k) {
+    var v = LAT[k].t[lat.n];
+    return v == null ? { l: LAT[k].short, na: true } : { l: LAT[k].short, v: v, cls: LAT[k].cls, txt: v.toFixed(2) + ' s' };
+  }), ' s', null, keys.indexOf(lat.v));
+  var V = LAT[lat.v];
+  $('lat-vt').textContent = V.name;
+  $('lat-plan').textContent = V.plan.replace(/N\b/g, fmtN(lat.n));
+  var per = V.per ? '<br>루프 ' + fmtN(lat.n) + '번 × 한 번에 약 <b>' + fmtN(V.per[lat.n]) + '행</b> 읽기' : '';
+  $('lat-note').innerHTML = V.note + per;
+  latStop(); latDraw(0);
+}
+function latStop() { if (lat.anim) cancelAnimationFrame(lat.anim); lat.anim = null; }
+function latDraw(k) {
+  var cv = $('lat-cv'); var w = cv.clientWidth; if (!w) return;
+  var h = 120, dpr = window.devicePixelRatio || 1;
+  cv.width = w * dpr; cv.height = h * dpr; cv.style.height = h + 'px';
+  var c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, w, h);
+  var n = lat.n, cols = n <= 70 ? 35 : n <= 500 ? 50 : 85, rows = Math.ceil(n / cols);
+  var cw = (w - 4) / cols, ch = Math.min(14, (h - 4) / rows);
+  var col = css(LAT[lat.v].cls === 'green' ? 'green' : LAT[lat.v].cls), muted = css('line');
+  for (var i = 0; i < n; i++) {
+    c.fillStyle = i < k ? col : muted;
+    c.fillRect(2 + (i % cols) * cw, 2 + Math.floor(i / cols) * ch, Math.max(1, cw - 1.5), Math.max(1, ch - 1.5));
+  }
+  $('lat-clock').textContent = 'loops ' + fmtN(Math.min(k, n)) + ' / ' + fmtN(n) +
+    (LAT[lat.v].t[n] != null ? '   경과 ≈ ' + (LAT[lat.v].t[n] * Math.min(k, n) / n).toFixed(2) + ' s' : '');
+}
+$('lat-play').onclick = function () {
+  latStop();
+  if (lat.v === 'D') { $('lat-clock').textContent = 'D 는 루프가 없다 — 한 번 읽고 한 번 정렬'; latDraw(lat.n); return; }
+  // 실제 시간에 비례하되 화면에선 최대 6초로 압축
+  var real = LAT[lat.v].t[lat.n], dur = Math.min(6000, Math.max(600, real * 1000 / 4)), t0 = null;
+  function step(now) {
+    if (t0 == null) t0 = now;
+    var k = Math.floor(lat.n * Math.min(1, (now - t0) / dur));
+    latDraw(k);
+    if (k < lat.n) lat.anim = requestAnimationFrame(step); else lat.anim = null;
+  }
+  lat.anim = requestAnimationFrame(step);
+};
+showHooks['p-lat'] = function () { latDraw(0); };
+latShow();
+
+/* ===================== TAB 4: CTE ===================== */
+var cte = { mat: false };
+(function buildCte() {
+  var s = $('cte-svg'); defs(s);
+  box(s, 'k-p', 20, 110, 170, 70, 'product p', ['바깥 행 N개', 'loops 의 원천']);
+  box(s, 'k-lat', 250, 110, 200, 70, 'LATERAL (… LIMIT 3)', ['루프마다 다시 실행', 'invalidate on row']);
+  box(s, 'k-idx', 520, 20, 250, 86, '원래 인덱스 (병합)', ['idx_orders_product_date', '(reverse) rows=3', '정렬 없음']);
+  box(s, 'k-mat', 520, 170, 250, 110, 'CTE 임시 테이블 (구체화)', ['Materialize CTE recent', '83,382행 — 1번만', '테이블 스캔 50만 행', '≈ 0.36~0.41 s']);
+  box(s, 'k-auto', 820, 170, 220, 110, '<auto_key0> 조회 + Sort', ['루프마다', '≈ 42행 꺼내서 정렬', '그중 3행', '원래 인덱스는 못 씀']);
+  box(s, 'k-orders', 820, 20, 220, 86, 'orders', ['50만 행', '인덱스 그대로']);
+  line(s, 'k-l0', 190, 145, 248, 145, 'N번', 205, 138);
+  line(s, 'k-lm', 450, 130, 518, 70, '병합', 465, 92);
+  line(s, 'k-lx', 450, 165, 518, 215, '구체화', 455, 205);
+  line(s, 'k-li', 770, 63, 818, 63);
+  line(s, 'k-la', 770, 225, 818, 225, 'N번', 780, 218);
+  line(s, 'k-lo', 930, 106, 930, 168, '처음 1번', 936, 140);
+})();
+var CTE_PLAN = {
+  merge: "WITH recent AS (SELECT … FROM orders\n                WHERE order_date >= '2025-07-01')\n… LATERAL (SELECT … FROM recent r\n           WHERE r.product_id = p.product_id\n           ORDER BY r.product_id DESC, r.order_date DESC\n           LIMIT 3)\n\n-> Materialize (invalidate on row from p)  loops=70\n   -> Limit: 3\n      -> Filter: order_date >= '2025-07-01'\n         -> Index lookup on orders\n            using idx_orders_product_date (reverse)\n            rows=3  loops=70",
+  mat: "… LATERAL (SELECT /*+ NO_MERGE(recent) */ …)\n\n-> Materialize (invalidate on row from p)  loops=70\n   -> Limit: 3\n      -> Sort: … limit input to 3   loops=70\n         -> Index lookup on recent using <auto_key0>\n            (product_id=p.product_id)  rows≈42  loops=70\n            -> Materialize CTE recent\n               rows=83,382  loops=1  (≈0.41 s)\n               -> Table scan on orders  rows=500,000"
+};
+function cteShow() {
+  selBtn(['cte-m', 'cte-x'], cte.mat ? 'cte-x' : 'cte-m');
+  ['k-idx', 'k-lm', 'k-li', 'k-lm-t'].forEach(function (id) { cls(id, 'hot', !cte.mat); cls(id, 'off', cte.mat); });
+  ['k-mat', 'k-auto', 'k-lx', 'k-la', 'k-lo', 'k-lx-t', 'k-la-t', 'k-lo-t'].forEach(function (id) { cls(id, 'hot', cte.mat); cls(id, 'off', !cte.mat); });
+  cls('k-lat', 'hot', true); cls('k-p', 'hot', true); cls('k-l0', 'hot', true);
+  $('cte-pt').textContent = cte.mat ? '계획 — 구체화 (FORMAT=TREE 요약)' : '계획 — 병합 (FORMAT=TREE 요약)';
+  $('cte-plan').textContent = cte.mat ? CTE_PLAN.mat : CTE_PLAN.merge;
+}
+$('cte-m').onclick = function () { cte.mat = false; cteShow(); };
+$('cte-x').onclick = function () { cte.mat = true; cteShow(); };
+cteShow();
+bars($('cte-bars'), [
+  { l: '70행 · 병합', v: 0.01, cls: 'green', txt: '0.01 s' },
+  { l: '70행 · NO_MERGE', v: 0.41, cls: 'danger', txt: '0.41 s' },
+  { l: '70행 · UNION ALL CTE', v: 0.58, cls: 'danger', txt: '0.58 s' },
+  { l: '1,700행 · 병합', v: 0.18, cls: 'green', txt: '0.18 s' },
+  { l: '1,700행 · NO_MERGE', v: 0.41, cls: 'danger', txt: '0.41 s' },
+  { l: '드라이빙 CTE 1,700 (구체화 1 ms)', v: 0.16, cls: 'blue', txt: '0.16 s' }
+], ' s');
+
+/* ===================== TAB 5: fan-out ===================== */
+var fan = { timers: [] };
+function fanReset() {
+  fan.timers.forEach(clearTimeout); fan.timers = [];
+  var r = $('fan-r'); while (r.rows.length > 1) r.deleteRow(1);
+  document.querySelectorAll('#fan-o tr, #fan-a tr').forEach(function (tr) { tr.classList.remove('hot', 'dup', 'hide'); });
+  $('fan-sum').innerHTML = '원래 SUM(amount) = <b class="ok">30,000</b> (주문 2건)';
+}
+function fanRun(onlyDefault) {
+  fanReset();
+  var orders = [].slice.call($('fan-o').rows, 1), addrs = [].slice.call($('fan-a').rows, 1);
+  if (onlyDefault) addrs.forEach(function (a) { if (a.dataset.d === '0') a.classList.add('hide'); });
+  var out = [], sum = 0, i = 0;
+  orders.forEach(function (o) {
+    addrs.forEach(function (a) {
+      if (a.dataset.c !== o.dataset.c || (onlyDefault && a.dataset.d === '0')) return;
+      out.push([o, a]);
+    });
+  });
+  var seen = {};
+  out.forEach(function (pair, k) {
+    fan.timers.push(setTimeout(function () {
+      document.querySelectorAll('#fan-o tr, #fan-a tr').forEach(function (tr) { tr.classList.remove('hot'); });
+      var o = pair[0], a = pair[1]; o.classList.add('hot'); a.classList.add('hot');
+      var id = o.cells[0].textContent, amt = +o.cells[2].textContent.replace(/,/g, '');
+      var row = $('fan-r').insertRow(-1);
+      row.innerHTML = '<td>' + id + '</td><td>' + a.cells[0].textContent + '</td><td>' + o.cells[2].textContent + '</td>';
+      if (seen[id]) row.classList.add('dup'); seen[id] = true;
+      sum += amt; i++;
+      var done = k === out.length - 1;
+      $('fan-sum').innerHTML = '조인 후 SUM(amount) = <b class="' + (sum > 30000 ? 'bad' : 'ok') + '">' + fmtN(sum) + '</b> (' + i + '행)' +
+        (done ? (sum > 30000 ? ' — 주문 101 이 주소 3개만큼 복제됐다 (원래 30,000)' : ' — 고객당 주소 1행으로 고정 → 1:1, 합계 그대로') : '');
+    }, 550 * (k + 1)));
+  });
+}
+$('fan-play').onclick = function () { fanRun(false); };
+$('fan-fix').onclick = function () { fanRun(true); };
+$('fan-reset').onclick = fanReset;
+fanReset();
+bars($('fan-bars'), [
+  { l: '정답 (orders 만)', v: 1384932800, cls: 'green', txt: '13.8억' },
+  { l: '+ 주소 조인', v: 2771839700, cls: 'danger', txt: '27.7억 (×2.0)' },
+  { l: 'SUM(DISTINCT) 때우기', v: 199922300, cls: 'warn', txt: '2.0억' },
+  { l: '고침 1·2·3', v: 1384932800, cls: 'green', txt: '13.8억' }
+], '');
+
+/* ===================== TAB 6: stats ===================== */
+var ST = {
+  off: { first: 'c', est: { c: '2,011', o: '24.7 / 루프' }, act: { c: '16,969', o: '25 / 루프' }, loops: 16969, t: 1.15,
+    plan: "-> Nested loop inner join  (actual rows=4171)\n   -> Filter: (c.grade = 'N')\n        (rows=2011)  (actual rows=16969)\n      -> Table scan on c  rows=20000\n   -> Filter: (o.status = 'REFUND')\n      -> Index lookup on o using idx_orders_customer\n           (actual rows=25 loops=16969)",
+    note: '추정 2,011 vs 실제 16,969 — <b>8배</b> 틀렸다. 근거 없는 조건은 10%(filtered 10.00) 로 친다. 그래서 "고객부터 읽는 게 싸다" 고 오판.' },
+  on: { first: 'o', est: { o: '5,065', c: '0.848 / 루프' }, act: { o: '4,969', c: '0.839 / 루프' }, loops: 4969, t: 0.17,
+    plan: "-> Nested loop inner join  (actual rows=4171)\n   -> Filter: (o.status = 'REFUND')\n        (rows=5065)  (actual rows=4969)\n      -> Table scan on o  rows=500000\n   -> Filter: (c.grade = 'N')\n      -> Single-row index lookup on c using PRIMARY\n           (actual rows=1 loops=4969)",
+    note: '히스토그램: status=REFUND <b>1.02%</b>, grade=N <b>84.85%</b>. 추정이 실제와 거의 같아지자 순서가 뒤집혔다. 풀 스캔(약 0.15 s)이 1.7만 번 인덱스 조회보다 싸다.' },
+  hint: { first: 'c', est: { c: '16,969 (정확)', o: '0.245 / 루프' }, act: { c: '16,969', o: '25 / 루프' }, loops: 16969, t: 1.21,
+    plan: "SELECT /*+ JOIN_ORDER(c, o) */ …\n\n-- 통계는 정확해졌지만 힌트가 옛 순서를 강제\n-> Nested loop inner join\n   -> c 먼저 (16,969행)\n   -> o 를 16,969번 조회",
+    note: '힌트는 "그때 데이터"에 맞춘 고정값. 분포가 바뀌면 힌트가 발목을 잡는다. 힌트보다 통계를 바로잡는 게 먼저다.' }
+};
+var st = 'off';
+function stShow() {
+  selBtn(['st-off', 'st-on', 'st-hint'], 'st-' + st);
+  var S = ST[st], s = $('st-svg'); s.innerHTML = ''; defs(s);
+  var first = S.first === 'c' ? ['customer c', "grade = 'N'"] : ['orders o', "status = 'REFUND'"];
+  var second = S.first === 'c' ? ['orders o', 'idx_orders_customer'] : ['customer c', 'PRIMARY (eq_ref)'];
+  var g1 = box(s, 'st-1', 30, 40, 220, 90, '① ' + first[0], [first[1], '추정 ' + S.est[S.first], '실제 ' + S.act[S.first]]);
+  var sk = S.first === 'c' ? 'o' : 'c';
+  var g2 = box(s, 'st-2', 310, 40, 220, 90, '② ' + second[0], [second[1], '추정 ' + S.est[sk], '실제 ' + S.act[sk]]);
+  g1.classList.add('hot');
+  line(s, 'st-l', 250, 85, 308, 85, '', 0, 0).classList.add('hot');
+  el('text', { x: 280, y: 160, 'text-anchor': 'middle', 'class': 'lbl-s hot' }, s, '② 를 ' + fmtN(S.loops) + '번 찾아간다 (loops)');
+  el('text', { x: 280, y: 200, 'text-anchor': 'middle', 'class': 'lbl-s' }, s, '결과는 언제나 4,171행 · 420,640,300 — 바뀌는 건 시간뿐');
+  el('text', { x: 280, y: 230, 'text-anchor': 'middle', 'class': 'lbl-s' }, s, '실제 분포: N 16,969 · G 2,439 · V 592 / REFUND 4,969');
+  $('st-tbl').innerHTML = '<tr><th>조건</th><th>히스토그램 없음</th><th>있음</th></tr>' +
+    "<tr><td><code>grade='N'</code> filtered</td><td class=\"num\">10.00</td><td class=\"num\">84.85</td></tr>" +
+    "<tr><td><code>status='REFUND'</code> filtered</td><td class=\"num\">10.00</td><td class=\"num\">1.02</td></tr>" +
+    '<tr><td>히스토그램 만들기</td><td colspan="2">orders 5.25 s · customer 1.25 s (테이블을 읽는다 → 운영은 DBA 영역)</td></tr>';
+  bars($('st-bars'), [
+    { l: '히스토그램 없음 (c → o)', v: 1.15, cls: 'danger', txt: '1.15 s' },
+    { l: '히스토그램 있음 (o → c)', v: 0.17, cls: 'green', txt: '0.17 s' },
+    { l: '있음 + JOIN_ORDER(c, o)', v: 1.21, cls: 'warn', txt: '1.21 s' }
+  ], ' s', null, ['off', 'on', 'hint'].indexOf(st));
+  $('st-plan').textContent = S.plan;
+  $('st-note').innerHTML = S.note;
+}
+$('st-off').onclick = function () { st = 'off'; stShow(); };
+$('st-on').onclick = function () { st = 'on'; stShow(); };
+$('st-hint').onclick = function () { st = 'hint'; stShow(); };
+stShow();
+
+window.addEventListener('resize', function () { if (!$('p-lat').hidden) latDraw(0); });
+</script>
+</body>
+</html>

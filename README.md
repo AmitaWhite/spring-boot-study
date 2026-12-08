@@ -20,10 +20,11 @@ docs/
 └── notes/    주제별 노트 — 주제마다 concept.md · runbook.md · visual.html
 ```
 
-| 주제                                                                         | 문서                                                                                                                                                               |
-| ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Spring 기초 — IoC/DI, 빈 생명주기, DispatcherServlet, 어노테이션             | [concept](docs/notes/spring-fundamentals/concept.md) · [runbook](docs/notes/spring-fundamentals/runbook.md) · [visual](docs/notes/spring-fundamentals/visual.html) |
-| 스레드 모델 — Tomcat 풀 · acceptCount · nginx · WebFlux · 가상 스레드 · C10K | [concept](docs/notes/thread-model/concept.md) · [runbook](docs/notes/thread-model/runbook.md) · [visual](docs/notes/thread-model/visual.html)                      |
+| 주제                                                                         | 문서                                                                                                                                                                                                        |
+| ---------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Spring 기초 — IoC/DI, 빈 생명주기, DispatcherServlet, 어노테이션             | [concept](docs/notes/spring-fundamentals/concept.md) · [runbook](docs/notes/spring-fundamentals/runbook.md) · [visual](docs/notes/spring-fundamentals/visual.html)                                          |
+| 스레드 모델 — Tomcat 풀 · acceptCount · nginx · WebFlux · 가상 스레드 · C10K | [concept](docs/notes/thread-model/concept.md) · [runbook](docs/notes/thread-model/runbook.md) · [visual](docs/notes/thread-model/visual.html)                                                               |
+| MySQL 8 쿼리 튜닝 — 실행 계획 · 인덱스 · LATERAL · CTE · 통계 (Docker)       | [README](docs/notes/mysql-query-tuning/README.md) · [concept](docs/notes/mysql-query-tuning/concept.md) · [labs](docs/notes/mysql-query-tuning/labs/) · [visual](docs/notes/mysql-query-tuning/visual.html) |
 
 시각화 페이지는 의존성이 없는 단일 HTML이라 클론 후 바로 열면 된다.
 
@@ -33,6 +34,10 @@ open docs/notes/spring-fundamentals/visual.html
 
 ```bash
 open docs/notes/thread-model/visual.html
+```
+
+```bash
+open docs/notes/mysql-query-tuning/visual.html
 ```
 
 ---

@@ -17,10 +17,11 @@
 
 ## notes — 주제별 노트
 
-| 주제                                                                         | 개념                                            | 실습                                            | 시각화                                          | 코드               |
-| ---------------------------------------------------------------------------- | ----------------------------------------------- | ----------------------------------------------- | ----------------------------------------------- | ------------------ |
-| Spring 기초 — IoC/DI, 빈 생명주기, DispatcherServlet, 어노테이션             | [concept](notes/spring-fundamentals/concept.md) | [runbook](notes/spring-fundamentals/runbook.md) | [visual](notes/spring-fundamentals/visual.html) | `notes/lifecycle/` |
-| 스레드 모델 — Tomcat 풀 · acceptCount · nginx · WebFlux · 가상 스레드 · C10K | [concept](notes/thread-model/concept.md)        | [runbook](notes/thread-model/runbook.md)        | [visual](notes/thread-model/visual.html)        | `notes/threads/`   |
+| 주제                                                                         | 개념                                            | 실습                                                                                  | 시각화                                          | 코드                                     |
+| ---------------------------------------------------------------------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------- | ----------------------------------------------- | ---------------------------------------- |
+| Spring 기초 — IoC/DI, 빈 생명주기, DispatcherServlet, 어노테이션             | [concept](notes/spring-fundamentals/concept.md) | [runbook](notes/spring-fundamentals/runbook.md)                                       | [visual](notes/spring-fundamentals/visual.html) | `notes/lifecycle/`                       |
+| 스레드 모델 — Tomcat 풀 · acceptCount · nginx · WebFlux · 가상 스레드 · C10K | [concept](notes/thread-model/concept.md)        | [runbook](notes/thread-model/runbook.md)                                              | [visual](notes/thread-model/visual.html)        | `notes/threads/`                         |
+| MySQL 8 쿼리 튜닝 — 실행 계획 · 인덱스 · LATERAL · CTE · 통계                | [concept](notes/mysql-query-tuning/concept.md)  | [README](notes/mysql-query-tuning/README.md) · [labs](notes/mysql-query-tuning/labs/) | [visual](notes/mysql-query-tuning/visual.html)  | `notes/mysql-query-tuning/sql/` (Docker) |
 
 > `visual.html`은 의존성 없는 단일 HTML이다. GitHub 웹에서는 소스로만 보이니 클론 후 브라우저로 연다.
 

@@ -1,0 +1,31 @@
+# MySQL 8.0 쿼리 튜닝 실습 환경 — docs/notes/mysql-query-tuning
+#
+#   docker compose up -d          띄우기 (처음엔 이미지 ~800MB 를 받는다)
+#   ./mysql.sh                    mysql 클라이언트 접속
+#   docker compose down           내리기 (데이터는 볼륨에 남는다)
+#   docker compose down -v        데이터까지 지우기
+#
+# MariaDB 가 아니라 MySQL 8.0 을 쓰는 이유: LATERAL(8.0.14+),
+# EXPLAIN FORMAT=TREE(8.0.16+), EXPLAIN ANALYZE(8.0.18+) 의 동작이
+# 회사 MySQL 과 같아야 하기 때문. MariaDB 는 실행 계획 형식부터 다르다.
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: tuning-mysql
+    environment:
+      # 로컬 실습 전용 비밀번호. 실제 서버에는 절대 이렇게 두지 않는다.
+      MYSQL_ROOT_PASSWORD: tuning
+      MYSQL_DATABASE: tuning
+      TZ: Asia/Seoul
+    ports:
+      - "3307:3306"   # 로컬에 다른 MySQL(3306)이 있어도 겹치지 않게
+    volumes:
+      - ./my.cnf:/etc/mysql/conf.d/low-memory.cnf:ro
+      - ./sql:/sql:ro
+      - tuning-data:/var/lib/mysql
+    # RAM 4GB 머신에서 컨테이너가 다른 프로그램 몫까지 먹지 않게 상한.
+    # buffer pool 256M + 연결·임시 테이블 여유를 합쳐 768M.
+    mem_limit: 768m
+
+volumes:
+  tuning-data:
