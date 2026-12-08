@@ -20,12 +20,14 @@ docs/
 └── notes/    주제별 노트 — 주제마다 concept.md · runbook.md · visual.html
 ```
 
-| 주제                                                                         | 문서                                                                                                                                                                                                        |
-| ---------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Spring 기초 — IoC/DI, 빈 생명주기, DispatcherServlet, 어노테이션             | [concept](docs/notes/spring-fundamentals/concept.md) · [runbook](docs/notes/spring-fundamentals/runbook.md) · [visual](docs/notes/spring-fundamentals/visual.html)                                          |
-| 스레드 모델 — Tomcat 풀 · acceptCount · nginx · WebFlux · 가상 스레드 · C10K | [concept](docs/notes/thread-model/concept.md) · [runbook](docs/notes/thread-model/runbook.md) · [visual](docs/notes/thread-model/visual.html)                                                               |
-| MySQL 8 쿼리 튜닝 — 실행 계획 · 인덱스 · LATERAL · CTE · 통계 (Docker)       | [README](docs/notes/mysql-query-tuning/README.md) · [concept](docs/notes/mysql-query-tuning/concept.md) · [labs](docs/notes/mysql-query-tuning/labs/) · [visual](docs/notes/mysql-query-tuning/visual.html) |
-| 10억 행 집계(1BRC) — JVM 최적화 · JIT · GC · mmap · SWAR · GraalVM           | [concept](docs/notes/one-billion-rows/concept.md) · [runbook](docs/notes/one-billion-rows/runbook.md) · [visual](docs/notes/one-billion-rows/visual.html)                                                   |
+| 주제                                                                                             | 문서                                                                                                                                                                                                        |
+| ------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **기초 개념** — 컴퓨터 구조 · OS · JVM · 네트워크 · DB · 동시성 · 용어집 (다른 노트의 선수 지식) | [README](docs/notes/basics/README.md) · [용어집](docs/notes/basics/glossary.md)                                                                                                                             |
+| Spring 기초 — IoC/DI, 빈 생명주기, DispatcherServlet, 어노테이션                                 | [concept](docs/notes/spring-fundamentals/concept.md) · [runbook](docs/notes/spring-fundamentals/runbook.md) · [visual](docs/notes/spring-fundamentals/visual.html)                                          |
+| 스레드 모델 — Tomcat 풀 · acceptCount · nginx · WebFlux · 가상 스레드 · C10K                     | [concept](docs/notes/thread-model/concept.md) · [runbook](docs/notes/thread-model/runbook.md) · [visual](docs/notes/thread-model/visual.html)                                                               |
+| MySQL 8 쿼리 튜닝 — 실행 계획 · 인덱스 · LATERAL · CTE · 통계 (Docker)                           | [README](docs/notes/mysql-query-tuning/README.md) · [concept](docs/notes/mysql-query-tuning/concept.md) · [labs](docs/notes/mysql-query-tuning/labs/) · [visual](docs/notes/mysql-query-tuning/visual.html) |
+| 10억 행 집계(1BRC) — JVM 최적화 · JIT · GC · mmap · SWAR · GraalVM                               | [concept](docs/notes/one-billion-rows/concept.md) · [runbook](docs/notes/one-billion-rows/runbook.md) · [visual](docs/notes/one-billion-rows/visual.html)                                                   |
+| 트랜잭션 · 동시성 — 격리 수준 · MVCC · 락 · `@Transactional` · 재고 · 커넥션 풀 · Redis 락       | [concept](docs/notes/transactions/concept.md) · [runbook](docs/notes/transactions/runbook.md) · [visual](docs/notes/transactions/visual.html)                                                               |
 
 시각화 페이지는 의존성이 없는 단일 HTML이라 클론 후 바로 열면 된다.
 
@@ -43,6 +45,10 @@ open docs/notes/mysql-query-tuning/visual.html
 
 ```bash
 open docs/notes/one-billion-rows/visual.html
+```
+
+```bash
+open docs/notes/transactions/visual.html
 ```
 
 ---
@@ -145,8 +151,10 @@ com.example.demo
 └── notes           주제별 노트의 예제 코드
     ├── lifecycle   생명주기·스코프 실습 (삭제해도 나머지는 동작)
     ├── threads     스레드 모델 실습 — basics · c10k(main 예제), web(threads 프로필), reactive(WebFlux 앱)
-    └── obrc        10억 행 집계 — V0~V6 단계별 최적화 (순수 자바 main)
+    ├── obrc        10억 행 집계 — V0~V6 단계별 최적화 (순수 자바 main)
+    ├── tx          트랜잭션 실험 — 별도 main(TxLabApplication), H2, tx 프로필
+    └── basics      기초 개념 데모 — 캐시 · GC · 데드락 (순수 자바 main)
 ```
 
 `notes/` 아래 패키지는 각각 독립적이라 하나씩 지워도 나머지는 동작한다.
-패키지별 자세한 내용은 [lifecycle README](src/main/java/com/example/demo/notes/lifecycle/README.md) · [threads README](src/main/java/com/example/demo/notes/threads/README.md) · [obrc README](src/main/java/com/example/demo/notes/obrc/README.md) 참고.
+패키지별 자세한 내용은 [lifecycle README](src/main/java/com/example/demo/notes/lifecycle/README.md) · [threads README](src/main/java/com/example/demo/notes/threads/README.md) · [obrc README](src/main/java/com/example/demo/notes/obrc/README.md) · [tx README](src/main/java/com/example/demo/notes/tx/README.md) · [basics README](src/main/java/com/example/demo/notes/basics/README.md) 참고.
