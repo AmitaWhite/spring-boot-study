@@ -1,0 +1,27 @@
+# basics 패키지 — 기초 개념 데모
+
+[기초 개념 문서](../../../../../../../../docs/notes/basics/README.md)의 "직접 해 보기"에 쓰는 작은 `main` 프로그램들이다.
+Spring과 무관한 순수 자바라 앱(`bootRun`)에 영향이 없고, 패키지째 지워도 나머지는 동작한다.
+
+| 클래스              | 보는 것                                                 | 문서         |
+| ------------------- | ------------------------------------------------------- | ------------ |
+| `MemoryLatencyDemo` | 배열이 캐시를 넘칠 때마다 계단처럼 느려지는 접근 시간   | 01 4-3절     |
+| `ThreadCountDemo`   | 자바 스레드 = OS 스레드, VSZ와 RSS                      | 02 3-3 · 6-2 |
+| `Counter`           | `count++`의 바이트코드 (`javap -c -p`로 본다)           | 03 2절       |
+| `StackDepthDemo`    | 스레드 스택 크기(`-Xss`)에 따라 재귀가 몇 번에서 터지나 | 03 3-2절     |
+| `GarbageDemo`       | 금방 버리는 객체 vs 붙잡는 객체 — GC 로그와 OOM         | 03 6-4절     |
+| `DeadlockDemo`      | 락 순서가 엇갈리면 데드락, 고정하면 해결                | 06 7절       |
+| `VisibilityDemo`    | `volatile` 없는 플래그는 다른 스레드에 영원히 안 보인다 | 06 8절       |
+
+경쟁 조건 데모(`RaceConditionDemo`)는 스레드 모델 노트와 같이 쓰려고 `notes/threads/basics/`에 있다.
+
+```bash
+./gradlew -q runMain -Pmain=com.example.demo.notes.basics.DeadlockDemo
+```
+
+JVM 옵션은 `-Pjvm`, 프로그램 인자는 `-Pargs`로 넘긴다.
+
+```bash
+./gradlew -q runMain -Pmain=com.example.demo.notes.basics.GarbageDemo \
+  -Pjvm='-Xmx64m -Xlog:gc::uptime' -Pargs=leak
+```

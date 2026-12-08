@@ -1,0 +1,58 @@
+# 기초 개념 — 다른 노트를 읽기 전에
+
+이 레포의 다른 노트(스레드 모델, MySQL 튜닝, 1BRC, 트랜잭션)는 "이 정도는 알겠지" 하고 넘어가는 단어가 많다.
+캐시 라인, 시스템 콜, 페이지 캐시, 컨텍스트 스위치, B+Tree, 커넥션 풀 같은 단어들이다.
+이 폴더는 그 단어들을 **처음 듣는 사람 기준으로** 하나씩 풀어 둔 곳이다.
+
+- 순서대로 읽을 필요는 없다. 다른 노트를 읽다 막히면 해당 절로 건너오면 된다.
+- 각 문서 안의 "직접 해 보기"는 이 프로젝트에서 실제로 돌려 받은 출력이다. 숫자는 기계마다 다르니 **모양**(어디서 갑자기 느려지나)을 보면 된다.
+
+> 측정 환경: MacBook Pro 2018 (Intel i5-8259U, 4코어 8스레드, RAM 8GB) · macOS 15 · JDK 21 (Corretto).
+
+## 문서
+
+| 문서                               | 다루는 것                                                                         | 읽는 데  |
+| ---------------------------------- | --------------------------------------------------------------------------------- | -------- |
+| [01. 컴퓨터 구조](01-computer.md)  | 비트 · 바이트 · 16진수, CPU와 코어, 메모리 계층과 캐시, 순차 vs 무작위 읽기       | 30분     |
+| [02. 운영체제](02-os.md)           | 커널, 시스템 콜, 프로세스 · 스레드, 컨텍스트 스위치, 가상 메모리, 페이지 캐시     | 40분     |
+| [03. JVM](03-jvm.md)               | 자바가 실행되는 과정, 바이트코드, JIT, 힙 · 스택, GC                              | 35분     |
+| [04. 네트워크](04-network.md)      | IP · 포트 · 소켓, TCP 연결, 백로그, HTTP, 프록시, 타임아웃                        | 30분     |
+| [05. 데이터베이스](05-database.md) | 테이블 · SQL, 페이지 · 버퍼 풀, 인덱스와 B+Tree, 실행 계획, JDBC · JPA, 커넥션 풀 | 40분     |
+| [06. 동시성](06-concurrency.md)    | 경쟁 조건, 원자성, 락, 데드락, 가시성, CAS, 낙관 · 비관                           | 35분     |
+| [용어집](glossary.md)              | 이 레포에 나오는 용어를 한 줄씩, 어디서 자세히 보는지                             | 찾아보기 |
+
+## 어떤 노트를 읽을 때 무엇이 필요한가
+
+| 읽으려는 노트                                       | 먼저 보면 좋은 것                                                    |
+| --------------------------------------------------- | -------------------------------------------------------------------- |
+| [스레드 모델](../thread-model/concept.md)           | 02 (프로세스 · 스레드 · 블로킹) → 04 (TCP · 백로그 · HTTP) → 06 (락) |
+| [MySQL 쿼리 튜닝](../mysql-query-tuning/concept.md) | 01 (순차 vs 무작위) → 05 (페이지 · 인덱스 · 실행 계획)               |
+| [1BRC (JVM 최적화)](../one-billion-rows/concept.md) | 01 (캐시 · 바이트) → 02 (가상 메모리 · 페이지 캐시) → 03 (JIT · GC)  |
+| [트랜잭션 · 동시성](../transactions/concept.md)     | 06 (경쟁 조건 · 락 · 데드락) → 05 (트랜잭션 맛보기 · 커넥션 풀)      |
+
+## 직접 해 보기 — 코드 위치
+
+`src/main/java/com/example/demo/notes/basics/` — 아래 "실행" 칸의 `-Pmain=…`은 모두 `./gradlew -q runMain` 뒤에 붙인다.
+
+| 파일                     | 무엇을 보나                                                                | 실행                                                                                                |
+| ------------------------ | -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `MemoryLatencyDemo.java` | 배열 크기를 키우면 L1 → L2 → L3 → RAM 순으로 계단처럼 느려진다             | `./gradlew -q runMain -Pmain=com.example.demo.notes.basics.MemoryLatencyDemo`                       |
+| `Counter.java`           | `count++` 한 줄이 바이트코드로 세 단계(읽기 · 더하기 · 쓰기)               | `./gradlew -q compileJava` 후 `javap -c -p` (03 문서 참고)                                          |
+| `StackDepthDemo.java`    | 스레드 스택 크기에 따라 재귀가 몇 번에서 터지나                            | `./gradlew -q runMain -Pmain=com.example.demo.notes.basics.StackDepthDemo`                          |
+| `ThreadCountDemo.java`   | 자바 스레드가 OS 스레드로 보이는지, VSZ와 RSS                              | `-Pmain=com.example.demo.notes.basics.ThreadCountDemo -Pargs=100` (02 문서 3-3절)                   |
+| `GarbageDemo.java`       | 금방 버리는 객체 vs 붙잡는 객체 — GC 로그와 OOM                            | `-Pmain=com.example.demo.notes.basics.GarbageDemo -Pjvm='-Xmx64m -Xlog:gc::uptime'` (03 문서 6-4절) |
+| `RaceConditionDemo.java` | 400만 번 더했는데 값이 모자라는 경쟁 조건 (`notes/threads/basics/`에 있다) | `-Pmain=com.example.demo.notes.threads.basics.RaceConditionDemo` (06 문서 2절)                      |
+| `DeadlockDemo.java`      | 락 순서가 엇갈리면 데드락, 고정하면 해결                                   | `-Pmain=com.example.demo.notes.basics.DeadlockDemo [-Pargs=ordered]` (06 문서 7절)                  |
+| `VisibilityDemo.java`    | `volatile` 없는 플래그는 영원히 안 보인다                                  | `-Pmain=com.example.demo.notes.basics.VisibilityDemo` (06 문서 8절)                                 |
+
+`Unable to locate a Java Runtime`이 나오면 Gradle을 띄울 JDK를 지정한다(fish · zsh 공통).
+
+```bash
+env JAVA_HOME=(/usr/libexec/java_home -v 17) ./gradlew -q compileJava
+```
+
+위 줄은 fish 문법이다. zsh라면 괄호 앞에 `$`를 붙인다.
+
+```bash
+JAVA_HOME=$(/usr/libexec/java_home -v 17) ./gradlew -q compileJava
+```

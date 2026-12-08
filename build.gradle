@@ -60,6 +60,10 @@ tasks.register('runMain', JavaExec) {
 	if (project.hasProperty('args')) {
 		args project.property('args').toString().split(' ')
 	}
+	// JVM 옵션: -Pjvm='-Xmx64m -Xlog:gc'
+	if (project.hasProperty('jvm')) {
+		jvmArgs project.property('jvm').toString().split(' ')
+	}
 }
 
 // WebFlux(Netty) 앱 실행 — MVC 앱과 동시에 띄워 비교할 수 있게 포트가 다르다 (8082)
