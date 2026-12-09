@@ -1,0 +1,24 @@
+# JPA 성능 실습 환경 — docs/notes/jpa
+#
+#   docker compose up -d          MySQL 띄우기 (처음엔 초기화에 20~30초)
+#   ./gradlew -q jpaLab -Pscenario=nplus1 -Pdb=mysql   (프로젝트 루트에서)
+#   docker compose down -v        내리고 데이터까지 지우기
+#
+# H2(같은 JVM 안의 메모리 DB)는 SQL 한 번이 마이크로초 단위라 N+1 의 비용이 잘 안 보인다.
+# 진짜 DB 서버는 SQL 마다 네트워크 왕복이 붙으므로, 같은 실험을 여기서 한 번 더 돌린다.
+# 테이블은 앱이 뜰 때 Hibernate 가 만들고(create-drop) 끝날 때 지운다.
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: jpa-mysql
+    environment:
+      # 로컬 실습 전용 비밀번호. 실제 서버에는 절대 이렇게 두지 않는다.
+      MYSQL_ROOT_PASSWORD: jpa
+      MYSQL_DATABASE: jpa
+      TZ: Asia/Seoul
+    ports:
+      # 3306(로컬 MySQL) · 3307(튜닝 노트) · 3308(트랜잭션 노트)와 겹치지 않게
+      - "3309:3306"
+    volumes:
+      - ./my.cnf:/etc/mysql/conf.d/jpa.cnf:ro
+    mem_limit: 1g

@@ -1257,6 +1257,7 @@ A의 해제는 `0`(내 락이 아니라 안 지움), B의 락은 그대로다. R
 ## 더 보기
 
 - 용어가 헷갈리면 [용어집](../basics/glossary.md)
+- 다음 노트: [JPA 성능](../jpa/concept.md) — 트랜잭션에 묶인 영속성 컨텍스트가 SQL을 언제 · 몇 번 보내는지, OSIV가 커넥션을 쥐는 이유
 - MySQL 잠금을 더 깊게: MySQL 8.0 Reference Manual — "InnoDB Locking", "Locks Set by Different SQL Statements in InnoDB"
 - PostgreSQL 격리: PostgreSQL Documentation — "Transaction Isolation" (13장)
 - 격리 수준 표준의 빈틈: Berenson 외, "A Critique of ANSI SQL Isolation Levels" (1995) — 갱신 분실 · 쓰기 왜곡 · 스냅숏 격리를 정의한 논문

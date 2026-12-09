@@ -107,3 +107,25 @@ tasks.register('txLab', JavaExec) {
 		args project.property('args').toString().split(' ')
 	}
 }
+
+// docs/notes/jpa 실습 — JPA 성능(N+1 · 페치 조인 · 배치 등) 실험을 돌리고 끝난다
+//   ./gradlew -q jpaLab -Pscenario=nplus1
+//   ./gradlew -q jpaLab -Pscenario=pc,bulk
+//   ./gradlew -q jpaLab -Pscenario=nplus1 -Pdb=mysql
+//   ./gradlew -q jpaLab -Pscenario=batch -Pdb=mysql -Pargs=--jpa.rewrite=true
+tasks.register('jpaLab', JavaExec) {
+	group = 'notes'
+	description = 'docs/notes/jpa 의 JPA 성능 실험을 실행한다 (-Pscenario=...)'
+	classpath = sourceSets.main.runtimeClasspath
+	mainClass = 'com.example.demo.notes.jpa.JpaLabApplication'
+	javaLauncher = javaToolchains.launcherFor(java.toolchain)
+	args "--jpa.scenario=${providers.gradleProperty('scenario').getOrElse('all')}"
+	// DB 바꾸기: -Pdb=mysql → jpamysql 프로필 (docs/notes/jpa 의 Docker MySQL)
+	if (project.hasProperty('db')) {
+		args "--spring.profiles.include=jpa${project.property('db')}"
+	}
+	// 그 밖의 스프링 설정: -Pargs='--jpa.runs=9 --jpa.rows=50000'
+	if (project.hasProperty('args')) {
+		args project.property('args').toString().split(' ')
+	}
+}

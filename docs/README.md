@@ -27,6 +27,7 @@
 | MySQL 8 쿼리 튜닝 — 실행 계획 · 인덱스 · LATERAL · CTE · 통계                                        | [concept](notes/mysql-query-tuning/concept.md)  | [README](notes/mysql-query-tuning/README.md) · [labs](notes/mysql-query-tuning/labs/) | [visual](notes/mysql-query-tuning/visual.html)  | `notes/mysql-query-tuning/sql/` (Docker)         |
 | 10억 행 집계(1BRC) — JVM 최적화 · JIT · GC · mmap · SWAR · GraalVM                                   | [concept](notes/one-billion-rows/concept.md)    | [runbook](notes/one-billion-rows/runbook.md)                                          | [visual](notes/one-billion-rows/visual.html)    | `notes/obrc/`                                    |
 | 트랜잭션 · 동시성 — 격리 수준 · MVCC · 락 · `@Transactional` · 재고 · 커넥션 풀 · Redis 락           | [concept](notes/transactions/concept.md)        | [runbook](notes/transactions/runbook.md)                                              | [visual](notes/transactions/visual.html)        | `notes/tx/` · `notes/transactions/sql/` (Docker) |
+| JPA 성능 — 영속성 컨텍스트 · N+1 · fetch join · 페이징 · 배치 INSERT · 벌크 · OSIV                   | [concept](notes/jpa/concept.md)                 | [runbook](notes/jpa/runbook.md)                                                       | [visual](notes/jpa/visual.html)                 | `notes/jpa/` · H2 / MySQL (Docker)               |
 
 > `visual.html`은 의존성 없는 단일 HTML이다. GitHub 웹에서는 소스로만 보이니 클론 후 브라우저로 연다.
 
