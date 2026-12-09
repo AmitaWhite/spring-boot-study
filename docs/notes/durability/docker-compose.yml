@@ -1,0 +1,97 @@
+# 내구성 · fsync 실습 환경 — docs/notes/durability
+#
+#   docker compose up -d mysql postgres redis    DB 셋 띄우기
+#   ./bench/e2_container_paths.sh                컨테이너 경로별 마이크로벤치 (bench 서비스를 run 으로 씀)
+#   docker compose --profile nobin up -d mysql-nobin   binlog 끈 MySQL (mysql 과 동시에 띄우지 않는다)
+#   docker compose down -v                       내리고 볼륨까지 지우기
+#
+# 이미지는 mysql:8.0 · postgres:16-alpine · redis:7-alpine · python:3-alpine (없으면 docker 가 자동으로 받는다 — 합쳐서 수백 MB).
+# 이 노트의 숫자는 "컨테이너 안 fsync" 의 값이다. OrbStack 에서 컨테이너 데이터는
+# VM 의 가상 디스크(/dev/vdb1, btrfs) 위에 있고, 호스트 디렉터리 bind mount 는 virtiofs 를 지난다.
+# 둘이 fsync 를 다르게 처리하므로 경로를 섞지 않도록 볼륨을 명시했다.
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: dur-mysql
+    environment:
+      # 로컬 실습 전용 비밀번호. 실제 서버에는 절대 이렇게 두지 않는다.
+      MYSQL_ROOT_PASSWORD: dur
+      MYSQL_DATABASE: dur
+      TZ: Asia/Seoul
+    ports:
+      - "3310:3306"
+    volumes:
+      - ./my.cnf:/etc/mysql/conf.d/dur.cnf:ro
+      - mysqldata:/var/lib/mysql            # named volume → /dev/vdb1 (btrfs)
+    mem_limit: 1g
+
+  # binlog 를 끈 MySQL. "커밋 1회 = redo flush 1회" 를 보려고 따로 둔다.
+  # 같은 my.cnf 에 --skip-log-bin 만 더한다(재시작이 필요한 설정이라 서비스를 나눴다).
+  mysql-nobin:
+    profiles: [nobin]
+    image: mysql:8.0
+    container_name: dur-mysql-nobin
+    command: ["--skip-log-bin"]
+    environment:
+      MYSQL_ROOT_PASSWORD: dur
+      MYSQL_DATABASE: dur
+      TZ: Asia/Seoul
+    volumes:
+      - ./my.cnf:/etc/mysql/conf.d/dur.cnf:ro
+      - mysqldata-nobin:/var/lib/mysql
+    mem_limit: 1g
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: dur-postgres
+    environment:
+      POSTGRES_PASSWORD: dur
+      POSTGRES_DB: dur
+      TZ: Asia/Seoul
+    # pg 설정은 command 인자로. 실험 중 바꾸는 값(synchronous_commit, commit_delay)은
+    # ALTER SYSTEM + pg_reload_conf() 로 재시작 없이 바꾼다.
+    command:
+      - postgres
+      - -c
+      - shared_buffers=128MB
+      - -c
+      - max_connections=40
+      - -c
+      - track_wal_io_timing=on          # pg_stat_wal 의 wal_sync_time 채우기
+    ports:
+      - "5434:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data     # named volume → /dev/vdb1 (btrfs)
+    mem_limit: 512m
+
+  redis:
+    image: redis:7-alpine
+    container_name: dur-redis
+    # AOF 켜기. appendfsync 는 실험 중 CONFIG SET 으로 바꾼다. RDB 스냅숏은 끈다(측정 잡음).
+    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "always", "--save", ""]
+    ports:
+      - "6381:6379"
+    volumes:
+      - redisdata:/data
+    mem_limit: 256m
+
+  # 마이크로벤치용 일회성 컨테이너: docker compose run --rm bench python3 /bench/fsync_bench.py ...
+  #   /vol   named volume   → VM 가상 디스크 (btrfs on /dev/vdb1)
+  #   /bind  호스트 디렉터리 → virtiofs (기본 /tmp/durability-bind, BIND_DIR 로 바꿀 수 있다)
+  #   /tmpfs RAM             → 백킹 디바이스 없음 (기준선)
+  bench:
+    profiles: [bench]
+    image: python:3-alpine
+    volumes:
+      - ./bench:/bench:ro
+      - benchvol:/vol
+      - ${BIND_DIR:-/tmp/durability-bind}:/bind
+    tmpfs:
+      - /tmpfs:size=256m
+
+volumes:
+  mysqldata:
+  mysqldata-nobin:
+  pgdata:
+  redisdata:
+  benchvol:

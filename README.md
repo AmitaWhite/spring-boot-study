@@ -29,6 +29,7 @@ docs/
 | 10억 행 집계(1BRC) — JVM 최적화 · JIT · GC · mmap · SWAR · GraalVM                               | [concept](docs/notes/one-billion-rows/concept.md) · [runbook](docs/notes/one-billion-rows/runbook.md) · [visual](docs/notes/one-billion-rows/visual.html)                                                   |
 | 트랜잭션 · 동시성 — 격리 수준 · MVCC · 락 · `@Transactional` · 재고 · 커넥션 풀 · Redis 락       | [concept](docs/notes/transactions/concept.md) · [runbook](docs/notes/transactions/runbook.md) · [visual](docs/notes/transactions/visual.html)                                                               |
 | JPA 성능 — 영속성 컨텍스트 · N+1 · fetch join · 페이징 · 배치 INSERT · 벌크 · OSIV               | [concept](docs/notes/jpa/concept.md) · [runbook](docs/notes/jpa/runbook.md) · [visual](docs/notes/jpa/visual.html)                                                                                          |
+| 내구성 · fsync — 커밋이 디스크에 닿기까지 · macOS F_FULLFSYNC · 그룹 커밋 · 컨테이너             | [concept](docs/notes/durability/concept.md) · [runbook](docs/notes/durability/runbook.md) · [visual](docs/notes/durability/visual.html)                                                                     |
 
 시각화 페이지는 의존성이 없는 단일 HTML이라 클론 후 바로 열면 된다.
 
@@ -54,6 +55,10 @@ open docs/notes/transactions/visual.html
 
 ```bash
 open docs/notes/jpa/visual.html
+```
+
+```bash
+open docs/notes/durability/visual.html
 ```
 
 ---
@@ -159,8 +164,9 @@ com.example.demo
     ├── obrc        10억 행 집계 — V0~V6 단계별 최적화 (순수 자바 main)
     ├── tx          트랜잭션 실험 — 별도 main(TxLabApplication), H2, tx 프로필
     ├── jpa         JPA 성능 실험 — 별도 main(JpaLabApplication), H2/MySQL, jpa 프로필
+    ├── durability  fsync 비용 측정 — FsyncBench (순수 자바 main)
     └── basics      기초 개념 데모 — 캐시 · GC · 데드락 (순수 자바 main)
 ```
 
 `notes/` 아래 패키지는 각각 독립적이라 하나씩 지워도 나머지는 동작한다.
-패키지별 자세한 내용은 [lifecycle README](src/main/java/com/example/demo/notes/lifecycle/README.md) · [threads README](src/main/java/com/example/demo/notes/threads/README.md) · [obrc README](src/main/java/com/example/demo/notes/obrc/README.md) · [tx README](src/main/java/com/example/demo/notes/tx/README.md) · [jpa README](src/main/java/com/example/demo/notes/jpa/README.md) · [basics README](src/main/java/com/example/demo/notes/basics/README.md) 참고.
+패키지별 자세한 내용은 [lifecycle README](src/main/java/com/example/demo/notes/lifecycle/README.md) · [threads README](src/main/java/com/example/demo/notes/threads/README.md) · [obrc README](src/main/java/com/example/demo/notes/obrc/README.md) · [tx README](src/main/java/com/example/demo/notes/tx/README.md) · [jpa README](src/main/java/com/example/demo/notes/jpa/README.md) · [durability README](src/main/java/com/example/demo/notes/durability/README.md) · [basics README](src/main/java/com/example/demo/notes/basics/README.md) 참고.

@@ -672,6 +672,8 @@ insert into t (a, b) values (1, 'x'), (2, 'y'), ... (50, 'z');
 
 MySQL은 커밋마다 redo 로그(변경 기록)를 디스크에 **fsync**한다([basics/02 7-2절](../basics/02-os.md#7-2-쓰기도-일단-캐시에--그래서-db는-fsync를-한다), 기본 설정 `innodb_flush_log_at_trx_commit=1`). 즉 1만 행을 넣으면서 **디스크 동기화를 200번** 기다린 셈이다. 확인하려고 한 번만 이 설정을 2(커밋 때 OS에만 넘기고 fsync는 1초마다)로 바꿔 돌렸더니 ④가 995ms → **492ms**로 절반이 됐다(⑤는 218 → 171ms). 계산해 보면 번호 받기 한 번에 (995 − 218) ÷ 200 ≈ 3.9ms가 들었고, fsync를 미루자 (492 − 171) ÷ 200 ≈ 1.6ms가 됐다. **번호 받기 비용의 절반 이상이 커밋의 디스크 동기화**였다는 뜻이다.
 
+> 이 "커밋 한 번 = fsync 한 번"의 비용이 어디서 오는지, 왜 설정 하나로 절반이 되는지는 [내구성 노트 9-3절](../durability/concept.md#9-3-실측--mysql)에서 따로 잰다. 같은 binlog 끈 MySQL에서 커밋 1회가 2.04ms → 0.13ms로, 여기서 본 차이(약 2.3ms)와 같은 크기다.
+>
 > 진짜 시퀀스가 있는 PostgreSQL · Oracle에서는 이 비용이 없다. "MySQL에서 대량 INSERT 하려고 IDENTITY를 SEQUENCE로 바꾸면 된다"는 조언은 반만 맞다. MySQL이라면 ⑤처럼 JdbcTemplate + rewrite가 가장 확실하다.
 
 ### 8-6. H2와 비교
@@ -879,6 +881,7 @@ OSIV 켜짐 (기본값)
 - [runbook.md](runbook.md) — 직접 돌리는 절차와 전체 출력
 - [visual.html](visual.html) — 그림으로
 - [트랜잭션 · 동시성 노트](../transactions/concept.md) — 영속성 컨텍스트가 묶여 있는 트랜잭션과 커넥션 풀
+- [다음 노트: 내구성과 fsync](../durability/concept.md) — 8-5절의 "커밋 200번"이 디스크에서 무슨 일을 하는지
 - [MySQL 쿼리 튜닝 노트](../mysql-query-tuning/README.md) — 줄인 SQL 하나하나를 빠르게 만드는 법
 - [Hibernate 6.6 User Guide](https://docs.hibernate.org/orm/6.6/userguide/html_single/Hibernate_User_Guide.html) — 영속성 컨텍스트(Persistence Context), Fetching, Batching 장
 - 용어가 헷갈리면 [용어집](../basics/glossary.md)
