@@ -1,0 +1,1111 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>외부 호출과 장애 전파 — 타임아웃 · 커넥션 풀 · 재시도 · 서킷 브레이커</title>
+<style>
+  :root {
+    --bg: #f7f6f3; --panel: #ffffff; --ink: #1c1a17; --muted: #666159; --line: #e6e2db;
+    --accent: #d97706; --accent-ink: #b45309; --on-accent: #ffffff; --press-bg: #b45309;
+    --warn: #9a3412; --danger: #b91c1c; --blue: #1d4ed8; --violet: #6d28d9; --green: #166534;
+    --code-bg: #f3f1ed; --active-bg: #fff4e0;
+    --s-ok: #16a34a; --s-run: #2563eb; --s-q: #e0a33a; --s-to: #ea580c; --s-rej: #a8a29e; --s-bad: #dc2626; --s-dep: #c2410c;
+    --hit: #d6d2ca;
+    --shadow: 0 1px 3px rgba(0,0,0,.06), 0 4px 12px rgba(0,0,0,.04);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #171614; --panel: #211f1c; --ink: #ebe8e3; --muted: #a39d93; --line: #38342e;
+      --accent: #f59e0b; --accent-ink: #fbbf24; --on-accent: #3b1d02; --press-bg: #f59e0b;
+      --warn: #fdba74; --danger: #f87171; --blue: #60a5fa; --violet: #a78bfa; --green: #4ade80;
+      --code-bg: #151412; --active-bg: #33260f;
+      --s-ok: #22c55e; --s-run: #3b82f6; --s-q: #d4a03c; --s-to: #fb923c; --s-rej: #6b665f; --s-bad: #ef4444; --s-dep: #f97316;
+      --hit: #4a4640;
+      --shadow: 0 1px 3px rgba(0,0,0,.3), 0 4px 12px rgba(0,0,0,.2);
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", "Malgun Gothic", system-ui, sans-serif;
+    line-height: 1.65; -webkit-font-smoothing: antialiased; overflow-wrap: break-word;
+  }
+  a { color: var(--accent-ink); }
+  code, .mono { font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace; font-size: .86em; overflow-wrap: anywhere; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 28px 20px 80px; }
+  header h1 { font-size: 1.5rem; margin: 0 0 6px; letter-spacing: -.01em; }
+  header p { margin: 0 0 10px; color: var(--muted); font-size: .9rem; }
+  header .links { margin-bottom: 22px; font-size: .9rem; }
+  .tabs { display: flex; gap: 6px; border-bottom: 2px solid var(--line); margin-bottom: 24px; flex-wrap: wrap; }
+  .tab { appearance: none; border: 0; background: none; cursor: pointer; padding: 10px 14px; font-size: .9rem; font-weight: 600;
+    color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -2px; font-family: inherit; }
+  .tab:hover { color: var(--ink); }
+  .tab[aria-selected="true"] { color: var(--accent-ink); border-bottom-color: var(--accent); }
+  .panel[hidden] { display: none; }
+  .controls { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 14px; }
+  .controls .sep { width: 12px; }
+  button.btn { appearance: none; cursor: pointer; font-family: inherit; font-size: .85rem; font-weight: 600; padding: 7px 14px;
+    border-radius: 7px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); }
+  button.btn:hover { border-color: var(--accent); }
+  button.btn[aria-pressed="true"] { background: var(--press-bg); border-color: var(--press-bg); color: var(--on-accent); }
+  button.btn.primary { border-color: var(--accent); color: var(--accent-ink); }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; box-shadow: var(--shadow); margin-bottom: 18px; }
+  .card h3 { margin: 0 0 10px; font-size: 1.02rem; }
+  .muted { color: var(--muted); } .small { font-size: .82rem; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  @media (max-width: 820px) { .grid2 { grid-template-columns: 1fr; } }
+  .grid2 > *, .brow > *, .bline > * { min-width: 0; }
+  .detail { margin-top: 14px; padding: 12px 14px; border-left: 3px solid var(--accent); background: var(--active-bg); border-radius: 0 8px 8px 0; font-size: .9rem; }
+  .detail b { color: var(--accent-ink); }
+  .ok { color: var(--green); font-weight: 700; } .bad { color: var(--danger); font-weight: 700; } .warn { color: var(--warn); font-weight: 700; }
+  footer { margin-top: 40px; font-size: .8rem; color: var(--muted); }
+  pre.code { background: var(--code-bg); border-radius: 8px; padding: 10px 12px; overflow-x: auto; font-size: .8rem; line-height: 1.5; margin: 8px 0; white-space: pre-wrap; }
+  .badge { display: inline-block; font-size: .7rem; font-weight: 700; padding: 1px 7px; border-radius: 9px; vertical-align: 1px; margin-left: 4px; white-space: nowrap; }
+  .badge.real { background: rgba(21,128,61,.13); color: var(--green); }
+  .badge.calc { background: rgba(29,78,216,.12); color: var(--blue); }
+  .badge.pic  { background: rgba(109,40,217,.12); color: var(--violet); }
+  .badge.inf  { background: transparent; border: 1px dashed var(--warn); color: var(--warn); }
+  .legend { display: flex; gap: 14px; font-size: .8rem; color: var(--muted); margin-top: 8px; flex-wrap: wrap; }
+  .legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -2px; margin-right: 4px; }
+  .tscroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  table.t { border-collapse: collapse; width: 100%; font-size: .84rem; font-variant-numeric: tabular-nums; }
+  table.t th, table.t td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+  table.t th { color: var(--muted); font-weight: 700; font-size: .78rem; white-space: nowrap; }
+  table.t td.n, table.t th.n { text-align: right; white-space: nowrap; }
+  table.t tr.hl td { background: var(--active-bg); font-weight: 700; }
+  /* bars */
+  .bars { display: flex; flex-direction: column; gap: 6px; }
+  .brow { display: grid; grid-template-columns: 230px 1fr; gap: 10px; align-items: center; font-size: .84rem; }
+  .brow .blabel { line-height: 1.3; }
+  .bline { display: grid; grid-template-columns: 1fr 150px; gap: 8px; align-items: center; }
+  .btrack { position: relative; height: 14px; background: linear-gradient(90deg, var(--line) 1px, transparent 1px) 0 0 / 10% 100%; border-radius: 3px; }
+  .bfill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 0 4px 4px 0; transition: width .35s; min-width: 2px; }
+  .bseg { position: absolute; top: 0; bottom: 0; transition: all .35s; }
+  .bmark { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--ink); }
+  .narrow .brow { grid-template-columns: 150px 1fr; } .narrow .bline { grid-template-columns: 1fr 140px; }
+  .bval { font-size: .78rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .hatch { background: repeating-linear-gradient(135deg, var(--s-bad) 0 4px, transparent 4px 8px) !important; opacity: .7; }
+  @media (max-width: 640px) { .brow, .narrow .brow { grid-template-columns: 1fr; } .bline { grid-template-columns: 1fr 120px; } }
+  .f-ok { background: var(--s-ok); } .f-run { background: var(--s-run); } .f-q { background: var(--s-q); } .f-to { background: var(--s-to); }
+  .f-rej { background: var(--s-rej); } .f-bad { background: var(--s-bad); } .f-acc { background: var(--accent); } .f-dep { background: var(--s-dep); }
+  .stats { display: flex; gap: 12px; flex-wrap: wrap; margin: 8px 0; }
+  .tile { flex: 1 1 160px; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: var(--panel); }
+  .tile .k { font-size: .76rem; color: var(--muted); }
+  .tile .v { font-size: 1.45rem; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.2; color: var(--accent-ink); }
+  .tile .v.badv { color: var(--danger); } .tile .v.okv { color: var(--green); }
+  .tile .s { font-size: .76rem; color: var(--muted); }
+  /* stages */
+  .stages { display: grid; grid-template-columns: 140px repeat(7, 1fr); gap: 4px; align-items: stretch; font-size: .8rem; }
+  .stages > * { min-width: 0; }
+  .stg { appearance: none; font-family: inherit; color: inherit; text-align: left; cursor: pointer; border: 1px solid var(--line); border-radius: 9px;
+    background: var(--panel); padding: 8px; position: relative; }
+  .stg:hover { border-color: var(--accent); }
+  .stg[aria-pressed="true"] { border-color: var(--accent); background: var(--active-bg); box-shadow: 0 0 0 1px var(--accent) inset; }
+  .stg .no { font-weight: 800; color: var(--accent-ink); }
+  .stg .nm { font-weight: 700; display: block; }
+  .stg .ds { color: var(--muted); font-size: .72rem; line-height: 1.3; display: block; }
+  .covlab { font-size: .76rem; color: var(--muted); align-self: center; line-height: 1.25; }
+  .cov { border-radius: 6px; font-size: .7rem; font-weight: 700; padding: 3px 6px; color: var(--on-accent); background: var(--press-bg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; align-self: center; }
+  .cov.gap { background: repeating-linear-gradient(90deg, rgba(217,119,6,.32) 0 7px, transparent 7px 11px); border: 1px solid var(--accent); color: var(--ink); }
+  .cov.dl { background: var(--s-ok); color: #fff; }
+  .cov.weak { background: transparent; border: 1px dashed var(--press-bg); color: var(--accent-ink); }
+  .colhl { background: var(--active-bg); border-radius: 6px; }
+  @media (max-width: 860px) { .stages { grid-template-columns: 90px repeat(7, minmax(64px, 1fr)); } .stg .ds { display: none; } }
+  /* svg */
+  svg.chart { width: 100%; height: auto; display: block; }
+  svg.chart text { font-size: 11px; fill: var(--muted); font-family: -apple-system, system-ui, sans-serif; }
+  svg.chart text.ink { fill: var(--ink); font-weight: 700; }
+  svg.chart .grid { stroke: var(--line); stroke-width: 1; }
+  svg.chart .thr { stroke: var(--s-bad); stroke-width: 1.5; stroke-dasharray: 5 4; }
+  svg.chart .cur { stroke: var(--accent); stroke-width: 2; }
+  .lanestat { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; font-size: .84rem; margin-top: 8px; }
+  .lanestat .r { font-variant-numeric: tabular-nums; font-weight: 700; white-space: nowrap; }
+  .big { font-size: 1.3rem; font-weight: 800; font-variant-numeric: tabular-nums; color: var(--accent-ink); }
+  /* pool */
+  .zones { display: grid; grid-template-columns: 1.1fr 2fr 1fr; gap: 12px; }
+  @media (max-width: 760px) { .zones { grid-template-columns: 1fr; } }
+  .zone { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; min-width: 0; }
+  .zone h5 { margin: 0 0 6px; font-size: .8rem; color: var(--muted); display: flex; justify-content: space-between; }
+  .zone h5 b { color: var(--ink); font-variant-numeric: tabular-nums; }
+  .dots { display: flex; flex-wrap: wrap; gap: 3px; min-height: 14px; }
+  .dots i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+  .dots i.slot { width: 22px; height: 22px; border: 1px dashed var(--line); background: none; }
+  .dots i.slot.on { background: var(--s-run); border-color: var(--s-run); }
+  .dots i.cell { border: 1px dashed var(--line); background: none; }
+  .dots i.cell.on { background: var(--s-q); border-color: var(--s-q); }
+  input[type=range] { width: 100%; accent-color: var(--accent); }
+  .sl { display: grid; grid-template-columns: 150px 1fr 120px; gap: 10px; align-items: center; font-size: .84rem; margin: 4px 0; }
+  .sl output { font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; }
+  @media (max-width: 640px) { .sl { grid-template-columns: 1fr 90px; } .sl input { grid-column: 1 / -1; grid-row: 2; } }
+  .threads { display: flex; flex-wrap: wrap; gap: 2px; margin: 8px 0; }
+  .threads i { width: 9px; height: 14px; border-radius: 2px; display: inline-block; background: var(--s-ok); opacity: .45; }
+  .threads i.dep { background: var(--s-dep); opacity: 1; }
+  .threads i.vt { background: var(--s-dep); opacity: .55; width: 5px; }
+  .verdict { font-size: 1.02rem; font-weight: 800; margin: 6px 0; }
+  .verdict.ok { color: var(--green); } .verdict.bad { color: var(--danger); } .verdict.mid { color: var(--warn); }
+  .orders { display: flex; flex-wrap: wrap; gap: 8px; }
+  .order { border: 1px solid var(--line); border-radius: 8px; padding: 4px 6px; display: flex; gap: 3px; align-items: center; font-size: .72rem; }
+  .order i { width: 12px; height: 16px; border-radius: 2px; background: var(--s-dep); display: inline-block; }
+  .order i.dup { background: var(--s-bad); opacity: .55; }
+  .order i.ghost { background: none; border: 1px dashed var(--hit); }
+  /* breaker */
+  svg.fsm .node rect { fill: var(--panel); stroke: var(--line); stroke-width: 2; transition: all .2s; }
+  svg.fsm .node.on rect { fill: var(--active-bg); stroke: var(--accent); stroke-width: 3; }
+  svg.fsm .node text { fill: var(--ink); font-weight: 800; font-size: 14px; }
+  svg.fsm .node text.sub { font-weight: 400; font-size: 11px; fill: var(--muted); }
+  svg.fsm .edge { stroke: var(--muted); stroke-width: 1.6; fill: none; marker-end: url(#arr); }
+  svg.fsm .el { font-size: 11px; fill: var(--muted); }
+  svg.fsm #arr path { fill: var(--muted); }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <h1>외부 호출과 장애 전파 — "느린 API 하나가 서비스 전체를 멈추기까지"</h1>
+  <p>MacBook Pro 2018 (i5-8259U 4코어 · RAM 8GB) · macOS 15.8.3 · JDK 21.0.10 · Spring Boot 3.5.15 (Tomcat 10.1.55 · Reactor Netty 1.2.18) · 측정일 2026-12-10.
+     가짜 외부 서버를 같은 JVM의 <code>127.0.0.1</code>에 띄웠으므로 ms 절대값은 실제 인터넷보다 훨씬 작다. 표의 값은 <b>3회 반복의 중앙값</b>이고, 보아야 할 것은 <b>모양</b>이다.</p>
+  <p><span class="badge real">실측</span> 은 노트의 실험 출력 그대로, <span class="badge calc">계산</span> 은 공식이나 실측값끼리의 셈,
+     <span class="badge pic">그림</span> 은 동작 규칙을 눈으로 보이려고 그린 것(측정 아님), <span class="badge inf">추정</span> 은 표에서 읽어 낸 해석이다.</p>
+  <div class="links">글: <a href="concept.md">concept.md</a> · 따라 하는 절차와 전체 출력: <a href="runbook.md">runbook.md</a></div>
+</header>
+
+<nav class="tabs" role="tablist" aria-label="장애 전파 노트 그림">
+  <button class="tab" role="tab" id="t-life" aria-controls="p-life" aria-selected="true">요약 · 호출 한 번의 일생</button>
+  <button class="tab" role="tab" id="t-to" aria-controls="p-to" aria-selected="false" tabindex="-1">타임아웃</button>
+  <button class="tab" role="tab" id="t-pool" aria-controls="p-pool" aria-selected="false" tabindex="-1">연결 · 풀</button>
+  <button class="tab" role="tab" id="t-cas" aria-controls="p-cas" aria-selected="false" tabindex="-1">장애 전파</button>
+  <button class="tab" role="tab" id="t-retry" aria-controls="p-retry" aria-selected="false" tabindex="-1">재시도</button>
+  <button class="tab" role="tab" id="t-br" aria-controls="p-br" aria-selected="false" tabindex="-1">서킷 브레이커</button>
+</nav>
+
+<!-- ================= 1. 요약 · 일생 ================= -->
+<section class="panel" id="p-life" role="tabpanel" aria-labelledby="t-life" tabindex="0">
+  <div class="card">
+    <h3>한 장 요약 <span class="badge real">실측 · 3회 중앙값</span></h3>
+    <div class="stats" id="sumTiles"></div>
+  </div>
+  <div class="card">
+    <h3>외부 호출 한 번의 일곱 단계 — 칸을 누르면 거기서 무엇이 멈추고, 어떤 타임아웃이 끊는지 보인다 <span class="badge pic">그림</span></h3>
+    <div class="stages" id="stages"></div>
+    <div class="legend">
+      <span><i style="background:var(--press-bg)"></i>그 구간 전체를 잰다</span>
+      <span><i style="background:repeating-linear-gradient(90deg,var(--press-bg) 0 3px,transparent 3px 5px)"></i>바이트 사이 <b>간격</b>만 잰다 (조금씩 오면 안 터짐)</span>
+      <span><i style="border:1px dashed var(--press-bg)"></i>클라이언트마다 다름 · 지원하는 것만</span>
+      <span><i style="background:var(--s-ok)"></i>마감 시간 — 어디서 멈추든 끝을 보장</span>
+    </div>
+    <div class="detail" id="stageDetail" aria-live="polite"></div>
+  </div>
+  <div class="card">
+    <h3>일곱 가지 결론</h3>
+    <ol class="small" style="margin:0;padding-left:20px" id="conclusions"></ol>
+  </div>
+</section>
+
+<!-- ================= 2. 타임아웃 ================= -->
+<section class="panel" id="p-to" role="tabpanel" aria-labelledby="t-to" tabindex="0" hidden>
+  <div class="card">
+    <h3>기본값은 영원히 기다린다 — 설정 없는 클라이언트 6종 <span class="badge real">실측</span></h3>
+    <div class="controls" role="group" aria-label="고장 난 서버 선택">
+      <button class="btn" data-defs="resp" aria-pressed="true">(나) 응답을 안 보내는 서버</button>
+      <button class="btn" data-defs="conn" aria-pressed="false">(가) 연결 단계에서 막힌 서버</button>
+    </div>
+    <div class="bars" id="defBars"></div>
+    <div class="detail small" id="defNote"></div>
+  </div>
+
+  <div class="card">
+    <h3>조금씩 흘리는 서버 — 1초 타임아웃 세 가지가 각각 무엇을 재나</h3>
+    <div class="controls" role="group" aria-label="서버 선택">
+      <button class="btn" data-drip="a" aria-pressed="true">③-a 본문만 느림 (0.5초마다 1바이트)</button>
+      <button class="btn" data-drip="b" aria-pressed="false">③-b 헤더부터 느림 (0.1초마다 1바이트)</button>
+      <span class="sep"></span>
+      <button class="btn primary" id="dripPlay">▶ 재생</button>
+      <button class="btn" id="dripReset">처음으로</button>
+      <span class="sep"></span>
+      <span class="muted small">속도</span>
+      <button class="btn" data-dsp="1" aria-pressed="false">1×</button>
+      <button class="btn" data-dsp="2" aria-pressed="true">2×</button>
+      <button class="btn" data-dsp="4" aria-pressed="false">4×</button>
+    </div>
+    <div class="tscroll"><svg class="chart" id="dripSvg" viewBox="0 0 760 250" role="img" aria-label="바이트 도착과 세 타이머의 값"></svg></div>
+    <div class="lanestat" id="dripStat" aria-live="polite"></div>
+    <p class="small muted" style="margin:8px 0 0">타이머의 높이 = 지금까지 잰 시간. 빨간 점선(1초)에 닿으면 끊는다. 바이트 간격 · 개수는 노트의 서버 설정 그대로이고, 끝난 시각과 결과는 <span class="badge real">실측</span>.
+      <span id="dripB"></span></p>
+  </div>
+
+  <div class="grid2">
+    <div class="card">
+      <h3>이름은 비슷해도 재는 것이 다르다</h3>
+      <div class="tscroll"><table class="t">
+        <thead><tr><th>설정</th><th>실제로 재는 것</th></tr></thead>
+        <tbody>
+          <tr><td><code>HttpURLConnection.setReadTimeout</code></td><td>소켓 <code>read()</code> <b>한 번</b>이 데이터를 받기까지. 바이트가 오면 다시 0부터</td></tr>
+          <tr><td>Netty <code>responseTimeout</code></td><td>요청을 다 보낸 뒤 <b>읽기와 읽기 사이 간격</b></td></tr>
+          <tr class="hl"><td>JDK <code>HttpRequest.timeout</code></td><td>요청 시작부터 <b>응답 헤더가 올 때까지</b>. 본문은 타이머 없이 읽는다</td></tr>
+          <tr><td>Spring <code>JdkClientHttpRequestFactory.setReadTimeout</code></td><td>이름과 달리 <b>본문까지 전체</b> (Spring이 타이머를 따로 붙임)</td></tr>
+        </tbody>
+      </table></div>
+      <div class="tscroll" style="margin-top:10px"><table class="t" id="dripTbl"></table></div>
+    </div>
+    <div class="card">
+      <h3>정상적인 고장에는 1초 타임아웃이 1초에 끊는다 <span class="badge real">실측</span></h3>
+      <div class="tscroll"><table class="t" id="t1Tbl"></table></div>
+      <h3 style="margin-top:14px">마감 시간(deadline) — 요청 전체에 거는 시간</h3>
+      <pre class="code">CompletableFuture&lt;HttpResponse&lt;String&gt;&gt; f =
+        client.sendAsync(request, BodyHandlers.ofString());
+try { return f.get(1, TimeUnit.SECONDS).body(); }
+finally { f.cancel(true); }   // 늦은 요청을 끊어 연결을 돌려받는다</pre>
+      <div class="tscroll"><table class="t" id="dlTbl"></table></div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= 3. 연결 · 풀 ================= -->
+<section class="panel" id="p-pool" role="tabpanel" aria-labelledby="t-pool" tabindex="0" hidden>
+  <div class="grid2">
+    <div class="card">
+      <h3>연결은 비싸다 — 요청당 평균 · p99 <span class="badge real">실측 · 2000회</span></h3>
+      <div class="bars narrow" id="kaBars"></div>
+      <div class="legend"><span><i class="f-bad"></i>매번 새 연결</span><span><i class="f-ok"></i>keep-alive (연결 재사용)</span><span><i style="background:var(--ink);width:3px"></i>p99</span></div>
+      <div class="detail small" id="kaNote"></div>
+    </div>
+    <div class="card">
+      <h3>TIME_WAIT — 먼저 끊은 쪽에 남는 흔적 <span class="badge real">실측 · 5초마다 셈</span></h3>
+      <div class="tscroll"><svg class="chart" id="twSvg" viewBox="0 0 460 170" role="img" aria-label="TIME_WAIT 개수의 시간 변화"></svg></div>
+      <div class="sl"><label for="twRate">초당 새 연결 (클라이언트가 먼저 끊음)</label><input type="range" id="twRate" min="10" max="1500" step="10" value="200"><output id="twRateO"></output></div>
+      <div class="small" id="twCalc"></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>동시 요청 200개를 풀 상한 10 · 대기열 50 · 대기 1초로 받으면</h3>
+    <div class="controls">
+      <button class="btn primary" id="poolPlay">▶ 재생 (5배 느리게)</button>
+      <span class="muted small" style="flex:0 0 auto">t =</span><span class="big" id="poolT">0.00초</span>
+      <input type="range" id="poolScrub" min="0" max="1100" step="10" value="0" aria-label="시간" style="flex:1 1 200px">
+    </div>
+    <div class="zones">
+      <div class="zone"><h5>풀 — 연결 <span id="zSlotsN"></span></h5><div class="dots" id="zSlots"></div>
+        <h5 style="margin-top:10px">성공 <b id="zOkN"></b></h5><div class="dots" id="zOk"></div></div>
+      <div class="zone"><h5>대기열 <span id="zQN"></span></h5><div class="dots" id="zQ"></div>
+        <h5 style="margin-top:10px">대기 타임아웃 (1초가 지나도 차례가 안 옴) <b id="zToN"></b></h5><div class="dots" id="zTo"></div></div>
+      <div class="zone"><h5>즉시 거절 (대기열도 꽉 참) <b id="zRejN"></b></h5><div class="dots" id="zRej"></div></div>
+    </div>
+    <div class="detail small" id="poolNote"></div>
+  </div>
+
+  <div class="grid2">
+    <div class="card">
+      <h3>상한 없는 클라이언트는 동시 요청 수만큼 연결을 연다 <span class="badge real">실측</span></h3>
+      <div class="tscroll"><table class="t" id="poolRunTbl"></table></div>
+      <p class="small muted">외부 서버 한 건 200ms, 가상 스레드 200개로 동시에 200개 → 잠시 뒤 한 번 더. <code>HttpURLConnection</code>은 유휴 연결을 목적지당 5개만 남겨서 2회차에 다시 연다.</p>
+    </div>
+    <div class="card">
+      <h3>클라이언트별 기본 상한 <span class="muted small">(소스에서 확인, concept 6절)</span></h3>
+      <div class="tscroll"><table class="t">
+        <thead><tr><th>클라이언트</th><th>동시 연결 상한</th><th>대기열</th><th>대기 타임아웃</th></tr></thead>
+        <tbody>
+          <tr><td>JDK <code>HttpClient</code></td><td class="bad">없음</td><td>—</td><td>—</td></tr>
+          <tr><td><code>HttpURLConnection</code></td><td class="bad">없음 <span class="muted">(유휴 5개 보관)</span></td><td>—</td><td>—</td></tr>
+          <tr><td>Reactor Netty 전역 풀</td><td>500 (목적지별)</td><td>1000</td><td>45초</td></tr>
+          <tr><td>Reactor Netty 직접 만든 풀</td><td>max(코어, 8) × 2 = 16</td><td>상한의 2배</td><td>45초</td></tr>
+          <tr><td>(참고) HikariCP</td><td>10</td><td>무제한</td><td>30초</td></tr>
+        </tbody>
+      </table></div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= 4. 장애 전파 ================= -->
+<section class="panel" id="p-cas" role="tabpanel" aria-labelledby="t-cas" tabindex="0" hidden>
+  <div class="card">
+    <h3>리틀의 법칙 계산기 — <code>L = λ × W</code> <span class="badge calc">계산</span></h3>
+    <p class="small muted" style="margin-top:0">앱에 <code>/dep</code>(외부 호출)와 <code>/local</code>(즉시 "ok")이 같은 Tomcat 워커 풀을 쓴다. 실험 버튼은 노트의 7절 설정을 그대로 넣는다.</p>
+    <div class="controls" role="group" aria-label="실험 설정 불러오기" id="presets"></div>
+    <div class="sl"><label for="lam">도착률 λ (<code>/dep</code> 초당)</label><input type="range" id="lam" min="5" max="200" step="5"><output id="lamO"></output></div>
+    <div class="sl"><label for="wv">외부 서버 지연 W</label><input type="range" id="wv" min="0" max="9" step="1"><output id="wvO"></output></div>
+    <div class="sl"><label for="tov">우리 타임아웃</label><input type="range" id="tov" min="0" max="6" step="1"><output id="tovO"></output></div>
+    <div class="sl"><label for="thv">워커 스레드</label><input type="range" id="thv" min="0" max="6" step="1"><output id="thvO"></output></div>
+    <div class="sl"><label for="bhv">벌크헤드 (<code>/dep</code> 자리)</label><input type="range" id="bhv" min="0" max="5" step="1"><output id="bhvO"></output></div>
+    <div class="stats" id="lilTiles"></div>
+    <div class="threads" id="lilThreads" aria-hidden="true"></div>
+    <div class="legend"><span><i style="background:var(--s-dep)"></i><code>/dep</code>이 쥔 스레드</span><span><i style="background:var(--s-ok);opacity:.45"></i><code>/local</code>이 쓸 수 있는 스레드</span></div>
+    <div class="verdict" id="lilVerdict" aria-live="polite"></div>
+    <div class="small" id="lilWhy"></div>
+    <div class="detail small" id="lilMeas"></div>
+  </div>
+
+  <div class="card">
+    <h3>실험 — 외부 서버가 3초로 느려졌을 때, 상관없는 <code>/local</code>은? <span class="badge real">실측</span></h3>
+    <p class="small muted" style="margin-top:0" id="casSetup"></p>
+    <div class="tscroll"><table class="t" id="casTbl"></table></div>
+    <div class="grid2" style="margin-top:14px">
+      <div><b class="small"><code>/local</code> 실패 (80번 중)</b><div class="bars" id="casFail" style="margin-top:6px"></div></div>
+      <div><b class="small">외부 서버가 동시에 받은 요청 (최대)</b><div class="bars" id="casDs" style="margin-top:6px"></div></div>
+    </div>
+    <div class="detail small">
+      <b>타임아웃 없음</b>: 워커 20개가 전부 3초씩 외부 서버를 기다리고, 새 <code>/dep</code>와 <code>/local</code>은 Tomcat 작업 대기열에 <b>도착 순서대로</b> 선다 — <code>/local</code>도 <code>/dep</code> 수십 개 뒤에.
+      <b>타임아웃 300ms</b>: 우리는 빨리 떠났지만 외부 서버는 3초 동안 계속 일했다(동시 121). 타임아웃은 우리를 지키지 상대의 일을 줄여 주지 않는다.
+      <b>가상 스레드</b>: 스레드 부족은 사라졌지만 병목이 외부 서버로 <b>옮겨 갔다</b>. 스레드라는 자연스러운 상한이 없어져서 명시적 상한(타임아웃 · 벌크헤드 · 풀)이 더 중요해진다.
+    </div>
+  </div>
+</section>
+
+<!-- ================= 5. 재시도 ================= -->
+<section class="panel" id="p-retry" role="tabpanel" aria-labelledby="t-retry" tabindex="0" hidden>
+  <div class="card">
+    <h3>1초 끊김 — 초당 100건 × 5초, 2.0~3.0초만 503 <span class="badge real">실측</span></h3>
+    <div class="bars" id="blipBars"></div>
+    <div class="legend"><span><i class="f-bad"></i>끊긴 1초 동안 외부 서버가 받은 요청</span><span><i class="f-rej"></i>나머지 4초 <span class="badge calc">계산 · 전체 − 끊긴 1초</span></span></div>
+    <div class="tscroll" style="margin-top:10px"><table class="t" id="blipTbl"></table></div>
+    <div class="detail small" id="blipNote"></div>
+  </div>
+
+  <div class="grid2">
+    <div class="card">
+      <h3>지터가 하는 일 — 같은 순간 실패한 50개 클라이언트의 재시도 시각 <span class="badge pic">그림</span></h3>
+      <div class="controls" role="group" aria-label="지터">
+        <button class="btn" data-jit="0" aria-pressed="false">지터 없음</button>
+        <button class="btn" data-jit="1" aria-pressed="true">전체 지터</button>
+        <button class="btn" id="jitRoll">다시 뽑기</button>
+      </div>
+      <div class="tscroll"><svg class="chart" id="jitSvg" viewBox="0 0 460 230" role="img" aria-label="재시도 시각 분포"></svg></div>
+      <pre class="code">sleep = rand(0, min(cap, base × 2^(n-1)))   // base 100ms, cap 2s, 재시도 4번</pre>
+      <div class="small" id="jitNote"></div>
+    </div>
+    <div class="card">
+      <h3>층마다 재시도하면 — 증폭 <span class="badge calc">계산</span></h3>
+      <div class="sl"><label for="ampL">층 수</label><input type="range" id="ampL" min="1" max="5" step="1" value="3"><output id="ampLO"></output></div>
+      <div class="sl"><label for="ampA">층마다 시도 횟수</label><input type="range" id="ampA" min="1" max="5" step="1" value="3"><output id="ampAO"></output></div>
+      <div class="stats"><div class="tile"><div class="k">맨 아래(DB)가 받는 요청</div><div class="v badv" id="ampV"></div><div class="s" id="ampS"></div></div></div>
+      <p class="small">AWS의 글은 5층이면 3<sup>5</sup> = 243배라고 경고하고 <b>한 지점에서만 재시도</b>하라고 권한다. 게다가 JDK <code>HttpClient</code>(<code>ConnectException</code>이면 1번 더)나 <code>HttpURLConnection</code>(POST도 1번 더)처럼 <b>보이지 않는 재시도</b>도 있다.</p>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>과부하 — 서버 한계 초당 100건에 초당 120건 × 6초 · 클라이언트 타임아웃 500ms <span class="badge real">실측</span></h3>
+    <div class="bars" id="ovBars"></div>
+    <div class="legend"><span><i class="f-ok"></i>서버가 처리했고 사용자가 받음 (성공)</span><span><i class="hatch" style="opacity:1"></i>서버가 처리했지만 사용자는 이미 떠남 (헛일)</span><span><i style="background:var(--s-rej)"></i>서버가 받은 요청 (처리 안 한 것 포함)</span></div>
+    <div class="detail small" id="ovNote"></div>
+  </div>
+
+  <div class="card">
+    <h3>중복 — 타임아웃은 "실패"가 아니라 "모름" <span class="badge real">실측</span></h3>
+    <p class="small muted" style="margin-top:0" id="idemSetup"></p>
+    <div class="controls" role="group" aria-label="멱등성 키">
+      <button class="btn" data-idem="0" aria-pressed="true">키 없음</button>
+      <button class="btn" data-idem="1" aria-pressed="false"><code>Idempotency-Key</code> 있음</button>
+    </div>
+    <div class="orders" id="orders"></div>
+    <div class="stats" id="idemTiles"></div>
+    <div class="detail small" id="idemNote"></div>
+  </div>
+</section>
+
+<!-- ================= 6. 서킷 브레이커 ================= -->
+<section class="panel" id="p-br" role="tabpanel" aria-labelledby="t-br" tabindex="0" hidden>
+  <div class="grid2">
+    <div class="card">
+      <h3>세 상태 <span class="badge pic">그림</span> <span class="muted small">(이 실험의 설정값)</span></h3>
+      <svg class="fsm" id="fsm" viewBox="0 0 460 260" role="img" aria-label="CLOSED, OPEN, HALF_OPEN 상태 전이">
+        <defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z"/></marker></defs>
+        <path class="edge" d="M140,52 L318,52"/>
+        <text class="el" x="229" y="30" text-anchor="middle">최근 20건 중 실패 ≥ 50%</text>
+        <text class="el" x="229" y="44" text-anchor="middle">(최소 10건)</text>
+        <path class="edge" d="M380,80 L300,180"/>
+        <text class="el" x="352" y="140">1초 지남</text>
+        <path class="edge" d="M228,214 C120,214 70,160 72,86"/>
+        <text class="el" x="40" y="200">시험 3건 모두 성공</text>
+        <path class="edge" d="M262,180 C300,140 330,110 352,82"/>
+        <text class="el" x="226" y="128" text-anchor="middle">시험이 하나라도 실패</text>
+        <g class="node" id="n-C"><rect x="10" y="26" width="128" height="56" rx="12"/><text x="74" y="50" text-anchor="middle">CLOSED</text><text class="sub" x="74" y="68" text-anchor="middle">평소: 다 통과</text></g>
+        <g class="node" id="n-O"><rect x="320" y="26" width="128" height="56" rx="12"/><text x="384" y="50" text-anchor="middle">OPEN</text><text class="sub" x="384" y="68" text-anchor="middle">부르지 않고 즉시 실패</text></g>
+        <g class="node" id="n-H"><rect x="166" y="184" width="128" height="56" rx="12"/><text x="230" y="208" text-anchor="middle">HALF_OPEN</text><text class="sub" x="230" y="226" text-anchor="middle">시험 호출 3건만</text></g>
+      </svg>
+      <div class="detail small" id="brState" aria-live="polite"></div>
+    </div>
+    <div class="card">
+      <h3>설정값 — 이 실험 vs Resilience4j 기본값</h3>
+      <div class="tscroll"><table class="t" id="brCfg"></table></div>
+      <p class="small muted">이 실험은 현상을 짧은 시간에 보려고 값을 작게 잡았다. 브레이커가 열렸을 때 <b>무엇을 돌려줄지</b>(에러 · 캐시된 값 · 기본값)가 실무의 핵심이다.</p>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>외부 서버가 2~7초 동안 멈춤 · 타임아웃 500ms · 초당 50건 × 10초 <span class="badge real">실측 · 구간별</span></h3>
+    <div class="controls">
+      <button class="btn primary" id="brPlay">▶ 1초씩 다시 보기</button>
+      <button class="btn" id="brAll">전체 보기</button>
+      <span class="muted small">막대를 누르면 그 1초를 본다.</span>
+    </div>
+    <div class="tscroll"><svg class="chart" id="brSvg" viewBox="0 0 760 330" role="img" aria-label="구간별 외부 호출 수와 평균 지연"></svg></div>
+    <div class="legend"><span><i style="background:var(--s-rej)"></i>브레이커 없음: 외부 호출</span><span><i class="f-dep"></i>브레이커 있음: 외부 호출</span><span><i style="background:var(--s-ok);opacity:.5"></i>브레이커 있음: 즉시 차단</span><span><i style="background:var(--s-bad);opacity:.12;border:1px solid var(--s-bad)"></i>외부 서버가 멈춘 구간</span></div>
+    <div class="stats" id="brTiles"></div>
+    <div class="detail small" id="brNote"></div>
+  </div>
+</section>
+
+<footer>
+  저장소 루트에서 <code>./gradlew -q netLab -Pscenario=defaults -Pargs=--wait=120</code> · <code>timeout</code> · <code>keepalive</code> · <code>pool</code> · <code>cascade</code>(가상 스레드는 <code>-Pargs=--virtual</code>) · <code>retry</code> · <code>breaker</code>로 같은 숫자를 다시 만들 수 있다.
+  외부 네트워크는 쓰지 않는다 — 가짜 서버는 모두 <code>127.0.0.1</code>의 빈 포트에 뜬다. 자세한 절차는 <a href="runbook.md">runbook.md</a>.
+</footer>
+</div>
+
+<script>
+// ================= 실측값 (concept.md, 3회 중앙값) — 숫자를 고칠 때는 여기만 =================
+const M = {
+  // 3-1: 설정 없는 클라이언트 6종. conn/resp = [초, 예외]. resp가 null이면 관찰 시간(watch)이 지나도 대기
+  defaults: {
+    watch: 120, keepinit: 75.0,
+    rows: [
+      { c: '<code>HttpURLConnection</code>', e: 'JDK 기본', conn: [7.8, 'Operation timed out'], resp: null },
+      { c: 'JDK <code>HttpClient</code>', e: 'JDK 11+', conn: [15.7, 'ClosedChannelException'], resp: null },
+      { c: '<code>RestClient.create()</code>', e: 'Reactor Netty', conn: [8.5, 'Operation timed out'], resp: [10.0, 'ReadTimeoutException'] },
+      { c: '<code>new RestTemplate()</code>', e: 'HttpURLConnection', conn: [7.8, 'Operation timed out'], resp: null },
+      { c: 'Boot 기본 팩토리로 만든 <code>RestClient</code>', e: 'Reactor Netty', conn: [8.5, 'Operation timed out'], resp: null },
+      { c: '<code>WebClient.create()</code>', e: 'Reactor Netty', conn: [8.5, 'Operation timed out'], resp: null },
+    ],
+  },
+  // 4-1: 1초 타임아웃
+  t1: [
+    { srv: '(가) 연결', c: '<code>HttpURLConnection</code> <code>setConnectTimeout(1000)</code>', s: 1.01, ex: 'SocketTimeoutException: Connect timed out' },
+    { srv: '', c: 'JDK <code>HttpClient</code> <code>connectTimeout(1s)</code>', s: 1.00, ex: 'ConnectException: HTTP connect timed out' },
+    { srv: '(나) 응답', c: '<code>HttpURLConnection</code> <code>setReadTimeout(1000)</code>', s: 1.01, ex: 'SocketTimeoutException: Read timed out' },
+    { srv: '', c: 'JDK <code>HttpClient</code> 요청 <code>timeout(1s)</code>', s: 1.00, ex: 'HttpTimeoutException: request timed out' },
+    { srv: '', c: '<code>WebClient</code> + Netty <code>responseTimeout(1s)</code>', s: 1.02, ex: 'ReadTimeoutException' },
+  ],
+  // 4-2 · 4-3: 조금씩 흘리는 서버 (타임아웃 1초)
+  drip: {
+    timeout: 1,
+    a: { gap: 0.5, bytes: 20, label: '③-a 본문만 느림' },   // 헤더 즉시, 본문 20바이트를 0.5초마다
+    b: { gap: 0.1, bytes: 83, label: '③-b 헤더부터 느림' }, // 상태줄 · 헤더 83바이트를 0.1초마다
+    res: [
+      { c: '<code>HttpURLConnection</code> <code>setReadTimeout(1000)</code>', a: [10.1, '성공'], b: [9.3, '성공'] },
+      { c: 'JDK <code>HttpClient</code> 요청 <code>timeout(1s)</code>', a: [10.1, '성공'], b: [1.00, 'HttpTimeoutException'] },
+      { c: '<code>WebClient</code> <code>responseTimeout(1s)</code>', a: [10.1, '성공'], b: [9.2, '성공'] },
+    ],
+    // 마감 시간: ms 단위
+    deadline: [
+      { m: 'JDK <code>sendAsync</code> + <code>future.get(1, SECONDS)</code> + <code>cancel(true)</code>', ms: 1005, ex: 'TimeoutException' },
+      { m: '<code>WebClient … .timeout(Duration.ofSeconds(1))</code>', ms: 1009, ex: 'TimeoutException' },
+    ],
+  },
+  // 5: keep-alive (2000회, ms)
+  ka: [
+    { n: 'HTTP · 요청마다 새 연결', avg: 0.32, p99: 0.70, conns: 2000, nw: true },
+    { n: 'HTTP · keep-alive', avg: 0.12, p99: 0.26, conns: 1 },
+    { n: 'HTTPS · 새 연결, 전체 핸드셰이크', avg: 3.18, p99: 4.93, conns: 2000, nw: true },
+    { n: 'HTTPS · 새 연결, 세션 재개', avg: 2.80, p99: 4.36, conns: 2000, nw: true },
+    { n: 'HTTPS · keep-alive', avg: 0.10, p99: 0.22, conns: 1 },
+  ],
+  tw: { pts: [[0, 1000], [5, 1000], [10, 1000], [15, 1000], [20, 1000], [25, 1000], [30, 1000], [35, 0], [40, 0]], sec: 30, ports: 16384 },
+  // 6: 풀
+  pool: {
+    runs: [
+      { c: 'JDK <code>HttpClient</code>', t1: 0.25, n1: 200, t2: 0.24, n2: 0 },
+      { c: '<code>HttpURLConnection</code>', t1: 0.28, n1: 200, t2: 0.23, n2: 195 },
+      { c: '<code>WebClient.create()</code>', t1: 0.26, n1: 200, t2: 0.26, n2: 0 },
+    ],
+    lim: { req: 200, size: 10, queue: 50, acquire: 1.0, svc: 0.2, elapsed: 1.06, ok: 50, timeout: 10, rejected: 140, srvConns: 10, srvMax: 10 },
+  },
+  // 7: 장애 전파
+  cascade: {
+    threads: 20, rate: 40, dur: 8, dep: 3, probes: 80, clientWait: 5,
+    rows: [
+      { k: 'none', n: '타임아웃 없음', p50: '5000ms', p99: '5002ms', fail: 70, dep: '성공 20 · 5초 초과 300', ds: 20 },
+      { k: 'to', n: '타임아웃 300ms', p50: '1.80ms', p99: '7.87ms', fail: 0, dep: '504 320', ds: 121 },
+      { k: 'bh', n: '벌크헤드 5 (타임아웃 없음)', p50: '2.00ms', p99: '3.41ms', fail: 0, dep: '성공 15 · 503 305', ds: 5 },
+      { k: 'vt', n: '가상 스레드 · 타임아웃 없음', p50: '3.69ms', p99: '175ms', fail: 0, dep: '성공 320', ds: 128 },
+    ],
+  },
+  // 8-1: 1초 끊김 (초당 100건 × 5초)
+  blip: {
+    rate: 100, dur: 5,
+    rows: [
+      { n: '재시도 없음', fail: 100, pct: 20.0, p99: '2.84ms', recv: 500, inBlip: 100 },
+      { n: '즉시 재시도 ×3', fail: 100, pct: 20.0, p99: '5.23ms', recv: 800, inBlip: 400 },
+      { n: '백오프+지터 ×3 (100ms부터)', fail: 62, pct: 12.4, p99: '542ms', recv: 775, inBlip: 335 },
+      { n: '백오프+지터 ×5 (200ms부터)', fail: 1, pct: 0.2, p99: '1882ms', recv: 794, inBlip: 295 },
+    ],
+  },
+  // 8-2: 과부하 (한계 초당 100 = 동시 10 × 100ms, 서버 대기 최대 2초, 클라이언트 타임아웃 500ms, 초당 120 × 6초)
+  over: {
+    cap: 100, rate: 120, total: 720, clientTo: 500,
+    rows: [
+      { n: '재시도 없음', ok: 181, recv: 720, proc: 720, waste: 539, wp: 75 },
+      { n: '즉시 재시도 ×3', ok: 193, recv: 2309, proc: 917, waste: 721, wp: 79 },
+      { n: '백오프+지터 ×3', ok: 187, recv: 2326, proc: 966, waste: 779, wp: 81 },
+      { n: '백오프+지터 ×3, 예산 10%', ok: 183, recv: 792, proc: 764, waste: 580, wp: 76 },
+      { n: '서버 대기 300ms · 재시도 없음', ok: 610, recv: 720, proc: 610, waste: 0, wp: 0, shed: true },
+      { n: '서버 대기 300ms · 예산 10%', ok: 614, recv: 791, proc: 614, waste: 0, wp: 0, shed: true },
+    ],
+  },
+  // 8-4: 늦은 POST (처리 800ms, 타임아웃 500ms, 최대 2번 재시도)
+  idem: { orders: 10, svc: 800, to: 500, retries: 2, rows: [{ recv: 30, made: 30 }, { recv: 30, made: 10 }] },
+  // 9: 서킷 브레이커. no = [외부 호출, 평균 지연 ms, 동시 대기], yes = [외부 호출, 즉시 차단, 평균 지연 ms]
+  br: {
+    to: 500, rate: 50, down: [2, 7],
+    no: [[50, 1.17, 1], [50, 1.12, 1], [50, 500, 26], [50, 500, 26], [50, 500, 26], [50, 500, 26], [50, 500, 26], [50, 0.96, 26], [50, 0.89, 1], [50, 1.00, 1]],
+    yes: [[50, 0, 1.12], [50, 0, 1.03], [35, 15, 350], [3, 47, 30.1], [0, 50, 0.01], [3, 47, 30.0], [3, 47, 30.1], [0, 50, 0.00], [39, 11, 0.78], [50, 0, 0.99]],
+    totNo: 500, totYes: 233,
+    cfg: [['실패율 기준', '50%', '50%'], ['보는 범위 (최근 몇 건)', '20', '100'], ['최소 호출 수', '10', '100'], ['열림 유지 시간', '1초', '60초'], ['반쯤 열림에서 시험 호출 수', '3', '10']],
+  },
+};
+
+// ================= 공용 =================
+const $ = id => document.getElementById(id);
+const R = '<span class="badge real">실측</span>', C = '<span class="badge calc">계산</span>', P = '<span class="badge pic">그림</span>', I = '<span class="badge inf">추정</span>';
+function pressGroup(sel, el) { document.querySelectorAll(sel).forEach(b => b.setAttribute('aria-pressed', b === el)); }
+function pct(v, max) { return Math.max(0, Math.min(100, v / max * 100)); }
+function fmt(v) { return v >= 1000 ? v.toLocaleString('en-US') : String(v); }
+function bline(cls, w, text, extra) {
+  return `<div class="bline"><div class="btrack"><div class="bfill ${cls}" style="width:${w}%"></div>${extra || ''}</div><div class="bval">${text}</div></div>`;
+}
+function svgEl(tag, a, txt) {
+  return `<${tag} ${Object.entries(a).map(([k, v]) => `${k}="${v}"`).join(' ')}>${txt == null ? '' : txt}</${tag}>`;
+}
+function fms(v) { return v >= 100 ? String(Math.round(v)) : v >= 10 ? v.toFixed(1) : v.toFixed(2); }
+function logY(v, lo, hi) { return (Math.log10(Math.max(v, lo)) - Math.log10(lo)) / (Math.log10(hi) - Math.log10(lo)); }
+
+// 탭 (키보드 ←/→/Home/End)
+const tabs = [...document.querySelectorAll('[role="tab"]')];
+function selectTab(t, focus) {
+  tabs.forEach(x => { const on = x === t; x.setAttribute('aria-selected', on); x.tabIndex = on ? 0 : -1; $(x.getAttribute('aria-controls')).hidden = !on; });
+  if (focus) t.focus();
+}
+tabs.forEach((t, i) => {
+  t.addEventListener('click', () => selectTab(t, false));
+  t.addEventListener('keydown', e => {
+    let j = null;
+    if (e.key === 'ArrowRight') j = (i + 1) % tabs.length;
+    else if (e.key === 'ArrowLeft') j = (i - 1 + tabs.length) % tabs.length;
+    else if (e.key === 'Home') j = 0; else if (e.key === 'End') j = tabs.length - 1;
+    if (j !== null) { e.preventDefault(); selectTab(tabs[j], true); }
+  });
+});
+
+// ================= 1. 요약 · 일생 =================
+(function summary() {
+  const d = M.defaults, waiting = d.rows.filter(r => !r.resp).length;
+  const ka = M.ka, httpX = (ka[0].avg / ka[1].avg).toFixed(1), httpsX = Math.round(ka[2].avg / ka[4].avg);
+  const L = M.pool.lim, cs = M.cascade.rows, bl = M.blip.rows, ov = M.over.rows, br = M.br;
+  const inDown = (arr, f) => arr.slice(br.down[0], br.down[1]).reduce((s, r) => s + f(r), 0);
+  const tiles = [
+    ['기본값 (설정 없음)', `${waiting} / ${d.rows.length}종`, 'badv', `응답 안 보내는 서버를 ${d.watch}초가 지나도 기다림. <code>RestClient.create()</code>만 ${d.rows[2].resp[0].toFixed(1)}초`],
+    ['1초 타임아웃 vs 흘리는 서버', `${M.drip.res[0].a[0]}초`, 'badv', `에러 없이 다 기다림. 요청 전체에 마감 시간을 걸면 ${M.drip.deadline[0].ms}ms`],
+    ['새 연결 vs keep-alive', `HTTPS ${httpsX}배`, '', `HTTP ${httpX}배 ${C}. 끊은 연결은 TIME_WAIT로 ${M.tw.sec}초`],
+    ['풀 상한 10 · 대기열 50 · 동시 200', `${L.ok} · ${L.timeout} · ${L.rejected}`, '', `성공 · 대기 타임아웃 · 즉시 거절. 상한이 없으면 연결 ${M.pool.runs[0].n1}개를 한꺼번에 연다`],
+    ['장애 전파: 상관없는 /local 실패', `${cs[0].fail} → ${cs[1].fail}`, 'okv', `80번 중. 타임아웃 없음 → 타임아웃 300ms나 벌크헤드 5`],
+    ['재시도', `${bl[0].pct}% → ${bl[3].pct}%`, 'okv', `1초 끊김에 백오프+지터 ×5. 과부하에선 ${ov[0].wp}%가 헛일, 부하 차단으로 성공 ${ov[0].ok} → ${ov[4].ok}. POST 재시도로 주문 ${M.idem.orders} → ${M.idem.rows[0].made}건`],
+    ['서킷 브레이커 (서버 5초 멈춤)', `${inDown(br.no, r => r[0])} → ${inDown(br.yes, r => r[0])}`, 'okv', `멈춘 동안의 외부 호출. 차단된 호출은 ${fms(br.yes[4][2])}ms 만에 실패`],
+  ];
+  $('sumTiles').innerHTML = tiles.map(([k, v, c, s]) => `<div class="tile"><div class="k">${k}</div><div class="v ${c}">${v}</div><div class="s">${s}</div></div>`).join('');
+  $('conclusions').innerHTML = [
+    '<b>HTTP 클라이언트의 기본 타임아웃은 대부분 "무한"이다.</b> 같은 <code>RestClient</code>도 만드는 방법에 따라 10초이기도, 무한이기도 하다.',
+    '<b>"read timeout"은 응답 전체 시간이 아니다.</b> 대부분 "다음 바이트까지의 간격"이다. 끝을 보장하려면 <b>요청 전체의 마감 시간</b>이 따로 필요하다.',
+    '<b>연결을 재사용하라.</b> 클라이언트 객체는 한 번 만들어 빈으로 계속 쓴다.',
+    '<b>풀에는 상한과 대기 시간 상한이 함께 있어야 한다.</b> 상한이 없으면 상대를 쓰러뜨리고, 대기 상한이 없으면 우리 스레드가 풀 앞에 쌓인다.',
+    '<b>장애가 번지는 이유는 공유 자원이다.</b> 리틀의 법칙 <code>L = λW</code>로 미리 계산할 수 있다.',
+    '<b>재시도는 "잠깐 끊김"에는 약, "과부하"에는 독이다.</b> 과부하에서는 서버 대기열을 클라이언트 타임아웃보다 짧게 두는 <b>부하 차단</b>이 훨씬 크게 듣는다.',
+    '<b>타임아웃은 "실패"가 아니라 "모름"이다.</b> POST를 재시도하려면 <b>멱등성 키</b>가 있어야 한다.',
+  ].map(x => `<li>${x}</li>`).join('');
+})();
+
+const STAGES = [
+  { no: '①', nm: '풀에서 빌리기', ds: '빈 연결이 없으면 줄', stall: '풀의 연결이 전부 사용 중', to: '<b>풀 대기 타임아웃</b> (pending acquire timeout · HikariCP의 <code>connectionTimeout</code>)',
+    ev: () => `풀 상한 10 · 대기열 50 · 대기 ${M.pool.lim.acquire}초에 동시 200개 → ${M.pool.lim.timeout}개가 <code>PoolAcquireTimeoutException</code> ${R}. 이걸 빼먹으면 Reactor Netty 기본 45초를 풀 앞에서 기다릴 수 있다.` },
+  { no: '②', nm: 'TCP 연결', ds: 'SYN / SYN-ACK / ACK', stall: '상대가 꺼짐 · 방화벽이 패킷을 버림 · 백로그가 꽉 참. (포트에 아무도 없으면 즉시 RST → 수 ms에 <code>Connection refused</code> — 이쪽은 안전하다)', to: '<b>연결 타임아웃</b> (connect timeout)',
+    ev: () => `설정 없음: 루프백에서 ${M.defaults.rows[0].conn[0]}~${M.defaults.rows[1].conn[0]}초, 응답 없는 사설 IP는 ${M.defaults.keepinit.toFixed(1)}초(macOS <code>keepinit</code>) ${R}. <code>setConnectTimeout(1000)</code>이면 ${M.t1[0].s}초 ${R}. 정상 연결은 수 ms~수십 ms라 1~3초로 짧게 잡아도 된다.` },
+  { no: '③', nm: 'TLS 핸드셰이크', ds: 'HTTPS면 1왕복 더', stall: '연결은 받았는데 핸드셰이크를 안 함', to: '클라이언트마다 다름 (보통 연결 또는 읽기 타임아웃에 포함)',
+    ev: () => `여기는 "멈춤"보다 "비용"이 문제다: HTTPS 새 연결 ${M.ka[2].avg}ms vs keep-alive ${M.ka[4].avg}ms ${R} — 연결 탭.` },
+  { no: '④', nm: '요청 보내기', ds: 'GET /… HTTP/1.1', stall: '상대가 요청 본문을 안 읽음 (드물다)', to: '쓰기 타임아웃 (지원하는 클라이언트만)', ev: () => '' },
+  { no: '⑤', nm: '응답 헤더 기다리기', ds: '상대가 일하는 시간', stall: '상대가 느림 · 상대가 멈춤. "응답이 느리다"의 대부분이 여기', to: '<b>응답 타임아웃</b> 또는 <b>읽기 타임아웃</b>. JDK <code>HttpRequest.timeout</code>은 <b>여기까지만</b> 잰다',
+    ev: () => `설정 없는 6종 중 ${M.defaults.rows.filter(r => !r.resp).length}종이 ${M.defaults.watch}초 넘게 대기 ${R}. 1초 읽기 · 응답 타임아웃은 ${M.t1[3].s.toFixed(2)}~${M.t1[4].s}초에 끊었다 ${R}.` },
+  { no: '⑥', nm: '응답 본문 읽기', ds: '여러 번의 read로 도착', stall: '상대가 조금씩 흘림 · 네트워크가 느림', to: '<b>읽기 타임아웃(간격)</b> — 하지만 전체 시간은 못 막는다',
+    ev: () => `0.5초마다 1바이트씩 흘리는 서버에 1초 타임아웃 세 가지가 모두 ${[...new Set(M.drip.res.map(r => r.a[0]))].join('~')}초를 기다리고 "성공" ${R} — 타임아웃 탭의 애니메이션.` },
+  { no: '⑦', nm: '연결 돌려주기', ds: '풀로, 또는 close', stall: 'keep-alive면 풀로 돌아간다. 아니면 close → 먼저 끊은 쪽에 TIME_WAIT', to: '— (타임아웃이 아니라 재사용의 문제)',
+    ev: () => `TIME_WAIT는 macOS에서 ${M.tw.sec}초 ${R}. 임시 포트 ${fmt(M.tw.ports)}개 ÷ ${M.tw.sec}초 ≈ 초당 ${Math.round(M.tw.ports / M.tw.sec)}개가 벽 ${C}.` },
+];
+// [라벨, 시작 단계, 끝 단계, 종류]
+const COV = [
+  ['풀 대기 타임아웃', 0, 0, ''],
+  ['연결 타임아웃', 1, 1, ''],
+  ['', 2, 2, 'weak', 'TLS: 클라이언트마다'],
+  ['쓰기 타임아웃', 3, 3, 'weak', '지원하는 것만'],
+  ['JDK HttpRequest.timeout', 1, 4, '', '요청 시작 → 헤더 도착'],
+  ['읽기 · 응답 타임아웃', 4, 5, 'gap', '바이트 사이 간격'],
+  ['마감 시간 (deadline)', 0, 5, 'dl', '요청 전체 — 어디서 멈추든'],
+];
+let stageSel = 5;
+function renderStages() {
+  let h = '<div></div>' + STAGES.map((s, i) => `<button class="stg" data-stg="${i}" aria-pressed="${i === stageSel}"><span class="no">${s.no}</span> <span class="nm">${s.nm}</span><span class="ds">${s.ds}</span></button>`).join('');
+  const rows = [];
+  COV.forEach(c => {
+    if (c[0] === '' && rows.length) { rows[rows.length - 1].push(c); } else rows.push([c]);
+  });
+  rows.forEach(row => {
+    h += `<div class="covlab">${row[0][0]}</div>`;
+    let col = 0;
+    row.forEach(c => {
+      for (; col < c[1]; col++) h += `<div class="${col === stageSel ? 'colhl' : ''}"></div>`;
+      const span = c[2] - c[1] + 1;
+      h += `<div class="cov ${c[3]}" style="grid-column: span ${span}" title="${c[4] || c[0]}">${c[4] || c[0]}</div>`;
+      col = c[2] + 1;
+    });
+    for (; col < 7; col++) h += `<div class="${col === stageSel ? 'colhl' : ''}"></div>`;
+  });
+  $('stages').innerHTML = h;
+  document.querySelectorAll('[data-stg]').forEach(b => b.onclick = () => { stageSel = +b.dataset.stg; renderStages(); });
+  const s = STAGES[stageSel], ev = s.ev();
+  $('stageDetail').innerHTML = `<b>${s.no} ${s.nm}</b><br>멈추는 경우: ${s.stall}<br>끊는 타임아웃: ${s.to}${ev ? '<br><span class="muted">이 노트에서:</span> ' + ev : ''}`;
+}
+renderStages();
+
+// ================= 2. 타임아웃 =================
+let defMode = 'resp';
+function renderDefaults() {
+  const d = M.defaults, max = d.watch * 1.08;
+  let rows = d.rows.map(r => {
+    const v = defMode === 'resp' ? r.resp : r.conn;
+    if (!v) {
+      return `<div class="brow"><div class="blabel">${r.c}<br><span class="muted small">${r.e}</span></div>${bline('f-bad hatch', 100, `<b class="bad">${d.watch}초+ 계속 대기</b>`)}</div>`;
+    }
+    return `<div class="brow"><div class="blabel">${r.c}<br><span class="muted small">${r.e}</span></div>${bline(defMode === 'resp' ? 'f-acc' : 'f-to', pct(v[0], max), `${v[0].toFixed(1)}초 <span class="muted small">${v[1]}</span>`)}</div>`;
+  });
+  if (defMode === 'conn') rows.push(`<div class="brow"><div class="blabel"><i>참고</i>: 응답 없는 사설 IP로 연결<br><span class="muted small">조사 담당이 같은 맥에서</span></div>${bline('f-rej', pct(d.keepinit, max), `${d.keepinit.toFixed(1)}초 <span class="muted small">keepinit 75000ms</span>`)}</div>`);
+  $('defBars').innerHTML = rows.join('') + `<p class="small muted" style="margin:4px 0 0">막대 눈금 한 칸 ≈ ${(max / 10).toFixed(0)}초. 관찰은 ${d.watch}초에서 멈췄다 ${R}</p>`;
+  $('defNote').innerHTML = defMode === 'resp'
+    ? `<b>여섯 중 ${d.rows.filter(r => !r.resp).length}이 2분이 지나도 기다렸다.</b> 실제 서비스라면 그 호출을 한 스레드는 돌아오지 않는다. 같은 Reactor Netty인데 <code>RestClient.create()</code>만 10초인 이유: 인자 없는 <code>ReactorClientHttpRequestFactory()</code> 생성자가 응답 타임아웃 10초를 넣고, Boot는 기본값을 넣지 않는 다른 생성자를 쓴다. 교훈은 "기본값을 외우자"가 아니라 <b>항상 명시하자</b>.`
+    : `연결 단계는 모두 몇 초 뒤 끝났지만, 클라이언트가 똑똑해서가 아니라 <b>macOS 커널이 포기했기 때문</b>이다(<code>ETIMEDOUT</code>). 원격 호스트라면 ${d.keepinit.toFixed(0)}초까지 간다. 루프백에서 8초 안팎인 이유는 SYN 재전송 횟수를 먼저 다 써서라는 <b>추론</b> ${I}.`;
+}
+document.querySelectorAll('[data-defs]').forEach(b => b.onclick = () => { pressGroup('[data-defs]', b); defMode = b.dataset.defs; renderDefaults(); });
+renderDefaults();
+
+(function tables() {
+  const D = M.drip;
+  $('dripTbl').innerHTML = `<thead><tr><th>1초 타임아웃</th><th class="n">③-a 본문만 느림</th><th class="n">③-b 헤더부터 느림</th></tr></thead><tbody>` +
+    D.res.map(r => `<tr><td>${r.c}</td>${[r.a, r.b].map(v => `<td class="n ${v[1] === '성공' ? 'bad' : 'ok'}">${v[0].toFixed(v[0] < 2 ? 2 : 1)}초 ${v[1]}</td>`).join('')}</tr>`).join('') +
+    `</tbody><caption class="small muted" style="caption-side:bottom;text-align:left;padding-top:4px">빨강 = 1초를 걸었는데 끝까지 기다림 ${R}</caption>`;
+  let last = '';
+  $('t1Tbl').innerHTML = '<thead><tr><th>서버</th><th>클라이언트와 설정</th><th class="n">결과</th></tr></thead><tbody>' +
+    M.t1.map(r => `<tr><td style="white-space:nowrap">${r.srv}</td><td>${r.c}</td><td class="n"><b>${r.s.toFixed(2)}초</b><br><span class="muted small">${r.ex}</span></td></tr>`).join('') + '</tbody>';
+  $('dlTbl').innerHTML = '<thead><tr><th>방법 (③-a 서버 상대)</th><th class="n">결과</th></tr></thead><tbody>' +
+    D.deadline.map(r => `<tr><td>${r.m}</td><td class="n ok">${r.ms}ms <span class="muted small">${r.ex}</span></td></tr>`).join('') + `</tbody><caption class="small muted" style="caption-side:bottom;text-align:left;padding-top:4px">${R}</caption>`;
+})();
+
+// --- 흘리는 서버 애니메이션 ---
+const DR = { mode: 'a', t: 0, speed: 2, playing: false, last: 0, raf: 0 };
+const DX0 = 150, DX1 = 750, DTMAX = 11;
+const dx = t => DX0 + (DX1 - DX0) * t / DTMAX;
+const LANES = [
+  { y: 52, nm: '읽기 타임아웃 (간격)', sub: 'HttpURLConnection · Netty' },
+  { y: 122, nm: 'JDK HttpRequest.timeout', sub: '요청 시작 → 헤더까지' },
+  { y: 192, nm: '마감 시간 (deadline)', sub: 'future.get(1s) · .timeout(1s)' },
+];
+const LH = 50;
+function dripModel(mode) {
+  const s = M.drip[mode], arr = [];
+  for (let k = 1; k <= s.bytes; k++) arr.push(+(k * s.gap).toFixed(3));
+  if (mode === 'a') return { arr, hdrDone: 0, end: [M.drip.res[0].a[0], M.drip.res[1].a[0], M.drip.deadline[0].ms / 1000],
+    out: [M.drip.res[0].a, M.drip.res[1].a, [M.drip.deadline[0].ms / 1000, M.drip.deadline[0].ex, M.drip.deadline[0].ms + 'ms']], fire: [false, false, true], hdrBytes: 0 };
+  return { arr, hdrDone: arr[arr.length - 1], end: [M.drip.res[0].b[0], M.drip.res[1].b[0], M.drip.timeout],
+    out: [M.drip.res[0].b, M.drip.res[1].b, [M.drip.timeout, '끊음', '1초']], fire: [false, true, true], hdrBytes: s.bytes };
+}
+function laneY(lane, v) { return lane.y + LH - Math.min(v, 1.05) / 1 * (LH - 6); }
+function renderDrip() {
+  const m = dripModel(DR.mode), t = DR.t, T = M.drip.timeout;
+  let s = '';
+  for (let k = 0; k <= 10; k++) s += svgEl('line', { class: 'grid', x1: dx(k), x2: dx(k), y1: 10, y2: 246 }) + svgEl('text', { x: dx(k), y: 248, 'text-anchor': 'middle', dy: 0 }, k === 0 ? '' : k + 's');
+  // 바이트 레인
+  s += svgEl('text', { x: 4, y: 24, class: 'ink' }, '도착한 바이트');
+  s += svgEl('text', { x: 4, y: 37 }, DR.mode === 'a' ? '헤더 즉시 · 본문 0.5초마다' : '헤더부터 0.1초마다');
+  if (DR.mode === 'a') s += svgEl('rect', { x: dx(0) - 1, y: 14, width: 4, height: 20, fill: 'var(--blue)' });
+  m.arr.forEach(a => { if (a <= t) s += svgEl('rect', { x: dx(a) - 1, y: DR.mode === 'b' ? 14 : 18, width: DR.mode === 'b' ? 1.6 : 3, height: DR.mode === 'b' ? 20 : 16, fill: DR.mode === 'b' ? 'var(--blue)' : 'var(--s-dep)' }); });
+  if (DR.mode === 'b' && t > m.hdrDone) {
+    const e = Math.min(t, m.end[0]);
+    s += svgEl('rect', { x: dx(m.hdrDone), y: 18, width: Math.max(0, dx(e) - dx(m.hdrDone)), height: 16, fill: 'var(--s-dep)', opacity: .35 });
+  }
+  LANES.forEach((L, i) => {
+    s += svgEl('text', { x: 4, y: L.y + 20, class: 'ink' }, L.nm) + svgEl('text', { x: 4, y: L.y + 34 }, L.sub);
+    s += svgEl('line', { class: 'thr', x1: DX0, x2: DX1, y1: laneY(L, T), y2: laneY(L, T) });
+    s += svgEl('line', { class: 'grid', x1: DX0, x2: DX1, y1: L.y + LH, y2: L.y + LH });
+    const end = m.end[i], fire = m.fire[i], tt = Math.min(t, end);
+    let pts = [];
+    if (i === 0) {
+      if (DR.mode === 'a') {
+        let prev = 0; pts.push([0, 0]);
+        for (const a of m.arr) { if (a > tt) { pts.push([tt, tt - prev]); prev = -1; break; } pts.push([a, a - prev], [a, 0]); prev = a; }
+        if (prev >= 0 && tt > prev) pts.push([tt, tt - prev]);
+      } else {
+        let prev = 0; pts.push([0, 0]);
+        const lim = Math.min(tt, m.hdrDone);
+        for (const a of m.arr) { if (a > lim) { pts.push([lim, lim - prev]); prev = -1; break; } pts.push([a, a - prev], [a, 0]); prev = a; }
+        if (prev >= 0 && lim > prev) pts.push([lim, lim - prev]);
+        if (tt > m.hdrDone) s += svgEl('rect', { x: dx(m.hdrDone), y: L.y + 6, width: dx(tt) - dx(m.hdrDone), height: LH - 6, fill: 'var(--hit)', opacity: .35 });
+      }
+    } else if (i === 1) {
+      const stop = DR.mode === 'a' ? 0 : Math.min(tt, T);
+      pts = [[0, 0], [stop, stop]];
+      if (DR.mode === 'a') pts.push([tt, 0]);
+    } else {
+      const v = Math.min(tt, T); pts = [[0, 0], [v, v]];
+    }
+    const col = i === 2 ? 'var(--s-ok)' : 'var(--accent)';
+    s += svgEl('polyline', { points: pts.map(([x, v]) => `${dx(x).toFixed(1)},${laneY(L, v).toFixed(1)}`).join(' '), fill: 'none', stroke: col, 'stroke-width': 2 });
+    if (t >= end) {
+      const x = dx(end);
+      if (fire) s += svgEl('text', { x: x + 4, y: laneY(L, T) - 5, fill: 'var(--danger)', style: 'fill:var(--danger);font-weight:800;font-size:13px' }, '✕ ' + (m.out[i][2] || end.toFixed(2) + 's') + ' 끊음');
+      else s += svgEl('text', { x: Math.min(x, 690) - 4, y: L.y + LH - 8, 'text-anchor': 'end', style: 'fill:var(--danger);font-weight:700' }, end.toFixed(1) + 's 성공 — 타이머가 한 번도 안 터짐');
+    }
+    if (i === 1 && DR.mode === 'a' && t > 0.05) s += svgEl('text', { x: dx(0) + 6, y: L.y + LH - 8 }, '헤더가 바로 와서 타이머 해제 → 본문은 타이머 없이 읽는다');
+  });
+  s += svgEl('line', { class: 'cur', x1: dx(t), x2: dx(t), y1: 10, y2: 244 });
+  $('dripSvg').innerHTML = s;
+  const st = LANES.map((L, i) => {
+    const end = m.end[i], o = m.out[i];
+    let r;
+    if (t < end) r = '<span class="muted">진행 중…</span>';
+    else r = m.fire[i] ? `<span class="ok">${o[2] || o[0].toFixed(2) + '초'} · ${o[1]}</span>` : `<span class="bad">${o[0].toFixed(1)}초 · ${o[1]}</span>`;
+    const badge = (DR.mode === 'b' && i === 2) ? P : R;
+    return `<div>${L.nm} <span class="muted small">(${L.sub})</span></div><div class="r">${r} ${t >= end ? badge : ''}</div>`;
+  });
+  $('dripStat').innerHTML = `<div class="muted">t = <b>${t.toFixed(1)}초</b></div><div></div>` + st.join('');
+  $('dripB').innerHTML = DR.mode === 'b' ? `③-b: 헤더 83바이트가 끝나는 8.3초 이후 본문 구간(회색)의 모양은 생략했다. 마감 시간 줄은 노트가 ③-a로만 쟀으므로 ③-b에서는 정의대로 그린 것 ${P}. WebClient는 ${M.drip.res[2].b[0]}초 성공 ${R}.` : `WebClient <code>responseTimeout</code>도 간격을 재서 ${M.drip.res[2].a[0]}초 성공 ${R}.`;
+}
+function dripEnd() { const m = dripModel(DR.mode); return Math.max(...m.end) + 0.3; }
+function dripTick(ts) {
+  if (!DR.playing) return;
+  const dt = (ts - DR.last) / 1000; DR.last = ts;
+  DR.t = Math.min(dripEnd(), DR.t + dt * DR.speed);
+  renderDrip();
+  if (DR.t >= dripEnd()) { DR.playing = false; $('dripPlay').textContent = '▶ 재생'; return; }
+  DR.raf = requestAnimationFrame(dripTick);
+}
+$('dripPlay').onclick = () => {
+  if (DR.playing) { DR.playing = false; $('dripPlay').textContent = '▶ 재생'; return; }
+  if (DR.t >= dripEnd()) DR.t = 0;
+  DR.playing = true; DR.last = performance.now(); $('dripPlay').textContent = '❚❚ 멈춤';
+  DR.raf = requestAnimationFrame(dripTick);
+};
+$('dripReset').onclick = () => { DR.playing = false; $('dripPlay').textContent = '▶ 재생'; DR.t = 0; renderDrip(); };
+document.querySelectorAll('[data-drip]').forEach(b => b.onclick = () => { pressGroup('[data-drip]', b); DR.mode = b.dataset.drip; DR.t = DR.playing ? 0 : dripEnd(); renderDrip(); });
+document.querySelectorAll('[data-dsp]').forEach(b => b.onclick = () => { pressGroup('[data-dsp]', b); DR.speed = +b.dataset.dsp; });
+DR.t = dripEnd(); renderDrip();
+
+// ================= 3. 연결 · 풀 =================
+(function keepalive() {
+  const ka = M.ka, max = 5.2;
+  $('kaBars').innerHTML = ka.map(r => `<div class="brow"><div class="blabel">${r.n}<br><span class="muted small">서버가 본 연결 ${fmt(r.conns)}개</span></div>` +
+    bline(r.nw ? 'f-bad' : 'f-ok', pct(r.avg, max), `평균 <b>${r.avg.toFixed(2)}ms</b> · p99 ${r.p99.toFixed(2)}`, `<div class="bmark" style="left:${pct(r.p99, max)}%"></div>`) + '</div>').join('');
+  const hx = (ka[0].avg / ka[1].avg).toFixed(1), sx = Math.round(ka[2].avg / ka[4].avg);
+  $('kaNote').innerHTML = `같은 기계(왕복 ≈ 0)에서도 HTTP <b>${hx}배</b>, HTTPS <b>${sx}배</b> ${C}. 차이는 거의 전부 CPU 일(키 교환 · 서명 확인)이다. 실제 네트워크라면 왕복이 더해진다 — 왕복 150ms라면 새 HTTPS 연결은 TCP 1 + TLS 1.3 1왕복으로 <b>요청 전에 300ms</b> ${C}.
+    세션 재개는 ${ka[2].avg} → ${ka[3].avg}ms로 조금만 줄었다(TLS 1.3 재개도 키 교환은 새로 한다). <b>교훈: 클라이언트 객체를 요청마다 만들지 마라.</b>`;
+})();
+function renderTW() {
+  const P2 = M.tw.pts, X0 = 40, X1 = 450, Y0 = 20, Y1 = 140, xs = t => X0 + (X1 - X0) * t / 40, ys = v => Y1 - (Y1 - Y0) * v / 1000;
+  let s = '';
+  [0, 500, 1000].forEach(v => s += svgEl('line', { class: 'grid', x1: X0, x2: X1, y1: ys(v), y2: ys(v) }) + svgEl('text', { x: X0 - 6, y: ys(v) + 4, 'text-anchor': 'end' }, v));
+  s += svgEl('rect', { x: xs(30), y: Y0, width: xs(35) - xs(30), height: Y1 - Y0, fill: 'var(--accent)', opacity: .12 });
+  s += svgEl('text', { x: xs(32.5), y: Y0 - 6, 'text-anchor': 'middle', style: 'fill:var(--accent-ink);font-weight:700' }, '30~35초 사이에 0');
+  P2.forEach(([t, v]) => {
+    s += svgEl('rect', { x: xs(t) - 9, y: ys(v), width: 18, height: Math.max(1, Y1 - ys(v)), fill: v ? 'var(--s-dep)' : 'var(--line)', rx: 2 });
+    s += svgEl('text', { x: xs(t), y: Y1 + 16, 'text-anchor': 'middle' }, t + 's');
+  });
+  $('twSvg').innerHTML = s;
+  const rate = +$('twRate').value, held = rate * M.tw.sec, wall = M.tw.ports / M.tw.sec, over = held > M.tw.ports;
+  $('twRateO').textContent = `초당 ${rate}개`;
+  $('twCalc').innerHTML = `TIME_WAIT로 묶인 포트 ≈ ${rate} × ${M.tw.sec}초 = <b class="${over ? 'bad' : ''}">${fmt(held)}개</b> / 임시 포트 ${fmt(M.tw.ports)}개 (49152~65535) ${C}.
+    벽은 초당 약 ${Math.round(wall)}개. ${over ? '<span class="bad">넘었다 → <code>BindException: Can\'t assign requested address</code> 위험</span>' : '<span class="ok">아직 여유</span>'}.
+    <span class="muted">노트는 실제로 포트를 고갈시키지 않았다(기계 전체가 막힌다). TIME_WAIT 소켓이 포트를 끝까지 붙잡는지도 열린 질문이다 ${I}.</span>`;
+}
+$('twRate').oninput = renderTW; renderTW();
+
+(function poolRuns() {
+  $('poolRunTbl').innerHTML = '<thead><tr><th>클라이언트</th><th class="n">1회차</th><th class="n">새 연결</th><th class="n">2회차</th><th class="n">새 연결</th></tr></thead><tbody>' +
+    M.pool.runs.map(r => `<tr><td>${r.c}</td><td class="n">${r.t1.toFixed(2)}초</td><td class="n bad">${r.n1}</td><td class="n">${r.t2.toFixed(2)}초</td><td class="n ${r.n2 ? 'bad' : ''}">${r.n2}</td></tr>`).join('') + '</tbody>';
+})();
+// 풀 애니메이션: 노트 6절의 설명(0.2초마다 10개씩 출발)대로 각 요청의 상태를 시각 t에 대해 계산
+const PL = { t: 0, playing: false, last: 0 };
+function poolState(i, t) {
+  const L = M.pool.lim;
+  if (i < L.size) return t < L.svc ? 'run' : 'ok';
+  if (i < L.size + L.queue) {
+    const q = i - L.size, b = Math.floor(q / L.size) + 1, start = L.svc * b;
+    if (start + L.svc <= L.acquire + 1e-9) { if (t < start) return 'q'; return t < start + L.svc ? 'run' : 'ok'; }
+    if (start < L.acquire - 1e-9) { if (t < start) return 'q'; return t < start + L.svc ? 'run' : 'ok'; }
+    return t < L.acquire ? 'q' : 'to';
+  }
+  return 'rej';
+}
+function renderPool() {
+  const L = M.pool.lim, t = PL.t, cnt = { run: 0, q: 0, ok: 0, to: 0, rej: 0 };
+  for (let i = 0; i < L.req; i++) cnt[poolState(i, t)]++;
+  const dots = (n, cls) => Array.from({ length: n }, () => `<i class="${cls}"></i>`).join('');
+  $('zSlots').innerHTML = Array.from({ length: L.size }, (_, k) => `<i class="slot ${k < cnt.run ? 'on' : ''}"></i>`).join('');
+  $('zQ').innerHTML = Array.from({ length: L.queue }, (_, k) => `<i class="cell ${k < cnt.q ? 'on' : ''}"></i>`).join('');
+  $('zOk').innerHTML = dots(cnt.ok, 'f-ok'); $('zTo').innerHTML = dots(cnt.to, 'f-to'); $('zRej').innerHTML = dots(cnt.rej, 'f-rej');
+  $('zSlotsN').innerHTML = `<b>${cnt.run}</b> / ${L.size}`; $('zQN').innerHTML = `<b>${cnt.q}</b> / ${L.queue}칸`;
+  $('zOkN').textContent = cnt.ok; $('zToN').textContent = cnt.to; $('zRejN').textContent = cnt.rej;
+  $('poolT').textContent = t.toFixed(2) + '초'; $('poolScrub').value = Math.round(t * 1000);
+  const done = t >= L.acquire;
+  $('poolNote').innerHTML = (done ? `<b>최종: 성공 ${L.ok} · 대기 타임아웃 ${L.timeout} · 즉시 거절 ${L.rejected}</b> ${R} — 전체 ${L.elapsed}초, 서버가 본 연결 ${L.srvConns}개, 서버 동시 처리 최대 ${L.srvMax} ${R}. `
+    : '대기열이 비는 모양은 노트의 설명(0.2초마다 10개씩 출발)대로 그린 것이다 ' + P + '. ') +
+    `1초 동안 연결 ${L.size}개로 처리할 수 있는 양 = ${L.size} × (1초 ÷ ${L.svc}초) = <b>${L.size * L.acquire / L.svc}건</b> ${C} — 실측 성공 수와 정확히 맞는다.
+    상한은 <b>상대를 보호</b>하고(동시 ${L.srvMax}개를 안 넘음), 넘치는 요청을 <b>빨리 실패</b>시켜 우리를 보호한다. 140개는 0ms에 실패했다.`;
+}
+function poolTick(ts) {
+  if (!PL.playing) return;
+  PL.t = Math.min(1.1, PL.t + (ts - PL.last) / 1000 / 5); PL.last = ts;
+  renderPool();
+  if (PL.t >= 1.1) { PL.playing = false; $('poolPlay').textContent = '▶ 재생 (5배 느리게)'; return; }
+  requestAnimationFrame(poolTick);
+}
+$('poolPlay').onclick = () => {
+  if (PL.playing) { PL.playing = false; $('poolPlay').textContent = '▶ 재생 (5배 느리게)'; return; }
+  if (PL.t >= 1.1) PL.t = 0;
+  PL.playing = true; PL.last = performance.now(); $('poolPlay').textContent = '❚❚ 멈춤'; requestAnimationFrame(poolTick);
+};
+$('poolScrub').oninput = e => { PL.playing = false; $('poolPlay').textContent = '▶ 재생 (5배 느리게)'; PL.t = +e.target.value / 1000; renderPool(); };
+PL.t = 1.1; renderPool();
+
+// ================= 4. 장애 전파 =================
+const WV = [0.05, 0.1, 0.2, 0.3, 0.5, 1, 2, 3, 5, 10];
+const TOV = [null, 0.1, 0.3, 0.5, 1, 2, 5];
+const THV = [10, 20, 50, 100, 200, 400, Infinity];
+const BHV = [null, 2, 5, 10, 20, 50];
+const CS = M.cascade;
+const PRESETS = [
+  { k: 'none', n: '실험: 타임아웃 없음', v: { lam: CS.rate, w: CS.dep, to: null, th: CS.threads, bh: null } },
+  { k: 'to', n: '실험: 타임아웃 300ms', v: { lam: CS.rate, w: CS.dep, to: 0.3, th: CS.threads, bh: null } },
+  { k: 'bh', n: '실험: 벌크헤드 5', v: { lam: CS.rate, w: CS.dep, to: null, th: CS.threads, bh: 5 } },
+  { k: 'vt', n: '실험: 가상 스레드', v: { lam: CS.rate, w: CS.dep, to: null, th: Infinity, bh: null } },
+  { k: 'calm', n: '평소 (50ms)', v: { lam: CS.rate, w: 0.05, to: null, th: CS.threads, bh: null } },
+];
+$('presets').innerHTML = PRESETS.map((p, i) => `<button class="btn" data-pre="${i}" aria-pressed="false">${p.n}</button>`).join('');
+function setPreset(i) {
+  const v = PRESETS[i].v;
+  $('lam').value = v.lam; $('wv').value = WV.indexOf(v.w); $('tov').value = TOV.indexOf(v.to); $('thv').value = THV.indexOf(v.th); $('bhv').value = BHV.indexOf(v.bh);
+  renderLittle();
+}
+document.querySelectorAll('[data-pre]').forEach(b => b.onclick = () => setPreset(+b.dataset.pre));
+const f1 = v => (Math.round(v * 10) / 10).toLocaleString('en-US');
+function renderLittle() {
+  const lam = +$('lam').value, W = WV[+$('wv').value], to = TOV[+$('tov').value], T = THV[+$('thv').value], B = BHV[+$('bhv').value];
+  const vt = T === Infinity;
+  $('lamO').textContent = `초당 ${lam}건`; $('wvO').textContent = W < 1 ? `${W * 1000}ms` : `${W}초`;
+  $('tovO').textContent = to == null ? '없음' : (to < 1 ? `${to * 1000}ms` : `${to}초`);
+  $('thvO').textContent = vt ? '가상 스레드 (∞)' : `${T}개`; $('bhvO').textContent = B == null ? '없음' : `${B}자리`;
+  const We = to != null ? Math.min(W, to) : W;          // 스레드가 붙잡히는 시간
+  const Ldep = lam * We;                                // 리틀의 법칙
+  const Bc = B != null ? Math.min(B, T) : null;
+  let held, admit, rej = 0, grow = 0;
+  if (Bc != null) { admit = Math.min(lam, Bc / We); held = Math.min(Ldep, Bc); rej = lam - admit; }
+  else if (!vt && Ldep > T) { admit = T / We; held = T; grow = lam - admit; }
+  else { admit = lam; held = Ldep; }
+  const ds = admit * W;                                 // 외부 서버 동시 처리: 우리가 떠나도 상대는 W 동안 일한다
+  const free = vt ? Infinity : T - held;
+  const timedOut = to != null && to < W;
+  const tiles = [
+    ['<code>/dep</code>이 원하는 동시 스레드 L', f1(Ldep), Ldep > T ? 'badv' : '', `λ × ${to != null && to < W ? 'min(W, 타임아웃)' : 'W'} = ${lam} × ${We}초`],
+    ['<code>/local</code>에 남는 스레드', vt ? '∞' : f1(free), free <= 0 ? 'badv' : 'okv', vt ? '가상 스레드는 상한이 사실상 없다' : `${T} − ${f1(held)}`],
+    ['외부 서버가 받는 동시 요청', f1(ds), ds > 50 ? 'badv' : '', timedOut ? `우리가 떠나도 상대는 ${W}초 일한다: ${f1(admit)}/s × ${W}초` : `${f1(admit)}/s × ${W}초`],
+  ];
+  if (grow > 0) tiles.push(['작업 대기열이 늘어나는 속도', `+${f1(grow)}/초`, 'badv', `${CS.dur}초 뒤 ≈ ${fmt(Math.round(grow * CS.dur))}개 대기`]);
+  if (rej > 0) tiles.push(['벌크헤드가 즉시 503', `${f1(rej)}/초`, '', `자리 ${Bc}개 ÷ ${We}초 = 초당 ${f1(admit)}건만 통과`]);
+  $('lilTiles').innerHTML = tiles.map(([k, v, c, s]) => `<div class="tile"><div class="k">${k} ${C}</div><div class="v ${c}">${v}</div><div class="s">${s}</div></div>`).join('');
+  // 스레드 그림
+  let th = '';
+  if (vt) { const n = Math.min(400, Math.round(held)); th = Array.from({ length: n }, () => '<i class="vt"></i>').join('') + `<span class="small muted" style="margin-left:6px">${f1(held)}개가 기다리는 중 (모두 가상 스레드)</span>`; }
+  else { const n = Math.min(T, 400), h = Math.round(Math.min(held, T) * n / T); th = Array.from({ length: n }, (_, k) => `<i class="${k < h ? 'dep' : ''}"></i>`).join(''); }
+  $('lilThreads').innerHTML = th;
+  let v, why;
+  if (grow > 0) { v = ['bad', '/local 위험 — 줄이 끝없이 길어진다']; why = `L(${f1(Ldep)}) > 스레드(${T}). 나가는 속도 ${f1(admit)}/s < 들어오는 속도 ${lam}/s. Tomcat 대기열은 도착 순서라 <code>/local</code>도 그 줄 뒤에 선다.`; }
+  else if (vt) { v = ['mid', '/local은 안전 — 하지만 병목이 외부 서버로 옮겨 갔다']; why = `스레드 대신 외부 서버 · 연결 · 메모리에 L = ${f1(Ldep)}이 그대로 얹힌다. 외부 호출이 DB였다면 HikariCP 10개 앞에 줄을 선다.`; }
+  else if (Bc != null) { v = ['ok', '/local 안전 — 벌크헤드가 칸을 나눴다']; why = `<code>/dep</code>은 최대 ${Bc}개 스레드만 쥔다. 넘치면 기다리지 않고 503. 외부 서버도 ${Bc}개 이상 받지 않는다.`; }
+  else { v = ['ok', '/local 안전 — 줄이 생기지 않는다']; why = `L(${f1(Ldep)}) ≤ 스레드(${T}).` + (timedOut ? ` 대신 <code>/dep</code>은 전부 504 — 외부 서버가 ${W}초라 ${to * 1000}ms 안에 못 끝낸다. <b>빨리 실패</b>했기에 <code>/local</code>이 산다.` : ''); }
+  $('lilVerdict').className = 'verdict ' + v[0]; $('lilVerdict').textContent = v[1]; $('lilWhy').innerHTML = why;
+  // 실험과 같은 설정인가
+  const cur = { lam, w: W, to, th: T, bh: B };
+  const pi = PRESETS.findIndex(p => Object.keys(p.v).every(k => p.v[k] === cur[k]));
+  document.querySelectorAll('[data-pre]').forEach(b => b.setAttribute('aria-pressed', +b.dataset.pre === pi));
+  const row = pi >= 0 ? CS.rows.find(r => r.k === PRESETS[pi].k) : null;
+  $('lilMeas').innerHTML = row ? `<b>이 설정의 실측</b> ${R}: <code>/local</code> 실패 <b>${row.fail} / ${CS.probes}</b> · p50 ${row.p50} · p99 ${row.p99} · <code>/dep</code> ${row.dep} · 외부 서버 동시 최대 <b>${row.ds}</b>
+      <span class="muted">(계산한 외부 동시 ${f1(ds)}와 비교)</span>`
+    : '실험 버튼을 누르면 같은 설정의 실측값이 여기 나온다. 슬라이더 값은 리틀의 법칙으로 계산한 평균이고, 분포 · 순간 몰림은 무시한다.';
+}
+['lam', 'wv', 'tov', 'thv', 'bhv'].forEach(id => $(id).oninput = renderLittle);
+setPreset(0);
+
+(function cascadeTables() {
+  $('casSetup').innerHTML = `Tomcat 워커 ${CS.threads}개(기본 200에서 줄임) · <code>/dep</code>에 초당 ${CS.rate}건 × ${CS.dur}초 · 외부 서버 ${CS.dep}초 · 0.1초마다 <code>/local</code> 1번(총 ${CS.probes}번) · 클라이언트는 ${CS.clientWait}초까지 기다림.`;
+  $('casTbl').innerHTML = '<thead><tr><th>설정</th><th class="n">/local p50</th><th class="n">p99</th><th class="n">/local 실패</th><th>/dep 결과</th><th class="n">외부 동시 최대</th></tr></thead><tbody>' +
+    CS.rows.map(r => `<tr${r.fail ? ' class="hl"' : ''}><td>${r.n}</td><td class="n">${r.p50}</td><td class="n">${r.p99}</td><td class="n ${r.fail ? 'bad' : 'ok'}">${r.fail} / ${CS.probes}</td><td>${r.dep}</td><td class="n">${r.ds}</td></tr>`).join('') + '</tbody>';
+  $('casFail').innerHTML = CS.rows.map(r => `<div class="brow"><div class="blabel small">${r.n}</div>${bline(r.fail ? 'f-bad' : 'f-ok', pct(r.fail, CS.probes), `${r.fail} / ${CS.probes}`)}</div>`).join('');
+  const mx = Math.max(...CS.rows.map(r => r.ds)) * 1.05;
+  $('casDs').innerHTML = CS.rows.map(r => `<div class="brow"><div class="blabel small">${r.n}</div>${bline('f-dep', pct(r.ds, mx), r.ds)}</div>`).join('');
+})();
+
+// ================= 5. 재시도 =================
+(function blip() {
+  const B = M.blip, mx = Math.max(...B.rows.map(r => r.recv)) * 1.05;
+  $('blipBars').innerHTML = B.rows.map(r => {
+    const rest = r.recv - r.inBlip;
+    return `<div class="brow"><div class="blabel">${r.n}<br><span class="muted small">외부 서버가 받은 요청 ${r.recv}</span></div>` +
+      bline('f-bad', pct(r.inBlip, mx), `끊긴 1초 <b>${r.inBlip}</b> · 나머지 ${rest}`, `<div class="bseg f-rej" style="left:${pct(r.inBlip, mx)}%;width:${pct(rest, mx)}%"></div>`) + '</div>';
+  }).join('');
+  $('blipTbl').innerHTML = '<thead><tr><th>정책</th><th class="n">사용자가 본 실패</th><th class="n">p99</th><th class="n">끊긴 1초의 부하</th></tr></thead><tbody>' +
+    B.rows.map((r, i) => `<tr${i === 3 ? ' class="hl"' : ''}><td>${r.n}</td><td class="n ${r.pct >= 1 ? 'bad' : 'ok'}">${r.fail} (${r.pct.toFixed(1)}%)</td><td class="n">${r.p99}</td><td class="n">×${(r.inBlip / B.rows[0].inBlip).toFixed(2)} ${C}</td></tr>`).join('') + '</tbody>';
+  $('blipNote').innerHTML = `<b>즉시 재시도</b>는 아무것도 구하지 못했다(실패 그대로 ${B.rows[1].fail}). 대신 막 살아나려는 서버에 끊긴 1초 동안 부하를 <b>${B.rows[1].inBlip / B.rows[0].inBlip}배</b>로 얹었다.
+    <b>백오프+지터 ×3 (100ms부터)</b>는 대기 상한을 다 더해도 100 + 200 + 400 = 700ms ${C}라 1초 끊김보다 짧아 ${B.rows[2].pct}%만 남았다.
+    <b>×5 (200ms부터, 상한 2초)</b>는 기다릴 시간이 충분해 ${B.rate * B.dur}건 중 <b>${B.rows[3].fail}건</b>만 실패(3회 모두 1건) — 대신 p99가 ${B.rows[3].p99}. 재시도는 실패를 <b>지연으로 바꾸는</b> 거래다.`;
+})();
+
+let jitOn = 1, jitSeed = 1;
+function rng() { jitSeed = (Math.imul(jitSeed, 1103515245) + 12345) & 0x7fffffff; return jitSeed / 0x7fffffff; }
+function renderJit() {
+  const N = 50, base = 100, cap = 2000, RET = 4, TMAX = 1600, X0 = 78, X1 = 450, xs = t => X0 + (X1 - X0) * Math.min(t, TMAX) / TMAX;
+  const times = [];
+  for (let c = 0; c < N; c++) { let t = 0; for (let n = 1; n <= RET; n++) { const ceil = Math.min(cap, base * 2 ** (n - 1)); t += jitOn ? rng() * ceil : ceil; times.push([n, t]); } }
+  let s = '';
+  for (let k = 0; k <= TMAX; k += 200) s += svgEl('line', { class: 'grid', x1: xs(k), x2: xs(k), y1: 10, y2: 205 }) + svgEl('text', { x: xs(k), y: 222, 'text-anchor': 'middle' }, k + 'ms');
+  for (let n = 1; n <= RET; n++) s += svgEl('text', { x: 4, y: 14 + n * 24 }, `재시도 ${n}`);
+  times.forEach(([n, t], i) => s += svgEl('circle', { cx: xs(t).toFixed(1), cy: (10 + n * 24 - 6 + (i * 7 % 12)).toFixed(1), r: 2.6, fill: 'var(--s-dep)', opacity: .65 }));
+  // 50ms 칸 히스토그램
+  const bins = new Array(TMAX / 50 + 1).fill(0);
+  times.forEach(([, t]) => { if (t <= TMAX) bins[Math.floor(t / 50)]++; });
+  const peak = Math.max(...bins), HY0 = 130, HY1 = 200;
+  s += svgEl('text', { x: 4, y: 150 }, '50ms마다');
+  s += svgEl('text', { x: 4, y: 163 }, '도착 수');
+  bins.forEach((b, k) => { if (b) { const h = (HY1 - HY0) * b / N; s += svgEl('rect', { x: xs(k * 50), y: HY1 - h, width: Math.max(2, xs(50) - xs(0) - 1), height: h, fill: 'var(--accent)' }); } });
+  s += svgEl('line', { class: 'thr', x1: X0, x2: X1, y1: HY0, y2: HY0 }) + svgEl('text', { x: X1, y: HY0 - 4, 'text-anchor': 'end' }, `50개 (전원 동시)`);
+  $('jitSvg').innerHTML = s;
+  $('jitNote').innerHTML = jitOn
+    ? `50ms 칸 하나에 몰린 최대 재시도 = <b>${peak}개</b> ${P}. 같은 순간 실패한 요청들이 흩어져 돌아온다. AWS Marc Brooker의 비교에서 가장 권하는 "전체 지터"다.`
+    : `지터가 없으면 50개가 <b>정확히 같은 순간</b>(100 · 300 · 700 · 1500ms)에 다시 몰려온다 — 50ms 칸 최대 <b>${peak}개</b> ${P}. 서버가 살아나려는 순간마다 벽에 부딪힌다.`;
+}
+document.querySelectorAll('[data-jit]').forEach(b => b.onclick = () => { pressGroup('[data-jit]', b); jitOn = +b.dataset.jit; jitSeed = 1; renderJit(); });
+$('jitRoll').onclick = () => { jitSeed = (Date.now() & 0xffff) + 1; renderJit(); };
+renderJit();
+
+function renderAmp() {
+  const l = +$('ampL').value, a = +$('ampA').value;
+  $('ampLO').textContent = `${l}층`; $('ampAO').textContent = `${a}번`;
+  $('ampV').textContent = `${fmt(a ** l)}배`; $('ampS').innerHTML = `${Array(l).fill(a).join(' × ')} = ${fmt(a ** l)} ${C}`;
+}
+$('ampL').oninput = renderAmp; $('ampA').oninput = renderAmp; renderAmp();
+
+(function overload() {
+  const O = M.over, mx = Math.max(...O.rows.map(r => r.recv)) * 1.03;
+  $('ovBars').innerHTML = O.rows.map(r => {
+    const okw = pct(r.ok, mx), ww = pct(r.waste, mx);
+    return `<div class="brow"><div class="blabel">${r.shed ? '<b>' + r.n + '</b>' : r.n}<br><span class="muted small">사용자 성공 <b class="${r.shed ? 'ok' : ''}">${r.ok} / ${O.total}</b></span></div>` +
+      `<div class="bline" style="grid-template-columns:1fr 250px"><div class="btrack"><div class="bfill" style="width:${pct(r.recv, mx)}%;background:var(--s-rej);opacity:.35"></div><div class="bseg f-ok" style="left:0;width:${okw}%"></div><div class="bseg hatch" style="left:${okw}%;width:${ww}%"></div></div>` +
+      `<div class="bval">받음 ${fmt(r.recv)} · 처리 ${r.proc} · <b class="${r.waste ? 'bad' : 'ok'}">헛일 ${r.waste} (${r.wp}%)</b></div></div></div>`;
+  }).join('');
+  const grow = O.rate - O.cap, qLim = O.clientTo / (1000 / O.cap);
+  $('ovNote').innerHTML = `<b>재시도 없음부터 이미 ${O.rows[0].wp}%가 헛일이다.</b> 초당 ${O.rate}건이 오는데 ${O.cap}건만 나가니 줄이 초당 ${grow}건씩 길어지고 ${C}, 줄이 ${qLim}건을 넘으면 기다림이 ${O.clientTo}ms를 넘는다 ${C}.
+    클라이언트는 떠났는데 서버는 그걸 모른 채 줄 맨 앞부터 처리한다 — <b>떠난 손님의 음식</b>을 만든다.
+    재시도를 붙이면 받은 요청이 ${O.rows[0].recv} → ${fmt(O.rows[1].recv)}(${(O.rows[1].recv / O.rows[0].recv).toFixed(1)}배 ${C})로 늘 뿐 성공은 그대로다. 예산 10%는 증폭을 ${(O.rows[3].recv / O.rows[0].recv).toFixed(2)}배 ${C}로 묶어 <b>악화를 막았다</b>.
+    <b>답은 서버 쪽</b>: 대기를 2초 → 300ms(클라이언트 타임아웃보다 짧게)로 줄이자 성공 ${O.rows[0].ok} → <b>${O.rows[4].ok}</b>(${(O.rows[4].ok / O.rows[0].ok).toFixed(1)}배 ${C}), 헛일 <b>0</b>. 이것이 <b>부하 차단(load shedding)</b>이다.`;
+})();
+
+let idemOn = 0;
+function renderIdem() {
+  const D = M.idem, r = D.rows[idemOn], per = r.made / D.orders;
+  $('idemSetup').innerHTML = `<code>POST /orders</code> 처리 ${D.svc}ms · 클라이언트 타임아웃 ${D.to}ms · 타임아웃이면 최대 ${D.retries}번 재시도 · 서로 다른 주문 ${D.orders}건.`;
+  const tries = r.recv / D.orders;
+  $('orders').innerHTML = Array.from({ length: D.orders }, (_, k) => `<div class="order">주문 ${k + 1} ` +
+    Array.from({ length: tries }, (_, j) => j < per ? `<i class="${j ? 'dup' : ''}" title="만들어진 주문"></i>` : '<i class="ghost" title="같은 키라 처리 안 함"></i>').join('') + '</div>').join('');
+  $('idemTiles').innerHTML = [
+    ['사용자가 본 결과', `${D.orders}건 모두 실패`, 'badv', `${D.svc}ms &gt; ${D.to}ms라 모든 시도가 타임아웃`],
+    ['서버가 받은 요청', r.recv, '', `${D.orders}건 × (1 + 재시도 ${D.retries})`],
+    ['실제로 만들어진 주문', `${r.made}건`, r.made > D.orders ? 'badv' : 'okv', idemOn ? '처음 본 키일 때만 만든다' : '같은 주문이 세 번씩'],
+  ].map(([k, v, c, s]) => `<div class="tile"><div class="k">${k} ${R}</div><div class="v ${c}">${v}</div><div class="s">${s}</div></div>`).join('');
+  $('idemNote').innerHTML = idemOn
+    ? `<b>멱등성 키</b>: 주문 한 건마다 UUID를 만들어 <code>Idempotency-Key</code> 헤더에 싣고, 재시도할 때는 <b>같은 값</b>을 보낸다. 실제 서버는 키를 DB 유니크 제약으로 저장하고 이미 본 키면 <b>처음 결과를 그대로</b> 돌려준다. 다만 중복을 막을 뿐 결과를 알려 주지는 않는다 — 사용자는 여전히 "실패"를 봤다. 결과를 알려면 조회 API로 나중에 확인한다.`
+    : `화면에는 "주문 실패"가 떴는데 실제로는 <b>주문이 세 번씩</b> 들어갔다. 타임아웃은 "상대가 실패했다"가 아니라 <b>"어떻게 됐는지 모른다"</b>다. 요청은 갔고, 상대는 처리했고, 응답만 늦었다. GET · PUT · DELETE는 원래 멱등이지만 POST와 "포인트 100 적립" 같은 PATCH는 아니다.`;
+}
+document.querySelectorAll('[data-idem]').forEach(b => b.onclick = () => { pressGroup('[data-idem]', b); idemOn = +b.dataset.idem; renderIdem(); });
+renderIdem();
+
+// ================= 6. 서킷 브레이커 =================
+const BR = M.br;
+$('brCfg').innerHTML = '<thead><tr><th>설정</th><th class="n">이 실험</th><th class="n">Resilience4j 기본</th></tr></thead><tbody>' +
+  BR.cfg.map(r => `<tr><td>${r[0]}</td><td class="n">${r[1]}</td><td class="n">${r[2]}</td></tr>`).join('') + '</tbody>';
+// 구간별 상태 해석 (표의 외부 호출 · 차단 수에서 읽은 것)
+const BST = [
+  ['C', '평소. 다 통과한다.'],
+  ['C', '평소. 다 통과한다.'],
+  ['CO', '서버가 멈췄다. 500ms씩 기다린 실패 10여 건이 쌓이자(최소 10건 · 실패 50%) <b>회로가 열렸다</b>. 이 1초의 나머지 15건은 즉시 차단.'],
+  ['OH', '열림 1초가 지나 <b>시험 호출 3건</b> → 모두 타임아웃 → 다시 OPEN. 나머지 47건은 30ms 평균으로 실패(시험 3건의 500ms가 평균을 끌어올림).'],
+  ['O', '외부 호출 <b>0건</b>. 50건 전부 0.01ms 만에 실패 — 스레드가 묶이지 않는다.'],
+  ['OH', '다시 시험 3건 → 실패 → OPEN.'],
+  ['OH', '다시 시험 3건 → 실패 → OPEN.'],
+  ['O', '<b>대가</b>: 서버는 7초에 살아났지만 다음 시험 시각(8초 조금 넘어)까지 열려 있어 50건이 멀쩡한 서버 앞에서 차단됐다.'],
+  ['HC', '시험 3건이 성공 → <b>CLOSED</b>. 이 1초의 39건이 외부로 갔다.'],
+  ['C', '평소로 돌아왔다.'],
+];
+let brSel = -1, brTimer = 0;
+function renderBr() {
+  const X0 = 60, X1 = 750, cw = (X1 - X0) / 10, Y0 = 20, Y1 = 150, L0 = 190, L1 = 300;
+  let s = '';
+  s += svgEl('rect', { x: X0 + cw * BR.down[0], y: Y0 - 10, width: cw * (BR.down[1] - BR.down[0]), height: L1 - Y0 + 14, fill: 'var(--s-bad)', opacity: .07 });
+  s += svgEl('text', { x: X0 + cw * (BR.down[0] + BR.down[1]) / 2, y: Y0 - 12 + 8, 'text-anchor': 'middle', style: 'fill:var(--danger);font-weight:700' }, '✕ 외부 서버 멈춤');
+  [0, 25, 50].forEach(v => { const y = Y1 - (Y1 - Y0) * v / 50; s += svgEl('line', { class: 'grid', x1: X0, x2: X1, y1: y, y2: y }) + svgEl('text', { x: X0 - 6, y: y + 4, 'text-anchor': 'end' }, v); });
+  s += svgEl('text', { x: 4, y: Y0 + 4 }, '호출 수');
+  [0.01, 1, 100].forEach(v => { const y = L1 - (L1 - L0) * logY(v, 0.01, 1000); s += svgEl('line', { class: 'grid', x1: X0, x2: X1, y1: y, y2: y }) + svgEl('text', { x: X0 - 6, y: y + 4, 'text-anchor': 'end' }, v + 'ms'); });
+  s += svgEl('text', { x: 4, y: L0 - 6 }, '평균 지연 (로그 눈금)');
+  for (let k = 0; k < 10; k++) {
+    const x = X0 + cw * k, no = BR.no[k], ye = BR.yes[k], dim = brSel >= 0 && brSel !== k ? .3 : 1, bw = cw * 0.36;
+    s += `<g style="opacity:${dim};cursor:pointer" data-sec="${k}">`;
+    s += svgEl('rect', { x: x, y: Y0 - 10, width: cw, height: L1 - Y0 + 30, fill: 'transparent' });
+    const hN = (Y1 - Y0) * no[0] / 50; s += svgEl('rect', { x: x + cw * 0.1, y: Y1 - hN, width: bw, height: hN, fill: 'var(--s-rej)' });
+    const hY = (Y1 - Y0) * ye[0] / 50, hB = (Y1 - Y0) * ye[1] / 50;
+    s += svgEl('rect', { x: x + cw * 0.52, y: Y1 - hY, width: bw, height: hY, fill: 'var(--s-dep)' });
+    s += svgEl('rect', { x: x + cw * 0.52, y: Y1 - hY - hB, width: bw, height: hB, fill: 'var(--s-ok)', opacity: .5 });
+    s += svgEl('text', { x: x + cw * 0.71, y: Y1 - hY - 3, 'text-anchor': 'middle', class: 'ink' }, ye[0]);
+    const lyN = L1 - (L1 - L0) * logY(no[1], 0.01, 1000), lyY = L1 - (L1 - L0) * logY(ye[2], 0.01, 1000);
+    s += svgEl('rect', { x: x + cw * 0.1, y: lyN, width: bw, height: L1 - lyN, fill: 'var(--s-rej)' });
+    s += svgEl('rect', { x: x + cw * 0.52, y: lyY, width: bw, height: Math.max(1.5, L1 - lyY), fill: 'var(--s-dep)' });
+    s += svgEl('text', { x: x + cw / 2, y: L1 + 16, 'text-anchor': 'middle' }, `${k}~${k + 1}초`);
+    s += '</g>';
+    if (k === brSel) s += svgEl('rect', { x: x + 1, y: Y0 - 10, width: cw - 2, height: L1 - Y0 + 30, fill: 'none', stroke: 'var(--accent)', 'stroke-width': 2, rx: 6 });
+  }
+  $('brSvg').innerHTML = s;
+  $('brSvg').querySelectorAll('[data-sec]').forEach(g => g.onclick = () => { stopBr(); brSel = +g.dataset.sec; renderBr(); });
+  // 상태 기계
+  const stt = brSel >= 0 ? BST[brSel][0] : '';
+  ['C', 'O', 'H'].forEach(n => $('n-' + n).classList.toggle('on', stt.includes(n)));
+  const inDown = (arr, f) => arr.slice(BR.down[0], BR.down[1]).reduce((a, r) => a + f(r), 0);
+  if (brSel >= 0) {
+    const no = BR.no[brSel], ye = BR.yes[brSel], nm = { C: 'CLOSED', O: 'OPEN', H: 'HALF_OPEN' };
+    $('brState').innerHTML = `<b>${brSel}~${brSel + 1}초 · ${stt.split('').map(c => nm[c]).join(' → ')}</b> ${I}<br>${BST[brSel][1]}<br>
+      <span class="muted">브레이커 없음:</span> 외부 호출 ${no[0]} · 평균 ${fms(no[1])}ms · 동시 대기 ${no[2]} ${R}<br><span class="muted">브레이커 있음:</span> 외부 호출 ${ye[0]} · 즉시 차단 ${ye[1]} · 평균 ${fms(ye[2])}ms ${R}`;
+  } else {
+    $('brState').innerHTML = `구간을 고르면 그 1초에 브레이커가 어느 상태였는지 보인다. 상태 해석은 표의 외부 호출 · 차단 수에서 읽어 낸 것이다 ${I}.`;
+  }
+  const dn = inDown(BR.no, r => r[0]), dy = inDown(BR.yes, r => r[0]);
+  $('brTiles').innerHTML = [
+    ['멈춘 5초 동안 외부 호출', `${dn} → ${dy}`, 'okv', `브레이커 없음 → 있음 ${R}`],
+    ['10초 전체 외부 호출', `${BR.totNo} → ${BR.totYes}`, '', R],
+    ['차단된 호출이 실패하는 데', `${fms(BR.yes[4][2])}ms`, 'okv', `없으면 매번 ${fms(BR.no[3][1])}ms 기다림 ${R}`],
+    ['브레이커 없을 때 동시 대기', BR.no[3][2], 'badv', `리틀의 법칙 ${BR.rate} × ${BR.to / 1000}초 = ${BR.rate * BR.to / 1000} ${C}`],
+  ].map(([k, v, c, s]) => `<div class="tile"><div class="k">${k}</div><div class="v ${c}">${v}</div><div class="s">${s}</div></div>`).join('');
+  $('brNote').innerHTML = `<b>브레이커 없음</b>: 멈춘 5초 동안 ${dn}건 모두 ${BR.to}ms씩 기다리다 실패했다. 스레드 풀이 작았다면 장애 전파 탭의 일이 시작됐을 것이다.
+    <b>브레이커 있음</b>: 회로가 열린 뒤로는 시험 호출 몇 건만 외부로 가고 나머지는 즉시 실패. 열림 시간이 길수록 서버를 더 쉬게 하지만 회복을 늦게 알아챈다(7~8초).`;
+}
+function stopBr() { clearInterval(brTimer); brTimer = 0; $('brPlay').textContent = '▶ 1초씩 다시 보기'; }
+$('brPlay').onclick = () => {
+  if (brTimer) { stopBr(); return; }
+  brSel = brSel >= 9 || brSel < 0 ? 0 : brSel + 1; renderBr();
+  $('brPlay').textContent = '❚❚ 멈춤';
+  brTimer = setInterval(() => { if (brSel >= 9) { stopBr(); return; } brSel++; renderBr(); }, 1400);
+};
+$('brAll').onclick = () => { stopBr(); brSel = -1; renderBr(); };
+renderBr();
+</script>
+</body>
+</html>

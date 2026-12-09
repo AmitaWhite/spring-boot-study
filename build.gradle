@@ -129,3 +129,21 @@ tasks.register('jpaLab', JavaExec) {
 		args project.property('args').toString().split(' ')
 	}
 }
+
+// docs/notes/resilience 실습 — 외부 호출 · 타임아웃 · 재시도 · 서킷 브레이커 실험
+// 가짜 외부 서버를 127.0.0.1 의 빈 포트에 띄워서 재고 끝난다
+//   ./gradlew -q netLab -Pscenario=defaults
+//   ./gradlew -q netLab -Pscenario=timeout,keepalive
+//   ./gradlew -q netLab -Pscenario=cascade -Pargs=--virtual
+tasks.register('netLab', JavaExec) {
+	group = 'notes'
+	description = 'docs/notes/resilience 의 외부 호출 실험을 실행한다 (-Pscenario=...)'
+	classpath = sourceSets.main.runtimeClasspath
+	mainClass = 'com.example.demo.notes.resilience.NetLab'
+	javaLauncher = javaToolchains.launcherFor(java.toolchain)
+	args "--scenario=${providers.gradleProperty('scenario').getOrElse('defaults')}"
+	// 그 밖의 옵션: -Pargs='--wait=90' (defaults 의 관찰 시간, 초) · -Pargs=--virtual (cascade)
+	if (project.hasProperty('args')) {
+		args project.property('args').toString().split(' ')
+	}
+}

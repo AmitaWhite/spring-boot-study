@@ -710,3 +710,4 @@ dtrace: failed to initialize dtrace: DTrace requires additional privileges
 - [JPA 노트 8-5절](../jpa/concept.md#8-5-mysql에서-sequence가-identity보다-느렸던-이유) — 커밋 200번의 비용
 - [트랜잭션 노트](../transactions/concept.md) — 같은 커밋을 동시성 쪽에서
 - 용어가 헷갈리면 [용어집](../basics/glossary.md)
+- 다음 노트: [외부 호출과 장애 전파](../resilience/concept.md) — 타임아웃 · 커넥션 풀 · 재시도 · 서킷 브레이커
