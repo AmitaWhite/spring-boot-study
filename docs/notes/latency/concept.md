@@ -586,3 +586,4 @@ http.server.requests.histogram  le=0.05 → 29건 · le=0.2 → 30건
 - [visual.html](visual.html) — 그림으로 보기
 - [`notes/latency` 코드](../../../src/main/java/com/example/demo/notes/latency/README.md)
 - 이전 노트: [외부 호출과 장애 전파](../resilience/concept.md) · 관련: [스레드 모델](../thread-model/concept.md) · [내구성과 fsync](../durability/concept.md)
+- 다음 노트: [두 번 쓰기와 중복](../dual-write/concept.md) — 저장과 발송 사이에서 죽으면

@@ -1,0 +1,776 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>두 번 쓰기와 중복 — 저장과 발송 사이에서 죽으면</title>
+<link rel="stylesheet" href="../../visual-kit/kit.css">
+<style>
+  .flow { width: 100%; max-width: 560px; display: block; margin: 0 auto; }
+  .flow text { font-size: 13px; }
+  .flow .st { font-weight: 700; }
+  .flow .sm { font-size: 12px; }
+</style>
+</head>
+<body>
+<main>
+
+<header class="cover">
+  <h1>두 번 쓰기와 중복<br>저장과 발송 사이에서 죽으면</h1>
+  <p class="lede">주문을 DB에 저장하고, "주문됨" 메시지를 보내요. 코드로는 두 줄이지만 <b>서로 다른 두 곳</b>에 쓰는 일이에요. 그 사이에서 서버가 죽으면 무엇이 사라지고 무엇이 두 번 일어나는지, <code>kill -9</code>로 직접 찔러 봐요.</p>
+  <nav class="chips" data-auto></nav>
+  <p class="readtime" data-readtime></p>
+  <p class="small muted">모든 실험은 MacBook Pro 2018 한 대에서 했어요. 메시지 브로커와 결제 대행사(PG)는 같은 맥 안의 가짜예요. 기본 DB는 H2이고, DB마다 다른 부분은 MySQL 8.0으로 한 번 더 쟀어요. 각 실험은 3회 반복했어요.</p>
+</header>
+
+<!-- 1장 -->
+<h2 id="crash" data-short="kill -9"><span class="step">1장</span>커밋한 뒤에 보내면 안전할까요?</h2>
+<p>DB 트랜잭션은 <b>DB 안의 일</b>만 되돌려요. 브로커로 나간 메시지는 롤백되지 않아요. 그래서 개발자들은 흔히 "커밋이 끝난 <b>뒤에</b> 보내자"고 해요. Spring에는 이걸 위한 <code>@TransactionalEventListener(AFTER_COMMIT)</code>가 있어요.</p>
+
+<h3><span class="step">질문</span></h3>
+<p>주문을 쉬지 않고 만드는 서버를 아무 때나 <span class="mark"><code>kill -9</code></span>로 죽여요. <code>finally</code>도 셧다운 훅도 못 도는, 전원이 나간 것 같은 종료예요. 커밋한 뒤에 메시지를 보내는 방식이라면, 메시지를 잃을까요?</p>
+<div class="choices" id="p1">
+  <button data-v="never">안 잃어요 — 커밋이 끝난 뒤에 보내니까요</button>
+  <button data-v="some">가끔 잃어요</button>
+  <button data-v="often">자주 잃어요</button>
+</div>
+<p class="readout" id="p1n">하나를 골라 두면, 뒤에서 실제 결과와 비교해 드려요.</p>
+
+<h3><span class="step">무대</span>그림 읽는 법</h3>
+<p>이 글의 그림은 끝까지 기호가 같아요.</p>
+<div class="legend">
+  <span class="sw box c1"></span><span><b class="c1">파란 막대</b> — 트랜잭션 안의 일(주문 INSERT · 나머지 일)</span>
+  <span class="sw c2"></span><span><b class="c2">보라 마름모</b> — 브로커가 메시지를 받은 순간</span>
+  <span class="sw ok"></span><span><b class="ok">초록 마름모</b> — 커밋. 이때부터 주문이 DB에 남아요</span>
+  <span class="sw bad"></span><span><b class="bad">빨간 띠</b> — <code>kill -9</code>. 그 뒤의 일은 흐리게 그려요</span>
+</div>
+
+<h3><span class="step">장면</span>같은 순간에 죽으면, 세 가지 방식</h3>
+<p>주문 하나를 만드는 세 가지 방식을 위아래로 놓았어요. ① 트랜잭션 <b>안에서</b> 보내기, ② 커밋 <b>뒤에</b> 보내기, ③ 같은 트랜잭션에서 outbox 표에 <b>적기만</b> 하고 릴레이가 나중에 보내기(아웃박스)예요. 죽는 순간을 넘겨 보세요.</p>
+<figure id="f1">
+  <canvas id="cv1"></canvas>
+  <ul class="small" id="s1"></ul>
+  <figcaption>한 주문의 시간표예요. 길이는 실제 비율이 아니라 보기 좋게 늘렸어요. <span class="tag fig">그림</span></figcaption>
+</figure>
+<p>①은 메시지를 먼저 보내 놓고 아직 할 일이 남아 있어요. 그 사이에 죽으면 주문은 롤백되는데 메시지는 이미 나갔어요. 없는 주문의 "주문됨", <b>유령 메시지</b>예요. ②는 커밋과 발송 사이가 좁지만 <b>0은 아니에요.</b> ③은 다시 살아난 릴레이가 outbox를 보고 마저 보내요. 대신 "보냄" 표시 전에 죽으면 <b>한 번 더</b> 보내요.</p>
+
+<div class="reveal" id="r1">
+  <div class="kicker">② AFTER_COMMIT 발송, <code>kill -9</code> <span id="r1n"></span>번 중 메시지를 잃은 횟수 <span class="tag real">실측 · 3회 합계</span></div>
+  <div class="big"><span class="bad" id="r1v"></span></div>
+  <p data-verdict></p>
+</div>
+
+<h3><span class="step">비교</span>세 가지 방식, 죽인 횟수 전부</h3>
+<p>점 하나가 <code>kill -9</code> 한 번이에요. 문제가 생긴 회차를 앞에 모아 그렸어요.</p>
+<div class="multiples">
+  <figure>
+    <h3>① 트랜잭션 안에서 발송</h3>
+    <p class="sub">INSERT → 발송 → 나머지 일 → 커밋</p>
+    <canvas id="k1"></canvas>
+    <div class="result"><div><strong id="k1v"></strong>유령이 남은 회차 <span class="tag real">실측</span></div></div>
+    <p class="cost"><b>대가</b> — 죽지 않아도 생겨요. 결제 실패로 롤백만 돼도 메시지는 이미 나갔어요(주문 200건 중 <span id="k1roll"></span>건).</p>
+  </figure>
+  <figure>
+    <h3>② AFTER_COMMIT 발송</h3>
+    <p class="sub">INSERT → 나머지 일 → 커밋 → 발송</p>
+    <canvas id="k2"></canvas>
+    <div class="result"><div><strong id="k2v"></strong>메시지를 잃은 회차 <span class="tag real">실측</span></div></div>
+    <p class="cost"><b>대가</b> — 롤백에는 안전해요. 커밋과 발송 사이에 죽으면 <b>잃어요.</b> 다시 보낼 기록이 어디에도 없거든요.</p>
+  </figure>
+  <figure>
+    <h3>③ 아웃박스 + 릴레이</h3>
+    <p class="sub">INSERT + outbox INSERT → 커밋. 릴레이가 보냄</p>
+    <canvas id="k3"></canvas>
+    <div class="result"><div><strong id="k3v"></strong>중복이 생긴 회차 · 유실 0 <span class="tag real">실측</span></div></div>
+    <p class="cost"><b>대가</b> — 잃지 않는 대신 <b>두 번</b> 보낼 수 있어요. 받는 쪽이 걸러야 해요(3장).</p>
+  </figure>
+</div>
+<p>①과 ②는 틈을 없앤 게 아니라 <b>틈의 결과를 고른</b> 거예요. 유령이냐 유실이냐의 차이예요. ③만 "사라지는 것"을 없애요. 대신 "두 번"을 받아들여요. 네트워크 너머로 "정확히 한 번 <b>전달</b>"은 만들 수 없어서, 실무의 "정확히 한 번"은 이렇게 만들어요.</p>
+<p class="formula">정확히 한 번 처리 = 최소 한 번 전달 + 받는 쪽의 멱등 처리</p>
+<p class="small muted"><b>실무에서는</b> — 알림 · 캐시 무효화처럼 잃어도 되는 메시지는 ②로 충분할 수 있어요. 결제 · 배송 지시처럼 잃으면 안 되는 메시지는 ③이에요.</p>
+<details><summary>실측 원본 표</summary>
+  <table id="t1"></table>
+  <p>자식 JVM이 주문을 계속 만들고, 부모 JVM이 0.4~1.2초 사이 아무 때나 <code>Process.destroyForcibly()</code>(SIGKILL)로 죽였어요. DB(H2 서버)와 가짜 브로커는 부모 쪽에 있어서 살아남아요. 한 주문 = INSERT + 나머지 일 5ms + 브로커 왕복 2ms예요. 재현은 <a href="runbook.md#3-crash--저장과-발송-사이에서-죽이기">런북 3절</a>이에요.</p>
+</details>
+
+<!-- 2장 -->
+<h2 id="relay" data-short="릴레이"><span class="step">2장</span>릴레이를 여러 개 띄우면 빨라질까요?</h2>
+<p>아웃박스에서는 주문과 "보낼 메시지"가 같은 트랜잭션으로 outbox 표에 들어가요. 그다음은 <b>릴레이</b>의 일이에요. NEW인 행을 몇 개 집어서 브로커로 보내고, SENT로 표시하고 커밋해요.</p>
+<ol class="rail">
+  <li class="done">주문 INSERT</li>
+  <li class="done">outbox INSERT (NEW)</li>
+  <li class="done">커밋</li>
+  <li class="rail-cut"><span>여기부터 릴레이</span></li>
+  <li class="on">NEW 집기</li>
+  <li class="on">브로커로 발송</li>
+  <li class="on">SENT 표시 · 커밋</li>
+</ol>
+
+<h3><span class="step">질문</span></h3>
+<p>outbox에 2,000건이 쌓였어요. 릴레이 하나로는 4초쯤 걸려요. 워커를 <b>8개</b>로 늘리면서, 같은 행을 두 번 집지 않도록 <code>SELECT … FOR UPDATE</code>로 잠갔어요. 몇 배 빨라질까요?</p>
+<div class="choices" id="p2">
+  <button data-v="8">8배쯤이에요 — 일꾼이 8명이니까요</button>
+  <button data-v="4">4배쯤이에요</button>
+  <button data-v="1">거의 그대로예요</button>
+</div>
+<p class="readout" id="p2n">하나를 골라 두면, 뒤에서 실제 결과와 비교해 드려요.</p>
+
+<h3><span class="step">장면</span>워커 8개가 outbox 하나를 나눠 보내요</h3>
+<p>칸 하나가 outbox 행 하나예요. 워커는 4행씩 집어요. 잠그는 방식을 바꿔 가며 재생해 보세요.</p>
+<figure>
+  <div class="actions">
+    <div class="seg" id="lockSeg"><button data-v="none">잠금 없음</button><button data-v="fu" aria-pressed="true">FOR UPDATE</button><button data-v="skip">SKIP LOCKED</button></div>
+  </div>
+  <div class="actions">
+    <button class="primary" data-play="rl">▶ 재생</button>
+    <button data-reset="rl">처음으로</button>
+  </div>
+  <canvas id="rl"></canvas>
+  <div class="readout" id="rl-r"></div>
+  <figcaption>워커 8개 · 행 48개 · 한 행 보내는 데 한 칸만큼의 시간. 흐린 칸은 아직 NEW, 진한 칸은 SENT예요. <span class="tag model">모형</span></figcaption>
+</figure>
+<ul>
+  <li><b>잠금 없음</b> — 여덟 워커가 같은 앞쪽 4행을 동시에 읽어요. 모두 같은 메시지를 보내요. 빠르지만 <span class="bad">× 중복</span>이에요.</li>
+  <li><b>FOR UPDATE</b> — 첫 워커가 앞쪽 4행을 잠그면, 나머지 일곱은 <b>같은 행</b>을 집으려다 줄을 서요. 한 번에 한 워커만 일해요.</li>
+  <li><b>SKIP LOCKED</b> — 잠긴 행은 건너뛰고 다음 행을 집어요. 여덟 워커가 서로 다른 행을 나눠 가져요.</li>
+</ul>
+
+<div class="reveal" id="r2">
+  <div class="kicker">H2, FOR UPDATE — 워커 1개 → 8개, 2,000건 걸린 시간 <span class="tag real">실측 · 3회 중앙값</span></div>
+  <div class="big" id="r2v"></div>
+  <p data-verdict></p>
+</div>
+
+<h3><span class="step">비교</span>워커 8개, 세 가지 집기</h3>
+<figure>
+  <div id="relayBars"></div>
+  <figcaption>2,000건을 다 보내는 데 걸린 시간이에요. 옆 글자는 중복으로 더 보낸 횟수예요. <span class="tag real">실측 · H2 · 3회 중앙값</span></figcaption>
+</figure>
+<p>SKIP LOCKED는 워커 8개로 <b id="skipX"></b> 빨라졌어요. 8배가 안 되는 이유는 워커들이 같은 DB · 같은 브로커를 나눠 쓰기 때문이에요. 하나 더 볼 것이 있어요. 워커 여럿이 동시에 보내니 메시지가 <b>만든 순서대로 도착하지 않아요.</b> 2,000건 중 <span id="skipInv"></span>건이 자기보다 늦게 만든 메시지 뒤에 도착했어요. 같은 주문의 "생성 → 취소"가 뒤집혀 도착할 수 있다는 뜻이에요.</p>
+
+<h3><span class="step">원리</span>MySQL에서는 FOR UPDATE가 중복까지 만들었어요</h3>
+<p>같은 실험을 MySQL로 돌리자 FOR UPDATE 워커들 사이에 <b>데드락</b>이 났어요. 그리고 그때마다 <span class="bad">한 묶음(10건)이 두 번</span> 보내졌어요. 두 트랜잭션이 잠그는 <b>순서가 반대</b>였거든요. 단계를 넘겨 보세요.</p>
+<figure id="f2">
+  <canvas id="cv2"></canvas>
+  <p class="small" id="s2"></p>
+  <figcaption>InnoDB는 행을 잠글 때 거쳐 간 인덱스 항목도 잠가요. outbox에는 기본 키(PK)와 <code>(status, id)</code> 보조 인덱스가 있어요. <span class="tag fig">그림</span></figcaption>
+</figure>
+<pre class="err" id="dlk"></pre>
+<p>MySQL은 데드락을 바로 알아채고 한쪽을 롤백해요. 희생자는 <b>이미 브로커로 보낸</b> B였어요. B의 10건은 NEW로 돌아가고, 다음 워커가 또 보내요. 아웃박스가 "최소 한 번"인 이유가 크래시만은 아니에요. 데드락 · 커넥션 끊김 · 타임아웃처럼 <b>보낸 뒤 커밋이 실패하는 모든 경우</b>가 중복이 돼요.</p>
+<details><summary>실측 원본 표 · H2의 함정</summary>
+  <table id="t2"></table>
+  <p><b>H2의 함정.</b> H2 2.3.232에서 <code>(status, id)</code> 인덱스를 타는 <code>… ORDER BY id LIMIT 10 FOR UPDATE SKIP LOCKED</code>는, 앞쪽 10행이 다른 세션에 잠겨 있으면 <b>빈 결과</b>를 돌려줬어요. 정렬과 LIMIT을 먼저 하고 잠긴 행을 나중에 건너뛰는 것처럼 보여요. 인덱스가 없으면 11~20행을 제대로 줬어요. 그래서 워커가 빈손일 때 "남은 행이 있나"를 한 번 더 보고 다시 시도하게 했어요(표의 "빈손"). MySQL은 거의 빈손이 없었어요.</p>
+  <p>재현은 <a href="runbook.md#4-relay--릴레이-워커-여러-개">런북 4절</a>이에요.</p>
+</details>
+
+<!-- 3장 -->
+<h2 id="consumer" data-short="받는 쪽"><span class="step">3장</span>같은 메시지가 두 번 오면 걸러 낼 수 있을까요?</h2>
+<p>최소 한 번 전달에서는 중복이 <b>정상</b>이에요. 받는 쪽(소비자)이 처리하고 "받았어요(ack)"를 보내기 전에 죽으면 브로커가 다시 줘요. 소비자 두 대가 같은 메시지를 동시에 받기도 해요.</p>
+<p>"사용자에게 포인트 10 적립" 메시지 2,000건을 소비자 스레드 8개가 처리해요. 그중 <b><span id="c3later"></span>건은 나중에 한 번 더</b>, <b><span id="c3conc"></span>건은 거의 동시에 두 번</b> 와요. 중복 배달은 모두 <span id="c3dup"></span>번이에요.</p>
+
+<h3><span class="step">질문</span></h3>
+<p>처리하기 전에 "처리한 적 있나?"를 처리 기록 표에서 조회하고, 있으면 건너뛰기로 했어요. 중복 <span id="c3dup2"></span>번 중 몇 번을 걸러 낼까요?</p>
+<div class="choices" id="p3">
+  <button data-v="all">거의 다 걸러요 — 조회하니까요</button>
+  <button data-v="half">절반쯤 걸러요</button>
+  <button data-v="none">거의 못 걸러요</button>
+</div>
+<p class="readout" id="p3n">하나를 골라 두면, 뒤에서 실제 결과와 비교해 드려요.</p>
+
+<h3><span class="step">장면</span>같은 메시지를 두 스레드가 동시에</h3>
+<figure id="f3">
+  <div class="actions">
+    <div class="seg" id="c3Seg"><button data-v="check" aria-pressed="true">먼저 조회</button><button data-v="uniq">유니크 키 먼저 INSERT</button></div>
+  </div>
+  <canvas id="cv3"></canvas>
+  <p class="small" id="s3"></p>
+  <figcaption>스레드 A · B가 같은 메시지(msg-7)를 동시에 받았어요. <span class="tag fig">그림</span></figcaption>
+</figure>
+
+<div class="reveal" id="r3">
+  <div class="kicker">"먼저 조회"가 걸러 낸 중복 <span class="tag real">실측</span></div>
+  <div class="big" id="r3v"></div>
+  <p data-verdict></p>
+</div>
+
+<h3><span class="step">비교</span>세 가지 처리, 잔액 합계</h3>
+<figure>
+  <div id="c3Bars"></div>
+  <figcaption>정답은 2,000 × 10 = 20,000이에요. <span class="tag real">실측 · 3회 같은 값</span></figcaption>
+</figure>
+<p>"먼저 조회"는 순서대로 온 중복은 모두 걸렀지만, 동시에 온 두 개는 둘 다 "처리한 적 없음"을 봤어요. 확인과 행동 사이에 틈이 있거든요. <b>유니크 키 먼저 INSERT</b>는 판단을 DB의 유니크 인덱스에 맡겨요. 같은 키를 동시에 넣으면 뒤쪽 INSERT가 앞 트랜잭션이 끝날 때까지 <b>기다렸다가</b> 중복 키 오류를 받아요. 처리 기록과 적립이 <b>같은 트랜잭션</b>이라, 오류가 나면 적립도 함께 롤백돼요.</p>
+<pre>tx.executeWithoutResult(s -&gt; {
+    // 같은 ID 가 있으면 여기서 예외 → 전체 롤백 → 적립도 안 됨
+    jdbc.update("INSERT INTO processed_message (message_id) VALUES (?)", id);
+    addPoint(user);
+});
+// 중복 키 오류 = "이미 처리함" → 성공으로 보고 ack</pre>
+<p class="small muted"><b>실무에서는</b> — 중복 키 오류를 "실패"로 처리해서 다시 시도하면, 같은 메시지가 끝없이 돌아와요. "이미 처리함"이니 ack를 보내요.</p>
+
+<!-- 4장 -->
+<h2 id="idem" data-short="멱등 키"><span class="step">4장</span>결제 버튼을 두 번 누르면 몇 번 결제될까요?</h2>
+<p>HTTP 요청도 두 번 와요. 사용자가 버튼을 빠르게 두 번 누르면 거의 <b>동시에</b>, 클라이언트가 타임아웃 뒤 다시 보내면 <b>조금 뒤에</b> 와요. <b>멱등 키</b>는 클라이언트가 결제 한 건마다 고유한 값을 <code>Idempotency-Key</code> 헤더에 싣고, 다시 보낼 때도 <b>같은 값</b>을 보내는 약속이에요.</p>
+
+<h3><span class="step">질문</span></h3>
+<p>서버는 키를 조회해서 있으면 저장된 응답을 돌려주고, 없으면 PG에 결제를 요청한 뒤 키와 응답을 적어요. 결제 한 건에 더블 클릭 2번 + 재시도 1번이 오면, PG 결제는 몇 번 일어날까요?</p>
+<div class="choices" id="p4">
+  <button data-v="1">1번이에요 — 키가 있으니까요</button>
+  <button data-v="2">2번이에요</button>
+  <button data-v="3">3번이에요</button>
+</div>
+<p class="readout" id="p4n">하나를 골라 두면, 뒤에서 실제 결과와 비교해 드려요.</p>
+
+<h3><span class="step">장면</span>결제 200건 × 요청 3번</h3>
+<figure>
+  <div id="idemBars"></div>
+  <figcaption>PG 승인 횟수 = 실제로 돈이 빠져나간 횟수예요. 정답은 200번이에요. <span class="tag real">실측 · 3회 같은 값</span></figcaption>
+</figure>
+
+<div class="reveal" id="r4">
+  <div class="kicker">"처리 후 키 기록", 결제 한 건당 PG 승인 <span class="tag real">실측</span></div>
+  <div class="big"><span class="bad" id="r4v"></span></div>
+  <p data-verdict></p>
+</div>
+
+<h3><span class="step">원리</span>결제하기 전에 키를 찜해요</h3>
+<p>3장과 같은 틈이에요. 동시에 온 두 요청이 둘 다 "키 없음"을 봤어요. 그래서 결제 <b>전에</b> 키를 유니크 표에 넣어요. 넣는 데 성공한 요청만 결제로 가요.</p>
+<figure>
+  <svg class="flow" viewBox="0 0 560 300" role="img" aria-label="멱등 키를 찜하고 처리하는 흐름">
+    <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="f-muted"/></marker></defs>
+    <rect x="160" y="6" width="240" height="40" rx="10" class="f-surface s-line"/>
+    <text x="280" y="31" text-anchor="middle" class="st">INSERT 키 (PROCESSING)</text>
+    <path d="M220 46 L120 86" class="s-muted" stroke-width="1.5" fill="none" marker-end="url(#ah)"/>
+    <path d="M340 46 L440 86" class="s-muted" stroke-width="1.5" fill="none" marker-end="url(#ah)"/>
+    <text x="150" y="62" text-anchor="end" class="sm f-text">성공</text>
+    <text x="410" y="62" class="sm f-text">중복 키</text>
+    <rect x="10" y="88" width="220" height="40" rx="10" class="f-surface s-c1"/>
+    <text x="120" y="113" text-anchor="middle" class="st">PG 결제 (같은 키를 넘겨요)</text>
+    <path d="M120 128 L120 160" class="s-muted" stroke-width="1.5" fill="none" marker-end="url(#ah)"/>
+    <rect x="10" y="162" width="220" height="40" rx="10" class="f-surface s-ok"/>
+    <text x="120" y="187" text-anchor="middle" class="st">COMPLETED · 응답 저장</text>
+    <path d="M120 202 L120 234" class="s-muted" stroke-width="1.5" fill="none" marker-end="url(#ah)"/>
+    <text x="120" y="256" text-anchor="middle" class="st f-ok">201 결제됨 ✓</text>
+    <rect x="330" y="88" width="220" height="40" rx="10" class="f-surface s-line"/>
+    <text x="440" y="113" text-anchor="middle" class="st">저장된 행을 읽어요</text>
+    <path d="M400 128 L360 170" class="s-muted" stroke-width="1.5" fill="none" marker-end="url(#ah)"/>
+    <path d="M440 128 L440 170" class="s-muted" stroke-width="1.5" fill="none" marker-end="url(#ah)"/>
+    <path d="M480 128 L520 170" class="s-muted" stroke-width="1.5" fill="none" marker-end="url(#ah)"/>
+    <text x="350" y="192" text-anchor="middle" class="st f-bad">422</text>
+    <text x="350" y="210" text-anchor="middle" class="sm f-text">본문이 달라요</text>
+    <text x="440" y="192" text-anchor="middle" class="st f-ok">200</text>
+    <text x="440" y="210" text-anchor="middle" class="sm f-text">끝났어요 →</text>
+    <text x="440" y="226" text-anchor="middle" class="sm f-text">저장된 응답</text>
+    <text x="525" y="192" text-anchor="middle" class="st f-wait">409</text>
+    <text x="525" y="210" text-anchor="middle" class="sm f-text">처리 중</text>
+    <text x="525" y="226" text-anchor="middle" class="sm f-text">잠시 뒤 다시</text>
+    <text x="280" y="292" text-anchor="middle" class="sm f-text">키 표: (키, 요청 지문, 상태, 응답, 찜한 시각) · 키는 유니크</text>
+  </svg>
+  <figcaption>동시에 온 두 번째 요청은 409, 조금 뒤의 재시도는 처음과 같은 응답(200), 같은 키에 금액만 바꾼 요청은 422를 받았어요. <span class="tag real">실측</span></figcaption>
+</figure>
+<p>응답 코드(처리 중이면 409, 같은 키 · 다른 본문이면 422)는 IETF 초안의 앞선 판들이 권했고 MDN 문서도 같은 짝을 적고 있어요 <a class="tag lit" href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Idempotency-Key">문헌 · MDN</a>. 초안은 아직 RFC가 아니라서 널리 쓰는 관례로 봐요.</p>
+
+<h3><span class="step">비교</span>찜한 뒤 처리 중에 죽으면</h3>
+<p>키를 찜하고 PG 결제까지 했는데, COMPLETED로 바꾸기 <b>전에</b> 서버가 죽으면요? 결제 20건을 이렇게 죽게 하고, 0.3초 뒤 클라이언트가 다시 보냈어요.</p>
+<div class="multiples">
+  <figure>
+    <h3>그대로 두기</h3>
+    <p class="sub">PROCESSING이면 언제나 409</p>
+    <canvas id="i1"></canvas>
+    <div class="result"><div><strong id="i1v"></strong>재시도 응답 <span class="tag real">실측</span></div></div>
+    <p class="cost"><b>대가</b> — 키가 <b>멈췄어요.</b> 결제는 됐는데 사용자는 결과를 영영 몰라요.</p>
+  </figure>
+  <figure>
+    <h3>임대 0.2초</h3>
+    <p class="sub">PROCESSING이 0.2초보다 오래면 넘겨받기</p>
+    <canvas id="i2"></canvas>
+    <div class="result"><div><strong id="i2v"></strong>PG 결제 <span class="tag real">실측</span></div></div>
+    <p class="cost"><b>대가</b> — 재시도는 성공했지만, 넘겨받은 쪽이 PG에 <b>또</b> 결제했어요.</p>
+  </figure>
+  <figure>
+    <h3>임대 + PG에도 같은 키</h3>
+    <p class="sub">PG도 키로 중복을 걸러요</p>
+    <canvas id="i3"></canvas>
+    <div class="result"><div><strong id="i3v"></strong>PG 결제 <span class="tag real">실측</span></div></div>
+    <p class="cost"><b>대가</b> — 없어요. 단, PG가 멱등 키를 받아야 해요. 안 받으면 넘겨받기 전에 "이 키로 결제된 게 있나"를 조회해요.</p>
+  </figure>
+</div>
+<p>멱등 키는 내 서버에서 끝나면 안 돼요. <b>돈이 움직이는 곳까지</b> 같은 키가 가야 해요. 내 DB의 키 표는 내 DB 안의 일만 지켜 주거든요. 1장의 "트랜잭션은 DB 하나까지"와 같은 이야기예요.</p>
+<details><summary>설계 포인트 · 실측 원본</summary>
+  <ul>
+    <li><b>응답을 저장해요.</b> 재시도한 클라이언트는 결과(결제 번호)를 알아야 해요.</li>
+    <li><b>요청 지문을 저장해요.</b> 같은 키에 다른 본문이 오면 클라이언트 버그예요. 조용히 첫 응답을 주면 버그가 숨어요.</li>
+    <li><b>키에는 기한이 있어요.</b> Stripe 문서는 24시간 넘은 키는 지워질 수 있다고 적어 두었어요 <a class="tag lit" href="https://docs.stripe.com/api/idempotent_requests">문헌 · Stripe</a>.</li>
+    <li><b>임대 시간은 충분히 길게.</b> 너무 짧으면 아직 살아서 처리 중인 요청을 다른 요청이 넘겨받아요.</li>
+  </ul>
+  <table id="t4"></table>
+  <p>재현은 <a href="runbook.md#6-idem--결제-api-멱등-키">런북 6절</a>이에요.</p>
+</details>
+
+<!-- 5장 -->
+<h2 id="version" data-short="@Version"><span class="step">5장</span>@Version이 있으면 수정이 지켜질까요?</h2>
+<p>이번에는 같은 일이 두 번이 아니라, <b>다른 두 일이 서로를 덮어쓰는</b> 문제예요. 관리자 A와 B가 같은 상품 화면을 열어요. A는 가격을 10,000 → 12,000으로, B는 이름을 바꿔요. A가 먼저 저장하고, B가 나중에 저장해요. 두 요청 모두 제 트랜잭션 안에서 정상 커밋돼요.</p>
+
+<h3><span class="step">질문</span></h3>
+<p>상품 엔티티에는 <code>@Version</code>이 있어요. 저장 코드는 가장 흔한 모양이에요. <code>findById</code>로 읽고, 화면에서 받은 값을 setter로 넣어요. A의 가격 변경은 남을까요?</p>
+<div class="choices" id="p5">
+  <button data-v="keep">남아요 — @Version이 막아 줘요</button>
+  <button data-v="lost">사라져요</button>
+</div>
+<p class="readout" id="p5n">하나를 골라 두면, 뒤에서 실제 결과와 비교해 드려요.</p>
+
+<h3><span class="step">장면</span>화면 두 개, DB 행 하나</h3>
+<figure id="f5">
+  <canvas id="cv5"></canvas>
+  <p class="small" id="s5"></p>
+  <figcaption>B의 화면에는 A가 저장하기 전의 가격이 그대로 들어 있어요. <span class="tag fig">그림</span></figcaption>
+</figure>
+
+<div class="reveal" id="r5">
+  <div class="kicker">@Version + 다시 읽고 복사, B가 저장한 뒤의 가격 <span class="tag real">실측</span></div>
+  <div class="big">12,000 → <span class="bad">10,000</span></div>
+  <p data-verdict></p>
+</div>
+
+<h3><span class="step">원리</span>버전은 "이 트랜잭션이 읽었을 때"의 값이에요</h3>
+<pre>-- 엔티티를 읽을 때의 버전 v를 기억해 두었다가, 저장할 때
+UPDATE product SET name = ?, price = ?, version = v + 1
+ WHERE id = ? AND version = v;
+-- 고친 행이 0개면: 그사이 누가 바꿨다 → OptimisticLockException</pre>
+<p>B의 저장 요청 안에서 <code>findById</code>로 <b>방금</b> 읽었으니, 그때 버전은 이미 A가 올린 1이에요. <code>WHERE version = 1</code>은 성공해요. B가 화면을 열 때 본 버전(0)은 어디에도 쓰이지 않았어요.</p>
+<p class="verdict"><code>@Version</code>은 <b>한 트랜잭션 안에서</b> 읽고 쓰는 사이를 지켜요. 요청과 요청 사이를 지키려면, 화면이 본 버전을 <b>돌려받아</b> 비교해야 합니다.</p>
+
+<h3><span class="step">비교</span>지키는 방법 네 가지</h3>
+<div class="multiples cols-4">
+  <figure>
+    <h3>폼 버전 비교</h3>
+    <p class="sub">받은 버전 ≠ 지금 버전이면 거절</p>
+    <pre>if (!p.getVersion()
+      .equals(form.version()))
+  return 412;</pre>
+    <div class="result"><div><strong>✓ 남음</strong>B는 412 <span class="tag real">실측</span></div></div>
+    <p class="cost">HTTP로는 <code>ETag</code> · <code>If-Match</code>예요.</p>
+  </figure>
+  <figure>
+    <h3>폼 버전으로 merge</h3>
+    <p class="sub">폼 값 + 폼 버전으로 만든 객체</p>
+    <pre>detached.setVersion(
+    form.version());
+em.merge(detached);</pre>
+    <div class="result"><div><strong>✓ 남음</strong>B는 예외 <span class="tag real">실측</span></div></div>
+    <p class="cost">Hibernate가 버전을 비교해 <code>OptimisticLockException</code>을 던져요.</p>
+  </figure>
+  <figure>
+    <h3>바꾼 필드만 (PATCH)</h3>
+    <p class="sub">B는 이름만 보내요</p>
+    <pre>PATCH /products/1
+{"name": "…"}</pre>
+    <div class="result"><div><strong>✓ 남음</strong>B는 200 <span class="tag real">실측</span></div></div>
+    <p class="cost"><b>대가</b> — 둘이 <b>같은 필드</b>를 고치면 여전히 뒤쪽이 조용히 이겨요.</p>
+  </figure>
+  <figure>
+    <h3>트랜잭션이 겹치면</h3>
+    <p class="sub">같은 코드, A 커밋 전에 B도 읽음</p>
+    <pre>A: 읽기 ─┐
+B: 읽기 ─┤ 둘 다 v0
+A: 커밋  │
+B: 커밋 ×</pre>
+    <div class="result"><div><strong>✓ 남음</strong>B는 예외 <span class="tag real">실측</span></div></div>
+    <p class="cost">@Version은 이럴 때만 저절로 잡아요. 사람이 화면을 보는 몇 초는 못 지켜요.</p>
+  </figure>
+</div>
+<pre>GET /products/1              → 200  ETag: "0"
+PUT /products/1  If-Match: "0"
+                 → 지금 버전이 1이면 412 Precondition Failed</pre>
+<p class="small muted"><b>실무에서는</b> — 412 · 409를 받은 화면은 자동으로 다시 덮어쓰지 말고, 최신 값을 다시 보여 줘요. "다른 사람이 먼저 가격을 바꿨어요."</p>
+<details><summary>실측 원본 표</summary>
+  <table id="t5"></table>
+  <p>재현은 <a href="runbook.md#7-version--요청을-건너는-갱신-유실">런북 7절</a>이에요.</p>
+</details>
+
+<!-- 정리 -->
+<h2 id="end" data-short="정리"><span class="step">정리</span>세 줄로</h2>
+<ul class="take">
+  <li><b>DB 밖에 쓰는 순간 두 번 쓰기예요.</b> 트랜잭션 안에서 보내면 유령이, 커밋 뒤에 보내면 유실이 생겨요. 잃으면 안 되는 메시지는 아웃박스로 같은 트랜잭션에 적어요.</li>
+  <li><b>사라지지 않게 하면 두 번 와요.</b> 받는 쪽은 메시지 ID를 유니크 키로, 효과와 같은 트랜잭션에 기록해요. API는 결제 전에 멱등 키를 찜하고, 그 키를 PG까지 넘겨요.</li>
+  <li><b>@Version은 한 트랜잭션 안만 지켜요.</b> 요청과 요청 사이는 화면이 본 버전을 돌려받아(If-Match) 비교해야 합니다.</li>
+</ul>
+<details><summary>그림이 보여 주는 것과 안 보여 주는 것</summary>
+  <p>결론에 쓰는 숫자는 <span class="tag real">실측</span> 표시가 붙은 것뿐이에요.</p>
+  <ul>
+    <li><b>1장 시간표</b> — 한 주문의 순서만 보여 줘요. 길이는 실제 비율이 아니에요. 실제로는 나머지 일 5ms가 가장 길어서 ①의 유령 틈이 넓고, ②의 유실 틈(커밋 후 발송 요청이 브로커에 닿기 전)은 좁아요. 그래서 죽인 횟수 대비 유령이 유실보다 훨씬 자주 났어요.</li>
+    <li><b>1장 점 그림</b> — 회차 순서가 아니라, 문제 난 회차를 앞에 모아 그렸어요.</li>
+    <li><b>2장 워커 그림</b> — 워커 8개가 같은 속도로 일하는 단순한 모형이에요. 실제로는 DB · 브로커를 나눠 써서 8배가 안 나왔어요. MySQL의 데드락도 그리지 않았어요.</li>
+    <li><b>4장 칸 그림</b> — 결제 20건의 결과를 칸으로 옮겼어요.</li>
+  </ul>
+</details>
+<details><summary>실험 환경 · 출처</summary>
+  <p>MacBook Pro 2018 (Intel i5-8259U, RAM 8GB, macOS 15.8.3) · JDK 21.0.10 · Spring Boot 3.5.15 · Hibernate 6.6 · H2 2.3.232 · MySQL 8.0.46(Docker). 측정일 2026-12-12. 각 실험은 3회 반복했어요. 1장은 전략마다 20번씩 3회, 모두 60번 죽였어요.</p>
+  <p>참고 문헌은 <a href="concept.md#9-연구-지도">노트 9절 연구 지도</a>에 있어요.</p>
+</details>
+<div class="links"><a class="chip" href="concept.md">노트 본문 (concept)</a><a class="chip" href="runbook.md">실험 따라 하기 (runbook)</a></div>
+</main>
+<script src="../../visual-kit/kit.js"></script>
+<script>
+'use strict';
+// -- 실측 (concept.md) --
+const M = {
+  crash: { // 3절: 전략마다 kill -9 20번 × 3회
+    kills: 60,
+    rollback: { orders: 185, ghost: 15 },
+    inside: { trials: 41, n: 41 },        // 유령이 남은 회차 · 유령 수
+    after: { trials: 12, n: 12 },         // 유실 회차 · 유실 수
+    outbox: { trials: 33, n: 53 },        // 중복 회차 · 중복 수 (유실 0)
+    table: [ // 3회 합계: 전략, 커밋된 주문, 유실, 유령, 중복, 문제가 난 회차
+      ['① 트랜잭션 안 발송', 2488, 0, 41, 0, '41 / 60'],
+      ['② AFTER_COMMIT 발송', 2804, 12, 0, 0, '12 / 60'],
+      ['③ 아웃박스', 6024, 0, 0, 53, '33 / 60'],
+    ],
+  },
+  relay: { // 4-3절: 3회 중앙값(열마다) [방식, 워커, ms, 보낸 횟수, 중복, 순서 뒤바뀜, 빈손]
+    h2: [
+      ['잠금 없음', 1, 4184, 2000, 0, 0, 0], ['잠금 없음', 4, 4155, 8000, 6000, 1145, 0], ['잠금 없음', 8, 3949, 15980, 13980, 8872, 0],
+      ['FOR UPDATE', 1, 4212, 2000, 0, 0, 0], ['FOR UPDATE', 4, 4409, 2000, 0, 0, 0], ['FOR UPDATE', 8, 4415, 2000, 0, 0, 0],
+      ['SKIP LOCKED', 1, 4449, 2000, 0, 0, 0], ['SKIP LOCKED', 4, 1334, 2000, 0, 1905, 537], ['SKIP LOCKED', 8, 767, 2000, 0, 1935, 943],
+    ],
+    mysql: [
+      ['잠금 없음', 1, 5071, 2000, 0, 0, 0], ['잠금 없음', 4, 4798, 7890, 5890, 3997, 0], ['잠금 없음', 8, 4596, 14900, 12900, 11142, 0],
+      ['FOR UPDATE', 1, 4661, 2000, 0, 0, 0], ['FOR UPDATE', 4, 3482, 2010, 10, 9, 0], ['FOR UPDATE', 8, 3547, 2020, 20, 18, 0],
+      ['SKIP LOCKED', 1, 4702, 2000, 0, 0, 0], ['SKIP LOCKED', 4, 1193, 2000, 0, 1292, 5], ['SKIP LOCKED', 8, 646, 2000, 0, 1522, 17],
+    ],
+    deadlock: [
+      '*** (1) TRANSACTION:',
+      'SELECT id, payload FROM outbox WHERE status = \'NEW\' ORDER BY id LIMIT 10',
+      ' FOR UPDATE',
+      '*** (1) HOLDS THE LOCK(S):',
+      'RECORD LOCKS … index outbox_status_id … lock_mode X',
+      '*** (1) WAITING FOR THIS LOCK TO BE GRANTED:',
+      'RECORD LOCKS … index PRIMARY … lock_mode X locks rec but not gap waiting',
+      '*** (2) TRANSACTION:',
+      'UPDATE outbox SET status = \'SENT\'',
+      ' WHERE id IN (151,152,153,154,155,156,157,158,159,160)',
+      '*** (2) HOLDS THE LOCK(S):',
+      'RECORD LOCKS … index PRIMARY … lock_mode X',
+      '*** (2) WAITING FOR THIS LOCK TO BE GRANTED:',
+      'RECORD LOCKS … index outbox_status_id …',
+      ' lock_mode X locks rec but not gap waiting',
+      '*** WE ROLL BACK TRANSACTION (2)',
+    ],
+  },
+  consumer: { // 5-2절
+    later: 185, conc: 174, dup: 359,
+    rows: [['① 그냥 처리', 23590, 0], ['② 처리 기록 먼저 조회', 21740, 185], ['③ 유니크 키 먼저 INSERT', 20000, 359]],
+  },
+  idem: { // 6-2 · 6-4절
+    pg: [['① 키 없음', 600, '201×600'], ['② 처리 후 키 기록', 400, '200×200 · 201×400'], ['③ 키 먼저 찜', 200, '200×200 · 201×200 · 409×200']],
+    reuse: '422×20',
+    crash: [['그대로 두기', '409×20', 20, 0], ['임대 0.2초', '201×20', 40, 20], ['임대 + PG에도 같은 키', '201×20', 20, 20]],
+  },
+  version: [ // 7-2절: 방식, B 응답, 최종 가격, 버전, A의 변경
+    ['① 버전 없음 · 폼 전체 덮어쓰기', '200', 10000, '-', '사라짐'],
+    ['② @Version + 다시 읽고 복사', '200', 10000, '2', '사라짐'],
+    ['③ @Version + 폼 버전 비교', '412', 12000, '1', '남음'],
+    ['④ @Version + 폼 버전으로 merge', '409 (OptimisticLockException)', 12000, '1', '남음'],
+    ['⑤ 바꾼 필드만 (PATCH)', '200', 12000, '2', '남음'],
+    ['⑥ ②와 같은 코드, 트랜잭션이 겹칠 때', '409 (ObjectOptimisticLockingFailureException)', 12000, '1', '남음'],
+  ],
+};
+const C = Kit.C;
+const $ = Kit.$;
+
+function table(sel, head, rows) {
+  const t = $(sel);
+  t.innerHTML = '<thead><tr>' + head.map((h, i) => `<th${i ? ' class="r"' : ''}>${h}</th>`).join('') + '</tr></thead><tbody>'
+    + rows.map((r) => '<tr>' + r.map((c, i) => `<td${i ? ' class="r"' : ''}>${typeof c === 'number' ? Kit.num(c) : c}</td>`).join('') + '</tr>').join('') + '</tbody>';
+}
+
+// ---------- 1장 · kill -9 ----------
+const q1 = Kit.predict('#p1', { answer: 'some', note: '#p1n', picked: '좋아요. 아래 장면을 넘겨 봐요.' });
+// 한 주문의 시간표 (그림, 0~100)
+const PLAN = [
+  { label: '① 안에서 발송', segs: [[0, 10, 'c1', 'INSERT'], [10, 23, 'c2', '발송'], [27, 60, 'c1', '나머지 일']], recv: 25, commit: 63 },
+  { label: '② 커밋 뒤 발송', segs: [[0, 10, 'c1', 'INSERT'], [10, 60, 'c1', '나머지 일'], [66, 78, 'c2', '발송']], recv: 80, commit: 63 },
+  { label: '③ 아웃박스', segs: [[0, 10, 'c1', 'INSERT'], [10, 16, 'c1', ''], [16, 60, 'c1', '나머지 일']], commit: 63 },
+  { label: '③ 릴레이', sub: '재시작하면 다시', segs: [[66, 70, 'quiet', ''], [70, 81, 'c2', '발송']], recv: 83, commit: 88 },
+];
+const KILLS = [
+  { label: '나머지 일 하는 중', t: 34 },
+  { label: '커밋 직후', t: 65 },
+  { label: '릴레이가 보낸 직후', t: 86 },
+  { label: '다 끝난 뒤', t: 96 },
+];
+// 죽은 시각 k에서 DB · 브로커 상태로 결과를 판정한다
+function outcome(k) {
+  const [a, b, o, r] = PLAN, committed = (p) => k > p.commit, got = (p) => k > p.recv;
+  return [
+    !committed(a) && got(a) ? ['bad', '× 유령', '① 주문은 롤백, 메시지는 이미 나감']
+      : committed(a) ? ['ok', '✓', '① 주문 · 메시지 둘 다'] : ['ok', '✓ 어긋남 없음', '① 주문도 메시지도 없음'],
+    committed(b) && !got(b) ? ['bad', '× 유실', '② 주문은 커밋, 메시지는 안 나감']
+      : committed(b) ? ['ok', '✓', '② 주문 · 메시지 둘 다'] : ['ok', '✓ 어긋남 없음', '② 주문도 메시지도 없음'],
+    !committed(o) ? ['ok', '✓ 어긋남 없음', '③ 주문도 outbox도 없음']
+      : !got(r) ? ['ok', '✓ 조금 늦게', '③ outbox에 NEW로 남음 → 재시작한 릴레이가 보냄']
+        : !committed(r) ? ['bad', '× 중복', '③ 보냈지만 SENT 표시 전 → 재시작한 릴레이가 또 보냄']
+          : ['ok', '✓', '③ 주문 · 발송 · SENT 표시까지'],
+  ];
+}
+let k1 = 0;
+function lanes1(upto) {
+  return PLAN.map((r) => {
+    const segs = r.segs.map((s) => (s[0] >= upto ? [s[0], s[1], s[2], s[3], 'ghost'] : s[1] > upto ? [s[0], upto, s[2], s[3]] : s));
+    if (upto < 100) r.segs.filter((s) => s[0] < upto && s[1] > upto).forEach((s) => segs.push([upto, s[1], s[2], '', 'ghost']));
+    const marks = [];
+    if (r.recv != null && r.recv < upto) marks.push([r.recv, 'c2']);
+    if (r.commit < upto) marks.push([r.commit, 'ok']);
+    return { label: r.label, sub: r.sub, segs, marks };
+  });
+}
+const lanesOpt1 = (W) => ({ tMax: 100, ticks: [], rows: lanes1(KILLS[k1].t), bands: [[KILLS[k1].t - 0.8, KILLS[k1].t + 0.8, 'bad', 'kill -9']], labelW: W < 420 ? 76 : 112 });
+const v1 = Kit.canvas('#cv1', (g, W) => { Kit.lanes(g, { w: W, ...lanesOpt1(W) }); },
+  { height: (W) => Kit.lanes(null, { w: W, ...lanesOpt1(W) }).h });
+function say1() {
+  $('#s1').innerHTML = outcome(KILLS[k1].t).map(([c, tag, s]) => `<li><b class="${c}">${tag}</b> ${s}</li>`).join('');
+}
+new Kit.Stepper('#f1', {
+  steps: KILLS.map((k) => k.label), auto: 1800,
+  onStep(i) {
+    k1 = i; v1.redraw(); say1();
+    if (i >= 1) q1.reveal('#r1', `커밋과 발송 사이는 좁지만 0이 아니에요. ①은 ${M.crash.kills}번 중 <b>${M.crash.inside.trials}번</b>, 유령을 남겼어요.`);
+  },
+});
+say1();
+$('#r1n').textContent = M.crash.kills;
+$('#r1v').textContent = `${M.crash.after.trials}번`;
+// 회차 점 (문제 난 회차를 앞에)
+function killDots(id, bad, color) {
+  Kit.canvas('#' + id, (g, W) => {
+    const n = M.crash.kills, cols = 15, gap = Math.max(4, Math.min(12, (W - 8) / cols)), r = Math.min(5, gap * 0.38);
+    for (let i = 0; i < n; i++) {
+      const x = 4 + gap / 2 + (i % cols) * gap, y = 8 + Math.floor(i / cols) * gap;
+      Kit.ball(g, x, y, r, i < bad ? C[color] : C.quiet, i >= bad);
+    }
+  }, { height: (W) => 8 + Math.ceil(M.crash.kills / 15) * Math.max(4, Math.min(12, (W - 8) / 15)) });
+}
+killDots('k1', M.crash.inside.trials, 'bad');
+killDots('k2', M.crash.after.trials, 'bad');
+killDots('k3', M.crash.outbox.trials, 'wait');
+$('#k1v').textContent = `${M.crash.inside.trials} / ${M.crash.kills}`;
+$('#k2v').textContent = `${M.crash.after.trials} / ${M.crash.kills}`;
+$('#k3v').textContent = `${M.crash.outbox.trials} / ${M.crash.kills}`;
+$('#k1roll').textContent = M.crash.rollback.ghost;
+table('#t1', ['방식', '커밋된 주문', '유실', '유령', '중복', '문제가 난 회차'], M.crash.table);
+
+// ---------- 2장 · 릴레이 ----------
+const q2 = Kit.predict('#p2', { answer: '1', note: '#p2n', picked: '좋아요. 장면을 재생해 봐요.' });
+const ROWS = 48, WK = 8, BATCH = 4;
+class RelaySim {
+  constructor(mode) {
+    this.mode = mode; this.t = 0;
+    this.sent = new Array(ROWS).fill(0);     // 브로커에 보낸 횟수
+    this.status = new Array(ROWS).fill(0);   // 0 NEW · 1 SENT
+    this.lock = new Array(ROWS).fill(-1);    // 잠근 워커
+    this.w = Array.from({ length: WK }, (_, i) => ({ id: i, rows: [], k: 0, left: 0, wait: false, delay: i * 0.12 }));
+  }
+  newRows() { return [...Array(ROWS).keys()].filter((r) => this.status[r] === 0); }
+  pick(w) {
+    const cand = this.newRows();
+    if (this.mode === 'none') return cand.slice(0, BATCH);
+    if (this.mode === 'fu') {
+      const first = cand.slice(0, BATCH);
+      if (first.some((r) => this.lock[r] >= 0 && this.lock[r] !== w.id)) return null; // 기다림
+      return first;
+    }
+    return cand.filter((r) => this.lock[r] < 0).slice(0, BATCH);
+  }
+  step(dt) {
+    this.t += dt;
+    for (const w of this.w) {
+      if (w.delay > 0) { w.delay -= dt; continue; }
+      if (!w.rows.length) {
+        const got = this.pick(w);
+        w.wait = got === null;
+        if (!got || !got.length) continue;
+        w.rows = got; w.k = 0; w.left = 1;
+        if (this.mode !== 'none') got.forEach((r) => { this.lock[r] = w.id; });
+      }
+      w.left -= dt;
+      if (w.left <= 0) {
+        this.sent[w.rows[w.k]]++;
+        w.k++; w.left = 1;
+        if (w.k >= w.rows.length) {
+          w.rows.forEach((r) => { this.status[r] = 1; if (this.lock[r] === w.id) this.lock[r] = -1; });
+          w.rows = [];
+        }
+      }
+    }
+  }
+  done() { return this.newRows().length === 0 && this.w.every((w) => !w.rows.length); }
+}
+const lockSeg = Kit.seg('#lockSeg', { onChange: () => rl.reset() });
+const rl = new Kit.Stage('#rl', {
+  dt: 0.05, rate: 6,
+  init() { this.sim = new RelaySim(lockSeg ? lockSeg.value : 'fu'); },
+  step(dt) { this.sim.step(dt); },
+  done() { return this.sim.done() || this.sim.t > 80; },
+  height(W) { return W < 420 ? 236 : 196; },
+  draw(g, W) {
+    const s = this.sim, narrow = W < 420, cols = narrow ? 12 : 24, cell = Math.min(22, (W - 4) / cols), top = 20;
+    Kit.text(g, 'outbox 행', 0, 12, W, 12, 600);
+    for (let r = 0; r < ROWS; r++) {
+      const x = (r % cols) * cell, y = top + Math.floor(r / cols) * cell;
+      const sent = s.sent[r], locked = s.lock[r] >= 0;
+      g.fillStyle = sent > 1 ? Kit.alpha(C.bad, 0.85) : sent === 1 ? Kit.alpha(C.ok, 0.75) : locked ? Kit.alpha(C.c1, 0.55) : Kit.alpha(C.quiet, 0.25);
+      g.fillRect(x + 1, y + 1, cell - 3, cell - 3);
+      if (sent > 1) { g.fillStyle = C.surface || C.bg; Kit.text(g, '×' + sent, x + 2, y + cell / 2 + 4, cell - 4, 10, 700); }
+    }
+    const wy = top + Math.ceil(ROWS / cols) * cell + 14;
+    const cells = s.w.map((w) => (w.rows.length ? { color: 'c1', progress: (w.k + (1 - w.left)) / w.rows.length } : w.wait ? { color: 'wait', hollow: true } : { color: 'quiet', hollow: true }));
+    Kit.slots(g, { x: 0, y: wy, w: Math.min(W, 360), n: WK, label: '워커 8개 — 파랑: 보내는 중 · 점선 주황: 잠금 기다림', cells });
+    const total = s.sent.reduce((a, b) => a + b, 0), dup = total - s.sent.filter((v) => v > 0).length;
+    const busy = s.w.filter((w) => w.rows.length).length;
+    this.say(`시간 ${s.t.toFixed(0)} · 보낸 횟수 ${total} · 중복 ${dup} · 일하는 워커 ${busy}`);
+  },
+  onEnd() {
+    if (lockSeg.value === 'fu') revealR2();
+  },
+});
+function revealR2() {
+  const h = M.relay.h2, one = h[3][2], eight = h[5][2];
+  q2.reveal('#r2', `FOR UPDATE는 워커들을 한 줄로 세워요. 같은 조건에서 SKIP LOCKED는 ${(h[6][2] / 1000).toFixed(1)}초 → <b>${(h[8][2] / 1000).toFixed(2)}초</b>였어요.`);
+}
+$('#r2v').innerHTML = `${(M.relay.h2[3][2] / 1000).toFixed(1)}초 → <span class="bad">${(M.relay.h2[5][2] / 1000).toFixed(1)}초</span>`;
+Kit.whenVisible($('#relayBars'), revealR2);
+Kit.bars('#relayBars', [
+  { label: '워커 1개 (기준)', sub: 'SKIP LOCKED', value: M.relay.h2[6][2] / 1000, color: 'quiet', text: (M.relay.h2[6][2] / 1000).toFixed(1) + '초' },
+  { label: '잠금 없음 × 8', value: M.relay.h2[2][2] / 1000, color: 'bad', text: `${(M.relay.h2[2][2] / 1000).toFixed(1)}초 · 중복 ${Kit.num(M.relay.h2[2][4])} ×` },
+  { label: 'FOR UPDATE × 8', value: M.relay.h2[5][2] / 1000, color: 'wait', text: (M.relay.h2[5][2] / 1000).toFixed(1) + '초' },
+  { label: 'SKIP LOCKED × 8', value: M.relay.h2[8][2] / 1000, color: 'ok', text: (M.relay.h2[8][2] / 1000).toFixed(2) + '초 ✓', hl: true },
+], { max: 5 });
+$('#skipX').textContent = (M.relay.h2[6][2] / M.relay.h2[8][2]).toFixed(1) + '배';
+$('#skipInv').textContent = Kit.num(M.relay.h2[8][5]);
+// 데드락 시간표 (그림)
+const S2 = [
+  { label: 'B가 묶음을 보냄', say: 'B는 id 151~160을 집어(잠가) 브로커로 보냈어요. 이제 SENT로 바꾸려고 해요.', now: 30 },
+  { label: 'A가 집으러 옴', say: 'A는 <code>(status, id)</code> 인덱스로 NEW를 찾아요. 인덱스 항목을 먼저 잠그고, 그 행의 PK를 잠그려다 B를 기다려요.', now: 55 },
+  { label: 'B가 SENT로 바꿈', say: 'B의 UPDATE는 PK로 행을 찾아(이미 잠금) status를 바꿔요. 그러려면 인덱스 항목도 잠가야 하는데, 그건 A가 쥐고 있어요.', now: 75 },
+  { label: '데드락 → B 롤백', say: '서로가 서로를 기다려요. MySQL은 B를 롤백했어요. B의 10건은 NEW로 돌아가고, 이미 보냈는데 <b>또</b> 보내져요.', now: 92 },
+];
+let st2 = 0;
+function lanes2(now) {
+  const cut = (segs) => segs.filter((s) => s[0] < now).map((s) => [s[0], Math.min(s[1], now), ...s.slice(2)]);
+  return [
+    { label: 'B', sub: '릴레이 워커', segs: cut([[0, 12, 'c2', '집기'], [12, 40, 'c2', '발송'], [62, 100, 'wait', '인덱스 기다림', 'hatch']]), marks: now > 40 ? [[40, 'c2']] : [] },
+    { label: 'A', sub: '릴레이 워커', segs: cut([[44, 50, 'c1', '인덱스'], [50, 100, 'wait', 'PK 기다림', 'hatch']]) },
+  ];
+}
+const lanesOpt2 = () => ({ tMax: 100, ticks: [], now: S2[st2].now, rows: lanes2(S2[st2].now), bands: st2 === 3 ? [[86, 92, 'bad', '× B 롤백']] : [] });
+const v2 = Kit.canvas('#cv2', (g, W) => { Kit.lanes(g, { w: W, ...lanesOpt2() }); }, { height: (W) => Kit.lanes(null, { w: W, ...lanesOpt2() }).h });
+new Kit.Stepper('#f2', { steps: S2.map((s) => s.label), auto: 1800, onStep(i) { st2 = i; v2.redraw(); $('#s2').innerHTML = S2[i].say; } });
+$('#s2').innerHTML = S2[0].say;
+$('#dlk').textContent = M.relay.deadlock.join('\n');
+table('#t2', ['DB · 방식', '워커', '걸린 시간', '보낸 횟수', '중복', '순서 뒤바뀜', '빈손'],
+  [...M.relay.h2.map((r) => ['H2 · ' + r[0], r[1], Kit.num(r[2]) + 'ms', r[3], r[4], r[5], r[6]]),
+    ...M.relay.mysql.map((r) => ['MySQL · ' + r[0], r[1], Kit.num(r[2]) + 'ms', r[3], r[4], r[5], r[6]])]);
+
+// ---------- 3장 · 받는 쪽 ----------
+$('#c3later').textContent = M.consumer.later;
+$('#c3conc').textContent = M.consumer.conc;
+$('#c3dup').textContent = M.consumer.dup;
+$('#c3dup2').textContent = M.consumer.dup;
+const q3 = Kit.predict('#p3', { answer: 'half', note: '#p3n', picked: '좋아요. 바로 아래에서 확인해요.' });
+const S3 = {
+  check: {
+    rows: [
+      { label: 'A', segs: [[0, 18, 'c1', '조회 0건'], [24, 56, 'c1', '적립 +10'], [56, 70, 'c1', '기록'], ], marks: [[72, 'ok']] },
+      { label: 'B', segs: [[8, 26, 'c2', '조회 0건'], [34, 66, 'c2', '적립 +10'], [66, 80, 'c2', '기록']], marks: [[82, 'bad']] },
+    ],
+    say: 'B가 조회할 때 A는 아직 기록하지 않았어요(커밋 전이라 보이지도 않아요). 둘 다 적립해서 <b class="bad">+20 ×</b>이에요.',
+  },
+  uniq: {
+    rows: [
+      { label: 'A', segs: [[0, 16, 'c1', 'INSERT 키'], [16, 50, 'c1', '적립 +10']], marks: [[52, 'ok']] },
+      { label: 'B', segs: [[6, 52, 'wait', 'INSERT 키 — 기다림', 'hatch'], [52, 62, 'c2', '중복 키']], marks: [[64, 'quiet']] },
+    ],
+    say: 'B의 INSERT는 A가 커밋할 때까지 기다렸다가 중복 키 오류를 받아요. B의 트랜잭션은 롤백되고 적립도 안 돼요. <b class="ok">+10 ✓</b>',
+  },
+};
+const c3Seg = Kit.seg('#c3Seg', { onChange: () => { v3.redraw(); $('#s3').innerHTML = S3[c3Seg.value].say; } });
+const lanesOpt3 = () => ({ tMax: 100, ticks: [], rows: S3[c3Seg ? c3Seg.value : 'check'].rows });
+const v3 = Kit.canvas('#cv3', (g, W) => { Kit.lanes(g, { w: W, ...lanesOpt3() }); }, { height: (W) => Kit.lanes(null, { w: W, ...lanesOpt3() }).h });
+$('#s3').innerHTML = S3.check.say;
+$('#r3v').innerHTML = `${M.consumer.rows[1][2]} / ${M.consumer.dup}`;
+const r3 = () => q3.reveal('#r3', `나중에 다시 온 ${M.consumer.later}번은 모두 걸렀어요. 동시에 온 <b>${M.consumer.conc}번</b>은 둘 다 적립돼서 포인트가 ${Kit.num(M.consumer.rows[1][1] - 20000)} 더 나갔어요.`);
+$('#p3').addEventListener('click', (e) => { if (e.target.closest('button')) setTimeout(r3, 500); });
+Kit.whenVisible($('#c3Bars'), r3);
+Kit.bars('#c3Bars', M.consumer.rows.map((r, i) => ({
+  label: r[0], value: r[1], color: i === 2 ? 'ok' : 'bad', hl: i === 2,
+  text: Kit.num(r[1]) + (i === 2 ? ' ✓' : ` (+${Kit.num(r[1] - 20000)}) ×`),
+})), { min: 0, max: 25000, ref: { value: 20000, label: '정답 20,000' } });
+
+// ---------- 4장 · 멱등 키 ----------
+const q4 = Kit.predict('#p4', { answer: '2', note: '#p4n', picked: '좋아요. 바로 아래에서 확인해요.' });
+Kit.bars('#idemBars', M.idem.pg.map((r, i) => ({
+  label: r[0], sub: r[2], value: r[1], color: i === 2 ? 'ok' : 'bad', hl: i === 2, text: r[1] + (i === 2 ? '번 ✓' : '번 ×'),
+})), { min: 0, max: 650, ref: { value: 200, label: '정답 200번' } });
+$('#r4v').textContent = `${M.idem.pg[1][1] / 200}번`;
+const r4 = () => q4.reveal('#r4', `조금 뒤의 재시도 200개는 모두 저장된 응답(200)으로 막았어요. 하지만 <b>동시에 온 두 요청</b>은 둘 다 "키 없음"을 보고 둘 다 결제했어요.`);
+$('#p4').addEventListener('click', (e) => { if (e.target.closest('button')) setTimeout(r4, 500); });
+Kit.whenVisible($('#idemBars'), r4);
+function payCells(id, perKey) {
+  Kit.canvas('#' + id, (g, W) => {
+    const cells = [];
+    for (let i = 0; i < 20; i++) cells.push(perKey(i));
+    Kit.slots(g, { x: 0, y: 0, w: W, n: 20, label: '결제 20건', cells });
+  }, { height: (W) => Kit.slots(null, { x: 0, y: 0, w: W, n: 20, label: '결제 20건', cells: [] }).h });
+}
+payCells('i1', () => ({ color: 'wait', hollow: true }));
+payCells('i2', () => ({ color: 'bad' }));
+payCells('i3', () => ({ color: 'ok' }));
+$('#i1v').textContent = M.idem.crash[0][1];
+$('#i2v').textContent = `${M.idem.crash[1][2]}번 ×`;
+$('#i3v').textContent = `${M.idem.crash[2][2]}번 ✓`;
+table('#t4', ['', 'PG 승인', '응답 코드'], [...M.idem.pg.map((r) => [r[0], r[1], r[2]]), ['③ + 같은 키 · 다른 금액 20건', '', M.idem.reuse]]);
+
+// ---------- 5장 · @Version ----------
+const q5 = Kit.predict('#p5', { answer: 'lost', note: '#p5n', picked: '좋아요. 단계를 넘겨 봐요.' });
+const S5 = [
+  { label: 'A가 화면을 열어요', db: ['원두 1kg', '10,000', 0], a: ['원두 1kg', '10,000', 0], b: null, hl: 'a',
+    say: 'A의 화면에 이름 · 가격 · 버전 0이 들어와요.' },
+  { label: 'B도 화면을 열어요', db: ['원두 1kg', '10,000', 0], a: ['원두 1kg', '12,000', 0], b: ['원두 1kg', '10,000', 0], hl: 'b',
+    say: 'B의 화면도 같은 값이에요. A는 가격을 12,000으로 고치는 중이에요.' },
+  { label: 'A가 저장해요', db: ['원두 1kg', '12,000', 1], a: ['원두 1kg', '12,000', 0], b: ['원두 1kg (에티오피아)', '10,000', 0], hl: 'db',
+    say: 'A의 저장이 커밋돼요. DB의 가격은 12,000, 버전은 1이 됐어요. B는 이름을 고치는 중이고, B의 화면에는 여전히 가격 10,000이 있어요.' },
+  { label: 'B가 저장해요', db: ['원두 1kg (에티오피아)', '10,000', 2], a: null, b: ['원두 1kg (에티오피아)', '10,000', 0], hl: 'bad',
+    say: 'B의 저장은 findById로 <b>지금</b> 행을 읽고(버전 1), 화면 값을 복사해요. <code>WHERE version = 1</code>이 성공하고 가격이 10,000으로 돌아가요. <b class="bad">A의 변경이 사라졌어요 ×</b>' },
+];
+let st5 = 0;
+const v5 = Kit.canvas('#cv5', (g, W, H) => {
+  const s = S5[st5], narrow = W < 460, cw = narrow ? W : (W - 24) / 3, ch = 92;
+  const card = (x, y, title, v, hl, color) => {
+    g.strokeStyle = hl ? (color === 'bad' ? C.bad : C.accent) : Kit.alpha(C.quiet, 0.6);
+    g.lineWidth = hl ? 2 : 1;
+    g.fillStyle = Kit.alpha(color === 'db' ? C.c1 : C.quiet, 0.08);
+    g.beginPath(); g.roundRect(x + 1, y + 1, cw - 2, ch - 2, 8); g.fill(); g.stroke();
+    g.fillStyle = C.text; Kit.text(g, title, x + 12, y + 20, cw - 24, 13, 700);
+    if (!v) { g.fillStyle = C.muted; Kit.text(g, '(닫힘)', x + 12, y + 48, cw - 24, 12); return; }
+    g.fillStyle = C.text;
+    Kit.text(g, '이름  ' + v[0], x + 12, y + 44, cw - 24, 12);
+    g.fillStyle = color === 'bad' ? C.bad : C.text;
+    Kit.text(g, '가격  ' + v[1], x + 12, y + 62, cw - 24, 12, color === 'bad' ? 700 : 400);
+    g.fillStyle = C.muted; Kit.text(g, '버전  ' + v[2], x + 12, y + 80, cw - 24, 12);
+  };
+  const pos = narrow ? [[0, 0], [0, ch + 10], [0, 2 * (ch + 10)]] : [[0, 0], [cw + 12, 0], [2 * (cw + 12), 0]];
+  card(pos[0][0], pos[0][1], 'A의 화면', s.a, s.hl === 'a', 'c1');
+  card(pos[1][0], pos[1][1], 'DB 행', s.db, s.hl === 'db' || s.hl === 'bad', s.hl === 'bad' ? 'bad' : 'db');
+  card(pos[2][0], pos[2][1], 'B의 화면', s.b, s.hl === 'b', 'c2');
+}, { height: (W) => (W < 460 ? 3 * 92 + 28 : 100) });
+new Kit.Stepper('#f5', {
+  steps: S5.map((s) => s.label), auto: 2000,
+  onStep(i) {
+    st5 = i; v5.redraw(); $('#s5').innerHTML = S5[i].say;
+    if (i >= 3) q5.reveal('#r5', `버전은 0 → 1 → <b>2</b>로 잘 올라갔어요. 그런데 아무도 충돌을 몰랐어요. 두 사람 다 "저장됨"을 봤어요.`);
+  },
+});
+$('#s5').innerHTML = S5[0].say;
+table('#t5', ['방식', 'B 응답', '최종 가격', '버전', 'A의 변경'], M.version);
+</script>
+</body>
+</html>

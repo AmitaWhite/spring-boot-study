@@ -32,6 +32,7 @@ docs/
 | 내구성 · fsync — 커밋이 디스크에 닿기까지 · macOS F_FULLFSYNC · 그룹 커밋 · 컨테이너             | [concept](docs/notes/durability/concept.md) · [runbook](docs/notes/durability/runbook.md) · [visual](docs/notes/durability/visual.html)                                                                     |
 | 외부 호출과 장애 전파 — 타임아웃 · 커넥션 풀 · 재시도 · 서킷 브레이커                            | [concept](docs/notes/resilience/concept.md) · [runbook](docs/notes/resilience/runbook.md) · [visual](docs/notes/resilience/visual.html)                                                                     |
 | 측정을 믿을 수 있나 — 백분위수 · 조정된 누락 · 이용률의 벽 · 헤지 요청                           | [concept](docs/notes/latency/concept.md) · [runbook](docs/notes/latency/runbook.md) · [visual](docs/notes/latency/visual.html)                                                                              |
+| 두 번 쓰기와 중복 — 아웃박스 · 멱등 키 · 낙관적 락                                               | [concept](docs/notes/dual-write/concept.md) · [runbook](docs/notes/dual-write/runbook.md) · [visual](docs/notes/dual-write/visual.html)                                                                     |
 
 시각화 페이지는 의존성이 없는 단일 HTML이라 클론 후 바로 열면 된다.
 
@@ -69,6 +70,7 @@ open docs/notes/resilience/visual.html
 
 ```bash
 open docs/notes/latency/visual.html
+open docs/notes/dual-write/visual.html
 ```
 
 ---

@@ -31,6 +31,7 @@
 | 내구성 · fsync — 커밋이 디스크에 닿기까지 · macOS F_FULLFSYNC · 그룹 커밋 · 컨테이너                 | [concept](notes/durability/concept.md)          | [runbook](notes/durability/runbook.md)                                                | [visual](notes/durability/visual.html)          | `notes/durability/` · C · 셸 · Docker (MySQL / PostgreSQL / Redis) |
 | 외부 호출과 장애 전파 — 타임아웃 · 커넥션 풀 · 재시도 · 서킷 브레이커 · 리틀의 법칙                  | [concept](notes/resilience/concept.md)          | [runbook](notes/resilience/runbook.md)                                                | [visual](notes/resilience/visual.html)          | `notes/resilience/` · 자바만 (가짜 외부 서버, Docker 없음)         |
 | 측정을 믿을 수 있나 — 백분위수 · 팬아웃 · 조정된 누락 · 이용률의 벽 · 헤지 · Micrometer              | [concept](notes/latency/concept.md)             | [runbook](notes/latency/runbook.md)                                                   | [visual](notes/latency/visual.html)             | `notes/latency/` · 자바만 (Docker 없음)                            |
+| 두 번 쓰기와 중복 — kill -9 · 아웃박스 · SKIP LOCKED · 멱등 처리 · 멱등 키 · `@Version` · If-Match   | [concept](notes/dual-write/concept.md)          | [runbook](notes/dual-write/runbook.md)                                                | [visual](notes/dual-write/visual.html)          | `notes/dualwrite/` · H2 (MySQL은 선택, Docker)                     |
 
 > `visual.html`은 의존성 없는 단일 HTML이다. GitHub 웹에서는 소스로만 보이니 클론 후 브라우저로 연다.
 

@@ -159,3 +159,23 @@ tasks.register('latencyLab', JavaExec) {
 	javaLauncher = javaToolchains.launcherFor(java.toolchain)
 	args "--scenario=${providers.gradleProperty('scenario').getOrElse('percentile')}"
 }
+
+// docs/notes/dual-write 실습 — 두 번 쓰기 · 아웃박스 · 멱등 키 · 낙관적 락
+//   ./gradlew -q dualWriteLab -Pscenario=crash
+//   ./gradlew -q dualWriteLab -Pscenario=relay -Pdb=mysql
+tasks.register('dualWriteLab', JavaExec) {
+	group = 'notes'
+	description = 'docs/notes/dual-write 의 두 번 쓰기 실험을 실행한다 (-Pscenario=...)'
+	classpath = sourceSets.main.runtimeClasspath
+	mainClass = 'com.example.demo.notes.dualwrite.DualWriteLab'
+	javaLauncher = javaToolchains.launcherFor(java.toolchain)
+	args "--dw.scenario=${providers.gradleProperty('scenario').getOrElse('crash')}"
+	// DB 바꾸기: -Pdb=mysql → dwmysql 프로필 (docs/notes/dual-write 의 Docker MySQL)
+	if (project.hasProperty('db')) {
+		args "--spring.profiles.include=dw${project.property('db')}"
+	}
+	// 그 밖의 설정: -Pargs='--dw.trials=40'
+	if (project.hasProperty('args')) {
+		args project.property('args').toString().split(' ')
+	}
+}
