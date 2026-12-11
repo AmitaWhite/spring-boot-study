@@ -1,0 +1,557 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>견본 · visual-kit 부품 모음</title>
+<link rel="stylesheet" href="kit.css">
+<style>
+  /* 페이지 전용 CSS — 색은 var(--…) 만 씁니다 */
+  .note-box { font-size: 13px; color: var(--muted); border: 1px dashed var(--line); border-radius: 10px; padding: 8px 12px; margin-bottom: 24px; }
+</style>
+</head>
+<body>
+<main>
+
+<!-- ───────── 표지 ───────── -->
+<header class="cover">
+  <p class="note-box">견본 페이지예요. visual-kit의 부품을 전부 한 번씩 써 봤어요. 내용은 <a href="../notes/resilience/visual.html">외부 호출 노트의 1장</a>을 킷으로 다시 만든 거예요. 실제 노트에서는 숫자를 그 주제의 <code>concept.md</code>와 대조해요.</p>
+  <h1>느린 API 하나가<br>서버 전체를 멈추는 과정</h1>
+  <p class="lede">외부 API 하나가 느려졌을 뿐인데, 그 API와 아무 상관 없는 기능까지 멈춰요. 왜 그런지 한 장면씩 볼게요.</p>
+  <nav class="chips" data-auto></nav>
+  <p class="readtime" data-readtime></p>
+</header>
+
+<!-- ───────── 질문 · 예측 ───────── -->
+<h2 id="q"><span class="step">질문</span>먼저 예측해 봐요</h2>
+<p>우리 서버에 기능이 두 개 있어요.</p>
+<p><b class="c1">/dep</b>은 외부 API를 불러요. 평소 0.05초면 끝나요.<br>
+<b class="c2">/local</b>은 외부와 아무 상관 없어요. 바로 <code>"ok"</code>를 돌려줘요.</p>
+<p>그런데 외부 API가 고장 나서 <span class="mark">한 번에 3초</span>씩 걸리기 시작했어요. <b class="c2">/local</b>은 어떻게 될까요?</p>
+<div class="choices" id="predict">
+  <button data-v="ok">괜찮아요 — /local은 외부 API를 안 부르니까요</button>
+  <button data-v="slow">조금 느려지지만 대부분 성공해요</button>
+  <button data-v="fail">대부분 실패해요</button>
+</div>
+<p class="readout" id="predictNote">하나를 골라 두면, 뒤에서 실제 결과와 비교해 드려요.</p>
+
+<!-- ───────── 무대 · 범례 ───────── -->
+<h2 id="stage"><span class="step">무대</span>그림 읽는 법</h2>
+<p>이 글의 그림은 끝까지 모양이 같아요. 기호 다섯 개만 기억하면 돼요.</p>
+<div class="legend">
+  <span class="sw c1"></span><span><b class="c1">파란 공</b> — /dep 요청 (이 페이지의 c1)</span>
+  <span class="sw c2"></span><span><b class="c2">분홍 공</b> — /local 요청 (c2)</span>
+  <span class="sw cell quiet"></span><span><b>칸</b> — Tomcat 워커 스레드예요. 요청 하나가 칸 하나를 차지해요. 이 실험은 <b>20칸</b>이에요</span>
+  <span class="sw wait"></span><span><b class="wait">대기열</b> — 빈 칸이 없으면 도착 순서대로 줄을 서요</span>
+  <span class="sw bad"></span><span><b class="bad">빨강</b> — 실패예요. 클라이언트는 5초까지만 기다리고 떠나요</span>
+</div>
+<p>맨 아래 점 80개는 <b class="c2">/local</b>을 0.1초마다 한 번씩, 8초 동안 찔러 본 결과예요. 그동안 <b class="c1">/dep</b>에는 초당 40건이 들어와요.</p>
+
+<!-- ───────── 장면 1 ───────── -->
+<h2 id="calm-h"><span class="step">장면 1</span>평소 — 외부 API가 0.05초일 때</h2>
+<figure>
+  <div class="actions"><button class="primary" data-play="calm">▶ 재생</button></div>
+  <canvas id="calm"></canvas>
+  <div class="readout" id="calm-r"></div>
+  <figcaption>칸은 거의 비어 있어요. 요청이 와도 금방 끝나고 칸을 돌려주거든요. 화면에 보이면 저절로 한 번 재생돼요. <span class="tag model">모형</span></figcaption>
+</figure>
+<p>초당 40건이 와도 하나가 0.05초만 머물면, 한순간에 칸을 차지하는 요청은 <b>2개</b> 정도예요. <span class="tag calc">계산</span></p>
+
+<!-- ───────── 장면 2 · 공개 ───────── -->
+<h2 id="slow-h"><span class="step">장면 2</span>외부 API가 3초로 느려지면</h2>
+<p>같은 그림, 같은 요청이에요. 바뀐 건 <b class="c1">/dep</b>이 칸을 붙잡는 시간 하나뿐이에요.</p>
+<figure>
+  <div class="actions">
+    <button class="primary" data-play="slow">▶ 재생</button>
+    <button data-speed="slow">2배속</button>
+    <button data-reset="slow">처음으로</button>
+  </div>
+  <canvas id="slow"></canvas>
+  <div class="readout" id="slow-r"></div>
+  <figcaption>0.5초 만에 20칸이 전부 파랗게 차요. 그다음부터 <b class="c2">/local</b>도 <b class="c1">/dep</b> 뒤에 줄을 서요. 칸이 <b class="bad">빨갛게</b> 변하면 클라이언트가 이미 떠난 요청이에요. <span class="tag model">모형</span></figcaption>
+</figure>
+
+<div class="reveal" id="reveal">
+  <div class="kicker">실제로 돌려 본 결과 <span class="tag real">실측 · 3회 중앙값</span></div>
+  <div class="big"><span class="bad">80번 중 70번</span> 실패</div>
+  <p data-verdict></p>
+</div>
+
+<p>왜 이렇게 되는지는 줄 서는 순서를 한 걸음씩 보면 알 수 있어요.</p>
+<figure id="order">
+  <canvas id="orderCv"></canvas>
+  <figcaption>요청 하나(분홍 /local)가 겪는 시간이에요. 0초에 도착해도, 앞에 선 /dep이 칸을 비워 줄 때까지 기다려요. <span class="tag fig">그림</span></figcaption>
+</figure>
+<p><b class="c2">/local</b>은 아무 잘못이 없는데, <span class="mark">같은 칸(스레드 풀)을 나눠 쓴다는 이유만으로</span> 같이 멈췄어요. 이것을 <b>장애 전파</b>(cascading failure)라고 합니다.</p>
+
+<!-- ───────── 원리 · 끌 수 있는 숫자 ───────── -->
+<h2 id="why"><span class="step">원리</span>느려지는 것은 곧 많아지는 것이에요</h2>
+<p>몇 칸이 필요한지는 곱셈 한 번이면 나와요. 파란 숫자를 좌우로 끌어 보세요. 키보드 화살표로도 돼요.</p>
+<p class="sentence">
+  요청이 초당 <span class="knob" id="kL" data-min="5" data-max="100" data-step="5" data-label="초당 요청">40</span>건 오고,
+  하나가 <span class="knob" id="kW" data-min="0.05" data-max="5" data-step="0.05" data-label="머무는 시간(초)">3.00</span>초씩 머물면,
+  한순간에 칸을 차지하는 요청은 평균 <b id="kOut">120</b>개예요.
+</p>
+<figure>
+  <canvas id="little"></canvas>
+  <div class="formula" id="formula"></div>
+  <div class="verdict" id="verdict"></div>
+</figure>
+<p>이것이 <b>리틀의 법칙</b> <code>L = λ × W</code>입니다. 도착이 그대로여도 머무는 시간 W가 60배가 되면, 필요한 칸도 60배가 돼요.</p>
+<figure>
+  <h3>머무는 시간별 필요한 칸 수 <span class="tag calc">계산</span></h3>
+  <div id="lineChart"></div>
+  <figcaption>가로축은 초당 요청, 세로축은 L = λ × W예요. 점선은 칸 20개예요.</figcaption>
+</figure>
+<details>
+  <summary>Tomcat 기본값은 200칸인데요?</summary>
+  <p>200칸 ÷ 3초 ≈ 초당 67건부터 넘쳐요. 이 실험은 같은 현상을 작은 숫자로 빨리 보려고 20칸으로 줄였어요.</p>
+</details>
+
+<!-- ───────── 처방 · small multiples ───────── -->
+<h2 id="fix"><span class="step">처방</span>세 가지 방법, 같은 그림으로</h2>
+<p>외부 API는 여전히 3초예요. 셋 다 <b class="c2">/local</b>을 살리지만, 각자 <span class="mark">치르는 대가</span>가 달라요.</p>
+<div class="actions"><button class="primary" data-play="m-timeout m-bulk m-virtual">▶ 셋 다 재생</button></div>
+<div>
+<div class="multiples">
+  <figure>
+    <h3>① 타임아웃 0.3초</h3>
+    <p class="sub">0.3초가 지나면 외부 API를 포기하고 504를 돌려줘요.</p>
+    <canvas id="m-timeout"></canvas>
+    <div class="readout" id="m-timeout-r"></div>
+    <div class="result"><div><strong>0 / 80</strong>/local 실패</div><div><strong>121</strong>외부 동시 최대</div><div><span class="tag real">실측</span></div></div>
+    <p class="cost"><b>대가</b> — /dep은 전부 실패해요. 외부 서버는 3초 동안 계속 일해요.</p>
+  </figure>
+  <figure>
+    <h3>② 벌크헤드 5칸</h3>
+    <p class="sub">/dep이 외부를 부를 자리를 5개만 주고, 자리가 없으면 바로 503.</p>
+    <canvas id="m-bulk"></canvas>
+    <div class="readout" id="m-bulk-r"></div>
+    <div class="result"><div><strong>0 / 80</strong>/local 실패</div><div><strong>5</strong>외부 동시 최대</div><div><span class="tag real">실측</span></div></div>
+    <p class="cost"><b>대가</b> — /dep은 대부분 503이에요. 대신 칸 15개는 늘 남아요.</p>
+  </figure>
+  <figure>
+    <h3>③ 가상 스레드</h3>
+    <p class="sub">칸 수의 상한을 없애요. 기다리는 동안은 OS 스레드를 쓰지 않아요.</p>
+    <canvas id="m-virtual"></canvas>
+    <div class="readout" id="m-virtual-r"></div>
+    <div class="result"><div><strong>0 / 80</strong>/local 실패</div><div><strong>128</strong>외부 동시 최대</div><div><span class="tag real">실측</span></div></div>
+    <p class="cost"><b>대가</b> — 120개가 그대로 <b>외부 서버로 넘어가요.</b> 병목이 옮겨 갔을 뿐이에요.</p>
+  </figure>
+</div>
+</div>
+
+<figure>
+  <h3>/local p99 — 설정별 <span class="tag real">실측</span></h3>
+  <div id="bars"></div>
+  <figcaption>로그 눈금이에요. 막대가 한 칸 짧아질 때마다 10배씩 빨라요.</figcaption>
+</figure>
+
+<!-- ───────── 직접 해 보기 ───────── -->
+<h2 id="try"><span class="step">직접 해 보기</span>숫자를 바꿔 가며</h2>
+<p>여기서부터는 정해진 길이 없어요. 값을 바꾸고 재생해 보세요.</p>
+<figure>
+  <div class="controls">
+    <label for="xL">/dep 초당 요청</label><input id="xL" type="range" min="5" max="80" step="5" value="40"><output id="xLo" for="xL"></output>
+    <label for="xW">외부 API 시간</label><input id="xW" type="range" min="0" max="7" step="1" value="5"><output id="xWo" for="xW"></output>
+    <label for="xT">타임아웃</label><input id="xT" type="range" min="0" max="5" step="1" value="0"><output id="xTo" for="xT"></output>
+    <label for="xN">워커 칸</label><input id="xN" type="range" min="0" max="3" step="1" value="0"><output id="xNo" for="xN"></output>
+    <label for="xB">벌크헤드</label><input id="xB" type="range" min="0" max="3" step="1" value="0"><output id="xBo" for="xB"></output>
+  </div>
+  <div class="actions"><button class="primary" data-play="explore">▶ 재생</button><button data-speed="explore">2배속</button></div>
+  <canvas id="explore"></canvas>
+  <div class="readout" id="explore-r"></div>
+  <figcaption id="exploreCalc"></figcaption>
+</figure>
+
+<!-- ───────── 정리 ───────── -->
+<h2 id="end"><span class="step">정리</span>세 줄로</h2>
+<ul class="take">
+  <li><b>느려지는 것은 곧 많아지는 것입니다.</b> 필요한 스레드 = 초당 요청 × 머무는 시간.</li>
+  <li><b>스레드 풀을 나눠 쓰면 장애도 나눠 가져요.</b> 상관없는 기능까지 같이 멈춰요.</li>
+  <li><b>타임아웃은 우리를, 벌크헤드는 우리와 상대를 지켜요.</b></li>
+</ul>
+<details>
+  <summary>실측 원본 표 (3회 중앙값)</summary>
+  <table>
+    <tr><th>설정</th><th class="r">/local p50</th><th class="r">/local p99</th><th>/local 실패</th><th>/dep 결과</th><th class="r">외부 동시 최대</th></tr>
+    <tr><td>타임아웃 없음</td><td class="r">5000ms</td><td class="r">5002ms</td><td>70 / 80</td><td>성공 20 · 5초 초과 300</td><td class="r">20</td></tr>
+    <tr><td>타임아웃 300ms</td><td class="r">1.80ms</td><td class="r">7.87ms</td><td>0 / 80</td><td>504 320</td><td class="r">121</td></tr>
+    <tr><td>벌크헤드 5</td><td class="r">2.00ms</td><td class="r">3.41ms</td><td>0 / 80</td><td>성공 15 · 503 305</td><td class="r">5</td></tr>
+    <tr><td>가상 스레드</td><td class="r">3.69ms</td><td class="r">175ms</td><td>0 / 80</td><td>성공 320</td><td class="r">128</td></tr>
+  </table>
+  <p>Spring MVC 앱(Tomcat 워커 20개)에 /dep 초당 40건을 8초 동안, /local을 0.1초마다 보냈어요.</p>
+</details>
+<details>
+  <summary>그림(모형)과 실측은 어떻게 다른가요</summary>
+  <p>그림은 이 페이지 안에서 도는 단순한 모형이에요. 가상 스레드의 외부 동시 최대만 모형 121, 실측 128로 달라요. 결론에 쓰는 숫자는 <span class="tag real">실측</span> 표시가 붙은 것뿐이에요.</p>
+</details>
+<div class="links">
+  <a class="chip" href="README.md">킷 README</a>
+  <a class="chip" href="../notes/resilience/concept.md">노트 본문</a>
+  <a class="chip" href="../notes/resilience/runbook.md">런북</a>
+</div>
+
+<!-- ───────── 부록: 그 밖의 부품 ───────── -->
+<h2 id="parts"><span class="step">부록</span>그 밖의 부품</h2>
+<p>다른 주제에서 쓰는 부품들이에요. 이 절의 숫자는 <b>부품 모양을 보여 주려고 넣은 예시</b>라서 출처 태그를 <span class="tag fig">그림</span>으로 달았어요. 실제 노트에서는 concept.md의 숫자만 써요.</p>
+
+<h3>출처 태그 여섯 가지</h3>
+<p>
+  <span class="tag real">실측</span> <span class="tag calc">계산</span> <span class="tag model">모형</span>
+  <span class="tag fig">그림</span> <span class="tag est" data-conf="중간">추정</span>
+  <a class="tag lit" href="#parts">문헌</a>
+</p>
+
+<h3>조건 바꾸기 · 칸과 대기열 (Kit.seg · Kit.slots)</h3>
+<figure>
+  <div class="seg" id="slotSeg">
+    <button data-v="pool" aria-pressed="true">워커 20칸</button>
+    <button data-v="vt">가상 스레드 120개</button>
+  </div>
+  <canvas id="slotCv"></canvas>
+  <figcaption>점선 칸은 잠든(파킹된) 스레드, 빗금 칸은 붙잡혀 못 놓는(핀 고정된) 스레드예요. 칸이 많으면 저절로 작아져요. <span class="tag fig">그림</span></figcaption>
+</figure>
+
+<h3>시간 줄 — 배경 띠 · 값 칸 · 줄 아래 설명 (Kit.lanes)</h3>
+<figure>
+  <canvas id="txCv"></canvas>
+  <figcaption>맨 위 칸은 DB 행 값이에요. 옅은 띠는 락이 걸린 구간이에요. <span class="tag fig">그림</span></figcaption>
+</figure>
+
+<h3>가로 막대 — 쌓기 · 수염 · 기준선 · 실패 (Kit.bars)</h3>
+<figure>
+  <div id="bars2"></div>
+  <figcaption>진한 부분은 user, 옅은 부분은 sys 시간이에요. 가는 수염은 3회의 최소–최대예요. <span class="tag fig">그림</span></figcaption>
+</figure>
+
+<h3>여러 줄 로그 + 단계 넘기기 (Kit.log · Kit.Stepper)</h3>
+<figure id="bootFig">
+  <ol class="log" id="bootLog">
+    <li data-k="quiet">Starting DemoApplication using Java 21</li>
+    <li data-k="c1">Creating shared instance of singleton bean 'orderService'</li>
+    <li data-k="c2">Creating shared instance of singleton bean 'paymentClient'</li>
+    <li data-k="wait">WARN  spring.jpa.open-in-view is enabled by default</li>
+    <li data-k="bad">APPLICATION FAILED TO START</li>
+  </ol>
+  <figcaption>◀ ▶ 버튼이나 ← → 키로 한 줄씩 넘겨 보세요. <span class="tag fig">그림</span></figcaption>
+</figure>
+
+<h3>정거장 줄 · 빈 칩 (.rail · .bean)</h3>
+<ol class="rail">
+  <li class="done">필터</li>
+  <li class="done">DispatcherServlet</li>
+  <li class="rail-cut"><span>웹 서버 경계</span></li>
+  <li class="on">컨트롤러</li>
+  <li class="bad">서비스</li>
+  <li class="quiet">뷰</li>
+</ol>
+<p><span class="bean">orderService</span> <span class="bean c2">paymentClient</span> <span class="bean hollow">orderService</span> <span class="bean proxied">orderService</span></p>
+
+<h3>날것의 글 · 긴 낱말 공개 (pre · .big.word)</h3>
+<pre class="err">org.hibernate.LazyInitializationException: could not initialize proxy - no Session</pre>
+<pre class="warn">HHH90003004: firstResult/maxResults specified with collection fetch; applying in memory</pre>
+<pre>-> Index lookup on o using idx_customer (customer_id=c.id)  (rows=1 <mark>loops=1700</mark>)</pre>
+<div class="reveal show">
+  <div class="kicker">빈의 진짜 클래스 이름 <span class="tag fig">그림</span></div>
+  <div class="big word">ProductRepository$$SpringCGLIB$$0</div>
+  <p>좁은 화면에서는 글자가 줄고 어디서든 줄을 바꿔요.</p>
+</div>
+
+<h3>네 칸 나란히 (.multiples.cols-4)</h3>
+<div>
+<div class="multiples cols-4">
+  <figure><h3>① 기본</h3><p class="sub">짧은 설명이 들어가요.</p><div class="result"><div><strong>1</strong>칸</div></div><p class="cost"><b>대가</b> — 없음</p></figure>
+  <figure><h3>② 조건 A</h3><p class="sub">짧은 설명이 들어가요.</p><div class="result"><div><strong>2</strong>칸</div></div><p class="cost"><b>대가</b> — 메모리</p></figure>
+  <figure><h3>③ 조건 B</h3><p class="sub">짧은 설명이 들어가요.</p><div class="result"><div><strong>3</strong>칸</div></div><p class="cost"><b>대가</b> — 복잡도</p></figure>
+  <figure><h3>④ 조건 C</h3><p class="sub">짧은 설명이 들어가요.</p><div class="result"><div><strong>4</strong>칸</div></div><p class="cost"><b>대가</b> — 지연</p></figure>
+</div>
+</div>
+
+<p class="small muted">유리 효과는 떠 있는 요소에만 써요. 이 페이지에서는 위의 상단 막대와 공개 카드가 유리예요.</p>
+
+</main>
+<script src="kit.js"></script>
+<script>
+'use strict';
+const C = Kit.C;   // 색은 늘 Kit.C 에서 읽어요 (다크 모드면 자동으로 바뀜)
+
+// 실측 숫자는 여기 한곳에 (SPEC 6절)
+const M = {
+  localFail: 70, localTotal: 80, depOk: 20,
+  p99: { none: 5002, timeout: 7.87, bulk: 3.41, virtual: 175 },
+};
+
+// ───────── 모형: 시안 그대로 (워커 칸 · 대기열 · 외부 서버를 5ms 단위로) ─────────
+const DT = 0.005, CLIENT_TO = 5, DUR = 8, END = DUR + CLIENT_TO + 0.3;
+class Sim {
+  constructor(p) {
+    this.p = p; this.t = 0; this.queue = []; this.down = []; this.peakDown = 0;
+    this.workers = isFinite(p.workers) ? Array(p.workers).fill(null) : [];
+    this.permits = p.bulkhead ?? Infinity;
+    this.dep = { ok: 0, t504: 0, t503: 0, gaveUp: 0, wasted: 0 };
+    this.locals = [];
+    const arr = [];
+    for (let i = 0; i < p.lam * DUR; i++) arr.push({ type: 'dep', arr: i / p.lam });
+    for (let k = 0; k < DUR / 0.1; k++) {
+      const r = { type: 'local', arr: 0.05 + k * 0.1, state: 'future' };
+      arr.push(r); this.locals.push(r);
+    }
+    arr.sort((a, b) => a.arr - b.arr);
+    this.pending = arr; this.pi = 0;
+  }
+  done() { return this.t >= END; }
+  step() {
+    const t = (this.t += DT), p = this.p;
+    const finish = (w) => {
+      if (w.permit) this.permits++;
+      if (w.type === 'local') { if (w.state !== 'fail') w.state = 'ok'; }
+      else if (w.gaveUp) this.dep.wasted++;
+      else this.dep[w.outcome]++;
+    };
+    if (isFinite(p.workers)) {
+      for (let i = 0; i < this.workers.length; i++) {
+        const w = this.workers[i];
+        if (w && w.end <= t) { finish(w); this.workers[i] = null; }
+      }
+    } else this.workers = this.workers.filter((w) => (w.end <= t ? (finish(w), false) : true));
+    this.down = this.down.filter((e) => e > t);
+    while (this.pi < this.pending.length && this.pending[this.pi].arr <= t) {
+      const r = this.pending[this.pi++];
+      if (r.type === 'local') r.state = 'queued';
+      this.queue.push(r);
+    }
+    const giveUp = (r) => {
+      if (!r.gaveUp && t - r.arr >= CLIENT_TO) {
+        r.gaveUp = true;
+        if (r.type === 'local') r.state = 'fail'; else this.dep.gaveUp++;
+      }
+    };
+    this.queue.forEach(giveUp);
+    this.workers.forEach((w) => w && giveUp(w));
+    const start = (r) => {
+      r.start = t;
+      if (r.type === 'local') { r.end = t + 0.002; r.state = r.state === 'fail' ? 'fail' : 'running'; return r; }
+      if (this.permits <= 0) { r.end = t + 0.001; r.outcome = 't503'; r.quick = true; return r; }
+      if (isFinite(this.permits)) { this.permits--; r.permit = true; }
+      this.down.push(t + p.depMs / 1000);
+      if (p.timeout != null && p.timeout < p.depMs) { r.end = t + p.timeout / 1000; r.outcome = 't504'; }
+      else { r.end = t + p.depMs / 1000; r.outcome = 'ok'; }
+      return r;
+    };
+    if (isFinite(p.workers)) {
+      for (let i = 0; i < this.workers.length && this.queue.length; i++)
+        if (!this.workers[i]) this.workers[i] = start(this.queue.shift());
+    } else while (this.queue.length) this.workers.push(start(this.queue.shift()));
+    this.peakDown = Math.max(this.peakDown, this.down.length);
+  }
+  busy() { return this.workers.filter(Boolean).length; }
+  localFail() { return this.locals.filter((r) => r.state === 'fail').length; }
+  localOk() { return this.locals.filter((r) => r.state === 'ok').length; }
+}
+
+// ───────── 무대: Kit.Stage 를 상속해 init · step · done · height · draw 만 채워요 ─────────
+class Cascade extends Kit.Stage {
+  init() { this.sim = new Sim(this.opts.params()); }
+  step() { this.sim.step(); }
+  done() { return this.sim.done(); }
+  layout(W) {
+    const s = this.sim, p = s.p, compact = W < 420, cell = compact ? 16 : 22, gap = 4;
+    const virt = !isFinite(p.workers);
+    const slots = virt ? Math.max(20, Math.min(140, Math.ceil((s.busy() || 1) / 10) * 10)) : p.workers;
+    const vcell = virt ? Math.max(7, Math.min(cell, Math.floor(Math.sqrt((W * 70) / 140)) - gap)) : cell;
+    const perRow = Math.max(1, Math.floor((W + gap) / (vcell + gap)));
+    const rows = Math.ceil(slots / perRow);
+    return { compact, gap, virt, slots, vcell, perRow, rows,
+      H: 24 + 18 + 16 + rows * (vcell + gap) + 18 + 40 + 18 + 30 + (compact ? 36 : 22) };
+  }
+  height(W) { return this.layout(W).H; }
+  draw(g, W) {
+    const s = this.sim, p = s.p, L = this.layout(W);
+    const label = (txt, x, y, col = C.muted, align = 'left') => { g.fillStyle = col; g.textAlign = align; Kit.text(g, txt, x, y, W - (align === 'left' ? x : 0)); };
+    const dot = (x, y, r, col, hollow) => {
+      g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2);
+      if (hollow) { g.strokeStyle = col; g.lineWidth = 1.2; g.stroke(); } else { g.fillStyle = col; g.fill(); }
+    };
+    let y = 10;
+    label(`대기열  ${s.queue.length}`, 0, y, s.queue.length ? C.wait : C.muted);
+    y += 18;
+    const maxDots = Math.floor((W - 40) / 10);
+    s.queue.slice(0, maxDots).forEach((r, i) => dot(4 + i * 10, y, 4, r.gaveUp ? C.quiet : r.type === 'dep' ? C.c1 : C.c2));
+    if (s.queue.length > maxDots) label(`+${s.queue.length - maxDots}`, W, y, C.muted, 'right');
+    if (!s.queue.length) label('비어 있음', 0, y, C.quiet);
+    y += 18;
+    label(L.virt ? `가상 스레드  ${s.busy()}개 일하는 중` : `워커 칸  ${s.busy()} / ${p.workers}`, 0, y, C.text);
+    y += 14;
+    for (let i = 0; i < L.slots; i++) {
+      const c = L.vcell, cx = (i % L.perRow) * (c + L.gap), cy = y + Math.floor(i / L.perRow) * (c + L.gap);
+      const w = s.workers[i];
+      g.strokeStyle = C.quiet; g.lineWidth = 1.5;
+      g.beginPath(); g.roundRect(cx + .75, cy + .75, c - 1.5, c - 1.5, 3); g.stroke();
+      if (w) {
+        const col = w.type === 'local' ? C.c2 : w.quick ? C.quiet : w.gaveUp ? C.bad : C.c1;
+        const prog = Math.min(1, (s.t - w.start) / Math.max(0.001, w.end - w.start));
+        g.fillStyle = Kit.alpha(col, .25); g.fillRect(cx + 2, cy + 2, c - 4, c - 4);
+        const h = (c - 4) * (w.type === 'dep' && !w.quick ? prog : 1);
+        g.fillStyle = col; g.fillRect(cx + 2, cy + 2 + (c - 4 - h), c - 4, h);
+      }
+    }
+    y += L.rows * (L.vcell + L.gap) + 12;
+    const dn = s.down.length, maxBar = 130;
+    label(`외부 서버가 붙잡고 있는 요청  ${dn}   (최대 ${s.peakDown})`, 0, y, C.text);
+    y += 16;
+    g.fillStyle = C.surface2; g.fillRect(0, y, W, 10);
+    g.fillStyle = Kit.alpha(C.c1, .3); g.fillRect(0, y, W * Math.min(1, s.peakDown / maxBar), 10);
+    g.fillStyle = C.c1; g.fillRect(0, y, W * Math.min(1, dn / maxBar), 10);
+    y += 30;
+    label(`/local  성공 ${s.localOk()} · 실패 ${s.localFail()}  (80번)`, 0, y, C.text);
+    y += 16;
+    const lr = L.compact ? 3 : 3.5, lstep = Math.min(W / 40, 14);
+    s.locals.forEach((r, i) => {
+      const x = lr + (i % 40) * lstep, yy = y + Math.floor(i / 40) * 12;
+      if (r.state === 'future') dot(x, yy, lr, C.quiet, true);
+      else dot(x, yy, lr, r.state === 'ok' ? C.ok : r.state === 'fail' ? C.bad : C.wait);
+    });
+    const d = s.dep, parts = [`${Math.min(s.t, END).toFixed(1)}초`, `/dep 성공 ${d.ok}`];
+    if (d.t504) parts.push(`504 ${d.t504}`);
+    if (d.t503) parts.push(`503 ${d.t503}`);
+    if (d.gaveUp) parts.push(`5초 넘어 포기 ${d.gaveUp}`);
+    this.say(parts.join(' · '));
+  }
+}
+const base = { lam: 40, depMs: 3000, timeout: null, workers: 20, bulkhead: null };
+const S = (id, p, o = {}) => new Cascade('#' + id, { dt: DT, params: typeof p === 'function' ? p : () => p, ...o });
+S('calm', { ...base, depMs: 50 }, { autoplay: true });
+const slow = S('slow', base);
+S('m-timeout', { ...base, timeout: 300 });
+S('m-bulk', { ...base, bulkhead: 5 });
+S('m-virtual', { ...base, workers: Infinity });
+
+// ───────── 예측 → 공개 ─────────
+const q = Kit.predict('#predict', { answer: 'fail', note: '#predictNote', picked: '좋아요. 장면 2에서 결과를 확인해요.' });
+slow.onEnd = () => q.reveal('#reveal',
+  `/local이 <b>5초를 꽉 채워 기다리다</b> 실패했어요. /dep은 320건 중 <b>${M.depOk}건만</b> 성공했어요.`);
+
+// ───────── 시간 줄(Kit.lanes) + 단계 넘기기 ─────────
+const NOW = [0.5, 2, 5];
+let orderStep = 0;
+const ROWS = [
+  { label: '워커 칸', segs: [[0, 3, 'c1', '/dep 20개가 3초씩'], [3, 6, 'c1', '다음 /dep 20개', 'ghost']] },
+  { label: '/local', segs: [[0, 5, 'wait', '줄 서서 기다림', 'hatch']], marks: [[5, 'bad']] },
+];
+const laneOpts = (W) => ({ w: W, rows: ROWS, tMax: 6, unit: '초', ticks: [0, 1, 2, 3, 4, 5, 6], now: NOW[orderStep] });
+const orderView = Kit.canvas('#orderCv', (g, W) => Kit.lanes(g, laneOpts(W)),
+  { height: (W) => Kit.lanes(null, laneOpts(W)).h });
+new Kit.Stepper('#order', {
+  steps: [
+    '0.5초 만에 워커 20칸이 전부 /dep으로 차요. 각각 3초씩 기다려요.',
+    '새 요청은 대기열에 서요. /local도 앞의 /dep 수십 개를 기다려요.',
+    '자기 차례가 오기 전에 5초가 지나 클라이언트가 떠나요.',
+  ],
+  list: true,
+  onStep: (i) => { orderStep = i; orderView.redraw(); },
+});
+
+// ───────── 끌 수 있는 숫자 + 정적 캔버스 ─────────
+const kL = Kit.knob('#kL', { onChange: () => little.redraw() });
+const kW = Kit.knob('#kW', { onChange: () => little.redraw() });
+const CAP = 20;
+const littleL = () => kL.value * kW.value;
+const fmtL = (L) => (L < 10 ? L.toFixed(1) : Math.round(L));
+const little = Kit.canvas('#little', (g, W, H) => {
+  const L = littleL(), n = Math.min(Math.ceil(L), 300), total = Math.max(CAP, n);
+  const cell = 12, gap = 3, perRow = Math.max(10, Math.floor((W + gap) / (cell + gap)));
+  for (let i = 0; i < total; i++) {
+    const x = (i % perRow) * (cell + gap), y = Math.floor(i / perRow) * (cell + gap);
+    if (i < CAP) { g.strokeStyle = C.quiet; g.lineWidth = 1.5; g.strokeRect(x + .75, y + .75, cell - 1.5, cell - 1.5); }
+    if (i < n) { g.fillStyle = i < CAP ? C.c1 : C.bad; g.fillRect(x + 2, y + 2, cell - 4, cell - 4); }
+  }
+  if (Math.ceil(L) > 300) { g.fillStyle = C.muted; g.fillText('… 300개까지만 그렸어요', 0, H - 8); }
+  kOut.textContent = fmtL(L);
+  formula.innerHTML = `L = ${kL.value} × ${kW.value.toFixed(2)} = <b>${fmtL(L)}</b>개  vs  칸 <b>${CAP}</b>개`;
+  verdict.innerHTML = L <= CAP
+    ? `칸이 ${Math.round(CAP - L)}개 남아요. 줄이 생기지 않아요.`
+    : `<span class="bad">${Math.round(L - CAP)}개가 칸을 못 얻어요.</span> 줄이 계속 길어져요.`;
+}, { height: (W) => {
+  const perRow = Math.max(10, Math.floor((W + 3) / 15)), n = Math.min(Math.ceil(littleL()), 300);
+  return Math.ceil(Math.max(CAP, n) / perRow) * 15 + (Math.ceil(littleL()) > 300 ? 18 : 4);
+} });
+
+// ───────── 선 그래프 (계산값) ─────────
+const lams = [5, 10, 20, 40, 60, 80, 100];
+Kit.line('#lineChart', [
+  { name: 'W = 3초', color: 'c1', points: lams.map((l) => [l, l * 3]) },
+  { name: 'W = 0.5초', color: 'wait', points: lams.map((l) => [l, l * 0.5]) },
+  { name: 'W = 0.05초', color: 'ok', points: lams.map((l) => [l, l * 0.05]) },
+  { name: '칸 20개', color: 'quiet', dash: true, points: [[5, 20], [100, 20]] },
+], { height: 230, xLabel: '초당 요청', yLabel: '필요한 칸', label: '리틀의 법칙 계산' });
+
+// ───────── 가로 막대 (실측, 로그 눈금) ─────────
+Kit.bars('#bars', [
+  { label: '타임아웃 없음', value: M.p99.none, color: 'bad', text: '5002ms' },
+  { label: '가상 스레드', value: M.p99.virtual, color: 'c1', text: '175ms' },
+  { label: '타임아웃 0.3초', value: M.p99.timeout, color: 'ok', text: '7.87ms' },
+  { label: '벌크헤드 5', value: M.p99.bulk, color: 'ok', text: '3.41ms', hl: true },
+], { log: true, min: 1, max: 10000 });
+
+// ───────── 자유 탐색 ─────────
+const EX = { W: [0.05, 0.2, 0.5, 1, 2, 3, 5, 8], T: [null, 300, 500, 1000, 2000, 5000], N: [20, 50, 200, Infinity], B: [null, 5, 10, 15] };
+const ex = () => ({ lam: +xL.value, depMs: EX.W[+xW.value] * 1000, timeout: EX.T[+xT.value], workers: EX.N[+xN.value], bulkhead: EX.B[+xB.value] });
+const explore = S('explore', ex);
+function exploreLabels() {
+  const p = ex();
+  xLo.textContent = p.lam + '건';
+  xWo.textContent = Kit.dur(p.depMs);
+  xTo.textContent = p.timeout == null ? '없음' : Kit.dur(p.timeout);
+  xNo.textContent = isFinite(p.workers) ? p.workers + '칸' : '가상';
+  xBo.textContent = p.bulkhead == null ? '없음' : p.bulkhead + '자리';
+  const held = Math.min(p.depMs, p.timeout ?? Infinity) / 1000, L = p.lam * held;
+  const need = p.bulkhead != null ? Math.min(L, p.bulkhead) : L;
+  let txt = `리틀의 법칙: 초당 ${p.lam}건 × ${held}초 = 평균 ${+L.toFixed(1)}개`;
+  if (p.bulkhead != null) txt += `, 벌크헤드가 ${p.bulkhead}개로 잘라요`;
+  txt += isFinite(p.workers) ? (need <= p.workers ? ` → ${p.workers}칸으로 충분해요.` : ` → ${p.workers}칸으로 모자라요. 줄이 생겨요.`)
+    : ' → 가상 스레드라 칸은 모자라지 않아요.';
+  exploreCalc.innerHTML = txt + ' <span class="tag calc">계산</span>';
+  explore.reset();
+}
+[xL, xW, xT, xN, xB].forEach((i) => i.addEventListener('input', exploreLabels));
+exploreLabels();
+
+// ───────── 부록: 그 밖의 부품 (숫자는 모양 시연용) ─────────
+const seg = Kit.seg('#slotSeg', { onChange: () => slotView.redraw() });
+const slotOpts = (W) => {
+  if (seg.value === 'pool') {
+    return { w: W, n: 20, label: '워커 칸  14 / 20',
+      cells: Array.from({ length: 14 }, (_, i) => (
+        i === 3 ? { color: 'c1', locked: true } : i % 5 === 4 ? { color: 'c2' } : { color: 'c1', progress: (i % 4 + 1) / 4 })),
+      queue: ['c1', 'c2', 'c1', { color: 'c1', gone: true }, 'c1'] };
+  }
+  return { w: W, n: 120, label: '가상 스레드  120개',
+    cells: Array.from({ length: 120 }, (_, i) => (i % 3 ? { color: 'c1', hollow: true } : { color: 'c1', progress: 0.6 })),
+    queue: [] };
+};
+const slotView = Kit.canvas('#slotCv', (g, W) => Kit.slots(g, slotOpts(W)),
+  { height: (W) => Kit.slots(null, slotOpts(W)).h });
+
+const txOpts = (W) => ({
+  w: W, tMax: 8, unit: '초',
+  bands: [[2, 5, 'wait', 'A가 행 락을 쥔 구간']],
+  values: [[0, '100'], [3, '90'], [6, '80']], valuesLabel: 'DB 값',
+  rows: [
+    { label: 'A', sub: 'REPEATABLE READ', segs: [[0, 2, 'c1', 'SELECT'], [2, 5, 'c1', 'UPDATE · 커밋 전']], marks: [[5, 'ok']] },
+    { label: 'B', sub: 'READ COMMITTED', segs: [[1, 3, 'c2', 'SELECT'], [3, 5, 'wait', '락 대기', 'hatch'], [5, 7, 'c2', 'UPDATE']] },
+  ],
+});
+Kit.canvas('#txCv', (g, W) => Kit.lanes(g, txOpts(W)), { height: (W) => Kit.lanes(null, txOpts(W)).h });
+
+Kit.bars('#bars2', [
+  { label: 'V0', sub: '기본', parts: [{ value: 40, color: 'c1' }, { value: 8, color: 'c1', ghost: true }], lo: 45, hi: 52, text: '48초' },
+  { label: 'V3', parts: [{ value: 18, color: 'c1' }, { value: 4, color: 'c1', ghost: true }], lo: 21, hi: 23, text: '22초' },
+  { label: 'V2 · 작은 힙', fail: true, text: 'OOM' },
+], { ref: { value: 30, label: '목표 30초' }, max: 60 });
+
+const bootLog = Kit.log('#bootLog');
+new Kit.Stepper('#bootFig', { steps: bootLog.n, onStep: (i) => bootLog.show(i + 1, i), auto: 1200 });
+</script>
+</body>
+</html>

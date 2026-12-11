@@ -593,7 +593,7 @@ docs/notes/one-billion-rows/run.sh V3OwnHashTable build/obrc/m1b.txt \
       3246607  page faults
 ```
 
-324만 번 = 13.3GB ÷ 4KB. 같은 명령에서 `V5Swar`를 `V6ReadSwar`, `V3OwnHashTable`로 바꾸면(세 줄을 한 줄로 요약):
+324만 번 ≈ 13.3GB ÷ 4KB. 같은 명령에서 `V5Swar`를 `V6ReadSwar`, `V3OwnHashTable`로 바꾸면(세 줄을 한 줄로 요약):
 
 ```text
 V6:     8.62 real   39.40 user   8.85 sys   maxRSS 312MB   page faults   430
@@ -617,7 +617,7 @@ V6ReadSwar     #3  real  8.24s  user  39.69s  sys  8.98s  rss   297MB  OK
 | V0   | 316.14s     | 1회. 1억 행의 10.5배 — 그대로 선형 |
 | V3   | 14.10–14.21 | read(), 느린 파서                  |
 | V5   | 23.39–27.14 | mmap: sys 26~31초                  |
-| V6   | 8.14–8.39   | read() + V5 파서                   |
+| V6   | 8.14–8.29   | read() + V5 파서                   |
 
 ### 디스크 자체의 속도
 
@@ -683,7 +683,7 @@ native         #3  real  0.76s  user   4.16s  sys  0.72s  rss   263MB  OK
 | ------- | --------- | --------- |
 | 1M 행   | 0.17      | 0.08      |
 | 1억 행  | 0.83–0.95 | 0.76–0.82 |
-| 10억 행 | 8.14–8.39 | 7.58–8.12 |
+| 10억 행 | 8.14–8.29 | 7.58–8.12 |
 
 짧을수록 네이티브가 유리하고(JVM 시작 · 워밍업 없음), 길어지면 비슷해진다.
 

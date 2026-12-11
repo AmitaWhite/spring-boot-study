@@ -3,1056 +3,960 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>스레드 모델 — Tomcat 대기열 · 가상 스레드 · WebFlux · nginx</title>
-<style>
-  :root {
-    --bg: #f6f7f9;
-    --panel: #ffffff;
-    --ink: #1a1d21;
-    --muted: #6b7280;
-    --line: #e2e5ea;
-    --accent: #6db33f;        /* Spring green */
-    --accent-ink: #3d7a1c;
-    --warn: #d97706;
-    --danger: #dc2626;
-    --blue: #2563eb;
-    --violet: #7c3aed;
-    --code-bg: #f1f3f5;
-    --active-bg: #eaf6e0;
-    --shadow: 0 1px 3px rgba(0,0,0,.06), 0 4px 12px rgba(0,0,0,.04);
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #16181c;
-      --panel: #1f2227;
-      --ink: #e6e8eb;
-      --muted: #9aa2ad;
-      --line: #333941;
-      --accent: #8ed15f;
-      --accent-ink: #a8e07f;
-      --warn: #f0b45e;
-      --danger: #f87171;
-      --blue: #60a5fa;
-      --violet: #a78bfa;
-      --code-bg: #14161a;
-      --active-bg: #2a3520;
-      --shadow: 0 1px 3px rgba(0,0,0,.3), 0 4px 12px rgba(0,0,0,.2);
-    }
-  }
-  * { box-sizing: border-box; }
-  body {
-    margin: 0; padding: 0;
-    background: var(--bg); color: var(--ink);
-    font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard",
-                 "Malgun Gothic", system-ui, sans-serif;
-    line-height: 1.65;
-    -webkit-font-smoothing: antialiased;
-  }
-  a { color: var(--accent-ink); }
-  code, .mono {
-    font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
-    font-size: .875em;
-  }
-  .wrap { max-width: 1120px; margin: 0 auto; padding: 28px 20px 80px; }
-
-  header h1 { font-size: 1.5rem; margin: 0 0 6px; letter-spacing: -.01em; }
-  header p { margin: 0 0 22px; color: var(--muted); font-size: .9rem; }
-
-  /* ---- tabs ---- */
-  .tabs { display: flex; gap: 6px; border-bottom: 2px solid var(--line); margin-bottom: 24px; flex-wrap: wrap; }
-  .tab {
-    appearance: none; border: 0; background: none; cursor: pointer;
-    padding: 10px 14px; font-size: .9rem; font-weight: 600;
-    color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -2px;
-    font-family: inherit; transition: color .15s;
-  }
-  .tab:hover { color: var(--ink); }
-  .tab[aria-selected="true"] { color: var(--accent-ink); border-bottom-color: var(--accent); }
-  .panel[hidden] { display: none; }
-
-  /* ---- shared ---- */
-  .controls { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 14px; }
-  button.btn {
-    appearance: none; cursor: pointer; font-family: inherit; font-size: .85rem; font-weight: 600;
-    padding: 7px 14px; border-radius: 7px; border: 1px solid var(--line);
-    background: var(--panel); color: var(--ink); transition: all .15s;
-  }
-  button.btn:hover { border-color: var(--accent); color: var(--accent-ink); }
-  button.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-  button.btn.primary:hover { filter: brightness(1.07); color: #fff; }
-  button.btn.sel { border-color: var(--accent); color: var(--accent-ink); background: var(--active-bg); }
-  .hint { color: var(--muted); font-size: .82rem; }
-
-  .split { display: grid; grid-template-columns: minmax(0,1.15fr) minmax(0,1fr); gap: 20px; align-items: start; }
-  .split.even { grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
-  @media (max-width: 860px) { .split, .split.even { grid-template-columns: 1fr; } }
-
-  .card {
-    background: var(--panel); border: 1px solid var(--line);
-    border-radius: 10px; padding: 16px 18px; box-shadow: var(--shadow); margin-bottom: 16px;
-  }
-  .card h3 { margin: 0 0 10px; font-size: .95rem; }
-  .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
-
-  .note {
-    margin-top: 12px; padding: 10px 12px; border-radius: 8px;
-    background: var(--code-bg); font-size: .82rem; border-left: 3px solid var(--accent);
-  }
-  .note.warn { border-left-color: var(--warn); }
-  .note.danger { border-left-color: var(--danger); }
-  .note strong { color: var(--accent-ink); }
-
-  /* 무엇을 확인하나 / 왜 이런 결과인가 */
-  .why { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 18px; }
-  @media (max-width: 760px) { .why { grid-template-columns: 1fr; } }
-  .why > div { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; font-size: .84rem; }
-  .why h4 { margin: 0 0 4px; font-size: .78rem; color: var(--muted); letter-spacing: .03em; }
-  .why .rb { display: inline-block; margin-top: 6px; font-size: .74rem; color: var(--muted); }
-
-  .badge {
-    display: inline-block; padding: 1px 7px; border-radius: 999px;
-    font-size: .68rem; font-weight: 700; margin-left: 6px; vertical-align: 1px;
-  }
-  .badge.real { background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--accent-ink); }
-  .badge.sim  { background: color-mix(in srgb, var(--blue) 18%, transparent); color: var(--blue); }
-
-  .presets { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 14px; }
-  .preset {
-    appearance: none; cursor: pointer; font-family: inherit;
-    font-size: .8rem; padding: 6px 11px; border-radius: 6px;
-    border: 1px solid var(--line); background: var(--panel); color: var(--ink); transition: all .15s;
-  }
-  .preset:hover { border-color: var(--accent); }
-  .preset.sel { background: var(--accent); border-color: var(--accent); color: #fff; }
-
-  pre.out {
-    margin: 0; padding: 12px; border-radius: 8px; background: var(--code-bg);
-    font-size: .76rem; overflow: auto; white-space: pre; max-height: 260px;
-    font-family: ui-monospace, Menlo, monospace; line-height: 1.5;
-  }
-  table.mini { width: 100%; border-collapse: collapse; font-size: .8rem; margin-top: 10px; }
-  table.mini th, table.mini td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
-  table.mini th { color: var(--muted); font-weight: 600; font-size: .74rem; }
-  table.mini td.num { text-align: right; font-family: ui-monospace, Menlo, monospace; }
-  table.mini code { background: var(--code-bg); padding: 1px 5px; border-radius: 4px; }
-
-  canvas { display: block; width: 100%; }
-
-  /* ---- simulator ---- */
-  .sliders { display: grid; grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: 10px 16px; margin-bottom: 12px; }
-  .sliders label { font-size: .78rem; color: var(--muted); display: block; }
-  .sliders label b { color: var(--ink); font-family: ui-monospace, Menlo, monospace; font-size: .85rem; }
-  .sliders input { width: 100%; accent-color: var(--accent); }
-  .live { display: flex; gap: 10px; flex-wrap: wrap; margin: 10px 0; font-family: ui-monospace, Menlo, monospace; font-size: .8rem; }
-  .live > div { background: var(--code-bg); border-radius: 7px; padding: 6px 10px; }
-  .live .k { color: var(--muted); margin-right: 6px; font-family: inherit; }
-
-  /* ---- bar charts ---- */
-  .bars { font-size: .8rem; }
-  .bar-row { display: grid; grid-template-columns: 150px 1fr 90px; gap: 8px; align-items: center; margin: 5px 0; }
-  .bar-row .lbl { color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .bar-track { background: var(--code-bg); border-radius: 5px; height: 16px; position: relative; overflow: hidden; }
-  .bar-fill { height: 100%; border-radius: 5px; background: var(--accent); transition: width .6s cubic-bezier(.2,.8,.2,1); }
-  .bar-fill.warn { background: var(--warn); } .bar-fill.danger { background: var(--danger); }
-  .bar-fill.blue { background: var(--blue); } .bar-fill.violet { background: var(--violet); }
-  .bar-row .val { font-family: ui-monospace, Menlo, monospace; text-align: right; font-size: .76rem; }
-  .bar-row.sel .lbl { font-weight: 700; color: var(--accent-ink); }
-  .limit { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--danger); }
-
-  /* ---- state machine ---- */
-  svg text { font-family: ui-monospace, Menlo, monospace; }
-  .snode { cursor: pointer; }
-  .snode rect { fill: var(--panel); stroke: var(--line); stroke-width: 1.5; transition: all .2s; }
-  .snode:hover rect { stroke: var(--accent); }
-  .snode.sel rect { fill: var(--active-bg); stroke: var(--accent); stroke-width: 2.5; }
-  .snode text { fill: var(--ink); font-size: 13px; font-weight: 700; }
-  .sedge { stroke: var(--muted); stroke-width: 1.4; fill: none; }
-  .sedge.hot { stroke: var(--accent); stroke-width: 2.4; }
-  .elabel { fill: var(--muted); font-size: 10.5px; }
-  .elabel.hot { fill: var(--accent-ink); font-weight: 700; }
-</style>
+<title>스레드 모델 — 요청이 몰리면 서버 안에서는 무슨 일이 일어날까요</title>
+<link rel="stylesheet" href="../../visual-kit/kit.css">
 </head>
 <body>
-<div class="wrap">
+<main>
 
-<header>
-  <h1>스레드 모델 — Tomcat 대기열 · 가상 스레드 · WebFlux · nginx</h1>
-  <p>
-    <code>com.example.demo.notes.threads</code> 실습 기준 · 개념은 <a href="concept.md"><code>concept.md</code></a>,
-    실습은 <a href="runbook.md"><code>runbook.md</code></a> ·
-    <span class="badge real">실측</span> = 이 맥(i5-8259U, 8 논리코어, JDK 21.0.10)에서 실제로 잰 값,
-    <span class="badge sim">시뮬레이션</span> = 그 동작을 재현한 애니메이션
-  </p>
+<!-- ───────── 표지 ───────── -->
+<header class="cover">
+  <h1>요청이 몰리면<br>서버 안에서는 무슨 일이 일어날까요</h1>
+  <p class="lede">요청 하나가 스레드 하나를 붙잡는 순간부터, 기다리는 동안 그 스레드를 놓아 주는 방법까지 한 장면씩 따라가요. Tomcat 대기열 · 가상 스레드 · WebFlux · nginx 이야기예요.</p>
+  <nav class="chips" data-auto></nav>
+  <p class="readtime" data-readtime></p>
+  <p class="small muted">먼저 읽으면 좋은 것: <a href="concept.md#2-자바-스레드-기초">스레드 기초 · 경쟁 조건(노트 2절)</a> · <a href="../basics/02-os.md#3-2-스레드--프로세스-안의-실행-흐름">기초 02 운영체제 — 스레드 · 블로킹</a> · <a href="../basics/04-network.md#5-백로그--서버가-아직-못-받은-연결">기초 04 네트워크 — 백로그</a> · <a href="../basics/06-concurrency.md#2-경쟁-조건--400만-번-더했는데-111만">기초 06 동시성 — 경쟁 조건</a></p>
 </header>
 
-<div class="tabs" role="tablist">
-  <button class="tab" role="tab" aria-selected="true"  data-panel="p-sim">Tomcat 대기열 시뮬레이터</button>
-  <button class="tab" role="tab" aria-selected="false" data-panel="p-model">MVC · 가상 · WebFlux</button>
-  <button class="tab" role="tab" aria-selected="false" data-panel="p-pin">가상 스레드 &amp; pinning</button>
-  <button class="tab" role="tab" aria-selected="false" data-panel="p-c10k">C10K</button>
-  <button class="tab" role="tab" aria-selected="false" data-panel="p-nginx">nginx 역할 4가지</button>
-  <button class="tab" role="tab" aria-selected="false" data-panel="p-state">스레드 상태 · 경쟁 조건</button>
+<!-- ───────── 1장 ───────── -->
+<h2 id="ch1" data-short="칸 2 · 요청 6"><span class="step">1장</span>워커 2칸에 요청 6개가 오면</h2>
+<p>Spring MVC는 Tomcat 위에서 돌아요. Tomcat은 요청이 오면 <b>워커 스레드</b> 하나를 붙여 줘요. 요청 하나를 맡아 처리하는 스레드예요.</p>
+<p>워커 스레드를 일부러 <b>2개</b>로 줄인 서버에, 2초 걸리는 요청 6개를 한꺼번에 보내 봤어요. 어떻게 될까요?</p>
+<div class="choices" id="p1">
+  <button data-v="fail">2개만 성공하고 4개는 실패해요</button>
+  <button data-v="wave">다 성공하지만 2개씩 차례로 끝나요</button>
+  <button data-v="all">6개 다 2초 만에 끝나요</button>
+</div>
+<p class="readout" id="p1n">하나를 골라 두면, 장면 뒤에서 실제 결과와 비교해 드려요.</p>
+
+<h3>그림 읽는 법</h3>
+<p>이 글의 그림은 끝까지 같은 기호를 써요.</p>
+<div class="legend">
+  <span class="sw c1"></span><span><b class="c1">파란 공</b> — 요청 하나. 4장부터는 그 요청을 맡은 가상 스레드도 같은 공이에요</span>
+  <span class="sw cell quiet"></span><span><b>칸</b> — 일하는 스레드 하나(OS 스레드). Tomcat 워커 · 가상 스레드를 태우는 캐리어 · WebFlux 이벤트 루프가 모두 칸이에요. 칸이 차오르는 높이는 그 요청이 얼마나 진행됐는지예요</span>
+  <span class="sw wait"></span><span><b class="wait">줄</b> — 빈 칸이 없어서 기다리는 요청</span>
+  <span class="sw ring c1"></span><span><b>점선 · 빈 공</b> — 칸을 쓰지 않고 기다리는 것(연결을 다시 시도하는 요청, 힙에서 잠든 가상 스레드)</span>
+  <span class="sw ok"></span><span><b class="ok">초록</b> — 응답 완료</span>
+  <span class="sw bad"></span><span><b class="bad">빨강 ×</b> — 실패(연결 시간 초과 등). 성공은 꽉 찬 초록 공, 실패는 × 모양이에요</span>
+  <span class="sw c2"></span><span><b class="c2">분홍 공</b> — 6장에서만 나오는 "끼어든 빠른 요청"</span>
 </div>
 
-<!-- ============================ TAB 1: simulator ============================ -->
-<section class="panel" id="p-sim" role="tabpanel">
-  <div class="why">
-    <div><h4>무엇을 확인하나</h4>
-      요청이 <b>OS backlog(acceptCount) → Tomcat 연결 → executor 큐 → 워커 스레드</b> 순으로 어디서 기다리는지.
-      스레드가 모자라면 <b>executor 큐</b>에서, 연결 수(max-connections)까지 차면 <b>OS backlog</b>에서, 그것마저 차면 SYN 이 버려진다.
-      <span class="rb">runbook ③ 풀 고갈 · ④ acceptCount</span></div>
-    <div><h4>왜 이런 결과인가</h4>
-      acceptCount 는 "스레드가 바쁠 때의 대기열"이 <b>아니다</b> — Tomcat 이 아직 <code>accept()</code> 하지 않은 연결의 커널 대기열(listen backlog)이다.
-      backlog 가 차면 macOS 는 <b>RST 없이 SYN 을 조용히 버리고</b>, 클라이언트는 재전송하다 connect timeout 으로 실패한다.</div>
+<figure>
+  <div class="actions">
+    <button class="primary" data-play="s1">▶ 재생</button>
+    <button data-reset="s1">처음으로</button>
   </div>
+  <canvas id="s1"></canvas>
+  <div class="readout" id="s1-r"></div>
+  <figcaption>칸에 들어간 요청은 2초 동안 그냥 기다려요. 그 사이 칸은 아무것도 못 해요. 나머지는 줄에서 차례를 기다려요. <span class="tag model">모형</span></figcaption>
+</figure>
 
-  <div class="presets" id="sim-presets"></div>
-  <div class="sliders" id="sim-sliders"></div>
-  <div class="controls">
-    <button class="btn primary" id="sim-start">▶ 요청 발사</button>
-    <button class="btn" id="sim-reset">↺ 리셋</button>
-    <span class="hint">속도</span>
-    <span id="sim-speed"></span>
-    <span class="hint" id="sim-clock">t = 0.00s</span>
-  </div>
-
-  <div class="card" style="padding:12px">
-    <canvas id="sim-cv"></canvas>
-    <div class="live">
-      <div><span class="k">TomcatPoolMonitor</span><span id="sim-pool">[pool] busy=0/2  queued=0  connections=1/8192</span></div>
-      <div><span class="k">netstat -Lan</span><span id="sim-net">0/0/100  *.8081</span></div>
-    </div>
-    <div class="hint">● 회색 = 아직 안 보냄 · <span style="color:var(--warn)">●</span> SYN 시도/재전송 대기 · <span style="color:var(--blue)">●</span> 대기 중 ·
-      <span style="color:var(--accent-ink)">●</span> 처리 중(호 = 진행률) · <span style="color:var(--danger)">✕</span> connect timeout</div>
-  </div>
-
-  <div class="split even">
-    <div class="card"><h3>시뮬레이션 결과 <span class="badge sim">시뮬레이션</span></h3>
-      <pre class="out" id="sim-result">요청을 발사하면 load.sh 와 같은 형식으로 결과가 나온다.</pre>
-      <h3 style="margin-top:12px">이벤트 로그</h3>
-      <pre class="out" id="sim-log" style="max-height:180px"></pre>
-    </div>
-    <div class="card"><h3>실측 (runbook) <span class="badge real">실측</span></h3>
-      <pre class="out" id="sim-real">프리셋을 고르면 runbook 의 실제 출력이 여기 뜬다.</pre>
-      <div class="note" id="sim-note"></div>
-      <div class="note warn"><b>connections 가 요청 수 +1 인 이유</b> — Tomcat Acceptor 는 <code>accept()</code> 를 부르기 <b>전에</b>
-        LimitLatch 자리를 하나 먼저 잡는다. 그래서 놀 때도 <code>connections=1</code>, 요청 6개면 <code>7/8192</code>.
-        한도에 닿으면 그 "미리 잡기"가 막히므로 <code>2/2</code> 처럼 한도와 같아진다.</div>
-    </div>
-  </div>
-</section>
-
-<!-- ============================ TAB 2: models ============================ -->
-<section class="panel" id="p-model" role="tabpanel" hidden>
-  <div class="why">
-    <div><h4>무엇을 확인하나</h4>
-      똑같이 "1초 블로킹 대기" 요청 <b>100개 동시</b>를 여섯 가지 실행 모델로 처리했을 때 걸린 시간과 <b>OS 스레드 수</b>.
-      <span class="rb">runbook ⑥ MVC·가상·WebFlux 비교</span></div>
-    <div><h4>왜 이런 결과인가</h4>
-      MVC 는 요청 1개 = OS 스레드 1개를 대기 내내 쥔다. 가상 스레드는 대기하는 동안 캐리어(OS 스레드)를 놓는다.
-      WebFlux 는 애초에 기다리는 동안 아무 스레드도 안 쓴다 — 단, 이벤트 루프에서 블로킹하면 <b>최악</b>이 된다.</div>
-  </div>
-  <div class="presets" id="md-presets"></div>
-  <div class="controls">
-    <button class="btn primary" id="md-play">▶ 재생</button>
-    <span class="hint" id="md-clock">t = 0.0s</span>
-    <span class="hint">위: OS 스레드(칸 하나 = 스레드 하나) · 아래: 요청 100개(줄 하나 = 요청 하나, 연한 색 = 기다림, 진한 색 = 처리 중)</span>
-  </div>
-  <div class="split">
-    <div class="card" style="padding:12px"><canvas id="md-cv"></canvas></div>
-    <div>
-      <div class="card"><h3 id="md-title"></h3><pre class="out" id="md-real"></pre><div class="note" id="md-note"></div></div>
-    </div>
-  </div>
-  <div class="grid2">
-    <div class="card bars"><h3>전체 소요 시간 <span class="badge real">실측</span></h3><div id="md-bar-time"></div></div>
-    <div class="card bars"><h3>측정 직후 platformThreads (OS 스레드) <span class="badge real">실측</span></h3><div id="md-bar-thr"></div></div>
-  </div>
-  <div class="note">스레드가 바뀌는 순간 (WebFlux <code>/reactive/delay?ms=500</code>, <span class="badge real">실측</span>):
-    <code>delayed 500ms (accepted on reactor-http-nio-4, resumed on parallel-1)</code> — 요청을 받은 스레드와 응답을 만든 스레드가 다르다.
-    기다리는 0.5초 동안은 어느 스레드도 이 요청을 들고 있지 않았다는 뜻.</div>
-</section>
-
-<!-- ============================ TAB 3: pinning ============================ -->
-<section class="panel" id="p-pin" role="tabpanel" hidden>
-  <div class="why">
-    <div><h4>무엇을 확인하나</h4>
-      가상 스레드가 <code>sleep</code>(블로킹) 할 때 캐리어에서 <b>내려오는지(unmount)</b>, 아니면 <b>붙박이(pinning)</b>가 되는지.
-      요청마다 락 객체가 달라서 <b>서로 기다릴 이유는 없다</b> — 그런데도 줄을 서면 원인은 pinning.
-      <span class="rb">runbook ⑦ pinning</span></div>
-    <div><h4>왜 이런 결과인가</h4>
-      JDK 21 은 <code>synchronized</code> 블록 안에서 블로킹하면 가상 스레드를 캐리어에서 떼어낼 수 없다(모니터가 OS 스레드에 묶임).
-      캐리어는 코어 수 = 8개라 8개씩 파도. <code>ReentrantLock</code> 은 unmount 가 되므로 20개가 한 번에.
-      JDK 24(JEP 491)부터 synchronized pinning 은 사라졌지만 이 프로젝트는 JDK 21 이다.</div>
-  </div>
-  <div class="presets" id="pin-presets"></div>
-  <div class="controls">
-    <button class="btn primary" id="pin-play">▶ 재생</button>
-    <span class="hint" id="pin-clock">t = 0.00s</span>
-  </div>
-  <div class="card" style="padding:12px"><canvas id="pin-cv"></canvas></div>
-  <div class="card"><h3>실측 <span class="badge real">실측</span></h3><pre class="out" id="pin-real"></pre><div class="note" id="pin-note"></div></div>
-</section>
-
-<!-- ============================ TAB 4: C10K ============================ -->
-<section class="panel" id="p-c10k" role="tabpanel" hidden>
-  <div class="why">
-    <div><h4>무엇을 확인하나</h4>
-      "동시에 대기 중인 작업 N개"를 플랫폼 스레드와 가상 스레드로 각각 몇 개까지 띄울 수 있는지 (<code>PlatformVsVirtualDemo</code>).
-      <span class="rb">runbook ② C10K</span></div>
-    <div><h4>왜 이런 결과인가</h4>
-      플랫폼 스레드 = OS 스레드 1:1. macOS 는 프로세스당 <code>kern.num_taskthreads=2048</code> 이 한도라 2,021번째에서
-      <code>pthread_create</code> 가 EAGAIN — 힙이 아니라 <b>OS 가 거절</b>해서 나는 OOM 이다. 가상 스레드는 힙의 객체라 100만 개도 캐리어 8개로 돈다.</div>
-  </div>
-  <div class="controls">
-    <button class="btn primary" id="c10k-play">▶ 플랫폼 스레드 생성 재생</button>
-    <span class="hint">칸 하나 = OS 스레드 하나 (2,048칸 = macOS 프로세스당 한도)</span>
-  </div>
-  <div class="split">
-    <div class="card" style="padding:12px"><canvas id="c10k-cv"></canvas>
-      <pre class="out" id="c10k-out" style="margin-top:10px"></pre></div>
-    <div>
-      <div class="card bars"><h3>동시 작업 수 (로그 스케일) <span class="badge real">실측</span></h3><div id="c10k-bars"></div>
-        <div class="hint" style="margin-top:6px">빨간 선 = 2,048 (macOS 프로세스당 스레드 한도)</div></div>
-      <div class="card bars"><h3>그때 쓴 OS 스레드 수 <span class="badge real">실측</span></h3><div id="c10k-os"></div></div>
-    </div>
-  </div>
-  <div class="card"><h3>측정값 <span class="badge real">실측</span></h3>
-    <table class="mini">
-      <tr><th>모드</th><th>목표</th><th>결과</th><th>생성 시간</th><th>모두 끝날 때까지</th><th>OS 스레드</th></tr>
-      <tr><td>platform</td><td class="num">1,000</td><td>성공</td><td class="num">99ms</td><td>—</td><td class="num">1,006</td></tr>
-      <tr><td>platform</td><td class="num">10,000</td><td style="color:var(--danger)"><b>2,021번째에서 OOM</b></td><td>—</td><td>—</td><td class="num">2,026</td></tr>
-      <tr><td>virtual</td><td class="num">10,000</td><td>성공</td><td class="num">57ms</td><td class="num">1,096ms</td><td class="num">15</td></tr>
-      <tr><td>virtual</td><td class="num">100,000</td><td>성공</td><td class="num">421ms</td><td class="num">1,491ms</td><td class="num">15</td></tr>
-      <tr><td>virtual</td><td class="num">1,000,000</td><td>성공</td><td class="num">1,362ms</td><td class="num">12,228ms</td><td class="num">15</td></tr>
-    </table>
-    <div class="note">가상 스레드는 모두 1초 잠든다 → 이상적이면 전부 ≈1초에 끝난다. 10만 개까지는 거의 그렇고(1.5초), 100만 개는 객체 생성 · GC · 스케줄링 비용이 보이기 시작한다(12.2초).
-      그래도 캐리어는 늘 <b>8개</b>. 실행 중인 가상 스레드의 <code>toString()</code>: <code>VirtualThread[#23]/runnable@ForkJoinPool-1-worker-3</code></div>
-  </div>
-</section>
-
-<!-- ============================ TAB 5: nginx ============================ -->
-<section class="panel" id="p-nginx" role="tabpanel" hidden>
-  <div class="why">
-    <div><h4>무엇을 확인하나</h4>
-      Tomcat 앞에 nginx(OrbStack 컨테이너 <code>nginx:alpine</code>, 1.31.10)를 세웠을 때의 네 가지 역할 — 특히 <b>느린 클라이언트</b>가 Tomcat 스레드를 붙잡는 문제를 nginx 가 어떻게 끊는지.
-      <span class="rb">runbook ⑤ 느린 클라이언트 &amp; nginx</span></div>
-    <div><h4>왜 이런 결과인가</h4>
-      Tomcat NIO 는 <b>헤더</b>는 Poller 가 워커 없이 받아 주지만, 서블릿이 <b>본문</b>을 읽는 순간부터는 워커 스레드가 블로킹된다.
-      nginx 는 <code>proxy_request_buffering on</code>(기본값)으로 본문을 끝까지 받아 둔 뒤 한 번에 넘기므로 Tomcat 은 1–2ms 만 쓴다.</div>
-  </div>
-  <div class="presets" id="ng-presets"></div>
-  <div class="controls">
-    <button class="btn primary" id="ng-play">▶ 재생</button>
-    <span class="hint" id="ng-clock">t = 0.0s</span>
-    <span class="hint">느린 클라이언트 2개(1초에 1바이트 × 10바이트, POST /threads/upload) + 1.5초 뒤 빠른 GET 1개, Tomcat 스레드 2개</span>
-  </div>
-  <div class="split">
-    <div class="card" style="padding:12px"><canvas id="ng-cv"></canvas></div>
-    <div class="card"><h3>실측 <span class="badge real">실측</span></h3><pre class="out" id="ng-real"></pre><div class="note" id="ng-note"></div></div>
-  </div>
-  <div class="grid2">
-    <div class="card"><h3>① 정적 파일 <span class="badge real">실측</span></h3>
-      <pre class="out">$ curl -si localhost:8090/static/hello.txt
-HTTP/1.1 200 OK
-Server: nginx/1.31.10
-static file served by nginx — Tomcat 은 이 요청을 모른다
-
-Tomcat 로그 증가: 8081 +0줄</pre>
-      <div class="note"><code>location /static/</code> 은 nginx 가 디스크에서 바로 준다. Tomcat 스레드 0개.</div></div>
-    <div class="card bars"><h3>② 로드밸런싱 (라운드로빈) <span class="badge real">실측</span></h3>
-      <pre class="out">instance=:8081 …
-instance=:8083 …
-instance=:8081 …
-instance=:8083 …</pre>
-      <div class="hint" style="margin:8px 0 2px">2초 요청 8개 동시 — 걸린 시간</div>
-      <div class="bar-row"><span class="lbl">Tomcat 직접 (스레드 2)</span><div class="bar-track"><div class="bar-fill warn" style="width:98.8%"></div></div><span class="val">8.1s · 2/2/2/2</span></div>
-      <div class="bar-row"><span class="lbl">nginx → 2대 (2+2)</span><div class="bar-track"><div class="bar-fill" style="width:50%"></div></div><span class="val">4.1s · 4/4</span></div></div>
-    <div class="card"><h3>③ 느린 클라이언트 방어 <span class="badge real">실측</span></h3>
-      <table class="mini">
-        <tr><th></th><th>Tomcat 스레드가 본문 읽기에 묶인 시간</th><th>빠른 요청</th></tr>
-        <tr><td>느린 <b>본문</b> · 직접</td><td class="num" style="color:var(--danger)">10,032ms</td><td class="num" style="color:var(--danger)">8.6s</td></tr>
-        <tr><td>느린 <b>본문</b> · nginx 경유</td><td class="num">1–2ms</td><td class="num">0.005s</td></tr>
-        <tr><td>느린 <b>헤더</b> · 직접</td><td>0 (Poller 가 받음)</td><td class="num">0.003s</td></tr>
-      </table>
-      <div class="note warn">Tomcat NIO 혼자서도 느린 <b>헤더</b>는 막아 준다. 못 막는 건 느린 <b>본문</b> — 그게 nginx 의 몫.</div></div>
-    <div class="card"><h3>④ SSL 종료 <span class="badge real">실측</span></h3>
-      <pre class="out">client ──TLSv1.3──▶ nginx :443 ──평문 http──▶ Tomcat :8081
-
-$ curl -sk https://localhost:8443/threads/whoami
-instance=:8081  tomcatSaw=http://localhost
-  X-Forwarded-For=192.168.215.1  X-Forwarded-Proto=https</pre>
-      <div class="note">인증서 · 핸드셰이크는 nginx 가. Tomcat 은 <code>http</code> 로 받았다고 보지만 헤더로 원래 <code>https</code> 였음을 안다.</div></div>
-  </div>
-</section>
-
-<!-- ============================ TAB 6: states ============================ -->
-<section class="panel" id="p-state" role="tabpanel" hidden>
-  <div class="why">
-    <div><h4>무엇을 확인하나</h4>
-      <code>Thread.State</code> 6가지를 실제로 하나씩 만들어 본 결과(<code>ThreadStateDemo</code>)와, 공유 변수를 여러 스레드가 고칠 때의 경쟁 조건(<code>RaceConditionDemo</code>).
-      <span class="rb">runbook ① basics</span></div>
-    <div><h4>왜 이런 결과인가</h4>
-      jstack 에서 Tomcat 워커가 <code>TIMED_WAITING (sleeping)</code> 으로 보이는 게 바로 "스레드를 쥔 채 기다리는" 상태다.
-      <code>count++</code> 는 읽기 → 더하기 → 쓰기 세 단계라 끼어들면 증가분이 사라진다.</div>
-  </div>
-  <div class="split">
-    <div class="card"><h3>상태를 클릭</h3><svg id="st-svg" viewBox="0 0 600 310" width="100%"></svg></div>
-    <div class="card"><h3 id="st-title"></h3><div id="st-detail"></div></div>
-  </div>
-  <div class="card bars"><h3>경쟁 조건 — 스레드 4개 × 1,000,000번 증가 (기대값 4,000,000) <span class="badge real">실측</span></h3>
-    <div id="race-bars"></div>
-    <div class="note">보호 없음은 매번 결과가 다르다(잃어버린 증가 210만~300만). <code>synchronized</code> 는 모니터 락 경합 때문에, <code>AtomicInteger</code>(CAS)보다 약 3배 느리다.</div>
-  </div>
-</section>
-
+<div class="reveal" id="r1">
+  <div class="kicker">실제로 돌려 본 결과 <span class="tag real">실측</span></div>
+  <div class="big">6.1초</div>
+  <p data-verdict></p>
 </div>
 
+<p>Spring MVC는 <b>요청 하나에 스레드 하나</b>(thread-per-request)예요. 응답을 다 쓸 때까지 그 스레드는 그 요청 전용이에요. 컨트롤러가 DB나 외부 API를 2초 기다리면, 스레드도 2초 동안 아무것도 못 해요.</p>
+<p>그래서 계산은 간단해요. 숫자를 좌우로 끌어 보세요.</p>
+<p class="sentence">
+  요청 <span class="knob" id="kN" data-min="1" data-max="40" data-step="1" data-label="동시 요청 수">6</span>개가 한꺼번에 오고,
+  칸이 <span class="knob" id="kT" data-min="1" data-max="20" data-step="1" data-label="워커 칸 수">2</span>개,
+  하나가 <span class="knob" id="kD" data-min="0.5" data-max="5" data-step="0.5" data-label="요청 하나의 시간(초)">2.0</span>초면
+</p>
+<figure>
+  <canvas id="w1"></canvas>
+  <div class="formula" id="w1f"></div>
+  <figcaption>칸이 다 차면 나머지는 줄을 서고, 칸 수만큼씩 파도처럼 끝나요. <span class="tag calc">계산</span></figcaption>
+</figure>
+<p class="small muted">요청이 한꺼번에가 아니라 꾸준히 들어올 때의 계산(리틀의 법칙)은 <a href="../resilience/visual.html">외부 호출 · 장애 전파 페이지</a>에서 다뤄요.</p>
+
+<h3>칸을 늘리면 되지 않을까요?</h3>
+<p>1초 걸리는 요청 100개를 칸 수만 바꿔 가며 보냈어요. 마지막 칸은 Tomcat 밖에서 "기다리기만 하는 스레드"를 1만 개 만들어 본 별도 실험이에요.</p>
+<div class="multiples cols-4">
+  <figure>
+    <h3>칸 2</h3><p class="sub">2개씩 차례로</p>
+    <canvas id="m1a"></canvas>
+    <div class="result"><div><strong id="m1a-v"></strong>전체 시간</div><div><span class="tag real">실측</span></div></div>
+    <p class="cost"><b>대가</b> — 마지막 요청이 한참 기다려요.</p>
+  </figure>
+  <figure>
+    <h3>칸 20</h3><p class="sub">20개씩 차례로</p>
+    <canvas id="m1b"></canvas>
+    <div class="result"><div><strong id="m1b-v"></strong>전체 시간</div><div><span class="tag real">실측</span></div></div>
+    <p class="cost"><b>대가</b> — 여전히 줄이 생겨요.</p>
+  </figure>
+  <figure>
+    <h3>칸 200 (기본값)</h3><p class="sub">100개가 한 번에 칸을 잡아요</p>
+    <canvas id="m1c"></canvas>
+    <div class="result"><div><strong id="m1c-v"></strong>전체 시간</div><div><span class="tag real">실측</span></div></div>
+    <p class="cost"><b>대가</b> — 기다리는 요청마다 칸 하나예요. 스레드마다 스택 메모리를 예약하고, 전환 비용이 늘고, 무엇보다 뒷단(DB 커넥션 풀)이 먼저 바닥나요.</p>
+  </figure>
+  <figure>
+    <h3>칸 1만?</h3><p class="sub">플랫폼 스레드만 만들어 보는 별도 실험</p>
+    <canvas id="m1d"></canvas>
+    <div class="result"><div><strong id="m1d-v"></strong>에서 실패</div><div><span class="tag real">실측</span></div></div>
+    <p class="cost"><b>대가</b> — OS가 더는 스레드를 안 만들어 줘요. 이름은 <code>OutOfMemoryError</code>지만 힙이 모자란 게 아니에요.</p>
+  </figure>
+</div>
+<p class="readout" id="m1calc"></p>
+<p>칸을 늘리는 데는 한도가 있어요. 이 맥은 프로세스 하나가 만들 수 있는 스레드 수에서 막혔어요. 동시 연결 1만 개를 어떻게 받을지의 문제를 <b>C10K</b>라고 해요. <a class="tag lit" href="http://www.kegel.com/c10k.html">문헌</a> 기다리는 동안 칸을 놓아 주는 방법은 4장에서 볼게요.</p>
+<p class="small"><b>실무에서는</b> — 스레드 덤프(<code>jstack</code>)에 <code>TIMED_WAITING (sleeping)</code>인 워커가 잔뜩 보이면 바로 이 장면이에요. 일은 안 하고 기다리면서 칸을 쥐고 있는 거예요.</p>
+<details>
+  <summary>서버 로그 · 스레드 덤프 · 세부 숫자</summary>
+  <pre>23:30:49.715 [nio-8081-exec-2] slow   start  2000ms  on http-nio-8081-exec-2
+23:30:49.716 [nio-8081-exec-1] slow   start  2000ms  on http-nio-8081-exec-1
+23:30:49.871 [pool-monitor] [pool] busy=2/2  queued=4  connections=7/8192</pre>
+  <ul>
+    <li>그 순간 <code>jstack</code>을 뜨면 두 스레드 모두 <code>TIMED_WAITING (sleeping) at SlowController.slow(...)</code>예요.</li>
+    <li>자바의 <code>RUNNABLE</code>은 "CPU에서 도는 중"과 "실행 대기"를 구분하지 않아요. 소켓 읽기에서 막힌 스레드도 <code>RUNNABLE</code>로 보여요.</li>
+    <li>부하 중 OS 스레드 전체 수는 칸 2 · 20 · 200에서 16 · 35 · 116개였어요. 워커 칸에 JVM이 따로 쓰는 기본 스레드(GC 등)가 더해진 수라서 그림의 칸과는 달라요.</li>
+    <li>플랫폼 스레드 실험: 1,000개는 성공(99ms). 10,000개는 2,021번째에서 <code>OutOfMemoryError: unable to create native thread</code>, 그 순간 JVM 스레드 2,026개였어요. macOS의 프로세스당 스레드 한도 <code>kern.num_taskthreads=2048</code>에 걸려 <code>pthread_create</code>가 <code>EAGAIN</code>을 돌려준 거예요. 2,026은 작업 2,020개 + JVM 내부 스레드 6개예요 <span class="tag calc">계산</span>. Linux는 <code>ulimit -u</code> · <code>threads-max</code> · 스레드 스택 메모리에 걸려요.</li>
+  </ul>
+</details>
+
+<!-- ───────── 2장 ───────── -->
+<h2 id="ch2" data-short="어디서 기다리나"><span class="step">2장</span>기다리는 4개는 어디에 있을까요</h2>
+<p>1장에서 워커 2칸이 다 찼을 때, 나머지 4개는 어딘가에서 기다렸어요. 어디였을까요?</p>
+<div class="choices" id="p2">
+  <button data-v="kernel" data-label="OS가 잡아 둔 줄">OS가 잡아 둔 줄 (acceptCount 대기열)</button>
+  <button data-v="queue" data-label="Tomcat 안의 줄">Tomcat 안의 줄 (executor 큐)</button>
+  <button data-v="refused" data-label="거절된다">거절돼서 클라이언트가 다시 보내요</button>
+</div>
+<p class="readout" id="p2n">고른 뒤 아래 그림을 한 단계씩 넘겨 보세요.</p>
+
+<figure id="f2">
+  <canvas id="f2cv"></canvas>
+  <figcaption>단계를 넘기면 그림 왼쪽, 지금까지 안 보이던 구역이 열려요. <span class="tag fig">그림</span></figcaption>
+</figure>
+
+<div class="reveal" id="r2">
+  <div class="kicker">그 순간 서버 로그 <span class="tag real">실측</span></div>
+  <div class="big word">queued=4</div>
+  <p data-verdict></p>
+</div>
+
+<p>Tomcat의 줄은 사실 세 개예요. 각자 다른 설정으로 조절되고, <span class="mark">꽉 찼을 때 증상이 전부 달라요</span>.</p>
+<ul>
+  <li><b>워커 칸</b> <code>server.tomcat.threads.max</code> — 기본 200. 다 차면 executor 큐로 가요.</li>
+  <li><b>Tomcat 안의 줄(executor 큐)</b> <code>threads.max-queue-capacity</code> — 기본 2,147,483,647. 사실상 안 차요. 응답이 느려질 뿐이에요.</li>
+  <li><b>연결</b> <code>server.tomcat.max-connections</code> — 기본 8192. 여기 닿아야 Tomcat이 새 연결 받기(<code>accept()</code>)를 멈춰요.</li>
+  <li><b>커널 대기열</b> <code>server.tomcat.accept-count</code> — 기본 100. Tomcat이 아직 안 받은 연결을 OS가 대신 잡아 두는 줄이에요. 이것까지 차면 3장이에요.</li>
+</ul>
+<p>Spring Boot 설정 설명은 acceptCount를 "모든 요청 처리 스레드가 사용 중일 때의 대기열"처럼 적어 두었어요. <a class="tag lit" href="https://docs.spring.io/spring-boot/appendix/application-properties/index.html#application-properties.server.server.tomcat.accept-count">문헌</a> 그래서 헷갈리기 쉬워요. 실제로는 <b>연결 수가 한도에 닿아야</b> 쓰이는 줄입니다.</p>
+<p>연결 수(8192)와 칸 수(200)가 다를 수 있는 건 <b>Poller</b> 덕분이에요. Poller는 연결 수천 개를 지켜보다가 요청이 다 도착한 것만 칸에 넘기는 감시 스레드예요. 응답 뒤에도 끊지 않고 쉬고 있는 연결(keep-alive)은 칸을 차지하지 않아요.</p>
+<details>
+  <summary>그래서 어떤 값을 만지나요</summary>
+  <ul>
+    <li>대부분은 <code>threads.max</code>만 봐요. 줄 두 개(executor 큐, 커널 대기열)는 느려진 걸 버티는 장치지 처리량을 늘리지 않아요.</li>
+    <li>executor 큐가 사실상 무제한이라, 응답이 느려지면 요청이 거절되지 않고 계속 쌓여요. 그러면 클라이언트 타임아웃이 먼저 터져요. 빨리 실패시키고 싶으면 <code>max-queue-capacity</code>를 줄이거나 앞단(nginx, 게이트웨이)에서 제한해요.</li>
+    <li>로그의 <code>connections=7</code>은 요청 6개 + 1이에요. Tomcat의 Acceptor가 다음 연결을 받기 전에 연결 카운터를 먼저 하나 올려 두거든요(<code>LimitLatch</code>). 한도에 닿으면 이 +1이 사라져요(3장의 <code>2/2</code>).</li>
+  </ul>
+  <table>
+    <tr><th>스레드</th><th class="r">개수</th><th>하는 일</th></tr>
+    <tr><td><code>http-nio-8081-Acceptor</code></td><td class="r">1</td><td><code>accept()</code>로 연결을 받아요. <code>max-connections</code>에 닿으면 멈춰요</td></tr>
+    <tr><td><code>http-nio-8081-Poller</code></td><td class="r">1</td><td>연결 수천 개를 지켜보다 요청 헤더가 다 온 연결만 워커에 넘겨요</td></tr>
+    <tr><td><code>http-nio-8081-exec-N</code></td><td class="r">threads.max</td><td>컨트롤러를 실행해요. 응답을 다 쓸 때까지 묶여요</td></tr>
+  </table>
+</details>
+
+<!-- ───────── 3장 ───────── -->
+<h2 id="ch3" data-short="꽉 차면"><span class="step">3장</span>연결까지 꽉 차면 어떻게 될까요</h2>
+<p>이번에는 줄을 일부러 작게 만들었어요. 칸 2 · 연결 한도 2 · 커널 대기열 2인 서버에 4초짜리 요청 10개를 보내요. 클라이언트는 연결이 맺어질 때까지 3초만 기다려요.</p>
+<p>칸 2개, 커널 대기열 2개에 들어가고 남는 6개는 어떻게 될까요?</p>
+<div class="choices" id="p3">
+  <button data-v="refused" data-label="바로 Connection refused">바로 <code>Connection refused</code>로 실패해요</button>
+  <button data-v="timeout" data-label="기다리다 Timeout">응답 없이 기다리다 Timeout으로 실패해요</button>
+  <button data-v="all" data-label="결국 다 처리">늦더라도 결국 다 처리돼요</button>
+</div>
+<p class="readout" id="p3n">하나를 골라 두면, 장면 뒤에서 비교해 드려요.</p>
+
+<figure>
+  <div class="actions">
+    <button class="primary" data-play="s3">▶ 재생</button>
+    <button data-speed="s3">2배속</button>
+    <button data-reset="s3">처음으로</button>
+  </div>
+  <canvas id="s3"></canvas>
+  <div class="readout" id="s3-r"></div>
+  <figcaption>맨 위는 아직 연결도 못 맺은 요청이에요. 연결하자는 첫 인사(SYN)를 보냈다가 대답이 없어 다시 보내기를 반복해요. 노랗게 깜빡이는 순간이 다시 보낸 SYN이 버려진 때예요. <span class="tag model">모형</span></figcaption>
+</figure>
+
+<div class="reveal" id="r3">
+  <div class="kicker">실제로 돌려 본 결과 <span class="tag real">실측</span></div>
+  <div class="big"><span class="bad">10개 중 6개</span> 연결 실패</div>
+  <p data-verdict></p>
+</div>
+
+<pre class="err">Failed to connect to localhost port 8081 after N ms: Timeout was reached (6건)</pre>
+<p>macOS는 커널 대기열이 꽉 차면 새 SYN을 <b>조용히 버려요</b>. "거절"(RST)도, "좋아"(SYN-ACK)도 답하지 않아요. 클라이언트는 서버가 대답이 없으니 SYN을 다시 보내며 기다리다가 3초에 포기해요. <a href="../basics/04-network.md#4-tcp--연결을-맺고-끊는-법">기초 04 — TCP 연결</a></p>
+<p><code>Connection refused</code>는 <b>아무도 그 포트를 듣고 있지 않을 때</b>(서버가 죽었거나 아직 안 떴을 때) 나는 에러예요. 증상만 보고 둘을 구분할 수 있어야 해요.</p>
+<p>몇 개가 어디로 가는지는 숫자로 따라갈 수 있어요. 끌어 보세요.</p>
+<p class="sentence">
+  칸 <span class="knob" id="cT" data-min="1" data-max="10" data-step="1" data-label="워커 칸 수">2</span> ·
+  연결 한도 <span class="knob" id="cM" data-min="1" data-max="20" data-step="1" data-label="연결 한도">2</span> ·
+  커널 대기열 <span class="knob" id="cA" data-min="1" data-max="10" data-step="1" data-label="커널 대기열 크기">2</span> ·
+  요청 <span class="knob" id="cN" data-min="1" data-max="30" data-step="1" data-label="동시 요청 수">10</span>개
+</p>
+<figure>
+  <canvas id="c3"></canvas>
+  <div class="verdict" id="c3v"></div>
+  <figcaption>Tomcat이 받는 연결은 연결 한도까지예요. 그중 칸 수만큼이 칸에, 나머지는 Tomcat 안의 줄에 서요. 그다음 커널 대기열이 차고, 남은 요청은 들어갈 곳이 없어요. <span class="tag calc">계산</span></figcaption>
+</figure>
+
+<h3>클라이언트가 끝까지 기다리면 어떨까요?</h3>
+<p>같은 실험을 연결 시간 제한 없이 다시 돌렸어요. 줄 하나가 칸 하나예요.</p>
+<div class="multiples cols-2">
+  <figure>
+    <h3>① 3초만 기다림</h3><p class="sub">연결이 3초 안에 안 맺어지면 포기해요.</p>
+    <canvas id="m3a"></canvas>
+    <div class="result"><div><strong id="m3a-v"></strong>전체 시간</div><div><span class="tag real">실측</span></div></div>
+    <p class="cost"><b>대가</b> — 6개는 연결 자체가 안 돼요.</p>
+  </figure>
+  <figure>
+    <h3>② 끝까지 기다림</h3><p class="sub">SYN을 계속 다시 보내다가 자리가 나면 들어가요.</p>
+    <canvas id="m3b"></canvas>
+    <div class="result"><div><strong id="m3b-v"></strong>전체 시간</div><div><span class="tag real">실측</span></div></div>
+    <p class="cost"><b>대가</b> — 칸이 비었는데도 마지막 2개는 한참 뒤에야 들어와요. 칸이 노는 시간이 생겨요.</p>
+  </figure>
+</div>
+<p>②는 10개 모두 성공했지만, 16초에 칸이 비었는데 마지막 2개는 19초에야 시작했어요. SYN을 다시 보내는 간격이 <b>보낼수록 벌어지거든요</b>(지수 백오프). 서버에 자리가 나도 클라이언트는 다음 재시도 때까지 몰라요. 커널 대기열이 넘치면 "조금 늦는" 게 아니라 <span class="mark">초 단위로 튀는 지연</span>이 생겨요.</p>
+<details>
+  <summary>대기열 관찰 · 운영체제별 차이</summary>
+  <ul>
+    <li>0.5초마다 찍은 <code>netstat -Lan</code>이 <code>2/0/2</code>(qlen/incqlen/maxqlen)였어요. <code>maxqlen=2</code>는 accept-count 값이 그대로 커널의 <code>listen(fd, backlog)</code>로 넘어갔다는 증거예요.</li>
+    <li>macOS는 <code>kern.ipc.somaxconn</code>(기본 128)보다 큰 값을 잘라요. accept-count를 1000으로 올려도 소용없어요. Linux는 <code>net.core.somaxconn</code>이에요.</li>
+    <li>Linux도 기본값(<code>net.ipv4.tcp_abort_on_overflow=0</code>)에서는 비슷하게 패킷을 버려요. <code>1</code>로 바꾸면 RST를 보내 바로 실패시켜요. 운영 중에는 Linux <code>ss -lnt</code>의 Recv-Q(현재)/Send-Q(한도), macOS <code>netstat -Lan</code>으로 봐요.</li>
+    <li>서버 로그는 <code>[pool] busy=2/2  queued=0  connections=2/2</code>였어요. 한도에 닿아서 2장에서 본 +1이 없어요.</li>
+    <li>②에서 칸이 일을 시작한 시각: 0 · 4 · 8 · 12초, 16초에 칸이 빔, 19초에 마지막 2개 시작.</li>
+  </ul>
+</details>
+
+<h3>직접 해 보기</h3>
+<p>여기서부터는 정해진 길이 없어요. 실험 하나를 고르거나 값을 바꾸고 재생해 보세요. 실험을 고르면 실제로 잰 결과가 같이 나와요. ⓐ는 1장, ⓑ · ⓒ는 3장 비교의 ① · ②, ⓓ는 칸 2에 1초짜리 요청 100개예요.</p>
+<figure>
+  <div class="seg" id="xPre" role="group" aria-label="실험 고르기">
+    <button data-p="a" aria-pressed="false">ⓐ 1장</button>
+    <button data-p="b" aria-pressed="false">ⓑ 3장 ①</button>
+    <button data-p="c" aria-pressed="false">ⓒ 3장 ②</button>
+    <button data-p="d" aria-pressed="false">ⓓ 칸 2 · 100개</button>
+  </div>
+  <div class="controls">
+    <label for="xT">워커 칸</label><input id="xT" type="range" min="0" max="7" step="1"><output id="xTo" for="xT"></output>
+    <label for="xM">연결 한도</label><input id="xM" type="range" min="0" max="9" step="1"><output id="xMo" for="xM"></output>
+    <label for="xA">커널 대기열</label><input id="xA" type="range" min="0" max="6" step="1"><output id="xAo" for="xA"></output>
+    <label for="xN">요청 수</label><input id="xN" type="range" min="0" max="11" step="1"><output id="xNo" for="xN"></output>
+  </div>
+  <div class="actions">
+    <span class="small muted">연결 기다림</span>
+    <div class="seg" id="xC"><button data-v="3" aria-pressed="true">3초까지</button><button data-v="0">끝까지</button></div>
+  </div>
+  <div class="actions">
+    <button class="primary" data-play="x3">▶ 재생</button>
+    <button data-speed="x3">2배속</button>
+    <button id="xEnd">끝까지 바로</button>
+  </div>
+  <canvas id="x3"></canvas>
+  <div class="readout" id="x3-r"></div>
+  <pre id="xOut"></pre>
+  <p class="readout" id="xReal"></p>
+  <figcaption id="xCap"></figcaption>
+</figure>
+
+<!-- ───────── 4장 ───────── -->
+<h2 id="ch4" data-short="칸 놓기"><span class="step">4장</span>기다리는 동안 칸을 놓으면</h2>
+<p>1초 기다리는 요청 100개를 동시에 보내요. MVC(워커 200칸)에서는 100개가 각자 칸을 하나씩 쥔 채 1초 동안 잠들었어요.</p>
+<p>코드는 그대로 두고 설정 한 줄로 <b>가상 스레드</b>만 켜면, 칸을 쥔 채 잠든 요청은 몇 개일까요?</p>
+<div class="choices" id="p4">
+  <button data-v="100" data-label="똑같이 100개">똑같이 100개쯤</button>
+  <button data-v="8" data-label="코어 수만큼">코어 수(8개)쯤</button>
+  <button data-v="0" data-label="0개">0개</button>
+</div>
+<p class="readout" id="p4n">하나를 골라 두면, 장면 뒤에서 비교해 드려요.</p>
+
+<p><b>가상 스레드</b>는 JVM이 만드는 가벼운 스레드예요. 진짜 OS 스레드인 <b>캐리어</b>(그림의 칸)에 올라타서 달려요. 기다릴 일이 생기면 칸에서 <b>내려와</b>(unmount) 힙에 잠들어 있고, 칸은 다른 가상 스레드를 태워요.</p>
+<figure>
+  <div class="actions">
+    <button class="primary" data-play="s4">▶ 재생</button>
+    <button data-reset="s4">처음으로</button>
+  </div>
+  <canvas id="s4"></canvas>
+  <div class="readout" id="s4-r"></div>
+  <figcaption>위는 MVC, 아래는 가상 스레드예요. 가상 스레드의 캐리어 칸 7개는 이 실험 중 스레드 덤프에 보인 수예요. 빠르기는 실제보다 느리게 그렸어요. <span class="tag fig">그림</span></figcaption>
+</figure>
+
+<div class="reveal" id="r4">
+  <div class="kicker">부하 중 스레드 덤프 — 칸을 쥔 채 잠든 OS 스레드 <span class="tag real">실측</span></div>
+  <div class="big">0개</div>
+  <p data-verdict></p>
+</div>
+
+<p>MVC는 "동시에 기다리는 요청 수 = 필요한 칸 수"예요. 가상 스레드는 칸이 코어 수만큼이에요(이 맥은 8). 설정은 <code>spring.threads.virtual.enabled=true</code> 한 줄이에요. Tomcat이 요청마다 가상 스레드를 새로 만들고, 풀이 없으니 <code>threads.max</code>는 의미가 없어져요.</p>
+<p>기다리는 동안 칸을 놓는 방법은 하나 더 있어요. <b>WebFlux</b>는 <b>이벤트 루프</b>를 써요. 적은 스레드가 준비된 일만 돌아가며 처리하는 방식이에요. 같은 100개를 네 가지로 처리해 봤어요.</p>
+<div class="multiples cols-4">
+  <figure>
+    <h3>MVC 워커 200</h3><p class="sub">요청마다 칸 하나</p>
+    <canvas id="m4a"></canvas>
+    <div class="result"><div><strong id="m4a-v"></strong>전체 시간</div><div><span class="tag real">실측</span></div></div>
+    <p class="cost"><b>대가</b> — 기다리는 요청마다 칸을 하나씩 쥐어요.</p>
+  </figure>
+  <figure>
+    <h3>MVC + 가상 스레드</h3><p class="sub">코드 그대로, 설정 한 줄</p>
+    <canvas id="m4b"></canvas>
+    <div class="result"><div><strong id="m4b-v"></strong>전체 시간</div><div><span class="tag real">실측</span></div></div>
+    <p class="cost"><b>대가</b> — 락 안에서 기다리면 칸에서 못 내려올 때가 있어요(5장). 뒷단 한도는 그대로예요(<a href="../resilience/concept.md#7-3-가상-스레드는-해결책인가">외부 호출 노트 7-3</a>).</p>
+  </figure>
+  <figure>
+    <h3>WebFlux <code>Mono.delay</code></h3><p class="sub">논블로킹으로 기다림</p>
+    <canvas id="m4c"></canvas>
+    <div class="result"><div><strong id="m4c-v"></strong>전체 시간</div><div><span class="tag real">실측</span></div></div>
+    <p class="cost"><b>대가</b> — 코드를 전부 논블로킹으로 바꿔야 해요.</p>
+  </figure>
+  <figure>
+    <h3>WebFlux에서 <code>Thread.sleep</code></h3><p class="sub">이벤트 루프 위에서 막고 기다림</p>
+    <canvas id="m4d"></canvas>
+    <div class="result"><div><strong id="m4d-v" class="bad"></strong>전체 시간</div><div><span class="tag real">실측</span></div></div>
+    <p class="cost"><b>대가</b> — 루프가 전부 잠들어요. "칸 8개짜리 Tomcat"이 된 셈이에요.</p>
+  </figure>
+</div>
+<p>MVC와 WebFlux <code>delay</code>는 시간이 거의 같아요. 100개쯤은 스레드 100개로 충분히 버티거든요. 차이는 쓰는 스레드 수고, 동시 요청이 수천 개가 되면 이 차이가 결정적이 돼요. 그리고 <span class="mark">WebFlux에서 블로킹하면 MVC보다 훨씬 나빠요</span>.</p>
+
+<h3>그럼 1만 개는요?</h3>
+<p>1장에서 플랫폼 스레드는 1만 개를 못 만들었어요. 1초 자는 가상 스레드로는 어떨까요? 점 하나가 가상 스레드 1만 개예요.</p>
+<div class="multiples">
+  <figure>
+    <h3>가상 스레드 1만</h3>
+    <canvas id="m4e"></canvas>
+    <div class="result"><div><strong id="m4e-v"></strong>모두 끝날 때까지</div><div><span class="tag real">실측</span></div></div>
+  </figure>
+  <figure>
+    <h3>가상 스레드 10만</h3>
+    <canvas id="m4f"></canvas>
+    <div class="result"><div><strong id="m4f-v"></strong>모두 끝날 때까지</div><div><span class="tag real">실측</span></div></div>
+  </figure>
+  <figure>
+    <h3>가상 스레드 100만</h3>
+    <canvas id="m4g"></canvas>
+    <div class="result"><div><strong id="m4g-v"></strong>모두 끝날 때까지</div><div><span class="tag real">실측</span></div></div>
+  </figure>
+</div>
+<p>세 경우 모두 칸(캐리어)은 늘지 않았어요. 가상 스레드는 힙에 있는 객체라서, 잠들어 있는 동안 OS 스레드를 쓰지 않거든요. 다만 100만 개는 만들고 스케줄하고 치우는(GC) 비용이 쌓여서 12초가 걸렸어요. 공짜는 아니지만 차원이 달라요.</p>
+<details>
+  <summary>일곱 가지 설정 원본 표 · 관찰할 때 주의</summary>
+  <table>
+    <tr><th>설정 (1초 대기 × 100개)</th><th class="r">전체 시간</th><th>모양</th><th class="r">부하 중 OS 스레드</th><th>부하 중 잠든 스레드</th></tr>
+    <tr><td>MVC, <code>threads.max=200</code></td><td class="r">1.4s</td><td>100 한 번에</td><td class="r">116</td><td>100</td></tr>
+    <tr><td>MVC, <code>threads.max=20</code></td><td class="r">5.2s</td><td>20씩 5파도</td><td class="r">35</td><td>20</td></tr>
+    <tr><td>MVC, <code>threads.max=2</code></td><td class="r">50.6s</td><td>2씩 50파도</td><td class="r">16</td><td>2</td></tr>
+    <tr><td>MVC + 가상 스레드</td><td class="r">1.4s</td><td>100 한 번에</td><td class="r">25</td><td>0 (캐리어 7개)</td></tr>
+    <tr><td>WebFlux <code>Mono.delay</code></td><td class="r">1.5s</td><td>100 한 번에</td><td class="r">26</td><td>0</td></tr>
+    <tr><td>WebFlux, 이벤트 루프에서 <code>Thread.sleep</code></td><td class="r">13.2s</td><td>4 → 8씩 12파도</td><td class="r">26</td><td>이벤트 루프 8개 전부</td></tr>
+    <tr><td>WebFlux, <code>boundedElastic</code>으로 넘김</td><td class="r">2.1s</td><td>80 → 20</td><td class="r">105</td><td>80</td></tr>
+  </table>
+  <ul>
+    <li><b>WebFlux의 진짜 비용</b>은 끝까지 논블로킹이어야 한다는 거예요. JDBC · JPA는 블로킹이라 R2DBC로 바꿔야 하고, 쓰는 라이브러리가 하나라도 블로킹이면 13.2초가 돼요.</li>
+    <li>WebFlux에서는 요청을 받은 스레드와 이어서 처리한 스레드가 달라요(<code>accepted on reactor-http-nio-4, resumed on parallel-1</code>). 그래서 <code>ThreadLocal</code>(MDC 로그 추적, 트랜잭션 컨텍스트)이 저절로 따라오지 않아요.</li>
+    <li><code>boundedElastic</code>은 블로킹 코드를 위한 탈출구지만 결국 스레드 풀로 돌아간 거예요. 상한이 코어 × 10 = 80이라 100개 중 20개는 두 번째 파도예요.</li>
+    <li><b>가상 스레드는 <code>jstack</code>에 안 나와요.</b> 부하 중 <code>jstack</code>에는 캐리어 <code>ForkJoinPool-1-worker-*</code> 7개뿐이었어요. <code>jcmd &lt;pid&gt; Thread.dump_to_file -format=text &lt;파일&gt;</code>로 뜨면 <code>"tomcat-handler-204" virtual</code> 100개가 보여요. <code>ThreadMXBean.getThreadCount()</code>도 가상 스레드를 세지 않아요.</li>
+    <li>캐리어 수는 실행마다 5~8개로 달랐어요(런북 6-3).</li>
+    <li>가상 스레드 1만 · 10만 · 100만 실험에서 OS 스레드는 늘 15개, 캐리어 8개였어요. 생성 시간은 10만 421ms, 100만 1,362ms예요.</li>
+  </ul>
+  <table>
+    <tr><th>C10K에 대한 답</th><th>대표</th><th>아이디어</th><th>대가</th></tr>
+    <tr><td>이벤트 루프 + 논블로킹 I/O</td><td>nginx, Node.js, Netty/WebFlux</td><td>스레드 몇 개가 수만 연결을 돌봐요</td><td>코드 전체가 논블로킹이어야 해요</td></tr>
+    <tr><td>경량 스레드</td><td>Go 고루틴, Java 가상 스레드</td><td>스레드를 OS가 아니라 런타임이 관리해 싸게</td><td>pinning, 뒷단 한도는 여전해요</td></tr>
+    <tr><td>앞단에서 흡수</td><td>nginx 앞에 + Tomcat 뒤에</td><td>연결 · 느린 클라이언트는 nginx, 처리만 Tomcat</td><td>처리 중 블로킹 자체는 그대로예요</td></tr>
+  </table>
+</details>
+
+<!-- ───────── 5장 ───────── -->
+<h2 id="ch5" data-short="락 안에서 잠들기"><span class="step">5장</span>가상 스레드가 락 안에서 잠들면</h2>
+<p>가상 스레드 20개가 각자 <b>다른</b> 락을 잡고(<code>synchronized</code>), 그 안에서 1초 자요. 서로 기다릴 이유가 없어요. 몇 초 걸릴까요?</p>
+<div class="choices" id="p5">
+  <button data-v="1" data-label="약 1초">약 1초</button>
+  <button data-v="3" data-label="약 3초">약 3초</button>
+  <button data-v="20" data-label="약 20초">약 20초</button>
+</div>
+<p class="readout" id="p5n">고른 뒤 그림을 한 단계씩 넘겨 보세요.</p>
+
+<figure id="f5">
+  <canvas id="f5cv"></canvas>
+  <figcaption>빗금 칸은 가상 스레드가 칸에서 내려오지 못하고 붙은 채 잠든 거예요. 칸(캐리어)은 8개예요 — 이 실험에서 요청들이 탄 캐리어가 딱 8개였어요. <span class="tag fig">그림</span></figcaption>
+</figure>
+
+<div class="reveal" id="r5">
+  <div class="kicker">실제로 돌려 본 결과 <span class="tag real">실측</span></div>
+  <div class="big">3.1초</div>
+  <p data-verdict></p>
+</div>
+
+<p>JDK 21에서는 <code>synchronized</code> 블록 안에서 기다리면, 가상 스레드가 캐리어에 붙어 버려요. 이것을 <b>pinning</b>이라고 해요. 칸이 8개뿐이니 동시에 8개까지만 진행돼요. 락 경쟁이 없는데도 8개씩 줄을 선다면 원인은 pinning이에요.</p>
+<p><code>-Djdk.tracePinnedThreads=short</code>로 띄우면 범인이 찍혀요.</p>
+<pre class="warn">VirtualThread[#47,tomcat-handler-2]/runnable@ForkJoinPool-1-worker-4 reason:MONITOR
+    com.example.demo.notes.threads.web.SlowController.pinned(SlowController.java:49) &lt;== monitors:1</pre>
+<div class="multiples cols-2">
+  <figure>
+    <h3><code>synchronized</code> 안에서 잠</h3><p class="sub">칸에 붙은 채 잠들어요.</p>
+    <canvas id="m5a"></canvas>
+    <div class="result"><div><strong id="m5a-v"></strong>20개 전체</div><div><span class="tag real">실측</span></div></div>
+    <p class="cost"><b>대가</b> — 칸 8개가 곧 동시에 진행되는 한도가 돼요.</p>
+  </figure>
+  <figure>
+    <h3><code>ReentrantLock</code> 안에서 잠</h3><p class="sub">칸에서 내려와 힙에서 잠들어요.</p>
+    <canvas id="m5b"></canvas>
+    <div class="result"><div><strong id="m5b-v"></strong>20개 전체</div><div><span class="tag real">실측</span></div></div>
+    <p class="cost"><b>대가</b> — 락 코드를 바꿔야 해요.</p>
+  </figure>
+</div>
+<p>고치는 방법은 둘이에요. <code>ReentrantLock</code>으로 바꾸거나, JDK 24 이상으로 올리는 거예요(JEP 491이 <code>synchronized</code> pinning을 없앴어요 <a class="tag lit" href="https://openjdk.org/jeps/491">문헌</a>). 다만 내 코드보다 <b>라이브러리 안의 <code>synchronized</code></b>(오래된 JDBC 드라이버 등)가 더 흔한 원인이에요.</p>
+<details>
+  <summary>가상 스레드가 해결하지 않는 것</summary>
+  <ul>
+    <li><b>CPU를 쓰는 일</b>은 빨라지지 않아요. 캐리어는 코어 수만큼이에요. 가상 스레드는 "기다리는 일"을 싸게 만들 뿐이에요.</li>
+    <li><b>뒷단 한도</b>는 그대로예요. 요청 1만 개가 동시에 오면 가상 스레드 1만 개가 DB 커넥션 10개를 두고 줄 서요. 동시성 제한(세마포어 등)은 여전히 필요해요.</li>
+    <li><b>스레드 풀처럼 재사용하지 않아요.</b> 만들고 버리는 게 정상이에요. 풀링하면 장점이 사라져요.</li>
+    <li>pinned 요청이 탄 캐리어를 세어 보면 <code>ForkJoinPool-1-worker-1</code> ~ <code>-8</code>, 딱 8개였어요.</li>
+  </ul>
+</details>
+
+<!-- ───────── 6장 ───────── -->
+<h2 id="ch6" data-short="느린 클라이언트"><span class="step">6장</span>본문을 천천히 보내는 클라이언트</h2>
+<p>모바일 저속 회선처럼, 요청 본문을 1초에 1바이트씩 10바이트 보내는 클라이언트 2개가 워커 2칸을 잡고 있어요. 1.5초 뒤 <b class="c2">빠른 요청</b>이 하나 와요. 처리 시간은 0ms예요. 응답까지 얼마나 걸릴까요?</p>
+<div class="choices" id="p6">
+  <button data-v="now" data-label="바로 끝나요">바로 끝나요</button>
+  <button data-v="few" data-label="1~2초">1~2초</button>
+  <button data-v="ten" data-label="거의 10초">거의 10초</button>
+</div>
+<p class="readout" id="p6n">고른 뒤 그림을 한 단계씩 넘겨 보세요.</p>
+
+<figure id="f6">
+  <canvas id="f6cv"></canvas>
+  <figcaption>줄 하나가 칸 하나예요. 맨 아래 줄은 빠른 요청이 겪는 시간이에요. 막대 위치는 실제 로그 시각에 맞췄어요. <span class="tag fig">그림</span></figcaption>
+</figure>
+
+<div class="reveal" id="r6">
+  <div class="kicker">빠른 요청의 응답 시간 <span class="tag real">실측</span></div>
+  <div class="big">8.6초</div>
+  <p data-verdict></p>
+</div>
+
+<p>Tomcat은 요청 <b>헤더</b>까지는 Poller가 칸 없이 들고 있어요(2장). 그런데 컨트롤러가 <b>본문</b>을 읽기 시작하면 그때부터 칸이 묶여요. 본문이 다 올 때까지 칸이 아무것도 못 해요.</p>
+<p><b>nginx</b>를 Tomcat 앞에 세우면 달라져요. nginx는 이벤트 루프라 느린 연결 수천 개를 들고 있어도 비용이 거의 없어요. 기본값(<code>proxy_request_buffering on</code>)에서는 본문을 끝까지 다 받은 뒤에야 Tomcat에 넘겨요.</p>
+<div class="multiples cols-4">
+  <figure>
+    <h3>Tomcat 직접</h3><p class="sub">느린 본문이 칸을 10초 쥐어요.</p>
+    <canvas id="m6a"></canvas>
+    <div class="result"><div><strong id="m6a-v" class="bad"></strong>빠른 요청</div><div><span class="tag real">실측</span></div></div>
+    <p class="cost"><b>대가</b> — 느린 클라이언트 2개가 칸 2개를 10초씩 묶어요.</p>
+  </figure>
+  <figure>
+    <h3>nginx 경유</h3><p class="sub">본문은 nginx가 다 받아 둬요.</p>
+    <canvas id="m6b"></canvas>
+    <div class="result"><div><strong id="m6b-v"></strong>빠른 요청</div><div><span class="tag real">실측</span></div></div>
+    <p class="cost"><b>대가</b> — nginx는 연결 · 느린 클라이언트만 흡수해요. 처리 중 블로킹 자체는 그대로예요.</p>
+  </figure>
+  <figure>
+    <h3>(참고) 느린 헤더</h3><p class="sub">헤더를 천천히 보내면?</p>
+    <canvas id="m6c"></canvas>
+    <div class="result"><div><strong id="m6c-v"></strong>빠른 요청</div><div><span class="tag real">실측</span></div></div>
+    <p class="cost"><b>대가</b> — Tomcat 혼자서는 헤더 단계만 막아 줘요.</p>
+  </figure>
+  <figure>
+    <h3>(참고) 가상 스레드</h3><p class="sub">느린 본문을 가상 스레드로</p>
+    <canvas id="m6d"></canvas>
+    <div class="result"><div><strong id="m6d-v"></strong>빠른 요청</div><div><span class="tag real">실측</span></div></div>
+    <p class="cost"><b>대가</b> — 아래 문단을 보세요.</p>
+  </figure>
+</div>
+<p><span class="mark">가상 스레드도 빠른 요청을 살려요. 그래도 nginx는 필요해요.</span> 가상 스레드는 본문을 기다리는 동안 칸에서 내려올 뿐, 연결과 메모리는 계속 쥐고 있어요. 그리고 nginx가 하는 나머지 세 가지 일(정적 파일 · 로드밸런싱 · SSL 종료)은 여전히 nginx 몫이에요.</p>
+<details>
+  <summary>nginx의 나머지 역할 · 세부 숫자</summary>
+  <table>
+    <tr><th>역할</th><th>실측</th></tr>
+    <tr><td>정적 파일</td><td><code>/static/hello.txt</code> → <code>Server: nginx</code>, Tomcat 로그 0줄. 이미지 · JS · CSS로 Tomcat 스레드를 쓸 이유가 없어요</td></tr>
+    <tr><td>로드밸런싱</td><td>8081 ↔ 8083 번갈아(round-robin). 2초 요청 8개: Tomcat 직접 8.1s(2씩 4파도) → nginx 경유 4.1s(4씩 2파도). 칸 수를 더한 셈이에요(2 + 2)</td></tr>
+    <tr><td>SSL 종료</td><td>클라이언트 ↔ nginx는 TLSv1.3, nginx → Tomcat은 평문. Tomcat은 <code>X-Forwarded-Proto=https</code>로 원래 프로토콜을 알아요</td></tr>
+  </table>
+  <ul>
+    <li>Tomcat 직접: 느린 본문 2개가 칸을 각각 10,032ms 쥐었어요. nginx 경유: 다 모인 본문을 칸이 1~2ms 만에 처리했어요.</li>
+    <li>응답도 마찬가지예요(<code>proxy_buffering on</code>). Tomcat은 응답을 nginx에 빨리 던지고 다음 요청으로 가고, 느린 클라이언트에게 천천히 내려 주는 건 nginx가 해요.</li>
+    <li>느린 헤더가 칸을 못 잡는 건 2장의 Poller 덕분이에요.</li>
+  </ul>
+</details>
+
+<!-- ───────── 정리 ───────── -->
+<h2 id="end" data-short="정리"><span class="step">정리</span>세 줄로</h2>
+<ul class="take">
+  <li><b>요청 하나 = 스레드 하나입니다.</b> 기다리는 동안에도 칸을 쥐고 있어서, 칸이 모자라면 계단이 생겨요. 칸을 늘리는 데도 한도가 있어요.</li>
+  <li><b>대기열은 세 개입니다.</b> 칸이 차면 Tomcat 안의 줄(executor 큐), 연결이 차면 커널 대기열(acceptCount), 그것마저 차면 커널이 SYN을 버려 Timeout이 나요.</li>
+  <li><b>기다리는 동안 칸을 놓는 법이 있어요.</b> 가상 스레드 · WebFlux · nginx예요. 각자 대가가 있어요 — pinning과 뒷단 한도, 끝까지 논블로킹, 처리 중 블로킹은 그대로.</li>
+</ul>
+<details>
+  <summary>요즘 기준 선택 가이드</summary>
+  <ol>
+    <li><b>기본은 Spring MVC.</b> 대부분의 서비스는 스레드 200개로 충분하고, 병목은 보통 DB예요.</li>
+    <li>동시에 기다리는 요청이 많아 스레드가 모자라면(외부 API 호출 위주 등) <b>먼저 가상 스레드</b>예요. 코드 변경이 거의 없어요. JDK 21이면 <code>synchronized</code> + 블로킹 지점을 점검해요.</li>
+    <li><b>WebFlux</b>는 스트리밍 · SSE · 게이트웨이처럼 논블로킹이 본질인 곳, 그리고 의존 라이브러리까지 전부 리액티브로 갈 수 있을 때예요.</li>
+    <li>어느 쪽이든 운영에서는 <b>nginx(또는 로드밸런서)를 앞에</b> 둬요.</li>
+  </ol>
+</details>
+<details>
+  <summary>실측 원본 숫자</summary>
+  <table>
+    <tr><th>실험</th><th>결과</th><th>노트</th></tr>
+    <tr><td>워커 2 · 2초 × 6</td><td>성공 6 · 실패 0 · 6.1s (2 · 2 · 2), <code>queued=4</code>, <code>connections=7/8192</code></td><td>3절</td></tr>
+    <tr><td>연결 2 · 커널 대기열 2 · 4초 × 10 · 연결 3초</td><td>성공 4 · 실패 6 · 8.1s, <code>netstat 2/0/2</code></td><td>4절</td></tr>
+    <tr><td>같은 실험, 연결 제한 없음</td><td>성공 10 · 23.1s, 시작 0 · 4 · 8 · 12 · 19초</td><td>5절</td></tr>
+    <tr><td>느린 본문 2 + 빠른 요청, 워커 2</td><td>직접 8.6s(칸 10,032ms × 2) · nginx 0.005s(칸 1~2ms) · 느린 헤더 0.003s · 가상 스레드 0.002s</td><td>6절</td></tr>
+    <tr><td>1초 × 100, 일곱 가지 설정</td><td>4장 펼침의 표</td><td>7절</td></tr>
+    <tr><td>가상 스레드 20 · 1초 · 다른 락</td><td><code>synchronized</code> 3.1s (8 → 8 → 4) · <code>ReentrantLock</code> 1.1s</td><td>8절</td></tr>
+    <tr><td>동시에 기다리는 작업 N개</td><td>플랫폼 1,000 성공 99ms · 10,000은 2,021번째 실패(JVM 스레드 2,026) · 가상 1만 1,096ms · 10만 1,491ms · 100만 12,228ms</td><td>9절</td></tr>
+  </table>
+  <p>측정 환경: MacBook (Intel i5-8259U, 4코어 8스레드) · macOS 15 · JDK 21.0.10 (Corretto) · Spring Boot 3.5.15 (Tomcat 10.1 / Reactor Netty).</p>
+</details>
+<details>
+  <summary>그림(모형)과 실측은 어떻게 다른가요</summary>
+  <ul>
+    <li>1장 · 3장 · 직접 해 보기의 그림은 이 페이지 안에서 도는 단순한 모형이에요. 요청 처리 시간을 딱 2초 · 4초로 두어서, 모형은 6.0초 · 8.0초 · 23.0초에 끝나요. 실측은 6.1초 · 8.1초 · 23.1초예요.</li>
+    <li>SYN을 다시 보내는 시각(1 · 2 · 3 · 4 · 5 · 7 · 11 · 19 · 35 · 67초)은 잰 값이 아니에요. 실측 23.1초 실험의 시작 시각(0 · 4 · 8 · 12 · 19초)에 맞춘 근사예요. 그래서 다른 조건에서는 실제와 다를 수 있어요.</li>
+    <li>1장 계산(⌈요청 ÷ 칸⌉ × 시간)은 칸 2 · 20 · 200에서 50 · 5 · 1초예요. 실측 50.6 · 5.2 · 1.4초와 거의 같아요.</li>
+    <li>4 · 5 · 6장 그림은 개념 설명용이에요. 결론에 쓰는 숫자는 <span class="tag real">실측</span> 표시가 붙은 것뿐이에요.</li>
+  </ul>
+</details>
+<div class="links">
+  <a class="chip" href="concept.md">노트 본문</a>
+  <a class="chip" href="runbook.md">런북 — 직접 돌려 보기</a>
+  <a class="chip" href="../resilience/visual.html">외부 호출 · 장애 전파</a>
+</div>
+
+</main>
+<script src="../../visual-kit/kit.js"></script>
 <script>
 'use strict';
+// ───────── 실측 숫자 (concept.md 기준, SPEC 6절) ─────────
+const M = {
+  stair: { wall: 6.1 },                                  // §3 워커 2 · 2초 × 6
+  log: { queued: 4 },                                    // §3 서버 로그
+  over: { fail: 6, n: 10, wall: 8.1 },                   // §4 연결 2 · 대기열 2 · 4초 × 10 · 3초
+  noTo: { wall: 23.1, starts: [0, 4, 8, 12, 19] },       // §5
+  mvc: { t2: 50.6, t20: 5.2, t200: 1.4 },                // §7 (1초 × 100)
+  vt: { wall: 1.4, sleep: 0, osMvc: 116, osVt: 25, carriers: 7 },  // §7
+  wf: { delay: 1.5, block: 13.2 },                       // §7
+  pin: { sync: 3.1, lock: 1.1, carriers: 8 },            // §8
+  c10k: { failAt: 2021, v1e4: 1096, v1e5: 1491, v1e6: 12228 },     // §9
+  slow: { direct: 8.6, nginx: 0.005, header: 0.003, vt: 0.002 },   // §6 ④
+};
+const C = Kit.C;
+const fmtS = (s) => s + '초';
+const setText = (id, s) => { document.getElementById(id).textContent = s; };
 
-/* ===================== common ===================== */
-var showHooks = {};
-document.querySelectorAll('.tab').forEach(function (t) {
-  t.addEventListener('click', function () {
-    document.querySelectorAll('.tab').forEach(function (x) { x.setAttribute('aria-selected', 'false'); });
-    document.querySelectorAll('.panel').forEach(function (p) { p.hidden = true; });
-    t.setAttribute('aria-selected', 'true');
-    document.getElementById(t.dataset.panel).hidden = false;
-    if (showHooks[t.dataset.panel]) showHooks[t.dataset.panel]();
-  });
-});
-function $(id) { return document.getElementById(id); }
-function css(name) { return getComputedStyle(document.documentElement).getPropertyValue('--' + name).trim(); }
-function pal() {
-  return { bg: css('panel'), ink: css('ink'), muted: css('muted'), line: css('line'), accent: css('accent'),
-           accentInk: css('accent-ink'), warn: css('warn'), danger: css('danger'), blue: css('blue'),
-           violet: css('violet'), code: css('code-bg'), active: css('active-bg') };
-}
-// devicePixelRatio 대응 캔버스. 너비가 0(숨은 탭)이면 null
-function fit(cv, h) {
-  var w = cv.clientWidth; if (!w) return null;
-  var dpr = window.devicePixelRatio || 1;
-  if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) {
-    cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); cv.style.height = h + 'px';
-  }
-  var ctx = cv.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.clearRect(0, 0, w, h);
-  return { ctx: ctx, w: w, h: h };
-}
-function rrect(ctx, x, y, w, h, r) {
-  ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
-  ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
-}
-function pad(s, n) { s = String(s); while (s.length < n) s = ' ' + s; return s; }
-function rep(c, n) { var s = ''; for (var i = 0; i < n; i++) s += c; return s; }
-function fmtN(n) { return n.toLocaleString('en-US'); }
-function presetBar(el, list, onPick) {
-  list.forEach(function (p, i) {
-    var b = document.createElement('button');
-    b.className = 'preset'; b.textContent = p.label;
-    b.addEventListener('click', function () {
-      el.querySelectorAll('.preset').forEach(function (x) { x.classList.remove('sel'); });
-      b.classList.add('sel'); onPick(p, i);
+// ───────── 공 한 줄 (밖 · 커널 대기열 · 응답) ─────────
+function ballRow(g, x, y, w, label, balls, labCol) {
+  if (g) {
+    g.font = Kit.font(12); g.textBaseline = 'middle'; g.textAlign = 'left';
+    g.fillStyle = labCol || C.muted; g.fillText(label, x, y + 8);
+    const max = Math.max(1, Math.floor((w - 40) / 10));
+    balls.slice(0, max).forEach((b, i) => {
+      const bx = x + 4 + i * 10, by = y + 26, k = C[b.c] || b.c;
+      if (!b.x) return Kit.ball(g, bx, by, 4, k, b.hollow);
+      g.strokeStyle = k; g.lineWidth = 2; g.beginPath();   // × = 실패 (색만으로 구분하지 않기)
+      g.moveTo(bx - 4, by - 4); g.lineTo(bx + 4, by + 4); g.moveTo(bx + 4, by - 4); g.lineTo(bx - 4, by + 4); g.stroke();
     });
-    el.appendChild(b);
-  });
-  el.querySelector('.preset').click();
-}
-function bars(el, rows, max, opts) {
-  opts = opts || {};
-  el.innerHTML = rows.map(function (r) {
-    var pct = opts.log ? (Math.log10(Math.max(r.v, 1)) - opts.log[0]) / (opts.log[1] - opts.log[0]) * 100 : r.v / max * 100;
-    var lim = opts.limit != null ? '<span class="limit" style="left:' + opts.limit + '%"></span>' : '';
-    return '<div class="bar-row' + (r.sel ? ' sel' : '') + '"><span class="lbl" title="' + r.k + '">' + r.k + '</span>' +
-      '<div class="bar-track"><div class="bar-fill ' + (r.cls || '') + '" style="width:' + Math.max(pct, 0.8).toFixed(1) + '%"></div>' + lim + '</div>' +
-      '<span class="val">' + r.t + '</span></div>';
-  }).join('');
-}
-// load.sh 와 같은 출력 형식
-function histogram(n, items, wall, failMsg) {
-  var ok = 0, buckets = {}, max = 0;
-  items.forEach(function (it) {
-    var s = Math.round(it.t); if (s > max) max = s;
-    buckets[s] = buckets[s] || { ok: 0, fail: 0 };
-    if (it.ok) { buckets[s].ok++; ok++; } else buckets[s].fail++;
-  });
-  var out = '요청 ' + n + '개 동시 발사 → 성공 ' + ok + ', 실패 ' + (n - ok) + ', 전체 ' + wall.toFixed(1) + 's\n';
-  for (var s = 0; s <= max; s++) {
-    var b = buckets[s]; if (!b) continue;
-    out += '  ≈' + pad(s, 3) + 's ' + pad(b.ok + b.fail, 4) + '  ' + rep('█', b.ok) + rep('x', b.fail) + '\n';
+    if (balls.length > max) { g.fillStyle = C.muted; g.textAlign = 'right'; g.fillText('+' + (balls.length - max), x + w, y + 26); }
+    if (!balls.length) { g.fillStyle = C.quiet; g.fillText('없음', x, y + 26); }
   }
-  if (n - ok > 0 && failMsg) out += '  실패 원인: ' + failMsg + ' (' + (n - ok) + '건)\n';
+  return 40;
+}
+
+// ───────── 모형: Tomcat 대기열 (커널 대기열 → 연결 → executor 큐 → 칸) ─────────
+// 0.01초 단위. SYN 재전송 시각은 실측 23.1s 실험에 맞춘 근사(모형).
+const SYN_RETRY = [1, 2, 3, 4, 5, 7, 11, 19, 35, 67];
+class QSim {
+  constructor(p) {
+    this.p = p; this.k = 0; this.backlog = []; this.queue = []; this.held = 0;
+    this.workers = Array(p.T).fill(null);
+    this.reqs = Array.from({ length: p.N }, () => ({ st: 'syn', next: 0, tries: 0, drop: -99 }));
+  }
+  get t() { return this.k / 100; }
+  accept() {
+    while (this.backlog.length && this.held < this.p.MC) {
+      const r = this.backlog.shift(); r.st = 'queued'; this.held++; this.queue.push(r);
+    }
+  }
+  dispatch() {
+    for (let w = 0; w < this.workers.length; w++)
+      if (!this.workers[w] && this.queue.length) {
+        const r = this.queue.shift(); r.st = 'run'; r.start = this.k;
+        r.doneAt = this.k + Math.round(this.p.D * 100); this.workers[w] = r;
+      }
+  }
+  step() {
+    const p = this.p, k = this.k;
+    let closed = 0;
+    this.workers.forEach((r, w) => {
+      if (r && k >= r.doneAt) { r.st = 'done'; r.end = k; this.workers[w] = null; this.held--; closed++; }
+    });
+    if (closed) { this.accept(); this.dispatch(); }
+    for (const r of this.reqs) {
+      if (r.st !== 'syn') continue;
+      if ((p.CT && k >= p.CT * 100) || r.tries > SYN_RETRY.length) { r.st = 'fail'; r.end = k; continue; }
+      if (k >= r.next) {
+        if (this.backlog.length < p.AC) { r.st = 'backlog'; this.backlog.push(r); this.accept(); this.dispatch(); }
+        else { r.drop = k; r.next = (SYN_RETRY[r.tries] ?? 75) * 100; r.tries++; }
+      }
+    }
+    this.k++;
+  }
+  done() { return this.k > 0 && this.reqs.every((r) => r.st === 'done' || r.st === 'fail'); }
+  busy() { return this.workers.filter(Boolean).length; }
+  pool() {
+    const p = this.p, c = this.held < p.MC ? this.held + 1 : p.MC;   // Acceptor가 미리 올려 두는 +1
+    return `[pool] busy=${this.busy()}/${p.T}  queued=${this.queue.length}  connections=${c}/${p.MC}`;
+  }
+}
+
+// ───────── 틀 A: 서버 단면 ─────────
+// inner: 1장처럼 Tomcat 안만 보이기. hideOuter: 2장 1단계(왼쪽 구역 가림)
+function frameA(g, W, s, o = {}) {
+  const p = s.p; let y = 0;
+  if (!o.inner) {
+    const out = s.reqs.filter((r) => r.st === 'syn');
+    const balls = out.map((r) => (s.k - r.drop < 25 ? { c: 'wait' } : { c: 'c1', hollow: true }));
+    y += ballRow(g, 0, y, W, `밖 — 연결을 시도하는 요청  ${out.length}`, balls, out.length ? C.wait : C.muted);
+    const cap = p.AC <= 30 ? Array.from({ length: p.AC - s.backlog.length }, () => ({ c: 'quiet', hollow: true })) : [];
+    y += ballRow(g, 0, y, W, `커널 대기열 (acceptCount)  ${s.backlog.length} / ${p.AC}`,
+      s.backlog.map(() => ({ c: 'c1' })).concat(cap), s.backlog.length ? C.wait : C.muted);
+    y += 6;
+  }
+  const pad = 10, iw = W - pad * 2;
+  const so = {
+    x: pad, w: iw, n: p.T,
+    queue: s.queue.map(() => 'c1'), queueLabel: 'Tomcat 안의 줄 (executor 큐)',
+    label: `워커 칸  ${s.busy()} / ${p.T}`,
+    cells: s.workers.map((r) => r && { color: 'c1', progress: Math.min(1, (s.k - r.start) / Math.max(1, r.doneAt - r.start)) }),
+  };
+  const ih = Kit.slots(null, so).h, boxH = ih + 40;
+  if (g) {
+    g.strokeStyle = C.line; g.lineWidth = 1.5;
+    g.beginPath(); g.roundRect(0.75, y + 0.75, W - 1.5, boxH - 1.5, 8); g.stroke();
+    g.fillStyle = C.text; g.font = Kit.font(12, 600); g.textAlign = 'left'; g.textBaseline = 'middle';
+    g.fillText(o.inner ? 'Tomcat' : `Tomcat — 받아 둔 연결  ${s.held} / ${p.MC}`, pad, y + 14);
+    Kit.slots(g, { ...so, y: y + 28 });
+  }
+  y += boxH + 6;
+  const ok = s.reqs.filter((r) => r.st === 'done').length, bad = s.reqs.filter((r) => r.st === 'fail').length;
+  y += ballRow(g, 0, y, W, `응답  ● 성공 ${ok} · × 실패 ${bad}`,
+    s.reqs.filter((r) => r.st === 'done' || r.st === 'fail').map((r) => (r.st === 'done' ? { c: 'ok' } : { c: 'bad', x: true })), C.text);
+  return y;
+}
+function frameH(W, s, o) { return frameA(null, W, s, o); }
+
+// 재생 무대
+class QStage extends Kit.Stage {
+  init() { this.sim = new QSim(this.opts.params()); }
+  step() { this.sim.step(); }
+  done() { return this.sim.done() || this.sim.k > 9000; }
+  height(W) { return frameH(W, this.sim, this.opts.frame); }
+  draw(g, W) {
+    frameA(g, W, this.sim, this.opts.frame);
+    this.say(`${this.sim.t.toFixed(1)}초 · ${this.sim.pool()}` + (this.opts.frame?.inner ? '' : `  · netstat ${this.sim.backlog.length}/0/${this.sim.p.AC}`));
+  }
+}
+
+// ───────── 1장 ─────────
+const q1 = Kit.predict('#p1', { answer: 'wave', note: '#p1n', picked: '좋아요. 그림을 재생해 보세요.' });
+new QStage('#s1', { dt: 0.01, rate: 1.5, frame: { inner: true },
+  params: () => ({ T: 2, MC: 8192, AC: 100, D: 2, N: 6, CT: 0 }),
+  onEnd: () => q1.reveal('#r1', `6개 모두 성공했어요. 단, <b>2초 · 4초 · 6초</b>에 2개씩 계단처럼 끝났어요. 처리하는 칸이 둘뿐이라, 나머지 4개는 앞 요청이 칸을 비워 줄 때까지 기다렸거든요.`) });
+
+const kN = Kit.knob('#kN', { onChange: () => w1.redraw() });
+const kT = Kit.knob('#kT', { onChange: () => w1.redraw() });
+const kD = Kit.knob('#kD', { digits: 1, onChange: () => w1.redraw() });
+const w1opts = (W) => {
+  const n = kN.value, t = kT.value;
+  return { w: W, n: t, cells: Array.from({ length: Math.min(n, t) }, () => ({ color: 'c1', progress: 0.5 })),
+    queue: Array(Math.max(0, n - t)).fill('c1'), queueLabel: '줄', label: `워커 칸  ${Math.min(n, t)} / ${t}` };
+};
+const w1 = Kit.canvas('#w1', (g, W) => {
+  Kit.slots(g, w1opts(W));
+  const n = kN.value, t = kT.value, d = kD.value, waves = Math.ceil(n / t);
+  document.getElementById('w1f').innerHTML =
+    `파도 ⌈${n} ÷ ${t}⌉ = <b>${waves}</b>번 × ${d.toFixed(1)}초 = 전체 약 <b>${+(waves * d).toFixed(1)}초</b>`;
+}, { height: (W) => Kit.slots(null, w1opts(W)).h + 4 });
+
+// 1장 비교: 칸 2 · 20 · 200 (요청 100개가 막 들어온 순간) · 칸 1만
+const cardSlots = (T) => (W) => ({ w: W, n: T,
+  cells: Array.from({ length: Math.min(100, T) }, () => ({ color: 'c1', progress: 0.5 })),
+  queue: Array(Math.max(0, 100 - T)).fill('c1'), queueLabel: '줄', label: `칸 ${Math.min(100, T)} / ${T} 사용` });
+[['#m1a', 2], ['#m1b', 20], ['#m1c', 200]].forEach(([id, T]) => {
+  const o = cardSlots(T);
+  Kit.canvas(id, (g, W) => Kit.slots(g, o(W)), { height: (W) => Kit.slots(null, o(W)).h + 2 });
+});
+setText('m1a-v', fmtS(M.mvc.t2)); setText('m1b-v', fmtS(M.mvc.t20)); setText('m1c-v', fmtS(M.mvc.t200));
+setText('m1d-v', Kit.num(M.c10k.failAt) + '번째');
+Kit.canvas('#m1d', (g, W) => {
+  const lim = 2048, filled = 2026, bw = W - 2, y = 30;   // 막대: OS 한도까지, 멈춘 지점 표시
+  g.font = Kit.font(12); g.textBaseline = 'middle'; g.textAlign = 'left';
+  g.fillStyle = C.text; g.fillText('만든 플랫폼 스레드', 0, 10);
+  g.fillStyle = C.surface2; g.fillRect(0, y, bw, 16);
+  g.fillStyle = C.c1; g.fillRect(0, y, bw * filled / lim, 16);
+  g.fillStyle = C.bad; g.fillRect(bw * filled / lim - 3, y - 6, 3, 28);
+  g.fillStyle = C.bad; g.fillText('여기서 멈춤', 0, y + 34);
+  g.fillStyle = C.muted; g.textAlign = 'right'; g.fillText('OS 한도 ▸', bw, y + 34);
+  g.textAlign = 'left'; g.fillText('목표 1만 개는 훨씬 오른쪽', 0, y + 56);
+}, { height: 100 });
+document.getElementById('m1calc').innerHTML =
+  `계산(⌈100 ÷ 칸⌉ × 1초)하면 50초 · 5초 · 1초예요. 실측과 거의 같아요. <span class="tag calc">계산</span>`;
+
+// ───────── 2장 ─────────
+const q2 = Kit.predict('#p2', { answer: 'queue', note: '#p2n', picked: '좋아요. 그림을 넘겨 보세요.' });
+const snap1 = new QSim({ T: 2, MC: 8192, AC: 100, D: 2, N: 6, CT: 0 }); snap1.step();
+let f2i = 0;
+const f2 = Kit.canvas('#f2cv', (g, W) => {
+  if (f2i === 0) { frameA(g, W, snap1, { inner: true }); return; }
+  const y = frameA(g, W, snap1, {});
+  if (f2i === 2) {
+    g.font = Kit.font(12); g.fillStyle = C.muted; g.textAlign = 'left';
+    const notes = ['기본 100 · 차면 새 연결을 버려요', '연결 기본 8192 · 차면 accept() 중단', '줄 기본 21억 · 사실상 안 차요', '칸 기본 200 · 차면 줄로'];
+    notes.forEach((t, i) => g.fillText('· ' + t, 0, y + 14 + i * 18));
+  }
+}, { height: (W) => frameH(W, snap1, { inner: f2i === 0 }) + (f2i === 2 ? 82 : 4) });
+new Kit.Stepper('#f2', {
+  steps: ['1장의 그 순간: 칸 2개는 일하고, 4개는 Tomcat 안의 줄에 있어요.',
+    '왼쪽 구역이 열려요. 커널 대기열은 비어 있어요. 6개 모두 Tomcat이 이미 받아 둔 연결이에요.',
+    '구역마다 설정이 따로 있어요. 꽉 찼을 때 증상도 달라요.'],
+  list: true, auto: 2200,
+  onStep: (i) => { f2i = i; f2.redraw(); if (i >= 1) q2.reveal('#r2', '4개는 <b>Tomcat 안의 줄(executor 큐)</b>에 있었고, 커널 대기열은 비어 있었어요. 워커가 다 차도 acceptCount는 아무 역할을 하지 않아요.'); },
+});
+
+// ───────── 3장 ─────────
+const q3 = Kit.predict('#p3', { answer: 'timeout', note: '#p3n', picked: '좋아요. 그림을 재생해 보세요.' });
+new QStage('#s3', { dt: 0.01, rate: 1.5,
+  params: () => ({ T: 2, MC: 2, AC: 2, D: 4, N: 10, CT: 3 }),
+  onEnd: () => q3.reveal('#r3', `2개는 칸에서 4초에, 2개는 커널 대기열에서 기다리다 8초에 성공했어요. 나머지 6개는 <b>연결 자체가 안 돼서</b> 3초에 포기했어요. 에러는 <code>Connection refused</code>가 아니라 <code>Timeout was reached</code>였어요.`) });
+
+const cK = ['#cT', '#cM', '#cA', '#cN'].map((id) => Kit.knob(id, { onChange: () => c3.redraw() }));
+const c3sim = () => {
+  const [T, MC, AC, N] = cK.map((k) => k.value);
+  const s = new QSim({ T, MC, AC, D: 4, N, CT: 0 }); s.step(); return s;
+};
+const c3 = Kit.canvas('#c3', (g, W) => {
+  const s = c3sim(); frameA(g, W, s);
+  const out = s.reqs.filter((r) => r.st === 'syn').length;
+  document.getElementById('c3v').innerHTML =
+    `칸 <b>${s.busy()}</b> · Tomcat 안의 줄 <b>${s.queue.length}</b> · 커널 대기열 <b>${s.backlog.length}</b> · ` +
+    (out ? `<span class="bad">들어갈 곳 없음 <b>${out}</b></span>` : '들어갈 곳 없음 0');
+}, { height: (W) => frameH(W, c3sim()) + 4 });
+
+// 3장 비교: 시간 줄 (줄 = 칸)
+const lane3 = (rows, tMax, bands) => (W) => ({ w: W, rows, tMax, unit: '초', ticks: tMax > 12 ? [0, 8, 16, 23] : [0, 4, 8], bands });
+const L3a = lane3([
+  { label: '칸 1', segs: [[0, 4, 'c1'], [4, 8, 'c1']] },
+  { label: '칸 2', segs: [[0, 4, 'c1'], [4, 8, 'c1']] },
+  { label: '못 들어간 6개', sub: '× 3초에 포기', segs: [[0, 3, 'wait', '', 'hatch']], marks: [[3, 'bad']] },
+], 8.5);
+const st = M.noTo.starts;
+const L3b = lane3([
+  { label: '칸 1', segs: st.map((a) => [a, a + 4, 'c1']) },
+  { label: '칸 2', segs: st.map((a) => [a, a + 4, 'c1']) },
+  { label: '마지막 2개', sub: '✓ 23초에 끝', segs: [[0, 19, 'wait', '', 'hatch']], marks: [[23, 'ok']] },
+], 23.5, [[16, 19, 'bad', '칸이 놀아요']]);
+Kit.canvas('#m3a', (g, W) => Kit.lanes(g, L3a(W)), { height: (W) => Kit.lanes(null, L3a(W)).h });
+Kit.canvas('#m3b', (g, W) => Kit.lanes(g, L3b(W)), { height: (W) => Kit.lanes(null, L3b(W)).h });
+setText('m3a-v', fmtS(M.over.wall)); setText('m3b-v', fmtS(M.noTo.wall));
+
+// 3장 직접 해 보기
+const XV = { T: [1, 2, 3, 4, 5, 8, 10, 20], M: [1, 2, 3, 4, 5, 8, 10, 20, 50, 8192],
+  A: [1, 2, 3, 5, 10, 20, 100], N: [1, 2, 4, 6, 8, 10, 12, 16, 20, 30, 50, 100] };
+const PRE = {
+  a: { T: 2, M: 8192, A: 100, N: 6, D: 2, C: '0', real: '실측: 성공 6, 실패 0, 전체 6.1s — 2초 · 4초 · 6초에 2개씩' },
+  b: { T: 2, M: 2, A: 2, N: 10, D: 4, C: '3', real: '실측: 성공 4, 실패 6(Timeout), 전체 8.1s' },
+  c: { T: 2, M: 2, A: 2, N: 10, D: 4, C: '0', real: '실측: 성공 10, 실패 0, 전체 23.1s — 시작 0 · 4 · 8 · 12 · 19초' },
+  d: { T: 2, M: 8192, A: 100, N: 100, D: 1, C: '0', real: '실측: 성공 100, 실패 0, 전체 50.6s — 2개씩 50파도' },
+};
+let xD = 4, xPreset = null;
+const xIn = { T: Kit.$('#xT'), M: Kit.$('#xM'), A: Kit.$('#xA'), N: Kit.$('#xN') };
+const xSeg = Kit.seg('#xC', { onChange: () => xChanged(true) });
+const xParams = () => ({ T: XV.T[+xIn.T.value], MC: XV.M[+xIn.M.value], AC: XV.A[+xIn.A.value],
+  N: XV.N[+xIn.N.value], D: xD, CT: +xSeg.value });
+const xStage = new QStage('#x3', { dt: 0.01, rate: 2, params: xParams,
+  onEnd: (stg) => { Kit.$('#xOut').textContent = loadOut(stg.sim); } });
+function loadOut(s) {   // load.sh 와 같은 모양의 결과
+  const items = s.reqs.map((r) => ({ t: r.end / 100, ok: r.st === 'done' }));
+  const ok = items.filter((i) => i.ok).length, wall = Math.max(...items.map((i) => i.t)), b = {};
+  items.forEach((i) => { const k = Math.round(i.t); (b[k] = b[k] || { ok: 0, f: 0 })[i.ok ? 'ok' : 'f']++; });
+  let out = `(모형) 요청 ${s.p.N}개 동시 발사 → 성공 ${ok}, 실패 ${s.p.N - ok}, 전체 ${wall.toFixed(1)}s\n`;
+  Object.keys(b).map(Number).sort((x, y) => x - y).forEach((k) => {
+    const v = b[k];
+    out += `  ≈${String(k).padStart(3)}s ${String(v.ok + v.f).padStart(4)}  ${'█'.repeat(Math.min(v.ok, 60))}${'x'.repeat(Math.min(v.f, 60))}\n`;
+  });
   return out;
 }
+function xChanged(byUser) {
+  const p = xParams();
+  setText('xTo', p.T + '칸'); setText('xMo', Kit.num(p.MC)); setText('xAo', p.AC + '');
+  setText('xNo', p.N + '개');
+  if (byUser) { xPreset = null; Kit.$$('#xPre button').forEach((b) => b.setAttribute('aria-pressed', 'false')); }
+  Kit.$('#xReal').innerHTML = xPreset ? `${PRE[xPreset].real} <span class="tag real">실측</span>` : '';
+  Kit.$('#xCap').innerHTML = `요청 하나의 처리 시간은 ${xD}초예요(실험을 고르면 바뀌어요). 그림과 아래 결과는 <span class="tag model">모형</span>이에요.`;
+  Kit.$('#xOut').textContent = '재생하면 load.sh와 같은 모양으로 결과가 나와요.';
+  xStage.reset();
+}
+Object.values(xIn).forEach((el) => el.addEventListener('input', () => xChanged(true)));
+Kit.$$('#xPre button').forEach((b) => b.addEventListener('click', () => {
+  const p = PRE[b.dataset.p];
+  xIn.T.value = XV.T.indexOf(p.T); xIn.M.value = XV.M.indexOf(p.M); xIn.A.value = XV.A.indexOf(p.A); xIn.N.value = XV.N.indexOf(p.N);
+  xD = p.D; xSeg.set(p.C, true); xPreset = b.dataset.p;
+  Kit.$$('#xPre button').forEach((x) => x.setAttribute('aria-pressed', x === b ? 'true' : 'false'));
+  xChanged(false);
+}));
+Kit.$('#xEnd').addEventListener('click', () => { xStage.reset(); xStage.finish(); });
+Kit.$('#xPre button[data-p="b"]').click();
 
-/* ===================================================================
-   TAB 1 — Tomcat 대기열 시뮬레이터
-   시간은 0.01초 단위 tick(정수)으로 진행한다.
-   =================================================================== */
-var OPT = {
-  T:  { label: 'threads.max',      vals: [1, 2, 3, 4, 5, 8, 10, 20, 50] },
-  MC: { label: 'max-connections',  vals: [1, 2, 3, 4, 5, 8, 10, 20, 50, 100, 8192] },
-  AC: { label: 'accept-count',     vals: [1, 2, 3, 5, 10, 20, 50, 100] },
-  D:  { label: '요청 처리 시간(s)', vals: [0.5, 1, 2, 3, 4, 5] },
-  N:  { label: '동시 요청 수',      vals: [1, 2, 3, 4, 6, 8, 10, 12, 16, 20, 30, 50, 100, 150, 200] },
-  CT: { label: 'curl --connect-timeout', vals: [0, 1, 2, 3, 5, 10], fmt: function (v) { return v ? v + 's' : '없음'; } }
+// ───────── 4장 ─────────
+const q4 = Kit.predict('#p4', { answer: '0', note: '#p4n', picked: '좋아요. 그림을 재생해 보세요.' });
+// 그림용 일정: 가상 스레드 i 는 a_i 에 캐리어에 타고 0.012초 뒤 잠들고, 1초 뒤 깨어 다시 타요.
+const NV = 100, NC = M.vt.carriers, RUN = 0.012;
+const vtA = (i) => Math.floor(i / NC) * RUN;
+function vtState(i, t) {
+  const a = vtA(i), w = a + RUN + 1;
+  if (t < a) return 'wait';
+  if (t < a + RUN || (t >= w && t < w + RUN)) return 'run';
+  if (t < w) return 'park';
+  return 'done';
+}
+const heapW = (W, n) => Math.max(1, Math.floor((W - 8) / 10));
+function drawVT(g, W, t) {
+  let y = 0;
+  const mvcSleep = t < 1 ? 100 : 0;
+  const mvc = { x: 0, y, w: W, n: 100, label: `MVC — 칸을 쥔 채 잠든 요청  ${mvcSleep}`,
+    cells: Array.from({ length: 100 }, () => (t < 1 ? { color: 'c1', progress: Math.min(1, t) } : null)) };
+  y += Kit.slots(g, mvc).h + 12;
+  const st = Array.from({ length: NV }, (_, i) => vtState(i, t));
+  const carriers = Array(NC).fill(null);
+  st.forEach((s, i) => { if (s === 'run') carriers[i % NC] = { color: 'c1' }; });
+  y += Kit.slots(g, { x: 0, y, w: W, n: NC, label: '가상 스레드 — 캐리어 칸 (칸을 쥔 채 잠든 요청 0)', cells: carriers }).h + 8;
+  const parked = st.filter((s) => s === 'park').length, done = st.filter((s) => s === 'done').length;
+  const per = heapW(W);
+  if (g) {
+    g.font = Kit.font(12); g.textAlign = 'left'; g.textBaseline = 'middle';
+    g.fillStyle = C.wait; g.fillText(`잠든 곳(힙) — 칸을 안 써요  ${parked}`, 0, y + 8);
+    let k = 0;
+    st.forEach((s) => { if (s === 'park') { Kit.ball(g, 4 + (k % per) * 10, y + 26 + Math.floor(k / per) * 10, 4, C.c1, true); k++; } });
+  }
+  y += 26 + Math.ceil(NV / per) * 10 + 4;
+  y += ballRow(g, 0, y, W, `응답  ${done}`, Array.from({ length: done }, () => ({ c: 'ok' })), C.text);
+  return y;
+}
+new Kit.Stage('#s4', { dt: 0.004, rate: 0.45,
+  init() {}, step() {}, done() { return this.t >= 1.3; },
+  height(W) { return drawVT(null, W, 0); },
+  draw(g, W) { drawVT(g, W, this.t); this.say(`${Math.min(this.t, 1.3).toFixed(2)}초`); },
+  onEnd: () => q4.reveal('#r4', `MVC 코드 그대로인데 잠든 OS 스레드가 하나도 없었어요. 걸린 시간은 MVC와 같은 <b>${M.vt.wall}초</b>예요. 부하 중 OS 스레드 전체도 MVC ${M.vt.osMvc}개 → 가상 스레드 ${M.vt.osVt}개로 줄었어요.`) });
+
+// 4장 비교: 일하는 스레드를 칸으로 (그림: 100개가 기다리는 순간)
+const heapRow = (n) => Array.from({ length: n }, () => ({ color: 'c1', hollow: true }));
+const card4 = {
+  m4a: (W) => [{ w: W, n: 100, label: '워커 칸 100', cells: Array.from({ length: 100 }, () => ({ color: 'c1', progress: 0.5 })) }, 0],
+  m4b: (W) => [{ w: W, n: NC, label: '캐리어 칸', cells: [] }, 100],
+  m4c: (W) => [{ w: W, n: 8, label: '이벤트 루프 칸', cells: [] }, 100],
+  m4d: (W) => [{ w: W, n: 8, label: '이벤트 루프 칸 — 전부 잠듦', cells: Array.from({ length: 8 }, () => ({ color: 'c1', progress: 0.5 })),
+    queue: Array(92).fill('c1'), queueLabel: '줄' }, 0],
 };
-// macOS SYN 재전송 시각(누적 초) — 시뮬레이션용 근사. 실측 23.1s(⓪④⑧⑫⑲ 출발) 패턴과 맞춘 값
-var SYN_RETRY = [1, 2, 3, 4, 5, 7, 11, 19, 35, 67];
-var SIM_PRESETS = [
-  { label: 'ⓐ 스레드 2 · 2초 요청 6개', p: { T: 2, MC: 8192, AC: 100, D: 2, N: 6, CT: 0 }, speed: 2,
-    real: '$ ./load.sh \'localhost:8081/threads/slow?ms=2000\' 6\n요청 6개 동시 발사 → 성공 6, 실패 0, 전체 6.1s\n  ≈  2s    2  ██\n  ≈  4s    2  ██\n  ≈  6s    2  ██\n\n23:30:49.871 [pool] busy=2/2  queued=4  connections=7/8192\n23:30:51.869 [pool] busy=2/2  queued=2  connections=5/8192\n23:30:53.868 [pool] busy=2/2  queued=0  connections=3/8192\n23:30:55.872 [pool] busy=0/2  queued=0  connections=1/8192',
-    note: '스레드 2개가 2개씩 처리하고 나머지 4개는 <b>executor 큐(queued=4)</b>에서 기다린다. 연결은 모두 Tomcat 이 받아 둔 상태라 acceptCount 는 아무 역할이 없다.' },
-  { label: 'ⓑ max-conn 2 · accept-count 2 · timeout 3s', p: { T: 2, MC: 2, AC: 2, D: 4, N: 10, CT: 3 }, speed: 2,
-    real: '$ ./load.sh \'localhost:8081/threads/slow?ms=4000\' 10 --connect-timeout 3 -m 30\n(netstat -Lan  t+0.5s ~ t+3.5s)  2/0/2  *.8081\n요청 10개 동시 발사 → 성공 4, 실패 6, 전체 8.1s\n  ≈  3s    6  xxxxxx\n  ≈  4s    2  ██\n  ≈  8s    2  ██\n  실패 원인: Failed to connect to localhost port 8081 after N ms: Timeout was reached (6건)\n\n23:31:04.765 [pool] busy=2/2  queued=0  connections=2/2',
-    note: '2개는 Tomcat 이 받아 처리, 2개는 <b>커널 backlog</b>(qlen 2/0/2)에서 핸드셰이크만 끝낸 채 대기 → 8초에 성공. 나머지 6개는 SYN 이 응답 없이 버려져 3초에 connect timeout. "Connection refused" 가 <b>아니다</b>.' },
-  { label: 'ⓒ ⓑ에서 timeout 없음', p: { T: 2, MC: 2, AC: 2, D: 4, N: 10, CT: 0 }, speed: 4,
-    real: '$ ./load.sh \'localhost:8081/threads/slow?ms=4000\' 10 -m 60\n요청 10개 동시 발사 → 성공 10, 실패 0, 전체 23.1s\n  ≈  4s    2  ██\n  ≈  8s    2  ██\n  ≈ 12s    2  ██\n  ≈ 16s    2  ██\n  ≈ 23s    2  ██\n\n23:31:15.460 slow start (exec-1, exec-2)   ← t=0\n23:31:19.492 slow start                    ← t=4\n23:31:23.508 slow start                    ← t=8\n23:31:27.522 slow start                    ← t=12\n23:31:31.560 [pool] busy=0/2 … connections=1/2   ← 서버는 놀고 있는데\n23:31:34.452 slow start                    ← t=19 (3초 공백)',
-    note: '모두 성공하지만 늦다. 16초에 서버가 비었는데도 마지막 2개는 <b>19초</b>에야 들어온다 — 버려진 SYN 의 재전송 간격이 지수적으로 늘어나(백오프) 그 사이 서버가 3초 논다.' },
-  { label: 'ⓓ 스레드 2 · 1초 요청 100개', p: { T: 2, MC: 8192, AC: 100, D: 1, N: 100, CT: 0 }, speed: 10,
-    real: '$ ./load.sh \'localhost:8081/threads/slow?ms=1000\' 100\n요청 100개 동시 발사 → 성공 100, 실패 0, 전체 50.6s\n  ≈  1s    2  ██\n  ≈  2s    2  ██\n  ≈  3s    2  ██\n   … (매초 2개씩)\n  ≈ 49s    2  ██\n  ≈ 50s    2  ██',
-    note: '100 ÷ 2 = 50 파도. 연결은 다 받아 두므로 실패는 없지만 마지막 요청은 50초를 기다린다. 스레드 20개면 5.2초, 200개면 1.4초(⑥ 탭).' }
+function drawCard4(g, W, f) {
+  const [so, heap] = f(W); let h = Kit.slots(g, so).h;
+  if (heap) {
+    const per = heapW(W);
+    if (g) {
+      g.font = Kit.font(12); g.fillStyle = C.wait; g.textAlign = 'left'; g.textBaseline = 'middle';
+      g.fillText('기다리는 곳 — 칸을 안 써요', 0, h + 14);
+      for (let k = 0; k < heap; k++) Kit.ball(g, 4 + (k % per) * 10, h + 32 + Math.floor(k / per) * 10, 4, C.c1, true);
+    }
+    h += 32 + Math.ceil(heap / per) * 10;
+  }
+  return h;
+}
+Object.entries(card4).forEach(([id, f]) =>
+  Kit.canvas('#' + id, (g, W) => drawCard4(g, W, f), { height: (W) => drawCard4(null, W, f) + 4 }));
+setText('m4a-v', fmtS(M.mvc.t200)); setText('m4b-v', fmtS(M.vt.wall)); setText('m4c-v', fmtS(M.wf.delay)); setText('m4d-v', fmtS(M.wf.block));
+
+// 4장 1만 개: 점 하나 = 1만 개, 캐리어 8칸
+[['m4e', 1, M.c10k.v1e4], ['m4f', 10, M.c10k.v1e5], ['m4g', 100, M.c10k.v1e6]].forEach(([id, dots, ms]) => {
+  const f = (W) => [{ w: W, n: 8, label: '캐리어 칸', cells: [] }, dots];
+  Kit.canvas('#' + id, (g, W) => drawCard4(g, W, f), { height: (W) => drawCard4(null, W, (w) => [{ w, n: 8, label: '캐리어 칸', cells: [] }, 100]) + 4 });
+  setText(id + '-v', Kit.num(ms) + 'ms');
+});
+
+// ───────── 5장 ─────────
+const q5 = Kit.predict('#p5', { answer: '3', note: '#p5n', picked: '좋아요. 그림을 넘겨 보세요.' });
+const PIN_STEPS = [[0, 8, 12], [8, 8, 4], [16, 4, 0], [20, 0, 0]];   // [응답, 칸에 붙음, 줄]
+let f5i = 0;
+function drawPin(g, W, i) {
+  const [done, on, wait] = PIN_STEPS[i];
+  let y = Kit.slots(g, { w: W, n: M.pin.carriers, queue: Array(wait).fill('c1'), queueLabel: '칸을 기다리는 가상 스레드',
+    label: `캐리어 칸 — 붙은 채 잠듦  ${on}`, cells: Array.from({ length: on }, () => ({ color: 'c1', locked: true })) }).h + 6;
+  y += ballRow(g, 0, y, W, `응답  ${done}`, Array.from({ length: done }, () => ({ c: 'ok' })), C.text);
+  return y;
+}
+const f5 = Kit.canvas('#f5cv', (g, W) => drawPin(g, W, f5i), { height: (W) => drawPin(null, W, 0) });
+new Kit.Stepper('#f5', {
+  steps: ['0초: 8개가 칸에 붙은 채 잠들어요. 나머지 12개는 빈 칸을 기다려요.',
+    '1초: 8개가 끝나야 다음 8개가 칸에 타요.', '2초: 마지막 4개가 타요.', '3초가 조금 넘어 20개가 다 끝나요.'],
+  list: true, auto: 1600,
+  onStep: (i) => { f5i = i; f5.redraw(); if (i === 3) q5.reveal('#r5', `서로 다른 락이라 기다릴 이유가 없는데도 <b>8 → 8 → 4</b>로 줄을 섰어요. 같은 일을 <code>ReentrantLock</code>으로 하면 20개가 한 번에 ${M.pin.lock}초에 끝나요.`); },
+});
+Kit.canvas('#m5a', (g, W) => drawPin(g, W, 0), { height: (W) => drawPin(null, W, 0) });
+const lockCard = (W) => [{ w: W, n: M.pin.carriers, label: '캐리어 칸 — 비어 있음', cells: [] }, 20];
+Kit.canvas('#m5b', (g, W) => drawCard4(g, W, lockCard), { height: (W) => drawCard4(null, W, lockCard) + 4 });
+setText('m5a-v', fmtS(M.pin.sync)); setText('m5b-v', fmtS(M.pin.lock));
+
+// ───────── 6장 ─────────
+const q6 = Kit.predict('#p6', { answer: 'ten', note: '#p6n', picked: '좋아요. 그림을 넘겨 보세요.' });
+const END6 = 1.5 + M.slow.direct;   // 빠른 요청이 끝난 시각
+const rows6 = [
+  { label: '칸 1', segs: [[0, 10.03, 'c1', '느린 본문 읽는 중'], [10.03, END6, 'c2']] },
+  { label: '칸 2', segs: [[0, 10.03, 'c1', '느린 본문 읽는 중']] },
+  { label: '빠른 요청', segs: [[1.5, 10.03, 'wait', '줄에서 기다림', 'hatch']], marks: [[END6, 'ok']] },
 ];
-var sim = { p: null, speed: 2, k: 0, reqs: [], backlog: [], queue: [], workers: [], held: 0, running: false, done: false, acc: 0, lastPool: '', log: [] };
-
-(function buildSliders() {
-  var box = $('sim-sliders');
-  Object.keys(OPT).forEach(function (key) {
-    var o = OPT[key];
-    var lab = document.createElement('label');
-    lab.innerHTML = o.label + ' = <b id="sv-' + key + '"></b><input type="range" min="0" max="' + (o.vals.length - 1) + '" step="1" id="sl-' + key + '">';
-    box.appendChild(lab);
-    lab.querySelector('input').addEventListener('input', function () { simReadSliders(); simReset(); });
-  });
-  var sp = $('sim-speed');
-  [1, 2, 4, 10].forEach(function (s) {
-    var b = document.createElement('button');
-    b.className = 'btn'; b.style.padding = '4px 9px'; b.textContent = s + '×'; b.dataset.s = s;
-    b.addEventListener('click', function () { sim.speed = s; simSpeedUi(); });
-    sp.appendChild(b);
-  });
-})();
-function simSpeedUi() { document.querySelectorAll('#sim-speed .btn').forEach(function (b) { b.classList.toggle('sel', +b.dataset.s === sim.speed); }); }
-function simSetSliders(p) {
-  Object.keys(OPT).forEach(function (key) {
-    var i = OPT[key].vals.indexOf(p[key]); $('sl-' + key).value = i < 0 ? 0 : i;
-  });
-  simReadSliders();
-}
-function simReadSliders() {
-  var p = {};
-  Object.keys(OPT).forEach(function (key) {
-    var o = OPT[key], v = o.vals[+$('sl-' + key).value];
-    p[key] = v; $('sv-' + key).textContent = o.fmt ? o.fmt(v) : v;
-  });
-  sim.p = p;
-}
-function simReset() {
-  var p = sim.p;
-  sim.k = 0; sim.acc = 0; sim.running = false; sim.done = false; sim.held = 0;
-  sim.backlog = []; sim.queue = []; sim.workers = []; sim.log = []; sim.lastPool = '';
-  for (var w = 0; w < p.T; w++) sim.workers.push(null);
-  sim.reqs = [];
-  for (var i = 0; i < p.N; i++) sim.reqs.push({ id: i, st: 'new', next: 0, tries: 0, x: 0, y: 0, placed: false, flash: -1 });
-  $('sim-result').textContent = '요청을 발사하면 load.sh 와 같은 형식으로 결과가 나온다.';
-  $('sim-log').textContent = '';
-  $('sim-clock').textContent = 't = 0.00s';
-  simPool(true);
-}
-function connDisplay() { var p = sim.p; return sim.held < p.MC ? sim.held + 1 : p.MC; } // Acceptor 가 미리 잡는 +1
-function simPool(force) {
-  var p = sim.p, busy = sim.workers.filter(Boolean).length;
-  var line = '[pool] busy=' + busy + '/' + p.T + '  queued=' + sim.queue.length + '  connections=' + connDisplay() + '/' + p.MC;
-  $('sim-pool').textContent = line;
-  $('sim-net').textContent = sim.backlog.length + '/0/' + p.AC + '  *.8081';
-  if (line !== sim.lastPool && !force) simLog(line);
-  sim.lastPool = line;
-}
-function simLog(s) {
-  sim.log.push('t=' + (sim.k / 100).toFixed(2) + 's  ' + s);
-  var el = $('sim-log'); el.textContent = sim.log.join('\n'); el.scrollTop = el.scrollHeight;
-}
-function acceptLoop() {
-  while (sim.backlog.length && sim.held < sim.p.MC) {
-    var r = sim.backlog.shift(); r.st = 'queued'; sim.held++; sim.queue.push(r);
-  }
-}
-function dispatch() {
-  for (var w = 0; w < sim.workers.length; w++) {
-    if (!sim.workers[w] && sim.queue.length) {
-      var r = sim.queue.shift(); r.st = 'run'; r.worker = w; r.start = sim.k;
-      r.doneAt = sim.k + Math.round(sim.p.D * 100) + 1; sim.workers[w] = r;
-    }
-  }
-}
-function simTick() {
-  var p = sim.p, k = sim.k, closed = 0, dropped = 0, failed = 0;
-  // 1) 처리 완료 → 응답, 연결 닫힘(curl 은 요청마다 연결을 끊는다)
-  for (var w = 0; w < sim.workers.length; w++) {
-    var r = sim.workers[w];
-    if (r && k >= r.doneAt) { r.st = 'done'; r.end = k; sim.workers[w] = null; sim.held--; closed++; }
-  }
-  if (closed) { acceptLoop(); dispatch(); }
-  // 2) SYN 시도 — 하나 들어올 때마다 Acceptor 가 바로 accept 할 수 있으면 가져간다
-  sim.reqs.forEach(function (r) {
-    if (r.st !== 'syn') return;
-    if (p.CT && k >= p.CT * 100) { r.st = 'fail'; r.end = p.CT * 100; failed++; return; }
-    if (k >= r.next) {
-      if (sim.backlog.length < p.AC) { r.st = 'backlog'; sim.backlog.push(r); acceptLoop(); dispatch(); }
-      else { dropped++; r.flash = performance.now(); r.next = (SYN_RETRY[r.tries++] || 1e9) * 100; }
-    }
-  });
-  if (dropped) simLog('SYN ' + dropped + '건 무시됨 — backlog ' + sim.backlog.length + '/' + p.AC + ' 가득, RST 없음 → 클라이언트는 재전송 대기');
-  if (failed) simLog('connect timeout ' + failed + '건 (' + p.CT + 's)');
-  simPool(false);
-  var left = sim.reqs.some(function (r) { return r.st !== 'done' && r.st !== 'fail'; });
-  if (!left) simFinish();
-  sim.k++;
-}
-function simFinish() {
-  sim.running = false; sim.done = true;
-  var items = sim.reqs.map(function (r) { return { t: r.end / 100, ok: r.st === 'done' }; });
-  var wall = Math.max.apply(null, items.map(function (i) { return i.t; }));
-  $('sim-result').textContent = '(시뮬레이션) threads.max=' + sim.p.T + ' max-connections=' + sim.p.MC + ' accept-count=' + sim.p.AC + '\n' +
-    histogram(sim.p.N, items, wall, 'Failed to connect … Timeout was reached');
-}
-$('sim-start').addEventListener('click', function () {
-  if (sim.done || sim.k > 0) simReset();
-  sim.reqs.forEach(function (r) { r.st = 'syn'; });
-  sim.running = true;
-  simLog('요청 ' + sim.p.N + '개 동시 발사');
+const NOW6 = [0.2, 1.5, 10.03, END6];
+let f6i = 0;
+const clipRows = (rows, now) => rows.map((r) => ({ ...r,
+  segs: r.segs.filter((s) => s[0] <= now).map((s) => [s[0], Math.min(s[1], now), ...s.slice(2)]),
+  marks: (r.marks || []).filter((m) => m[0] <= now) }));
+const L6 = (W) => ({ w: W, rows: clipRows(rows6, NOW6[f6i]), tMax: 11, unit: '초', ticks: [0, 2, 4, 6, 8, 10], now: NOW6[f6i] });
+const f6 = Kit.canvas('#f6cv', (g, W) => Kit.lanes(g, L6(W)), { height: (W) => Kit.lanes(null, L6(W)).h });
+new Kit.Stepper('#f6', {
+  steps: ['0초: 느린 본문 2개가 칸 1 · 2를 잡아요. 1초에 1바이트씩 와요.',
+    '1.5초: 빠른 요청이 도착해요. 빈 칸이 없어 줄에 서요.',
+    '10초: 본문이 다 와서야 칸이 풀려요.', '빠른 요청이 드디어 칸을 얻어 바로 끝나요.'],
+  list: true, auto: 1800,
+  onStep: (i) => { f6i = i; f6.redraw(); if (i === 3) q6.reveal('#r6', '처리 시간은 0ms인데, 칸이 빌 때까지 Tomcat 안의 줄에서 기다렸어요. 칸 둘이 느린 본문을 읽느라 10초씩 묶여 있었거든요.'); },
 });
-$('sim-reset').addEventListener('click', simReset);
-
-function simDraw(now) {
-  var c = fit($('sim-cv'), 300); if (!c) return;
-  var ctx = c.ctx, P = pal(), p = sim.p;
-  var cols = [
-    { k: 'client', t: '클라이언트 (curl)', s: 'SYN 보냄' },
-    { k: 'backlog', t: 'OS listen backlog', s: 'acceptCount=' + p.AC + ' · Tomcat 이 아직 accept() 안 함' },
-    { k: 'queue', t: 'Tomcat 연결 · executor 큐', s: 'connections ≤ ' + p.MC + ' · 놀고 있는 워커 대기' },
-    { k: 'workers', t: '워커 스레드', s: 'http-nio-8081-exec-* × ' + p.T },
-    { k: 'done', t: '응답 완료', s: '' }
-  ];
-  var gap = 18, bw = (c.w - gap * 4) / 5, top = 44, bh = c.h - top - 6;
-  var arrows = ['SYN', 'accept()', 'dispatch', '응답'];
-  ctx.textBaseline = 'alphabetic';
-  cols.forEach(function (col, i) {
-    var x = i * (bw + gap);
-    col.x = x;
-    ctx.fillStyle = P.ink; ctx.font = '600 12px -apple-system, sans-serif'; ctx.fillText(col.t, x + 2, 16);
-    ctx.fillStyle = P.muted; ctx.font = '10px -apple-system, sans-serif';
-    var sub = col.s; while (sub && ctx.measureText(sub).width > bw - 2) sub = sub.slice(0, -2);
-    ctx.fillText(sub, x + 2, 32);
-    rrect(ctx, x, top, bw, bh, 8); ctx.fillStyle = P.code; ctx.fill(); ctx.strokeStyle = P.line; ctx.stroke();
-    if (i < 4) {
-      ctx.fillStyle = P.muted; ctx.font = '10px ui-monospace, monospace';
-      var ax = x + bw + 2, ay = top + bh / 2;
-      ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(ax + gap - 4, ay); ctx.lineTo(ax + gap - 8, ay - 3); ctx.moveTo(ax + gap - 4, ay); ctx.lineTo(ax + gap - 8, ay + 3);
-      ctx.strokeStyle = P.muted; ctx.stroke();
-    }
-  });
-  // 칸(slot) 윤곽: backlog = acceptCount, workers = threads.max
-  var small = p.N > 60, rad = small ? 3 : 5;
-  function slots(colIdx, n, cell) {
-    cell = cell || (small ? 9 : 16);
-    var perRow = Math.max(1, Math.floor((bw - 12) / cell)), x0 = cols[colIdx].x + 8, y0 = top + 10, res = [];
-    for (var i = 0; i < n; i++) res.push({ x: x0 + (i % perRow) * cell + 7, y: y0 + Math.floor(i / perRow) * cell + 7 });
-    return res;
-  }
-  var bCell = p.AC > 40 ? 9 : 16, bSlots = slots(1, Math.min(p.AC, 120), bCell), wSlots = slots(3, p.T, 16);
-  ctx.setLineDash([2, 2]); ctx.strokeStyle = P.muted;
-  bSlots.forEach(function (s) { ctx.beginPath(); ctx.arc(s.x, s.y, bCell / 2 - 1.5, 0, 7); ctx.stroke(); });
-  ctx.setLineDash([]);
-  wSlots.forEach(function (s) { rrect(ctx, s.x - 7, s.y - 7, 14, 14, 3); ctx.strokeStyle = P.accent; ctx.stroke(); });
-  // 각 요청의 목표 위치
-  var groups = { client: [], backlog: sim.backlog, queue: sim.queue, done: [] };
-  sim.reqs.forEach(function (r) {
-    if (r.st === 'new' || r.st === 'syn' || r.st === 'fail') groups.client.push(r);
-    else if (r.st === 'done') groups.done.push(r);
-  });
-  function place(list, colIdx, fixed) {
-    var s = fixed || slots(colIdx, list.length);
-    list.forEach(function (r, i) { if (s[i]) { r.tx = s[i].x; r.ty = s[i].y; } });
-  }
-  place(groups.client, 0); place(groups.backlog, 1, bSlots); place(groups.queue, 2); place(groups.done, 4);
-  sim.workers.forEach(function (r, w) { if (r && wSlots[w]) { r.tx = wSlots[w].x; r.ty = wSlots[w].y; } });
-  sim.reqs.forEach(function (r) {
-    if (r.tx == null) return;
-    if (!r.placed) { r.x = r.tx; r.y = r.ty; r.placed = true; }
-    r.x += (r.tx - r.x) * 0.22; r.y += (r.ty - r.y) * 0.22;
-    var color = { new: P.muted, syn: P.warn, backlog: P.blue, queued: P.blue, run: P.accent, done: P.accentInk, fail: P.danger }[r.st];
-    if (r.st === 'fail') {
-      ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.beginPath();
-      ctx.moveTo(r.x - rad + 1, r.y - rad + 1); ctx.lineTo(r.x + rad - 1, r.y + rad - 1); ctx.moveTo(r.x + rad - 1, r.y - rad + 1); ctx.lineTo(r.x - rad + 1, r.y + rad - 1); ctx.stroke(); ctx.lineWidth = 1;
-      return;
-    }
-    ctx.globalAlpha = r.st === 'syn' ? 0.55 + 0.45 * Math.abs(Math.sin(now / 250 + r.id)) : 1;
-    ctx.beginPath(); ctx.arc(r.x, r.y, r.st === 'run' ? 5 : rad, 0, 7); ctx.fillStyle = color; ctx.fill(); ctx.globalAlpha = 1;
-    if (r.st === 'run') { // 진행률 호
-      var prog = Math.min(1, (sim.k - r.start) / (r.doneAt - r.start));
-      ctx.beginPath(); ctx.arc(r.x, r.y, 8.5, -Math.PI / 2, -Math.PI / 2 + prog * Math.PI * 2); ctx.strokeStyle = P.accent; ctx.lineWidth = 2; ctx.stroke(); ctx.lineWidth = 1;
-    }
-    if (r.flash > 0 && now - r.flash < 500) { // SYN 드롭 순간
-      ctx.beginPath(); ctx.arc(r.x, r.y, 5 + (now - r.flash) / 40, 0, 7); ctx.strokeStyle = P.danger; ctx.globalAlpha = 1 - (now - r.flash) / 500; ctx.stroke(); ctx.globalAlpha = 1;
-    }
-  });
-  if (p.AC > 120) { ctx.fillStyle = P.muted; ctx.font = '10px sans-serif'; ctx.fillText('(칸은 120개까지만 그림)', cols[1].x + 8, top + bh - 8); }
-}
-
-presetBar($('sim-presets'), SIM_PRESETS, function (pr) {
-  simSetSliders(pr.p); sim.speed = pr.speed; simSpeedUi(); simReset();
-  $('sim-real').textContent = pr.real; $('sim-note').innerHTML = pr.note;
-});
-
-/* ===================================================================
-   TAB 2 — 실행 모델 비교 (100 동시 × 1초)
-   =================================================================== */
-function waves(sizes) { // [4, 8, 8 …] → 요청별 {s, e}
-  var out = [], t = 0;
-  sizes.forEach(function (n) { for (var i = 0; i < n; i++) out.push({ s: t, e: t + 1 }); t++; });
-  return out;
-}
-function rep2(v, n) { var a = []; for (var i = 0; i < n; i++) a.push(v); return a; }
-var flash = function (t, at) { return Math.abs(t - at) < 0.09 ? 'run' : 'idle'; };
-var MODELS = [
-  { label: 'MVC · threads.max=200', color: 'warn', time: 1.4, thr: 116, sched: waves([100]),
-    groups: [{ name: 'http-nio-8081-exec-*', n: 100, st: function (i, t) { return t < 1 ? 'sleep' : 'idle'; } }],
-    real: '-- 부하 중 jstack: 이름별 스레드 수 (상위)\n 100 http-nio-8081-exec-*\n   8 GC Thread#*\n-- 부하 중 sleep 하고 있는 스레드 수: 101\n요청 100개 동시 발사 → 성공 100, 실패 0, 전체 1.4s\n  ≈  1s  100  ████…\n-- 측정 후 stats\nplatformThreads=116 peak=116',
-    note: '요청 100개 = OS 스레드 100개가 각자 <code>TIMED_WAITING (sleeping)</code>. 빠르지만 스레드 수가 곧 동시 처리 한도다(+1 은 Tomcat 의 <code>container-0</code>).' },
-  { label: 'MVC · threads.max=20', color: 'warn', time: 5.2, thr: 35, sched: waves([20, 20, 20, 20, 20]),
-    groups: [{ name: 'http-nio-8081-exec-*', n: 20, st: function (i, t) { return t < 5 ? 'sleep' : 'idle'; } }],
-    real: '-- 부하 중 jstack: 이름별 스레드 수 (상위)\n  20 http-nio-8081-exec-*\n-- 부하 중 sleep 하고 있는 스레드 수: 21\n요청 100개 동시 발사 → 성공 100, 실패 0, 전체 5.2s\n  ≈  1s   20  ████████████████████\n  ≈  2s   20  ████████████████████\n  ≈  3s   20  ████████████████████\n  ≈  4s   20  ████████████████████\n  ≈  5s   20  ████████████████████\n-- 측정 후 stats\nplatformThreads=35 peak=36',
-    note: '20개씩 5파도. 나머지 80개는 executor 큐에서 기다린다.' },
-  { label: 'MVC · 가상 스레드', color: 'violet', time: 1.4, thr: 25, sched: waves([100]), virt: true,
-    groups: [{ name: 'ForkJoinPool-1-worker-* (캐리어)', n: 7, st: function (i, t) { return flash(t, 0) === 'run' || flash(t, 1) === 'run' ? 'run' : 'idle'; } }],
-    real: '$ ./gradlew bootRun --args=\'--spring.profiles.active=threads --spring.threads.virtual.enabled=true\'\n-- 부하 중 jstack: 이름별 스레드 수 (상위)\n   8 GC Thread#*\n   7 ForkJoinPool-1-worker-*\n-- 부하 중 sleep 하고 있는 스레드 수: 1   ← container-0 뿐\n요청 100개 동시 발사 → 성공 100, 실패 0, 전체 1.4s\n  ≈  1s  100  ████…\nplatformThreads=25 peak=25\n\n$ jcmd <pid> Thread.dump_to_file -format=text vt.txt\n#256 "tomcat-handler-204" virtual\n#257 "tomcat-handler-205" virtual   … 100개, 전부 SlowController.slow',
-    note: 'jstack 에는 가상 스레드가 <b>안 보인다</b>(캐리어 7개뿐). <code>jcmd Thread.dump_to_file</code> 로 봐야 100개가 잠들어 있는 게 보인다. 잠든 가상 스레드는 힙의 객체일 뿐 OS 스레드를 쥐지 않는다.' },
-  { label: 'WebFlux · Mono.delay', color: 'blue', time: 1.5, thr: 26, sched: waves([100]),
-    groups: [{ name: 'reactor-http-nio-* (이벤트 루프)', n: 8, st: function (i, t) { return flash(t, 0); } },
-             { name: 'parallel-* (타이머 완료)', n: 8, st: function (i, t) { return flash(t, 1); } }],
-    real: '-- 부하 중 jstack: 이름별 스레드 수 (상위)\n   8 reactor-http-nio-*\n   8 parallel-*\n-- 부하 중 sleep 하고 있는 스레드 수: 0\n요청 100개 동시 발사 → 성공 100, 실패 0, 전체 1.5s\n  ≈  1s  100  ████…\nplatformThreads=26 peak=26',
-    note: '기다리는 동안 <b>잠든 스레드 0개</b>. 루프 8개가 받고, 타이머가 끝나면 <code>parallel</code> 스레드가 이어서 응답을 만든다.' },
-  { label: 'WebFlux · 이벤트 루프에서 sleep', color: 'danger', time: 13.2, thr: 26, sched: waves([4].concat(rep2(8, 12))),
-    groups: [{ name: 'reactor-http-nio-* (이벤트 루프)', n: 8, st: function (i, t) { return (t < 1 && i < 4) || (t >= 1 && t < 13) ? 'sleep' : 'idle'; } }],
-    real: '-- 부하 중 sleep 하고 있는 스레드 수: 4\n요청 100개 동시 발사 → 성공 100, 실패 0, 전체 13.2s\n  ≈  1s    4  ████\n  ≈  2s    8  ████████\n  ≈  3s    8  ████████\n   … (매초 8개)\n  ≈ 13s    8  ████████\nplatformThreads=26 peak=26',
-    note: '<b>하면 안 되는 방식.</b> 루프 하나가 잠들면 그 루프에 붙은 모든 연결이 멈춘다. 루프는 코어 수(8)뿐이라 MVC 20스레드보다도 느리다.' },
-  { label: 'WebFlux · boundedElastic 로 offload', color: '', time: 2.1, thr: 105, sched: waves([80, 20]),
-    groups: [{ name: 'reactor-http-nio-*', n: 8, st: function (i, t) { return flash(t, 0); } },
-             { name: 'boundedElastic-* (최대 10×코어=80)', n: 80, st: function (i, t) { return t < 1 || (t < 2 && i < 20) ? 'sleep' : 'idle'; } }],
-    real: '-- 부하 중 jstack: 이름별 스레드 수 (상위)\n  80 boundedElastic-*\n   8 reactor-http-nio-*\n-- 부하 중 sleep 하고 있는 스레드 수: 80\n요청 100개 동시 발사 → 성공 100, 실패 0, 전체 2.1s\n  ≈  1s   80  ████…\n  ≈  2s   20  ████████████████████\nplatformThreads=105 peak=105',
-    note: '블로킹 라이브러리를 써야 할 때의 탈출구. 결국 스레드 풀 모델로 돌아간 것이라 OS 스레드가 80개 늘고, 풀 한도(80)를 넘는 20개는 기다린다.' }
-];
-var md = { m: MODELS[0], t: 0, playing: false, last: 0 };
-presetBar($('md-presets'), MODELS, function (m) {
-  md.m = m; md.t = 0; md.playing = false;
-  $('md-title').textContent = m.label; $('md-real').textContent = m.real; $('md-note').innerHTML = m.note;
-  bars($('md-bar-time'), MODELS.map(function (x) { return { k: x.label, v: x.time, t: x.time + 's', cls: x.color, sel: x === m }; }), 14);
-  bars($('md-bar-thr'), MODELS.map(function (x) { return { k: x.label, v: x.thr, t: String(x.thr), cls: x.color, sel: x === m }; }), 120);
-});
-$('md-play').addEventListener('click', function () { md.t = 0; md.playing = true; md.last = performance.now(); });
-function mdDraw() {
-  var m = md.m, P = pal(), T = 14;
-  var thrCount = m.groups.reduce(function (a, g) { return a + g.n; }, 0);
-  var cell = 9, perRow = 0, c = $('md-cv'), w = c.clientWidth || 600;
-  perRow = Math.floor((w - 4) / (cell + 2));
-  var gh = 0; m.groups.forEach(function (g) { gh += 16 + Math.ceil(g.n / perRow) * (cell + 2) + 4; });
-  if (m.virt) gh += 16 + 2 * 8 + 6;
-  var top = gh + 12, rowH = 2.6, H = top + 100 * rowH + 26;
-  var cc = fit(c, H); if (!cc) return;
-  var ctx = cc.ctx, y = 0, t = md.t;
-  var col = { warn: P.warn, violet: P.violet, blue: P.blue, danger: P.danger, '': P.accent }[m.color];
-  ctx.font = '11px ui-monospace, monospace';
-  m.groups.forEach(function (g) {
-    ctx.fillStyle = P.muted; ctx.fillText(g.name + ' × ' + g.n, 0, y + 11); y += 16;
-    for (var i = 0; i < g.n; i++) {
-      var st = g.st(i, t), x = (i % perRow) * (cell + 2), yy = y + Math.floor(i / perRow) * (cell + 2);
-      ctx.fillStyle = st === 'sleep' ? P.danger : st === 'run' ? P.accent : P.code;
-      ctx.fillRect(x, yy, cell, cell); ctx.strokeStyle = P.line; ctx.strokeRect(x + .5, yy + .5, cell - 1, cell - 1);
-    }
-    y += Math.ceil(g.n / perRow) * (cell + 2) + 4;
-  });
-  if (m.virt) { // 가상 스레드 100개 = 힙의 객체
-    ctx.fillStyle = P.muted; ctx.fillText('가상 스레드 100개 (힙의 객체 · OS 스레드 아님) — 잠든 동안 캐리어에서 내려와 있음', 0, y + 11); y += 16;
-    for (var v = 0; v < 100; v++) {
-      ctx.beginPath(); ctx.arc(4 + (v % 50) * 9, y + 4 + Math.floor(v / 50) * 8, 3, 0, 7);
-      ctx.fillStyle = t > 0 && t < 1 ? P.violet : P.code; ctx.fill();
-    }
-  }
-  // 요청 타임라인
-  var x0 = 0, xw = cc.w - 4;
-  ctx.fillStyle = P.muted; ctx.fillText('요청 100개 — 0 ~ ' + T + 's', 0, top - 2);
-  m.sched.forEach(function (r, i) {
-    var yy = top + 4 + i * rowH;
-    var ws = Math.min(r.s, t), we = Math.min(r.e, t);
-    if (t > 0) { ctx.globalAlpha = .28; ctx.fillStyle = col; ctx.fillRect(x0, yy, ws / T * xw, rowH - .6); ctx.globalAlpha = 1; }
-    if (t > r.s) { ctx.fillStyle = col; ctx.fillRect(x0 + r.s / T * xw, yy, (we - r.s) / T * xw, rowH - .6); }
-  });
-  var axisY = top + 4 + 100 * rowH + 4;
-  ctx.strokeStyle = P.line; ctx.beginPath(); ctx.moveTo(0, axisY); ctx.lineTo(xw, axisY); ctx.stroke();
-  ctx.fillStyle = P.muted;
-  for (var s = 0; s <= T; s += 2) ctx.fillText(s + 's', Math.min(s / T * xw, xw - 20), axisY + 13);
-  ctx.strokeStyle = P.ink; ctx.beginPath(); ctx.moveTo(t / T * xw, top); ctx.lineTo(t / T * xw, axisY); ctx.stroke();
-  $('md-clock').textContent = 't = ' + t.toFixed(1) + 's';
-}
-
-/* ===================================================================
-   TAB 3 — pinning (가상 스레드 20개, 캐리어 8개)
-   =================================================================== */
-var PIN = [
-  { label: '/threads/pinned — synchronized 안에서 sleep', pinned: true,
-    real: '$ java -Djdk.tracePinnedThreads=short -jar … --spring.threads.virtual.enabled=true\n$ ./load.sh \'localhost:8081/threads/pinned?ms=1000\' 20\n요청 20개 동시 발사 → 성공 20, 실패 0, 전체 3.1s\n  ≈  1s    8  ████████\n  ≈  2s    8  ████████\n  ≈  3s    4  ████\n\n-- 서버 로그: pinned 요청이 탄 캐리어\n   3 ForkJoinPool-1-worker-1 … 2 ForkJoinPool-1-worker-8  (8개)\n\n-- tracePinnedThreads\nVirtualThread[#47,tomcat-handler-2]/runnable@ForkJoinPool-1-worker-4 reason:MONITOR\n    com.example.demo.notes.threads.web.SlowController.pinned(SlowController.java:49) <== monitors:1',
-    note: '요청마다 <code>new Object()</code> 로 락을 따로 잡으니 경합은 없다. 그런데도 8개씩 — 잠든 가상 스레드가 캐리어를 <b>놓지 못해서</b>(reason:MONITOR) 캐리어 8개가 곧 동시 처리 한도가 됐다.' },
-  { label: '/threads/locked — ReentrantLock 안에서 sleep', pinned: false,
-    real: '$ ./load.sh \'localhost:8081/threads/locked?ms=1000\' 20\n요청 20개 동시 발사 → 성공 20, 실패 0, 전체 1.1s\n  ≈  1s   20  ████████████████████',
-    note: '<code>java.util.concurrent</code> 락은 가상 스레드를 unmount 할 수 있다. 20개가 잠든 동안 캐리어는 비어 있고, 1초 뒤 한꺼번에 깨어난다. JDK 21 에서 가상 스레드를 쓸 땐 오래 블로킹하는 <code>synchronized</code> 를 피하는 이유.' }
-];
-var pin = { m: PIN[0], t: 0, playing: false, last: 0, vt: [] };
-function pinState(i, t, pinned) { // 각 가상 스레드의 상태와 캐리어
-  if (!pinned) return t < 0.06 ? { st: 'mount', c: i % 8 } : t < 1 ? { st: 'park' } : t < 1.08 ? { st: 'mount', c: i % 8 } : { st: 'done' };
-  var w = Math.floor(i / 8);
-  return t < w ? { st: 'wait' } : t < w + 1 ? { st: 'pinned', c: i % 8 } : { st: 'done' };
-}
-presetBar($('pin-presets'), PIN, function (m) {
-  pin.m = m; pin.t = 0; pin.playing = false; pin.vt = [];
-  $('pin-real').textContent = m.real; $('pin-note').innerHTML = m.note;
-});
-$('pin-play').addEventListener('click', function () { pin.t = 0; pin.playing = true; pin.last = performance.now(); pin.vt = []; });
-function pinDraw() {
-  var c = fit($('pin-cv'), 300); if (!c) return;
-  var ctx = c.ctx, P = pal(), t = pin.t, W = c.w;
-  var zones = { wait: { x: 0, y: 40, w: W * .3, h: 150, t: '대기 (마운트할 캐리어 없음)' },
-                park: { x: W * .35, y: 200, w: W * .3, h: 90, t: '힙에 park (캐리어 놓음)' },
-                done: { x: W * .7, y: 40, w: W * .3, h: 150, t: '응답 완료' } };
-  var cw = (W * .3 - 7 * 6) / 8, cx0 = W * .35, cy = 70;
-  ctx.font = '600 12px -apple-system, sans-serif'; ctx.fillStyle = P.ink;
-  ctx.fillText('캐리어 = ForkJoinPool-1-worker-1~8 (OS 스레드)', cx0, 30);
-  Object.keys(zones).forEach(function (k) {
-    var z = zones[k]; rrect(ctx, z.x, z.y, z.w, z.h, 8); ctx.fillStyle = P.code; ctx.fill(); ctx.strokeStyle = P.line; ctx.stroke();
-    ctx.fillStyle = P.muted; ctx.font = '11px -apple-system, sans-serif'; ctx.fillText(z.t, z.x + 6, z.y - 6);
-  });
-  var cars = [];
-  for (var k = 0; k < 8; k++) {
-    var x = cx0 + k * (cw + 6); cars.push({ x: x + cw / 2, y: cy + 40 });
-    rrect(ctx, x, cy, cw, 80, 6); ctx.fillStyle = P.bg; ctx.fill(); ctx.strokeStyle = P.accent; ctx.stroke();
-    ctx.fillStyle = P.muted; ctx.font = '10px ui-monospace, monospace'; ctx.fillText('w' + (k + 1), x + 4, cy + 76);
-  }
-  var counts = { wait: 0, park: 0, done: 0 };
-  for (var i = 0; i < 20; i++) {
-    var s = pinState(i, t, pin.m.pinned), tx, ty;
-    if (s.c != null) { tx = cars[s.c].x; ty = cars[s.c].y - 8; }
-    else {
-      var z = zones[s.st], n = counts[s.st]++;
-      var per = Math.max(4, Math.floor((z.w - 20) / 20)); tx = z.x + 16 + (n % per) * 20; ty = z.y + 18 + Math.floor(n / per) * 20;
-    }
-    var v = pin.vt[i] || (pin.vt[i] = { x: tx, y: ty });
-    v.x += (tx - v.x) * .25; v.y += (ty - v.y) * .25;
-    ctx.beginPath(); ctx.arc(v.x, v.y, 7, 0, 7);
-    ctx.fillStyle = s.st === 'pinned' ? P.danger : s.st === 'done' ? P.accentInk : P.violet; ctx.fill();
-    if (s.st === 'pinned') { ctx.fillStyle = '#fff'; ctx.font = '9px sans-serif'; ctx.fillText('🔒', v.x - 5, v.y + 3); }
-  }
-  ctx.fillStyle = P.muted; ctx.font = '11px -apple-system, sans-serif';
-  ctx.fillText(pin.m.pinned ? '빨강 🔒 = synchronized 안에서 잠들어 캐리어에 붙박인 가상 스레드' : '보라 = 가상 스레드 · 잠드는 순간 캐리어에서 내려와 힙으로', 0, 296);
-  $('pin-clock').textContent = 't = ' + t.toFixed(2) + 's · 완료 ' + counts.done + '/20';
-}
-
-/* ===================================================================
-   TAB 4 — C10K
-   =================================================================== */
-var c10k = { n: 0, playing: false, last: 0 };
-bars($('c10k-bars'), [
-  { k: 'platform 1,000', v: 1000, t: '성공 99ms', cls: 'warn' },
-  { k: 'platform 10,000', v: 2020, t: '2,021번째 OOM', cls: 'danger' },
-  { k: 'virtual 10,000', v: 10000, t: '1,096ms', cls: 'violet' },
-  { k: 'virtual 100,000', v: 100000, t: '1,491ms', cls: 'violet' },
-  { k: 'virtual 1,000,000', v: 1000000, t: '12,228ms', cls: 'violet' }
-], 0, { log: [2, 6], limit: (Math.log10(2048) - 2) / 4 * 100 });
-bars($('c10k-os'), [
-  { k: 'platform (실패 직전)', v: 2026, t: '2,026', cls: 'danger' },
-  { k: 'virtual 1,000,000', v: 15, t: '15 (캐리어 8)', cls: 'violet' }
-], 2048);
-$('c10k-play').addEventListener('click', function () { c10k.n = 0; c10k.playing = true; c10k.last = performance.now(); });
-function c10kOut() {
-  var n = c10k.n, lines = ['모드=platform, 목표 동시 작업 수=10,000, CPU 코어=8'];
-  for (var k = 500; k <= Math.min(n, 2000); k += 500) lines.push('  ' + pad(fmtN(k), 6) + '개 생성 (JVM 스레드 ' + fmtN(k + 6) + ')');
-  if (n >= 2020) lines.push('[0.341s][warning][os,thread] Failed to start thread "Unknown thread" - pthread_create failed (EAGAIN) for attributes: stacksize: 1024k, guardsize: 4k, detached.',
-    '실패: 2,021개째에서 OutOfMemoryError', '  → unable to create native thread: possibly out of memory or process/resource limits reached',
-    '  그 순간 JVM 스레드 수 2,026 (macOS 프로세스당 한도 kern.num_taskthreads=2048)');
-  $('c10k-out').textContent = lines.join('\n') + (n < 2020 && !c10k.playing ? '\n(▶ 를 누르면 실측 출력이 재현된다)' : '');
-}
-function c10kDraw() {
-  var c = fit($('c10k-cv'), 200); if (!c) return;
-  var ctx = c.ctx, P = pal(), colsN = 64, cell = Math.min(c.w / colsN, 6), n = c10k.n;
-  for (var i = 0; i < 2048; i++) {
-    var x = (i % colsN) * cell, y = Math.floor(i / colsN) * cell;
-    ctx.fillStyle = i < 6 ? P.muted : i < n + 6 ? P.warn : i >= 2026 ? P.danger : P.code;
-    if (i >= 2026) ctx.globalAlpha = n >= 2020 ? 1 : .25;
-    ctx.fillRect(x, y, cell - 1, cell - 1); ctx.globalAlpha = 1;
-  }
-  ctx.fillStyle = P.muted; ctx.font = '11px -apple-system, sans-serif';
-  ctx.fillText('회색 = JVM 기본 스레드 6 · 주황 = 만든 스레드 ' + fmtN(Math.min(n, 2020)) + ' · 빨강 = 한도까지 남은 칸(못 씀)', 0, 32 * cell + 16);
-  ctx.fillStyle = P.violet;
-  ctx.fillText('가상 스레드 1,000,000개를 띄울 때 OS 스레드는 이 중 15칸', 0, 32 * cell + 32);
-}
-
-/* ===================================================================
-   TAB 5 — nginx · 느린 클라이언트
-   =================================================================== */
-var NG = [
-  { label: '느린 본문 · Tomcat 직접', via: false,
-    real: '$ python3 slowclient.py body & python3 slowclient.py body &\n$ curl … localhost:8081/threads/slow?ms=0\n[slow-body] 10.0s 후 응답: read 10 bytes in 10032ms\n[slow-body] 10.0s 후 응답: read 10 bytes in 10032ms\n[fast] GET /threads/slow?ms=0 → 8.621006s 걸림\n\n[nio-8081-exec-1] upload start (본문 읽는 중)\n[nio-8081-exec-2] upload start (본문 읽는 중)\n[pool] busy=2/2  queued=1  connections=4/8192   ← 빠른 요청이 큐에\n… 10초 뒤\n[nio-8081-exec-1] upload end   10 bytes, 본문 읽기에 10032ms 묶여 있었음',
-    note: '본문을 1초에 1바이트씩 보내는 클라이언트 2개가 워커 2개를 <b>10초 동안</b> <code>readAllBytes()</code> 에 묶는다. 빠른 요청은 처리 시간 0ms 인데도 큐에서 8.6초.' },
-  { label: '느린 본문 · nginx 경유', via: true,
-    real: '$ python3 slowclient.py body 8090 & python3 slowclient.py body 8090 &\n$ curl … localhost:8090/threads/slow?ms=0\n[fast] GET /threads/slow?ms=0 → 0.005460s 걸림\n[slow-body] 10.1s 후 응답: read 10 bytes in 1ms\n[slow-body] 10.1s 후 응답: read 10 bytes in 2ms\n\n-- 8081\n[nio-8081-exec-1] upload end   10 bytes, 본문 읽기에 1ms 묶여 있었음\n-- 8083\n[nio-8083-exec-1] upload end   10 bytes, 본문 읽기에 2ms 묶여 있었음',
-    note: 'nginx(<code>proxy_request_buffering on</code>)가 본문 10바이트를 다 받을 때까지 Tomcat 에 아무것도 안 보낸다. 다 모이면 한 번에 넘기므로 워커는 1–2ms 만 쓴다. 클라이언트 쪽 체감(10.1s)은 같지만 <b>서버 스레드는 자유</b>.' },
-  { label: '느린 헤더 · Tomcat 직접', via: false, header: true,
-    real: '$ python3 slowclient.py header & python3 slowclient.py header &\n$ curl … localhost:8081/threads/slow?ms=0\n[fast] GET /threads/slow?ms=0 → 0.002789s 걸림\n[slow-header] 9.0s 후 응답: slept 0ms on http-nio-8081-exec-1\n[slow-header] 9.0s 후 응답: slept 0ms on http-nio-8081-exec-2',
-    note: 'Tomcat NIO 의 Poller 는 헤더가 다 올 때까지 워커를 배정하지 않는다. 그래서 느린 <b>헤더</b>는 nginx 없이도 스레드를 못 잡는다. 문제는 본문(서블릿이 직접 읽는 구간)뿐.' }
-];
-var ng = { m: NG[0], t: 0, playing: false, last: 0 };
-presetBar($('ng-presets'), NG, function (m) {
-  ng.m = m; ng.t = 0; ng.playing = false; $('ng-real').textContent = m.real; $('ng-note').innerHTML = m.note;
-});
-$('ng-play').addEventListener('click', function () { ng.t = 0; ng.playing = true; ng.last = performance.now(); });
-// 행마다 [시작, 끝, 색] 구간들. 1–5ms 짜리 구간은 최소 폭으로 그린다
-function ngRows(m, P) {
-  if (m.header) return [
-    { k: '느린 헤더 A', segs: [[0, 9, P.warn]], txt: '헤더 1줄/초' },
-    { k: '느린 헤더 B', segs: [[0, 9, P.warn]] },
-    { k: 'NIO Poller', segs: [[0, 9, P.violet]], txt: '헤더를 모으는 중 — 워커 아님' },
-    { k: '빠른 GET', segs: [[1.5, 1.503, P.blue]], txt: '0.003s' },
-    { k: 'exec-1', w: true, segs: [[1.5, 1.503, P.blue], [9, 9.01, P.danger]] },
-    { k: 'exec-2', w: true, segs: [[9, 9.01, P.danger]] }];
-  if (m.via) return [
-    { k: '느린 본문 A', segs: [[0, 10.03, P.warn]], txt: '1바이트/초 → nginx' },
-    { k: '느린 본문 B', segs: [[0, 10.03, P.warn]] },
-    { k: 'nginx 버퍼', segs: [[0, 10.03, P.violet]], txt: '본문을 모으는 중 (Tomcat 은 모름)' },
-    { k: '빠른 GET', segs: [[1.5, 1.505, P.blue]], txt: '0.005s' },
-    { k: 'exec-1', w: true, segs: [[1.5, 1.505, P.blue], [10.03, 10.031, P.danger]], txt: '다 모인 본문 1ms', txtAt: 7.2 },
-    { k: 'exec-2', w: true, segs: [[10.03, 10.032, P.danger]], txt: '다 모인 본문 2ms', txtAt: 7.2 }];
-  return [
-    { k: '느린 본문 A', segs: [[0, 10.03, P.warn]], txt: '1바이트/초' },
-    { k: '느린 본문 B', segs: [[0, 10.03, P.warn]] },
-    { k: '빠른 GET', segs: [[1.5, 10.1, P.blue]], txt: '워커가 없어 executor 큐에서 8.6s' },
-    { k: 'exec-1', w: true, segs: [[0, 10.03, P.danger]], txt: 'readAllBytes() 에 묶임 10,032ms' },
-    { k: 'exec-2', w: true, segs: [[0, 10.03, P.danger]], txt: 'readAllBytes() 에 묶임 10,032ms' }];
-}
-function ngDraw() {
-  var rows = ngRows(ng.m, pal()), H = 30 + rows.length * 40;
-  var c = fit($('ng-cv'), H); if (!c) return;
-  var ctx = c.ctx, P = pal(), t = ng.t, T = 10.5, lx = 92, xw = c.w - lx - 6;
-  function X(s) { return lx + s / T * xw; }
-  ctx.font = '11px ui-monospace, monospace';
-  rows.forEach(function (r, i) {
-    var y = 6 + i * 40;
-    ctx.fillStyle = r.w ? P.accentInk : P.ink; ctx.fillText(r.k, 0, y + 15);
-    ctx.fillStyle = P.code; ctx.fillRect(lx, y, xw, 22);
-    r.segs.forEach(function (g) {
-      if (t <= g[0]) return;
-      ctx.fillStyle = g[2]; ctx.fillRect(X(g[0]), y, Math.max(3, X(Math.min(g[1], t)) - X(g[0])), 22);
-    });
-    if (r.txt && t > r.segs[0][0]) {
-      var g0 = r.segs[0], onBar = r.txtAt == null && X(Math.min(g0[1], t)) - X(g0[0]) > ctx.measureText(r.txt).width + 14;
-      ctx.fillStyle = onBar ? '#fff' : P.ink; ctx.fillText(r.txt, r.txtAt != null ? X(r.txtAt) : X(g0[0]) + 8, y + 15);
-    }
-  });
-  var ay = 6 + rows.length * 40;
-  ctx.fillStyle = P.muted;
-  for (var s = 0; s <= 10; s += 2) ctx.fillText(s + 's', X(s) - 6, ay + 10);
-  ctx.strokeStyle = P.ink; ctx.beginPath(); ctx.moveTo(X(t), 2); ctx.lineTo(X(t), ay - 10); ctx.stroke();
-  $('ng-clock').textContent = 't = ' + t.toFixed(1) + 's · 아래 두 줄(초록 이름)이 Tomcat 워커 스레드';
-}
-
-/* ===================================================================
-   TAB 6 — 스레드 상태 · 경쟁 조건
-   =================================================================== */
-var STATES = {
-  NEW: { x: 10, y: 140, out: 'new Thread() 직후          worker   → NEW',
-    d: '객체만 있고 OS 스레드는 아직 없다. <code>start()</code> 를 불러야 RUNNABLE 이 된다. <code>run()</code> 을 직접 부르면 새 스레드 없이 main 에서 그냥 실행되고 상태는 그대로 NEW (<code>ThreadCreationDemo</code> 실측: <code>run() 직접 호출 → 실행 스레드: main</code>, <code>wrong.getState() = NEW</code>).' },
-  RUNNABLE: { x: 210, y: 140, out: 'start() 후 계산 중           worker   → RUNNABLE',
-    d: 'CPU 에서 도는 중이거나, OS 가 스케줄해 주길 기다리는 중 — 자바는 둘을 구분하지 않는다. 소켓 read 처럼 <b>네이티브 I/O 에서 막힌 스레드도 RUNNABLE</b> 로 보인다.' },
-  BLOCKED: { x: 450, y: 30, out: 'synchronized 진입 대기       blocked  → BLOCKED',
-    d: '<code>synchronized</code> 모니터를 다른 스레드가 쥐고 있어 들어가지 못하는 상태. 락이 풀리면 RUNNABLE 로.' },
-  WAITING: { x: 450, y: 140, out: 'latch.await() 중          waiter   → WAITING',
-    d: '<code>wait()</code>, <code>join()</code>, <code>LockSupport.park()</code>, <code>latch.await()</code> — 시간 제한 없이 누가 깨워 줘야(<code>notify</code> / <code>countDown</code> / <code>unpark</code>) 한다.' },
-  TIMED_WAITING: { x: 450, y: 250, out: 'Thread.sleep(1000) 중     sleeper  → TIMED_WAITING',
-    d: '<code>sleep(ms)</code>, <code>wait(ms)</code>, <code>join(ms)</code> — 시간이 지나면 스스로 깬다. 실습 ③의 jstack 에서 Tomcat 워커가 바로 이 상태였다:<br><code>"http-nio-8081-exec-1" … TIMED_WAITING (sleeping) at SlowController.slow(SlowController.java:36)</code>' },
-  TERMINATED: { x: 192, y: 260, out: 'run() 종료 후               worker   → TERMINATED',
-    d: '<code>run()</code> 이 끝났다. 다시 <code>start()</code> 하면 <code>IllegalThreadStateException</code> (실측: <code>t1 상태: TERMINATED</code>). 스레드는 한 번만 시작할 수 있다.' }
+const lane6 = (rows) => (W) => ({ w: W, rows, tMax: 11, unit: '초', ticks: [0, 5, 10], labelW: 58 });
+const C6 = {
+  m6a: rows6,
+  m6b: [
+    { label: 'nginx', segs: [[0, 10.03, 'c1', '본문 받기', 'ghost']] },
+    { label: '칸 1', segs: [[1.5, 1.6, 'c2'], [10.03, 10.1, 'c1']] },
+    { label: '칸 2', segs: [[10.03, 10.1, 'c1']] },
+    { label: '빠른 요청', segs: [], marks: [[1.5, 'ok']] }],
+  m6c: [
+    { label: 'Poller', segs: [[0, 9, 'c1', '헤더 받기', 'ghost']] },
+    { label: '칸 1', segs: [[1.5, 1.6, 'c2'], [9, 9.1, 'c1']] },
+    { label: '칸 2', segs: [[9, 9.1, 'c1']] },
+    { label: '빠른 요청', segs: [], marks: [[1.5, 'ok']] }],
+  m6d: [
+    { label: '힙', segs: [[0, 10.05, 'c1', '잠듦', 'ghost']] },
+    { label: '칸 1', segs: [[1.5, 1.6, 'c2'], [10.05, 10.1, 'c1']] },
+    { label: '칸 2', segs: [[10.05, 10.1, 'c1']] },
+    { label: '빠른 요청', segs: [], marks: [[1.5, 'ok']] }],
 };
-// 화살표는 좌표를 직접 준다: [from, to, 라벨, path, 라벨x, 라벨y, anchor]
-var EDGES = [
-  ['NEW', 'RUNNABLE', 'start()', 'M150 160 L206 160', 178, 152, 'middle'],
-  ['RUNNABLE', 'BLOCKED', 'synchronized 대기', 'M300 140 Q320 50 446 50', 318, 76, 'end'],
-  ['BLOCKED', 'RUNNABLE', '락 획득', 'M455 70 L352 144', 412, 114, 'start'],
-  ['RUNNABLE', 'WAITING', 'wait/join/park', 'M350 153 L446 153', 398, 147, 'middle'],
-  ['WAITING', 'RUNNABLE', 'notify/unpark', 'M450 168 L354 168', 402, 184, 'middle'],
-  ['RUNNABLE', 'TIMED_WAITING', 'sleep(ms)', 'M300 180 Q320 270 446 270', 322, 258, 'end'],
-  ['TIMED_WAITING', 'RUNNABLE', '시간 경과', 'M455 250 L352 176', 412, 212, 'start'],
-  ['RUNNABLE', 'TERMINATED', 'run() 끝', 'M262 180 L262 256', 270, 222, 'start']
-];
-var stSel = 'RUNNABLE';
-function stRender() {
-  var W = 140, H = 40, svg = $('st-svg');
-  var h = '<defs>' + ['m', 'h'].map(function (id) {
-    return '<marker id="ar-' + id + '" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--' + (id === 'h' ? 'accent' : 'muted') + ')"/></marker>';
-  }).join('') + '</defs>';
-  EDGES.forEach(function (e) {
-    var hot = e[0] === stSel || e[1] === stSel;
-    h += '<path class="sedge' + (hot ? ' hot' : '') + '" d="' + e[3] + '" marker-end="url(#ar-' + (hot ? 'h' : 'm') + ')"/>' +
-         '<text class="elabel' + (hot ? ' hot' : '') + '" x="' + e[4] + '" y="' + e[5] + '" text-anchor="' + e[6] + '">' + e[2] + '</text>';
-  });
-  Object.keys(STATES).forEach(function (k) {
-    var s = STATES[k];
-    h += '<g class="snode' + (k === stSel ? ' sel' : '') + '" data-k="' + k + '"><rect x="' + s.x + '" y="' + s.y + '" width="' + W + '" height="' + H + '" rx="8"/>' +
-         '<text x="' + (s.x + W / 2) + '" y="' + (s.y + 25) + '" text-anchor="middle">' + k + '</text></g>';
-  });
-  svg.innerHTML = h;
-  svg.querySelectorAll('.snode').forEach(function (g) { g.addEventListener('click', function () { stSel = g.dataset.k; stRender(); }); });
-  var s = STATES[stSel];
-  $('st-title').textContent = stSel;
-  $('st-detail').innerHTML = '<p style="margin-top:0;font-size:.86rem">' + s.d + '</p><h3>ThreadStateDemo 실측 출력 <span class="badge real">실측</span></h3><pre class="out">' +
-    Object.keys(STATES).map(function (k) { return (k === stSel ? '▶ ' : '  ') + STATES[k].out; }).join('\n') + '</pre>';
-}
-stRender();
-bars($('race-bars'), [
-  { k: '보호 없음 · 1회차', v: 1886347, t: '1,886,347', cls: 'danger' },
-  { k: '보호 없음 · 2회차', v: 954534, t: '954,534', cls: 'danger' },
-  { k: '보호 없음 · 3회차', v: 1042244, t: '1,042,244', cls: 'danger' },
-  { k: 'synchronized', v: 4000000, t: '4,000,000 · 212–267ms', cls: 'warn' },
-  { k: 'AtomicInteger', v: 4000000, t: '4,000,000 · 72–75ms', cls: '' }
-], 4000000);
-document.querySelectorAll('#race-bars .bar-row').forEach(function (r) { r.style.gridTemplateColumns = '150px 1fr 170px'; });
-
-/* ===================== 하나의 애니메이션 루프 ===================== */
-function visible(id) { return !$(id).hidden; }
-function advance(o, now, rate, end) {
-  if (!o.playing) return;
-  o.t += (now - o.last) / 1000 * rate; o.last = now;
-  if (o.t >= end) { o.t = end; o.playing = false; }
-}
-function loop(now) {
-  if (sim.running) {
-    sim.acc += Math.min(now - (sim.lastNow || now), 100) / 1000 * sim.speed * 100;
-    var n = 0;
-    while (sim.acc >= 1 && sim.running && n++ < 5000) { simTick(); sim.acc -= 1; }
-    $('sim-clock').textContent = 't = ' + (sim.k / 100).toFixed(2) + 's';
-  }
-  sim.lastNow = now;
-  advance(md, now, 2, md.m.sched[md.m.sched.length - 1].e + 0.3);
-  advance(pin, now, 1, pin.m.pinned ? 3.3 : 1.3);
-  advance(ng, now, 2, 10.5);
-  if (c10k.playing) { c10k.n = Math.min(2020, c10k.n + (now - c10k.last) / 1000 * 1200); c10k.last = now; if (c10k.n >= 2020) c10k.playing = false; c10kOut(); }
-  if (visible('p-sim')) simDraw(now);
-  if (visible('p-model')) mdDraw();
-  if (visible('p-pin')) pinDraw();
-  if (visible('p-c10k')) c10kDraw();
-  if (visible('p-nginx')) ngDraw();
-  requestAnimationFrame(loop);
-}
-c10kOut();
-requestAnimationFrame(loop);
+Object.entries(C6).forEach(([id, rows]) => {
+  const o = lane6(rows);
+  Kit.canvas('#' + id, (g, W) => Kit.lanes(g, o(W)), { height: (W) => Kit.lanes(null, o(W)).h });
+});
+setText('m6a-v', fmtS(M.slow.direct)); setText('m6b-v', fmtS(M.slow.nginx));
+setText('m6c-v', fmtS(M.slow.header)); setText('m6d-v', fmtS(M.slow.vt));
 </script>
 </body>
 </html>

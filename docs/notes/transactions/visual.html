@@ -3,1135 +3,923 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>트랜잭션 · 동시성 — 이상 현상 · 격리 수준 · 락 · @Transactional · 재고 · 커넥션 풀</title>
+<title>트랜잭션 · 동시성 — 재고 100개에 주문 100건</title>
+<link rel="stylesheet" href="../../visual-kit/kit.css">
 <style>
-  :root {
-    --bg: #f6f7f9;
-    --panel: #ffffff;
-    --ink: #1a1d21;
-    --muted: #6b7280;
-    --line: #e2e5ea;
-    --accent: #0f766e;
-    --accent-ink: #115e59;
-    --warn: #d97706;
-    --danger: #dc2626;
-    --blue: #2563eb;
-    --violet: #7c3aed;
-    --green: #16a34a;
-    --code-bg: #f1f3f5;
-    --active-bg: #e6f4f1;
-    --a: #2563eb;
-    --b: #c2410c;
-    --shadow: 0 1px 3px rgba(0,0,0,.06), 0 4px 12px rgba(0,0,0,.04);
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #16181c;
-      --panel: #1f2227;
-      --ink: #e6e8eb;
-      --muted: #9aa2ad;
-      --line: #333941;
-      --accent: #2dd4bf;
-      --accent-ink: #5eead4;
-      --warn: #f0b45e;
-      --danger: #f87171;
-      --blue: #60a5fa;
-      --violet: #a78bfa;
-      --green: #4ade80;
-      --code-bg: #14161a;
-      --active-bg: #163330;
-      --a: #60a5fa;
-      --b: #fb923c;
-      --shadow: 0 1px 3px rgba(0,0,0,.3), 0 4px 12px rgba(0,0,0,.2);
-    }
-  }
-  * { box-sizing: border-box; }
-  body {
-    margin: 0; padding: 0;
-    background: var(--bg); color: var(--ink);
-    font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard",
-                 "Malgun Gothic", system-ui, sans-serif;
-    line-height: 1.65;
-    -webkit-font-smoothing: antialiased;
-  }
-  a { color: var(--accent-ink); }
-  code, .mono {
-    font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
-    font-size: .86em;
-  }
-  .wrap { max-width: 1120px; margin: 0 auto; padding: 28px 20px 80px; }
-  header h1 { font-size: 1.5rem; margin: 0 0 6px; letter-spacing: -.01em; }
-  header p { margin: 0 0 22px; color: var(--muted); font-size: .9rem; }
-
-  .tabs { display: flex; gap: 6px; border-bottom: 2px solid var(--line); margin-bottom: 24px; flex-wrap: wrap; }
-  .tab {
-    appearance: none; border: 0; background: none; cursor: pointer;
-    padding: 10px 14px; font-size: .9rem; font-weight: 600;
-    color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -2px;
-    font-family: inherit; transition: color .15s;
-  }
-  .tab:hover { color: var(--ink); }
-  .tab[aria-selected="true"] { color: var(--accent-ink); border-bottom-color: var(--accent); }
-  .panel[hidden] { display: none; }
-
-  .controls { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 14px; }
-  .controls .sep { width: 12px; }
-  .controls label { font-size: .85rem; color: var(--muted); display: flex; align-items: center; gap: 6px; }
-  button.btn {
-    appearance: none; cursor: pointer; font-family: inherit; font-size: .85rem; font-weight: 600;
-    padding: 7px 14px; border-radius: 7px; border: 1px solid var(--line);
-    background: var(--panel); color: var(--ink); transition: all .15s;
-  }
-  button.btn:hover { border-color: var(--accent); }
-  button.btn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
-  button.btn:disabled { opacity: .45; cursor: default; }
-  .card {
-    background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
-    padding: 18px 20px; box-shadow: var(--shadow); margin-bottom: 18px;
-  }
-  .card h3 { margin: 0 0 10px; font-size: 1.02rem; }
-  .muted { color: var(--muted); }
-  .small { font-size: .82rem; }
-  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
-  @media (max-width: 820px) { .grid2 { grid-template-columns: 1fr; } }
-  .detail { margin-top: 14px; padding: 12px 14px; border-left: 3px solid var(--accent); background: var(--active-bg); border-radius: 0 8px 8px 0; font-size: .9rem; }
-  .detail b { color: var(--accent-ink); }
-  .ok { color: var(--green); font-weight: 700; }
-  .bad { color: var(--danger); font-weight: 700; }
-  .warn { color: var(--warn); font-weight: 700; }
-  footer { margin-top: 40px; font-size: .8rem; color: var(--muted); }
-
-  /* ---- timeline player ---- */
-  .player { display: grid; grid-template-columns: 1fr 1fr 260px; gap: 12px; }
-  @media (max-width: 900px) { .player { grid-template-columns: 1fr; } }
-  .lanecol { border: 1px solid var(--line); border-radius: 10px; padding: 10px; min-height: 280px; background: var(--bg); }
-  .lanecol h4 { margin: 0 0 8px; font-size: .9rem; }
-  .lanecol.la h4 { color: var(--a); }
-  .lanecol.lb h4 { color: var(--b); }
-  .evt {
-    font-size: .82rem; padding: 6px 8px; border-radius: 7px; margin-bottom: 6px;
-    background: var(--panel); border: 1px solid var(--line); opacity: .35; transition: opacity .2s;
-  }
-  .evt.shown { opacity: 1; }
-  .evt.cur { outline: 2px solid var(--accent); }
-  .evt .t { font-variant-numeric: tabular-nums; color: var(--muted); font-size: .75rem; margin-right: 6px; }
-  .evt.wait { border-left: 4px solid var(--warn); }
-  .evt.error { border-left: 4px solid var(--danger); }
-  .evt.good { border-left: 4px solid var(--green); }
-  .evt .note { display: block; color: var(--muted); font-size: .76rem; margin-top: 2px; }
-  .dbbox { border: 1px solid var(--line); border-radius: 10px; padding: 12px; background: var(--panel); }
-  .dbbox h4 { margin: 0 0 8px; font-size: .9rem; }
-  .kv { display: grid; grid-template-columns: 96px 1fr; gap: 4px 8px; font-size: .84rem; }
-  .kv .k { color: var(--muted); }
-  .kv .v { font-weight: 700; font-variant-numeric: tabular-nums; }
-  .verdict { margin-top: 12px; font-size: .92rem; font-weight: 700; }
-
-  /* ---- matrix ---- */
-  table.mx { border-collapse: collapse; width: 100%; font-size: .84rem; }
-  table.mx th, table.mx td { border: 1px solid var(--line); padding: 7px 6px; text-align: center; }
-  table.mx th { background: var(--code-bg); font-weight: 600; }
-  table.mx td.rowh { text-align: left; font-weight: 600; white-space: nowrap; }
-  table.mx td.cell { cursor: pointer; font-weight: 700; }
-  table.mx td.cell:hover { outline: 2px solid var(--accent); }
-  table.mx td.yes { background: rgba(220,38,38,.12); color: var(--danger); }
-  table.mx td.no { background: rgba(22,163,74,.12); color: var(--green); }
-  table.mx td.err { background: rgba(217,119,6,.14); color: var(--warn); }
-  table.mx td.part { background: rgba(124,58,237,.12); color: var(--violet); }
-  table.mx td.sel { outline: 3px solid var(--accent); }
-  .legend { display: flex; gap: 14px; font-size: .8rem; color: var(--muted); margin-top: 8px; flex-wrap: wrap; }
-  .legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -2px; margin-right: 4px; }
-  .scroll { overflow-x: auto; }
-
-  /* ---- MVCC ---- */
-  .chain { display: flex; gap: 10px; align-items: stretch; flex-wrap: wrap; margin: 10px 0; }
-  .ver {
-    border: 2px solid var(--line); border-radius: 10px; padding: 10px 14px; min-width: 170px;
-    background: var(--panel); transition: all .2s;
-  }
-  .ver .vh { font-size: .75rem; color: var(--muted); }
-  .ver .vv { font-size: 1.3rem; font-weight: 800; font-variant-numeric: tabular-nums; }
-  .ver.hidden { opacity: .25; }
-  .ver.seen-a { border-color: var(--a); box-shadow: 0 0 0 3px rgba(37,99,235,.15); }
-  .ver.seen-b { border-color: var(--b); }
-  .tag { display: inline-block; font-size: .72rem; font-weight: 700; padding: 1px 7px; border-radius: 9px; margin: 4px 4px 0 0; color: #fff; }
-  .tag.a { background: var(--a); }
-  .tag.cur { background: var(--violet); }
-  ol.stepl { margin: 6px 0; padding-left: 22px; font-size: .88rem; }
-  ol.stepl li { margin: 4px 0; opacity: .4; }
-  ol.stepl li.done { opacity: 1; }
-  ol.stepl li.now { opacity: 1; font-weight: 700; }
-
-  /* ---- locks ---- */
-  .nl { position: relative; height: 120px; margin: 18px 10px 6px; }
-  .nl .axis { position: absolute; left: 0; right: 0; top: 70px; height: 2px; background: var(--muted); }
-  .nl .rec {
-    position: absolute; top: 56px; width: 30px; height: 30px; margin-left: -15px; border-radius: 6px;
-    background: var(--panel); border: 2px solid var(--ink); font-size: .78rem; font-weight: 800;
-    display: flex; align-items: center; justify-content: center; z-index: 2;
-  }
-  .nl .lockbar { position: absolute; top: 40px; height: 62px; background: rgba(220,38,38,.16); border: 1px dashed var(--danger); border-radius: 6px; z-index: 1; }
-  .nl .lockrec { position: absolute; top: 40px; height: 62px; width: 40px; margin-left: -20px; background: rgba(220,38,38,.22); border: 1px solid var(--danger); border-radius: 6px; z-index: 1; }
-  .nl .tick { position: absolute; top: 104px; font-size: .72rem; color: var(--muted); transform: translateX(-50%); }
-  .nl .ins { position: absolute; top: 8px; transform: translateX(-50%); font-size: .75rem; font-weight: 800; padding: 2px 7px; border-radius: 8px; white-space: nowrap; }
-  .nl .ins.blocked { background: var(--danger); color: #fff; }
-  .nl .ins.okay { background: var(--green); color: #fff; }
-  .wfg { display: flex; justify-content: center; }
-  .wfg svg { max-width: 520px; width: 100%; }
-  .rows3 { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 8px; }
-  .row3 { border: 2px solid var(--line); border-radius: 10px; padding: 8px 12px; min-width: 150px; font-size: .84rem; }
-  .row3.locked { border-color: var(--danger); background: rgba(220,38,38,.08); }
-  .row3 b { display: block; }
-
-  /* ---- proxy flow ---- */
-  .pflow { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 10px 0; }
-  @media (max-width: 820px) { .pflow { grid-template-columns: 1fr 1fr; } }
-  .pbox { border: 2px solid var(--line); border-radius: 10px; padding: 10px; min-height: 92px; font-size: .84rem; transition: all .2s; background: var(--panel); }
-  .pbox h5 { margin: 0 0 4px; font-size: .86rem; }
-  .pbox.on { border-color: var(--accent); background: var(--active-bg); }
-  .pbox .pmsg { color: var(--muted); font-size: .8rem; }
-  .plog { font-size: .84rem; margin: 6px 0; padding-left: 20px; }
-  .plog li { margin: 3px 0; }
-
-  /* ---- stock ---- */
-  .sbars { display: flex; flex-direction: column; gap: 8px; }
-  .srow { display: grid; grid-template-columns: 190px 1fr 120px; gap: 10px; align-items: center; font-size: .85rem; }
-  .strack { position: relative; height: 24px; background: var(--code-bg); border-radius: 6px; overflow: hidden; }
-  .sfill { position: absolute; top: 0; bottom: 0; transition: width .4s, left .4s; }
-  .sfill.sold { background: var(--accent); left: 0; }
-  .sfill.left { background: var(--violet); opacity: .75; }
-  .sfill.over { background: var(--danger); }
-  .srow .mark { font-weight: 700; }
-  .cap { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--ink); }
-  table.trace { border-collapse: collapse; width: 100%; font-size: .82rem; }
-  table.trace th, table.trace td { border: 1px solid var(--line); padding: 5px 7px; vertical-align: top; }
-  table.trace th { background: var(--code-bg); }
-  table.trace td.num { text-align: center; font-weight: 800; font-variant-numeric: tabular-nums; }
-  table.trace tr.hid { display: none; }
-  table.trace tr.now td { background: var(--active-bg); }
-
-  /* ---- pool sim ---- */
-  .slots { display: flex; gap: 6px; flex-wrap: wrap; margin: 10px 0; }
-  .slot { width: 46px; height: 46px; border-radius: 8px; border: 2px solid var(--line); display: flex; align-items: center; justify-content: center; font-size: .72rem; font-weight: 800; background: var(--panel); }
-  .slot.busy { background: var(--accent); color: #fff; border-color: var(--accent); }
-  .slot.busy2 { background: var(--violet); color: #fff; border-color: var(--violet); }
-  .stat { display: flex; gap: 18px; flex-wrap: wrap; font-size: .88rem; margin: 8px 0; }
-  .stat b { font-variant-numeric: tabular-nums; }
-  .reqs { display: flex; gap: 3px; flex-wrap: wrap; margin-top: 6px; }
-  .req { width: 14px; height: 14px; border-radius: 3px; background: var(--line); }
-  .req.wait1, .req.wait2 { background: var(--warn); }
-  .req.hold { background: var(--accent); }
-  .req.hold2 { background: var(--violet); }
-  .req.ext { background: var(--blue); }
-  .req.done { background: var(--green); }
-  .req.fail { background: var(--danger); }
-  input[type=range] { width: 160px; }
-  pre.code {
-    background: var(--code-bg); border-radius: 8px; padding: 10px 12px; overflow-x: auto;
-    font-size: .8rem; line-height: 1.5; margin: 8px 0;
-  }
+  .ladder { display: grid; grid-template-columns: 1fr auto; gap: 8px 14px; align-items: center; font-size: 15px; }
+  .ver { border: 2px solid var(--line); border-radius: var(--r-in); padding: 8px 12px; background: var(--surface); }
+  .ver b { font-variant-numeric: tabular-nums; }
+  .ver.old { border-style: dashed; color: var(--muted); }
+  .ver small { display: block; color: var(--muted); font-size: 12px; }
+  .ptr { font-size: 13px; line-height: 1.4; white-space: nowrap; }
+  .ptr.c2 { font-weight: 600; }
+  .outcome { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 15px; }
+  .outcome strong { font-size: 22px; font-variant-numeric: tabular-nums; }
+  .tree { list-style: none; padding: 0; margin: 0; font-size: 15px; }
+  .tree li { padding: 8px 0 8px 14px; border-left: 3px solid var(--line); margin-bottom: 6px; }
+  .tree li b { display: block; }
+  .tree li span { color: var(--muted); font-size: 14px; }
+  .methods { padding-left: 1.4em; font-size: 15px; } .methods li { margin-bottom: 4px; }
 </style>
 </head>
 <body>
-<div class="wrap">
-<header>
-  <h1>트랜잭션 · 동시성</h1>
-  <p>MySQL 8.0.46 · PostgreSQL 16.14 · Redis 7.4 · Spring Boot 3.5 (H2) · 실험 결과는 전부 실측값이고, "시뮬레이션"이라고 쓴 곳만 모델로 그린 것이다.
-     글은 <a href="concept.md">concept.md</a>, 직접 돌리는 절차는 <a href="runbook.md">runbook.md</a>, 기초 개념은 <a href="../basics/06-concurrency.md">basics/06 동시성</a>.</p>
+<main>
+
+<header class="cover">
+  <h1>재고 100개에 주문 100건<br>— <code>@Transactional</code> 한 줄 아래에서 일어나는 일</h1>
+  <p class="lede"><code>@Transactional</code>을 붙이면 알아서 안전해질까요? 재고 100개에 주문 100건을 동시에 보내 보면 답이 나와요. DB와 Spring이 무엇을 해 주고 무엇을 안 해 주는지 한 장면씩 볼게요.</p>
+  <nav class="chips" data-auto></nav>
+  <p class="readtime" data-readtime></p>
+  <p class="small muted">먼저 읽으면 좋은 것: <a href="../basics/06-concurrency.md">기초 06. 동시성</a> — 경쟁 조건, 락, 낙관 · 비관.</p>
 </header>
 
-<nav class="tabs" role="tablist">
-  <button class="tab" role="tab" aria-selected="true" data-tab="anom">이상 현상 재생</button>
-  <button class="tab" role="tab" aria-selected="false" data-tab="matrix">격리 수준 지도</button>
-  <button class="tab" role="tab" aria-selected="false" data-tab="mvcc">MVCC 스냅숏</button>
-  <button class="tab" role="tab" aria-selected="false" data-tab="locks">락 · 갭 락 · 데드락</button>
-  <button class="tab" role="tab" aria-selected="false" data-tab="proxy">@Transactional</button>
-  <button class="tab" role="tab" aria-selected="false" data-tab="stock">재고 전략</button>
-  <button class="tab" role="tab" aria-selected="false" data-tab="pool">커넥션 풀</button>
-</nav>
+<!-- ═══════════════ 장 1 ═══════════════ -->
+<h2 id="sell" data-short="동시에 팔면"><span class="step">1장</span>동시에 팔면 어떻게 될까요</h2>
+<p>재고 100개짜리 상품에 주문 100건이 동시에 들어왔어요. 스레드 32개가 나눠서 처리하고, 주문 메서드에는 <code>@Transactional</code>이 붙어 있어요.</p>
+<p>다 팔리고 나면 재고는 몇 개 남을까요?</p>
+<div class="choices" id="p1">
+  <button data-v="zero">0개 — 100건 팔았으니까</button>
+  <button data-v="few">몇 개 어긋난다 — 10개 미만</button>
+  <button data-v="many">수십 개가 남는다</button>
+  <button data-v="err">에러가 난다</button>
+</div>
+<p class="readout" id="p1n">하나를 골라 두면, 뒤에서 실제 결과와 비교해 드려요.</p>
 
-<!-- ================= 이상 현상 ================= -->
-<section class="panel" id="p-anom">
-  <div class="card">
-    <h3>두 트랜잭션의 시간표 — 실측 출력을 한 걸음씩</h3>
-    <div class="controls" id="anomScen"></div>
-    <div class="controls" id="anomVar"></div>
-    <div class="controls">
-      <button class="btn" id="anomFirst">⏮ 처음</button>
-      <button class="btn" id="anomPrev">◀ 이전</button>
-      <button class="btn" id="anomNext">다음 ▶</button>
-      <button class="btn" id="anomPlay" aria-pressed="false">자동 재생</button>
-      <span class="muted small" id="anomPos"></span>
-    </div>
-    <div class="player">
-      <div class="lanecol la"><h4>트랜잭션 A</h4><div id="laneA"></div></div>
-      <div class="lanecol lb"><h4>트랜잭션 B</h4><div id="laneB"></div></div>
-      <div class="dbbox">
-        <h4>DB 상태</h4>
-        <div class="kv" id="anomState"></div>
-        <div class="verdict" id="anomVerdict"></div>
-      </div>
-    </div>
-    <div class="detail" id="anomDesc"></div>
-  </div>
-</section>
+<h3>그림 읽는 법</h3>
+<p>이 글의 그림은 끝까지 같은 기호를 써요.</p>
+<div class="legend">
+  <span class="sw box c1"></span><span><b class="c1">트랜잭션 A</b> — 먼저 시작한 쪽 (스레드 1, 바깥 트랜잭션)</span>
+  <span class="sw box c2"></span><span><b class="c2">트랜잭션 B</b> — 나중에 시작한 쪽 (스레드 2, 새로 연 안쪽 트랜잭션)</span>
+  <span class="sw box wait"></span><span><b class="wait">빗금</b> — 락이나 커넥션을 기다리는 시간</span>
+  <span class="sw ok"></span><span><b class="ok">초록</b> — 정확한 결과 · 커밋 · 성공</span>
+  <span class="sw bad"></span><span><b class="bad">빨강</b> — 틀린 결과 · 에러 · 실패</span>
+  <span class="sw quiet"></span><span><span class="quiet">회색</span> — 옛 버전 · 사라진 변경</span>
+</div>
+<p>시간표 그림은 가로가 시간이에요. 줄 하나가 트랜잭션 하나이고, 맨 위 <b>DB 행 값</b> 칸은 그 순간 DB에 커밋된 값이에요. 단계를 넘기면 그 단계의 SQL이 아래 목록에 나와요.</p>
 
-<!-- ================= 격리 수준 지도 ================= -->
-<section class="panel" id="p-matrix" hidden>
-  <div class="card">
-    <h3>격리 수준 × 이상 현상 — 칸을 누르면 근거</h3>
-    <div class="scroll"><table class="mx" id="mx"></table></div>
-    <div class="legend">
-      <span><i style="background:rgba(220,38,38,.35)"></i>생김</span>
-      <span><i style="background:rgba(22,163,74,.35)"></i>막음</span>
-      <span><i style="background:rgba(217,119,6,.4)"></i>에러로 막음 (재시도 필요)</span>
-      <span><i style="background:rgba(124,58,237,.35)"></i>부분적</span>
-      <span>★ = 이 노트에서 실측</span>
-    </div>
-    <div class="detail" id="mxDetail">칸을 눌러 보자. 별(★)이 없는 칸은 문서 · 엔진 동작 원리로 채운 것이다.</div>
-  </div>
-  <div class="card small muted">
-    SQL 표준 표에는 <b>갱신 분실과 쓰기 왜곡이 없다.</b> 그리고 같은 "REPEATABLE READ"라도 MySQL과 PostgreSQL의 칸 색이 다르다. 격리 수준 이름만 보고 안전하다고 판단하지 말 것.
-  </div>
-</section>
-
-<!-- ================= MVCC ================= -->
-<section class="panel" id="p-mvcc" hidden>
-  <div class="card">
-    <h3>행의 버전과 스냅숏 — A는 어느 버전을 보나</h3>
-    <div class="controls">
-      <button class="btn" data-lvl="RC" aria-pressed="false">READ COMMITTED</button>
-      <button class="btn" data-lvl="RR" aria-pressed="true">REPEATABLE READ (MySQL)</button>
-      <span class="sep"></span>
-      <button class="btn" id="mvPrev">◀ 이전</button>
-      <button class="btn" id="mvNext">다음 ▶</button>
-      <button class="btn" id="mvReset">⏮ 처음</button>
-    </div>
-    <ol class="stepl" id="mvSteps"></ol>
-    <div class="chain" id="mvChain"></div>
-    <div class="detail" id="mvDetail"></div>
-  </div>
-  <div class="card small muted">
-    MySQL은 최신 버전을 테이블에, 옛 버전을 undo 로그에 둔다. PostgreSQL은 옛 버전도 테이블에 그대로 두고 나중에 VACUUM이 치운다. 어느 쪽이든 "읽기는 쓰기를 기다리지 않는다"는 MVCC의 장점은 같다.
-  </div>
-</section>
-
-<!-- ================= 락 ================= -->
-<section class="panel" id="p-locks" hidden>
-  <div class="card">
-    <h3>갭 락 — A가 <code>WHERE id BETWEEN 10 AND 20 FOR UPDATE</code> 로 잠갔을 때 (MySQL)</h3>
-    <div class="controls">
-      <button class="btn" data-gl="RR" aria-pressed="true">REPEATABLE READ</button>
-      <button class="btn" data-gl="RC" aria-pressed="false">READ COMMITTED</button>
-      <span class="sep"></span>
-      <span class="muted small">B가 넣어 보기:</span>
-      <button class="btn" data-ins="15">INSERT 15</button>
-      <button class="btn" data-ins="25">INSERT 25</button>
-      <button class="btn" data-ins="35">INSERT 35</button>
-    </div>
-    <div class="nl" id="nl"></div>
-    <div class="detail" id="glDetail"></div>
-  </div>
-
-  <div class="grid2">
-    <div class="card">
-      <h3>데드락 — 기다림 그래프</h3>
-      <div class="controls">
-        <button class="btn" data-dl="mysql" aria-pressed="true">MySQL</button>
-        <button class="btn" data-dl="pg" aria-pressed="false">PostgreSQL</button>
-        <span class="sep"></span>
-        <button class="btn" id="dlNext">다음 ▶</button>
-        <button class="btn" id="dlReset">⏮</button>
-      </div>
-      <div class="wfg"><svg id="dlSvg" viewBox="0 0 520 230"></svg></div>
-      <div class="detail" id="dlDetail"></div>
-    </div>
-    <div class="card">
-      <h3>인덱스 없는 UPDATE — <code>WHERE status = 'VIP'</code></h3>
-      <div class="controls">
-        <button class="btn" data-ix="0" aria-pressed="true">status 인덱스 없음</button>
-        <button class="btn" data-ix="1" aria-pressed="false">인덱스 있음</button>
-      </div>
-      <div class="rows3" id="ixRows"></div>
-      <div class="detail" id="ixDetail"></div>
-    </div>
-  </div>
-</section>
-
-<!-- ================= @Transactional ================= -->
-<section class="panel" id="p-proxy" hidden>
-  <div class="card">
-    <h3>프록시가 하는 일 — 경우를 고르고 한 걸음씩</h3>
-    <div class="controls" id="pxCases"></div>
-    <div class="controls">
-      <button class="btn" id="pxNext">다음 ▶</button>
-      <button class="btn" id="pxAll">끝까지</button>
-      <button class="btn" id="pxReset">⏮ 처음</button>
-    </div>
-    <div class="pflow">
-      <div class="pbox" id="pb-caller"><h5>호출자</h5><div class="pmsg"></div></div>
-      <div class="pbox" id="pb-proxy"><h5>프록시 ($$SpringCGLIB$$)</h5><div class="pmsg"></div></div>
-      <div class="pbox" id="pb-target"><h5>진짜 객체</h5><div class="pmsg"></div></div>
-      <div class="pbox" id="pb-db"><h5>커넥션 · DB</h5><div class="pmsg"></div></div>
-    </div>
-    <ol class="plog" id="pxLog"></ol>
-    <div class="detail" id="pxResult"></div>
-  </div>
-</section>
-
-<!-- ================= 재고 ================= -->
-<section class="panel" id="p-stock" hidden>
-  <div class="card">
-    <h3>재고 N개에 주문 100건, 스레드 32개 — 실측 (H2)</h3>
-    <div class="controls">
-      <button class="btn" data-st="100" aria-pressed="false">재고 100개</button>
-      <button class="btn" data-st="50" aria-pressed="true">재고 50개</button>
-    </div>
-    <div class="sbars" id="sBars"></div>
-    <div class="legend">
-      <span><i style="background:var(--accent)"></i>판매</span>
-      <span><i style="background:var(--violet);opacity:.75"></i>남은 재고</span>
-      <span><i style="background:var(--danger)"></i>재고보다 많이 판 부분</span>
-      <span>세로선 = 처음 재고</span>
-    </div>
-    <div class="detail small">정답은 "판매 + 남음 = 처음 재고", 50개일 때 판매 50. ①②는 돌릴 때마다 숫자가 달라진다.</div>
-  </div>
-  <div class="card">
-    <h3>왜 그렇게 되나 — 두 스레드, 재고 10개, 한 걸음씩</h3>
-    <div class="controls" id="trCases"></div>
-    <div class="controls">
-      <button class="btn" id="trNext">다음 ▶</button>
-      <button class="btn" id="trAll">끝까지</button>
-      <button class="btn" id="trReset">⏮ 처음</button>
-    </div>
-    <div class="scroll"><table class="trace" id="trTable"></table></div>
-    <div class="detail" id="trDetail"></div>
-  </div>
-</section>
-
-<!-- ================= 커넥션 풀 ================= -->
-<section class="panel" id="p-pool" hidden>
-  <div class="card">
-    <h3>커넥션 풀 시뮬레이션 — 풀 크기 · 동시 요청 · 코드 모양을 바꿔 보자</h3>
-    <div class="controls">
-      <button class="btn" data-pm="rn" aria-pressed="true">REQUIRES_NEW (쥔 채 하나 더)</button>
-      <button class="btn" data-pm="in" aria-pressed="false">외부 호출 0.5초 — 트랜잭션 안</button>
-      <button class="btn" data-pm="out" aria-pressed="false">외부 호출 0.5초 — 트랜잭션 밖</button>
-    </div>
-    <div class="controls">
-      <label>풀 크기 <input type="range" id="pSize" min="2" max="12" value="10"> <b id="pSizeV">10</b></label>
-      <label>동시 요청 <input type="range" id="pReq" min="1" max="80" value="10"> <b id="pReqV">10</b></label>
-      <button class="btn" id="pRun">▶ 실행</button>
-      <span class="muted small">대기 한도 3초 (connection-timeout)</span>
-    </div>
-    <div class="slots" id="pSlots"></div>
-    <div class="stat" id="pStat"></div>
-    <div class="reqs" id="pReqs"></div>
-    <div class="legend">
-      <span><i style="background:var(--warn)"></i>커넥션 기다림</span>
-      <span><i style="background:var(--accent)"></i>커넥션 1개 쥠</span>
-      <span><i style="background:var(--violet)"></i>2개 쥠</span>
-      <span><i style="background:var(--blue)"></i>외부 호출 중 (커넥션 없음)</span>
-      <span><i style="background:var(--green)"></i>성공</span>
-      <span><i style="background:var(--danger)"></i>실패</span>
-    </div>
-    <div class="detail" id="pDetail"></div>
-  </div>
-  <div class="card small">
-    <b>실측과 비교</b> (풀 10개, runbook ⑥):
-    REQUIRES_NEW 동시 9개 → 309ms 전원 성공, 10개 → 3319ms 전원 실패 ·
-    외부 호출 트랜잭션 안 60개 → 3045ms 실패 0, 80개 → 실패 20 · 트랜잭션 밖 60개 → 513ms.
-    <span class="muted">시뮬레이션은 커넥션을 먼저 기다린 순서대로 준다고 가정한 단순 모델이라, 실측에서 가끔 나오는 "12개 중 3건 성공" 같은 경합은 재현하지 않는다.</span>
-  </div>
-</section>
-
-<footer>
-  같은 폴더의 <code>lab.sh</code>(DB 실험)와 <code>./gradlew -q txLab</code>(Spring 실험)로 모든 숫자를 다시 만들 수 있다.
-</footer>
+<figure>
+  <div class="actions"><button class="primary" id="run1">▶ 주문 100건 보내기</button></div>
+  <div id="bars1"></div>
+  <figcaption>H2 · 스레드 32개 · 주문 100건. 위 줄은 정답이라면 어떤 모양인지 그린 거예요 <span class="tag fig">그림</span>. 아래 줄이 실제로 돌린 결과예요 <span class="tag real">실측</span>. 세로 점선을 넘은 빨간 부분이 틀린 만큼이에요.</figcaption>
+</figure>
+<div class="reveal" id="r1">
+  <div class="kicker">실제로 돌려 본 결과 <span class="tag real">실측</span></div>
+  <div class="big">100건 팔고 <span class="bad">87개 남음</span></div>
+  <p data-verdict></p>
 </div>
 
+<p>왜 그럴까요? 두 스레드와 재고 10개로 줄여서 한 걸음씩 볼게요.</p>
+<figure id="f1">
+  <canvas></canvas>
+  <div class="sl"></div>
+  <figcaption>스레드 둘이 같은 행을 고치는 순서예요. 시간은 눈금 없이 순서만 그렸어요. <span class="tag fig">그림</span></figcaption>
+</figure>
+<p>읽고 → 계산하고 → 써요. 그 사이에 남이 끼면 남이 쓴 값을 덮어써요. 이걸 <b>갱신 분실</b>(lost update)이라고 해요.</p>
+<p>JPA의 변경 감지(<code>stock.decrease()</code> 뒤 커밋)가 정확히 이 모양이에요. 커밋할 때 <code>UPDATE … SET quantity = 99</code>처럼 <span class="mark">계산 결과를 그대로</span> 쓰거든요. 그래서 실무에서 가장 흔한 동시성 버그입니다.</p>
+<details>
+  <summary>실험 조건과 코드</summary>
+  <p>재고 행 하나에 주문 100건을 스레드 32개로 동시에 보냈어요(<code>./gradlew -q txLab -Pscenario=stock</code>, H2 인메모리). 재고를 50개로 줄이면 주문 100건이 <b>다 팔렸어요</b>(판매 100 · 남음 33, 초과 판매). 돌릴 때마다 숫자는 달라지지만 "안 맞는다"는 모양은 같아요.</p>
+  <pre>@Transactional
+public boolean naive(long id) {
+    Stock stock = stocks.findById(id).orElseThrow();  // SELECT → 100
+    return stock.decrease();                           // 자바에서 99로
+}   // 커밋 때: UPDATE tx_stock SET quantity = 99 WHERE id = 1</pre>
+</details>
+
+<!-- ═══════════════ 장 2 ═══════════════ -->
+<h2 id="iso" data-short="격리 수준"><span class="step">2장</span>격리 수준을 올리면 막힐까요</h2>
+<p>DB에는 동시에 도는 트랜잭션을 얼마나 떼어 놓을지 정하는 <b>격리 수준</b>이 있어요. MySQL의 기본값은 꽤 엄격한 편인 REPEATABLE READ예요.</p>
+<p>잔액 100에서 A는 10을, B는 20을 동시에 빼요. 둘 다 잔액을 읽고, 앱에서 뺀 값을 써요. 최종 잔액은 얼마일까요?</p>
+<div class="choices" id="p2">
+  <button data-v="70">70 — 정확하게</button>
+  <button data-v="80">80</button>
+  <button data-v="90">90</button>
+  <button data-v="err">에러로 한쪽이 막힌다</button>
+</div>
+<p class="readout" id="p2n">골라 두고 아래 시간표를 끝까지 넘겨 봐요.</p>
+
+<figure id="f2">
+  <canvas></canvas>
+  <div class="sl"></div>
+  <figcaption>MySQL 8 · REPEATABLE READ에서 두 세션을 시간표대로 돌린 출력이에요. 시작 시각과 기다린 시간은 실측이고, 문장 막대의 길이는 보이도록 늘렸어요. <span class="tag real">실측</span></figcaption>
+</figure>
+<div class="reveal" id="r2">
+  <div class="kicker">MySQL에서 돌려 본 결과 <span class="tag real">실측</span></div>
+  <div class="big">최종 <span class="bad">80</span></div>
+  <p data-verdict></p>
+</div>
+
+<p>B는 <span class="mark">기다렸는데도</span> 덮어썼어요. 왜일까요? DB가 행을 읽는 방법이 두 가지라서예요.</p>
+<figure>
+  <div class="ladder">
+    <div class="ver" id="v2"><small>v2 · A가 커밋한 최신 버전</small>balance = <b>90</b></div>
+    <span class="ptr c2">◀ B의 UPDATE가 보는 곳 (현재 읽기)</span>
+    <div class="ver old"><small>v1 · 옛 버전 (지워지지 않고 남아 있어요)</small>balance = <b>100</b></div>
+    <span class="ptr c2">◀ B의 SELECT가 보는 곳 (스냅숏)</span>
+  </div>
+  <div class="outcome">
+    <p class="small muted">B가 보내는 UPDATE 문장을 바꿔 봐요.</p>
+    <div class="seg" id="s2">
+      <button data-v="abs" aria-pressed="true">balance = 80 (앱이 계산)</button>
+      <button data-v="rel">balance = balance - 20 (DB가 계산)</button>
+    </div>
+    <div id="o2"></div>
+  </div>
+  <figcaption>한 행의 버전들이에요. <span class="tag fig">그림</span></figcaption>
+</figure>
+<ol>
+  <li><b>MVCC</b> — DB는 행을 고칠 때 옛 버전을 지우지 않고 남겨 둬요. 그래서 읽는 쪽은 쓰는 쪽을 기다리지 않아요.</li>
+  <li><b>스냅숏</b> — "이 시점까지 커밋된 것만 보이는 사진"이에요. B의 SELECT는 사진 속 100을 봐요. 그래서 B의 손에는 100이 들려 있어요.</li>
+  <li><b>현재 읽기</b> — UPDATE는 사진이 아니라 지금의 최신 행(90)을 잠그고 써요. 그런데 쓰는 값은 앱이 100으로 이미 계산해 온 80이에요. 그래서 90을 그대로 덮어써요.</li>
+</ol>
+<p>계산을 DB에게 맡기면(<code>balance = balance - 20</code>) 최신 값 90에서 빼니 70이 돼요. 장 3에서 이 방법을 실측으로 다시 확인해요.</p>
+
+<h3>같은 원리, 다른 얼굴 — 팬텀</h3>
+<p>사진과 최신이 다르면 이런 일도 생겨요. A가 <code>status='NEW'</code> 주문을 세어 보니 2건이에요. 그사이 B가 NEW 주문을 하나 넣고 커밋했어요.</p>
+<figure id="fPh">
+  <canvas></canvas>
+  <div class="sl"></div>
+  <figcaption>MySQL · REPEATABLE READ. A의 세 문장은 1.52초에 연달아 끝났어요. <span class="tag real">실측</span></figcaption>
+</figure>
+<p>A의 SELECT는 끝까지 2건을 보는데, UPDATE는 B가 넣은 3번까지 <b>3건</b>을 바꿨어요. 한 트랜잭션 안에서 두 개의 세상을 보는 셈이에요. PostgreSQL은 같은 상황에서 <code>UPDATE 2</code>였어요.</p>
+
+<h3>세 가지 결과를 나란히</h3>
+<p>같은 이체를 조건만 바꿔 돌렸어요. 셋 다 실측이에요.</p>
+<div class="multiples">
+  <figure>
+    <h3>MySQL · REPEATABLE READ</h3>
+    <p class="sub">위에서 본 그대로예요.</p>
+    <canvas id="m2a"></canvas>
+    <div class="result"><div><strong>80</strong>최종 잔액</div></div>
+    <p class="cost"><b>대가</b> — 데이터가 틀려요. 에러도 없어서 아무도 몰라요.</p>
+  </figure>
+  <figure>
+    <h3>PostgreSQL · REPEATABLE READ</h3>
+    <p class="sub">B가 기다리다 A가 커밋하자 에러를 냈어요.</p>
+    <canvas id="m2b"></canvas>
+    <pre class="err">ERROR:  could not serialize access due to concurrent update</pre>
+    <div class="result"><div><strong>90</strong>최종 잔액</div></div>
+    <p class="cost"><b>대가</b> — 데이터는 지켰어요. 대신 <b>B를 다시 시도하는 건 앱의 몫</b>이에요.</p>
+  </figure>
+  <figure>
+    <h3>MySQL · FOR UPDATE + <code>balance - 20</code></h3>
+    <p class="sub">읽을 때부터 잠그고, B는 DB에게 계산을 맡겼어요.</p>
+    <canvas id="m2c"></canvas>
+    <div class="result"><div><strong>70</strong>최종 잔액</div></div>
+    <p class="cost"><b>대가</b> — B는 1.49초 동안 기다렸어요. 기다리는 동안 커넥션과 스레드를 쥐고 있어요(장 5).</p>
+  </figure>
+</div>
+<p>격리 수준 이름만 보고 동작을 짐작하면 안 돼요. 어느 DB든 <span class="mark">갱신 분실은 기본 설정으로 막히지 않는다</span>고 생각하고, 다음 장의 명시적인 방법을 써요.</p>
+<details>
+  <summary>격리 수준 네 단계와 이상 현상 다섯 가지</summary>
+  <p>SQL 표준은 "어떤 이상 현상을 막느냐"로 네 단계를 정했어요 <span class="tag fig">표준</span>.</p>
+  <table>
+    <tr><th>격리 수준</th><th>더티 리드</th><th>반복 불가능한 읽기</th><th>팬텀</th><th>기본값인 DB</th></tr>
+    <tr><td>READ UNCOMMITTED</td><td>생김</td><td>생김</td><td>생김</td><td>—</td></tr>
+    <tr><td>READ COMMITTED</td><td>막음</td><td>생김</td><td>생김</td><td>PostgreSQL</td></tr>
+    <tr><td>REPEATABLE READ</td><td>막음</td><td>막음</td><td>생김(표준상)</td><td>MySQL</td></tr>
+    <tr><td>SERIALIZABLE</td><td>막음</td><td>막음</td><td>막음</td><td>—</td></tr>
+  </table>
+  <p>표에 <b>갱신 분실과 쓰기 왜곡은 없어요.</b> 표준이 만들어질 때 고려하지 못한 현상이에요. 이 노트에서 직접 잰 결과는 이래요 <span class="tag real">실측</span>.</p>
+  <table>
+    <tr><th>이상 현상</th><th>한 줄</th><th>MySQL 8</th><th>PostgreSQL 16</th></tr>
+    <tr><td>더티 리드</td><td>커밋 안 된 값을 본다</td><td>READ UNCOMMITTED에서 0이 보임</td><td>안 보임 (RC로 동작)</td></tr>
+    <tr><td>반복 불가능한 읽기</td><td>두 번 읽은 값이 다르다</td><td>RC 100 → 50 · RR 100 → 100</td><td>RC 100 → 50</td></tr>
+    <tr><td>팬텀</td><td>조건에 맞는 행 수가 바뀐다</td><td>RR: SELECT 2건 · UPDATE 3건</td><td>RR: 2건 · 2건</td></tr>
+    <tr><td>갱신 분실</td><td>남이 쓴 값을 덮어쓴다</td><td>RR 최종 80</td><td>RR 에러 → 90</td></tr>
+    <tr><td>쓰기 왜곡</td><td>서로 다른 행, 합친 규칙이 깨진다</td><td>RR 당직 0명 · SERIALIZABLE 1213 → 1명</td><td>RR 0명 · SERIALIZABLE 커밋 실패 → 1명</td></tr>
+  </table>
+  <p>RC는 문장마다 새 스냅숏을, RR은 트랜잭션의 첫 읽기 때 만든 스냅숏을 끝까지 써요. 그래서 RC에서만 두 번째 읽기가 50이에요. 근거: <a href="concept.md">concept</a> 3 · 4 · 6절.</p>
+</details>
+<details>
+  <summary>MySQL의 갭 락 — "행이 없는 틈"도 잠가요</summary>
+  <p>좌석 10 · 20 · 30이 있고 A가 <code>WHERE id BETWEEN 10 AND 20 FOR UPDATE</code>로 10~20을 잠갔어요. REPEATABLE READ에서는 B의 INSERT 15 · 25 · 35가 <b>셋 다</b> <code>ERROR 1205</code>로 막혔어요. <code>data_locks</code>에는 10 · 20 · 30 · supremum(맨 끝)에 넥스트키 락(그 행 + 바로 앞의 틈)이 걸려 있었어요. READ COMMITTED에서는 10 · 20의 행만 잠기고(<code>X,REC_NOT_GAP</code>) 셋 다 바로 들어갔어요 <span class="tag real">실측</span>.</p>
+  <p>이 실험의 대기 1초는 <code>SET SESSION innodb_lock_wait_timeout = 1</code>로 줄인 값이에요(my.cnf의 10초가 아니에요). 어디까지 잠기는지는 버전 · 인덱스 · 조건에 따라 달라서 짐작하지 말고 <code>performance_schema.data_locks</code>로 직접 봐요.</p>
+</details>
+
+<!-- ═══════════════ 장 3 ═══════════════ -->
+<h2 id="fix" data-short="막는 방법 여섯 가지"><span class="step">3장</span>그럼 무엇으로 막을까요</h2>
+<p>같은 "재고 하나 팔기"를 잠금 방법만 바꿔 여섯 가지로 짰어요.</p>
+<ol class="methods">
+  <li>잠금 없음 — 장 1의 코드</li>
+  <li><code>@Transactional</code> 메서드에 <code>synchronized</code>까지</li>
+  <li>트랜잭션 <b>바깥</b> 메서드에 <code>synchronized</code></li>
+  <li>비관적 잠금 — <code>SELECT … FOR UPDATE</code></li>
+  <li>낙관적 잠금 — <code>@Version</code> + 부딪히면 재시도</li>
+  <li>원자적 UPDATE — <code>SET quantity = quantity - 1 WHERE quantity &gt; 0</code></li>
+</ol>
+<p>재고 50개에 주문 100건이에요. 정확히 50건만 판 방법은 몇 개일까요?</p>
+<div class="choices" id="p3">
+  <button data-v="5">5개 — ①만 틀린다</button>
+  <button data-v="4">4개</button>
+  <button data-v="3">3개 이하</button>
+</div>
+<p class="readout" id="p3n">골라 두고 아래에서 돌려 봐요.</p>
+<figure>
+  <div class="actions"><button class="primary" id="run3">▶ 여섯 가지 다 돌리기</button>
+    <div class="seg" id="s3"><button data-v="50" aria-pressed="true">재고 50개</button><button data-v="100">재고 100개</button></div></div>
+  <div id="bars3"></div>
+  <figcaption>H2 · 스레드 32개 · 주문 100건. 막대 = 판매(파랑) + 남음, 세로 점선 = 처음 재고. 점선을 넘은 빨간 부분이 틀린 만큼이에요. <span class="tag real">실측</span></figcaption>
+</figure>
+<div class="reveal" id="r3">
+  <div class="kicker">정확했던 방법 <span class="tag real">실측</span></div>
+  <div class="big">6개 중 <span class="ok">4개</span></div>
+  <p data-verdict></p>
+</div>
+
+<p>맞는 방법은 "읽고 → 계산하고 → 쓰는" 틈을 어떻게든 없애요. 가장 단순한 ⑥부터 볼게요.</p>
+<figure id="f3">
+  <canvas></canvas>
+  <div class="sl"></div>
+  <figcaption>⑥ 원자적 UPDATE. 앱은 값을 읽지 않아요. <span class="tag fig">그림</span></figcaption>
+</figure>
+<p>"지금 값에서 1 빼라, 단 0보다 클 때만"을 문장 하나로 보내면, DB가 행 락을 잡은 채 <b>최신 값</b>에서 빼요. 장 2에서 토글로 본 70이 바로 이거예요.</p>
+
+<h3>맞는 네 가지, 그리고 각자의 대가</h3>
+<div class="multiples cols-4">
+  <figure>
+    <h3>③ synchronized (트랜잭션 밖)</h3>
+    <p class="sub">락 → BEGIN → 읽기 · 쓰기 → COMMIT → 락 해제.</p>
+    <canvas id="m3a"></canvas>
+    <div class="result"><div><strong>50건</strong>판매 ✓</div></div>
+    <p class="cost"><b>대가</b> — JVM 하나에서만 맞아요. 서버가 두 대면 각자 자기 락을 가져요.</p>
+  </figure>
+  <figure>
+    <h3>④ 비관적 FOR UPDATE</h3>
+    <p class="sub">읽는 순간 행을 잠가요. 다음 사람은 커밋된 값을 읽어요.</p>
+    <canvas id="m3b"></canvas>
+    <div class="result"><div><strong>50건</strong>판매 ✓</div></div>
+    <p class="cost"><b>대가</b> — 기다리는 동안 커넥션을 쥐어요(장 5). 여러 행을 잠그면 데드락이 날 수 있어요.</p>
+  </figure>
+  <figure>
+    <h3>⑤ 낙관적 @Version</h3>
+    <p class="sub"><code>… WHERE version = 7</code>이 0행이면 처음부터 다시 해요.</p>
+    <canvas id="m3c"></canvas>
+    <div class="result"><div><strong>149번</strong>재시도 (주문 100건)</div></div>
+    <p class="cost"><b>대가</b> — 한 행에 요청이 몰리면 대부분 처음엔 져요. 충돌이 드문 곳에 맞아요.</p>
+  </figure>
+  <figure>
+    <h3>⑥ 원자적 UPDATE</h3>
+    <p class="sub">읽지 않고 DB에게 맡겨요.</p>
+    <canvas id="m3d"></canvas>
+    <div class="result"><div><strong>50건</strong>판매 ✓</div></div>
+    <p class="cost"><b>대가</b> — 로직이 SQL 한 문장으로 쓸 만큼 단순해야 해요.</p>
+  </figure>
+</div>
+<p class="small muted">네 칸의 시간표는 두 스레드 · 재고 10개로 줄여 그린 거예요 <span class="tag fig">그림</span>. 판매 건수와 재시도 횟수는 재고 50개 실측이에요 <span class="tag real">실측</span>.</p>
+
+<h3>④의 대가 하나 더 — 데드락</h3>
+<p>A는 1번 → 2번, B는 2번 → 1번 순서로 행을 잠그면 서로를 기다려요. 두 DB 모두 풀어 주지만, 방법이 달라요.</p>
+<div class="multiples cols-2">
+  <figure>
+    <h3>MySQL</h3>
+    <canvas id="m3e"></canvas>
+    <p class="cost">고리가 생긴 순간(1.52초) <b>바로</b> 감지하고 B를 롤백했어요(<code>ERROR 1213</code>). A는 0.51초 기다린 뒤 진행했어요.</p>
+  </figure>
+  <figure>
+    <h3>PostgreSQL</h3>
+    <canvas id="m3f"></canvas>
+    <p class="cost"><code>deadlock_timeout</code>(1초)을 기다렸다가 2.01초에 감지하고, 이번엔 <b>A를</b> 롤백했어요.</p>
+  </figure>
+</div>
+<p>피해자는 에러를 받아요. 그래서 잠그는 <b>순서를 일정하게</b>, 트랜잭션은 <b>짧게</b>, <code>1213</code> · <code>40001</code>은 <b>재시도</b>할 수 있는 에러로 다뤄요. <span class="tag real">실측</span></p>
+
+<h3>무엇을 고를까요</h3>
+<ul class="tree">
+  <li><b>계산이 단순해요 (재고 -1, 조회수 +1, 잔액 -금액)</b><span>→ ⑥ 원자적 UPDATE</span></li>
+  <li><b>한 행에 동시 요청이 몰려요 (인기 상품, 선착순)</b><span>→ ④ FOR UPDATE, 트랜잭션은 짧게</span></li>
+  <li><b>충돌이 드물어요 (각자 자기 데이터, 동시 편집 감지)</b><span>→ ⑤ @Version + 재시도 또는 "다시 시도하세요"</span></li>
+  <li><b>여러 행을 합친 규칙이에요 (최소 1명, 중복 예약 금지)</b><span>→ 유니크 제약 · 범위 FOR UPDATE · SERIALIZABLE</span></li>
+</ul>
+<p class="small muted">②는 쓰지 않아요. ③은 서버 한 대 + 학습용이에요. <span class="tag fig">그림</span></p>
+<details>
+  <summary>원본 표 (재고 50 · 100, 시간 포함) · H2와 MySQL</summary>
+  <p>ms는 H2 인메모리라 아주 작아요. 순서만 보세요. <span class="tag real">실측</span></p>
+  <table id="t3"></table>
+  <p>같은 실험을 MySQL 8에서 돌려도 틀리는 방법은 틀리고, 맞는 방법은 맞았어요. 재고 50개 기준: ② H2 98건 · MySQL 100건, ⑤ 재시도 H2 149번 · MySQL 244번, ⑥ H2 16ms · MySQL 90ms.</p>
+</details>
+<details>
+  <summary>쓰기 왜곡 — 서로 다른 행을 고쳤는데 규칙이 깨져요</summary>
+  <p>규칙: "당직 의사는 최소 1명." alice · bob이 동시에 "2명이니 나 빠져도 돼"라고 확인하고 자기 행만 고쳤어요. REPEATABLE READ에서는 MySQL · PostgreSQL 모두 <b>당직 0명</b>이 됐어요. 같은 행을 다투지 않으니 행 락에 안 걸려요. SERIALIZABLE에서야 MySQL은 B를 데드락(1213)으로, PostgreSQL은 B의 커밋을 직렬화 실패로 막아 당직 1명이 남았어요 <span class="tag real">실측</span>. 좌석 중복 예약, 한도 초과 발급이 다 이 모양이에요.</p>
+</details>
+<details>
+  <summary>서버가 여러 대면 — Redis 락</summary>
+  <p>③은 서버 한 대에서만 맞아요. 여러 대면 Redis 락(<code>SET key token NX PX 1000</code>)을 떠올리기 쉬운데, 함정이 있어요. A의 락이 1초 뒤 만료된 사이 B가 락을 잡았고, 일을 마친 A가 <code>DEL</code>했어요.</p>
+  <figure id="f3r">
+    <div class="seg" id="s3r"><button data-v="del" aria-pressed="true">그냥 DEL</button><button data-v="lua">토큰 비교 Lua</button></div>
+    <canvas></canvas>
+    <figcaption id="f3rc"></figcaption>
+  </figure>
+  <p>토큰 비교로 "남의 락 지우기"는 막아도, 만료 뒤에도 A가 일한 것 자체는 못 막아요. 그래서 <b>DB 데이터를 지키는 건 DB의 도구로</b>(원자적 UPDATE · FOR UPDATE · 유니크 제약 · @Version) 하고, Redis 락은 중복 실행을 대부분 막아 부하를 줄이는 데 써요.</p>
+</details>
+<details>
+  <summary>인덱스가 없으면 · 1205는 문장만 롤백</summary>
+  <p><code>UPDATE members … WHERE status = 'VIP'</code>에서 <code>status</code>에 인덱스가 없으면 A가 훑은 행 락 5개를 쥐었고, 상관없는 3번 회원을 고치던 B는 2초 뒤 <code>1205</code>로 실패했어요. 인덱스가 있으면 락 3개, B는 0.03초에 성공했어요 <span class="tag real">실측</span>.</p>
+  <p>MySQL은 락 대기 타임아웃(<code>1205</code>)이 나면 <b>그 문장만</b> 취소해요. B가 에러를 무시하고 커밋하자 앞 문장(id=2에 +10)만 남아 "입금만 된 이체"가 됐어요(id=2 = 110). 예외를 삼키는 코드에서 그대로 일어나요(장 4).</p>
+</details>
+
+<!-- ═══════════════ 장 4 ═══════════════ -->
+<h2 id="proxy" data-short="프록시"><span class="step">4장</span><code>@Transactional</code>은 대리인이에요</h2>
+<p>이제 Spring 쪽이에요. <code>@Transactional</code> 메서드가 로그 한 줄을 저장한 뒤 <code>IOException</code>을 던졌어요.</p>
+<p>저장한 로그는 남을까요?</p>
+<div class="choices" id="p4">
+  <button data-v="gone">없다 — 예외가 났으니 롤백</button>
+  <button data-v="kept">남아 있다</button>
+  <button data-v="depends">상황마다 다르다</button>
+</div>
+<p class="readout" id="p4n">골라 두고 아래 단계를 넘겨 봐요.</p>
+<figure id="f4">
+  <ol class="rail" id="rail4">
+    <li>호출자</li><li>프록시 · 시작</li><li>진짜 메서드</li><li>프록시 · 끝</li><li>커넥션 반납</li>
+  </ol>
+  <div class="sl"></div>
+  <figcaption>프록시가 하는 일을 한 걸음씩 그렸어요. <span class="tag fig">그림</span></figcaption>
+</figure>
+<div class="reveal" id="r4">
+  <div class="kicker">실제로 돌려 본 결과 <span class="tag real">실측</span></div>
+  <div class="big word"><span class="bad">커밋됨</span></div>
+  <p data-verdict></p>
+</div>
+<p>주입받은 객체는 진짜 <code>StockService</code>가 아니라, 그걸 상속해서 Spring이 실행 중에 만든 <b>대리 객체(프록시)</b>예요. 프록시는 메서드가 <b>끝난 뒤</b>, 밖에서 본 것만으로 커밋할지 롤백할지 정해요.</p>
+<figure>
+  <div class="seg" id="s4">
+    <button data-v="un" aria-pressed="true">IllegalStateException</button>
+    <button data-v="io">IOException</button>
+    <button data-v="rf">IOException + rollbackFor</button>
+  </div>
+  <div class="formula" id="o4"></div>
+  <div class="verdict" id="o4v"></div>
+  <figcaption>세 메서드 모두 로그 한 줄을 저장하고 예외를 던졌어요. <span class="tag real">실측</span></figcaption>
+</figure>
+<p>기본 규칙은 <b>언체크 예외(RuntimeException · Error)에만 롤백</b>이에요. 체크 예외도 롤백하려면 <code>@Transactional(rollbackFor = Exception.class)</code>를 적어요.</p>
+
+<h3>프록시가 조용히 빗나가는 네 곳</h3>
+<div class="multiples cols-2">
+  <figure>
+    <h3>자기 호출 <code>this.inner()</code></h3>
+    <p class="sub">같은 클래스 안에서 부르면 프록시를 안 지나가요.</p>
+    <ol class="rail"><li class="done">outer()</li><li class="quiet">프록시</li><li class="bad">inner()</li></ol>
+    <div class="result"><div><strong>트랜잭션 없음</strong>예외가 났는데 로그가 남음</div></div>
+    <p class="cost"><b>고치기</b> — 트랜잭션이 필요한 메서드를 다른 빈으로 분리해요. <b>대가</b>: 클래스가 하나 늘어요. <code>private</code> · <code>final</code> 메서드도 같은 함정이에요.</p>
+  </figure>
+  <figure>
+    <h3>예외를 catch해서 삼킴</h3>
+    <p class="sub">프록시는 예외를 본 적이 없어요.</p>
+    <ol class="rail"><li class="done">프록시</li><li class="done">메서드 · try/catch</li><li class="bad">프록시: COMMIT</li></ol>
+    <div class="result"><div><strong>커밋됨</strong>저장한 로그가 남음</div></div>
+    <p class="cost"><b>고치기</b> — 다시 던지거나 롤백을 표시해요. <b>대가</b>: 삼키는 곳마다 "여기까지 커밋돼도 되나" 따져야 해요. 1205 뒤 반쪽 커밋이 이렇게 생겨요.</p>
+  </figure>
+  <figure>
+    <h3><code>synchronized</code> + <code>@Transactional</code></h3>
+    <p class="sub">락은 진짜 메서드 안에서 풀리고, 커밋은 그 <b>다음</b>에 프록시가 해요.</p>
+    <div class="seg" id="s4s"><button data-v="in" aria-pressed="true">synchronized가 안쪽</button><button data-v="out">트랜잭션 밖으로</button></div>
+    <canvas id="m4s"></canvas>
+    <div class="result" id="m4sr"></div>
+    <p class="cost"><b>고치기</b> — <code>synchronized</code>를 트랜잭션 바깥(③)으로. <b>대가</b>: 서버 한 대에서만 맞아요.</p>
+  </figure>
+  <figure>
+    <h3>안쪽 실패를 바깥이 catch</h3>
+    <p class="sub">기본 전파(REQUIRED)에서 안쪽 메서드는 <b>같은 트랜잭션에 참여</b>해요. 안쪽이 망치면 같이 망가져요.</p>
+    <ol class="rail"><li class="done">바깥 · 시작</li><li class="bad">안쪽 실패 · 표시</li><li class="done">바깥 catch</li><li class="bad">롤백</li></ol>
+    <pre class="err">UnexpectedRollbackException: Transaction silently rolled back because it has been marked as rollback-only</pre>
+    <div class="result"><div><strong>0줄</strong>남은 로그 (주문까지 롤백)</div></div>
+    <p class="cost"><b>고치기</b> — 안쪽을 REQUIRES_NEW로(바깥을 잠시 세우고 새 트랜잭션). <b>대가</b>: 새 트랜잭션 = <b>커넥션 하나 더</b>예요. 사용 중 커넥션이 1에서 2가 됐어요.</p>
+  </figure>
+</div>
+<p class="small muted">정거장 줄은 호출이 지나가는 길을 그린 거예요 <span class="tag fig">그림</span>. 결과는 H2에서 잰 값이고, MySQL로 다시 돌려도 같았어요 <span class="tag real">실측</span>.</p>
+<details>
+  <summary>전파 · readOnly · 커밋 뒤에 할 일</summary>
+  <table>
+    <tr><th>전파</th><th>이미 트랜잭션이 있으면</th><th>언제</th></tr>
+    <tr><td>REQUIRED (기본)</td><td>거기에 참여</td><td>거의 항상</td></tr>
+    <tr><td>REQUIRES_NEW</td><td>바깥을 멈추고 새로 시작 (커넥션 하나 더)</td><td>바깥과 상관없이 남겨야 하는 감사 로그</td></tr>
+    <tr><td>NESTED</td><td>저장점을 찍고 그 안에서</td><td>JPA에서는 안 돼요 (<code>NestedTransactionNotSupportedException</code>)</td></tr>
+  </table>
+  <p>REQUIRES_NEW로 바꾸면 안쪽이 실패해도 바깥은 커밋됐고(남은 로그 = 주문 저장), 바깥이 실패해도 안쪽 감사 로그는 남았어요 <span class="tag real">실측</span>.</p>
+  <p><code>readOnly = true</code>는 Hibernate의 flush 모드를 MANUAL로 바꿔요. <code>decrease()</code>를 해도 DB 재고는 그대로였어요. 다만 쓰기를 막아 주는 장치로 믿지는 마세요.</p>
+  <p>메일처럼 커밋된 뒤에만 해야 하는 일은 <code>@TransactionalEventListener(phase = AFTER_COMMIT)</code>로 해요. 그냥 <code>@EventListener</code>는 발행 즉시 실행돼서, 롤백될 주문에도 메일이 나갔어요 <span class="tag real">실측</span>.</p>
+</details>
+
+<!-- ═══════════════ 장 5 ═══════════════ -->
+<h2 id="pool" data-short="커넥션 풀"><span class="step">5장</span>트랜잭션은 커넥션을 쥐고 있어요</h2>
+<p>트랜잭션은 커넥션 단위예요. 그래서 트랜잭션이 열려 있는 동안 커넥션 하나가 묶여요. 이 실험의 커넥션 풀은 10개이고, 3초 안에 못 얻으면 실패해요.</p>
+<p>요청 하나가 바깥 트랜잭션(A)으로 커넥션 1개를 쥔 채, REQUIRES_NEW로 새 트랜잭션(B)을 열며 1개를 더 빌려요. 이런 요청이 동시에 10개 오면 몇 개가 성공할까요?</p>
+<div class="choices" id="p5">
+  <button data-v="10">10개 다 — 차례대로 처리되니까</button>
+  <button data-v="5">5개 — 10 ÷ 2</button>
+  <button data-v="0">0개</button>
+</div>
+<p class="readout" id="p5n">골라 두고 재생해 봐요.</p>
+<figure>
+  <div class="actions"><button class="primary" data-play="c5">▶ 재생</button><button data-reset="c5">처음으로</button></div>
+  <canvas id="c5"></canvas>
+  <div class="readout" id="c5-r"></div>
+  <figcaption>칸 = 커넥션. <b class="c1">파란 칸</b>은 A(바깥)가, <b class="c2">분홍 빗금 칸</b>은 B(안쪽)가 쥔 커넥션이에요. 아래 점 10개가 요청이에요(꽉 찬 초록 = 성공, 빈 빨강 = 실패). 대기 한도는 3초(<code>connection-timeout=3000</code>). <span class="tag model">모형</span></figcaption>
+</figure>
+<div class="reveal" id="r5">
+  <div class="kicker">실제로 돌려 본 결과 <span class="tag real">실측</span></div>
+  <div class="big"><span class="bad">10개 중 0개</span> 성공</div>
+  <p data-verdict></p>
+</div>
+<details>
+  <summary>원본 출력</summary>
+  <pre class="err">SQLTransientConnectionException: HikariPool-1 - Connection is not available, request timed out after 3005ms (total=10, active=10, idle=0, waiting=7)</pre>
+  <table>
+    <tr><th>동시 요청</th><th class="r">성공</th><th class="r">실패</th><th class="r">전체 시간</th></tr>
+    <tr><td>5</td><td class="r">5</td><td class="r">0</td><td class="r">307ms</td></tr>
+    <tr><td>9</td><td class="r">9</td><td class="r">0</td><td class="r">309ms</td></tr>
+    <tr><td>10</td><td class="r">0</td><td class="r">10</td><td class="r">3319ms</td></tr>
+    <tr><td>12</td><td class="r">3</td><td class="r">9</td><td class="r">3312ms</td></tr>
+  </table>
+  <p>12개일 때 3건이 성공한 건, 먼저 온 10개가 타임아웃으로 반납한 커넥션을 늦게 온 요청이 얻었기 때문이에요(돌릴 때마다 달라요). <span class="tag real">실측</span></p>
+</details>
+<p>모두가 하나씩 쥔 채 하나를 더 기다려요. 아무도 반납하지 않으니 아무도 못 얻어요. 커넥션 풀 안에서 일어나는 <b>데드락</b>이라, DB는 이걸 감지하지 못해요.</p>
+
+<p>몇 개까지 안전한지는 식 하나로 나와요. 파란 숫자를 끌어 봐요.</p>
+<p class="sentence">풀이 <span class="knob" id="kP" data-min="2" data-max="20" data-step="1" data-label="풀 크기">10</span>개이고, 요청 하나가 커넥션을 <span class="knob" id="kC" data-values="2,3" data-label="요청 하나가 쥐는 커넥션 수">2</span>개 쥐면, 안전한 동시 요청은 <b id="kOut">9</b>개예요.</p>
+<figure>
+  <canvas id="c5k"></canvas>
+  <div class="formula" id="f5k"></div>
+  <div class="verdict" id="v5k"></div>
+  <figcaption>식: <code>풀 ≥ 동시 요청 × (요청 하나가 쥐는 커넥션 − 1) + 1</code> <a class="tag lit" href="https://github.com/brettwooldridge/HikariCP/wiki/About-Pool-Sizing">문헌</a> <span class="tag calc">계산</span> — 남는 칸이 하나만 있으면 누군가 끝내고 둘을 반납하고, 그게 연쇄적으로 풀려요.</figcaption>
+</figure>
+
+<h3>트랜잭션이 길면 — 나란히</h3>
+<p>0.5초 걸리는 외부 API 호출이 있는 요청 60개를 동시에 보냈어요. 호출을 트랜잭션 안에 둘 때와 밖에 둘 때예요.</p>
+<div class="actions"><button class="primary" data-play="c5a c5b">▶ 둘 다 재생</button></div>
+<div class="multiples">
+  <figure>
+    <h3>외부 호출이 트랜잭션 <b>안</b></h3>
+    <p class="sub">커넥션을 쥔 채 0.5초를 기다려요.</p>
+    <canvas id="c5a"></canvas>
+    <div class="readout" id="c5a-r"></div>
+    <div class="result"><div><strong>3045ms</strong>60건 처리 <span class="tag real">실측</span></div></div>
+    <p class="cost"><b>대가</b> — 10개씩 여섯 번 줄을 서요. 80개로 늘리면 20건이 실패했어요. DB는 한가한데 커넥션이 없어서 죽어요.</p>
+  </figure>
+  <figure>
+    <h3>외부 호출이 트랜잭션 <b>밖</b></h3>
+    <p class="sub">외부 호출은 커넥션 없이 기다리고, DB 작업만 짧게 해요.</p>
+    <canvas id="c5b"></canvas>
+    <div class="readout" id="c5b-r"></div>
+    <div class="result"><div><strong>513ms</strong>60건 처리 <span class="tag real">실측</span></div></div>
+    <p class="cost"><b>대가</b> — 트랜잭션 범위를 메서드보다 좁게 잡아야 해요(<code>TransactionTemplate</code>). 외부 호출과 DB가 한 묶음이 아니게 되니, 커밋 뒤 이벤트나 아웃박스를 따로 설계해요.</p>
+  </figure>
+  <figure>
+    <h3>(MySQL) 보이지 않는 세 번째 커넥션</h3>
+    <p class="sub">동시 5개 × 2 = 10개. 풀에 딱 맞는데…</p>
+    <canvas id="poolX3"></canvas>
+    <div class="result"><div><strong>1건</strong>실패 (5개 중) <span class="tag real">실측</span></div></div>
+    <p class="cost"><b>대가</b> — ID 번호를 테이블 시퀀스로 받느라 Hibernate가 커넥션을 하나 더 빌렸어요. 식의 "쥐는 커넥션"에는 코드에 안 보이는 것도 들어가요. MySQL에서는 <code>IDENTITY</code>가 일반적이에요.</p>
+  </figure>
+</div>
+<p class="small muted">앞의 두 칸은 페이지 안 모형으로 움직여요 <span class="tag model">모형</span>. 셋째 칸은 그 순간을 그린 거예요 <span class="tag fig">그림</span>.</p>
+<p>그래서 트랜잭션 안에는 <span class="mark">DB 작업만</span> 둬요. 외부 API 호출, 파일 업로드, 메일 발송은 트랜잭션 앞이나 뒤로 빼요.</p>
+
+<h3>직접 해 보기</h3>
+<p>여기서부터는 정해진 길이 없어요. 값을 바꾸고 재생해 봐요.</p>
+<figure>
+  <div class="seg" id="s5x"><button data-v="rn" aria-pressed="true">REQUIRES_NEW (쥔 채 하나 더)</button><button data-v="in">외부 호출 0.5초 — 안</button><button data-v="out">외부 호출 0.5초 — 밖</button></div>
+  <div class="controls">
+    <label for="xP">풀 크기</label><input id="xP" type="range" min="2" max="12" step="1" value="10"><output id="xPo" for="xP"></output>
+    <label for="xN">동시 요청</label><input id="xN" type="range" min="1" max="80" step="1" value="10"><output id="xNo" for="xN"></output>
+  </div>
+  <div class="actions"><button class="primary" data-play="c5x">▶ 재생</button><button data-speed="c5x">2배속</button></div>
+  <canvas id="c5x"></canvas>
+  <div class="readout" id="c5x-r"></div>
+  <figcaption id="c5xc"></figcaption>
+</figure>
+<details>
+  <summary>더 보기 — 커넥션은 언제 잡나, MySQL에서 다시 잰 값</summary>
+  <p><code>@Transactional</code>은 DB를 한 번도 안 써도 <b>시작하자마자</b> 커넥션을 하나 잡아요(사용 중 1). <code>spring.datasource.hikari.auto-commit=false</code>와 <code>hibernate.connection.provider_disables_autocommit=true</code> 두 줄을 켜면 첫 SQL 때까지 늦출 수 있어요(사용 중 0) <span class="tag real">실측</span>.</p>
+  <p>MySQL 풀 실험에서 동시 5개는 세 번 돌려 세 번 다 4건 성공 · 1건 실패(약 3.5초)였어요. ID 번호를 미리 받아 둔 뒤 다시 돌리자 5개가 0.36초에 전부 성공했어요. 긴 트랜잭션 실험도 MySQL에서 같은 모양이었어요(안 3263ms · 밖 557ms) <span class="tag real">실측</span>.</p>
+</details>
+
+<!-- ═══════════════ 정리 ═══════════════ -->
+<h2 id="end" data-short="정리"><span class="step">정리</span>세 줄로</h2>
+<ul class="take">
+  <li><b>읽고 → 계산하고 → 쓰면, 동시에 돌 때 덮어써요.</b> 격리 수준 기본값으로는 안 막혀요(MySQL REPEATABLE READ에서 최종 80).</li>
+  <li><b>정확성은 DB 도구로 지켜요.</b> 원자적 UPDATE · FOR UPDATE · @Version · 유니크 제약. <code>synchronized</code>는 트랜잭션과 엇갈려요.</li>
+  <li><b><code>@Transactional</code>은 프록시이고, 트랜잭션은 커넥션입니다.</b> 체크 예외 · 자기 호출 · 삼킨 예외에서 빗나가고, 길어지면 풀이 바닥나요.</li>
+</ul>
+<details>
+  <summary>실측 원본 표</summary>
+  <p><b>DB 실험</b> (두 세션을 시간표대로, MySQL 8.0.46 · PostgreSQL 16.14)</p>
+  <table>
+    <tr><th>실험</th><th>MySQL</th><th>PostgreSQL</th></tr>
+    <tr><td>갱신 분실 (RR)</td><td>최종 80, B 0.51초 대기</td><td>B 직렬화 에러 → 90</td></tr>
+    <tr><td>FOR UPDATE</td><td>최종 70, B 1.49초 대기</td><td>최종 70</td></tr>
+    <tr><td>팬텀 + UPDATE (RR)</td><td>SELECT 2 · UPDATE 3</td><td>2 · 2</td></tr>
+    <tr><td>데드락</td><td>1.52초 즉시, B 롤백</td><td>2.01초(1초 뒤), A 롤백</td></tr>
+  </table>
+  <p><b>Spring 실험</b> (H2 2.3.232, Spring Boot 3.5.15)</p>
+  <table>
+    <tr><th>실험</th><th>결과</th></tr>
+    <tr><td>재고 100 · 잠금 없음</td><td>100건 판매 · 87개 남음</td></tr>
+    <tr><td>재고 50 · synchronized(tx 안)</td><td>98건 판매</td></tr>
+    <tr><td>체크 예외</td><td>커밋됨</td></tr>
+    <tr><td>풀 10 · REQUIRES_NEW 9개 / 10개</td><td>전원 성공 309ms / 전원 실패 3319ms</td></tr>
+    <tr><td>외부 호출 0.5초 · 60개 안 / 밖</td><td>3045ms / 513ms</td></tr>
+  </table>
+</details>
+<details>
+  <summary>모형과 실측의 차이</summary>
+  <p id="diff">커넥션 풀 그림은 이 페이지 안에서 도는 단순한 모형이에요. 요청이 동시에 출발하고, 커넥션은 먼저 기다린 순서대로 주고, 일은 정확히 0.3초(REQUIRES_NEW) · 0.51초(외부 호출 안) · 0.01초(DB 작업)라고 뒀어요. 그래서 실제 경합에서 나오는 "12개 중 3건 성공"은 재현하지 못해요. 결론에 쓰는 숫자는 <span class="tag real">실측</span> 표시가 붙은 것뿐이에요.</p>
+</details>
+<details>
+  <summary>측정 환경 · 출처</summary>
+  <p>MacBook Pro 2018 (Intel i5-8259U, 4코어 8스레드, RAM 8GB) · macOS 15 · Docker(OrbStack) · MySQL 8.0.46 · PostgreSQL 16.14 · Redis 7.4.9 · Spring Boot 3.5.15 (Hibernate 6.6, HikariCP 6.3) · H2 2.3.232 · JDK 21.</p>
+  <p>MySQL 8.0 Reference Manual "InnoDB Locking" · PostgreSQL Documentation "Transaction Isolation" · Berenson 외, "A Critique of ANSI SQL Isolation Levels"(1995) <span class="tag lit">문헌</span> · HikariCP Wiki "About Pool Sizing" <a class="tag lit" href="https://github.com/brettwooldridge/HikariCP/wiki/About-Pool-Sizing">문헌</a></p>
+</details>
+<div class="links">
+  <a class="chip" href="concept.md">노트 본문</a>
+  <a class="chip" href="runbook.md">직접 돌려 보기</a>
+  <a class="chip" href="../basics/06-concurrency.md">기초 06. 동시성</a>
+  <a class="chip" href="../jpa/concept.md">다음 노트: JPA 성능</a>
+</div>
+
+</main>
+<script src="../../visual-kit/kit.js"></script>
 <script>
-// ---------- tabs ----------
-document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => {
-  document.querySelectorAll('.tab').forEach(x => x.setAttribute('aria-selected', x === t));
-  document.querySelectorAll('.panel').forEach(p => p.hidden = p.id !== 'p-' + t.dataset.tab);
-}));
-const $ = id => document.getElementById(id);
-function pressGroup(selector, el) {
-  document.querySelectorAll(selector).forEach(b => b.setAttribute('aria-pressed', b === el));
-}
-function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
-
-// =====================================================================
-// 1. 이상 현상 재생 — 실측 출력(runbook)을 단계로 옮긴 것
-//    step: [시각, 'A'|'B', 문장, 메모, 종류, 상태]
-//    상태: { c: 커밋된 값, p: 커밋 안 된 변경, lock: 락 주인 }
-// =====================================================================
-const SCEN = {
-  lost: {
-    name: '갱신 분실',
-    desc: '둘 다 100을 읽고 애플리케이션에서 계산한 값(90, 80)을 쓴다. 정답은 70. ' +
-          'MySQL은 B가 기다린 뒤 80을 덮어쓰고, PostgreSQL은 B를 에러로 막는다. → concept 6-1',
-    vars: {
-      'MySQL · RR': { verdict: ['bad', '최종 80 — A의 -10이 사라졌다 (정답 70)'], steps: [
-        ['0.22s', 'A', 'BEGIN (REPEATABLE READ)', '', '', { c: 100 }],
-        ['0.22s', 'A', 'SELECT balance → 100', '', '', { c: 100 }],
-        ['0.51s', 'B', 'BEGIN · SELECT balance → 100', '', '', { c: 100 }],
-        ['1.01s', 'A', 'UPDATE balance = 90', '100-10 을 앱이 계산', '', { c: 100, p: 'A: 90', lock: 'A' }],
-        ['1.5s', 'B', 'UPDATE balance = 80 …', 'A 의 행 락 때문에 기다림', 'wait', { c: 100, p: 'A: 90', lock: 'A' }],
-        ['2.0s', 'A', 'COMMIT', '락이 풀린다 (끝난 시각 2.02s)', 'good', { c: 90, lock: 'B' }],
-        ['2.01s', 'B', '… UPDATE 끝 (0.51 sec)', '기다린 뒤 80 을 그대로 덮어씀', 'error', { c: 90, p: 'B: 80', lock: 'B' }],
-        ['2.02s', 'B', 'COMMIT', '', '', { c: 80 }],
-        ['3.51s', 'A', 'SELECT final → 80', '', 'error', { c: 80 }],
-      ] },
-      'PostgreSQL · RR': { verdict: ['ok', '최종 90 — 데이터는 지켰다. B는 재시도해야 한다'], steps: [
-        ['0.21s', 'A', 'BEGIN ISOLATION LEVEL REPEATABLE READ', '', '', { c: 100 }],
-        ['0.21s', 'A', 'SELECT balance → 100', '', '', { c: 100 }],
-        ['0.51s', 'B', 'BEGIN · SELECT balance → 100', '', '', { c: 100 }],
-        ['1.01s', 'A', 'UPDATE balance = 90', '', '', { c: 100, p: 'A: 90', lock: 'A' }],
-        ['1.51s', 'B', 'UPDATE balance = 80 …', '기다림', 'wait', { c: 100, p: 'A: 90', lock: 'A' }],
-        ['2.01s', 'A', 'COMMIT', '', 'good', { c: 90 }],
-        ['2.01s', 'B', 'ERROR: could not serialize access due to concurrent update', '내 스냅숏 이후 남이 고쳤다 → 덮어쓰지 않음', 'error', { c: 90 }],
-        ['2.01s', 'B', 'ROLLBACK', '', '', { c: 90 }],
-        ['3.51s', 'A', 'SELECT final → 90', '', 'good', { c: 90 }],
-      ] },
-    },
+'use strict';
+// ───────── 실측 (concept.md · runbook.md) ─────────
+const M = {
+  // c.13-1 — H2, 스레드 32, 주문 100. [판매, 남음, ms]
+  stock: {
+    100: [[100, 87, 43], [100, 49, 68], [100, 0, 121], [100, 0, 104], [100, 0, 121], [100, 0, 46]],
+    50: [[100, 33, 20], [98, 0, 44], [50, 0, 62], [50, 0, 40], [50, 0, 48], [50, 0, 16]],
+    retry: { 100: 285, 50: 149 },
   },
-  dirty: {
-    name: '더티 리드',
-    desc: 'B가 잔액을 0으로 바꾸고 커밋하지 않은 사이에 A(READ UNCOMMITTED)가 읽는다. B는 결국 롤백. → concept 6-2',
-    vars: {
-      'MySQL · RU': { verdict: ['bad', 'A는 존재한 적 없는 값 0 을 봤다'], steps: [
-        ['0.20s', 'A', 'BEGIN (READ UNCOMMITTED)', '', '', { c: 100 }],
-        ['0.51s', 'B', 'BEGIN · UPDATE balance = 0', '아직 커밋 안 함', '', { c: 100, p: 'B: 0', lock: 'B' }],
-        ['1.02s', 'A', 'SELECT → 0', '커밋 안 된 값!', 'error', { c: 100, p: 'B: 0', lock: 'B' }],
-        ['1.54s', 'B', 'ROLLBACK', '', '', { c: 100 }],
-        ['2.03s', 'A', 'SELECT → 100', '', '', { c: 100 }],
-      ] },
-      'PostgreSQL · RU': { verdict: ['ok', 'PostgreSQL 의 RU 는 RC 처럼 동작 — 100 만 보인다'], steps: [
-        ['0.22s', 'A', 'BEGIN ISOLATION LEVEL READ UNCOMMITTED', '', '', { c: 100 }],
-        ['0.51s', 'B', 'BEGIN · UPDATE balance = 0', '', '', { c: 100, p: 'B: 0', lock: 'B' }],
-        ['1.01s', 'A', 'SELECT → 100', '커밋된 버전만 본다', 'good', { c: 100, p: 'B: 0', lock: 'B' }],
-        ['1.51s', 'B', 'ROLLBACK', '', '', { c: 100 }],
-        ['2.01s', 'A', 'SELECT → 100', '', '', { c: 100 }],
-      ] },
-    },
+  // c.6-1 · c.7-1 · c.6-4 · c.7-3 (시각은 runbook 출력, 초)
+  lost: { final: 80, pg: 90, forUpdate: 70 },
+  // c.14-2 · runbook ⑥-2 — 풀 크기별 [동시 요청, 성공, 실패, ms]
+  pool: {
+    10: [[5, 5, 0, 307], [9, 9, 0, 309], [10, 0, 10, 3319], [12, 3, 9, 3312]],
+    6: [[5, 5, 0, 494], [9, 0, 9, 3314], [10, 0, 10, 3317], [12, 0, 12, 3311]],
   },
-  nonrep: {
-    name: '반복 불가능한 읽기',
-    desc: 'A가 같은 행을 두 번 읽는 사이 B가 50으로 바꾸고 커밋한다. RC는 문장마다 새 스냅숏, RR은 트랜잭션 내내 같은 스냅숏. → concept 6-3',
-    vars: {
-      'MySQL · RC': { verdict: ['warn', '한 트랜잭션 안에서 100 → 50'], steps: [
-        ['0.22s', 'A', 'BEGIN (READ COMMITTED)', '', '', { c: 100 }],
-        ['0.22s', 'A', 'SELECT first_read → 100', '', '', { c: 100 }],
-        ['0.51s', 'B', 'UPDATE balance = 50 (autocommit)', '바로 커밋', 'good', { c: 50 }],
-        ['1.52s', 'A', 'SELECT second_read → 50', '새 스냅숏 → 바뀐 값', 'error', { c: 50 }],
-        ['1.52s', 'A', 'COMMIT', '', '', { c: 50 }],
-      ] },
-      'MySQL · RR': { verdict: ['ok', '두 번 다 100 — 첫 읽기의 스냅숏을 계속 쓴다'], steps: [
-        ['0.25s', 'A', 'BEGIN (REPEATABLE READ)', '', '', { c: 100 }],
-        ['0.25s', 'A', 'SELECT first_read → 100', '이때 스냅숏이 만들어진다', '', { c: 100 }],
-        ['0.51s', 'B', 'UPDATE balance = 50 (autocommit)', '', 'good', { c: 50 }],
-        ['1.52s', 'A', 'SELECT second_read → 100', '같은 스냅숏 → 옛 버전', 'good', { c: 50 }],
-        ['1.52s', 'A', 'COMMIT', '', '', { c: 50 }],
-      ] },
-    },
-  },
-  phantom: {
-    name: '팬텀 + UPDATE',
-    desc: 'NEW 주문 2건. B가 3번 NEW를 넣고 커밋한 뒤, A(RR)가 다시 세고 NEW를 전부 SENT로 바꾼다. → concept 6-4',
-    vars: {
-      'MySQL · RR': { verdict: ['bad', 'SELECT 는 2건인데 UPDATE 는 3건 — 스냅숏 읽기와 현재 읽기의 차이'], steps: [
-        ['0.22s', 'A', 'SELECT count(NEW) → 2', '', '', { c: 'NEW: 1, 2' }],
-        ['0.53s', 'B', 'INSERT (3, NEW) (autocommit)', '', 'good', { c: 'NEW: 1, 2, 3' }],
-        ['1.52s', 'A', 'SELECT count(NEW) → 2', '스냅숏 읽기 — 3번이 안 보임', '', { c: 'NEW: 1, 2, 3' }],
-        ['1.52s', 'A', 'UPDATE … WHERE status=NEW → 3 rows', '현재 읽기 — 3번까지 바꿈!', 'error', { c: 'NEW: 1, 2, 3', p: 'A: 1,2,3 → SENT' }],
-        ['1.52s', 'A', 'SELECT id, status → 1, 2, 3 SENT', '자기가 바꾼 3번이 나타났다', 'error', { c: 'NEW: 1, 2, 3', p: 'A: 1,2,3 → SENT' }],
-        ['1.52s', 'A', 'COMMIT', '', '', { c: 'SENT: 1, 2, 3' }],
-      ] },
-      'PostgreSQL · RR': { verdict: ['ok', 'UPDATE 2 — 스냅숏에 없는 행은 안 건드린다'], steps: [
-        ['0.22s', 'A', 'SELECT count(NEW) → 2', '', '', { c: 'NEW: 1, 2' }],
-        ['0.51s', 'B', 'INSERT (3, NEW)', '', 'good', { c: 'NEW: 1, 2, 3' }],
-        ['1.52s', 'A', 'SELECT count(NEW) → 2', '', '', { c: 'NEW: 1, 2, 3' }],
-        ['1.52s', 'A', 'UPDATE … WHERE status=NEW → UPDATE 2', '', 'good', { c: 'NEW: 1, 2, 3', p: 'A: 1,2 → SENT' }],
-        ['1.52s', 'A', 'SELECT id, status → 1, 2 SENT', '', 'good', { c: 'NEW: 1, 2, 3', p: 'A: 1,2 → SENT' }],
-        ['1.55s', 'A', 'COMMIT', '3번은 NEW 로 남음', '', { c: 'SENT: 1, 2 · NEW: 3' }],
-      ] },
-    },
-  },
-  skew: {
-    name: '쓰기 왜곡',
-    desc: '규칙: 당직은 최소 1명. A(alice)와 B(bob)가 각자 "2명이니 나 빠져도 된다"고 확인하고 자기 행만 바꾼다. → concept 6-5',
-    vars: {
-      'MySQL · RR': { verdict: ['bad', '당직 0명 — 서로 다른 행이라 락이 안 부딪혔다'], steps: [
-        ['0.22s', 'A', 'SELECT count(on_call) → 2', '', '', { c: 'alice ✓ bob ✓' }],
-        ['0.51s', 'B', 'SELECT count(on_call) → 2', '', '', { c: 'alice ✓ bob ✓' }],
-        ['1.01s', 'A', 'UPDATE alice off', '', '', { c: 'alice ✓ bob ✓', p: 'A: alice off', lock: 'A(alice)' }],
-        ['1.51s', 'B', 'UPDATE bob off', '다른 행 — 안 기다림', '', { c: 'alice ✓ bob ✓', p: 'A: alice off / B: bob off', lock: 'A(alice) B(bob)' }],
-        ['2.04s', 'A', 'COMMIT', '', '', { c: 'alice ✗ bob ✓', p: 'B: bob off', lock: 'B(bob)' }],
-        ['2.52s', 'B', 'COMMIT', '', 'error', { c: 'alice ✗ bob ✗' }],
-      ] },
-      'PostgreSQL · RR': { verdict: ['bad', '당직 0명 — 스냅숏 격리도 쓰기 왜곡은 못 막는다'], steps: [
-        ['0.21s', 'A', 'SELECT count(on_call) → 2', '', '', { c: 'alice ✓ bob ✓' }],
-        ['0.51s', 'B', 'SELECT count(on_call) → 2', '', '', { c: 'alice ✓ bob ✓' }],
-        ['1.01s', 'A', 'UPDATE alice off', '', '', { c: 'alice ✓ bob ✓', p: 'A: alice off' }],
-        ['1.51s', 'B', 'UPDATE bob off', '', '', { c: 'alice ✓ bob ✓', p: 'A: alice off / B: bob off' }],
-        ['2.01s', 'A', 'COMMIT', '', '', { c: 'alice ✗ bob ✓', p: 'B: bob off' }],
-        ['2.51s', 'B', 'COMMIT', '', 'error', { c: 'alice ✗ bob ✗' }],
-      ] },
-      'MySQL · SERIALIZABLE': { verdict: ['ok', '당직 1명 — SELECT 의 공유 락끼리 교착 → B 롤백'], steps: [
-        ['0.21s', 'A', 'SELECT count(on_call) → 2', 'SERIALIZABLE: 읽은 행에 S 락', '', { c: 'alice ✓ bob ✓', lock: 'S: A' }],
-        ['0.51s', 'B', 'SELECT count(on_call) → 2', '두 행에 S 락 (공유라 같이 됨)', '', { c: 'alice ✓ bob ✓', lock: 'S: A, B' }],
-        ['1.0s', 'A', 'UPDATE alice off …', 'X 락이 필요한데 B 의 S 락 → 기다림', 'wait', { c: 'alice ✓ bob ✓', lock: 'S: A, B' }],
-        ['1.52s', 'B', 'UPDATE bob off → ERROR 1213 Deadlock', 'B 도 A 의 S 락을 기다리게 됨 → 고리 → B 롤백', 'error', { c: 'alice ✓ bob ✓', lock: 'S: A' }],
-        ['1.52s', 'A', '… UPDATE 끝 (0.51 sec)', 'B 가 죽어서 진행', 'good', { c: 'alice ✓ bob ✓', p: 'A: alice off', lock: 'X: A' }],
-        ['2.01s', 'A', 'COMMIT', '', 'good', { c: 'alice ✗ bob ✓' }],
-      ] },
-      'PostgreSQL · SERIALIZABLE': { verdict: ['ok', '당직 1명 — SSI 가 커밋 때 위험한 의존 관계를 잡았다'], steps: [
-        ['0.20s', 'A', 'SELECT count(on_call) → 2', 'SSI: "A 가 이 행들을 읽었다" 기록 (락 아님)', '', { c: 'alice ✓ bob ✓' }],
-        ['0.51s', 'B', 'SELECT count(on_call) → 2', '', '', { c: 'alice ✓ bob ✓' }],
-        ['1.01s', 'A', 'UPDATE alice off', '안 기다림', '', { c: 'alice ✓ bob ✓', p: 'A: alice off' }],
-        ['1.51s', 'B', 'UPDATE bob off', '안 기다림', '', { c: 'alice ✓ bob ✓', p: 'A: alice off / B: bob off' }],
-        ['2.01s', 'A', 'COMMIT', '', 'good', { c: 'alice ✗ bob ✓', p: 'B: bob off' }],
-        ['2.51s', 'B', 'COMMIT → ERROR: could not serialize … pivot', '순서대로 돌렸다면 나올 수 없는 결과 → 실패', 'error', { c: 'alice ✗ bob ✓' }],
-      ] },
-    },
-  },
-  forupd: {
-    name: '해결: FOR UPDATE',
-    desc: '갱신 분실과 같은 이체를 읽을 때부터 잠가서 한다. B는 balance = balance - 20 으로 쓴다. → concept 7-1',
-    vars: {
-      'MySQL': { verdict: ['ok', '최종 70 — 정확하다'], steps: [
-        ['0.22s', 'A', 'BEGIN · SELECT … FOR UPDATE → 100', '읽으면서 X 락', '', { c: 100, lock: 'A' }],
-        ['0.51s', 'B', 'BEGIN · SELECT … FOR UPDATE …', 'A 의 락 → 기다림', 'wait', { c: 100, lock: 'A' }],
-        ['1.01s', 'A', 'UPDATE balance = 90', '', '', { c: 100, p: 'A: 90', lock: 'A' }],
-        ['2.0s', 'A', 'COMMIT', '락 해제 (출력 시각 2.01s)', 'good', { c: 90, lock: 'B' }],
-        ['2.01s', 'B', '… → 90 (1.49 sec)', '커밋된 최신 값을 읽음', 'good', { c: 90, lock: 'B' }],
-        ['2.01s', 'B', 'UPDATE balance = balance - 20', '', '', { c: 90, p: 'B: 70', lock: 'B' }],
-        ['2.02s', 'B', 'COMMIT', '', 'good', { c: 70 }],
-      ] },
-    },
-  },
+  // c.14-3 — [동시, 성공, 실패, ms]
+  longtx: { in60: [60, 60, 0, 3045], out60: [60, 60, 0, 513], in80: [80, 60, 20, 3173], out80: [80, 80, 0, 527] },
 };
+const NAMES = ['① 잠금 없음', '② synchronized (tx 안)', '③ synchronized (tx 밖)', '④ 비관적 FOR UPDATE', '⑤ 낙관적 @Version', '⑥ 원자적 UPDATE'];
 
-let anom = { scen: 'lost', v: null, i: 0, timer: null };
-function anomInit() {
-  const sc = $('anomScen');
-  sc.innerHTML = Object.entries(SCEN).map(([k, s]) =>
-    `<button class="btn" data-sc="${k}" aria-pressed="${k === anom.scen}">${s.name}</button>`).join('');
-  sc.querySelectorAll('button').forEach(b => b.onclick = () => {
-    anom.scen = b.dataset.sc; anom.v = null; anom.i = 0; stopPlay();
-    pressGroup('#anomScen button', b); anomVars(); anomRender();
+// ───────── 두 줄 시간표: Kit.lanes 위에, 단계마다 보이는 것을 고른다 ─────────
+// segs: [줄, t0, t1, 색, 글자, 모양, 보이는 첫 단계, 마지막 단계]
+function TL(sel, o) {
+  const root = Kit.$(sel), cv = root.tagName === 'CANVAS' ? root : root.querySelector('canvas');
+  let i = o.steps ? 0 : 1e9;
+  const vis = (a = 0, b = 1e9) => i >= a && i <= b;
+  const cfg = (W) => ({
+    w: W, tMax: o.tMax, unit: o.unit, ticks: o.mini && o.unit ? [0, 1, 2] : o.ticks, valuesLabel: o.mini ? '값' : o.vlabel || 'DB 행 값', labelW: o.mini ? 30 : undefined,
+    now: o.now ? o.now[Math.min(i, o.now.length - 1)] : undefined,
+    values: o.vals && o.vals().filter((v) => vis(v[2], v[3])).map((v) => [v[0], v[1]]),
+    bands: (o.bands ? o.bands() : []).filter((b) => vis(b[4], b[5])),
+    rows: o.rows.map((r, k) => ({
+      label: r[0], sub: o.mini ? undefined : r[1],
+      segs: o.segs().filter((s) => s[0] === k && vis(s[6], s[7])).map((s) => s.slice(1, 6)),
+      marks: (o.marks ? o.marks() : []).filter((m) => m[0] === k && vis(m[3], m[4])).map((m) => [m[1], m[2]]),
+    })),
   });
-  anomVars(); anomRender();
-}
-function anomVars() {
-  const vars = Object.keys(SCEN[anom.scen].vars);
-  if (!anom.v) anom.v = vars[0];
-  $('anomVar').innerHTML = vars.map(v =>
-    `<button class="btn" data-v="${v}" aria-pressed="${v === anom.v}">${v}</button>`).join('');
-  $('anomVar').querySelectorAll('button').forEach(b => b.onclick = () => {
-    anom.v = b.dataset.v; anom.i = 0; stopPlay(); pressGroup('#anomVar button', b); anomRender();
-  });
-}
-function anomRender() {
-  const s = SCEN[anom.scen], v = s.vars[anom.v], steps = v.steps;
-  const lane = who => steps.map((st, idx) => st[1] !== who ? '' :
-    `<div class="evt ${st[4]} ${idx < anom.i ? 'shown' : ''} ${idx === anom.i - 1 ? 'cur' : ''}">
-       <span class="t">${st[0]}</span>${esc(st[2])}${st[3] ? `<span class="note">${esc(st[3])}</span>` : ''}</div>`).join('');
-  $('laneA').innerHTML = lane('A');
-  $('laneB').innerHTML = lane('B');
-  const st = anom.i > 0 ? steps[anom.i - 1][5] : steps[0][5];
-  $('anomState').innerHTML =
-    `<span class="k">커밋된 값</span><span class="v">${esc(st.c)}</span>
-     <span class="k">커밋 전 변경</span><span class="v">${st.p ? esc(st.p) : '—'}</span>
-     <span class="k">락</span><span class="v">${st.lock ? esc(st.lock) : '—'}</span>`;
-  const done = anom.i >= steps.length;
-  $('anomVerdict').innerHTML = done ? `<span class="${v.verdict[0]}">${esc(v.verdict[1])}</span>` : '';
-  $('anomPos').textContent = `${anom.i} / ${steps.length}`;
-  $('anomDesc').innerHTML = esc(s.desc) + '<br><span class="small muted">줄 앞의 시각은 실측 출력의 시각이다. MySQL은 문장이 끝난 시각을 찍어서, 기다린 문장은 "…"로 두 번(보냄 · 끝남) 나눠 보여 준다.</span>';
-  $('anomPrev').disabled = anom.i === 0;
-  $('anomNext').disabled = done;
-}
-function stopPlay() { clearInterval(anom.timer); anom.timer = null; $('anomPlay').setAttribute('aria-pressed', 'false'); }
-$('anomFirst').onclick = () => { anom.i = 0; stopPlay(); anomRender(); };
-$('anomPrev').onclick = () => { anom.i = Math.max(0, anom.i - 1); anomRender(); };
-$('anomNext').onclick = () => { anom.i++; anomRender(); };
-$('anomPlay').onclick = () => {
-  if (anom.timer) { stopPlay(); return; }
-  const n = SCEN[anom.scen].vars[anom.v].steps.length;
-  if (anom.i >= n) anom.i = 0;
-  $('anomPlay').setAttribute('aria-pressed', 'true');
-  anom.timer = setInterval(() => {
-    if (anom.i >= n) { stopPlay(); return; }
-    anom.i++; anomRender();
-  }, 1100);
-};
-anomInit();
-
-// =====================================================================
-// 2. 격리 수준 지도
-// =====================================================================
-const MX_COLS = ['MySQL RU', 'MySQL RC', 'MySQL RR', 'MySQL SER', 'PG RC', 'PG RR', 'PG SER'];
-// [상태, 실측?, 설명]  상태: yes 생김 / no 막음 / err 에러로 막음 / part 부분
-const MX = {
-  '더티 리드': [
-    ['yes', 1, 'MySQL READ UNCOMMITTED: B가 커밋 전에 바꾼 0을 A가 봤다 (runbook ②-1).'],
-    ['no', 0, 'RC 이상은 커밋된 버전만 읽는다.'], ['no', 0, '스냅숏 읽기.'], ['no', 0, '스냅숏 + 락.'],
-    ['no', 1, 'PostgreSQL은 RU를 요청해도 RC로 동작했다. 커밋 전 값 대신 100을 봤다 (runbook ②-1).'],
-    ['no', 0, ''], ['no', 0, ''],
-  ],
-  '반복 불가능한 읽기': [
-    ['yes', 0, '더티 리드까지 생기는 수준이라 당연히 생긴다.'],
-    ['yes', 1, 'MySQL RC: 첫 읽기 100, B 커밋 후 두 번째 읽기 50 (runbook ②-2).'],
-    ['no', 1, 'MySQL RR: 첫 읽기 때 만든 스냅숏을 계속 써서 100, 100 (runbook ②-2).'],
-    ['no', 0, 'SELECT가 S 락을 걸어 B의 UPDATE가 기다린다.'],
-    ['yes', 1, 'PostgreSQL RC도 100 → 50 (runbook ②-2, ENGINE=pg).'],
-    ['no', 0, '트랜잭션 스냅숏.'], ['no', 0, ''],
-  ],
-  '팬텀': [
-    ['yes', 0, ''], ['yes', 0, 'RC는 문장마다 새 스냅숏이라 새로 커밋된 행이 보인다.'],
-    ['part', 1, 'MySQL RR: 일반 SELECT는 2건으로 막았지만, UPDATE(현재 읽기)는 B가 넣은 3번까지 3건을 바꿨고 그 뒤 SELECT에 3번이 나타났다 (runbook ②-3).'],
-    ['no', 0, 'SELECT에 넥스트키 락이 걸려 B의 INSERT가 기다린다.'],
-    ['yes', 0, ''],
-    ['no', 1, 'PostgreSQL RR: 다시 세도 2건, UPDATE도 2건 (runbook ②-3).'],
-    ['no', 0, ''],
-  ],
-  '갱신 분실': [
-    ['yes', 0, ''], ['yes', 0, 'UPDATE가 최신 값에 계산 결과(절댓값)를 덮어쓴다.'],
-    ['yes', 1, 'MySQL RR: B가 0.51초 기다린 뒤 100 기준으로 계산한 80을 덮어써서 최종 80 (runbook ①).'],
-    ['err', 0, 'SELECT가 S 락을 걸어 두 UPDATE가 서로의 S 락을 기다리게 되고, 데드락으로 한쪽이 롤백된다.'],
-    ['yes', 0, 'PostgreSQL RC는 기다린 뒤 최신 행으로 UPDATE를 다시 평가할 뿐 에러를 내지 않는다. 절댓값으로 쓰면 덮어쓴다.'],
-    ['err', 1, 'PostgreSQL RR: B가 "could not serialize access due to concurrent update"로 실패, 최종 90 (runbook ①).'],
-    ['err', 0, 'RR과 같은 이유로 에러.'],
-  ],
-  '쓰기 왜곡': [
-    ['yes', 0, ''], ['yes', 0, ''],
-    ['yes', 1, 'MySQL RR: alice · bob 둘 다 당직 해제 (runbook ②-4).'],
-    ['err', 1, 'MySQL SERIALIZABLE: SELECT의 S 락끼리 교착 → B가 1213 Deadlock, 당직 1명 남음 (runbook ②-4).'],
-    ['yes', 0, ''],
-    ['yes', 1, 'PostgreSQL RR(스냅숏 격리)도 둘 다 해제 (runbook ②-4).'],
-    ['err', 1, 'PostgreSQL SERIALIZABLE(SSI): B의 COMMIT이 "could not serialize … pivot"으로 실패 (runbook ②-4).'],
-  ],
-};
-const MX_LABEL = { yes: '생김', no: '막음', err: '에러', part: '부분' };
-(function mxInit() {
-  let html = '<tr><th></th>' + MX_COLS.map(c => `<th>${c}</th>`).join('') + '</tr>';
-  Object.entries(MX).forEach(([row, cells], r) => {
-    html += `<tr><td class="rowh">${row}</td>` + cells.map((c, i) =>
-      `<td class="cell ${c[0]}" data-r="${r}" data-c="${i}">${MX_LABEL[c[0]]}${c[1] ? ' ★' : ''}</td>`).join('') + '</tr>';
-  });
-  $('mx').innerHTML = html;
-  $('mx').querySelectorAll('td.cell').forEach(td => td.onclick = () => {
-    $('mx').querySelectorAll('td.cell').forEach(x => x.classList.remove('sel'));
-    td.classList.add('sel');
-    const row = Object.keys(MX)[+td.dataset.r], c = MX[row][+td.dataset.c];
-    $('mxDetail').innerHTML = `<b>${row} × ${MX_COLS[+td.dataset.c]}</b> — ${MX_LABEL[c[0]]}${c[1] ? ' (실측)' : ''}<br>` +
-      (c[2] ? esc(c[2]) : '<span class="muted">표준 · 엔진 동작에 따른 값.</span>');
-  });
-})();
-
-// =====================================================================
-// 3. MVCC
-// =====================================================================
-const MV_STEPS = [
-  { t: 'A: BEGIN, 첫 SELECT (0.2초)', act: 'readA1' },
-  { t: 'B: UPDATE balance = 50 + 커밋 (0.5초)', act: 'commitB' },
-  { t: 'A: 두 번째 SELECT (1.5초)', act: 'readA2' },
-  { t: 'A: UPDATE … (현재 읽기)', act: 'updA' },
-];
-let mv = { lvl: 'RR', i: 0 };
-function mvRender() {
-  $('mvSteps').innerHTML = MV_STEPS.map((s, k) =>
-    `<li class="${k < mv.i - 1 ? 'done' : k === mv.i - 1 ? 'now' : ''}">${s.t}</li>`).join('');
-  const hasV2 = mv.i >= 2;
-  let aSees = null, detail = '처음 상태: 커밋된 버전 v1(100) 하나뿐이다. "다음"을 눌러 진행한다.';
-  if (mv.i === 1) { aSees = 'v1'; detail = 'A가 처음 읽는다. ' + (mv.lvl === 'RR' ? '<b>RR은 이 순간 스냅숏을 만들어 트랜잭션 끝까지 쓴다.</b>' : 'RC는 이 문장만을 위한 스냅숏을 만든다.') + ' → 100'; }
-  if (mv.i === 2) { aSees = mv.lvl === 'RR' ? 'v1' : null; detail = 'B가 50으로 바꾸고 커밋했다. 옛 버전 v1은 지워지지 않고 남는다(MySQL은 undo 로그, PostgreSQL은 테이블 안). <b>A는 기다리지 않았고 B도 A를 기다리지 않았다.</b>'; }
-  if (mv.i === 3) { aSees = mv.lvl === 'RR' ? 'v1' : 'v2'; detail = mv.lvl === 'RR' ? 'A의 두 번째 SELECT: 첫 읽기 때의 스냅숏 기준이라 v2는 "안 보이는 미래"다. → <b>100</b> (반복 가능한 읽기)' : 'A의 두 번째 SELECT: RC는 문장마다 새 스냅숏 → v2가 보인다. → <b>50</b> (반복 불가능한 읽기)'; }
-  if (mv.i === 4) { aSees = 'cur'; detail = 'UPDATE · DELETE · SELECT … FOR UPDATE는 스냅숏이 아니라 <b>최신 커밋 버전(v2)</b>을 읽고 잠근다(현재 읽기). MySQL RR에서는 SELECT로 본 값(100)과 UPDATE가 보는 값(50)이 달라진다. 갱신 분실 · "SELECT 2건인데 UPDATE 3건"이 여기서 나온다. (PostgreSQL RR은 이 경우 덮어쓰지 않고 에러를 낸다.)'; }
-  $('mvChain').innerHTML =
-    `<div class="ver ${aSees === 'v1' ? 'seen-a' : ''}"><div class="vh">v1 · 트랜잭션 #10 커밋</div><div class="vv">100</div>
-       ${aSees === 'v1' ? '<span class="tag a">A 가 봄</span>' : ''}${hasV2 ? '<div class="vh">옛 버전 (undo)</div>' : '<div class="vh">최신</div>'}</div>
-     <div class="ver ${hasV2 ? '' : 'hidden'} ${aSees === 'v2' ? 'seen-a' : ''} ${aSees === 'cur' ? 'seen-b' : ''}"><div class="vh">v2 · 트랜잭션 #12(B) 커밋</div><div class="vv">50</div>
-       ${aSees === 'v2' ? '<span class="tag a">A 가 봄</span>' : ''}${aSees === 'cur' ? '<span class="tag cur">A 의 UPDATE 가 봄</span>' : ''}${hasV2 ? '<div class="vh">최신</div>' : ''}</div>`;
-  $('mvDetail').innerHTML = detail;
-  $('mvPrev').disabled = mv.i === 0;
-  $('mvNext').disabled = mv.i >= MV_STEPS.length;
-}
-document.querySelectorAll('[data-lvl]').forEach(b => b.onclick = () => { mv.lvl = b.dataset.lvl; pressGroup('[data-lvl]', b); mvRender(); });
-$('mvPrev').onclick = () => { mv.i = Math.max(0, mv.i - 1); mvRender(); };
-$('mvNext').onclick = () => { mv.i++; mvRender(); };
-$('mvReset').onclick = () => { mv.i = 0; mvRender(); };
-mvRender();
-
-// =====================================================================
-// 4. 락
-// =====================================================================
-// 갭 락: 실측 data_locks (runbook ③-4)
-let gl = { lvl: 'RR', ins: {} };
-const GL_RESULT = {
-  RR: { 15: ['blocked', '1205 (1초 대기 후)'], 25: ['blocked', '1205'], 35: ['blocked', '1205'] },
-  RC: { 15: ['okay', '바로 성공'], 25: ['okay', '바로 성공'], 35: ['okay', '바로 성공'] },
-};
-function glRender() {
-  const x = v => (v / 40 * 100) + '%';
-  let h = '<div class="axis"></div>';
-  if (gl.lvl === 'RR') {
-    h += `<div class="lockbar" style="left:1%;width:${(9.5 / 40 * 100)}%"></div>`;
-    h += `<div class="lockbar" style="left:${x(10.5)};width:${(9 / 40 * 100)}%"></div>`;
-    h += `<div class="lockbar" style="left:${x(20.5)};width:${(9 / 40 * 100)}%"></div>`;
-    h += `<div class="lockbar" style="left:${x(30.5)};width:${(9 / 40 * 100)}%"></div>`;
-  }
-  [10, 20].concat(gl.lvl === 'RR' ? [30] : []).forEach(v => h += `<div class="lockrec" style="left:${x(v)}"></div>`);
-  [10, 20, 30].forEach(v => h += `<div class="rec" style="left:${x(v)}">${v}</div>`);
-  [0, 10, 20, 30, 40].forEach(v => h += `<div class="tick" style="left:${x(v)}">${v === 40 ? '+∞' : v}</div>`);
-  Object.keys(gl.ins).forEach(v => {
-    const r = GL_RESULT[gl.lvl][v];
-    h += `<div class="ins ${r[0]}" style="left:${x(+v)}">${v}: ${r[1]}</div>`;
-  });
-  $('nl').innerHTML = h;
-  $('glDetail').innerHTML = gl.lvl === 'RR'
-    ? '<b>REPEATABLE READ</b> — 실측 data_locks: <code>X</code> 10 · 20 · 30 · supremum. <code>X</code>는 넥스트키 락(그 행 + 바로 앞의 틈)이라 빨간 점선 구간 전체에 INSERT가 막혔다. 10~20만 원했는데 <b>25 · 35까지</b> 막혔다(범위 끝을 확인하려 30까지 읽었고, 맨 끝 supremum까지 잠김).'
-    : '<b>READ COMMITTED</b> — 실측 data_locks: <code>X,REC_NOT_GAP</code> 10 · 20. 행만 잠그고 틈은 안 잠근다. 15 · 25 · 35가 전부 바로 들어갔다. 대신 팬텀이 생길 수 있다.';
-}
-document.querySelectorAll('[data-gl]').forEach(b => b.onclick = () => { gl.lvl = b.dataset.gl; gl.ins = {}; pressGroup('[data-gl]', b); glRender(); });
-document.querySelectorAll('[data-ins]').forEach(b => b.onclick = () => { gl.ins[b.dataset.ins] = 1; glRender(); });
-glRender();
-
-// 데드락 기다림 그래프 (runbook ③-3)
-const DL = {
-  mysql: [
-    ['A: UPDATE id=1 (0.2초)', { A1: 1 }, ''],
-    ['B: UPDATE id=2 (0.5초)', { A1: 1, B2: 1 }, ''],
-    ['A: UPDATE id=2 → B 의 락을 기다림 (1.0초)', { A1: 1, B2: 1, Aw2: 1 }, 'A → 행 2 → B'],
-    ['B: UPDATE id=1 → A 의 락을 기다림 (1.5초)', { A1: 1, B2: 1, Aw2: 1, Bw1: 1, cycle: 1 }, '고리 완성: A → B → A'],
-    ['MySQL: 즉시 감지, B 롤백 — ERROR 1213 (1.52초)', { A1: 1, A2: 1, Bdead: 1 }, 'A 는 0.51초 기다린 뒤 진행'],
-  ],
-  pg: [
-    ['A: UPDATE id=1 (0.2초)', { A1: 1 }, ''],
-    ['B: UPDATE id=2 (0.5초)', { A1: 1, B2: 1 }, ''],
-    ['A: UPDATE id=2 → B 의 락을 기다림 (1.0초)', { A1: 1, B2: 1, Aw2: 1 }, ''],
-    ['B: UPDATE id=1 → A 의 락을 기다림 (1.5초)', { A1: 1, B2: 1, Aw2: 1, Bw1: 1, cycle: 1 }, '고리 완성 — 하지만 PostgreSQL 은 바로 검사하지 않는다'],
-    ['PostgreSQL: deadlock_timeout(1초) 뒤 감지, A 롤백 — "deadlock detected" (2.01초)', { B2: 1, B1: 1, Adead: 1 }, 'A 가 기다리기 시작한 1.01초부터 1초 뒤에 A 쪽에서 검사가 돌아 A 가 피해자가 됐다. B 의 UPDATE 는 진행'],
-  ],
-};
-let dl = { eng: 'mysql', i: 0 };
-function dlRender() {
-  const steps = DL[dl.eng], st = dl.i > 0 ? steps[dl.i - 1][1] : {};
-  const col = { A: 'var(--a)', B: 'var(--b)' };
-  const node = (x, y, label, color, dead) =>
-    `<g><rect x="${x - 50}" y="${y - 24}" width="100" height="48" rx="10" fill="none" stroke="${color}" stroke-width="2.5" ${dead ? 'stroke-dasharray="5 4" opacity=".4"' : ''}/>
-     <text x="${x}" y="${y + 6}" text-anchor="middle" font-size="16" font-weight="700" fill="${color}" ${dead ? 'opacity=".4"' : ''}>${label}</text></g>`;
-  const arrow = (x1, y1, x2, y2, color, dash, text) =>
-    `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${color}" stroke-width="2.5" marker-end="url(#ah)" ${dash ? 'stroke-dasharray="6 4"' : ''}/>
-     ${text ? `<text x="${(x1 + x2) / 2}" y="${(y1 + y2) / 2 - 6}" text-anchor="middle" font-size="12" fill="var(--muted)">${text}</text>` : ''}`;
-  let s = `<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--muted)"/></marker></defs>`;
-  s += node(90, 60, '트랜잭션 A', col.A, st.Adead) + node(430, 60, '트랜잭션 B', col.B, st.Bdead);
-  s += node(90, 180, '행 id=1', 'var(--ink)') + node(430, 180, '행 id=2', 'var(--ink)');
-  if (st.A1) s += arrow(90, 156, 90, 86, col.A, false, '');
-  if (st.A2) s += arrow(400, 156, 120, 86, col.A, false, '');
-  if (st.B2) s += arrow(430, 156, 430, 86, col.B, false, '');
-  if (st.B1) s += arrow(120, 156, 400, 86, col.B, false, '');
-  if (st.Aw2) s += arrow(140, 72, 380, 168, col.A, true, '');
-  if (st.Bw1) s += arrow(380, 72, 140, 168, col.B, true, '');
-  s += `<text x="260" y="222" text-anchor="middle" font-size="12" fill="var(--muted)">실선: 쥠 (행 → 주인)   점선: 기다림</text>`;
-  if (st.cycle) s += `<text x="260" y="20" text-anchor="middle" font-size="14" font-weight="700" fill="var(--danger)">고리 = 데드락</text>`;
-  $('dlSvg').innerHTML = s;
-  $('dlDetail').innerHTML = dl.i === 0 ? 'A는 1번 → 2번, B는 2번 → 1번 순서로 고친다. "다음"을 누르자.'
-    : `<b>${esc(steps[dl.i - 1][0])}</b>${steps[dl.i - 1][2] ? '<br>' + esc(steps[dl.i - 1][2]) : ''}`;
-  $('dlNext').disabled = dl.i >= steps.length;
-}
-document.querySelectorAll('[data-dl]').forEach(b => b.onclick = () => { dl.eng = b.dataset.dl; dl.i = 0; pressGroup('[data-dl]', b); dlRender(); });
-$('dlNext').onclick = () => { dl.i++; dlRender(); };
-$('dlReset').onclick = () => { dl.i = 0; dlRender(); };
-dlRender();
-
-// 인덱스 없는 UPDATE (runbook ③-5)
-function ixRender(ix) {
-  const rows = [[1, 'NORMAL'], [2, 'VIP'], [3, 'NORMAL']];
-  $('ixRows').innerHTML = rows.map(([id, st]) => {
-    const locked = ix ? id === 2 : true;
-    return `<div class="row3 ${locked ? 'locked' : ''}"><b>id ${id} · ${st}</b>${locked ? '🔒 A 가 잠금' : '잠기지 않음'}${id === 3 ? `<br>B 의 UPDATE: ${ix ? '<span class="ok">0.03초 성공</span>' : '<span class="bad">2초 뒤 1205</span>'}` : ''}</div>`;
-  }).join('');
-  $('ixDetail').innerHTML = ix
-    ? '<code>status</code> 인덱스로 VIP 항목만 찾아가 잠갔다. 실측 행 락 <b>3개</b>(보조 인덱스 · 틈 · 기본 키 쪽). 3번은 자유.'
-    : '조건에 쓸 인덱스가 없어 테이블을 처음부터 끝까지 훑었고, InnoDB는 <b>훑은 행을 전부</b> 잠갔다. 실측 행 락 <b>5개</b>. 상관없는 3번을 고치려던 B가 막혔다.';
-}
-document.querySelectorAll('[data-ix]').forEach(b => b.onclick = () => { pressGroup('[data-ix]', b); ixRender(b.dataset.ix === '1'); });
-ixRender(false);
-
-// =====================================================================
-// 5. @Transactional 프록시 (Spring 실측, runbook ④)
-//    step: [상자, 메시지, 로그]
-// =====================================================================
-const PX = {
-  runtime: { name: '런타임 예외', steps: [
-    ['caller', 'rollback.uncheckedException()', '호출자가 프록시의 메서드를 부른다'],
-    ['proxy', 'BEGIN', '프록시: 커넥션을 빌리고 autocommit 끔, ThreadLocal 에 묶음'],
-    ['db', '커넥션 #1 (트랜잭션 중)', ''],
-    ['target', 'save(로그) → throw IllegalStateException', '진짜 메서드가 저장 후 언체크 예외'],
-    ['proxy', 'ROLLBACK', '프록시: RuntimeException → 롤백 규칙에 해당'],
-    ['db', '저장 취소, 커넥션 반납', ''],
-    ['caller', 'IllegalStateException 받음', ''],
-  ], result: ['ok', '남은 로그 = 없음 (롤백)'] },
-  checked: { name: '체크 예외', steps: [
-    ['caller', 'rollback.checkedException()', ''],
-    ['proxy', 'BEGIN', ''],
-    ['db', '커넥션 #1', ''],
-    ['target', 'save(로그) → throw IOException', '체크 예외'],
-    ['proxy', 'COMMIT (!)', '체크 예외는 기본 롤백 규칙에 해당하지 않는다'],
-    ['db', '저장 확정', ''],
-    ['caller', 'IOException 받음', '예외를 받았는데 데이터는 저장됐다'],
-  ], result: ['bad', '남은 로그 = 있음 (커밋). rollbackFor = Exception.class 를 줘야 롤백'] },
-  rollbackFor: { name: 'rollbackFor', steps: [
-    ['caller', 'rollback.checkedExceptionWithRollbackFor()', ''],
-    ['proxy', 'BEGIN', ''],
-    ['target', 'save(로그) → throw IOException', ''],
-    ['proxy', 'ROLLBACK', 'rollbackFor = Exception.class 에 해당'],
-    ['caller', 'IOException 받음', ''],
-  ], result: ['ok', '남은 로그 = 없음 (롤백)'] },
-  swallow: { name: '예외 삼킴', steps: [
-    ['caller', 'rollback.exceptionSwallowed()', ''],
-    ['proxy', 'BEGIN', ''],
-    ['target', 'save(로그) · try { throw } catch { 무시 }', '예외를 메서드 안에서 잡아 버림'],
-    ['proxy', 'COMMIT', '프록시는 예외를 본 적이 없다'],
-    ['caller', '정상 반환', ''],
-  ], result: ['bad', '남은 로그 = 있음 (커밋). 1205 후 반쪽 커밋도 이렇게 생긴다'] },
-  self: { name: '자기 호출', steps: [
-    ['caller', 'self.outer("자기 호출")', 'outer() 에는 @Transactional 이 없다'],
-    ['proxy', '(트랜잭션 없이 통과)', '프록시는 outer 에 할 일이 없음'],
-    ['target', 'outer() → this.inner()', 'this 는 프록시가 아니라 진짜 객체'],
-    ['target', 'inner(): 트랜잭션 활성 = false', 'inner 의 @Transactional 은 아무도 처리하지 않았다'],
-    ['db', 'save(로그) — autocommit 으로 즉시 커밋', ''],
-    ['target', 'throw IllegalStateException', ''],
-    ['caller', 'IllegalStateException 받음', '되돌릴 트랜잭션이 없다'],
-  ], result: ['bad', '남은 로그 = [자기 호출] — 예외가 났는데 저장이 남았다'] },
-  reqCatch: { name: 'REQUIRED 안쪽 실패 + catch', steps: [
-    ['caller', 'propagation.requiredInnerFailsOuterCatches()', ''],
-    ['proxy', '바깥 BEGIN (트랜잭션 T)', ''],
-    ['target', '바깥: save("주문 저장")', ''],
-    ['proxy', '안쪽 프록시: REQUIRED → T 에 참여', '새 트랜잭션이 아니다'],
-    ['target', '안쪽: save("포인트 적립") → throw', ''],
-    ['proxy', '안쪽 프록시: T 에 rollback-only 표시', 'T 의 주인이 아니라 직접 롤백은 못 하고 표시만'],
-    ['target', '바깥: catch 하고 정상 진행', 'rollback-only = true'],
-    ['proxy', '바깥 프록시: 커밋 시도 → 표시를 보고 ROLLBACK', ''],
-    ['caller', 'UnexpectedRollbackException', '"Transaction silently rolled back because it has been marked as rollback-only"'],
-  ], result: ['bad', '남은 로그 = 없음 — 주문까지 롤백, 호출자는 예상 못 한 예외'] },
-  reqNew: { name: 'REQUIRES_NEW 후 바깥 실패', steps: [
-    ['caller', 'propagation.auditThenOuterFails()', ''],
-    ['proxy', '바깥 BEGIN — 커넥션 #1', '사용 중 커넥션 = 1'],
-    ['target', '바깥: save("주문 저장")', ''],
-    ['proxy', '안쪽 프록시: REQUIRES_NEW → 바깥 일시 정지, 새 BEGIN', ''],
-    ['db', '커넥션 #2 를 추가로 빌림', '사용 중 커넥션 = 2 (바깥 #1 은 쥔 채)'],
-    ['target', '안쪽: save("감사 로그")', ''],
-    ['proxy', '안쪽 COMMIT, #2 반납', ''],
-    ['target', '바깥: throw IllegalStateException', ''],
-    ['proxy', '바깥 ROLLBACK, #1 반납', ''],
-    ['caller', 'IllegalStateException 받음', ''],
-  ], result: ['ok', '남은 로그 = [감사 로그] — 바깥은 롤백, 안쪽은 남음. 대신 커넥션 2개'] },
-};
-let px = { c: 'runtime', i: 0 };
-(function pxInit() {
-  $('pxCases').innerHTML = Object.entries(PX).map(([k, v]) =>
-    `<button class="btn" data-px="${k}" aria-pressed="${k === px.c}">${v.name}</button>`).join('');
-  $('pxCases').querySelectorAll('button').forEach(b => b.onclick = () => {
-    px.c = b.dataset.px; px.i = 0; pressGroup('#pxCases button', b); pxRender();
-  });
-})();
-function pxRender() {
-  const c = PX[px.c];
-  ['caller', 'proxy', 'target', 'db'].forEach(k => {
-    const el = $('pb-' + k);
-    el.classList.toggle('on', px.i > 0 && c.steps[px.i - 1][0] === k);
-    let last = '';
-    for (let j = 0; j < px.i; j++) if (c.steps[j][0] === k) last = c.steps[j][1];
-    el.querySelector('.pmsg').textContent = last;
-  });
-  $('pxLog').innerHTML = c.steps.slice(0, px.i).map(s => `<li><b>${esc(s[1])}</b>${s[2] ? ' — ' + esc(s[2]) : ''}</li>`).join('');
-  $('pxResult').innerHTML = px.i >= c.steps.length ? `<span class="${c.result[0]}">${esc(c.result[1])}</span>` : '<span class="muted">"다음"을 눌러 진행</span>';
-  $('pxNext').disabled = px.i >= c.steps.length;
-}
-$('pxNext').onclick = () => { px.i++; pxRender(); };
-$('pxAll').onclick = () => { px.i = PX[px.c].steps.length; pxRender(); };
-$('pxReset').onclick = () => { px.i = 0; pxRender(); };
-pxRender();
-
-// =====================================================================
-// 6. 재고 — 실측 (runbook ⑤) + 두 스레드 추적
-// =====================================================================
-const STOCK = {
-  100: [['① 잠금 없음', 100, 87], ['② synchronized (tx 안)', 100, 49], ['③ synchronized (tx 밖)', 100, 0],
-        ['④ 비관적 FOR UPDATE', 100, 0], ['⑤ 낙관적 @Version (재시도 285번)', 100, 0], ['⑥ 원자적 UPDATE', 100, 0]],
-  50: [['① 잠금 없음', 100, 33], ['② synchronized (tx 안)', 98, 0], ['③ synchronized (tx 밖)', 50, 0],
-       ['④ 비관적 FOR UPDATE', 50, 0], ['⑤ 낙관적 @Version (재시도 149번)', 50, 0], ['⑥ 원자적 UPDATE', 50, 0]],
-};
-function stockRender(n) {
-  const max = 140;
-  $('sBars').innerHTML = STOCK[n].map(([name, sold, left]) => {
-    const fine = sold + left === n && sold <= n;
-    const soldIn = Math.min(sold, n), over = Math.max(0, sold - n);
-    return `<div class="srow"><span>${name}</span>
-      <span class="strack">
-        <span class="sfill sold" style="width:${soldIn / max * 100}%"></span>
-        <span class="sfill over" style="left:${soldIn / max * 100}%;width:${over / max * 100}%"></span>
-        <span class="sfill left" style="left:${sold / max * 100}%;width:${left / max * 100}%"></span>
-        <span class="cap" style="left:${n / max * 100}%"></span>
-      </span>
-      <span class="mark ${fine ? 'ok' : 'bad'}">판매 ${sold} · 남음 ${left} ${fine ? '✓' : '✗'}</span></div>`;
-  }).join('');
-}
-document.querySelectorAll('[data-st]').forEach(b => b.onclick = () => { pressGroup('[data-st]', b); stockRender(+b.dataset.st); });
-stockRender(50);
-
-// 두 스레드 추적: [T1, T2, DB 재고, 설명]
-const TR = {
-  naive: { name: '① 잠금 없음', rows: [
-    ['BEGIN · SELECT → 10', '', 10, ''],
-    ['', 'BEGIN · SELECT → 10', 10, '둘 다 10 을 읽었다'],
-    ['자바에서 10 → 9', '', 10, ''],
-    ['', '자바에서 10 → 9', 10, ''],
-    ['COMMIT: UPDATE … SET quantity = 9', '', 9, ''],
-    ['', 'COMMIT: UPDATE … SET quantity = 9', 9, '9 를 또 씀 — 두 개 팔았는데 1개만 줄었다'],
-  ], end: ['bad', '판매 2, 재고 9 — 갱신 분실'] },
-  syncIn: { name: '② synchronized (tx 안)', rows: [
-    ['프록시 BEGIN', '프록시 BEGIN', 10, '둘 다 트랜잭션은 시작'],
-    ['락 획득 · SELECT 10 → 9', '(락 대기)', 10, ''],
-    ['락 해제 (메서드 끝)', '', 10, '아직 커밋 전!'],
-    ['', '락 획득 · SELECT → 10', 10, '커밋 안 된 9 대신 옛 값 10 을 읽음'],
-    ['프록시 COMMIT: quantity = 9', '', 9, ''],
-    ['', '9 로 계산 · 락 해제 · COMMIT: quantity = 9', 9, ''],
-  ], end: ['bad', '판매 2, 재고 9 — 락이 커밋보다 먼저 풀렸다'] },
-  forUpdate: { name: '④ FOR UPDATE', rows: [
-    ['BEGIN · SELECT … FOR UPDATE → 10', '', 10, '행 락 획득'],
-    ['', 'BEGIN · SELECT … FOR UPDATE …', 10, 'T1 의 락 → 기다림'],
-    ['UPDATE quantity = 9 · COMMIT', '', 9, '락 해제'],
-    ['', '… → 9', 9, '커밋된 최신 값'],
-    ['', 'UPDATE quantity = 8 · COMMIT', 8, ''],
-  ], end: ['ok', '판매 2, 재고 8 — 정확'] },
-  version: { name: '⑤ @Version', rows: [
-    ['SELECT → 10 (version 7)', '', 10, ''],
-    ['', 'SELECT → 10 (version 7)', 10, ''],
-    ['UPDATE … SET 9, version 8 WHERE version = 7 → 1행', '', 9, '성공'],
-    ['', 'UPDATE … SET 9, version 8 WHERE version = 7 → 0행', 9, '버전이 이미 8 → 실패 (예외)'],
-    ['', '새 트랜잭션으로 재시도: SELECT → 9 (version 8)', 9, ''],
-    ['', 'UPDATE … SET 8, version 9 WHERE version = 8 → 1행', 8, ''],
-  ], end: ['ok', '판매 2, 재고 8 — 정확. 대신 재시도 1번'] },
-  atomic: { name: '⑥ 원자적 UPDATE', rows: [
-    ['UPDATE … SET quantity = quantity - 1 WHERE quantity > 0', '', 9, 'DB 가 최신 값으로 계산'],
-    ['', 'UPDATE … SET quantity = quantity - 1 WHERE quantity > 0', 8, 'T1 커밋 뒤 최신 9 에서 계산'],
-  ], end: ['ok', '판매 2, 재고 8 — 정확. 앱은 값을 읽지도 않았다'] },
-};
-let tr = { c: 'naive', i: 0 };
-(function trInit() {
-  $('trCases').innerHTML = Object.entries(TR).map(([k, v]) =>
-    `<button class="btn" data-tr="${k}" aria-pressed="${k === tr.c}">${v.name}</button>`).join('');
-  $('trCases').querySelectorAll('button').forEach(b => b.onclick = () => {
-    tr.c = b.dataset.tr; tr.i = 0; pressGroup('#trCases button', b); trRender();
-  });
-})();
-function trRender() {
-  const c = TR[tr.c];
-  $('trTable').innerHTML = '<tr><th>스레드 1</th><th>스레드 2</th><th>DB 재고</th><th>설명</th></tr>' +
-    c.rows.map((r, k) => `<tr class="${k >= tr.i ? 'hid' : ''} ${k === tr.i - 1 ? 'now' : ''}">
-      <td>${esc(r[0])}</td><td>${esc(r[1])}</td><td class="num">${r[2]}</td><td>${esc(r[3])}</td></tr>`).join('');
-  $('trDetail').innerHTML = tr.i >= c.rows.length ? `<span class="${c.end[0]}">${esc(c.end[1])}</span>` : '<span class="muted">"다음"을 눌러 진행 (처음 재고 10)</span>';
-  $('trNext').disabled = tr.i >= c.rows.length;
-}
-$('trNext').onclick = () => { tr.i++; trRender(); };
-$('trAll').onclick = () => { tr.i = TR[tr.c].rows.length; trRender(); };
-$('trReset').onclick = () => { tr.i = 0; trRender(); };
-trRender();
-
-// =====================================================================
-// 7. 커넥션 풀 시뮬레이션 (모델)
-//    rn : conn1 획득 → 300ms → conn2 획득 → 10ms → 둘 다 반납
-//    in : conn 획득 → 500ms 외부 호출 + 10ms → 반납
-//    out: 500ms 외부 호출 → conn 획득 → 10ms → 반납
-//    대기는 먼저 온 순서(FIFO), 3000ms 넘게 기다리면 실패
-// =====================================================================
-let pm = 'rn', simTimer = null;
-document.querySelectorAll('[data-pm]').forEach(b => b.onclick = () => { pm = b.dataset.pm; pressGroup('[data-pm]', b); poolIdle(); });
-$('pSize').oninput = () => { $('pSizeV').textContent = $('pSize').value; poolIdle(); };
-$('pReq').oninput = () => { $('pReqV').textContent = $('pReq').value; poolIdle(); };
-function poolIdle() {
-  clearInterval(simTimer); simTimer = null;
-  const P = +$('pSize').value, N = +$('pReq').value;
-  $('pSlots').innerHTML = Array.from({ length: P }, (_, i) => `<div class="slot">#${i + 1}</div>`).join('');
-  $('pReqs').innerHTML = Array.from({ length: N }, () => '<div class="req"></div>').join('');
-  $('pStat').innerHTML = '<span class="muted">▶ 실행을 누르면 0초부터 진행한다.</span>';
-  const hint = {
-    rn: `REQUIRES_NEW는 한 요청이 커넥션 2개를 쥔다. 공식: 풀 ≥ 요청 × (2 − 1) + 1 → 지금 설정에서 안전한 동시 요청은 <b>${P - 1}개</b>까지.`,
-    in: '외부 호출 동안 커넥션을 쥐고 있다. 풀 크기만큼씩 0.5초 단위로 줄을 서고, 3초 넘게 기다리면 실패한다.',
-    out: '외부 호출은 커넥션 없이 다 같이 기다리고, DB 작업만 짧게 커넥션을 쓴다.',
+  // 색만으로 구분하지 않도록 마름모 옆에 ✓ · × 를 붙인다
+  const draw = (g, W) => {
+    const c = cfg(W), L = Kit.lanes(g, c), rh = c.rows.some((r) => r.sub) ? 34 : 24, y0 = c.values ? 30 : 0;
+    g.textAlign = 'left'; g.textBaseline = 'middle';
+    c.rows.forEach((r, k) => r.marks.forEach(([t, col]) => {
+      if (col !== 'ok' && col !== 'bad') return;
+      g.fillStyle = Kit.C[col]; Kit.text(g, col === 'ok' ? '✓' : '×', L.X(t) + 9, y0 + k * (rh + 6) + rh / 2, 0, 13, 700);
+    }));
   };
-  $('pDetail').innerHTML = hint[pm];
-}
-$('pRun').onclick = () => {
-  clearInterval(simTimer);
-  const P = +$('pSize').value, N = +$('pReq').value, TIMEOUT = 3000, DT = 10;
-  const slots = Array(P).fill(null);              // 슬롯 → 요청 번호
-  const queue = [];                                // [요청, 대기 시작 시각]
-  const R = Array.from({ length: N }, (_, i) => ({ id: i, st: 'new', t: 0, held: [] }));
-  let now = 0, endAt = null;
-  const free = () => slots.findIndex(s => s === null);
-  const release = r => { r.held.forEach(i => slots[i] = null); r.held = []; };
-  const want = r => { r.st = r.held.length ? 'wait2' : 'wait1'; queue.push([r, now]); };
-  function grantQueue() {
-    while (queue.length && free() >= 0) {
-      const [r] = queue.shift();
-      const i = free(); slots[i] = r.id; r.held.push(i);
-      if (pm === 'rn') { if (r.held.length === 1) { r.st = 'hold'; r.t = now + 300; } else { r.st = 'hold2'; r.t = now + 10; } }
-      else if (pm === 'in') { r.st = 'hold'; r.t = now + 510; }
-      else { r.st = 'hold'; r.t = now + 10; }
-    }
-  }
-  function tick() {
-    // 시작
-    R.forEach(r => { if (r.st === 'new') { if (pm === 'out') { r.st = 'ext'; r.t = now + 500; } else want(r); } });
-    // 시간 다 된 작업
-    R.forEach(r => {
-      if (r.t > now) return;
-      if (r.st === 'ext') want(r);
-      else if (r.st === 'hold' && pm === 'rn') want(r);              // 두 번째 커넥션 요청
-      else if (r.st === 'hold' || r.st === 'hold2') { release(r); r.st = 'done'; r.end = now; }
+  const view = Kit.canvas(cv, draw, { height: (W) => Kit.lanes(null, cfg(W)).h });
+  const api = { view, redraw: () => view.redraw() };
+  if (o.steps) {
+    api.sp = new Kit.Stepper(root, {
+      steps: o.steps, list: root.querySelector('.sl') || true, auto: 1800,
+      onStep(j) { i = j; view.redraw(); o.onStep?.(j, j === o.steps.length - 1); },
     });
-    // 타임아웃
-    for (let k = queue.length - 1; k >= 0; k--) {
-      const [r, since] = queue[k];
-      if (now - since >= TIMEOUT) { queue.splice(k, 1); release(r); r.st = 'fail'; r.end = now; }
-    }
-    grantQueue();
-    draw();
-    if (R.every(r => r.st === 'done' || r.st === 'fail')) { endAt = now; clearInterval(simTimer); draw(true); return; }
-    now += DT;
   }
-  function draw(final) {
-    $('pSlots').innerHTML = slots.map((s, i) => {
-      if (s === null) return `<div class="slot">#${i + 1}</div>`;
-      const two = R[s].held.length === 2;
-      return `<div class="slot ${two ? 'busy2' : 'busy'}">요청${s + 1}</div>`;
-    }).join('');
-    $('pReqs').innerHTML = R.map(r => `<div class="req ${r.st}" title="요청 ${r.id + 1}: ${r.st}"></div>`).join('');
-    const c = st => R.filter(r => r.st === st).length;
-    const waiting = c('wait1') + c('wait2');
-    $('pStat').innerHTML = `<span>시각 <b>${(now / 1000).toFixed(2)}초</b></span>
-      <span>사용 중 커넥션 <b>${slots.filter(s => s !== null).length}/${P}</b></span>
-      <span>대기 <b>${waiting}</b></span>
-      <span class="ok">성공 <b>${c('done')}</b></span><span class="bad">실패 <b>${c('fail')}</b></span>`;
-    if (final) {
-      const ok = c('done'), fail = c('fail');
-      let msg = `끝: ${(endAt / 1000).toFixed(2)}초, 성공 ${ok} · 실패 ${fail}. `;
-      if (pm === 'rn' && fail === N) msg += '<b class="bad">전원이 하나씩 쥔 채 두 번째를 기다리다 3초 뒤 전멸 — 풀 데드락.</b>';
-      else if (pm === 'rn') msg += N >= P ? '일부는 늦게 와서 앞사람들이 타임아웃으로 반납한 걸 받았다.' : '남는 커넥션 하나가 차례로 돌며 전원 성공.';
-      else if (pm === 'in') msg += fail ? '<b class="bad">DB는 한가한데 커넥션을 기다리다 실패했다.</b>' : '0.5초 × (요청 ÷ 풀)만큼 줄을 섰다.';
-      else msg += '커넥션을 쥐는 시간이 짧아 거의 기다리지 않았다.';
-      $('pDetail').innerHTML = msg;
-    }
-  }
-  // 화면에서는 실제보다 느리게: 시뮬레이션 10ms 를 25ms 로
-  simTimer = setInterval(() => { for (let k = 0; k < 2; k++) { if (simTimer) tick(); } }, 50);
+  return api;
+}
+const fx = (a) => () => a;   // 고정 배열
+
+// ───────── 장 1 ─────────
+const q1 = Kit.predict('#p1', { answer: 'many', note: '#p1n', picked: '좋아요. 아래에서 주문을 보내 봐요.' });
+// 판매(파랑) + 남음. 처음 재고를 넘는 만큼은 빨강 = 틀린 만큼
+function stockRow(label, sold, left, stock, color) {
+  const parts = [{ value: Math.min(sold, stock), color: color || 'c1' }];
+  if (sold > stock) parts.push({ value: sold - stock, color: 'bad' });
+  if (left) parts.push({ value: left, color: sold + left > stock ? 'bad' : 'quiet', ghost: sold + left > stock });
+  const right = sold <= stock && sold + left === stock;
+  return { label, parts, text: right ? '✓' : `판매 ${sold} · 남음 ${left}`, hl: !right };
+}
+const blank = (label) => ({ label, value: 0, text: '?' });
+const ideal = stockRow('정답이라면', 100, 0, 100, 'ok');
+const bars1 = Kit.bars('#bars1', [ideal, blank('① 잠금 없음')], { max: 200, ref: { value: 100, label: '처음 재고' } });
+Kit.$('#run1').addEventListener('click', () => {
+  const [s, l] = M.stock[100][0];
+  bars1.update([ideal, stockRow('① 잠금 없음', s, l, 100)]);
+  setTimeout(() => q1.reveal('#r1', `주문 100건이 전부 "판매 성공"을 받았는데 재고는 <b>${100 - l}개</b>만 줄었어요. 나머지 차감은 사라졌어요.`), Kit.reduced() ? 0 : 700);
+});
+TL('#f1', {
+  tMax: 7.6, ticks: [], rows: [['스레드 1', '주문 하나'], ['스레드 2', '주문 하나']],
+  steps: [
+    '스레드 1: <code>SELECT quantity</code> → 손에 <b>10</b>',
+    '스레드 2: <code>SELECT quantity</code> → 손에 <b>10</b> (스레드 1이 아직 안 썼어요)',
+    '스레드 1: 자바에서 10 − 1 → 손에 <b>9</b>',
+    '스레드 2: 자바에서 10 − 1 → 손에 <b>9</b>',
+    '스레드 1 커밋: <code>UPDATE … SET quantity = 9</code>',
+    '스레드 2 커밋: <code>UPDATE … SET quantity = 9</code> — 두 개 팔았는데 <b class="bad">하나만</b> 줄었어요',
+  ],
+  segs: fx([[0, 0, 1, 'c1', '읽기 → 10', null, 0], [1, 1, 2, 'c2', '읽기 → 10', null, 1], [0, 2, 3, 'c1', '손에 9', null, 2],
+    [1, 3, 4, 'c2', '손에 9', null, 3], [0, 4, 5, 'c1', '쓰기 9', null, 4], [1, 5, 6, 'c2', '쓰기 9', null, 5]]),
+  marks: fx([[0, 5, 'ok', 4], [1, 6, 'bad', 5]]),
+  vals: fx([[0, '10', 0], [5, '9', 4], [6, '9 (8이어야 해요)', 5]]),
+  now: [1, 2, 3, 4, 5, 6],
+});
+
+// ───────── 장 2 ─────────
+const q2 = Kit.predict('#p2', { answer: '80', note: '#p2n', picked: '좋아요. 시간표를 끝까지 넘겨 봐요.' });
+const R2 = [['A', '10원 출금'], ['B', '20원 출금']];
+const T2 = { tMax: 2.6, unit: '초', ticks: [0, 0.5, 1, 1.5, 2, 2.5], rows: R2 };
+const lostSegs = [[0, 0.22, 0.42, 'c1', '읽기 100', null, 0], [1, 0.51, 0.71, 'c2', '읽기 100', null, 1],
+  [0, 1.01, 1.21, 'c1', '= 90', null, 2], [0, 1.21, 2.0, 'c1', 'X 락', 'ghost', 2],
+  [1, 1.5, 2.01, 'wait', '대기 0.51초', 'hatch', 3], [1, 2.01, 2.25, 'c2', '= 80', null, 5]];
+TL('#f2', {
+  ...T2, segs: fx(lostSegs),
+  marks: fx([[0, 2.0, 'ok', 4], [1, 2.3, 'bad', 6]]),
+  vals: fx([[0, '100', 0], [2.0, '90', 4, 5], [2.02, '80', 6]]),
+  now: [0.22, 0.51, 1.01, 1.5, 2.0, 2.01, 2.02],
+  steps: [
+    'A: <code>BEGIN; SELECT balance</code> → 손에 <b>100</b> (0.22초)',
+    'B: <code>SELECT balance</code> → 손에 <b>100</b> (0.51초)',
+    'A: <code>UPDATE … SET balance = 90</code> (1.01초) — 이 행에 A의 X 락(배타 락)이 걸려요',
+    'B: <code>UPDATE … SET balance = 80</code>을 1.5초에 보냈지만, A의 락 때문에 기다려요',
+    'A: <code>COMMIT</code> (2.0초) — DB 값은 90, 락이 풀려요',
+    'B: 기다림 끝 (2.01초) — 손에 든 <b>80</b>을 그대로 써요',
+    'B: <code>COMMIT</code> — 90은 0.02초 만에 80으로 덮였어요',
+  ],
+  onStep(i, last) { if (last) q2.reveal('#r2', 'A의 −10이 사라졌어요. B는 기다린 덕에 최신 행을 잠갔지만, 쓴 값은 100을 보고 계산한 80이었거든요.'); },
+});
+TL('#m2a', { mini: true, ...T2, segs: fx(lostSegs), marks: fx([[0, 2.0, 'ok'], [1, 2.3, 'bad']]), vals: fx([[0, '100'], [2.02, '80']]) });
+TL('#m2b', { mini: true,
+  ...T2,
+  segs: fx([[0, 0.21, 0.41, 'c1', '읽기 100'], [1, 0.51, 0.71, 'c2', '읽기 100'], [0, 1.01, 1.21, 'c1', '= 90'],
+    [0, 1.21, 2.01, 'c1', 'X 락', 'ghost'], [1, 1.51, 2.01, 'wait', '대기', 'hatch'], [1, 2.01, 2.35, 'bad', '에러']]),
+  marks: fx([[0, 2.01, 'ok']]), vals: fx([[0, '100'], [2.01, '90']]),
+});
+TL('#m2c', { mini: true,
+  ...T2,
+  segs: fx([[0, 0.22, 0.42, 'c1', 'FOR UPDATE'], [0, 0.42, 1.01, 'c1', 'X 락', 'ghost'], [0, 1.01, 1.21, 'c1', '= 90'],
+    [0, 1.21, 2.0, 'c1', '', 'ghost'], [1, 0.51, 2.01, 'wait', '대기 1.49초', 'hatch'], [1, 2.01, 2.3, 'c2', '90 − 20']]),
+  marks: fx([[0, 2.0, 'ok'], [1, 2.35, 'ok']]), vals: fx([[0, '100'], [2.0, '90 → 70']]),
+});
+Kit.seg('#s2', {
+  onChange: show2,
+});
+function show2(v) {
+  v = v || 'abs';
+  Kit.$('#o2').innerHTML = v === 'abs'
+    ? '최종 <strong class="bad">80</strong> — 최신 행(90)을 잠그긴 했지만, 앱이 가져온 80으로 덮어써요. A의 −10이 사라져요. <span class="tag real">실측</span>'
+    : '최종 <strong class="ok">70</strong> — DB가 잠근 최신 값 90에서 20을 빼요. <span class="tag fig">그림</span> (장 3의 ⑥에서 실측으로 확인)';
+}
+show2();
+TL('#fPh', {
+  tMax: 2.3, unit: '초', ticks: [0, 0.5, 1, 1.5, 2], vlabel: 'NEW 행', rows: [['A', '세고 → 바꾸기'], ['B', '하나 추가']],
+  segs: fx([[0, 0.22, 0.47, 'c1', '세기 → 2', null, 0], [1, 0.53, 0.8, 'c2', 'INSERT 3번', null, 1],
+    [0, 1.27, 1.52, 'c1', '세기 → 2', null, 2], [0, 1.52, 1.8, 'bad', 'UPDATE 3건', null, 3]]),
+  marks: fx([[1, 0.85, 'ok', 1]]),
+  vals: fx([[0, '2건', 0], [0.53, '3건', 1]]),
+  now: [0.22, 0.53, 1.52, 1.52],
+  steps: [
+    "A: <code>SELECT count(*) … WHERE status='NEW'</code> → <b>2</b>",
+    "B: <code>INSERT (3, 'NEW')</code> · 바로 커밋 (0.53초)",
+    'A: 다시 세면 → <b>2</b> — 사진(스냅숏)은 그대로예요',
+    "A: <code>UPDATE … SET status='SENT' WHERE status='NEW'</code> → <b class=\"bad\">3 rows affected</b> — UPDATE는 최신 행을 봐요",
+  ],
+});
+
+// ───────── 장 3 ─────────
+const q3 = Kit.predict('#p3', { answer: '4', note: '#p3n', picked: '좋아요. 아래에서 여섯 가지를 돌려 봐요.' });
+let ran3 = false;
+const s3 = Kit.seg('#s3', { onChange: draw3 });
+const bars3 = Kit.bars('#bars3', NAMES.map(blank), { max: 200, ref: { value: 50, label: '처음 재고' } });
+function draw3() {
+  const n = +s3.value;
+  bars3.update(ran3 ? M.stock[n].map(([s, l], k) => stockRow(NAMES[k], s, l, n)) : NAMES.map(blank));
+  Kit.$('#bars3 .hbar-reflab span') && (Kit.$('#bars3 .hbar-reflab span').textContent = `처음 재고 ${n}`);
+  Kit.$$('#bars3 .hbar-ref, #bars3 .hbar-reflab span').forEach((e) => { e.style.left = `${n / 2}%`; });
+}
+Kit.$('#run3').addEventListener('click', () => {
+  ran3 = true; draw3();
+  setTimeout(() => q3.reveal('#r3', `②도 틀렸어요. <code>synchronized</code>를 붙였는데 재고 50개에 <b>${M.stock[50][1][0]}건</b>을 팔았어요. 이유는 장 4에서 볼게요.`), Kit.reduced() ? 0 : 700);
+});
+draw3();
+// 원본 표
+Kit.$('#t3').innerHTML = '<tr><th>방법</th><th class="r">재고 50: 판매 · 남음</th><th class="r">ms</th><th class="r">재고 100: 판매 · 남음</th><th class="r">ms</th></tr>'
+  + NAMES.map((nm, k) => {
+    const a = M.stock[50][k], b = M.stock[100][k];
+    const r = k === 4 ? ` (재시도 ${M.stock.retry[50]} / ${M.stock.retry[100]}번)` : '';
+    return `<tr><td>${nm}${r}</td><td class="r">${a[0]} · ${a[1]}</td><td class="r">${a[2]}</td><td class="r">${b[0]} · ${b[1]}</td><td class="r">${b[2]}</td></tr>`;
+  }).join('');
+TL('#f3', {
+  tMax: 3, ticks: [], rows: [['스레드 1', '−1'], ['스레드 2', '−1']],
+  segs: fx([[0, 0, 1.2, 'c1', 'UPDATE … − 1', null, 0], [1, 0.3, 1.2, 'wait', '행 락 대기', 'hatch', 1], [1, 1.2, 2.4, 'c2', 'UPDATE … − 1', null, 3]]),
+  marks: fx([[0, 1.2, 'ok', 2], [1, 2.4, 'ok', 3]]),
+  vals: fx([[0, '10', 0], [1.2, '9', 2], [2.4, '8', 3]]),
+  now: [0.6, 0.9, 1.2, 2.4],
+  steps: [
+    '스레드 1: <code>UPDATE … SET quantity = quantity - 1 WHERE id = 1 AND quantity &gt; 0</code> — 행 락을 잡고 DB가 계산해요',
+    '스레드 2: 같은 문장 — 스레드 1의 행 락이 풀릴 때까지 기다려요',
+    '스레드 1 커밋 → <b>9</b>',
+    '스레드 2: 기다린 끝에 <b>최신 값 9</b>에서 빼요 → <b class="ok">8</b>. 앱은 값을 한 번도 읽지 않았어요',
+  ],
+});
+const R3 = [['1'], ['2']], T3 = { tMax: 4.8, ticks: [], rows: R3 };
+const okMarks = (a, b) => fx([[0, a, 'ok'], [1, b, 'ok']]);
+TL('#m3a', { mini: true, ...T3, segs: fx([[0, 0, 2, 'c1', '락 · 커밋'], [1, 0.3, 2, 'wait', 'JVM 락 대기', 'hatch'], [1, 2, 4, 'c2', '락 · 커밋']]), marks: okMarks(2, 4), vals: fx([[0, '10'], [2, '9'], [4, '8']]) });
+TL('#m3b', { mini: true, ...T3, segs: fx([[0, 0, 2, 'c1', 'FOR UPDATE'], [1, 0.3, 2, 'wait', '행 락 대기', 'hatch'], [1, 2, 4, 'c2', '9 읽기']]), marks: okMarks(2, 4), vals: fx([[0, '10'], [2, '9'], [4, '8']]) });
+TL('#m3c', { mini: true,
+  ...T3, segs: fx([[0, 0, 1, 'c1', 'v7'], [0, 1, 2, 'c1', '쓰기'], [1, 0.3, 1.3, 'c2', 'v7'], [1, 2, 2.5, 'bad', '0행'], [1, 2.5, 3.5, 'c2', 'v8'], [1, 3.5, 4.5, 'c2', '쓰기']]),
+  marks: okMarks(2, 4.5), vals: fx([[0, '10'], [2, '9'], [4.5, '8']]),
+});
+TL('#m3d', { mini: true, ...T3, segs: fx([[0, 0, 1.2, 'c1', '− 1'], [1, 0.3, 1.2, 'wait', '대기', 'hatch'], [1, 1.2, 2.4, 'c2', '− 1']]), marks: okMarks(1.2, 2.4), vals: fx([[0, '10'], [1.2, '9'], [2.4, '8']]) });
+const RD = [['A', '1번 → 2번'], ['B', '2번 → 1번']], TD = { tMax: 2.5, unit: '초', ticks: [0, 1, 2], rows: RD };
+TL('#m3e', {
+  ...TD, segs: fx([[0, 0.22, 0.42, 'c1', '1번'], [0, 1.01, 1.52, 'wait', '2번 대기', 'hatch'], [0, 1.52, 1.8, 'c1', '2번'],
+    [1, 0.51, 0.71, 'c2', '2번'], [1, 1.5, 1.95, 'bad', '1213']]),
+  marks: fx([[0, 1.85, 'ok']]),
+});
+TL('#m3f', {
+  ...TD, segs: fx([[0, 0.22, 0.42, 'c1', '1번'], [0, 1.01, 2.01, 'wait', '2번 대기', 'hatch'], [0, 2.01, 2.4, 'bad', '롤백'],
+    [1, 0.51, 0.71, 'c2', '2번'], [1, 1.51, 2.01, 'wait', '1번 대기', 'hatch'], [1, 2.01, 2.3, 'c2', '1번']]),
+  marks: fx([[1, 2.35, 'ok']]),
+});
+// Redis 락
+const s3r = Kit.seg('#s3r', { onChange: () => { redis.redraw(); cap3r(); } });
+const redis = TL('#f3r', {
+  tMax: 2.3, unit: '초', ticks: [0, 0.5, 1, 1.5, 2], rows: [['A', 'token-A'], ['B', 'token-B']],
+  segs: () => [[0, 0.19, 1.19, 'c1', '락 1초'], [0, 1.19, 1.61, 'c1', '만료 뒤에도 일함', 'ghost'], [1, 0.51, 0.7, 'quiet', '(nil)'],
+    ...(s3r.value === 'del' ? [[1, 1.39, 1.8, 'c2', '락'], [1, 1.8, 2.25, 'bad', '지워짐', 'ghost']] : [[1, 1.39, 2.25, 'c2', '락 그대로']])],
+  marks: () => [[0, 1.8, s3r.value === 'del' ? 'bad' : 'ok']],
+  bands: () => [[1.39, 1.61, 'bad', '둘이 동시에 일함']],
+});
+function cap3r() {
+  Kit.$('#f3rc').innerHTML = (s3r.value === 'del'
+    ? 'A의 <code>DEL</code> → <code>(integer) 1</code>. B의 락을 지웠어요. 2.20초에 B가 확인하니 <code>(nil)</code>이에요.'
+    : 'Lua로 "내 토큰일 때만 지우기"를 한 번에 → <code>(integer) 0</code>. B의 락은 <code>"token-B"</code> 그대로예요.')
+    + ' 실습 방식 때문에 명령마다 응답이 0.2초쯤 늦어요. <span class="tag real">실측</span>';
+}
+cap3r();
+
+// ───────── 장 4 ─────────
+const q4 = Kit.predict('#p4', { answer: 'kept', note: '#p4n', picked: '좋아요. 아래 단계를 넘겨 봐요.' });
+const rail4 = Kit.$$('#rail4 li');
+new Kit.Stepper('#f4', {
+  list: Kit.$('#f4 .sl'), auto: 1800,
+  steps: [
+    '호출자가 <code>@Transactional</code> 메서드를 불러요. 실제로 받은 객체는 <code>StockService$$SpringCGLIB$$0</code> 같은 프록시예요 (실측 출력)',
+    '프록시: 풀에서 커넥션을 빌려 <code>setAutoCommit(false)</code> = BEGIN. 커넥션을 이 스레드의 ThreadLocal에 묶어요',
+    '진짜 메서드: 로그 한 줄을 <code>save()</code>하고 <code>IOException</code>을 던져요',
+    '프록시: 날아온 예외를 보고 커밋할지 롤백할지 정해요…',
+    '커넥션을 풀에 돌려줘요. 남은 로그는?',
+  ],
+  onStep(i) {
+    rail4.forEach((li, k) => { li.className = k < i ? 'done' : k === i ? 'on' : ''; });
+    if (i === rail4.length - 1) q4.reveal('#r4', '<code>IOException</code>은 체크 예외라 프록시가 <b>커밋</b>했어요. 호출자는 예외를 받았는데, 저장한 로그는 남았어요.');
+  },
+});
+const RB = {
+  un: ['프록시: <b class="ok">ROLLBACK</b>', '남은 로그 <b>없음</b> — RuntimeException의 자식이라 기본 규칙에 해당해요'],
+  io: ['프록시: <b class="bad">COMMIT</b>', '남은 로그 <b>있음</b> — 체크 예외는 기본 규칙에 없어요'],
+  rf: ['프록시: <b class="ok">ROLLBACK</b>', '남은 로그 <b>없음</b> — <code>rollbackFor = Exception.class</code>에 해당해요'],
 };
-poolIdle();
+const show4 = (v) => { Kit.$('#o4').innerHTML = RB[v][0]; Kit.$('#o4v').innerHTML = RB[v][1]; };
+show4(Kit.seg('#s4', { onChange: show4 }).value);
+const s4s = Kit.seg('#s4s', { onChange: () => { syncTL.redraw(); res4(); } });
+const syncTL = TL('#m4s', {
+  tMax: 6.6, ticks: [], rows: [['1 · 트랜잭션'], ['1 · 락'], ['2 · 트랜잭션'], ['2 · 락']],
+  segs: () => (s4s.value === 'in'
+    ? [[0, 0, 3, 'c1', 'BEGIN … COMMIT', 'ghost'], [1, 0.4, 2.2, 'c1', '50 → 49'], [2, 0.2, 5, 'c2', 'BEGIN … COMMIT', 'ghost'],
+      [3, 0.5, 2.2, 'wait', '대기', 'hatch'], [3, 2.2, 4, 'c2', '옛 값 50']]
+    : [[1, 0, 3.2, 'c1', 'synchronized'], [0, 0.3, 3, 'c1', 'BEGIN … COMMIT', 'ghost'], [3, 0.2, 3.2, 'wait', '대기', 'hatch'],
+      [3, 3.2, 6.4, 'c2', 'synchronized'], [2, 3.4, 6.2, 'c2', '49 → 48', 'ghost']]),
+  marks: () => (s4s.value === 'in' ? [[0, 3, 'ok'], [2, 5, 'bad']] : [[0, 3, 'ok'], [2, 6.2, 'ok']]),
+  bands: () => (s4s.value === 'in' ? [[2.2, 3, 'bad', '락은 풀렸는데 아직 커밋 전']] : []),
+  vals: () => (s4s.value === 'in' ? [[0, '50'], [3, '49'], [5, '49']] : [[0, '50'], [3, '49'], [6.2, '48']]),
+});
+function res4() {
+  const inside = s4s.value === 'in';
+  Kit.$('#m4sr').innerHTML = `<div><strong>${inside ? M.stock[50][1][0] : M.stock[50][2][0]}건</strong>재고 50에 판매 ${inside ? '✗' : '✓'} <span class="tag real">실측</span></div>`;
+}
+res4();
+
+// ───────── 장 5: 커넥션 풀 모형 ─────────
+// rn: 커넥션 1개 → 0.3초 → 1개 더 → 0.01초 → 둘 다 반납 / in: 1개 쥔 채 0.51초 / out: 0.5초 외부 호출 뒤 0.01초
+// 대기는 먼저 온 순서, 3초 넘게 기다리면 실패
+class PoolSim {
+  constructor(P, N, mode) {
+    Object.assign(this, { P, N, mode, t: 0, ok: 0, fail: 0, end: null, q: [] });
+    this.slots = Array(P).fill(null);
+    this.R = Array.from({ length: N }, (_, id) => ({ id, st: 'new', due: 0, held: [] }));
+  }
+  want(r) { r.st = r.held.length ? 'wait2' : 'wait1'; this.q.push([r, this.t]); }
+  release(r) { r.held.forEach((i) => { this.slots[i] = null; }); r.held = []; }
+  step(dt) {
+    const t = (this.t += dt), m = this.mode;
+    for (const r of this.R) if (r.st === 'new') { if (m === 'out') { r.st = 'ext'; r.due = t + 0.5; } else this.want(r); }
+    for (const r of this.R) {
+      if (r.due > t + 1e-9) continue;
+      if (r.st === 'ext') this.want(r);
+      else if (r.st === 'hold1' && m === 'rn') this.want(r);
+      else if (r.st === 'hold1' || r.st === 'hold2') { this.release(r); r.st = 'ok'; this.ok++; }
+    }
+    for (let k = this.q.length - 1; k >= 0; k--) {
+      const [r, since] = this.q[k];
+      if (t - since >= 3 - 1e-9) { this.q.splice(k, 1); this.release(r); r.st = 'fail'; this.fail++; }
+    }
+    let f;
+    while (this.q.length && (f = this.slots.indexOf(null)) >= 0) {
+      const [r] = this.q.shift();
+      this.slots[f] = r.id; r.held.push(f);
+      if (m === 'rn' && r.held.length === 2) { r.st = 'hold2'; r.due = t + 0.01; }
+      else { r.st = 'hold1'; r.due = t + (m === 'rn' ? 0.3 : m === 'in' ? 0.51 : 0.01); }
+    }
+    if (this.ok + this.fail === this.N) this.end = t;
+  }
+  used() { return this.slots.filter((s) => s !== null).length; }
+}
+const DOT = { new: ['quiet', 1], ext: ['c1', 1], wait1: ['wait'], wait2: ['wait'], hold1: ['c1'], hold2: ['c2'], ok: ['ok'], fail: ['bad', 1] };
+function poolStage(id, params, onEnd) {
+  const slotOpts = (s, W) => ({
+    x: 0, y: 0, w: W, n: s.P, label: `커넥션 풀  ${s.used()} / ${s.P}`, queueLabel: '커넥션 대기',
+    cells: s.slots.map((rid, i) => (rid === null ? null : s.R[rid].held[1] === i ? { color: 'c2', locked: true } : { color: 'c1' })),
+    queue: s.q.map(([r]) => (r.held.length ? 'c2' : 'c1')),
+  });
+  const per = (W) => Math.max(10, Math.min(40, Math.floor(W / 9)));
+  return new Kit.Stage('#' + id, {
+    dt: 0.01, onEnd,
+    init() { const p = params(); this.sim = new PoolSim(p.P, p.N, p.mode); },
+    step(dt) { this.sim.step(dt); },
+    done() { return this.sim.end !== null; },
+    height(W) { return Kit.slots(null, slotOpts(this.sim, W)).h + 34 + Math.ceil(this.sim.N / per(W)) * 12; },
+    draw(g, W) {
+      const s = this.sim, h = Kit.slots(g, slotOpts(s, W)).h + 14;
+      g.fillStyle = Kit.C.text; g.textAlign = 'left'; g.textBaseline = 'middle';
+      Kit.text(g, `요청 ${s.N}개 — 성공 ${s.ok} · 실패 ${s.fail}`, 0, h, W);
+      const n = per(W), step = Math.min(W / n, 14);
+      s.R.forEach((r, k) => {
+        const [c, hollow] = DOT[r.st];
+        Kit.ball(g, 5 + (k % n) * step, h + 16 + Math.floor(k / n) * 12, 4, Kit.C[c], hollow);
+      });
+      this.say(`${s.t.toFixed(2)}초 · 사용 중 ${s.used()}/${s.P} · 대기 ${s.q.length} · 성공 ${s.ok} · 실패 ${s.fail}`);
+    },
+  });
+}
+const q5 = Kit.predict('#p5', { answer: '0', note: '#p5n', picked: '좋아요. 재생해 봐요.' });
+poolStage('c5', () => ({ P: 10, N: 10, mode: 'rn' }), () => q5.reveal('#r5', '모두가 3초를 기다린 뒤 실패했어요. 한 명 적은 <b>9개</b>면 전원 성공했어요.'));
+poolStage('c5a', () => ({ P: 10, N: 60, mode: 'in' }));
+poolStage('c5b', () => ({ P: 10, N: 60, mode: 'out' }));
+const hidden = { x: 0, y: 0, n: 10, label: '커넥션 풀  10 / 10', queueLabel: '11번째 요청 (ID 번호 받기)',
+  cells: [...Array(5).fill({ color: 'c1' }), ...Array(5).fill({ color: 'c2', locked: true })], queue: [{ color: 'bad' }] };
+Kit.canvas('#poolX3', (g, W) => Kit.slots(g, { ...hidden, w: W }), { height: (W) => Kit.slots(null, { ...hidden, w: W }).h });
+
+// 끌 수 있는 숫자 — 풀 크기 공식
+const kP = Kit.knob('#kP', { onChange: drawK }), kC = Kit.knob('#kC', { onChange: drawK });
+const kView = Kit.canvas('#c5k', (g, W) => {
+  const P = kP.value, c = kC.value - 1, T = Math.floor((P - 1) / c);
+  const cells = Array.from({ length: P }, (_, i) => (i < T * c ? { color: 'c1' } : i === T * c ? { color: 'ok', hollow: true } : null));
+  Kit.slots(g, { x: 0, y: 0, w: W, n: P, cells, label: `요청 ${T}개가 ${c}개씩 쥐고 · 남는 칸 1개` });
+}, { height: (W) => Kit.slots(null, { x: 0, w: W, n: kP.value, label: ' ' }).h });
+function drawK() {
+  const P = kP.value, C2 = kC.value, T = Math.floor((P - 1) / (C2 - 1));
+  Kit.$('#kOut').textContent = T;
+  Kit.$('#f5k').textContent = `${P} ≥ ${T} × (${C2} − 1) + 1 = ${T * (C2 - 1) + 1}`;
+  const real = C2 === 2 && M.pool[P];
+  Kit.$('#v5k').innerHTML = real
+    ? `실측(풀 ${P}): ` + real.map(([n, ok, fail]) => `동시 ${n}개 ${fail ? (ok ? `✗ (${ok}건만 성공)` : '✗') : '✓'}`).join(' · ') + ' <span class="tag real">실측</span>'
+    : '이 조합은 재지 않았어요. 식으로만 계산했어요.';
+  kView.redraw();
+}
+drawK();
+
+// 직접 해 보기
+const s5x = Kit.seg('#s5x', { onChange: labels5 });
+const xP = Kit.$('#xP'), xN = Kit.$('#xN');
+const explore = poolStage('c5x', () => ({ P: +xP.value, N: +xN.value, mode: s5x.value }));
+function labels5() {
+  const P = +xP.value, N = +xN.value, m = s5x.value;
+  Kit.$('#xPo').textContent = P + '개'; Kit.$('#xNo').textContent = N + '개';
+  let t;
+  if (m === 'rn') t = `식: 풀 ${P}개면 안전한 동시 요청은 ${P - 1}개까지예요 → ${N <= P - 1 ? '충분해요' : '모자라요. 풀 데드락이 생길 수 있어요'}.`;
+  else if (m === 'in') { const w = Math.ceil(N / P); t = `커넥션을 0.5초씩 쥐어요. ⌈${N} ÷ ${P}⌉ = ${w}번 줄을 서면 약 ${(w * 0.5).toFixed(1)}초${w * 0.5 > 3 ? ' — 3초 넘게 기다리는 요청은 실패해요' : ''}.`; }
+  else t = '외부 호출은 커넥션 없이 다 같이 기다리고, DB 작업만 짧게 커넥션을 써요.';
+  t += ' <span class="tag calc">계산</span>';
+  const pr = m === 'rn' && M.pool[P] && M.pool[P].find((r) => r[0] === N);
+  const lt = P === 10 && M.longtx[(m === 'in' ? 'in' : 'out') + N];
+  if (pr) t += ` · 실측: 성공 ${pr[1]} · 실패 ${pr[2]}, ${pr[3]}ms <span class="tag real">실측</span>`;
+  else if (m !== 'rn' && lt) t += ` · 실측: 성공 ${lt[1]} · 실패 ${lt[2]}, ${lt[3]}ms <span class="tag real">실측</span>`;
+  Kit.$('#c5xc').innerHTML = t + ' <span class="tag model">모형</span>';
+  explore.reset();
+}
+[xP, xN].forEach((e) => e.addEventListener('input', labels5));
+labels5();
 </script>
 </body>
 </html>

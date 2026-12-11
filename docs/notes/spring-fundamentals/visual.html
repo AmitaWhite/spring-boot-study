@@ -3,796 +3,927 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Spring Boot 생명주기 · 요청 흐름 · 어노테이션</title>
+<title>Spring 기초 — 내가 new 하지 않은 객체들</title>
+<link rel="stylesheet" href="../../visual-kit/kit.css">
 <style>
-  :root {
-    --bg: #f6f7f9;
-    --panel: #ffffff;
-    --ink: #1a1d21;
-    --muted: #6b7280;
-    --line: #e2e5ea;
-    --accent: #6db33f;        /* Spring green */
-    --accent-ink: #3d7a1c;
-    --warn: #d97706;
-    --danger: #dc2626;
-    --code-bg: #f1f3f5;
-    --active-bg: #eaf6e0;
-    --shadow: 0 1px 3px rgba(0,0,0,.06), 0 4px 12px rgba(0,0,0,.04);
+  /* 페이지 전용. 색은 킷 토큰만 */
+  .pair { display: grid; gap: 12px; }
+  .ctr { position: relative; background: var(--surface-2); border-radius: var(--r-in); padding: 28px 12px 12px; display: grid; gap: 10px; }
+  .ctr.nolab { padding-top: 12px; }
+  .row + .ctr, .ctr + .row, .grid2 + .row { margin-top: 12px; }
+  .sw.boxc { border-radius: 4px; background: var(--surface-2); border: 1px solid var(--line); }
+  .ctr-l { position: absolute; top: 6px; left: 12px; font-size: 12px; font-weight: 600; color: var(--muted); }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 14px; line-height: 1.5; }
+  .row > .k { min-width: 6.5em; color: var(--muted); font-size: 13px; }
+  .arr { color: var(--muted); font-size: 13px; }
+  .later { visibility: hidden; }
+  .gone { opacity: .4; }
+  .state { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; font-size: 14px; margin: 0; }
+  .state dt { color: var(--muted); }
+  .state dd { margin: 0; font: 13px/1.6 var(--mono); overflow-wrap: anywhere; }
+  .toggle { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; min-height: 32px; cursor: pointer; }
+  .toggle input { width: 18px; height: 18px; accent-color: var(--accent); }
+  ol.rail > li.ds { background: var(--surface-2); }
+  ol.rail > li.mine { color: var(--c1); }
+  .raillab { font-size: 12px; color: var(--muted); margin: 0 0 6px; }
+  .panel { font-size: 15px; line-height: 1.7; min-height: 3.4em; }
+  ol.rail.mini { font-size: 11px; margin-bottom: 8px; }
+  ol.rail.mini > li, #rail3 > li { word-break: keep-all; hyphens: manual; }
+  #rail3 { font-size: 12px; }
+  #rail3 code { font-size: 11px; }
+  @media (max-width: 600px) {
+    ol.rail.mini { flex-direction: row; }
+    ol.rail.mini > li { padding: 22px 2px 0; text-align: center; }
+    ol.rail.mini > li::before { left: 50%; top: 4px; }
+    ol.rail.mini > li::after { left: -50%; top: 10px; width: 100%; height: 2px; }
   }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #16181c;
-      --panel: #1f2227;
-      --ink: #e6e8eb;
-      --muted: #9aa2ad;
-      --line: #333941;
-      --accent: #8ed15f;
-      --accent-ink: #a8e07f;
-      --warn: #f0b45e;
-      --danger: #f87171;
-      --code-bg: #14161a;
-      --active-bg: #2a3520;
-      --shadow: 0 1px 3px rgba(0,0,0,.3), 0 4px 12px rgba(0,0,0,.2);
-    }
-  }
-  * { box-sizing: border-box; }
-  body {
-    margin: 0; padding: 0;
-    background: var(--bg); color: var(--ink);
-    font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard",
-                 "Malgun Gothic", system-ui, sans-serif;
-    line-height: 1.65;
-    -webkit-font-smoothing: antialiased;
-  }
-  code, .mono {
-    font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
-    font-size: .875em;
-  }
-  .wrap { max-width: 1120px; margin: 0 auto; padding: 28px 20px 80px; }
-
-  header h1 { font-size: 1.5rem; margin: 0 0 6px; letter-spacing: -.01em; }
-  header p { margin: 0 0 22px; color: var(--muted); font-size: .9rem; }
-
-  /* ---- tabs ---- */
-  .tabs { display: flex; gap: 6px; border-bottom: 2px solid var(--line); margin-bottom: 24px; flex-wrap: wrap; }
-  .tab {
-    appearance: none; border: 0; background: none; cursor: pointer;
-    padding: 10px 16px; font-size: .92rem; font-weight: 600;
-    color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -2px;
-    font-family: inherit; transition: color .15s;
-  }
-  .tab:hover { color: var(--ink); }
-  .tab[aria-selected="true"] { color: var(--accent-ink); border-bottom-color: var(--accent); }
-  .panel[hidden] { display: none; }
-
-  /* ---- shared ---- */
-  .controls { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 18px; }
-  button.btn {
-    appearance: none; cursor: pointer; font-family: inherit; font-size: .85rem; font-weight: 600;
-    padding: 7px 14px; border-radius: 7px; border: 1px solid var(--line);
-    background: var(--panel); color: var(--ink); transition: all .15s;
-  }
-  button.btn:hover { border-color: var(--accent); color: var(--accent-ink); }
-  button.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-  button.btn.primary:hover { filter: brightness(1.07); color: #fff; }
-  button.btn:disabled { opacity: .45; cursor: not-allowed; }
-  .hint { color: var(--muted); font-size: .82rem; }
-
-  .split { display: grid; grid-template-columns: minmax(0,1.15fr) minmax(0,1fr); gap: 20px; align-items: start; }
-  @media (max-width: 860px) { .split { grid-template-columns: 1fr; } }
-
-  .card {
-    background: var(--panel); border: 1px solid var(--line);
-    border-radius: 10px; padding: 16px 18px; box-shadow: var(--shadow);
-  }
-  .card h3 { margin: 0 0 10px; font-size: .95rem; }
-  .sticky { position: sticky; top: 16px; }
-
-  /* ---- pipeline steps ---- */
-  .steps { list-style: none; margin: 0; padding: 0; }
-  .step {
-    position: relative; padding: 11px 14px 11px 46px; margin-bottom: 6px;
-    border: 1px solid var(--line); border-radius: 9px; background: var(--panel);
-    cursor: pointer; transition: all .2s ease;
-  }
-  .step:hover { border-color: var(--accent); }
-  .step .num {
-    position: absolute; left: 12px; top: 50%; transform: translateY(-50%);
-    width: 24px; height: 24px; border-radius: 50%;
-    background: var(--code-bg); color: var(--muted);
-    display: grid; place-items: center; font-size: .72rem; font-weight: 700;
-    transition: all .2s;
-  }
-  .step .label { font-weight: 600; font-size: .88rem; }
-  .step .sub { color: var(--muted); font-size: .78rem; }
-  .step.done { opacity: .55; }
-  .step.done .num { background: var(--accent); color: #fff; }
-  .step.active {
-    border-color: var(--accent); background: var(--active-bg);
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
-    transform: translateX(3px);
-  }
-  .step.active .num { background: var(--accent); color: #fff; transform: translateY(-50%) scale(1.12); }
-  .step.phase-destroy.active { border-color: var(--danger); background: color-mix(in srgb, var(--danger) 10%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 15%, transparent); }
-  .step.phase-destroy.active .num { background: var(--danger); }
-
-  .badge {
-    display: inline-block; padding: 1px 7px; border-radius: 999px;
-    font-size: .68rem; font-weight: 700; margin-left: 6px; vertical-align: 1px;
-  }
-  .badge.hook { background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--accent-ink); }
-  .badge.proxy { background: color-mix(in srgb, var(--warn) 25%, transparent); color: var(--warn); }
-  .divider-label {
-    text-align: center; color: var(--muted); font-size: .74rem; font-weight: 700;
-    letter-spacing: .08em; margin: 12px 0; position: relative;
-  }
-  .divider-label::before, .divider-label::after {
-    content: ''; position: absolute; top: 50%; width: calc(50% - 60px); height: 1px; background: var(--line);
-  }
-  .divider-label::before { left: 0; } .divider-label::after { right: 0; }
-
-  /* ---- state inspector ---- */
-  .state-row { display: flex; gap: 10px; padding: 7px 0; border-bottom: 1px dashed var(--line); font-size: .82rem; }
-  .state-row:last-child { border-bottom: 0; }
-  .state-row .k { color: var(--muted); flex: 0 0 108px; }
-  .state-row .v { font-family: ui-monospace, Menlo, monospace; font-size: .78rem; word-break: break-all; }
-  .v.null { color: var(--danger); font-weight: 700; }
-  .v.ok { color: var(--accent-ink); font-weight: 700; }
-  .note {
-    margin-top: 12px; padding: 10px 12px; border-radius: 8px;
-    background: var(--code-bg); font-size: .82rem; border-left: 3px solid var(--accent);
-  }
-  .note.warn { border-left-color: var(--warn); }
-  .note strong { color: var(--accent-ink); }
-
-  /* ---- request flow ---- */
-  .presets { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 16px; }
-  .preset {
-    appearance: none; cursor: pointer; font-family: ui-monospace, Menlo, monospace;
-    font-size: .78rem; padding: 6px 11px; border-radius: 6px;
-    border: 1px solid var(--line); background: var(--panel); color: var(--ink); transition: all .15s;
-  }
-  .preset:hover { border-color: var(--accent); }
-  .preset.sel { background: var(--accent); border-color: var(--accent); color: #fff; }
-  .preset.err.sel { background: var(--danger); border-color: var(--danger); }
-
-  .flow { list-style: none; margin: 0; padding: 0; }
-  .fstep {
-    display: flex; gap: 12px; align-items: flex-start;
-    padding: 10px 13px; margin-bottom: 5px; border-radius: 9px;
-    border: 1px solid var(--line); background: var(--panel);
-    opacity: .35; transform: translateY(4px);
-    transition: opacity .3s, transform .3s, border-color .3s, background .3s;
-  }
-  .fstep.on { opacity: 1; transform: none; border-color: var(--accent); background: var(--active-bg); }
-  .fstep.stop { border-color: var(--danger); background: color-mix(in srgb, var(--danger) 10%, transparent); opacity: 1; transform: none; }
-  .fstep .icon { flex: 0 0 26px; height: 26px; border-radius: 6px; background: var(--code-bg); display: grid; place-items: center; font-size: .8rem; }
-  .fstep.on .icon { background: var(--accent); color: #fff; }
-  .fstep.stop .icon { background: var(--danger); color: #fff; }
-  .fstep .body { min-width: 0; flex: 1; }
-  .fstep .t { font-weight: 600; font-size: .86rem; }
-  .fstep .d { color: var(--muted); font-size: .78rem; }
-  .fstep .detail {
-    margin-top: 5px; font-family: ui-monospace, Menlo, monospace; font-size: .75rem;
-    background: var(--code-bg); padding: 5px 8px; border-radius: 5px; word-break: break-all;
-  }
-  .layer-tag {
-    font-size: .66rem; font-weight: 700; padding: 1px 6px; border-radius: 4px;
-    background: var(--code-bg); color: var(--muted); margin-left: 6px;
-  }
-
-  pre.out {
-    margin: 0; padding: 12px; border-radius: 8px; background: var(--code-bg);
-    font-size: .76rem; overflow-x: auto; white-space: pre-wrap; word-break: break-all;
-    font-family: ui-monospace, Menlo, monospace; line-height: 1.5;
-  }
-
-  /* ---- annotation explorer ---- */
-  .filters { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 16px; }
-  .chip {
-    appearance: none; cursor: pointer; font-family: inherit; font-size: .78rem; font-weight: 600;
-    padding: 5px 12px; border-radius: 999px; border: 1px solid var(--line);
-    background: var(--panel); color: var(--muted); transition: all .15s;
-  }
-  .chip.sel { background: var(--accent); border-color: var(--accent); color: #fff; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(215px, 1fr)); gap: 10px; }
-  .acard {
-    border: 1px solid var(--line); border-radius: 9px; padding: 12px 13px;
-    background: var(--panel); cursor: pointer; transition: all .18s;
-  }
-  .acard:hover { border-color: var(--accent); transform: translateY(-2px); box-shadow: var(--shadow); }
-  .acard.sel { border-color: var(--accent); background: var(--active-bg); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 15%, transparent); }
-  .acard .name { font-family: ui-monospace, Menlo, monospace; font-weight: 700; font-size: .84rem; color: var(--accent-ink); }
-  .acard .desc { color: var(--muted); font-size: .77rem; margin-top: 3px; }
-  .acard .cat { font-size: .66rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin-top: 6px; }
-
-  .decomp { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 12px 0; }
-  .atom {
-    font-family: ui-monospace, Menlo, monospace; font-size: .8rem; font-weight: 700;
-    padding: 6px 11px; border-radius: 7px; border: 1px solid var(--accent);
-    background: var(--active-bg); color: var(--accent-ink);
-    animation: pop .32s cubic-bezier(.34,1.56,.64,1) backwards;
-  }
-  .atom.base { border-color: var(--muted); background: var(--code-bg); color: var(--ink); }
-  @keyframes pop { from { opacity: 0; transform: scale(.7) translateY(6px); } to { opacity: 1; transform: none; } }
-  .op { color: var(--muted); font-weight: 700; font-size: 1rem; }
-
-  table.mini { width: 100%; border-collapse: collapse; font-size: .8rem; margin-top: 10px; }
-  table.mini th, table.mini td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
-  table.mini th { color: var(--muted); font-weight: 600; font-size: .74rem; }
-  table.mini code { background: var(--code-bg); padding: 1px 5px; border-radius: 4px; }
-
-  .tree { font-family: ui-monospace, Menlo, monospace; font-size: .78rem; line-height: 1.9; }
-  .tree .node { cursor: pointer; padding: 1px 5px; border-radius: 4px; }
-  .tree .node:hover { background: var(--code-bg); }
-  .tree .node.sel { background: var(--accent); color: #fff; }
-  .tree .anno { color: var(--accent-ink); font-weight: 700; }
-  .tree .node.sel .anno { color: #fff; }
-  .tree .cmt { color: var(--muted); }
-  .tree .node.sel .cmt { color: rgba(255,255,255,.85); }
-
-  .usage { font-size: .78rem; color: var(--muted); margin-top: 8px; }
-  .usage code { background: var(--code-bg); padding: 1px 5px; border-radius: 4px; font-size: .95em; }
-  .empty { color: var(--muted); font-size: .84rem; text-align: center; padding: 30px 0; }
+  .waffle { display: grid; grid-template-columns: repeat(40, 1fr); gap: 2px; max-width: 440px; margin: 8px 0 4px; }
+  .waffle i { aspect-ratio: 1; background: color-mix(in srgb, var(--c2) 40%, transparent); }
+  .waffle i.o { background: var(--c1); }
+  .eqs { display: grid; gap: 6px; font-size: 14px; }
+  .eqs div { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .eqs .op { color: var(--muted); font-weight: 700; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; }
+  @media (max-width: 640px) { .grid2 { grid-template-columns: 1fr; } }
+  .grid2 h4, .map h4 { margin: 0 0 6px; font-size: 14px; }
+  .map > div { margin-bottom: 12px; }
+  .map .bean { transition: box-shadow .2s; }
+  .map .bean.lit { box-shadow: 0 0 0 4px var(--hl); }
+  .annos { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+  .annos button[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 2px var(--accent); }
+  .card { background: var(--surface-2); border-radius: var(--r-in); padding: 12px 14px; font-size: 15px; min-height: 4em; }
+  .card p:last-child { margin-bottom: 0; }
 </style>
 </head>
 <body>
-<div class="wrap">
+<main>
 
-<header>
-  <h1>Spring Boot 생명주기 · 요청 흐름 · 어노테이션</h1>
-  <p>
-    <code>com.example.demo</code> 프로젝트 기준 ·
-    개념은 <a href="concept.md"><code>concept.md</code></a>, 실습은 <a href="runbook.md"><code>runbook.md</code></a>
-  </p>
+<header class="cover">
+  <h1>내가 <code>new</code> 하지 않은 객체들</h1>
+  <p class="lede"><code>SpringApplication.run()</code> 한 줄을 실행했을 뿐인데 객체가 만들어지고, 서로 연결되고, URL이 내 메서드에 닿아요. 누가, 언제, 어떤 순서로 하는지 이 프로젝트 콘솔에 실제로 찍힌 로그로 따라가 봐요.</p>
+  <nav class="chips" data-auto></nav>
+  <p class="readtime" data-readtime></p>
 </header>
 
-<div class="tabs" role="tablist">
-  <button class="tab" role="tab" aria-selected="true"  data-panel="p-life">Bean 생명주기</button>
-  <button class="tab" role="tab" aria-selected="false" data-panel="p-req">요청 흐름 (DispatcherServlet)</button>
-  <button class="tab" role="tab" aria-selected="false" data-panel="p-anno">어노테이션 조합</button>
+<!-- ═════════════ 1장 ═════════════ -->
+<h2 id="c1" data-short="누가 만들고 넣나"><span class="step">1장</span>생성자 인자를 지우면 언제 터질까요?</h2>
+<h3>질문</h3>
+<p><code>DataLoader</code>는 앱이 켜질 때 커피 3건을 저장하는 클래스예요. 생성자로 <code>CoffeeRepository</code>를 받아서 그걸로 <code>saveAll()</code>을 불러요.</p>
+<p>이 생성자 인자를 지우면 어떻게 될까요?</p>
+<div class="choices" id="p1">
+  <button data-v="never">안 터져요 — Spring이 알아서 넣어 줘요</button>
+  <button data-v="compile">컴파일할 때 터져요</button>
+  <button data-v="boot">앱을 켤 때 터져요</button>
+  <button data-v="req">첫 요청이 올 때 터져요</button>
+</div>
+<p class="readout" id="p1n">하나를 골라 두면 뒤에서 실제 결과와 비교해 드려요.</p>
+
+<h3>그림 읽는 법</h3>
+<p>먼저 낱말 두 개를 정해 둘게요.</p>
+<ul>
+  <li><b>빈(bean)</b>은 Spring이 대신 만들어 들고 있는 객체예요. 내가 <code>new</code> 하지 않아요.</li>
+  <li><b>컨테이너</b>는 빈을 만들고, 서로 잇고, 앱이 끝날 때 정리하는 Spring의 상자예요. 정식 이름은 ApplicationContext입니다.</li>
+</ul>
+<div class="legend">
+  <span class="bean">DataLoader</span><span><b class="c1">파란 칩</b> — 내가 쓴 클래스</span>
+  <span class="bean c2">구현체</span><span><b class="c2">자주색 칩</b> — Spring이 대신 만들거나 해 주는 것</span>
+  <span class="bean hollow">설계도</span><span><b>속 빈 칩</b> — 아직 객체가 아니에요(설계도 · 인터페이스)</span>
+  <span class="sw boxc"></span><span><b>옅은 바탕 상자</b> — 컨테이너</span>
+  <span class="sw"></span><span><b>작은 공</b> — HTTP 요청 하나</span>
+  <span class="sw line c1"></span><span><b>로그 줄</b> — 이 프로젝트 콘솔에 실제로 찍힌 줄이에요. 왼쪽 막대가 <b class="c1">파랑</b>이면 내 코드가, <b class="c2">자주</b>면 Spring · Tomcat이 찍은 거예요</span>
+  <span class="sw ok"></span><span><b class="ok">초록</b> 정상 · <b class="bad">빨강</b> 실패 · <b class="wait">노랑</b> 아직 준비 전 · <span class="quiet">흐린 회색</span> 로그로 확인 못 한 단계</span>
+</div>
+<p class="small muted">점선 테두리는 3장에서 따로 소개해요. 이 글에서는 한 가지 뜻으로만 써요.</p>
+
+<h3>장면 — 원래는 무엇이 들어오나</h3>
+<figure id="s1">
+  <div class="pair">
+<pre>@Component
+public class DataLoader {
+    private final CoffeeRepository coffeeRepository;
+
+    public DataLoader(<mark>CoffeeRepository coffeeRepository</mark>) {
+        this.coffeeRepository = coffeeRepository;
+    }
+}</pre>
+    <div class="ctr"><span class="ctr-l">컨테이너</span>
+      <div class="row" data-s="0"><span class="bean c2 hollow">CoffeeRepository</span><span class="arr">인터페이스예요. 메서드 본문이 한 줄도 없어요</span></div>
+      <div class="row" data-s="1"><span class="arr">↓ Spring이 실행 중에 구현체를 만들어요</span><span class="bean c2">CoffeeRepository 구현체</span></div>
+      <div class="row" data-s="2"><span class="arr">↓ <b>생성자 인자</b>라는 문으로 넘겨요</span><span class="bean">DataLoader</span></div>
+    </div>
+  </div>
+  <figcaption>내가 만든 구현 클래스는 어디에도 없어요. Spring Data JPA가 실행 중에 만들어 컨테이너에 넣어 둬요(<a href="../basics/05-database.md#8-3-spring-data-jpa">기초 05 · 8-3</a>). <span class="tag fig">그림</span></figcaption>
+</figure>
+<p>컨테이너는 생성자 인자를 읽고 무엇을 넣을지 정해요. <code>/actuator/beans</code>에 물어보면 그대로 나와요. <span class="tag real">실측</span></p>
+<pre>"dataLoader": { "scope": "singleton", "dependencies": [<mark>"coffeeRepository"</mark>] }</pre>
+
+<div class="actions"><button class="primary" id="b1">▶ 인자를 지운 결과 보기</button></div>
+<div class="reveal" id="r1">
+  <div class="kicker">실제로 고쳐서 돌려 본 결과 <span class="tag real">실측</span></div>
+  <div class="big">앱이 켜지기도 전에 터져요</div>
+  <div class="grid2">
+    <div><h4><code>final</code>을 그대로 두면 — 컴파일할 때</h4><pre class="err" data-m="err1"></pre></div>
+    <div><h4><code>final</code>도 떼면 — 앱을 켤 때</h4><pre class="err" data-m="err2"></pre></div>
+  </div>
+  <p data-verdict></p>
 </div>
 
-<!-- ============================ TAB A ============================ -->
-<section class="panel" id="p-life" role="tabpanel">
-  <div class="controls">
-    <button class="btn primary" id="lf-play">▶ 재생</button>
-    <button class="btn" id="lf-step">한 단계 ▸</button>
-    <button class="btn" id="lf-reset">↺ 리셋</button>
-    <span class="hint" id="lf-hint">단계를 직접 클릭해도 된다</span>
-  </div>
+<h3>원리 — 제어가 넘어갔어요</h3>
+<table class="vs">
+  <tr><th></th><th>일반 코드</th><th>Spring</th></tr>
+  <tr><td>객체를 만드는 쪽</td><td class="c1">내가 <code>new</code></td><td class="c2">컨테이너</td></tr>
+  <tr><td>필요한 객체를 넣는 쪽</td><td class="c1">내가 인자로 전달</td><td class="c2">컨테이너가 주입(DI)</td></tr>
+  <tr><td>언제 만들고 언제 치우나</td><td class="c1">내가(또는 GC)</td><td class="c2">컨테이너</td></tr>
+</table>
+<p>이렇게 제어권이 내 코드에서 Spring으로 넘어간 것을 <b>제어의 역전(IoC)</b>, 그 방법을 <b>의존성 주입(DI)</b>이라고 해요. <span class="mark">생성자 인자는 컨테이너에게 "이게 필요해요"라고 알리는 선언입니다.</span> 통로를 지우면 컨테이너는 넣어 줄 근거를 잃어요.</p>
 
-  <div class="split">
+<h3>비교 — 넣어 주는 길은 세 가지예요</h3>
+<div class="multiples">
+  <figure><h3>① 생성자</h3><p class="sub">만들어지는 순간 같이 받아요.</p>
+<pre>private final B b;
+public A(B b) { this.b = b; }</pre>
+    <div class="result"><div><strong class="ok">✓</strong><code>final</code></div><div><strong class="ok">✓</strong>순수 Java 테스트</div></div>
+    <p class="cost"><b>대가</b> — 코드가 조금 길어요(Lombok <code>@RequiredArgsConstructor</code>로 줄여요).</p></figure>
+  <figure><h3>② 필드</h3><p class="sub">일단 만든 <b>뒤</b>에 필드를 채워요(3장 ②).</p>
+<pre>@Autowired private B b;</pre>
+    <div class="result"><div><strong class="bad">✗</strong><code>final</code></div><div><strong class="bad">✗</strong>테스트에 리플렉션 필요</div></div>
+    <p class="cost"><b>대가</b> — 의존이 열 개로 늘어도 티가 안 나요. 생성자에선 아직 <code>null</code>이에요.</p></figure>
+  <figure><h3>③ 세터</h3><p class="sub">만든 뒤 세터로 넣어요.</p>
+<pre>@Autowired
+public void setB(B b) { this.b = b; }</pre>
+    <div class="result"><div><strong class="bad">✗</strong><code>final</code></div><div><strong class="wait">△</strong>테스트</div></div>
+    <p class="cost"><b>대가</b> — 나중에 누가 바꿀 수 있어요.</p></figure>
+</div>
+<p>그래서 생성자 주입을 써요. 순환 참조처럼 설계가 꼬였을 때 끝까지 막아 주는 것도 생성자 주입이에요(펼침). <code>final</code>이면 만들어진 순간 의존이 정해지고 다시 바뀌지 않아요. 생성자가 하나뿐이면 <code>@Autowired</code>도 생략할 수 있어요(Spring 4.3+). <span class="tag fig">그림</span></p>
+<details><summary>펼침: 순환 참조 — A가 B를, B가 A를 생성자로 받으면</summary>
+  <p>둘 다 생성자로 서로를 받으면 어느 쪽도 먼저 만들 수 없어요. 앱이 켜지지 않아요. <span class="tag real">실측 · 런북 실습 9</span></p>
+  <pre class="err" data-m="cycle"></pre>
+  <p>필드 주입으로 바꿔도 똑같이 안 켜져요. Spring Boot 2.6부터 순환 참조는 주입 방식과 상관없이 기본으로 금지예요. 차이는 그 안전장치(<code>spring.main.allow-circular-references</code>)를 켰을 때 드러나요. <span class="tag real">실측</span></p>
+  <table>
+    <tr><th>안전장치 설정</th><th>생성자 주입</th><th>필드 주입</th></tr>
+    <tr><td><code>false</code> (기본)</td><td class="bad">× 기동 실패</td><td class="bad">× 기동 실패</td></tr>
+    <tr><td><code>true</code></td><td class="bad">× 그래도 기동 실패</td><td class="wait">✓ 기동 성공 — 고리가 숨어요</td></tr>
+  </table>
+  <pre class="err" data-m="cycleTrue"></pre>
+  <p>필드 주입은 빈 껍데기를 먼저 만들어 서로 건네줄 수 있어서, 안전장치를 끄면 조용히 통과해요. 생성자 주입은 생성자가 끝나야 객체가 생기니 건네줄 껍데기가 없어요. 누가 설정 한 줄로 안전장치를 꺼도 생성자 주입은 끝까지 고리를 잡아 줘요.</p>
+  <p>앱이 안 켜지는 건 나쁜 게 아니에요. 설계 문제를 배포 전에 알려 주는 신호예요. 처방은 세 가지예요.</p>
+  <ul>
+    <li><code>@Lazy</code>로 한쪽에 대리 객체를 먼저 넣어요 — 실제로 기동은 돼요. 하지만 임시방편이에요.</li>
+    <li><code>allow-circular-references=true</code> — 권하지 않아요. 생성자 주입에는 통하지도 않아요.</li>
+    <li>둘이 함께 쓰는 로직을 <b>제3의 빈</b>으로 빼요(<code>Alpha → Gamma ← Beta</code>) — 근본 해결이에요.</li>
+  </ul>
+</details>
+<details><summary>펼침: 이 프로젝트에서 고친 곳 — ProductService</summary>
+  <p>원래 <code>ProductService</code>에는 <code>@Autowired</code> 필드와 생성자가 같이 있었어요. 생성자가 먼저 값을 넣고, 필드 주입 단계에서 같은 빈을 한 번 더 넣는 중복이었어요. 지금은 이렇게 정리돼 있어요.</p>
+<pre>@Service
+public class ProductService {
+    private final ProductRepository productRepository;   // final
+
+    ProductService(ProductRepository productRepository) { // @Autowired 생략
+        this.productRepository = productRepository;
+    }
+}</pre>
+  <p><code>new CoffeeRepository()</code>는 왜 안 될까요? <code>CoffeeRepository</code>가 인터페이스라서 <code>new</code> 할 클래스가 애초에 없어요.</p>
+</details>
+
+<!-- ═════════════ 2장 ═════════════ -->
+<h2 id="c2" data-short="켜지는 순서"><span class="step">2장</span><code>run()</code> 한 줄 뒤 — 무엇이 먼저 찍힐까요?</h2>
+<h3>질문</h3>
+<p>학습용 빈 <code>StartupOrderRunner</code>는 세 시점에 콘솔에 한 줄씩 찍어요. (A) <code>@PostConstruct</code>, (B) <code>ApplicationRunner</code>, (C) 준비 완료 이벤트예요. Spring Boot도 "Tomcat started"를 찍어요.</p>
+<p>(A), (B), Tomcat started — 콘솔에는 어떤 순서로 찍힐까요?</p>
+<div class="choices" id="p2">
+  <button data-v="a">Tomcat → (A) → (B) — 웹 서버부터 켜고 빈을 만든다</button>
+  <button data-v="b">(A) → Tomcat → (B) — 빈부터 만들고 웹 서버를 켠다</button>
+  <button data-v="c">(B) → (A) → Tomcat — 시작 작업부터 한다</button>
+</div>
+<p class="readout" id="p2n">하나를 골라 두면 뒤에서 실제 결과와 비교해 드려요.</p>
+
+<h3>장면 — 켜지는 길, 네 정거장</h3>
+<figure id="s2">
+  <ol class="rail" id="rail2">
+    <li>설계도 모으기</li>
+    <li>객체 만들기</li>
+    <li class="rail-cut"><span>웹 서버 경계</span></li>
+    <li>Tomcat 켜기</li>
+    <li>시작 작업 · 준비 완료</li>
+  </ol>
+  <div class="panel" id="s2p"></div>
+  <div id="s2w">
+    <div class="waffle" id="waffle" role="img"></div>
+    <div class="legend row"><span><i class="sw box c1"></i>진한 칸 — 우리 프로젝트 빈 <span data-m="beansOurs"></span>개(이 노트 <span data-m="beansThis"></span>개 + 다른 노트의 리포지토리 <span data-m="beansOther"></span>개)</span><span><i class="sw box c2"></i>옅은 칸 — 자동 설정이 올린 빈</span><span>전체 <span data-m="beansTotal"></span>개 <span class="tag real">실측</span></span></div>
+  </div>
+  <figcaption>읽기 쉽게 네 정거장으로 나눴어요. 자세한 10단계는 아래 펼침에 있어요. <span class="tag fig">그림</span></figcaption>
+</figure>
+
+<div class="actions"><button class="primary" id="b2">▶ 콘솔에 찍힌 순서 보기</button></div>
+<div class="reveal" id="r2">
+  <div class="kicker">앱을 켜고 받은 콘솔 출력 <span class="tag real">실측</span></div>
+  <div class="big">(A)가 Tomcat보다 먼저 찍혀요</div>
+  <ol class="log" id="log2"></ol>
+  <p data-verdict></p>
+</div>
+<p>(A)는 웹 서버 경계의 왼쪽에서 찍혔어요. 그때는 웹 서버가 아직 없어요. (B)와 (C)는 오른쪽이에요. 그리고 (B)가 "커피 = 3건"을 봤어요. <code>DataLoader</code>의 <code>@PostConstruct</code>가 이미 끝났다는 증거예요.</p>
+
+<h3>원리 — 훅마다 그때 준비된 것이 달라요</h3>
+<figure>
+  <ol class="rail">
+    <li>설계도 모으기</li>
+    <li class="mine">객체 만들기<br><b>(A)</b> <code>@PostConstruct</code></li>
+    <li class="rail-cut"><span>웹 서버 경계</span></li>
+    <li>Tomcat 켜기</li>
+    <li class="mine"><b>(B)</b> Runner<br><b>(C)</b> 준비 완료</li>
+  </ol>
+  <figcaption>세 훅이 같은 길 위 어디에 있는지 보면 무엇을 해도 되는지가 보여요. <span class="tag fig">그림</span></figcaption>
+</figure>
+<div class="multiples">
+  <figure><h3><code>@PostConstruct</code></h3><p class="sub">그 빈 하나가 준비된 직후</p>
+    <ol class="rail mini"><li class="done">설계</li><li class="on">객체</li><li>서버</li><li>러너</li><li>준비</li></ol>
+    <div class="result"><div><strong class="wait">아직</strong>웹 서버</div><div><strong class="wait">아직</strong>내 프록시(3장)</div></div>
+    <p class="cost"><b>대가</b> — 이 빈 자신의 준비에만 써요. 주입받은 빈은 이미 완성돼 있어요. 여기서 예외가 나면 1장처럼 앱이 안 켜져요.</p></figure>
+  <figure><h3><code>ApplicationRunner</code></h3><p class="sub">모든 빈 + 웹 서버가 준비된 뒤</p>
+    <ol class="rail mini"><li class="done">설계</li><li class="done">객체</li><li class="done">서버</li><li class="on">러너</li><li>준비</li></ol>
+    <div class="result"><div><strong class="ok">✓ 켜짐</strong>웹 서버</div><div><strong class="ok">✓</strong>실행 인자</div></div>
+    <p class="cost"><b>어울리는 일</b> — 앱 차원의 시작 작업이에요. 초기 데이터 넣기가 여기 맞아요. 예외가 나면 앱이 안 켜져요.</p></figure>
+  <figure><h3><code>ApplicationReadyEvent</code></h3><p class="sub">러너까지 다 끝난 뒤</p>
+    <ol class="rail mini"><li class="done">설계</li><li class="done">객체</li><li class="done">서버</li><li class="done">러너</li><li class="on">준비</li></ol>
+    <div class="result"><div><strong class="ok">✓ 켜짐</strong>웹 서버</div><div><strong class="bad">×</strong>실행 인자</div></div>
+    <p class="cost"><b>대가</b> — 알림 · 워밍업 같은 부수 작업에 써요. 그런데 예외를 그냥 던지면 <code>Started</code> 뒤라도 <b class="bad">× 앱이 죽어요</b>. try/catch로 직접 잡아야 해요. <span class="tag real">실측</span></p></figure>
+</div>
+<details><summary>펼침: 준비 완료 리스너에서 예외를 던지면</summary>
+  <p>"이미 다 떴으니 리스너가 실패해도 앱은 돌겠지"라고 생각하기 쉬워요. 일부러 예외를 던지는 리스너를 넣고 띄우면 이렇게 돼요. <code>Started</code>가 찍힌 뒤인데도 <code>Application run failed</code>를 남기고 컨텍스트를 닫아요. 프로세스는 종료 코드 1로 끝나요. <span class="tag real">실측</span></p>
+  <pre class="err" data-m="readyFail"></pre>
+  <p>즉 세 훅 모두 예외를 그냥 던지면 앱이 죽어요.</p>
+</details>
+<p>실행 인자를 받는 건 Runner뿐이에요. <code>--server.port=8081 --greeting-name=hello</code>로 켜면 (B) 아래 줄이 <code>전달된 실행 인자 = <span data-m="args2"></span>개</code>로 바뀌어요. <span class="tag real">실측</span></p>
+<p class="small muted">실무에서는 — <code>DataLoader</code>처럼 앱이 켜질 때 데이터를 넣는 일은 <code>@PostConstruct</code>보다 <code>ApplicationRunner</code>가 성격에 맞아요.</p>
+<details><summary>펼침: 부팅 10단계 원본과 단순화한 부분</summary>
+  <ol>
+    <li>앱 종류 판단 — classpath에 <code>starter-web</code>이 있어서 서블릿 앱으로 정해요</li>
+    <li>Environment 준비 — <code>application.properties</code>, CLI 인자, 환경 변수를 합쳐요</li>
+    <li>ApplicationContext(컨테이너) 생성</li>
+    <li>컴포넌트 스캔 — <code>com.example.demo</code> 아래 전체를 뒤져요. 바깥 패키지(<code>com.other.something</code>)의 <code>@Component</code>는 못 찾아요</li>
+    <li>설계도(BeanDefinition) 등록 — 아직 객체는 없어요</li>
+    <li>자동 설정 적용 — DataSource · JPA · DispatcherServlet 등</li>
+    <li><code>refresh()</code> — 싱글톤 빈을 실제로 만들고 주입해요(3장)</li>
+    <li>내장 Tomcat 기동</li>
+    <li>Runner 실행</li>
+    <li><code>ApplicationReadyEvent</code> 발행</li>
+  </ol>
+  <p>그림의 네 정거장은 읽기 쉽게 나눈 거예요. 실제로는 스캔부터 Tomcat 시작까지 대부분이 <code>refresh()</code> 안에서 일어나요. classpath에 webflux도 있지만 서블릿 앱으로 정해져요.</p>
+<pre>@Component
+public class DataLoader implements ApplicationRunner {   // 권하는 형태
+    private final CoffeeRepository coffeeRepository;
+    public DataLoader(CoffeeRepository coffeeRepository) { this.coffeeRepository = coffeeRepository; }
+    @Override public void run(ApplicationArguments args) {
+        coffeeRepository.saveAll(List.of(new Coffee("Espresso"), new Coffee("Latte"), new Coffee("Cappuccino")));
+    }
+}</pre>
+</details>
+
+<!-- ═════════════ 3장 ═════════════ -->
+<h2 id="c3" data-short="빈의 일생"><span class="step">3장</span>생성자 안에서 의존성은 이미 들어 있을까요?</h2>
+<h3>질문</h3>
+<p>2장의 "객체 만들기" 정거장을 확대해 봐요. 학습용 빈 <code>LifecycleDemoBean</code>은 <code>CoffeeRepository</code>를 생성자로 받아요. 그리고 생성자 안에서 그 값을 찍어요.</p>
+<p>생성자 안에서 찍으면 값이 이미 들어 있을까요? 필드 주입이었다면요?</p>
+<div class="choices" id="p3">
+  <button data-v="a">둘 다 null — 주입은 객체를 만든 뒤에 하니까</button>
+  <button data-v="b">생성자 주입만 들어 있음 — 필드 주입은 null</button>
+  <button data-v="c">둘 다 들어 있음 — 컨테이너가 미리 다 채워 두니까</button>
+</div>
+<p class="readout" id="p3n">하나를 골라 두면 뒤에서 실제 결과와 비교해 드려요.</p>
+
+<h3>장면 — 빈 하나의 정거장</h3>
+<figure id="s3">
+  <ol class="rail" id="rail3">
+    <li>① 생성자</li>
+    <li class="quiet">② 필드 주입</li>
+    <li>③ Aware</li>
+    <li class="quiet">④ 후처리 앞</li>
+    <li>⑤ <code>@Post&shy;Construct</code></li>
+    <li>⑥ after&shy;Properties&shy;Set</li>
+    <li class="quiet">⑦ init&shy;Method</li>
+    <li class="quiet">⑧ 후처리 뒤</li>
+    <li class="rail-cut"><span>사용 가능</span></li>
+    <li>⑨ <code>@Pre&shy;Destroy</code></li>
+    <li>⑩ destroy</li>
+  </ol>
+  <div class="grid2">
     <div>
-      <ol class="steps" id="lf-steps"></ol>
+      <dl class="state" id="st3"></dl>
+      <label class="toggle"><input type="checkbox" id="fld3"> 필드 주입이었다면 <span class="tag fig">그림</span></label>
     </div>
-    <div class="card sticky">
-      <h3 id="lf-title">이 시점의 <code>DataLoader</code></h3>
-      <div id="lf-state"></div>
-      <div class="note" id="lf-note"></div>
-    </div>
+    <ol class="log" id="log3"></ol>
   </div>
-</section>
+  <figcaption>진한 정거장은 로그로 확인한 단계예요. <span class="quiet">흐린 정거장</span>은 이 빈의 로그가 없어서 개념만 그렸어요. 로그의 "1.~6."은 빈이 스스로 붙인 번호라 ①~⑩과 달라요. <span class="tag real">실측</span> 로그 · <span class="tag fig">그림</span> 정거장</figcaption>
+</figure>
 
-<!-- ============================ TAB B ============================ -->
-<section class="panel" id="p-req" role="tabpanel" hidden>
-  <div class="presets" id="rq-presets"></div>
-  <div class="controls">
-    <button class="btn primary" id="rq-send">▶ 요청 보내기</button>
-    <button class="btn" id="rq-reset">↺ 리셋</button>
-    <span class="hint">각 단계가 순서대로 켜진다</span>
+<div class="actions"><button class="primary" id="b3">▶ 결과 보기</button></div>
+<div class="reveal" id="r3">
+  <div class="kicker">생성자 안에서 찍은 로그 <span class="tag real">실측</span></div>
+  <div class="big">생성자 안에서 이미 들어 있어요</div>
+  <pre>[LIFECYCLE] LifecycleDemoBean 1. 생성자 실행 — <mark>coffeeRepository = <span data-m="proxy"></span></mark></pre>
+  <p data-verdict></p>
+</div>
+<p>생성자 주입은 객체가 만들어지는 바로 그 순간에 끝나요. 필드 주입이었다면 ①에서는 아직 <code>null</code>이고 ②에서야 채워져요(이쪽은 돌려 보지 않은 그림이에요). 로그를 보면 <code>@PostConstruct</code>(3)가 <code>afterPropertiesSet</code>(4)보다 먼저라는 것도 알 수 있어요.</p>
+
+<h3>원리 — 프록시라는 겉옷</h3>
+<p><b>프록시</b>는 진짜 객체 앞에 서서 호출을 가로채는 대리 객체예요. 이 글에서는 칩 바깥의 <b>점선 테두리</b>로 그려요. 점선은 이 뜻 하나뿐이에요.</p>
+<figure>
+  <div class="ctr"><span class="ctr-l">컨테이너</span>
+    <div class="row"><span class="k">⑤ 때</span><span class="bean">ProductRepository</span><span class="arr">아직 맨몸이에요</span></div>
+    <div class="row"><span class="k">⑧ 뒤</span><span class="bean proxied">ProductRepository</span><span class="arr">필요한 빈에만 겉옷이 씌워져요</span></div>
+    <div class="row"><span class="k">⑧ 뒤</span><span class="bean">LifecycleDemoBean</span><span class="arr">씌울 이유가 없어서 맨몸 그대로예요</span></div>
   </div>
+  <figcaption>⑧은 "모든 빈을 마지막으로 손보는 단계(BeanPostProcessor)"예요. <code>ProductRepository</code>에 정말 겉옷이 씌워졌는지는 6장에서 실측으로 봐요. <span class="tag fig">그림</span></figcaption>
+</figure>
+<p>⑤ <code>@PostConstruct</code>는 ⑧보다 앞이에요. 그래서 겉옷을 입을 빈이라도 <code>@PostConstruct</code> 안에서는 아직 겉옷이 없어요. <span class="mark">여기서 자기 <code>@Transactional</code> 메서드를 불러도 트랜잭션이 걸리지 않는 이유예요.</span> <a href="../transactions/concept.md#8-2-자기-호출--프록시를-안-거치면-transactional은-없는-것">트랜잭션 노트 8-2</a>에서 이어져요.</p>
 
-  <div class="split">
-    <div><ol class="flow" id="rq-flow"></ol></div>
-    <div class="card sticky">
-      <h3>응답</h3>
-      <pre class="out" id="rq-out">요청을 보내면 여기에 표시된다.</pre>
-      <div class="note" id="rq-note"></div>
-    </div>
+<h3>비교 — 만들 때 순서와 정리할 때 순서</h3>
+<div class="multiples cols-2">
+  <figure><h3>앱을 켤 때</h3><p class="sub">만들어지는 순서</p><ol class="log" id="logC"></ol>
+    <div class="result"><div><strong>① → ③</strong>LifecycleDemoBean 먼저</div><div><span class="tag real">실측</span></div></div>
+    <p class="cost"><code>InitMethodDemoBean</code>이 맨 나중에 만들어져요.</p></figure>
+  <figure><h3>앱을 끌 때</h3><p class="sub">jar로 띄워 Ctrl+C</p><ol class="log" id="logD"></ol>
+    <div class="result"><div><strong>역순</strong>InitMethodDemoBean 먼저</div><div><span class="tag real">실측</span></div></div>
+    <p class="cost">나중에 만든 빈이 먼저 정리돼요.</p></figure>
+</div>
+<p><code>InitMethodDemoBean</code>은 나중에 만들어졌고 먼저 정리됐어요. <b>나중에 등록된 빈부터 정리해요.</b> 이렇게 하면 보통 의존하는 쪽이 의존 대상보다 먼저 사라져요. 의존 대상이 살아 있을 때 안전하게 뒷정리할 수 있어요(이 예의 두 빈은 서로 의존하지 않아요 — 이유는 일반 원리예요). <span class="tag fig">그림</span></p>
+<details><summary>펼침: 단계별 표</summary>
+  <table>
+    <tr><th>단계</th><th>하는 일</th><th>주의</th></tr>
+    <tr><td>① 생성자</td><td>객체 생성. 생성자 주입은 여기서 끝나요</td><td>필드 · 세터 값은 아직 <code>null</code></td></tr>
+    <tr><td>② 주입</td><td><code>@Autowired</code> 필드 · 세터 채우기</td><td></td></tr>
+    <tr><td>③ Aware</td><td>컨테이너 정보 전달(빈 이름 등)</td><td>앱 코드에선 잘 안 써요</td></tr>
+    <tr><td>④ · ⑧ 후처리</td><td>모든 빈 앞뒤로 가공</td><td><code>@Transactional</code> · <code>@Async</code> 프록시는 ⑧</td></tr>
+    <tr><td>⑤ <code>@PostConstruct</code></td><td>주입 직후 초기화</td><td>가장 권하는 초기화 훅</td></tr>
+    <tr><td>⑥ <code>afterPropertiesSet</code></td><td>⑤ 다음</td><td>Spring 인터페이스에 묶여요</td></tr>
+    <tr><td>⑦ <code>initMethod</code></td><td>⑥ 다음</td><td>소스를 못 고치는 외부 라이브러리용</td></tr>
+    <tr><td>⑨ <code>@PreDestroy</code></td><td>종료 시작</td><td>prototype 빈은 불리지 않아요(4장)</td></tr>
+  </table>
+  <p>켤 때 로그에 세 빈이 섞여 찍히는 건 컨테이너가 빈을 하나씩 차례로 만들기 때문이에요. <code>$Proxy146</code>의 숫자는 JVM이 프록시 클래스를 만든 순번이라 빈 수가 바뀌면 달라져요(예전 실행은 <code>$Proxy129</code>). 끌 때 로그는 <code>bootRun</code>에서는 Gradle이 먼저 끝나서 안 보이고, jar로 직접 띄워야 보여요. ⑦의 순서는 이 빈이 아니라 <code>InitMethodDemoBean</code>으로 확인했어요.</p>
+</details>
+
+<!-- ═════════════ 4장 ═════════════ -->
+<h2 id="c4" data-short="하나냐 여럿이냐"><span class="step">4장</span>두 번 부르면 같은 객체일까요?</h2>
+<h3>질문</h3>
+<p><code>/lifecycle/scope</code>는 두 빈을 꺼내 보여 주는 학습용 주소예요. <code>SingletonCounter</code>는 기본 설정(싱글톤) 빈이고, <code>PrototypeCounter</code>는 <code>@Scope("prototype")</code> 빈이에요.</p>
+<p>이 주소를 두 번 부르면 두 빈은 각각 같은 객체일까요?</p>
+<div class="choices" id="p4">
+  <button data-v="a">둘 다 같은 객체</button>
+  <button data-v="b">싱글톤만 같은 객체</button>
+  <button data-v="c">둘 다 매번 새 객체</button>
+</div>
+<p class="readout" id="p4n">하나를 골라 두면 뒤에서 실제 결과와 비교해 드려요.</p>
+<p class="small muted">결과에 나오는 <code>identityHashCode</code>는 JVM이 객체마다 붙이는 번호예요. 같은 객체면 같은 번호예요. <code>ObjectProvider.getObject()</code>는 컨테이너에게 "하나 줘" 하고 그때그때 꺼내는 방법이에요.</p>
+
+<h3>장면 — 요청 두 번</h3>
+<figure id="s4">
+  <div class="row"><span class="sw"></span><span id="s4q">1회차 요청</span></div>
+  <div class="ctr"><span class="ctr-l">컨테이너</span>
+    <div class="row"><span class="k">싱글톤</span><span class="bean">SingletonCounter #1</span><span class="arr" id="s4s">← 1회차가 써요</span></div>
+    <div class="row"><span class="k">프로토타입</span><span class="bean hollow">PrototypeCounter</span><span class="arr">설계도만 들고 있어요</span></div>
   </div>
-</section>
+  <div class="row"><span class="k">상자 밖</span><span id="s4o"></span></div>
+  <figcaption>프로토타입은 꺼낼 때마다 새 객체를 만들어 내주고, 그 뒤로는 컨테이너가 손을 떼요(흐린 칩). 한 번 부를 때 두 번 꺼내요. <span class="tag fig">그림</span></figcaption>
+</figure>
+<div class="actions"><button class="primary" id="b4">▶ 결과 보기</button></div>
+<div class="reveal" id="r4">
+  <div class="kicker">같은 주소를 두 번 부른 결과 <span class="tag real">실측</span></div>
+  <div class="big">싱글톤은 두 번 다 같은 객체예요</div>
+  <table>
+    <tr><th></th><th>1회차</th><th>2회차</th></tr>
+    <tr><td>싱글톤 번호</td><td class="num" data-m="hash"></td><td class="num" data-m="hash"></td></tr>
+    <tr><td>싱글톤 <code>hitCount</code></td><td class="num" data-m="hit0"></td><td class="num" data-m="hit1"></td></tr>
+    <tr><td>프로토타입 두 개가 같은가</td><td><code>false</code></td><td><code>false</code></td></tr>
+  </table>
+  <p data-verdict></p>
+</div>
+<p>싱글톤은 모든 요청과 스레드가 하나를 나눠 써요. 그래서 <code>hitCount</code>가 1 → 2로 쌓였어요. <span class="mark">싱글톤 빈의 필드에 상태를 두면 요청끼리 값이 섞여요.</span></p>
+<figure>
+  <table>
+    <tr><th>순서</th><th><span class="c1">요청 A</span></th><th><span class="c2">요청 B</span></th></tr>
+    <tr><td>1</td><td><code>idCounter</code> 읽기 → 1</td><td><code>idCounter</code> 읽기 → 1</td></tr>
+    <tr><td>2</td><td><code>db.put(1, 노트)</code></td><td><code>db.put(1, 펜)</code></td></tr>
+    <tr><td>3</td><td colspan="2" class="bad">1번 자리에 펜이 노트를 덮어써요</td></tr>
+  </table>
+  <figcaption><code>ProductRepository</code>의 <code>db.put(idCounter++, product)</code>에 두 요청이 동시에 오면 생길 수 있는 일이에요. <code>++</code>는 한 번에 끝나는 동작이 아니에요(<a href="../basics/06-concurrency.md#2-경쟁-조건--400만-번-더했는데-111만">기초 06 · 경쟁 조건</a>). <span class="tag fig">그림</span></figcaption>
+</figure>
+<div class="multiples">
+  <figure><h3>싱글톤</h3><p class="sub">기본값이에요.</p>
+    <div class="row"><span class="bean">#1</span></div>
+    <div class="result"><div><strong>1개</strong>몇 번 불러도</div><div><span class="tag real">실측</span></div></div>
+    <p class="cost"><b>대가</b> — 필드에 상태를 두면 섞여요. 정리 콜백(<code>@PreDestroy</code>)은 불려요.</p></figure>
+  <figure><h3>프로토타입 + <code>ObjectProvider</code></h3><p class="sub">꺼낼 때마다 새로.</p>
+    <div class="row"><span class="bean gone">#1</span><span class="bean gone">#2</span><span class="bean">#3</span><span class="bean">#4</span></div>
+    <div class="result"><div><strong>매번 새것</strong>두 번 부르면 4개</div><div><span class="tag real">실측</span></div></div>
+    <p class="cost"><b>대가</b> — 만들어 건네준 뒤 목록에서 지워요. <code>@PreDestroy</code>를 달아 둔 프로토타입을 2번 만들고 앱을 꺼도 정리 콜백은 <b class="bad">× 0번</b>이에요. 커넥션처럼 정리가 필요한 자원을 두면 안 돼요. <span class="tag real">실측</span></p></figure>
+  <figure><h3>프로토타입을 바로 주입</h3><p class="sub"><code>@Autowired PrototypeCounter c;</code></p>
+    <div class="row"><span class="bean">#1</span><span class="arr">처음 한 번만</span></div>
+    <div class="result"><div><strong>사실상 1개</strong>주입 때 굳어요</div><div><span class="tag fig">그림</span></div></div>
+    <p class="cost"><b>대가</b> — 의도와 달라도 티가 안 나요. 매번 새것이 필요하면 <code>ObjectProvider</code>로 꺼내요.</p></figure>
+</div>
+<details><summary>펼침: 응답 원문과 다른 스코프</summary>
+  <pre data-m="scope1"></pre>
+  <pre data-m="scope2"></pre>
+  <table>
+    <tr><th>스코프</th><th>인스턴스</th><th>쓰임</th></tr>
+    <tr><td><code>singleton</code>(기본)</td><td>컨테이너당 1개</td><td>거의 모든 경우</td></tr>
+    <tr><td><code>prototype</code></td><td>꺼낼 때마다 새로</td><td>상태를 가지는 객체</td></tr>
+    <tr><td><code>request</code></td><td>HTTP 요청당 1개</td><td>요청 범위 데이터</td></tr>
+    <tr><td><code>session</code></td><td>HTTP 세션당 1개</td><td>로그인 정보 등</td></tr>
+  </table>
+  <p>프로토타입 정리 콜백 확인: <code>@PreDestroy</code>를 단 프로토타입 빈 <code>Proto</code>를 두 번 꺼내고 앱을 껐어요. 생성 줄은 2번 찍혔지만 <code>Proto @PreDestroy</code> 줄은 한 번도 없어요. 같은 때 싱글톤 <code>LifecycleDemoBean</code>의 <code>@PreDestroy</code>는 불렸어요. <span class="tag real">실측 · 런북 실습 7</span></p>
+  <pre data-m="protoProbe"></pre>
+</details>
 
-<!-- ============================ TAB C ============================ -->
-<section class="panel" id="p-anno" role="tabpanel" hidden>
-  <div class="split">
-    <div>
-      <div class="filters" id="an-filters"></div>
-      <div class="grid" id="an-grid"></div>
-    </div>
-    <div class="card sticky">
-      <h3 id="an-title">어노테이션을 선택하세요</h3>
-      <div id="an-detail">
-        <p class="hint" style="margin-top:0">
-          카드를 클릭하면 어떤 어노테이션의 조합인지 분해해서 보여준다.
-        </p>
-        <h3 style="margin-top:18px">@Component 계층</h3>
-        <div class="tree" id="an-tree"></div>
-      </div>
-    </div>
-  </div>
-</section>
+<!-- ═════════════ 5장 ═════════════ -->
+<h2 id="c5" data-short="요청이 지나는 길"><span class="step">5장</span>객체를 돌려줬는데 왜 JSON이 올까요?</h2>
+<h3>질문</h3>
+<p><code>GET /api/coffees</code>의 컨트롤러 메서드는 <code>Iterable&lt;Coffee&gt;</code>를 돌려줄 뿐이에요. 그런데 브라우저에는 JSON이 와요.</p>
+<p>그 사이에 무슨 일이 있었을까요?</p>
+<div class="choices" id="p5">
+  <button data-v="view">템플릿을 찾아 HTML로 만들었다</button>
+  <button data-v="json">변환기(Jackson)가 JSON으로 바꿨다</button>
+  <button data-v="str">toString() 결과를 그대로 보냈다</button>
+</div>
+<p class="readout" id="p5n">하나를 골라 두면 뒤에서 실제 결과와 비교해 드려요.</p>
 
+<h3>장면 — 요청 하나가 지나는 관문</h3>
+<p><b>DispatcherServlet</b>은 모든 HTTP 요청이 거치는 Spring의 입구예요. 그림의 회색 띠가 그 안이에요. 관문은 Spring이 맡고, <b class="c1">★컨트롤러</b>만 내가 쓴 코드예요.</p>
+<figure id="s5">
+  <ol class="rail" id="rail5"></ol>
+  <ol class="log" id="log5"></ol>
+  <pre id="res5" class="later"></pre>
+  <figcaption>로그 문장은 실제로 찍힌 그대로예요. 어느 관문에 꽂을지는 우리가 해석한 거예요. <span class="tag real">실측</span> 로그 · <span class="tag fig">그림</span> 관문</figcaption>
+</figure>
+<div class="actions"><button class="primary" id="b5">▶ 결과 보기</button></div>
+<div class="reveal" id="r5">
+  <div class="kicker">요청을 보내고 앱 콘솔에서 본 줄 <span class="tag real">실측</span></div>
+  <div class="big">뷰를 건너뛰고 바로 JSON이 됐어요</div>
+  <pre>TRACE o.s.web.servlet.DispatcherServlet : <mark>No view rendering, null ModelAndView returned.</mark></pre>
+  <p data-verdict></p>
 </div>
 
+<h3>원리 — 반환값 처리에서 길이 갈려요</h3>
+<div class="eqs">
+  <div><code>@RestController</code><span class="op">=</span><code>@Controller</code><span class="op">+</span><code>@ResponseBody</code></div>
+</div>
+<p><code>@ResponseBody</code>가 붙으면 반환값을 "뷰 이름"이 아니라 "응답 본문"으로 다뤄요. 그래서 반환값 처리 관문에서 템플릿 쪽 대신 HttpMessageConverter(Jackson) 쪽으로 가요. "No view rendering"이 바로 그 갈림길에서 찍힌 줄이에요.</p>
+<p>"표 찾기" 관문(HandlerMapping)은 앱이 켜질 때 미리 만들어 둔 URL 표를 봐요. <code>@GetMapping</code>이 하는 일이 곧 이 표에 한 줄을 넣는 거예요. 우리 컨트롤러 4개가 만든 13줄이에요. <span class="tag real">실측</span></p>
+<ol class="log" id="map5"></ol>
+
+<div class="multiples">
+  <figure><h3>① <code>GET /api/coffees</code></h3><p class="sub"><code>@RestController</code></p>
+    <ol class="rail mini"><li class="done">입구</li><li class="done">표</li><li class="done mine">★</li><li class="on">변환기</li><li class="done">응답</li></ol>
+    <div class="result"><div><strong class="ok">200</strong>JSON</div><div><span class="tag real">실측</span></div></div>
+    <p class="cost"><b>갈림길</b> — 반환값 → 메시지 변환기.</p></figure>
+  <figure><h3>② 같은 메서드가 <code>@Controller</code>였다면</h3><p class="sub"><code>@ResponseBody</code>가 없어요</p>
+    <ol class="rail mini"><li class="done">입구</li><li class="done">표</li><li class="done mine">★</li><li class="on">뷰</li><li class="quiet">응답</li></ol>
+    <div class="result"><div><strong class="wait">뷰</strong>템플릿을 찾으러 가요</div><div><span class="tag fig">그림</span></div></div>
+    <p class="cost"><b>갈림길</b> — 반환값을 뷰 이름으로 읽어요. 실행해 보지는 않았어요.</p></figure>
+  <figure><h3>③ <code>GET /nope</code></h3><p class="sub">표에 없는 주소</p>
+    <ol class="rail mini"><li class="done">입구</li><li class="done">표</li><li class="bad">정적×</li><li class="quiet">★</li><li class="done">응답</li></ol>
+    <div class="result"><div><strong class="bad">× 404</strong>상태 코드</div><div><span class="tag real">실측</span></div></div>
+    <p class="cost"><b>갈림길</b> — 우리 컨트롤러 표에 없으면 마지막 후보인 <b>정적 파일 처리기</b>가 받아요. <code>nope</code>이라는 파일도 없어서 404예요. 컨트롤러에는 닿지 못해요.</p></figure>
+</div>
+
+<details><summary>펼침: 관문 10개 전체와 Filter · Interceptor</summary>
+  <ol class="rail">
+    <li>① Tomcat</li><li class="on">② Filter</li><li class="ds">③ Dispatcher­Servlet</li><li class="ds">④ Handler­Mapping</li><li class="ds">⑤ Handler­Adapter</li><li class="ds on">⑥ Interceptor</li><li class="ds">⑦ 인자 변환</li><li class="ds mine">⑧ ★컨트롤러</li><li class="ds">⑨ 반환값 처리</li><li class="ds">⑩ 뒷정리</li>
+  </ol>
+  <table>
+    <tr><th></th><th>Filter (②)</th><th>Interceptor (⑥)</th></tr>
+    <tr><td>소속</td><td>서블릿 표준</td><td>Spring MVC</td></tr>
+    <tr><td>위치</td><td>DispatcherServlet <b>밖</b></td><td>DispatcherServlet <b>안</b></td></tr>
+    <tr><td>아는 것</td><td>요청 · 응답만</td><td>어떤 컨트롤러 메서드가 처리할지</td></tr>
+    <tr><td>쓰임</td><td>인코딩 · CORS · 보안</td><td>인증 · 로깅</td></tr>
+  </table>
+  <p><code>/nope</code>의 404는 "표에서 아무것도 못 찾아서"가 아니에요. ④에는 표가 여러 개 줄 서 있고, 마지막 표가 모든 경로(<code>/**</code>)를 정적 파일 처리기에 이어 둬요. 그 처리기가 파일을 못 찾아 <code>NoResourceFoundException</code>을 던지고, 그게 404로 바뀌어요. 아래 직접 해 보기에서 로그로 볼 수 있어요. <span class="tag real">실측</span></p>
+  <p>⑦ 인자 변환(ArgumentResolver)은 <code>@PathVariable</code> · <code>@RequestBody</code> 같은 쪽지를 보고 실제 값을 만들어 넣어요. <span class="tag fig">그림</span></p>
+</details>
+
+<h3>직접 해 보기 — 요청 골라 보내기</h3>
+<p>요청을 바꾸고 단계를 넘겨 봐요. 응답과 로그는 런북에 기록된 것만 보여 줘요.</p>
+<figure>
+  <div class="seg" id="x5seg">
+    <button data-v="coffees">GET /api/coffees</button>
+    <button data-v="greeting">GET /greeting</button>
+    <button data-v="nope">GET /nope</button>
+  </div>
+  <div id="x5"></div>
+</figure>
+
+<!-- ═════════════ 6장 ═════════════ -->
+<h2 id="c6" data-short="어노테이션 지도"><span class="step">6장</span>@Service와 @Repository는 컨테이너 안에서 똑같을까요?</h2>
+<h3>먼저 — 쪽지 위의 쪽지</h3>
+<p>어노테이션은 컨테이너에게 주는 쪽지예요. 쪽지 위에 쪽지를 붙일 수 있고(메타 어노테이션), Spring은 끝까지 따라 읽어요.</p>
+<div class="pair">
+<pre>@Component  ─┬─ @Service
+             ├─ @Repository
+             ├─ @Controller ── @RestController
+             └─ @Configuration</pre>
+<pre>// @Service 정의를 열어 보면
+<mark>@Component</mark>
+public @interface Service { }</pre>
+</div>
+<p class="small muted">그래서 <code>@Service</code>가 붙은 클래스도 <code>@Component</code>처럼 스캔되고 빈이 돼요. <span class="tag fig">그림</span></p>
+<h3>질문</h3>
+<p><code>ProductService</code>에는 <code>@Service</code>, <code>ProductRepository</code>에는 <code>@Repository</code>가 붙어 있어요. 둘 다 속을 열면 <code>@Component</code>예요. 컨테이너 안에서 두 빈은 똑같은 모습일까요?</p>
+<div class="choices" id="p6">
+  <button data-v="same">똑같다</button>
+  <button data-v="one">둘 중 하나만 원래 클래스와 다르다</button>
+  <button data-v="both">둘 다 원래 클래스와 다르다</button>
+</div>
+<p class="readout" id="p6n">하나를 골라 두면 뒤에서 실제 결과와 비교해 드려요.</p>
+<div class="actions"><button class="primary" id="b6">▶ 컨테이너에 물어보기</button></div>
+<div class="reveal" id="r6">
+  <div class="kicker"><code>/actuator/beans</code>가 알려 준 실제 타입 <span class="tag real">실측</span></div>
+  <div class="big">@Repository 쪽에만 겉옷이 씌워졌어요</div>
+  <div class="ctr"><span class="ctr-l">컨테이너</span>
+    <div class="row"><span class="bean proxied">productRepository</span></div>
+    <div class="row"><span class="bean">productService</span></div>
+  </div>
+  <pre>productRepository    com.example.demo.product.ProductRepository<mark>$$SpringCGLIB$$0</mark>
+productService       com.example.demo.product.ProductService</pre>
+  <p data-verdict></p>
+</div>
+<p>CGLIB는 클래스를 상속해서 프록시를 만드는 도구예요. 이 겉옷은 3장 ⑧에서 씌워져요. 씌우는 쪽은 <code>PersistenceExceptionTranslationPostProcessor</code>이고, DB 예외를 Spring의 공통 예외로 바꿔 줘요. <code>@Service</code>는 표시일 뿐이라 원본 그대로예요.</p>
+
+<h3>조합 공식</h3>
+<div class="eqs">
+  <div><code>@SpringBootApplication</code><span class="op">=</span><code>@Configuration</code><span class="op">+</span><code>@EnableAutoConfiguration</code><span class="op">+</span><code>@ComponentScan</code></div>
+  <div><code>@RestController</code><span class="op">=</span><code>@Controller</code><span class="op">+</span><code>@ResponseBody</code></div>
+  <div><code>@GetMapping</code><span class="op">=</span><code>@RequestMapping(method = GET)</code></div>
+  <div><code>@PostMapping</code><span class="op">=</span><code>@RequestMapping(method = POST)</code></div>
+  <div><code>@RestControllerAdvice</code><span class="op">=</span><code>@ControllerAdvice</code><span class="op">+</span><code>@ResponseBody</code></div>
+</div>
+<p class="small muted">concept 6장의 조합 표예요. <span class="tag fig">그림</span></p>
+
+
+<h3>비교 — <code>@Component</code> 4형제의 진짜 차이</h3>
+<div class="multiples cols-4">
+  <figure><h3><code>@Service</code></h3><p class="sub">덧붙는 기능: <b>없음</b></p>
+    <div class="row"><span class="bean">ProductService</span></div>
+    <div class="result"><div><strong>원본</strong>실제 타입</div><div><span class="tag real">실측</span></div></div>
+    <p class="cost"><b>쓰임</b> — 읽는 사람에게 "비즈니스 로직"이라고 알려 주는 표시예요.</p></figure>
+  <figure><h3><code>@Repository</code></h3><p class="sub">덧붙는 기능: <b>예외 변환</b></p>
+    <div class="row"><span class="bean proxied">ProductRepository</span></div>
+    <div class="result"><div><strong>+CGLIB</strong>타입 이름 끝</div><div><span class="tag real">실측</span></div></div>
+    <p class="cost"><b>주의</b> — ⑧ 객체를 다 만든 뒤 씌워져요. 같은 클래스 안 자기 호출은 겉옷을 안 거쳐요.</p></figure>
+  <figure><h3><code>@Controller</code></h3><p class="sub">덧붙는 기능: <b>URL 표에 올라감</b></p>
+    <div class="row"><span class="bean">RestApiDemoController</span></div>
+    <div class="result"><div><strong>13줄</strong>URL 표(5장)</div><div><span class="tag real">실측</span></div></div>
+    <p class="cost"><b>주의</b> — 켤 때 표에 등록돼요. JSON이 아니라 뷰가 필요하면 <code>@ResponseBody</code>를 빼요.</p></figure>
+  <figure><h3><code>@Configuration</code></h3><p class="sub">덧붙는 기능: <b><code>@Bean</code> 메서드 가로채기</b></p>
+    <div class="row"><span class="bean">LifecycleConfig</span></div>
+    <div class="result"><div><strong>+CGLIB</strong>타입 이름 끝</div><div><span class="tag real">실측</span></div></div>
+    <p class="cost"><b>쓰임</b> — 객체를 만들기 <b>전</b>에 클래스 자체를 바꿔요. <code>@Bean</code>을 여러 번 불러도 같은 객체가 와요.</p></figure>
+</div>
+
+<h3>직접 해 보기 — 한 장 지도</h3>
+<p>지금까지 본 세 그림을 한 장에 모았어요. 어노테이션을 누르면 그 쪽지가 <b>어디서 일하는지</b> 불이 들어와요.</p>
+<figure>
+  <div class="annos" id="annos"></div>
+  <div class="map" id="map">
+    <div><h4>켜지는 길 (2장)</h4>
+      <ol class="rail mini"><li data-id="t-plan">설계도 모으기</li><li data-id="t-make">객체 만들기</li><li data-id="t-tomcat">Tomcat</li><li data-id="t-run">Runner · 준비</li></ol></div>
+    <div><h4>빈 하나의 일생 (3장)</h4>
+      <ol class="rail mini"><li data-id="l-ctor">① 생성자</li><li data-id="l-inject">② 주입</li><li data-id="l-pc">⑤ @PostConstruct</li><li data-id="l-proxy">⑧ 겉옷</li></ol></div>
+    <div><h4>컨테이너 (4장 · 6장)</h4>
+      <div class="ctr nolab"><div class="row"><span class="bean" data-id="b-single">SingletonCounter</span><span class="bean hollow" data-id="b-proto">PrototypeCounter</span><span class="bean" data-id="b-repo">ProductRepository</span></div></div></div>
+    <div><h4>요청이 지나는 길 (5장)</h4>
+      <ol class="rail mini"><li data-id="p-map">표 찾기</li><li data-id="p-arg">인자 변환</li><li data-id="p-ctl" class="mine">★컨트롤러</li><li data-id="p-ret">반환값 처리</li></ol></div>
+  </div>
+  <div class="card" id="annoCard" aria-live="polite">위에서 어노테이션 하나를 눌러 봐요.</div>
+</figure>
+
+<!-- ═════════════ 마무리 ═════════════ -->
+<h2 id="end" data-short="정리"><span class="step">정리</span>세 줄로</h2>
+<ul class="take">
+  <li><b>객체를 만들고 잇는 건 컨테이너예요.</b> 생성자 인자는 "이게 필요해요"라는 선언입니다.</li>
+  <li><b>순서가 곧 규칙이에요.</b> 생성자 → <code>@PostConstruct</code> → 겉옷(프록시) → Tomcat → Runner → 준비 완료. 무엇이 준비됐는지는 "언제냐"에 달려 있어요.</li>
+  <li><b>요청은 DispatcherServlet이 미리 만든 표를 보고 배달해요.</b> <code>@RestController</code>라서 뷰 대신 JSON이 됩니다.</li>
+</ul>
+<details><summary>실측 원본 — 어디서 온 값인가</summary>
+  <table>
+    <tr><th>값</th><th>쓴 곳</th><th>출처</th></tr>
+    <tr><td>컴파일 에러 · NPE 메시지</td><td>1장</td><td>런북 실습 1-A · 1-B</td></tr>
+    <tr><td><code>dependencies: ["coffeeRepository"]</code></td><td>1장</td><td>런북 실습 4</td></tr>
+    <tr><td>기동 로그 6줄</td><td>2장</td><td>런북 실습 3 (<code>[STARTUP]</code> 뒤 공백은 소스대로 1칸)</td></tr>
+    <tr><td>준비 완료 리스너 예외 → 기동 실패</td><td>2장 펼침</td><td>concept 4장</td></tr>
+    <tr><td>실행 인자 2개</td><td>2장</td><td>런북 실습 3 — 런북 서술(출력 원문 없음)</td></tr>
+    <tr><td>빈 <span data-m="beansTotal"></span>개 중 <span data-m="beansOurs"></span>개</td><td>2장</td><td>런북 실습 4 (처음 쓸 때는 400개 중 15개 — 노트가 늘며 바뀜)</td></tr>
+    <tr><td>생명주기 로그(켤 때 7줄 · 끌 때 3줄)</td><td>3장</td><td>런북 실습 2</td></tr>
+    <tr><td>싱글톤 번호 · <code>hitCount</code> · 프로토타입 · 정리 콜백 0번</td><td>4장</td><td>런북 실습 7</td></tr>
+    <tr><td>TRACE 로그 · 응답 JSON · <code>/nope</code> 404 로그</td><td>5장</td><td>런북 실습 6</td></tr>
+    <tr><td>매핑 표 13줄</td><td>5장</td><td>런북 실습 5</td></tr>
+    <tr><td>순환 참조 · 안전장치 켰을 때</td><td>1장 펼침</td><td>런북 실습 9</td></tr>
+    <tr><td><code>/greeting</code> → <code><span data-m="greeting"></span></code> · CLI → <code><span data-m="greetingCli"></span></code></td><td>5 · 6장</td><td>런북 실습 8</td></tr>
+    <tr><td>기본값 <code><span data-m="greetingDefault"></span></code></td><td>6장</td><td>런북 실습 8 — 런북 서술</td></tr>
+    <tr><td>프록시 타입 이름 3개</td><td>6장</td><td>런북 실습 4</td></tr>
+  </table>
+</details>
+<details><summary>그림이 보여 주는 것과 안 보여 주는 것</summary>
+  <ul>
+    <li>3장의 흐린 정거장(②④⑦⑧)은 이 빈의 로그가 없어요. 개념만 그렸어요.</li>
+    <li>로그 줄을 어느 정거장 · 관문에 꽂을지는 우리가 해석한 거예요. 로그 문장 자체만 실측이에요.</li>
+    <li>부팅 네 정거장은 단순화한 그림이에요. 실제로는 대부분 <code>refresh()</code> 안에서 일어나요.</li>
+    <li>"필드 주입이었다면"(3장 토글), "<code>@Controller</code>였다면", "프로토타입을 바로 주입하면"은 돌려 보지 않은 그림이에요.</li>
+    <li>빈 개수와 <code>$Proxy</code> 번호는 노트 코드가 늘면 바뀌어요. 지금 값은 마지막으로 잰 값이에요.</li>
+  </ul>
+</details>
+<div class="links">
+  <a class="chip" href="concept.md">노트 본문 (concept)</a>
+  <a class="chip" href="runbook.md">따라 해 보기 (runbook)</a>
+  <a class="chip" href="../basics/README.md">기초 개념</a>
+  <a class="chip" href="../basics/glossary.md#spring">용어집 · Spring</a>
+</div>
+
+</main>
+<script src="../../visual-kit/kit.js"></script>
 <script>
 'use strict';
+// ───────── 실측 값 (SPEC 6절: 한곳에) ─────────
+const M = {
+  proxy: '$Proxy146',                       // 런북 실습 2 (예전 실행은 $Proxy129)
+  beansTotal: 459, beansOurs: 22, beansThis: 15, beansOther: 7,   // 런북 실습 4
+  args2: 2,
+  hash: 1280821776, hit0: 1, hit1: 2, protoTotal: [2, 4],
+  greeting: 'amita', greetingCli: 'hello-cli', greetingDefault: 'Mirage',
+  err1: 'DataLoader.java:15: error: variable coffeeRepository might not have been initialized',
+  err2: 'APPLICATION FAILED TO START\n...\njava.lang.NullPointerException: Cannot invoke\n  "com.example.demo.coffee.CoffeeRepository.saveAll(java.lang.Iterable)"\n  because "this.coffeeRepository" is null',
+  cycle: 'APPLICATION FAILED TO START\n\nThe dependencies of some of the beans in the application context form a cycle:\n\n┌─────┐\n|  alpha defined in file [.../Alpha.class]\n↑     ↓\n|  beta defined in file [.../Beta.class]\n└─────┘\n\nAction:\n\nRelying upon circular references is discouraged and they are prohibited by default. ...',
+  cycleTrue: 'APPLICATION FAILED TO START\n...\nDespite circular references being allowed, the dependency cycle between beans could not be broken.',
+  readyFail: "... Started DemoApplication in 5.284 seconds (process running for 5.769)\n[STARTUP] (B) ApplicationRunner — 웹 서버 기동 완료. ...\n... ERROR ... o.s.boot.SpringApplication : Application run failed\n\njava.lang.IllegalStateException: ready 리스너에서 일부러 던짐\n... Commencing graceful shutdown. Waiting for active requests to complete\n[LIFECYCLE] LifecycleDemoBean 5. @PreDestroy — 컨테이너 종료 시작",
+  protoProbe: '[PROBE] Proto 생성 ...PrototypeDestroyProbe$Proto@4bc76331\n[PROBE] Proto 생성 ...PrototypeDestroyProbe$Proto@7abe70f7\n[LIFECYCLE] InitMethodDemoBean @Bean(destroyMethod="tearDown") 실행\n[LIFECYCLE] LifecycleDemoBean 5. @PreDestroy — 컨테이너 종료 시작\n[LIFECYCLE] LifecycleDemoBean 6. DisposableBean.destroy() — @PreDestroy 다음',
+  scope1: '1회차 {"singleton": {"instanceId": 1, "identityHashCode": 1280821776, "hitCount": 1},\n "prototype": {"첫번째_instanceId": 1, "두번째_instanceId": 2, "같은객체인가": false, "지금까지_생성된_총개수": 2}}',
+  scope2: '2회차 {"singleton": {"instanceId": 1, "identityHashCode": 1280821776, "hitCount": 2},\n "prototype": {"첫번째_instanceId": 3, "두번째_instanceId": 4, "같은객체인가": false, "지금까지_생성된_총개수": 4}}',
+  logs: {
+    boot: [
+      ['c1', '[STARTUP] (A) @PostConstruct — 컨텍스트 준비 중, 웹 서버 아직 없음'],
+      ['c2', "... Tomcat started on port 8080 (http) with context path '/'"],
+      ['c2', '... Started DemoApplication in 4.652 seconds'],
+      ['c1', '[STARTUP] (B) ApplicationRunner — 웹 서버 기동 완료. DataLoader가 넣은 커피 = 3건'],
+      ['c1', '[STARTUP]     전달된 실행 인자 = 0개'],
+      ['c1', '[STARTUP] (C) ApplicationReadyEvent — 모든 준비 완료, 요청 받을 수 있음'],
+    ],
+    life: [
+      ['c1', '[LIFECYCLE] LifecycleDemoBean 1. 생성자 실행 — coffeeRepository = $Proxy146'],
+      ['c1', '[LIFECYCLE] LifecycleDemoBean 2. BeanNameAware.setBeanName() — 컨테이너가 부여한 이름 = lifecycleDemoBean'],
+      ['c1', '[LIFECYCLE] LifecycleDemoBean 3. @PostConstruct — 의존성 주입 완료 직후'],
+      ['c1', '[LIFECYCLE] LifecycleDemoBean 4. InitializingBean.afterPropertiesSet() — @PostConstruct 다음'],
+      ['c1', '[LIFECYCLE] LifecycleDemoBean 5. @PreDestroy — 컨테이너 종료 시작'],
+      ['c1', '[LIFECYCLE] LifecycleDemoBean 6. DisposableBean.destroy() — @PreDestroy 다음'],
+    ],
+    create: [
+      ['c1', 'LifecycleDemoBean 1. 생성자 실행'],
+      ['c1', 'LifecycleDemoBean 2. BeanNameAware.setBeanName()'],
+      ['c1', 'LifecycleDemoBean 3. @PostConstruct'],
+      ['c1', 'LifecycleDemoBean 4. afterPropertiesSet()'],
+      ['c1', '[STARTUP] (A) @PostConstruct'],
+      ['c1', 'LifecycleConfig @Bean 메서드 호출 — 객체 생성'],
+      ['c1', 'InitMethodDemoBean @Bean(initMethod="setUp") 실행'],
+    ],
+    destroy: [
+      ['c1', 'InitMethodDemoBean @Bean(destroyMethod="tearDown") 실행'],
+      ['c1', 'LifecycleDemoBean 5. @PreDestroy'],
+      ['c1', 'LifecycleDemoBean 6. DisposableBean.destroy()'],
+    ],
+    req: [
+      ['c2', 'TRACE DispatcherServlet : GET "/api/coffees", parameters={}, headers={masked} in DispatcherServlet \'dispatcherServlet\''],
+      ['c2', 'Hibernate: select c1_0.id,c1_0.name from coffee c1_0'],
+      ['c2', 'TRACE DispatcherServlet : No view rendering, null ModelAndView returned.'],
+      ['c2', 'DEBUG DispatcherServlet : Completed 200 OK'],
+    ],
+  },
+  nope: [
+    ['c2', 'TRACE DispatcherServlet : GET "/nope", parameters={}, headers={masked} in DispatcherServlet \'dispatcherServlet\''],
+    ['c2', 'DEBUG SimpleUrlHandlerMapping : Mapped to ResourceHttpRequestHandler [classpath [META-INF/resources/], classpath [resources/], classpath [static/], classpath [public/], ServletContext [/]]'],
+    ['c2', 'DEBUG ResourceHttpRequestHandler : Resource not found for path [nope]'],
+    ['c2', 'DEBUG DefaultHandlerExceptionResolver : Resolved [org.springframework.web.servlet.resource.NoResourceFoundException: No static resource nope.]'],
+    ['c2', 'DEBUG DispatcherServlet : Completed 404 NOT_FOUND, headers={masked}'],
+  ],
+  json: '[{"id":"a3e02eaf-...","name":"Espresso"},\n {"id":"98671472-...","name":"Latte"},\n {"id":"5728ae2a-...","name":"Cappuccino"}]',
+  mapping: [   // 런북 실습 5 (클래스 이름순, 패키지 뗌)
+    '{GET [/greeting]}              GreetingController#getGreeting()',
+    '{DELETE [/api/coffees/{id}]}   RestApiDemoController#deleteCoffee(String)',
+    '{GET [/api/coffees/{id}]}      RestApiDemoController#getCoffeeById(String)',
+    '{GET [/api/coffees]}           RestApiDemoController#getCoffees()',
+    '{POST [/api/coffees]}          RestApiDemoController#postCoffee(Coffee)',
+    '{PUT [/api/coffees/{id}]}      RestApiDemoController#putCoffee(String, Coffee)',
+    '{GET [/lifecycle/bean-info]}   LifecycleController#beanInfo()',
+    '{GET [/lifecycle/beans]}       LifecycleController#beans()',
+    '{GET [/lifecycle/scope]}       LifecycleController#scope()',
+    '{GET [/note]}                  ProductController#getNote()',
+    '{GET [/products/{productId}]}  ProductController#getProduct(int)',
+    '{GET [/productsDetail/{productId}]} ProductController#getProductDetail(int)',
+    '{POST [/products]}             ProductController#saveProduct(Product)',
+  ],
+};
 
-/* ===================== tabs ===================== */
-document.querySelectorAll('.tab').forEach(function (t) {
-  t.addEventListener('click', function () {
-    document.querySelectorAll('.tab').forEach(function (x) { x.setAttribute('aria-selected', 'false'); });
-    document.querySelectorAll('.panel').forEach(function (p) { p.hidden = true; });
-    t.setAttribute('aria-selected', 'true');
-    document.getElementById(t.dataset.panel).hidden = false;
-  });
+const $ = Kit.$, $$ = Kit.$$;
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const fillLog = (sel, lines) => { $(sel).innerHTML = lines.map(([k, t]) => `<li data-k="${k}">${esc(t)}</li>`).join(''); return Kit.log(sel); };
+$$('[data-m]').forEach((e) => { e.textContent = M[e.dataset.m]; });
+const josaWas = (l) => Kit.josa(l, '이었어요', '였어요');
+
+// ───────── 1장 ─────────
+const q1 = Kit.predict('#p1', {
+  answer: 'compile', note: '#p1n', picked: '좋아요. 장면 뒤에서 확인해요.',
+  right: '예측한 “컴파일할 때”가 맞았어요. final을 그대로 두면 그래요.',
+  wrong: (q) => q.value === 'boot' ? '예측한 “앱을 켤 때”도 맞았어요. final까지 떼면 그래요.'
+    : `예측은 “${q.label}”${josaWas(q.label)}. 실제로는 그보다 일찍 터져요.`,
 });
-
-/* ===================================================================
-   TAB A — Bean lifecycle
-   =================================================================== */
-var LIFE = [
-  {
-    n: 1, label: '인스턴스화 (생성자)', sub: 'new DataLoader(coffeeRepository)',
-    phase: 'init',
-    state: { repo: 'SimpleJpaRepository 프록시', repoOk: true, name: '(아직 없음)', usable: false },
-    note: '<strong>생성자 주입은 여기서 이미 끝난다.</strong> 컨테이너가 <code>CoffeeRepository</code> 빈을 찾아 인자로 넘겨준 뒤 <code>new</code>를 호출한다. 인자를 없애면 이 통로 자체가 사라진다.'
-  },
-  {
-    n: 2, label: '의존성 주입 (필드 · 세터)', sub: '@Autowired 필드가 채워지는 시점',
-    phase: 'init',
-    state: { repo: 'SimpleJpaRepository 프록시', repoOk: true, name: '(아직 없음)', usable: false },
-    note: '<code>@Autowired</code> <b>필드</b> 주입이었다면 1단계에서는 <code>null</code>이었다가 <b>여기서야</b> 값이 들어온다. 생성자 주입과의 결정적 차이.'
-  },
-  {
-    n: 3, label: 'Aware 콜백', sub: 'BeanNameAware.setBeanName()', hook: 'Aware',
-    phase: 'init',
-    state: { repo: 'SimpleJpaRepository 프록시', repoOk: true, name: 'dataLoader', usable: false },
-    note: '컨테이너가 자기 정보를 빈에게 알려준다. 빈 이름은 <b>클래스명 첫 글자를 소문자로</b> 바꾼 것이다.'
-  },
-  {
-    n: 4, label: 'BeanPostProcessor.before', sub: 'postProcessBeforeInitialization()',
-    phase: 'init',
-    state: { repo: 'SimpleJpaRepository 프록시', repoOk: true, name: 'dataLoader', usable: false },
-    note: '<b>모든 빈</b>에 대해 호출되는 확장 지점. <code>@Value</code>, <code>@PostConstruct</code> 처리도 사실 이 메커니즘 위에 얹혀 있다.'
-  },
-  {
-    n: 5, label: '@PostConstruct', sub: 'loadData() — 커피 3건 저장', hook: '@PostConstruct',
-    phase: 'init',
-    state: { repo: 'SimpleJpaRepository 프록시', repoOk: true, name: 'dataLoader', usable: false },
-    note: '<strong>DataLoader.loadData()가 실행되는 지점.</strong> 주입이 끝났으므로 <code>coffeeRepository</code>를 안전하게 쓸 수 있다. 인자 없는 생성자였다면 <b>여기서 NPE</b>가 난다.'
-  },
-  {
-    n: 6, label: 'InitializingBean.afterPropertiesSet()', sub: '@PostConstruct 다음',
-    phase: 'init',
-    state: { repo: 'SimpleJpaRepository 프록시', repoOk: true, name: 'dataLoader', usable: false },
-    note: 'Spring 인터페이스에 직접 결합되므로 앱 코드에서는 <code>@PostConstruct</code>를 쓰는 편이 낫다.'
-  },
-  {
-    n: 7, label: '@Bean(initMethod)', sub: '자바 설정으로 지정한 초기화',
-    phase: 'init',
-    state: { repo: 'SimpleJpaRepository 프록시', repoOk: true, name: 'dataLoader', usable: false },
-    note: '<b>내가 소스를 수정할 수 없는 외부 라이브러리</b> 클래스에 초기화 훅을 걸 때 쓴다. 어노테이션을 붙일 수 없으니 설정에서 지정하는 것.'
-  },
-  {
-    n: 8, label: 'BeanPostProcessor.after', sub: '★ AOP 프록시가 여기서 씌워진다', badge: 'proxy',
-    phase: 'init',
-    state: { repo: 'SimpleJpaRepository 프록시', repoOk: true, name: 'dataLoader', usable: false, proxy: true },
-    note: '<strong>@Transactional · @Async 프록시가 만들어지는 지점.</strong> <code>@PostConstruct</code>(5단계)는 이보다 <b>앞</b>이라, 거기서 자기 <code>@Transactional</code> 메서드를 호출해도 트랜잭션이 걸리지 않는다.<br><br>실측: <code>ProductRepository</code>는 <code>@Repository</code> 때문에 <code>$$SpringCGLIB$$0</code> 프록시가 붙지만, <code>@Service</code>인 <code>ProductService</code>는 원본 그대로다.'
-  },
-  {
-    n: 9, label: '사용 가능', sub: '요청을 처리하는 정상 상태', divider: true,
-    phase: 'ready',
-    state: { repo: 'SimpleJpaRepository 프록시', repoOk: true, name: 'dataLoader', usable: true },
-    note: '이후 <code>ApplicationRunner</code> → <code>ApplicationReadyEvent</code> 순으로 실행된다. 이때는 <b>웹 서버까지 기동 완료</b>된 상태다.'
-  },
-  {
-    n: 10, label: '@PreDestroy', sub: '컨테이너 종료 시작', hook: '@PreDestroy',
-    phase: 'destroy',
-    state: { repo: 'SimpleJpaRepository 프록시', repoOk: true, name: 'dataLoader', usable: false },
-    note: '<b>prototype 스코프 빈은 이 콜백을 받지 못한다.</b> 컨테이너가 만들어주기만 하고 이후 관리하지 않기 때문이다.'
-  },
-  {
-    n: 11, label: 'DisposableBean.destroy()', sub: '생성의 역순으로 소멸',
-    phase: 'destroy',
-    state: { repo: '(정리됨)', repoOk: false, name: 'dataLoader', usable: false },
-    note: '소멸은 <b>생성의 역순</b>이다. 나중에 만들어진 빈이 먼저 정리돼야, 그것이 의존하던 빈이 살아 있는 상태에서 안전하게 뒷정리할 수 있다.'
-  }
-];
-
-var lfIdx = -1, lfTimer = null;
-var lfSteps = document.getElementById('lf-steps');
-
-LIFE.forEach(function (s, i) {
-  if (s.divider) {
-    var d = document.createElement('div');
-    d.className = 'divider-label';
-    d.textContent = '준비 완료';
-    lfSteps.appendChild(d);
-  }
-  var li = document.createElement('li');
-  li.className = 'step phase-' + s.phase;
-  li.dataset.i = i;
-  li.innerHTML =
-    '<span class="num">' + s.n + '</span>' +
-    '<div class="label">' + s.label +
-      (s.hook ? '<span class="badge hook">' + s.hook + '</span>' : '') +
-      (s.badge === 'proxy' ? '<span class="badge proxy">프록시</span>' : '') +
-    '</div>' +
-    '<div class="sub mono">' + s.sub + '</div>';
-  li.addEventListener('click', function () { lfStop(); lfGo(i); });
-  lfSteps.appendChild(li);
+new Kit.Stepper('#s1', {
+  steps: ['컨테이너가 설계도를 봐요. CoffeeRepository는 인터페이스예요.', 'Spring이 실행 중에 구현체를 만들어요.', 'DataLoader를 만들면서 생성자 인자로 넘겨요.'],
+  onStep: (i) => $$('#s1 [data-s]').forEach((r) => r.classList.toggle('later', +r.dataset.s > i)),
 });
+$('#b1').addEventListener('click', () => q1.reveal('#r1', '어느 쪽이든 <b>첫 요청까지 가지 않아요.</b> 통로가 사라진 걸 컴파일러나 컨테이너가 먼저 알아채요. 빨리 터질수록 고치기 쉬워요.'));
 
-function lfRender() {
-  document.querySelectorAll('#lf-steps .step').forEach(function (el) {
-    var i = +el.dataset.i;
-    el.classList.toggle('active', i === lfIdx);
-    el.classList.toggle('done', i < lfIdx);
-  });
-  var box = document.getElementById('lf-state');
-  var note = document.getElementById('lf-note');
-  if (lfIdx < 0) {
-    box.innerHTML = '<p class="hint" style="margin:0">재생을 누르거나 단계를 클릭하면 그 시점의 객체 상태가 표시된다.</p>';
-    note.innerHTML = '<code>DataLoader</code>는 <code>@Component</code>가 붙어 컨테이너가 관리한다. 아래 단계는 그 빈 하나에 대해 벌어지는 일이다.';
-    return;
-  }
-  var s = LIFE[lfIdx];
-  box.innerHTML =
-    row('단계', s.n + ' / ' + LIFE.length) +
-    row('coffeeRepository', s.state.repo, s.state.repoOk ? 'ok' : 'null') +
-    row('빈 이름', s.state.name) +
-    row('AOP 프록시', s.state.proxy ? '적용됨' : '아직 없음', s.state.proxy ? 'ok' : 'null') +
-    row('요청 처리', s.state.usable ? '가능' : '불가', s.state.usable ? 'ok' : 'null');
-  note.innerHTML = s.note;
-  note.className = 'note' + (s.phase === 'destroy' ? ' warn' : '');
-}
-function row(k, v, cls) {
-  return '<div class="state-row"><span class="k">' + k + '</span>' +
-         '<span class="v ' + (cls || '') + '">' + v + '</span></div>';
-}
-function lfGo(i) {
-  lfIdx = Math.max(-1, Math.min(LIFE.length - 1, i));
-  lfRender();
-  var el = document.querySelector('#lf-steps .step[data-i="' + lfIdx + '"]');
-  if (el) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-}
-function lfStop() {
-  clearInterval(lfTimer); lfTimer = null;
-  document.getElementById('lf-play').textContent = '▶ 재생';
-}
-document.getElementById('lf-play').addEventListener('click', function () {
-  if (lfTimer) { lfStop(); return; }
-  if (lfIdx >= LIFE.length - 1) lfIdx = -1;
-  this.textContent = '⏸ 일시정지';
-  lfTimer = setInterval(function () {
-    if (lfIdx >= LIFE.length - 1) { lfStop(); return; }
-    lfGo(lfIdx + 1);
-  }, 1500);
+// ───────── 2장 ─────────
+const q2 = Kit.predict('#p2', { answer: 'b', note: '#p2n', picked: '좋아요. 장면 뒤에서 확인해요.' });
+const waffle = $('#waffle');
+waffle.innerHTML = Array.from({ length: M.beansTotal }, (_, k) => `<i${k < M.beansOurs ? ' class="o"' : ''}></i>`).join('');
+waffle.setAttribute('aria-label', `빈 ${M.beansTotal}개 중 우리가 만든 빈 ${M.beansOurs}개`);
+const S2 = [
+  '<b>설계도 모으기</b> — 컴포넌트 스캔이 <code>com.example.demo</code> 아래에서 <code>@Component</code> 계열을 찾고, 자동 설정이 classpath를 보고 필요한 빈을 더해요. 아직 객체는 없고 "이런 빈을 만들 것"이라는 설계도만 있어요.',
+  '<b>객체 만들기</b> — 설계도가 진짜 객체가 되고 서로 주입돼요. <code>@PostConstruct</code>도 여기서 불려요. 이 안은 3장에서 확대해요.',
+  '<b>Tomcat 켜기</b> — 8080 포트를 열어요. 이제부터 HTTP 요청을 받을 수 있어요.',
+  '<b>시작 작업 · 준비 완료</b> — <code>ApplicationRunner</code>를 실행하고 "준비 완료" 이벤트를 알려요.',
+];
+const rail2 = $$('#rail2 > li:not(.rail-cut)');
+new Kit.Stepper('#s2', {
+  steps: 4,
+  onStep: (i) => {
+    rail2.forEach((li, k) => { li.className = k < i ? 'done' : k === i ? 'on' : ''; });
+    $('#s2p').innerHTML = S2[i];
+    $('#s2w').hidden = i !== 0;
+  },
 });
-document.getElementById('lf-step').addEventListener('click', function () { lfStop(); lfGo(lfIdx + 1); });
-document.getElementById('lf-reset').addEventListener('click', function () { lfStop(); lfGo(-1); });
-lfRender();
+const log2 = fillLog('#log2', M.logs.boot);
+$$('#log2 li')[0].classList.add('hl'); $$('#log2 li')[1].classList.add('hl');
+$('#b2').addEventListener('click', () => q2.reveal('#r2', '빈을 먼저 다 만들고, 그다음 웹 서버를 켜고, 마지막에 시작 작업을 해요.'));
 
-/* ===================================================================
-   TAB B — DispatcherServlet request flow
-   =================================================================== */
-var REQ = [
-  {
-    id: 'coffees', method: 'GET', path: '/api/coffees',
-    handler: 'RestApiDemoController#getCoffees()',
-    rest: true,
-    body: '[\n  {"id":"a3e02eaf-...","name":"Espresso"},\n  {"id":"98671472-...","name":"Latte"},\n  {"id":"5728ae2a-...","name":"Cappuccino"}\n]',
-    status: '200 OK',
-    args: '없음',
-    extra: 'Hibernate: select c1_0.id, c1_0.name from coffee c1_0',
-    note: '<code>DataLoader</code>가 <code>@PostConstruct</code>에서 넣은 3건이 그대로 나온다. 반환된 <code>Iterable&lt;Coffee&gt;</code>를 <b>Jackson</b>이 JSON 배열로 직렬화했다.'
-  },
-  {
-    id: 'coffee-post', method: 'POST', path: '/api/coffees',
-    handler: 'RestApiDemoController#postCoffee(Coffee)',
-    rest: true,
-    body: '{"id":"f1c2...","name":"Flat White"}',
-    status: '200 OK',
-    args: '@RequestBody Coffee coffee  ← 요청 본문 JSON을 객체로 변환',
-    note: '요청 본문의 JSON을 <code>Coffee</code> 객체로 바꾸는 것도 <b>같은 HttpMessageConverter</b>가 반대 방향으로 하는 일이다. <code>Coffee</code>에 <code>@JsonCreator</code>가 붙은 이유 — 생성자가 3개라 어느 것을 쓸지 알려줘야 한다.'
-  },
-  {
-    id: 'greeting', method: 'GET', path: '/greeting',
-    handler: 'GreetingController#getGreeting()',
-    rest: true,
-    body: 'amita',
-    status: '200 OK',
-    args: '없음',
-    note: '<code>@Value("${greeting-name: Mirage}")</code>인데 <b>amita</b>가 나온다. <code>application.properties</code>의 값이 코드의 기본값을 이겼기 때문이다.<br><br>우선순위: <b>CLI 인자 &gt; 환경변수 &gt; properties &gt; 기본값</b>'
-  },
-  {
-    id: 'product', method: 'GET', path: '/products/1',
-    handler: 'ProductController#getProduct(int)',
-    rest: true,
-    body: '(저장된 상품 이름)',
-    status: '200 OK',
-    args: '@PathVariable("productId") int productId  ← URL 경로에서 추출',
-    note: '<code>{productId}</code> 자리의 <code>1</code>을 뽑아 <code>int</code>로 변환한 뒤 인자로 넘긴다. 이 변환을 <b>ArgumentResolver</b>가 담당한다.'
-  },
-  {
-    id: 'notfound', method: 'GET', path: '/nope', err: true,
-    handler: null,
-    body: '{\n  "timestamp": "...",\n  "status": 404,\n  "error": "Not Found",\n  "path": "/nope"\n}',
-    status: '404 Not Found',
-    note: '<b>④ HandlerMapping에서 멈춘다.</b> 등록된 URL 표에 <code>/nope</code>가 없으니 컨트롤러까지 가지도 못한다. 이후 단계는 실행되지 않는다.'
-  }
+// ───────── 3장 ─────────
+const q3 = Kit.predict('#p3', { answer: 'b', note: '#p3n', picked: '좋아요. 장면을 넘겨 보고 확인해요.' });
+fillLog('#log3', M.logs.life);
+const log3 = Kit.log('#log3');
+const rail3 = $$('#rail3 > li:not(.rail-cut)');
+const QUIET3 = [1, 3, 6, 7];
+const LOGN3 = [0, 1, 1, 2, 2, 3, 4, 4, 4, 5, 6];     // 단계별로 보이는 로그 줄 수
+const HL3 = [-1, 0, -1, 1, -1, 2, 3, -1, -1, 4, 5];
+const S3 = [
+  '컨테이너가 설계도를 보고 LifecycleDemoBean을 만들 차례예요.',
+  '① 생성자가 불려요. 생성자 인자로 받은 coffeeRepository를 찍어요.',
+  '② 필드 · 세터 주입 단계예요. 이 빈은 생성자로 다 받아서 할 일이 없어요(로그 없음).',
+  '③ Aware — 컨테이너가 빈 이름을 알려 줘요.',
+  '④ 모든 빈을 한 번씩 손보는 단계(후처리 앞)예요(로그 없음).',
+  '⑤ @PostConstruct — 주입이 끝난 직후 불려요.',
+  '⑥ afterPropertiesSet() — @PostConstruct 다음이에요.',
+  '⑦ @Bean(initMethod) — 이 프로젝트는 다른 빈(InitMethodDemoBean)으로 확인해요.',
+  '⑧ 후처리 뒤 — 필요한 빈에만 프록시를 씌워요. 이 빈은 씌울 이유가 없어요. 이제 사용 가능해요.',
+  '앱을 끄면 ⑨ @PreDestroy가 불려요.',
+  '⑩ DisposableBean.destroy() — 마지막 정리예요.',
 ];
-
-var FLOW = [
-  { icon: '①', t: '내장 Tomcat', d: '소켓 수신 · HTTP 파싱 → HttpServletRequest 생성', layer: '서블릿 컨테이너' },
-  { icon: '②', t: 'Filter Chain', d: '인코딩 · CORS · Spring Security', layer: '서블릿' },
-  { icon: '③', t: 'DispatcherServlet', d: '모든 요청의 단일 진입점 (프론트 컨트롤러)', layer: 'Spring MVC' },
-  { icon: '④', t: 'HandlerMapping', d: '"이 URL은 누가 처리하지?" — 기동 시 만들어둔 표를 조회', layer: 'Spring MVC', showsHandler: true },
-  { icon: '⑤', t: 'HandlerAdapter', d: '찾은 핸들러를 호출 가능한 형태로 변환', layer: 'Spring MVC' },
-  { icon: '⑥', t: 'Interceptor.preHandle', d: '인증 · 인가 · 로깅 (어느 컨트롤러가 처리할지 알고 있음)', layer: 'Spring MVC' },
-  { icon: '⑦', t: 'ArgumentResolver', d: '@PathVariable · @RequestBody 를 실제 값으로 변환', layer: 'Spring MVC', showsArgs: true },
-  { icon: '★', t: '컨트롤러 메서드', d: '내가 작성한 코드가 실행되는 유일한 지점', layer: '내 코드', showsHandler: true, showsExtra: true },
-  { icon: '⑨', t: 'HttpMessageConverter', d: 'Jackson: 반환 객체 → JSON', layer: 'Spring MVC', restOnly: true },
-  { icon: '⑩', t: 'Interceptor.afterCompletion', d: '뒷정리 · 응답 반환', layer: 'Spring MVC' }
-];
-
-var rqSel = REQ[0], rqTimer = null;
-var pres = document.getElementById('rq-presets');
-REQ.forEach(function (r) {
-  var b = document.createElement('button');
-  b.className = 'preset' + (r.err ? ' err' : '') + (r === rqSel ? ' sel' : '');
-  b.textContent = r.method + ' ' + r.path;
-  b.addEventListener('click', function () {
-    rqSel = r;
-    document.querySelectorAll('.preset').forEach(function (x) { x.classList.remove('sel'); });
-    b.classList.add('sel');
-    rqReset();
+let i3 = 0;
+const fld3 = $('#fld3');
+function render3() {
+  const i = i3, field = fld3.checked;
+  rail3.forEach((li, k) => {
+    li.className = (QUIET3.includes(k) ? 'quiet ' : '') + (k < i - 1 ? 'done' : k === i - 1 ? 'on' : '');
   });
-  pres.appendChild(b);
+  log3.show(LOGN3[i], HL3[i] < 0 ? undefined : HL3[i]);
+  if (HL3[i] < 0) $$('#log3 li').forEach((li) => li.classList.remove('hl'));
+  const repo = i === 0 ? '—'
+    : field && i < 3 ? '<b class="wait">null</b> (필드 주입은 ②에서 채워져요)'
+    : `<b class="ok">${esc(M.proxy)}</b> · 들어 있어요`;
+  const rows = [
+    ['coffeeRepository', repo],
+    ['빈 이름', i >= 3 ? 'lifecycleDemoBean' : '<span class="quiet">(아직 몰라요)</span>'],
+    ['프록시', i >= 8 ? '필요 없어서 맨몸이에요' : '<span class="quiet">(아직 판단 전)</span>'],
+    ['요청 처리', i === 8 ? '<b class="ok">가능</b>' : i > 8 ? '<span class="quiet">정리 중</span>' : '<b class="wait">아직 불가</b>'],
+  ];
+  $('#st3').innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
+}
+new Kit.Stepper('#s3', { steps: S3, onStep: (i) => { i3 = i; render3(); } });
+fld3.addEventListener('change', render3);
+fillLog('#logC', M.logs.create);
+fillLog('#logD', M.logs.destroy);
+$('#b3').addEventListener('click', () => q3.reveal('#r3', '생성자 주입은 객체를 만드는 그 순간에 끝나요. 1장에서 생성자 주입을 권한 이유이기도 해요.'));
+
+// ───────── 4장 ─────────
+const q4 = Kit.predict('#p4', { answer: 'b', note: '#p4n', picked: '좋아요. 장면 뒤에서 확인해요.' });
+const proto = (from, to, old) => Array.from({ length: to - from + 1 }, (_, k) =>
+  `<span class="bean${old ? ' gone' : ''}">PrototypeCounter #${from + k}</span>`).join(' ');
+new Kit.Stepper('#s4', {
+  steps: ['1회차 — 싱글톤 하나를 쓰고, 프로토타입은 두 번 꺼내요.', '2회차 — 싱글톤은 같은 것, 프로토타입은 또 새로 두 개.'],
+  onStep: (i) => {
+    $('#s4q').textContent = i ? '2회차 요청' : '1회차 요청';
+    $('#s4s').textContent = i ? '← 2회차도 같은 것을 써요' : '← 1회차가 써요';
+    $('#s4o').innerHTML = i ? proto(1, M.protoTotal[0], true) + ' ' + proto(M.protoTotal[0] + 1, M.protoTotal[1]) : proto(1, M.protoTotal[0]);
+  },
 });
+$('#b4').addEventListener('click', () => q4.reveal('#r4', '프로토타입은 한 번 부를 때마다 새로 두 개씩 만들어져서, 두 번 부르니 모두 4개가 됐어요.'));
 
-var rqFlow = document.getElementById('rq-flow');
-function rqBuild() {
-  rqFlow.innerHTML = '';
-  FLOW.forEach(function (f, i) {
-    var li = document.createElement('li');
-    li.className = 'fstep';
-    li.dataset.i = i;
-    var detail = '';
-    if (f.showsHandler && rqSel.handler) detail = rqSel.handler;
-    if (f.showsArgs && rqSel.args) detail = rqSel.args;
-    if (f.showsExtra && rqSel.extra) detail = rqSel.handler + '\n' + rqSel.extra;
-    li.innerHTML =
-      '<span class="icon">' + f.icon + '</span>' +
-      '<div class="body"><div class="t">' + f.t + '<span class="layer-tag">' + f.layer + '</span></div>' +
-      '<div class="d">' + f.d + '</div>' +
-      (detail ? '<div class="detail">' + detail + '</div>' : '') + '</div>';
-    rqFlow.appendChild(li);
-  });
-}
-function rqReset() {
-  clearTimeout(rqTimer);
-  rqBuild();
-  document.getElementById('rq-out').textContent = '요청을 보내면 여기에 표시된다.';
-  document.getElementById('rq-note').innerHTML =
-    '<code>' + rqSel.method + ' ' + rqSel.path + '</code> 를 보낼 준비가 됐다.';
-  document.getElementById('rq-note').className = 'note';
-}
-function rqSend() {
-  clearTimeout(rqTimer);
-  rqBuild();
-  // 404는 HandlerMapping(index 3)에서 멈춘다
-  var last = rqSel.err ? 3 : FLOW.length - 1;
-  var i = 0;
-  (function tick() {
-    if (i > last) {
-      var out = document.getElementById('rq-out');
-      out.textContent = rqSel.status + '\n\n' + rqSel.body;
-      var note = document.getElementById('rq-note');
-      note.innerHTML = rqSel.note;
-      note.className = 'note' + (rqSel.err ? ' warn' : '');
-      return;
-    }
-    var el = rqFlow.querySelector('.fstep[data-i="' + i + '"]');
-    if (el) {
-      if (rqSel.err && i === last) {
-        el.classList.add('stop');
-        el.querySelector('.body').insertAdjacentHTML('beforeend',
-          '<div class="detail">✕ 일치하는 핸들러 없음 → 여기서 중단, 404 반환</div>');
-      } else {
-        el.classList.add('on');
-      }
-    }
-    i++;
-    rqTimer = setTimeout(tick, 420);
-  })();
-}
-document.getElementById('rq-send').addEventListener('click', rqSend);
-document.getElementById('rq-reset').addEventListener('click', rqReset);
-rqReset();
-
-/* ===================================================================
-   TAB C — Annotation explorer
-   =================================================================== */
-var ANNOS = [
-  { name: '@SpringBootApplication', cat: 'stereo', desc: '애플리케이션 진입점',
-    parts: ['@Configuration', '@EnableAutoConfiguration', '@ComponentScan'],
-    used: 'DemoApplication.java',
-    detail: '<code>@ComponentScan</code>이 <b>이 클래스가 있는 패키지와 그 하위 전체</b>를 스캔한다. <code>com.example.demo</code>에 있으므로 <code>coffee</code>·<code>product</code>·<code>lifecycle</code>이 모두 포함된다. 바깥 패키지에 <code>@Component</code>를 두면 등록되지 않는다.' },
-  { name: '@RestController', cat: 'stereo', desc: 'JSON을 반환하는 컨트롤러',
-    parts: ['@Controller', '@ResponseBody'],
-    used: 'RestApiDemoController, GreetingController, ProductController, LifecycleController',
-    detail: '<code>@ResponseBody</code>가 없으면 반환한 <code>String</code>이 <b>뷰 이름</b>으로 해석되어 템플릿을 찾으러 간다. 있으면 <code>HttpMessageConverter</code>를 태워 <b>응답 본문 자체</b>로 쓴다.<br><br>실측 로그: <code>No view rendering, null ModelAndView returned</code>' },
-  { name: '@Controller', cat: 'stereo', desc: '웹 요청 처리 (뷰 반환)',
-    parts: ['@Component'], plus: '핸들러 매핑 대상이 됨',
-    detail: '<code>@Component</code>와 등록 방식은 같지만, <code>HandlerMapping</code>이 이 어노테이션을 보고 <b>URL 매핑 표를 만든다</b>는 실제 기능 차이가 있다.' },
-  { name: '@Service', cat: 'stereo', desc: '비즈니스 로직 계층',
-    parts: ['@Component'], plus: '없음 (순수 마커)',
-    used: 'ProductService',
-    detail: '<b>기능 차이가 전혀 없다.</b> <code>@Component</code>로 바꿔도 똑같이 동작한다. 존재 이유는 코드를 읽는 사람에게 계층을 알려주는 것.<br><br>실측: <code>/actuator/beans</code>에서 <code>ProductService</code>는 프록시 없이 <code>com.example.demo.product.ProductService</code> 원본 그대로다.' },
-  { name: '@Repository', cat: 'stereo', desc: '데이터 접근 계층',
-    parts: ['@Component'], plus: '예외 변환 (JDBC/JPA 예외 → DataAccessException)',
-    used: 'ProductRepository',
-    detail: '<b>스테레오타입 중 유일하게 실질적 기능이 붙는다.</b> <code>PersistenceExceptionTranslationPostProcessor</code>가 프록시를 씌워 벤더별 예외를 Spring 공통 예외로 바꿔준다.<br><br>실측 증거: <code>ProductRepository</code>의 실제 타입은 <code>ProductRepository$$SpringCGLIB$$0</code> — 프록시가 붙어 있다. 같은 계열인 <code>@Service</code>에는 없다.' },
-  { name: '@Configuration', cat: 'stereo', desc: '자바 기반 설정 클래스',
-    parts: ['@Component'], plus: '@Bean 메서드 프록시',
-    used: 'LifecycleConfig',
-    detail: '<code>@Bean</code> 메서드를 여러 번 호출해도 <b>같은 인스턴스</b>를 돌려주도록 CGLIB이 가로챈다.<br><br>실측: <code>LifecycleConfig$$SpringCGLIB$$0</code>' },
-  { name: '@Component', cat: 'stereo', desc: '가장 기본이 되는 빈 등록',
-    parts: [], base: true,
-    used: 'DataLoader, LifecycleDemoBean, SingletonCounter, StartupOrderRunner',
-    detail: '모든 스테레오타입의 뿌리. Java 어노테이션은 <b>다른 어노테이션 위에 겹쳐 붙일 수 있고(메타 어노테이션)</b> Spring이 이를 재귀적으로 인식하기 때문에 <code>@Service</code> 같은 파생이 성립한다.' },
-
-  { name: '@GetMapping', cat: 'map', desc: 'GET 요청 매핑',
-    parts: ['@RequestMapping(method = GET)'],
-    used: 'getCoffees(), getGreeting(), getProduct()',
-    detail: '<code>HandlerMapping</code>의 URL 표에 한 줄을 등록하는 일을 한다. <code>/actuator/mappings</code>로 그 표를 직접 볼 수 있다.' },
-  { name: '@PostMapping', cat: 'map', desc: 'POST 요청 매핑', parts: ['@RequestMapping(method = POST)'], used: 'postCoffee(), saveProduct()' },
-  { name: '@RequestMapping', cat: 'map', desc: '클래스/메서드 공통 경로', parts: [], base: true,
-    used: '@RequestMapping("/api"), @RequestMapping("/greeting")',
-    detail: '클래스에 붙이면 <b>공통 접두어</b>가 된다. <code>@RequestMapping("/api")</code> + <code>@GetMapping("/coffees")</code> = <code>/api/coffees</code>' },
-  { name: '@RestControllerAdvice', cat: 'map', desc: '전역 예외 처리', parts: ['@ControllerAdvice', '@ResponseBody'],
-    detail: '컨트롤러 전체에서 발생한 예외를 한 곳에서 잡아 JSON 응답으로 바꾼다. <code>@ExceptionHandler</code>와 함께 쓴다.' },
-
-  { name: '@PathVariable', cat: 'param', desc: 'URL 경로에서 값 추출', parts: [], base: true,
-    used: '/coffees/{id} → getCoffeeById(String id)',
-    detail: '<code>/api/coffees/{id}</code>의 <code>{id}</code> 자리 값을 뽑는다. 변환은 <b>ArgumentResolver</b>가 한다.' },
-  { name: '@RequestBody', cat: 'param', desc: '요청 본문 JSON → 객체', parts: [], base: true,
-    used: 'postCoffee(@RequestBody Coffee coffee)',
-    detail: '<code>HttpMessageConverter</code>가 <b>응답과 반대 방향</b>으로 동작한다. <code>Coffee</code>에 <code>@JsonCreator</code>/<code>@JsonProperty</code>가 필요한 이유 — 생성자가 3개라 Jackson에게 어느 것을 쓸지 알려줘야 한다.' },
-  { name: '@RequestParam', cat: 'param', desc: '쿼리스트링 / 폼 값', parts: [], base: true,
-    detail: '<code>?name=latte</code> 같은 쿼리 파라미터. <code>required</code>·<code>defaultValue</code> 지정 가능.' },
-  { name: '@ModelAttribute', cat: 'param', desc: '쿼리·폼을 객체로 바인딩', parts: [], base: true },
-
-  { name: '@Value', cat: 'config', desc: '프로퍼티 값 하나 주입', parts: [], base: true,
-    used: 'GreetingController: @Value("${greeting-name: Mirage}")',
-    detail: '콜론 뒤가 <b>기본값</b>이다. <code>application.properties</code>에 <code>greeting-name=amita</code>가 있어 실제로는 <code>amita</code>가 주입된다.<br><br>우선순위: <b>CLI 인자 &gt; 환경변수 &gt; properties &gt; 기본값</b>' },
-  { name: '@ConfigurationProperties', cat: 'config', desc: '여러 값을 객체로 묶어 주입', parts: [], base: true,
-    detail: '<code>@Value</code>를 여러 개 쓰는 대신 접두어로 한 번에 바인딩한다. <b>타입 안전</b>하고 값이 많을 때 유리하다.' },
-  { name: '@Profile', cat: 'config', desc: '특정 프로파일에서만 등록', parts: [], base: true,
-    detail: '<code>@Profile("dev")</code>면 dev 프로파일일 때만 빈으로 등록된다. 개발/운영 설정 분리에 쓴다.' },
-  { name: '@ConditionalOnMissingBean', cat: 'config', desc: '조건부 등록', parts: [], base: true,
-    detail: '<b>자동 설정의 핵심 도구.</b> "사용자가 직접 만든 빈이 없을 때만 기본값을 등록"하는 식으로 동작해, 내가 빈을 정의하면 자동 설정이 알아서 물러난다.' },
-
-  { name: '@Autowired', cat: 'di', desc: '의존성 주입 지시', parts: [], base: true,
-    used: 'ProductService, ProductController (필드)',
-    detail: '<b>생성자가 하나뿐이면 생략할 수 있다</b> (Spring 4.3+). <code>DataLoader</code>가 <code>@Autowired</code> 없이도 주입받는 이유.<br><br>⚠️ <code>ProductService</code>는 <code>@Autowired</code> 필드와 생성자를 <b>둘 다</b> 갖고 있다 — 생성자가 먼저 채우고 필드 주입이 같은 값을 한 번 더 덮어쓰는 중복이다.' },
-  { name: '@Qualifier', cat: 'di', desc: '같은 타입 빈이 여럿일 때 지정', parts: [], base: true },
-  { name: '@Primary', cat: 'di', desc: '기본으로 선택될 빈', parts: [], base: true },
-  { name: '@Lazy', cat: 'di', desc: '실제 사용 시점까지 생성 미룸', parts: [], base: true,
-    detail: '순환참조 <b>임시 회피</b>에도 쓰이지만 설계 문제는 그대로 남는다. 근본 해결은 공통 로직을 제3의 빈으로 분리하는 것.' },
-  { name: '@Bean', cat: 'di', desc: '메서드 반환값을 빈으로 등록', parts: [], base: true,
-    used: 'LifecycleConfig#initMethodDemoBean(), #prototypeCounter()',
-    detail: '<code>@Component</code>가 "이 클래스를 스캔해서 등록해줘"라면 <code>@Bean</code>은 "이 메서드가 반환하는 객체를 등록해줘"다. <b>내가 소스를 수정할 수 없는 외부 라이브러리</b> 클래스를 빈으로 올릴 때 쓴다.' },
-
-  { name: '@PostConstruct', cat: 'life', desc: '주입 완료 직후 초기화', parts: [], base: true,
-    used: 'DataLoader.loadData(), LifecycleDemoBean, StartupOrderRunner',
-    detail: '<code>jakarta.annotation</code> 표준이라 Spring에 결합되지 않는다. <b>가장 권장되는 초기화 훅.</b><br><br>⚠️ AOP 프록시가 씌워지기 <b>전</b>에 실행되므로 여기서 자기 <code>@Transactional</code> 메서드를 호출해도 트랜잭션이 걸리지 않는다.' },
-  { name: '@PreDestroy', cat: 'life', desc: '소멸 직전 콜백', parts: [], base: true,
-    used: 'LifecycleDemoBean',
-    detail: '<b>prototype 스코프 빈은 호출되지 않는다.</b> 컨테이너가 만들어주기만 하고 이후 관리하지 않기 때문.' },
-  { name: '@Scope', cat: 'life', desc: '빈 스코프 지정', parts: [], base: true,
-    used: 'LifecycleConfig#prototypeCounter()',
-    detail: '기본은 <code>singleton</code>. <code>prototype</code>은 꺼낼 때마다 새 인스턴스를 만든다.<br><br>⚠️ prototype 빈을 싱글톤에 <b>직접 주입하면</b> 주입 시점의 인스턴스가 굳어버린다. 매번 새로 받으려면 <code>ObjectProvider</code>를 써야 한다.' },
-  { name: '@Transactional', cat: 'life', desc: '트랜잭션 경계', parts: [], base: true,
-    detail: '<b>프록시 기반</b>이라 두 가지 함정이 있다.<br>① 같은 클래스 안에서 <code>this.method()</code>로 직접 호출하면 프록시를 안 거쳐 <b>동작하지 않는다</b> (자기호출 문제)<br>② <code>@PostConstruct</code>에서 호출해도 아직 프록시가 없어 동작하지 않는다' },
-  { name: '@Entity', cat: 'life', desc: 'JPA 엔티티 매핑', parts: [], base: true,
-    used: 'Coffee',
-    detail: '<b>Spring 어노테이션이 아니라 <code>jakarta.persistence</code> 표준이다.</b> 엔티티는 빈이 아니다 — 요청마다 새로 만들어지는 데이터 운반체이지 컨테이너가 관리할 기능 제공자가 아니다.' }
-];
-
-var CATS = [
-  { id: 'all',    label: '전체' },
-  { id: 'stereo', label: '스테레오타입' },
-  { id: 'map',    label: '매핑' },
-  { id: 'param',  label: '파라미터' },
-  { id: 'config', label: '설정' },
-  { id: 'di',     label: '주입' },
-  { id: 'life',   label: '생명주기' }
-];
-
-var anCat = 'all', anSel = null;
-var anFilters = document.getElementById('an-filters');
-CATS.forEach(function (c) {
-  var b = document.createElement('button');
-  b.className = 'chip' + (c.id === 'all' ? ' sel' : '');
-  b.textContent = c.label;
-  b.addEventListener('click', function () {
-    anCat = c.id;
-    document.querySelectorAll('#an-filters .chip').forEach(function (x) { x.classList.remove('sel'); });
-    b.classList.add('sel');
-    anGrid();
-  });
-  anFilters.appendChild(b);
+// ───────── 5장 ─────────
+const ST5 = ['Tomcat', 'Filter', '입구', '표 찾기', '★컨트롤러', '반환값 처리', '응답'];
+const railHTML = () => ST5.map((s, k) => `<li class="${k >= 2 && k <= 5 ? 'ds' : ''}${k === 4 ? ' mine' : ''}">${s}</li>`).join('');
+$('#rail5').innerHTML = railHTML();
+const rail5 = $$('#rail5 > li');
+const log5 = fillLog('#log5', M.logs.req);
+$('#res5').textContent = M.json;
+const LOGAT5 = { 3: 1, 5: 2, 6: 3, 7: 4 };   // 단계(0=출발) → 보이는 로그 줄 수
+const S5 = ['브라우저가 GET /api/coffees를 보내요.', 'Tomcat이 HTTP를 읽어 요청 객체를 만들어요.', 'Filter를 지나요(인코딩 · CORS · 보안).',
+  'DispatcherServlet 입구에 들어와요.', '미리 만든 URL 표에서 getCoffees()를 찾아요.', '★내 컨트롤러가 coffeeRepository.findAll()을 불러요.',
+  '반환값을 처리해요. @ResponseBody라 뷰 대신 변환기(Jackson)로 가요.', '200 OK와 JSON이 돌아가요.'];
+const showLog = (log, at, i) => { let n = 0; for (let k = 0; k <= i; k++) if (at[k] != null) n = at[k]; log.show(n, n ? n - 1 : undefined); };
+new Kit.Stepper('#s5', {
+  steps: S5,
+  onStep: (i) => {
+    rail5.forEach((li, k) => { li.classList.toggle('done', k < i - 1); li.classList.toggle('on', k === i - 1); });
+    showLog(log5, LOGAT5, i);
+    $('#res5').classList.toggle('later', i < 7);
+  },
 });
+const q5 = Kit.predict('#p5', { answer: 'json', note: '#p5n', picked: '좋아요. 장면을 넘겨 보고 확인해요.' });
+$('#b5').addEventListener('click', () => q5.reveal('#r5', '아래 JSON 3건은 1장의 DataLoader가 넣은 그 커피예요.'));
+const mapLog = fillLog('#map5', M.mapping.map((t) => ['c2', t]));
 
-var CAT_LABEL = { stereo: '스테레오타입', map: '매핑', param: '파라미터', config: '설정', di: '주입', life: '생명주기' };
-
-function anGrid() {
-  var g = document.getElementById('an-grid');
-  g.innerHTML = '';
-  var list = ANNOS.filter(function (a) { return anCat === 'all' || a.cat === anCat; });
-  if (!list.length) { g.innerHTML = '<p class="empty">해당 항목이 없다.</p>'; return; }
-  list.forEach(function (a) {
-    var d = document.createElement('div');
-    d.className = 'acard' + (anSel === a ? ' sel' : '');
-    d.innerHTML =
-      '<div class="name">' + a.name + '</div>' +
-      '<div class="desc">' + a.desc + '</div>' +
-      '<div class="cat">' + (CAT_LABEL[a.cat] || '') + '</div>';
-    d.addEventListener('click', function () { anSel = a; anGrid(); anDetail(a); });
-    g.appendChild(d);
+// 직접 해 보기
+const REQ = {
+  coffees: { row: 3, stop: null, log: M.logs.req, at: LOGAT5, res: '200 OK\n' + M.json,
+    say: S5 },
+  greeting: { row: 0, stop: null, log: null, res: '200 OK\n' + M.greeting,
+    say: ['브라우저가 GET /greeting을 보내요.', 'Tomcat이 요청 객체를 만들어요.', 'Filter를 지나요.', 'DispatcherServlet 입구에 들어와요.',
+      '표에서 getGreeting()을 찾아요.', '★컨트롤러가 @Value로 받은 이름을 돌려줘요. 기본값은 Mirage지만 properties가 이겨요.', '반환값 String을 그대로 본문에 써요.', `200 OK와 “${M.greeting}”가 돌아가요.`] },
+  nope: { row: -1, stop: 4, log: M.logs.nope, at: { 3: 1, 4: 2, 5: 4, 6: 5 }, res: '404 NOT_FOUND',
+    say: ['브라우저가 GET /nope을 보내요.', 'Tomcat이 요청 객체를 만들어요.', 'Filter를 지나요.', 'DispatcherServlet 입구에 들어와요.',
+      '우리 컨트롤러 표에는 /nope이 없어요. 마지막 후보인 정적 파일 처리기(/**)가 받아요.', '정적 파일 처리기가 nope이라는 파일을 못 찾아 예외를 던지고, 그 예외가 404로 바뀌어요.', '컨트롤러에는 닿지 못하고 404가 돌아가요.'] },
+};
+let x5sp = null;
+function buildX5(key) {
+  const r = REQ[key];
+  const old = $('#x5'), box = old.cloneNode(false);   // 리스너를 버리려고 새 상자
+  old.replaceWith(box);
+  box.innerHTML = `<ol class="rail">${railHTML()}</ol><div class="grid2"><div><h4>URL 표</h4><ol class="log x5m">${M.mapping.map((t) => `<li data-k="quiet">${esc(t)}</li>`).join('')}</ol></div>`
+    + `<div><h4>로그 · 응답</h4>${r.log ? `<ol class="log x5l">${r.log.map(([k, t]) => `<li data-k="${k}">${esc(t)}</li>`).join('')}</ol>` : '<p class="small muted">이 요청의 로그는 런북에 없어요.</p>'}<pre class="x5r later"></pre></div></div>`;
+  $('.x5r', box).textContent = r.res;
+  if (r.stop != null) $('.x5r', box).classList.add('err');
+  const rail = $$('ol.rail > li', box), rows = $$('.x5m li', box), log = r.log ? Kit.log($('.x5l', box)) : null;
+  const n = r.say.length;
+  x5sp = new Kit.Stepper(box, {
+    steps: r.say,
+    onStep: (i) => {
+      const last = i === n - 1;
+      rail.forEach((li, k) => {
+        let c = li.className.replace(/\b(done|on|bad|quiet)\b/g, '').trim();
+        if (r.stop != null && k > r.stop && k < 6) c += ' quiet';
+        else if (r.stop != null && k === r.stop && i >= r.stop + 1) c += ' bad';
+        else if (r.stop != null && last && k === 6) c += ' on';
+        else if (k < i - 1) c += ' done';
+        else if (k === i - 1) c += ' on';
+        li.className = c;
+      });
+      rows.forEach((li, k) => li.classList.toggle('hl', i >= 4 && k === r.row));
+      if (log) showLog(log, r.at, i);
+      $('.x5r', box).classList.toggle('later', !last);
+    },
   });
 }
+Kit.seg('#x5seg', { value: 'coffees', onChange: buildX5 });
+buildX5('coffees');
 
-function anDetail(a) {
-  document.getElementById('an-title').innerHTML = '<code>' + a.name + '</code>';
-  var h = '';
-  if (a.parts && a.parts.length) {
-    h += '<div class="decomp"><span class="atom">' + a.name + '</span><span class="op">=</span>';
-    a.parts.forEach(function (p, i) {
-      if (i) h += '<span class="op">+</span>';
-      h += '<span class="atom base" style="animation-delay:' + (i * 0.09 + 0.09) + 's">' + p + '</span>';
-    });
-    h += '</div>';
-  } else if (a.base) {
-    h += '<div class="decomp"><span class="atom">' + a.name + '</span>' +
-         '<span class="hint" style="margin-left:4px">더 이상 분해되지 않는 기본 어노테이션</span></div>';
-  }
-  if (a.plus) {
-    h += '<table class="mini"><tr><th style="width:88px">추가 기능</th><td>' + a.plus + '</td></tr></table>';
-  }
-  if (a.detail) h += '<div class="note">' + a.detail + '</div>';
-  if (a.used) h += '<div class="usage">이 프로젝트에서: <code>' + a.used + '</code></div>';
-  h += '<h3 style="margin-top:20px">@Component 계층</h3><div class="tree">' + TREE_HTML + '</div>';
-  document.getElementById('an-detail').innerHTML = h;
-  bindTree();
-}
-
-var TREE_HTML =
-  '<div class="node" data-a="@Component"><span class="anno">@Component</span> <span class="cmt">— 뿌리</span></div>' +
-  '<div style="padding-left:14px">' +
-    '├─ <span class="node" data-a="@Service"><span class="anno">@Service</span> <span class="cmt">기능 차이 없음</span></span><br>' +
-    '├─ <span class="node" data-a="@Repository"><span class="anno">@Repository</span> <span class="cmt">+ 예외 변환 ★</span></span><br>' +
-    '├─ <span class="node" data-a="@Controller"><span class="anno">@Controller</span> <span class="cmt">+ 핸들러 매핑</span></span><br>' +
-    '│&nbsp;&nbsp;&nbsp;└─ <span class="node" data-a="@RestController"><span class="anno">@RestController</span> <span class="cmt">+ @ResponseBody</span></span><br>' +
-    '└─ <span class="node" data-a="@Configuration"><span class="anno">@Configuration</span> <span class="cmt">+ @Bean 프록시</span></span>' +
-  '</div>';
-
-function bindTree() {
-  document.querySelectorAll('.tree .node').forEach(function (n) {
-    n.classList.toggle('sel', anSel && anSel.name === n.dataset.a);
-    n.addEventListener('click', function () {
-      var found = ANNOS.filter(function (x) { return x.name === n.dataset.a; })[0];
-      if (found) { anSel = found; anGrid(); anDetail(found); }
-    });
+// ───────── 6장 ─────────
+const q6 = Kit.predict('#p6', { answer: 'one', note: '#p6n', picked: '좋아요. 컨테이너에 물어봐요.' });
+$('#b6').addEventListener('click', () => q6.reveal('#r6', '같은 <code>@Component</code> 계열이어도 <code>@Repository</code>에는 실제 기능이 하나 더 붙어요.'));
+const ANNO = [
+  ['@SpringBootApplication', ['t-plan'], '<code>@Configuration</code> + <code>@EnableAutoConfiguration</code> + <code>@ComponentScan</code>을 한 장에 붙인 쪽지예요.'],
+  ['@ComponentScan', ['t-plan'], '이 클래스가 있는 패키지 아래를 뒤져 <code>@Component</code> 계열을 설계도로 올려요. 바깥 패키지는 못 찾아요.'],
+  ['@EnableAutoConfiguration', ['t-plan'], 'classpath를 보고 DataSource · JPA · DispatcherServlet 같은 빈을 알아서 올려요. 2장 와플의 옅은 칸이에요.'],
+  ['@Value', ['t-plan'], `설계도를 모을 때 준비한 설정값(Environment)에서 값을 꺼내 넣어요. <code>@Value("\${greeting-name: ${esc(M.greetingDefault)}}")</code>의 기본값은 <code>${esc(M.greetingDefault)}</code>지만 <code>/greeting</code>은 <code>${esc(M.greeting)}</code>를 돌려줘요. <code>application.properties</code>가 이겼거든요. CLI로 <code>--greeting-name=${esc(M.greetingCli)}</code>를 주면 <code>${esc(M.greetingCli)}</code>가 나와요. <span class="tag real">실측</span><br>우선순위: CLI 인자 &gt; 환경 변수 &gt; properties &gt; 기본값. <code>/actuator/env</code>의 <code>propertySources</code> 순서가 곧 우선순위예요.`],
+  ['@Configuration', ['t-plan'], '설계도 단계에서 클래스 자체를 바꿔요(CGLIB). <code>@Bean</code> 메서드를 여러 번 불러도 같은 객체가 오게 해요. ⑧의 겉옷과는 때가 달라요.'],
+  ['@Autowired', ['l-ctor', 'l-inject'], '"여기에 넣어 주세요"라는 쪽지예요. 생성자가 하나뿐이면 생략돼요(①). 필드에 붙이면 ②에서 채워져요.'],
+  ['@PostConstruct', ['l-pc'], '주입이 끝난 직후 불려요. 아직 겉옷(⑧) 전이라 자기 <code>@Transactional</code>이 안 걸려요.'],
+  ['@Repository', ['l-proxy', 'b-repo'], '⑧에서 예외 변환 겉옷이 씌워져요. 실제 타입 이름 끝에 <code>$$SpringCGLIB$$0</code>이 붙어요.'],
+  ['@Transactional', ['l-proxy'], '⑧에서 씌워지는 겉옷이 BEGIN · COMMIT을 대신 해 줘요. 겉옷을 안 거치는 자기 호출에는 안 걸려요.'],
+  ['@Scope("prototype")', ['b-proto'], '컨테이너가 설계도만 들고 있다가 꺼낼 때마다 새로 만들어 줘요(4장).'],
+  ['@GetMapping', ['p-map'], '켤 때 URL 표에 한 줄을 넣어요. <code>@RequestMapping(method = GET)</code>의 줄임이에요.'],
+  ['@PathVariable · @RequestBody', ['p-arg'], '인자 변환 관문이 이 쪽지를 보고 URL 경로나 요청 본문(JSON)에서 값을 만들어 넣어요.'],
+  ['@RestController', ['p-ctl', 'p-ret'], '<code>@Controller</code>(표에 올라감) + <code>@ResponseBody</code>(반환값을 본문으로)예요.'],
+  ['@ResponseBody', ['p-ret'], '반환값 처리 관문에서 뷰 대신 변환기(Jackson)로 보내요. 5장의 "No view rendering"이에요.'],
+];
+const annos = $('#annos'), card = $('#annoCard');
+annos.innerHTML = ANNO.map(([n], k) => `<button data-k="${k}" aria-pressed="false">${esc(n)}</button>`).join('');
+annos.addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  const [name, targets, text] = ANNO[+b.dataset.k];
+  $$('button', annos).forEach((x) => x.setAttribute('aria-pressed', x === b));
+  $$('#map [data-id]').forEach((el) => {
+    const on = targets.includes(el.dataset.id);
+    if (el.tagName === 'LI') el.classList.toggle('on', on); else el.classList.toggle('lit', on);
   });
-}
-
-document.getElementById('an-tree').innerHTML = TREE_HTML;
-bindTree();
-anGrid();
+  card.innerHTML = `<p><code>${esc(name)}</code></p><p>${text}</p>`;
+});
 </script>
 </body>
 </html>

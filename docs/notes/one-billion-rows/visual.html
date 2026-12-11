@@ -3,598 +3,968 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>10억 행 집계(1BRC)로 배우는 JVM — 결과 · SWAR · JIT · mmap · GC</title>
+<title>1BRC — 1억 줄 집계가 30초에서 0.8초가 되기까지</title>
+<link rel="stylesheet" href="../../visual-kit/kit.css">
 <style>
-  :root {
-    --bg: #f6f7f9;
-    --panel: #ffffff;
-    --ink: #1a1d21;
-    --muted: #6b7280;
-    --line: #e2e5ea;
-    --accent: #c2410c;        /* Java orange */
-    --accent-ink: #9a3412;
-    --warn: #d97706;
-    --danger: #dc2626;
-    --blue: #2563eb;
-    --violet: #7c3aed;
-    --green: #16a34a;
-    --code-bg: #f1f3f5;
-    --active-bg: #fff1e8;
-    --shadow: 0 1px 3px rgba(0,0,0,.06), 0 4px 12px rgba(0,0,0,.04);
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #16181c;
-      --panel: #1f2227;
-      --ink: #e6e8eb;
-      --muted: #9aa2ad;
-      --line: #333941;
-      --accent: #fb923c;
-      --accent-ink: #fdba74;
-      --warn: #f0b45e;
-      --danger: #f87171;
-      --blue: #60a5fa;
-      --violet: #a78bfa;
-      --green: #4ade80;
-      --code-bg: #14161a;
-      --active-bg: #3a2416;
-      --shadow: 0 1px 3px rgba(0,0,0,.3), 0 4px 12px rgba(0,0,0,.2);
-    }
-  }
-  * { box-sizing: border-box; }
-  body {
-    margin: 0; padding: 0;
-    background: var(--bg); color: var(--ink);
-    font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard",
-                 "Malgun Gothic", system-ui, sans-serif;
-    line-height: 1.65;
-    -webkit-font-smoothing: antialiased;
-  }
-  a { color: var(--accent-ink); }
-  code, .mono {
-    font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
-    font-size: .875em;
-  }
-  .wrap { max-width: 1120px; margin: 0 auto; padding: 28px 20px 80px; }
-  header h1 { font-size: 1.5rem; margin: 0 0 6px; letter-spacing: -.01em; }
-  header p { margin: 0 0 22px; color: var(--muted); font-size: .9rem; }
-
-  .tabs { display: flex; gap: 6px; border-bottom: 2px solid var(--line); margin-bottom: 24px; flex-wrap: wrap; }
-  .tab {
-    appearance: none; border: 0; background: none; cursor: pointer;
-    padding: 10px 14px; font-size: .9rem; font-weight: 600;
-    color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -2px;
-    font-family: inherit; transition: color .15s;
-  }
-  .tab:hover { color: var(--ink); }
-  .tab[aria-selected="true"] { color: var(--accent-ink); border-bottom-color: var(--accent); }
-  .panel[hidden] { display: none; }
-
-  .controls { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 14px; }
-  button.btn {
-    appearance: none; cursor: pointer; font-family: inherit; font-size: .85rem; font-weight: 600;
-    padding: 7px 14px; border-radius: 7px; border: 1px solid var(--line);
-    background: var(--panel); color: var(--ink); transition: all .15s;
-  }
-  button.btn:hover { border-color: var(--accent); }
-  button.btn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
-  .card {
-    background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
-    padding: 18px 20px; box-shadow: var(--shadow); margin-bottom: 18px;
-  }
-  .card h3 { margin: 0 0 10px; font-size: 1.02rem; }
-  .muted { color: var(--muted); }
-  .small { font-size: .82rem; }
-  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
-  @media (max-width: 820px) { .grid2 { grid-template-columns: 1fr; } }
-
-  /* ---- bars ---- */
-  .bars { display: flex; flex-direction: column; gap: 7px; }
-  .bar-row { display: grid; grid-template-columns: 74px 1fr 92px; gap: 10px; align-items: center; cursor: pointer; }
-  .bar-row .name { font-weight: 700; font-size: .88rem; }
-  .bar-track { position: relative; height: 24px; background: var(--code-bg); border-radius: 6px; overflow: hidden; }
-  .bar-fill { position: absolute; top: 0; bottom: 0; left: 0; border-radius: 6px; transition: width .5s ease; }
-  .bar-fill.sys { background: var(--warn); opacity: .85; }
-  .bar-row .val { font-variant-numeric: tabular-nums; font-size: .85rem; text-align: right; }
-  .bar-row.sel .bar-track { outline: 2px solid var(--accent); }
-  .legend { display: flex; gap: 14px; font-size: .8rem; color: var(--muted); margin-top: 8px; flex-wrap: wrap; }
-  .legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -2px; margin-right: 4px; }
-  .detail { margin-top: 14px; padding: 12px 14px; border-left: 3px solid var(--accent); background: var(--active-bg); border-radius: 0 8px 8px 0; font-size: .9rem; }
-  .detail b { color: var(--accent-ink); }
-
-  /* ---- SWAR ---- */
-  .inputs { display: flex; gap: 12px; flex-wrap: wrap; align-items: end; margin-bottom: 12px; }
-  .inputs label { display: flex; flex-direction: column; font-size: .8rem; color: var(--muted); gap: 4px; }
-  .inputs input {
-    font: inherit; font-size: .95rem; padding: 7px 10px; border-radius: 7px;
-    border: 1px solid var(--line); background: var(--panel); color: var(--ink); width: 180px;
-  }
-  .err { color: var(--danger); font-size: .85rem; min-height: 1.3em; }
-  table.bytes { border-collapse: collapse; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .8rem; width: 100%; }
-  table.bytes th, table.bytes td { border: 1px solid var(--line); padding: 3px 6px; text-align: center; }
-  table.bytes th { background: var(--code-bg); font-weight: 600; color: var(--muted); }
-  table.bytes td.lbl { text-align: left; white-space: nowrap; font-family: -apple-system, system-ui, sans-serif; font-size: .8rem; }
-  table.bytes td.hl { background: var(--active-bg); color: var(--accent-ink); font-weight: 700; }
-  table.bytes td.zero { color: var(--muted); }
-  .steps { margin: 8px 0 0; padding-left: 20px; font-size: .88rem; }
-  .steps li { margin: 4px 0; }
-  .result { font-size: 1.05rem; font-weight: 700; margin-top: 10px; }
-  .scroll { overflow-x: auto; }
-
-  /* ---- JIT timeline ---- */
-  .tl { position: relative; margin-top: 8px; }
-  .lane { display: grid; grid-template-columns: 150px 1fr; align-items: center; height: 44px; border-bottom: 1px dashed var(--line); }
-  .lane .lname { font-size: .82rem; font-weight: 600; }
-  .lane .ltrack { position: relative; height: 100%; }
-  .ev {
-    position: absolute; top: 9px; height: 26px; min-width: 26px; padding: 0 6px;
-    border-radius: 13px; font-size: .72rem; font-weight: 700; color: #fff;
-    display: flex; align-items: center; justify-content: center; cursor: pointer;
-    transform: translateX(-50%); border: 2px solid transparent; white-space: nowrap;
-  }
-  .ev.t3 { background: var(--blue); }
-  .ev.t4 { background: var(--green); }
-  .ev.dead { background: var(--muted); }
-  .ev.deopt { background: var(--danger); }
-  .ev.sel { border-color: var(--ink); }
-  .axis { display: grid; grid-template-columns: 150px 1fr; font-size: .75rem; color: var(--muted); }
-  .axis .ticks { position: relative; height: 20px; }
-  .axis .ticks span { position: absolute; transform: translateX(-50%); }
-
-  /* ---- mmap diagram ---- */
-  .flow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: .85rem; margin: 6px 0 12px; }
-  .box { border: 1.5px solid var(--line); border-radius: 8px; padding: 6px 10px; background: var(--panel); }
-  .box.k { border-color: var(--blue); }
-  .box.u { border-color: var(--accent); }
-  .arrow { color: var(--muted); }
-  pre.code {
-    background: var(--code-bg); border-radius: 8px; padding: 10px 12px; overflow-x: auto;
-    font-size: .8rem; line-height: 1.5; margin: 8px 0;
-  }
-  ul.tight { margin: 6px 0; padding-left: 20px; font-size: .9rem; }
-  ul.tight li { margin: 3px 0; }
-  footer { margin-top: 40px; font-size: .8rem; color: var(--muted); }
+  .bytes { display: grid; gap: 3px; overflow-x: auto; font: 13px/1.3 ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .brow { display: grid; grid-template-columns: 8.5em repeat(8, minmax(22px, 34px)); gap: 3px; align-items: center; }
+  .bl { text-align: right; padding-right: 6px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-family: -apple-system, sans-serif; font-size: 12px; }
+  .b { text-align: center; padding: 4px 0; background: var(--surface-2); border-radius: var(--r-in); }
+  .bh .b { background: none; color: var(--muted); font-size: 11px; }
+  .b.ch { background: none; color: var(--c1); font-weight: 700; }
+  .b.hl { background: var(--ok); color: var(--on-accent); font-weight: 700; }
+  .b.on { outline: 2px solid var(--c1); }
+  .b.dim { color: var(--quiet); }
+  .brow.b4 { grid-template-columns: repeat(8, 1fr); }
+  .bn { grid-column: 2 / -1; font-family: -apple-system, sans-serif; font-size: 13px; }
+  .brow.new .b, .brow.new .bn { animation: pop .4s ease; }
+  @keyframes pop { from { opacity: 0; } to { opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) { .brow.new .b, .brow.new .bn { animation: none; } }
+  @media (max-width: 420px) { .brow { grid-template-columns: 6em repeat(8, minmax(20px, 1fr)); } }
+  .say { font-size: 15px; margin: 8px 0 0; min-height: 1.6em; }
+  .nick { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; font-size: 15px; margin: 8px 0 18px; }
+  .nick b { font-variant-numeric: tabular-nums; }
+  .inputs { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: end; margin-bottom: 10px; font-size: 14px; }
+  .inputs label { display: grid; gap: 2px; color: var(--muted); }
+  .inputs input { font: inherit; font-size: 15px; padding: 6px 10px; min-height: 36px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); width: 11em; }
+  .err-line { color: var(--bad); font-size: 14px; min-height: 1.4em; }
 </style>
 </head>
 <body>
-<div class="wrap">
-<header>
-  <h1>10억 행 집계(1BRC)로 배우는 JVM</h1>
-  <p>i5-8259U 4코어 8스레드 · RAM 8GB · JDK 21 (Corretto) · 모든 숫자는 실측값.
-     글은 <a href="concept.md">concept.md</a>, 직접 돌리는 절차는 <a href="runbook.md">runbook.md</a>.</p>
+<main>
+
+<header class="cover">
+  <h1>1억 줄 집계가<br>30초에서 0.8초가 되기까지</h1>
+  <p class="lede">관측소 기온 1억 줄을 읽어 최저 · 평균 · 최고를 내는 단순한 프로그램이에요. 한 번에 하나씩만 고치면, 고칠 때마다 JVM의 다른 얼굴이 보여요.</p>
+  <nav class="chips" data-auto></nav>
+  <p class="readtime" data-readtime></p>
+  <p class="small muted">측정: 2018 MacBook Pro(4코어 8스레드, RAM 8GB) · JDK 21. 숫자 자체보다 <b>비율과 이유</b>를 보면 돼요.</p>
+  <figure>
+    <div id="ladder0"></div>
+    <figcaption>버전마다 1억 줄을 처리한 시간이 들어갈 자리예요. 장을 하나 읽을 때마다 한 칸씩 채워져요. <span class="tag fig">그림</span></figcaption>
+  </figure>
 </header>
 
-<nav class="tabs" role="tablist">
-  <button class="tab" role="tab" aria-selected="true" data-tab="results">버전별 결과</button>
-  <button class="tab" role="tab" aria-selected="false" data-tab="swar">SWAR 실험실</button>
-  <button class="tab" role="tab" aria-selected="false" data-tab="jit">JIT 타임라인</button>
-  <button class="tab" role="tab" aria-selected="false" data-tab="mmap">10억 행 · mmap vs read()</button>
-  <button class="tab" role="tab" aria-selected="false" data-tab="gc">스레드 · GC</button>
-</nav>
-
-<!-- ================= 결과 ================= -->
-<section class="panel" id="p-results">
-  <div class="card">
-    <h3>한 번에 하나씩 바꿨을 때 — 막대를 누르면 무엇을 바꿨는지</h3>
-    <div class="controls">
-      <button class="btn" data-ds="100m" aria-pressed="true">1억 행 (1.33GB)</button>
-      <button class="btn" data-ds="1b" aria-pressed="false">10억 행 (13.3GB)</button>
-      <span style="width:12px"></span>
-      <button class="btn" data-metric="real" aria-pressed="true">real (벽시계)</button>
-      <button class="btn" data-metric="user" aria-pressed="false">user (CPU 합계)</button>
-      <span style="width:12px"></span>
-      <button class="btn" id="logBtn" aria-pressed="false">로그 스케일</button>
-    </div>
-    <div class="bars" id="resBars"></div>
-    <div class="legend" id="resLegend"></div>
-    <div class="detail" id="resDetail"></div>
-  </div>
-  <div class="card small muted">
-    real ÷ user를 같이 보면 좋다. user ÷ real ≈ 동시에 일한 코어 수. V2 → V3, V4 → V5에서는 real뿐 아니라 <b>user도 줄었다</b> — 병렬화는 일을 나눌 뿐이고, 일 자체를 줄인 건 자료구조와 비트 연산이다.
-  </div>
-</section>
-
-<!-- ================= SWAR ================= -->
-<section class="panel" id="p-swar" hidden>
-  <div class="card">
-    <h3>한 줄을 넣어 보면 V5가 8바이트를 어떻게 다루는지 보인다</h3>
-    <div class="inputs">
-      <label>관측소 이름<input id="inName" value="Busan"></label>
-      <label>기온 (-99.9 ~ 99.9, 소수 한 자리)<input id="inTemp" value="-12.3"></label>
-      <button class="btn" data-ex="Busan|-12.3">Busan;-12.3</button>
-      <button class="btn" data-ex="서울|4.5">서울;4.5</button>
-      <button class="btn" data-ex="Ho Chi Minh City|27.0">Ho Chi Minh City;27.0</button>
-      <button class="btn" data-ex="Zürich|-4.5">Zürich;-4.5</button>
-    </div>
-    <div class="err" id="swarErr"></div>
-  </div>
-  <div class="card">
-    <h3>① <code>;</code> 찾기 — <code>(x - 0x01..) &amp; ~x &amp; 0x80..</code></h3>
-    <p class="small muted">메모리에서 8바이트를 long으로 읽으면 <b>첫 바이트가 맨 오른쪽</b>(리틀 엔디언)에 온다. 표는 바이트 7 → 0 순서.</p>
-    <div class="scroll" id="semiOut"></div>
-  </div>
-  <div class="card">
-    <h3>② 기온 — 분기 없이 곱셈 한 번 (merykitty 기법)</h3>
-    <div class="scroll" id="tempOut"></div>
-  </div>
-</section>
-
-<!-- ================= JIT ================= -->
-<section class="panel" id="p-jit" hidden>
-  <div class="card">
-    <h3>V6를 1스레드 · 1천만 행으로 돌렸을 때 <code>-XX:+PrintCompilation</code> — 점을 누르면 설명</h3>
-    <div class="tl" id="tl"></div>
-    <div class="legend">
-      <span><i style="background:var(--blue)"></i>레벨 3 (C1 + 프로파일링)</span>
-      <span><i style="background:var(--green)"></i>레벨 4 (C2)</span>
-      <span><i style="background:var(--muted)"></i>made not entrant (교대)</span>
-      <span><i style="background:var(--danger)"></i>deopt (가정이 틀림)</span>
-      <span>% = OSR (루프 도중 갈아타기)</span>
-    </div>
-    <div class="detail" id="jitDetail">점을 눌러 보자. 빨간 점이 이 페이지의 하이라이트다.</div>
-  </div>
-  <div class="grid2">
-    <div class="card">
-      <h3>계층형 컴파일</h3>
-      <ul class="tight">
-        <li><b>0</b> 인터프리터 — 실행하며 호출 · 루프 횟수를 센다</li>
-        <li><b>3</b> C1 — 빨리 컴파일 + 분기 방향 · 타입 프로파일 수집</li>
-        <li><b>4</b> C2 — 프로파일을 믿고 공격적으로: 인라이닝, 분기 제거, 루프 최적화</li>
-      </ul>
-      <p class="small muted">인라이닝 한도: C1은 35바이트(<code>C1MaxInlineSize</code>) → <code>fastLine</code>(249바이트) "callee is too large". C2는 hot이면 325바이트(<code>FreqInlineSize</code>)까지 → "inline (hot)".</p>
-    </div>
-    <div class="card">
-      <h3>컴파일러를 골라 돌리면 (1억 행, real 초)</h3>
-      <div class="bars" id="jitBars"></div>
-      <p class="small muted">V3는 C1만 써도 같다(병목이 이미 인트린식인 <code>mismatch</code>). V5는 C1만이면 55% 느려진다.</p>
-    </div>
-  </div>
-</section>
-
-<!-- ================= mmap ================= -->
-<section class="panel" id="p-mmap" hidden>
-  <div class="grid2">
-    <div class="card">
-      <h3>read() — 커널에 "여기서부터 32MB" 한 번에</h3>
-      <div class="flow">
-        <span class="box">디스크</span><span class="arrow">→</span>
-        <span class="box k">페이지 캐시 (커널)</span><span class="arrow">─복사→</span>
-        <span class="box u">direct 버퍼 32MB × 8</span>
-      </div>
-      <ul class="tight">
-        <li>시스템 콜 한 번에 큰 덩어리 · 커널이 순차 읽기를 알고 크게 미리 읽는다</li>
-        <li>다 쓴 페이지는 우리 주소 공간에 없으니 쉽게 버려진다</li>
-        <li>RSS ≈ 버퍼 크기 (~300MB)</li>
-      </ul>
-    </div>
-    <div class="card">
-      <h3>mmap — 페이지 캐시를 주소 공간에 그대로</h3>
-      <div class="flow">
-        <span class="box">디스크</span><span class="arrow">→</span>
-        <span class="box k">페이지 캐시 (커널)</span><span class="arrow">═같은 페이지═</span>
-        <span class="box u">MappedByteBuffer</span>
-      </div>
-      <ul class="tight">
-        <li>처음 닿는 <b>4KB 페이지마다 page fault</b> → 커널로</li>
-        <li>파일이 캐시에 있으면 연결만(1억 행: sys 0.46초)</li>
-        <li>RAM보다 크면 디스크 읽기 + 다른 페이지 쫓아내기까지(10억 행: sys 26~31초)</li>
-      </ul>
-    </div>
-  </div>
-  <div class="card">
-    <h3>10억 행 — user(파싱) + sys(커널) 시간, 그리고 real</h3>
-    <div class="bars" id="mmapBars"></div>
-    <div class="legend">
-      <span><i style="background:var(--accent)"></i>user (모든 코어 합)</span>
-      <span><i style="background:var(--warn)"></i>sys (모든 코어 합)</span>
-      <span>오른쪽 숫자 = real (벽시계)</span>
-    </div>
-    <div class="detail">
-      V5(mmap)는 page fault <b>3,246,607번</b> = 13,280,539,013바이트 ÷ 4,096. V6(read)는 <b>430번</b>.
-      <code>dd</code>로 파일만 읽으면 <b>4.27초(3.1GB/s)</b> — V6의 8.2초는 아직 <b>CPU가 병목</b>이라는 뜻이다.
-      원 대회(Linux, RAM 디스크)에선 mmap이 정답이었다. "mmap이 빠르다"는 조건부 진실.
-    </div>
-  </div>
-</section>
-
-<!-- ================= GC ================= -->
-<section class="panel" id="p-gc" hidden>
-  <div class="grid2">
-    <div class="card">
-      <h3>스레드 수 (V5, 1억 행)</h3>
-      <div class="bars" id="thrBars"></div>
-      <p class="small muted">물리 코어 4개까지 거의 직선. 4 → 8은 하이퍼스레딩 몫(1.3배). 16은 문맥 전환만 는다.</p>
-    </div>
-    <div class="card">
-      <h3>GC 종류 (V2 — 초당 1GB 쓰레기를 만드는 버전)</h3>
-      <div class="bars" id="gcBars"></div>
-      <p class="small muted">ZGC는 멈춤을 거의 없애는 대신 load barrier · 동시 작업으로 처리량을 내준다. Epsilon은 회수하지 않아 2GB 힙을 2초 남짓 만에 다 쓰고 OOM.</p>
-    </div>
-  </div>
-  <div class="card">
-    <h3>GC는 범인이 아니었다</h3>
-    <div class="flow">
-      <span class="box">V2: Young GC 46~48회</span><span class="arrow">→</span>
-      <span class="box k">멈춘 시간 합계 39~57ms</span><span class="arrow">=</span>
-      <span class="box u">2.5초 중 2% 안팎</span>
-    </div>
-    <p class="small">비용은 GC가 아니라 <b>만드는 쪽</b> — 객체 헤더 쓰기, 0으로 초기화, 캐시 미스, UTF-8 디코딩, <code>hashCode</code>. 해법은 할당을 없애는 것(V3: GC 0회, JFR 할당 샘플 2,640 → 20).</p>
-  </div>
-</section>
-
-<footer>
-  원래 과제: <a href="https://github.com/gunnarmorling/1brc">gunnarmorling/1brc</a> (2024). 기온 파싱 기법은 그 대회 merykitty 제출(Apache-2.0)에서 알려진 방식. 이 페이지는 외부 의존성 없는 단일 HTML.
-</footer>
+<!-- ───────── 0. 무대 ───────── -->
+<h2 id="stage" data-short="문제와 그림"><span class="step">무대</span>문제와 그림 읽는 법</h2>
+<p>입력은 한 줄에 <code>관측소;기온</code>이에요. 기온은 -99.9 ~ 99.9, 소수점 한 자리예요. 출력은 관측소마다 최저/평균/최고예요.</p>
+<pre>서울;12.3            →   서울=-36.1/12.5/62.8
+Zürich;-4.5
+São Paulo;21.0</pre>
+<p>관측소는 159곳이고, 한 줄은 평균 13.28바이트예요. 1억 줄이면 <b>1.33GB</b>입니다. <span class="tag real">실측</span></p>
+<p>버전은 V0부터 V6까지 있어요. 번호 대신 별명으로 기억하면 쉬워요.</p>
+<div class="nick">
+  <b>V0</b><span>편한 API — <code>Files.lines</code> · <code>split</code> · <code>Double.parseDouble</code></span>
+  <b>V1</b><span>바이트로 읽기 — 줄마다 문자열 · 소수를 만들지 않아요</span>
+  <b>V2</b><span>8조각 나누기 — 스레드 8개가 동시에</span>
+  <b>V3</b><span>직접 만든 표 — HashMap 대신 배열 몇 개</span>
+  <b>V4</b><span>mmap — 파일을 메모리처럼 바로 읽기</span>
+  <b>V5</b><span>8바이트씩 — 바이트 8개를 한꺼번에 비교</span>
+  <b>V6</b><span>read + 8바이트씩 — V5의 파서에 읽는 방식만 바꿈</span>
 </div>
 
-<script>
-// ---------- tabs ----------
-document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => {
-  document.querySelectorAll('.tab').forEach(x => x.setAttribute('aria-selected', x === t));
-  document.querySelectorAll('.panel').forEach(p => p.hidden = p.id !== 'p-' + t.dataset.tab);
-}));
+<h3>먼저 예측해 봐요</h3>
+<p>다음 네 가지 수정 중 <b>어느 것이 가장 크게</b> 빨라지게 했을까요? (바로 앞 버전과 비교해서)</p>
+<div class="choices" id="p0">
+  <button data-v="par">스레드 8개로 나눠 동시에 읽기</button>
+  <button data-v="noobj">줄마다 문자열 · 소수를 만들지 않기</button>
+  <button data-v="arr">HashMap 대신 배열 몇 개</button>
+  <button data-v="swar">바이트를 8개씩 한꺼번에 비교하기</button>
+</div>
+<p class="readout" id="p0n">하나를 골라 두면 1장 끝에서 비교해 드려요.</p>
 
-// ---------- generic bars ----------
-function bars(el, rows, opt = {}) {
-  const max = opt.max || Math.max(...rows.map(r => (r.v || 0) + (r.v2 || 0)));
-  const scale = v => opt.log ? Math.log10(1 + v * 10) / Math.log10(1 + max * 10) : v / max;
-  el.innerHTML = '';
-  rows.forEach((r, i) => {
-    const row = document.createElement('div');
-    row.className = 'bar-row' + (opt.sel === i ? ' sel' : '');
-    const w1 = r.v == null ? 0 : scale(r.v) * 100;
-    const w2 = r.v2 ? (scale(r.v + r.v2) * 100 - w1) : 0;
-    row.innerHTML =
-      `<span class="name">${r.n}</span>
-       <span class="bar-track">
-         <span class="bar-fill" style="width:${w1}%;background:${r.c || 'var(--accent)'}"></span>
-         ${r.v2 ? `<span class="bar-fill sys" style="left:${w1}%;width:${w2}%"></span>` : ''}
-       </span>
-       <span class="val">${r.label}</span>`;
-    if (opt.onClick) row.addEventListener('click', () => opt.onClick(i));
-    el.appendChild(row);
-  });
-}
+<h3>그림 읽는 법</h3>
+<p>이 글의 그림은 끝까지 같은 기호를 써요.</p>
+<div class="legend">
+  <span class="sw box c1"></span><span><b class="c1">파란 칸</b> — 바이트 · 줄(데이터), 그리고 그걸 처리하는 <b>우리 코드의 일</b></span>
+  <span class="sw c2"></span><span><b class="c2">분홍 공</b> — 힙에 만든 <b>객체</b>(String, byte[] 같은 것). 데이터가 아니라 “포장지”예요</span>
+  <span class="sw box wait"></span><span><b class="wait">주황</b> — 앱이 <b>멈춰 기다리는 시간</b>(GC 멈춤, 커널에 들어가 있던 시간)</span>
+  <span class="sw bad"></span><span><b class="bad">빨강</b> — 실패 · 가정이 틀림(메모리 부족, 버린 코드, 쫓겨난 페이지)</span>
+  <span class="sw ok"></span><span><b class="ok">초록</b> — 찾았다 · 정답</span>
+  <span class="sw cell quiet"></span><span><span class="quiet">회색</span> — 지난 것 · 쉬는 것</span>
+</div>
+<p class="small muted">모든 버전의 출력은 V0의 출력과 바이트 단위로 같아요. 빨라진 만큼 틀린 게 아니에요.</p>
 
-// ---------- results ----------
-const DATA = {
-  '100m': [
-    { n: 'V0', real: 30.15, user: 29.5, r: '30.15s', u: '29.5s', d: '<b>V0</b> — <code>Files.lines</code> · <code>split</code> · <code>Double.parseDouble</code> · <code>groupingBy</code>. 한 줄에 객체 5개 이상. JFR: parseDouble 14% · substring 13% · split 12% … 전부 조금씩 느리다.' },
-    { n: 'V1', real: 8.3, user: 7.9, r: '8.24–8.43', u: '7.9s', d: '<b>V1</b> — 바이트로 읽고 정수(0.1도 단위)로 파싱, 1스레드. 3.6배. 남은 비용의 절반이 줄마다 만드는 이름 <code>String</code>.' },
-    { n: 'V2', real: 2.55, user: 16.6, r: '2.48–2.67', u: '16–17s', d: '<b>V2</b> — 파일을 8조각 → 스레드 8개, 스레드마다 HashMap. real은 3.3배 줄었지만 user는 2배 — 하이퍼스레딩과 할당 경합. GC 멈춤 합계는 수십 ms뿐.' },
-    { n: 'V3', real: 1.5, user: 9.7, r: '1.43–1.59', u: '9–10.5s', d: '<b>V3</b> — 직접 만든 열린 주소 해시 테이블. 이름을 String으로 만들지 않고 바이트 그대로 비교. 할당 0, GC 0회. user가 16 → 10.' },
-    { n: 'V4', real: 1.54, user: 10.1, r: '1.52–1.55', u: '~10s', d: '<b>V4</b> — read() → mmap, 32MB 조각을 나눠 갖기. 빨라지지 않았다: 복사는 병목이 아니었다. RSS 1310MB는 매핑한 파일 페이지가 집계된 것.' },
-    { n: 'V5', real: 0.87, user: 5.2, r: '0.82–0.89', u: '4.9–5.3s', d: '<b>V5</b> — <code>Unsafe.getLong</code> + SWAR: 8바이트씩, 분기 없이, 범위 검사 없이. user가 10 → 5. "SWAR 실험실" 탭에서 비트를 직접 보자.' },
-    { n: 'V6', real: 0.88, user: 4.6, r: '0.83–0.95', u: '4.5–4.7s', d: '<b>V6</b> — V5 파서 + read()로 direct 버퍼에. 1억 행에선 V5와 같다. 차이는 10억 행에서 — "10억 행" 탭.' },
-    { n: '네이티브', real: 0.79, user: 4.2, r: '0.76–0.82', u: '4.2s', d: '<b>GraalVM native-image</b> (V6) — 실행 전에 전부 기계어로. JVM 시작 · 워밍업이 없어 1M 행에선 0.08초(JIT 0.17초). 길게 돌면 JIT과 비슷.' },
-  ],
-  '1b': [
-    { n: 'V0', real: 316.14, user: 301, r: '316.14s', u: '301s', d: '<b>V0</b> — 1회. 1억 행의 10.5배, 그대로 선형. 5분 넘게 걸린다.' },
-    { n: 'V3', real: 14.15, user: 90.5, r: '14.10–14.21', u: '90s', d: '<b>V3</b> — read() 기반 · 느린 파서. 그래도 mmap을 쓰는 V5를 이겼다.' },
-    { n: 'V5', real: 25.6, user: 37, r: '23.39–27.14', u: '35–40s', d: '<b>V5</b> — mmap. 파일(13.3GB)이 RAM(8GB)보다 커서 page fault 324만 번, sys 26~31초. 1억 행 1등이 꼴찌로.' },
-    { n: 'V6', real: 8.3, user: 39.4, r: '8.14–8.62', u: '39–40s', d: '<b>V6</b> — V5 파서 + read(). mmap보다 3배 빠르다. V0 대비 39배.' },
-    { n: '네이티브', real: 7.85, user: 39.9, r: '7.58–8.12', u: '40s', d: '<b>네이티브</b> (V6) — JIT과 거의 같다. V0 대비 42배.' },
-    { n: 'dd', real: 4.27, user: 0, r: '4.27s', u: '—', c: 'var(--muted)', d: '<b>dd</b> — 파일만 읽는 시간(3.1GB/s). 파서가 두 배 빨라져야 디스크 벽에 닿는다.' },
-  ],
-};
-let ds = '100m', metric = 'real', logScale = false, sel = 5;
-function drawResults() {
-  const rows = DATA[ds].map(x => ({
-    n: x.n, v: metric === 'real' ? x.real : x.user,
-    label: metric === 'real' ? x.r : x.u, c: x.c,
-  }));
-  bars(document.getElementById('resBars'), rows, {
-    log: logScale, sel, onClick: i => { sel = i; drawResults(); },
-  });
-  const it = DATA[ds][Math.min(sel, DATA[ds].length - 1)];
-  document.getElementById('resDetail').innerHTML = it.d;
-  document.getElementById('resLegend').textContent =
-    logScale ? '로그 스케일 — 작은 값끼리의 차이가 보인다' : '선형 스케일 — V0가 얼마나 느렸는지 그대로';
-}
-document.querySelectorAll('[data-ds]').forEach(b => b.addEventListener('click', () => {
-  ds = b.dataset.ds; sel = ds === '1b' ? 3 : 5;
-  document.querySelectorAll('[data-ds]').forEach(x => x.setAttribute('aria-pressed', x === b));
-  drawResults();
-}));
-document.querySelectorAll('[data-metric]').forEach(b => b.addEventListener('click', () => {
-  metric = b.dataset.metric;
-  document.querySelectorAll('[data-metric]').forEach(x => x.setAttribute('aria-pressed', x === b));
-  drawResults();
-}));
-document.getElementById('logBtn').addEventListener('click', e => {
-  logScale = !logScale; e.target.setAttribute('aria-pressed', logScale); drawResults();
-});
-drawResults();
+<!-- ───────── 1장 ───────── -->
+<h2 id="ch1" data-short="한 줄의 비용"><span class="step">1장</span>한 줄을 읽을 때마다 무슨 일이 생길까요?</h2>
+<p><code>서울;12.3</code> 한 줄을 V0는 이렇게 읽어요. 줄을 String으로 만들고, <code>split(";")</code>으로 쪼개고, 기온을 <code>Double.parseDouble</code>로 소수로 바꿔요.</p>
+<p>편한 코드예요. 그런데 이 한 줄에 객체가 몇 개나 생길까요?</p>
+<figure>
+  <div class="actions"><button class="primary" data-play="objs">▶ 재생</button><button data-reset="objs">처음으로</button></div>
+  <canvas id="objs"></canvas>
+  <div class="readout" id="objs-r"></div>
+  <figcaption>줄 하나에 V0는 객체를 <b>최소 5개</b> 만들어요(줄 String과 그 안의 byte[], 쪼갠 배열, 조각 String 2개). V1은 이름 String 하나뿐이에요. 새 객체는 힙의 <b>Eden</b>(새 객체가 처음 놓이는 구역)에 쌓이고, 차면 GC가 치워요. <span class="tag fig">그림</span></figcaption>
+</figure>
+<p>1억 줄이면 객체가 <b>5억 개</b>예요. <span class="tag calc">계산</span> V1은 파일을 바이트 그대로 읽고, 이름만 String으로 만들고, 기온은 <b>정수</b>로 바꿔요(<code>-12.3</code> → <code>-123</code>, 0.1도 단위).</p>
+<div class="actions"><button class="primary" id="show1">실측 공개</button></div>
+<div class="reveal" id="r1">
+  <div class="kicker">V0 → V1, 같은 1스레드 <span class="tag real">실측</span></div>
+  <div class="big"><span class="c1" id="r1big">3.6배</span> 빨라짐</div>
+  <p data-verdict></p>
+  <div id="ladder1"></div>
+</div>
 
-// ---------- SWAR ----------
-const M64 = (1n << 64n) - 1n;
-const hex2 = b => b.toString(16).toUpperCase().padStart(2, '0');
-const hex64 = v => '0x' + (v & M64).toString(16).toUpperCase().padStart(16, '0');
-const leLong = (bytes, off) => {
-  let v = 0n;
-  for (let i = 7; i >= 0; i--) v = (v << 8n) | BigInt(bytes[off + i] ?? 0);
-  return v;
-};
-const byteOf = (v, i) => Number((v >> BigInt(i * 8)) & 0xFFn);
-const tz = v => { v &= M64; if (v === 0n) return 64; let n = 0; while (((v >> BigInt(n)) & 1n) === 0n) n++; return n; };
-const showCh = b => b === 0x3B ? ';' : b === 0x0A ? '\\n' : (b >= 0x20 && b < 0x7F) ? String.fromCharCode(b) : '·';
+<h3>정수로 읽으면 소수가 필요 없어요</h3>
+<p>기온 형식은 <code>X.X</code> · <code>XX.X</code> · <code>-X.X</code> · <code>-XX.X</code> 넷뿐이에요. 그러면 바이트를 하나씩 보면서 10을 곱하고 더하기만 하면 돼요.</p>
+<figure id="intFig">
+  <div class="bytes" id="intT"></div>
+  <p class="say" id="intSay"></p>
+  <figcaption>V1의 기온 파싱이에요. <code>-</code>면 부호만 기억하고, <code>.</code>은 건너뛰어요. <span class="tag calc">계산</span></figcaption>
+</figure>
+<p><code>Double.parseDouble</code>은 <code>"1.23e1"</code>, <code>"NaN"</code>, 16진 소수까지 다 받아야 하고, 정확히 반올림된 이진 소수를 만들어야 해요. 우리 입력엔 그런 게 없죠. <b>형식을 알면 일반 라이브러리보다 빨리 할 수 있습니다.</b></p>
 
-function byteRow(label, v, hlSet = new Set(), zeroDim = false) {
-  let s = `<tr><td class="lbl">${label}</td>`;
-  for (let i = 7; i >= 0; i--) {
-    const b = byteOf(v, i);
-    const cls = hlSet.has(i) ? 'hl' : (zeroDim && b === 0 ? 'zero' : '');
-    s += `<td class="${cls}">${hex2(b)}</td>`;
-  }
-  return s + `<td class="lbl mono">${hex64(v)}</td></tr>`;
-}
-function head() {
-  let s = '<tr><th>바이트</th>';
-  for (let i = 7; i >= 0; i--) s += `<th>${i}</th>`;
-  return s + '<th>long (16진수)</th></tr>';
-}
+<h3>CPU를 어디에 썼을까요?</h3>
+<p>JFR(JDK에 들어 있는 프로파일러)로 CPU 시간을 어디에 썼는지 봤어요.</p>
+<div class="multiples cols-2">
+  <figure><h3>V0 편한 API</h3><p class="sub">어느 하나가 범인이 아니라 전부 조금씩 느려요.</p><div id="jfr0"></div><p class="cost"><span class="tag real">실측</span> 막대 길이 = JFR 샘플 비율</p></figure>
+  <figure><h3>V1 바이트로 읽기</h3><p class="sub">이름 String 만들기가 남은 비용의 큰 몫이에요.</p><div id="jfr1"></div><p class="cost"><b>대가</b> — V1은 입력 형식을 안다고 가정해요. 지수 표기나 소수 둘째 자리가 오면 틀린 답이 나와요.</p></figure>
+</div>
+<p><b>실무에서는</b> 로그 파싱이나 DTO 변환처럼 줄마다 문자열을 새로 만드는 코드가 같은 비용을 내요.</p>
+<p>그런데 객체를 5억 개나 만들면 GC가 무척 바쁘겠죠? 그건 3장에서 확인해요.</p>
+<details><summary>JFR 원본 비율 · 할당 프로파일</summary>
+  <table><tr><th>V0 hot method</th><th class="r">%</th></tr>
+  <tr><td><code>Double.parseDouble</code> (FloatingDecimal)</td><td class="r">14 + 12</td></tr><tr><td><code>String.substring</code></td><td class="r">13</td></tr><tr><td><code>String.split</code></td><td class="r">12</td></tr><tr><td><code>BufferedReader.readLine</code></td><td class="r">12</td></tr><tr><td><code>TreeMap.computeIfAbsent</code></td><td class="r">9</td></tr><tr><td>UTF-8 디코딩</td><td class="r">7</td></tr></table>
+  <table><tr><th>V1 hot method</th><th class="r">%</th></tr>
+  <tr><td><code>main</code> (바이트 루프 자체)</td><td class="r">27</td></tr><tr><td><code>String.&lt;init&gt;</code> (이름 디코딩)</td><td class="r">22 + 9</td></tr><tr><td><code>HashMap.computeIfAbsent</code></td><td class="r">16</td></tr><tr><td><code>HashMap.hash</code> → <code>String.hashCode</code></td><td class="r">12 + 8</td></tr></table>
+  <p>V1 할당: <code>byte[]</code> 52% / <code>String</code> 48%, GC 55회. 자바의 <code>new</code>는 스레드 전용 구역(TLAB)에서 포인터를 미는 것뿐이라 하나는 싸요. 그래도 1억 번이면 헤더 쓰기 · 0으로 채우기 · 캐시 미스가 쌓여요. 기초: <a href="../basics/03-jvm.md#4-jvm-메모리-구조--힙--스택--그-밖">03 힙 · 스택</a> · <a href="../basics/03-jvm.md#6-2-세대--대부분의-객체는-금방-죽는다">03 세대</a> · <a href="../basics/01-computer.md#2-4-소수는-정확하지-않다">01 소수는 정확하지 않다</a></p>
+</details>
 
-function swar() {
-  const name = document.getElementById('inName').value;
-  const temp = document.getElementById('inTemp').value.trim();
-  const err = document.getElementById('swarErr');
-  err.textContent = '';
-  if (!name || name.includes(';') || name.includes('\n')) { err.textContent = '이름에 ; 나 줄바꿈은 넣을 수 없다'; return; }
-  if (!/^-?\d{1,2}\.\d$/.test(temp)) { err.textContent = '기온 형식은 X.X / XX.X / -X.X / -XX.X 넷뿐이다'; return; }
-  const enc = new TextEncoder();
-  const line = enc.encode(name + ';' + temp + '\n');
-  const next = enc.encode('Oslo;3.2\n');               // 실제 파일에선 다음 줄이 이어진다
-  const buf = new Uint8Array(line.length + 16);
-  buf.set(line); buf.set(next.slice(0, 16), line.length);
+<!-- ───────── 2장 ───────── -->
+<h2 id="ch2" data-short="스레드 8개"><span class="step">2장</span>스레드 8개면 8배 빨라질까요?</h2>
+<p>이 노트북은 코어가 8개처럼 보여요. 파일을 8조각으로 잘라 스레드 8개가 동시에 읽으면 몇 배 빨라질까요?</p>
+<div class="choices" id="p2">
+  <button data-v="8">8배</button>
+  <button data-v="4">4배쯤</button>
+  <button data-v="3">3배쯤</button>
+  <button data-v="slow">오히려 느려짐</button>
+</div>
+<p class="readout" id="p2n">하나를 골라 두면 아래에서 비교해 드려요.</p>
+<figure id="cutFig">
+  <canvas id="cut"></canvas>
+  <figcaption>파일을 크기로 8등분하면 경계가 줄 한가운데를 잘라요. 그래서 각 경계를 “다음 줄바꿈 바로 뒤”로 밀어요. 스레드마다 자기 HashMap에 모으고, 끝에 한 번 합쳐요. <span class="tag fig">그림</span></figcaption>
+</figure>
+<p>물리 코어는 4개예요. <b>하이퍼스레딩</b>은 코어 하나가 스레드 두 개를 번갈아 받아 주는 기능이에요. 실행 장치를 나눠 쓰니 두 배가 되는 건 아니에요.</p>
+<div class="actions"><button class="primary" id="show2">실측 공개</button></div>
+<div class="reveal" id="r2">
+  <div class="kicker">V1 → V2, 1억 줄 <span class="tag real">실측</span> <span class="tag calc">계산</span></div>
+  <div class="big"><span class="c1">3.3배</span> 빨라짐</div>
+  <p data-verdict></p>
+  <div id="ladder2"></div>
+</div>
 
-  // ① ';' 찾기
-  const SEMIS = 0x3B3B3B3B3B3B3B3Bn, ONES = 0x0101010101010101n, HIGHS = 0x8080808080808080n;
-  let html = '', p = 0, round = 0, k = -1;
-  while (true) {
-    const w = leLong(buf, p);
-    const x = (w ^ SEMIS) & M64;
-    const sub = (x - ONES) & M64;
-    const nx = ~x & M64;
-    const m = sub & nx & HIGHS;
-    round++;
-    const chars = '<tr><td class="lbl">문자</td>' +
-      [7,6,5,4,3,2,1,0].map(i => `<td>${showCh(byteOf(w, i))}</td>`).join('') + '<td></td></tr>';
-    const semiIdx = new Set([0,1,2,3,4,5,6,7].filter(i => byteOf(w, i) === 0x3B));
-    const mIdx = new Set([0,1,2,3,4,5,6,7].filter(i => byteOf(m, i) !== 0));
-    html += `<p class="small"><b>${round}번째 8바이트</b> (줄 시작 + ${p})</p><table class="bytes">${head()}${chars}` +
-      byteRow('w', w, semiIdx) +
-      byteRow('x = w ^ 0x3B3B..', x, semiIdx, true) +
-      byteRow('x - 0x0101..', sub) +
-      byteRow('~x', nx) +
-      byteRow('m = … & 0x8080..', m, mIdx, true) + '</table>';
-    if (m !== 0n) {
-      const t = tz(m); k = t >>> 3;
-      html += `<ol class="steps"><li><code>numberOfTrailingZeros(m)</code> = ${t} → <code>${t} &gt;&gt;&gt; 3</code> = <b>${k}</b>: 이 8바이트의 ${k}번째 바이트가 <code>;</code></li>` +
-        `<li>이름 길이 = ${p} + ${k} = <b>${p + k}바이트</b> (UTF-8 기준. 글자 수가 아니다)</li></ol>`;
-      p += k; break;
-    }
-    html += `<p class="small muted">m = 0 → 이 8바이트에 <code>;</code> 없음. 해시에 섞고 8바이트 앞으로.</p>`;
-    p += 8;
-    if (round > 20) break;
-  }
-  document.getElementById('semiOut').innerHTML = html;
+<h3>CPU는 두 배를 썼어요</h3>
+<p>시간은 세 가지로 재요. <b>real</b>은 벽시계 시간, <b>user</b>는 모든 코어가 우리 코드에 쓴 CPU 시간의 합, <b>sys</b>는 커널(운영체제)에서 쓴 시간이에요.</p>
+<figure>
+  <div id="ru"></div>
+  <figcaption>회색 = real(벽시계), 파랑 = user(모든 코어 합). 수염은 여러 번 잰 범위예요. <span class="tag real">실측</span></figcaption>
+</figure>
+<p>real은 줄었는데 user는 7.9초에서 16~17초로 <b>두 배</b>가 됐어요. 같은 일에 CPU를 두 배 쓴 거예요. 한 코어의 두 스레드가 실행 장치를 나눠 쓰고(하이퍼스레딩), 8스레드가 동시에 String을 쏟아내며 메모리를 두고 다투거든요.</p>
+<p><code>user ÷ real</code>은 동시에 일한 코어 수와 비슷해요. V1은 0.95, V2는 6.5예요. <span class="tag calc">계산</span> <span class="mark">병렬화는 일을 나눌 뿐 줄이지 않습니다.</span></p>
 
-  // ② 기온
-  const word = leLong(buf, p + 1);
-  const inv = ~word & 0x10101000n & M64;
-  const dot = tz(inv);
-  const shl59 = (~word << 59n) & M64;
-  const signed = (shl59 >> 63n) ? -1n : 0n;
-  const designMask = ~(signed & 0xFFn) & M64;
-  const masked = word & designMask;
-  const shifted = (masked << BigInt(28 - dot)) & M64;
-  const digits = shifted & 0x0F000F0F00n;
-  const prod = (digits * 0x640a0001n) & M64;
-  const abs = (prod >> 32n) & 0x3FFn;
-  const t = signed ? -abs : abs;
-  const dotByte = dot >>> 3;
-  const chars2 = '<tr><td class="lbl">문자</td>' +
-    [7,6,5,4,3,2,1,0].map(i => `<td>${showCh(byteOf(word, i))}</td>`).join('') + '<td></td></tr>';
-  let h2 = `<table class="bytes">${head()}${chars2}` +
-    byteRow('word (; 다음 8바이트)', word, new Set([dotByte])) +
-    byteRow('~word &amp; 0x10101000', inv, new Set([dotByte]), true) +
-    byteRow('word &amp; designMask', masked, signed ? new Set([0]) : new Set(), true) +
-    byteRow(`&lt;&lt; (28 - ${dot})`, shifted, new Set([1, 2, 4])) +
-    byteRow('&amp; 0x0F000F0F00 = digits', digits, new Set([1, 2, 4]), true) +
-    byteRow('digits × 0x640a0001', prod, new Set([4, 5])) + '</table>';
-  const d1 = byteOf(digits, 1), d2 = byteOf(digits, 2), d4 = byteOf(digits, 4);
-  h2 += `<ol class="steps">
-    <li><b>dot = ${dot}</b> — 숫자(0x30~0x39)는 비트 4가 켜져 있고 <code>.</code>(0x2E)는 꺼져 있다. 뒤집어서 처음 켜진 비트 = <code>.</code>의 위치(바이트 ${dotByte}).</li>
-    <li><b>signed = ${signed}</b> — 첫 바이트 ${hex2(byteOf(word, 0))}('${showCh(byteOf(word, 0))}')의 비트 4가 ${signed ? '꺼짐 → <code>-</code>' : '켜짐 → 숫자'}. <code>(~word &lt;&lt; 59) &gt;&gt; 63</code>이 그 비트를 64비트 전체로 복제한다. if가 없다.</li>
-    <li>${signed ? '첫 바이트(<code>-</code>)를 지우고, ' : ''}<code>28 - dot</code> = ${28 - dot}비트 왼쪽으로 → 네 형식 모두 바이트 1 = 백의 자리(${d1}), 2 = 십의 자리(${d2}), 4 = 소수 자리(${d4})로 정렬.</li>
-    <li>곱셈: ${d1}×100 + ${d2}×10 + ${d4}×1 이 비트 32 위치에서 더해진다 → <code>&gt;&gt;&gt; 32 &amp; 0x3FF</code> = <b>${abs}</b></li>
-    <li><code>(abs ^ signed) - signed</code> → <b>${t}</b> (0.1도 단위)</li>
+<h3>스레드 수만 바꿔 보면</h3>
+<p>나중 버전(V5 8바이트씩)으로 스레드 수만 바꿔 잰 값이에요. 코어 판에서 스레드 수를 골라 보세요.</p>
+<figure>
+  <div class="seg" id="thSeg"><button data-v="1" aria-pressed="false">1</button><button data-v="2">2</button><button data-v="4">4</button><button data-v="8" aria-pressed="true">8</button><button data-v="16">16</button></div>
+  <canvas id="cores"></canvas>
+  <div id="thBars"></div>
+  <figcaption>칸 8개 = 물리 코어 4개 × 하이퍼스레드 2. 스레드가 칸보다 많으면 줄을 서서 번갈아 써요. <span class="tag fig">그림</span> 막대는 V5 1억 줄 real <span class="tag real">실측</span></figcaption>
+</figure>
+<p>4까지는 거의 직선이에요(물리 코어 4개). 4 → 8은 1.3배쯤이고, 16은 오히려 느려요. 코어보다 스레드가 많으면 교대만 늘어나거든요.</p>
+<p><b>실무에서는</b> CPU만 쓰는 일이라면 스레드 풀을 코어 수보다 크게 잡아도 빨라지지 않아요(I/O를 기다리는 일은 달라요).</p>
+<details><summary>스레드 수 표 · 조각 나누기</summary>
+  <table><tr><th>스레드</th><th class="r">real (V5)</th><th class="r">1스레드 대비</th></tr><tbody id="thTab"></tbody></table>
+  <p>스레드마다 <code>FileChannel.read(buffer, position)</code>으로 자기 조각을 읽어요. 위치를 지정하는 read라 잠금이 필요 없어요. HashMap도 스레드마다 따로 두고 끝에 합쳐요. 공유 맵 + 잠금이면 1억 번 다퉈야 하거든요. 기초: <a href="../basics/06-concurrency.md#1-동시성과-병렬성">06 동시성 vs 병렬성</a> · <a href="../basics/01-computer.md#3-2-코어와-하이퍼스레딩">01 코어와 하이퍼스레딩</a></p>
+</details>
+
+<!-- ───────── 3장 ───────── -->
+<h2 id="ch3" data-short="GC"><span class="step">3장</span>GC가 범인일까요?</h2>
+<p>V2는 1억 줄 동안 쓰레기 객체를 엄청나게 만들어요. 2.5초 중 GC 때문에 앱이 <b>멈춘</b> 시간은 얼마일까요?</p>
+<div class="choices" id="p3">
+  <button data-v="half">절반 이상</button>
+  <button data-v="20">20% 정도</button>
+  <button data-v="2">2% 정도</button>
+</div>
+<p class="readout" id="p3n">하나를 골라 두면 아래에서 비교해 드려요.</p>
+<p>GC 로그 앞부분이에요. 줄 끝의 ms가 앱이 멈춘 시간이에요.</p>
+<pre>[0.162s] GC(0) Pause Young (Normal) (G1 Evacuation Pause) <mark>40M-&gt;17M</mark>(130M) 2.234ms
+[0.222s] GC(1) Pause Young (Normal) (G1 Evacuation Pause) <mark>92M-&gt;17M</mark>(130M) 0.927ms
+…</pre>
+<p>힙 사용량이 매번 <b>17M으로 돌아가요</b>. 살아남는 객체가 거의 없다는 뜻이에요.</p>
+<figure>
+  <div class="seg" id="gcSeg"><button data-v="1" aria-pressed="true">실제 비율</button><button data-v="20">멈춤만 20배 확대</button></div>
+  <canvas id="gcline"></canvas>
+  <figcaption>2.5초 실행 동안의 Young GC 47번(눈금). 실제 비율로 그리면 거의 안 보여요. 눈금 위치는 고르게 놓았고, 멈춘 시간의 합만 실측(1회 41.926ms)이에요. <span class="tag fig">그림</span></figcaption>
+</figure>
+<div class="actions"><button class="primary" id="show3">실측 공개</button></div>
+<div class="reveal" id="r3">
+  <div class="kicker">V2, 1억 줄 동안 GC로 멈춘 시간의 합 <span class="tag real">실측 · 여러 번</span></div>
+  <div class="big"><span class="wait">39~57ms</span></div>
+  <p data-verdict></p>
+</div>
+
+<h3>죽은 객체는 치우는 데 비용이 없어요</h3>
+<p>영 세대 GC는 <b>살아 있는 객체만</b> 옮기고 나머지 구역을 통째로 비워요. 그래서 금방 죽는 객체는 치우는 비용이 0이에요. 비싼 건 <b>만드는 쪽</b>이에요.</p>
+<p>반대로, 아무것도 치우지 않는 GC(Epsilon)로 돌려 보면 어떨까요?</p>
+<figure>
+  <div class="actions"><button class="primary" data-play="heap">▶ 재생</button><button data-reset="heap">처음으로</button></div>
+  <canvas id="heap"></canvas>
+  <div class="readout" id="heap-r"></div>
+  <figcaption>위: G1은 차면 치워서 17M으로 돌아가요. 아래: Epsilon은 치우지 않아서 힙 2GB가 2.4초 만에 가득 차요. <span class="tag fig">그림</span> 끝 시각 · 힙 크기는 <span class="tag real">실측</span></figcaption>
+</figure>
+<pre class="err" id="oom" hidden>[2.446s] Heap: 2048M reserved, 2048M (100.00%) committed, 1949M (95.18%) used
+Terminating due to java.lang.OutOfMemoryError: Java heap space</pre>
+<p>V2는 1초에 1GB 가까이 쓰레기를 만들고 있었어요(1949MB ÷ 2.446초 ≈ 0.8GB/s). <span class="tag calc">계산</span> G1은 그걸 수십 ms 만에 치워 주고 있었죠.</p>
+
+<h3>GC를 바꾸면</h3>
+<p>같은 V2를 GC만 바꿔 돌렸어요.</p>
+<div class="multiples">
+  <figure><h3>G1 (기본)</h3><p class="sub">힙을 구역으로 나눠, 정한 멈춤 시간 안에 치워요.</p><div id="gcG1"></div><p class="cost"><b>대가</b> — 기준이에요.</p></figure>
+  <figure><h3>ZGC</h3><p class="sub">앱을 거의 멈추지 않고 동시에 치워요.</p><div id="gcZ"></div><p class="cost"><b>대가</b> — 멈춤을 줄이려고 객체를 읽을 때마다 검사를 넣고, GC 스레드가 코어를 나눠 써요. 처리량을 내주고 짧은 멈춤을 사요. <span class="tag fig">그림</span></p></figure>
+  <figure><h3>Epsilon</h3><p class="sub">아무것도 치우지 않아요.</p><div id="gcE"></div><p class="cost"><b>대가</b> — 쓰레기를 만드는 프로그램은 메모리가 바닥나면 죽어요. 시간이 아니라 실패예요.</p></figure>
+</div>
+<p>GC 선택은 <b>처리량과 멈춤 시간 사이의 거래</b>예요. 그리고 이 작업의 진짜 해법은 GC를 고르는 게 아니라 <b>할당을 없애는 것</b>이에요. 4장에서 해요.</p>
+<p><b>실무에서는</b> 요청마다 짧은 지연이 중요하고 힙이 큰 웹 서버라면 결론이 ZGC 쪽으로 뒤집힐 수 있어요.</p>
+<details><summary>GC 6종 전체 · 로그 세는 법 · 할당이 없으면</summary>
+  <table><tr><th>GC (V2, 1억 줄)</th><th class="r">real</th></tr><tbody id="gcTab"></tbody></table>
+  <p>멈춘 횟수와 합계는 <code>grep -c Pause</code>와 줄 끝 ms를 더해서 셌어요. 1회 실측 47번 · 41.926ms, 여러 번 돌리면 46~48번 · 39~57ms 사이예요. 2.5초의 2% 안팎이에요.</p>
+  <p>할당이 0인 V3 · V6는 Epsilon으로 돌려도 멀쩡히 끝나고, 시간도 G1과 잡음 범위 안이에요(V3 G1 1.43–1.59 / Epsilon 1.34–1.52, V6 0.83–0.85 / 0.81–0.82). GC가 한 번도 안 돌면 어떤 GC든 거의 같아요. 기초: <a href="../basics/03-jvm.md#6-1-안-쓴다의-정의--닿을-수-없으면-쓰레기">03 GC</a></p>
+</details>
+
+<!-- ───────── 4장 ───────── -->
+<h2 id="ch4" data-short="HashMap"><span class="step">4장</span>이름 하나를 찾는 데 몇 걸음이 걸릴까요?</h2>
+<p>줄을 읽을 때마다 <code>서울</code>의 집계 칸(최저 · 최고 · 합계 · 개수)을 찾아야 해요. <code>HashMap&lt;String, Agg&gt;</code>에서 찾으려면 메모리를 몇 군데 들러야 할까요?</p>
+<div class="choices" id="p4">
+  <button data-v="1">1번</button>
+  <button data-v="2">2번</button>
+  <button data-v="45">4~5번</button>
+</div>
+<p class="readout" id="p4n">하나를 골라 두면 그림에서 확인할 수 있어요.</p>
+<div class="multiples cols-2">
+  <figure id="hmFig"><h3>HashMap</h3><p class="sub">객체를 따라 건너뛰어요.</p><canvas id="hm"></canvas><div id="hmCtl"></div><p class="say" id="hmSay"></p></figure>
+  <figure id="tbFig"><h3>V3 직접 만든 표</h3><p class="sub">같은 칸 번호로 배열을 바로 봐요.</p><canvas id="tb"></canvas><div id="tbCtl"></div><p class="say" id="tbSay"></p></figure>
+</div>
+<p class="small muted">분홍 공 = 힙 여기저기 흩어진 객체, 화살표 = 포인터를 따라 건너뛰기. 객체마다 <b>캐시 미스</b>(CPU 옆 작은 메모리인 캐시에 없어서 멀리 RAM까지 다녀오는 것) 위험이 있어요. <span class="tag fig">그림</span></p>
+<p>V3는 이름을 String으로 만들지 않아요. 읽은 바이트를 표의 바이트와 그대로 비교하고, 해시는 <code>;</code>를 찾으며 같이 계산해요. 칸이 겹치면 바로 옆 칸으로 가요(선형 탐사).</p>
+<div class="actions"><button class="primary" id="show4">실측 공개</button></div>
+<div class="reveal" id="r4">
+  <div class="kicker">JFR 할당 샘플 수, V1 → V3 <span class="tag real">실측</span></div>
+  <div class="big"><span class="c2">2,640</span> → <span class="c1">20</span></div>
+  <p data-verdict></p>
+  <div id="ladder4"></div>
+</div>
+
+<h3>왜 배열 여러 개일까요?</h3>
+<figure>
+  <canvas id="line64"></canvas>
+  <figcaption>CPU는 메모리를 64바이트(캐시 라인) 단위로 가져와요. 객체 배열은 헤더와 포인터가 자리를 차지하고, <code>int[]</code>는 값만 16개가 꽉 차요. <span class="tag calc">계산</span> <span class="tag fig">그림</span></figcaption>
+</figure>
+<p>V3에 남은 비용은 둘뿐이에요. 바이트 루프 58%, 그리고 <b>이름을 바이트 하나씩 비교하는 일 39%</b>. <span class="tag real">실측</span> 이걸 줄이는 게 5장이에요.</p>
+<p class="cost"><b>대가</b> — 직접 만든 표는 크기가 고정이고 삭제가 없고 버그 위험이 커요. 그래서 모든 버전의 출력을 V0와 바이트 단위로 비교했어요.</p>
+<p><b>실무에서는</b> 뜨거운 루프에서 <code>Map&lt;String, …&gt;</code>의 키를 매번 새로 만드는 코드가 이런 비용을 내요.</p>
+<details><summary>할당이 남는 곳 · 왜 필드별 배열인가</summary>
+  <p>새 이름을 처음 볼 때만 <code>byte[]</code>를 복사해서, 1억 줄 동안 할당은 관측소 수(159) × 스레드 수뿐이에요. GC 로그에는 GC가 한 번도 없어요. 객체 배열(AoS) 대신 필드별 배열(SoA)을 쓰는 건 JVM이 아직 값 객체를 배열에 납작하게 넣지 못하기 때문이에요(Project Valhalla가 하려는 일). 기초: <a href="../basics/01-computer.md#4-2-캐시-라인--1바이트를-원해도-64바이트가-온다">01 캐시 라인</a></p>
+</details>
+
+<!-- ───────── 5장 ───────── -->
+<h2 id="ch5" data-short="8바이트씩"><span class="step">5장</span>바이트를 8개씩 한 번에 볼 수 있을까요?</h2>
+<p>이름 끝을 찾으려면 <code>;</code>가 어디 있는지 알아야 해요. <code>Busan;12</code> 8바이트에서 <code>;</code>가 몇 번째인지 알아내려면 <code>if</code>가 몇 번 필요할까요?</p>
+<div class="choices" id="p5">
+  <button data-v="6">6번 — 찾을 때까지</button>
+  <button data-v="8">8번 — 전부 확인</button>
+  <button data-v="0">0번</button>
+</div>
+<p class="readout" id="p5n">하나를 골라 두면 아래에서 비교해 드려요.</p>
+<p>먼저 두 가지만 알면 돼요. 8바이트를 <code>long</code> 하나로 읽으면 <b>첫 바이트가 맨 오른쪽</b>에 와요(리틀 엔디언 — 작은 쪽 끝부터 놓는 방식). 그리고 16진수 두 자리가 1바이트예요. 기초: <a href="../basics/01-computer.md#2-5-엔디언--여러-바이트를-어떤-순서로-놓나">01 엔디언</a> · <a href="../basics/01-computer.md#2-2-16진수--바이트를-사람이-읽는-방법">01 16진수</a></p>
+<figure id="semiFig">
+  <div class="bytes" id="semiT"></div>
+  <figcaption>V5가 <code>;</code>를 찾는 계산이에요. 64비트 레지스터 하나를 바이트 8칸짜리 벡터처럼 써요(SWAR, SIMD Within A Register). 값은 페이지에서 직접 계산해요. <span class="tag calc">계산</span></figcaption>
+</figure>
+<details><summary>XOR · ~ · &amp; 복습, 그리고 왜 되나</summary>
+  <p><code>a ^ b</code>(XOR)는 두 비트가 다를 때 1이에요. 그래서 같은 바이트끼리 XOR하면 00이 돼요. <code>~x</code>는 모든 비트를 뒤집고, <code>a &amp; b</code>는 둘 다 1인 비트만 남겨요.</p>
+  <p>어떤 바이트 b에 대해 <code>(b - 1) &amp; ~b</code>의 맨 윗비트는 <b>b가 0일 때만</b> 켜져요(0 - 1 = FF, ~0 = FF). b가 01~7F면 b-1의 맨 윗비트가 0이고, 80 이상이면 ~b의 맨 윗비트가 0이거든요. 다만 뺄셈의 빌림이 위 바이트로 번지면 첫 0 바이트보다 위쪽에 가짜 신호가 생길 수 있어서, <b>가장 낮은 신호만</b> 믿어요. 이 트릭은 오래된 고전이에요(Bit Twiddling Hacks의 “haszero”).</p>
+</details>
+<div class="actions"><button class="primary" id="show5">실측 공개</button></div>
+<div class="reveal" id="r5">
+  <div class="kicker">V4 → V5, 1억 줄, 모든 코어의 CPU 시간 합(user) <span class="tag real">실측</span></div>
+  <div class="big"><span class="c1">10초 → 5초</span></div>
+  <p data-verdict></p>
+  <div id="ladder5"></div>
+</div>
+
+<h3>기온도 if 없이, 곱셈 한 번으로</h3>
+<p><code>;</code> 다음 8바이트를 long 하나로 읽고, 네 가지 형식을 <b>같은 모양</b>으로 맞춘 뒤 곱셈 한 번으로 숫자를 만들어요.</p>
+<figure id="tmpFig">
+  <div class="bytes" id="tmpT"></div>
+  <figcaption><code>-12.3</code>을 따라가요. 숫자 <code>'0'~'9'</code>(30~39)는 비트 4(0x10)가 켜져 있고 <code>.</code>(2E)와 <code>-</code>(2D)는 꺼져 있어요. 이 차이 하나로 점 위치와 부호를 찾아요. <span class="tag calc">계산</span></figcaption>
+</figure>
+<p>정렬이 끝나면 네 형식 모두 <b>숫자가 같은 자리에</b> 놓여요. 바이트 1 = 백의 자리, 바이트 2 = 십의 자리, 바이트 4 = 소수 첫째 자리예요.</p>
+<div class="multiples cols-4" id="four"></div>
+<p>그리고 <code>0x640a0001</code> = 100·2²⁴ + 10·2¹⁶ + 1을 곱하면 세 자리가 각각 100배 · 10배 · 1배가 되어 비트 32 위치에서 정확히 더해져요. 부호도 <code>(abs ^ signed) - signed</code>로 if 없이 붙여요.</p>
+
+<h3>if가 없으면 왜 빠를까요?</h3>
+<p>CPU는 <code>if</code>의 결과를 기다리지 않고 <b>미리 한쪽 길로 달려 봐요</b>(분기 예측). 맞으면 공짜고, 틀리면 달려간 일을 버리고 되돌아와요. 기온의 부호와 자릿수는 줄마다 무작위라 자주 틀려요. V5의 파싱엔 분기가 0개라 틀릴 일이 없어요. user 시간이 절반이 된 큰 이유예요. 기초: <a href="../basics/01-computer.md#3-4-파이프라인과-분기-예측">01 분기 예측</a></p>
+<div class="multiples">
+  <figure><h3>Unsafe.getLong</h3><p class="sub">주소에서 8바이트를 범위 검사 없이 읽어요. JIT이 기계어 한 줄로 바꿔요.</p><p class="cost"><b>대가</b> — 주소를 틀리면 예외가 아니라 JVM이 통째로 죽어요. JDK 23에서 “제거 예정”으로 지정됐어요(JEP 471). 정식 대안은 FFM의 <code>MemorySegment</code>예요.</p></figure>
+  <figure><h3>8바이트씩 찾기 · 해시 · 비교</h3><p class="sub"><code>;</code> 찾기, 해시, 이름 비교를 전부 8바이트 단위로 해요.</p><p class="cost"><b>대가</b> — 읽기 어렵고, 파일 끝에서 8바이트를 넘겨 읽는 경우를 따로 처리해야 해요.</p></figure>
+  <figure><h3>분기 없는 기온 파싱</h3><p class="sub">점 찾기 · 부호 · 정렬 · 곱셈 한 번.</p><p class="cost"><b>대가</b> — 형식 네 가지라는 가정에 완전히 묶여요. 형식이 하나라도 바뀌면 틀린 답이 나와요.</p></figure>
+</div>
+<p><b>실무에서는</b> 직접 쓸 일이 드물어요. 다만 고성능 파서 라이브러리 안쪽에서 이런 기법이 돌아요.</p>
+
+<h3>직접 해 보기</h3>
+<p>이름과 기온을 바꿔 보세요. 이름이 8바이트를 넘으면 다음 8바이트로 넘어가요. 한글은 글자당 3바이트예요.</p>
+<figure>
+  <div class="inputs">
+    <label>관측소 이름<input id="inName" value="서울"></label>
+    <label>기온<input id="inTemp" value="4.5"></label>
+  </div>
+  <div class="actions" id="exs"><button data-ex="Busan|-12.3">Busan;-12.3</button><button data-ex="서울|4.5">서울;4.5</button><button data-ex="Ho Chi Minh City|27.0">Ho Chi Minh City;27.0</button><button data-ex="Zürich|-4.5">Zürich;-4.5</button></div>
+  <p class="err-line" id="labErr" aria-live="polite"></p>
+  <div id="lab"></div>
+  <figcaption>실제 파일에선 줄 뒤에 다음 줄이 이어져요. 여기선 <code>Oslo;3.2</code>를 붙였어요. <span class="tag calc">계산</span></figcaption>
+</figure>
+<details><summary>해시 · 출처</summary>
+  <p>해시도 8바이트를 통째로 섞어요: <code>h = (h ^ w) * 0x9E3779B97F4A7C15L</code>(2⁶⁴ ÷ 황금비, 피보나치 해싱). 주소만 들고 있으면 GC가 버퍼를 치울 수 있어서 <code>Reference.reachabilityFence</code>로 붙잡아 둬요.</p>
+  <p>분기 없는 기온 파싱은 원 대회 merykitty 제출(Apache-2.0)에서 널리 알려진 방식을 따랐어요. <a class="tag lit" href="https://github.com/gunnarmorling/1brc">문헌</a> 분기 예측이 틀리면 보통 15~20사이클을 잃는다고 알려져 있어요.</p>
+</details>
+
+<!-- ───────── 6장 ───────── -->
+<h2 id="ch6" data-short="JIT"><span class="step">6장</span>빠른 기계어는 언제 준비될까요?</h2>
+<p>자바는 처음엔 <b>인터프리터</b>가 바이트코드를 한 줄씩 실행해요. 자주 도는 코드만 기계어로 번역해요(JIT). 번역가는 둘이에요. <b>C1</b>은 빨리 대충, <b>C2</b>는 오래 걸려도 공들여 번역해요. 기초: <a href="../basics/03-jvm.md#3-1-처음엔-해석-뜨거워지면-번역">03 JIT</a></p>
+<p>V5가 0.85초 만에 끝나는데, C2가 만든 빠른 코드는 언제쯤 돌기 시작할까요?</p>
+<div class="choices" id="p6">
+  <button data-v="early">거의 바로 — 0.1초 안</button>
+  <button data-v="mid">절반쯤 지나서</button>
+  <button data-v="late">끝날 때쯤</button>
+</div>
+<p class="readout" id="p6n">하나를 골라 두면 아래에서 비교해 드려요.</p>
+<figure id="jitFig">
+  <div class="seg" id="jitSeg"><button data-v="core" aria-pressed="true">핵심 5개</button><button data-v="all">전체 11개</button></div>
+  <canvas id="jit"></canvas>
+  <figcaption>V6를 1스레드 · 1천만 줄로 돌린 <code>-XX:+PrintCompilation</code> 로그예요. 옅은 파랑 = C1 코드, 진한 파랑 = C2 코드, 빗금 = 인터프리터로 돌아감, 회색 마름모 = 옛 코드 은퇴, 빨간 마름모 = 버림(deopt). <b>OSR</b>은 도는 중인 루프를 멈추지 않고 번역된 코드로 갈아 끼우는 거예요. <span class="tag real">실측</span></figcaption>
+</figure>
+<div class="actions"><button class="primary" id="show6">실측 공개</button></div>
+<div class="reveal" id="r6">
+  <div class="kicker">핵심 루프가 C2 코드로 넘어간 시각 <span class="tag real">실측</span></div>
+  <div class="big"><span class="c1">97ms</span></div>
+  <p data-verdict></p>
+</div>
+
+<h3>153ms에 무슨 일이 있었을까요?</h3>
+<p>C2는 실행 기록(프로파일)을 믿고 <b>틀릴 수도 있는 가정</b>으로 빠른 코드를 만들어요. 틀리면 되돌려요. 이걸 추측 최적화라고 해요.</p>
+<figure id="deoptFig">
+  <ol class="log" id="bc">
+    <li data-k="quiet">120: lload 10          // p</li>
+    <li data-k="quiet">122: lload 12          // end</li>
+    <li data-k="quiet">124: lcmp</li>
+    <li data-k="bad">125: ifge 140          // p &gt;= end 이면 루프 탈출 → return</li>
+    <li data-k="c1">128: … fastLine 호출 …</li>
+    <li data-k="c1">137: goto 120</li>
   </ol>
-  <div class="result">결과: ${Number(t) / 10} ℃ → 정수 ${t} · 다음 줄 시작 = <code>;</code> 위치 + ${1 + dotByte + 3} (<code>p + 1 + (dot&gt;&gt;&gt;3) + 3</code>)</div>`;
-  document.getElementById('tempOut').innerHTML = h2;
-}
-['inName', 'inTemp'].forEach(id => document.getElementById(id).addEventListener('input', swar));
-document.querySelectorAll('[data-ex]').forEach(b => b.addEventListener('click', () => {
-  const [n, t] = b.dataset.ex.split('|');
-  document.getElementById('inName').value = n;
-  document.getElementById('inTemp').value = t;
-  swar();
-}));
-swar();
+  <pre class="warn" id="trap" hidden>&lt;uncommon_trap reason='unstable_if' action='reinterpret' compile_kind='osr' compiler='c2' level='4' …&gt;
+&lt;jvms bci='125' method='… V6ReadSwar work …' backedge_count='734362' …/&gt;</pre>
+  <figcaption><code>work</code> 루프의 바이트코드(<code>javap -c</code>)예요. 이유는 다른 회차에서 <code>-XX:+LogCompilation</code>으로 찾았어요. <span class="tag real">실측</span></figcaption>
+</figure>
 
-// ---------- JIT timeline ----------
-const LANES = ['V5Swar::fastLine', 'V6ReadSwar::work (OSR %)', 'V6ReadSwar::work'];
-const EV = [
-  { t: 85, lane: 0, cls: 't3', txt: '3', d: '<b>85ms · fastLine 레벨 3 (C1)</b> — 호출 횟수가 문턱을 넘었다. C1이 빠르게 컴파일하면서 분기 방향 · 타입을 기록하는 프로파일링 코드를 넣는다.' },
-  { t: 88, lane: 0, cls: 't4', txt: '4', d: '<b>88ms · fastLine 레벨 4 (C2)</b> — 프로파일이 충분히 쌓였다. C2가 SWAR 비트 연산, <code>Unsafe.getLong</code> · <code>numberOfTrailingZeros</code> 인트린식, <code>Table.add</code> 인라이닝까지 해서 컴파일.' },
-  { t: 93, lane: 1, cls: 't3', txt: '%3', d: '<b>93ms · work OSR 레벨 3</b> — <code>work</code>는 한 번 호출되면 루프를 수십만 번 돈다. 메서드가 끝나길 기다리지 않고 <b>루프 도중에</b>(바이트코드 120, 루프 시작) 컴파일된 코드로 갈아탄다 = OSR.' },
-  { t: 94, lane: 2, cls: 't3', txt: '3', d: '<b>94ms · work 레벨 3 (일반 진입)</b> — 다음 조각에서 <code>work</code>가 새로 호출될 때 쓸 일반 버전.' },
-  { t: 97, lane: 1, cls: 't4', txt: '%4', d: '<b>97ms · work OSR 레벨 4 (C2)</b> — C2가 <code>work</code> 안에 <code>fastLine</code>, 그 안에 <code>Table.add</code>를 전부 인라이닝. 이때 C2는 "이 루프는 한 번도 끝난 적이 없다"는 프로파일을 봤다.' },
-  { t: 99, lane: 0, cls: 'dead', txt: '×', d: '<b>99ms · fastLine C1 버전 made not entrant</b> — C2 버전이 있으니 C1 버전은 새 호출을 받지 않는다. 정상적인 교대.' },
-  { t: 108, lane: 1, cls: 'dead', txt: '×', d: '<b>108ms · work OSR C1 버전 made not entrant</b> — 역시 교대.' },
-  { t: 153, lane: 1, cls: 'deopt', txt: '!', d: '<b>153ms · work OSR C2 버전 made not entrant — deopt</b>. <code>-XX:+LogCompilation</code>으로 보면 <code>reason=\'unstable_if\'</code>, <code>bci=\'125\'</code>. 바이트코드 125는 <code>ifge 140</code> = <code>while (p &lt; end)</code>의 <b>탈출 분기</b>. 컴파일 시점에 73만 번 돌며 한 번도 탈출한 적이 없어서 C2는 탈출 경로 대신 함정(uncommon trap)만 심었다. 첫 조각이 끝나는 순간 함정이 터져 인터프리터로 돌아갔다. <b>추측 최적화</b>의 대가.' },
-  { t: 167, lane: 1, cls: 't4', txt: '%4', d: '<b>167ms · work OSR 레벨 4 재컴파일</b> — 이번엔 루프 탈출도 프로파일에 있다. 탈출 경로를 포함해 다시 컴파일.' },
-  { t: 177, lane: 2, cls: 't4', txt: '4', d: '<b>177ms · work 레벨 4 (일반 진입)</b> — 다음 조각부터는 처음부터 C2 코드로 들어간다.' },
-  { t: 191, lane: 2, cls: 'dead', txt: '×', d: '<b>191ms · work C1 버전 made not entrant</b> — 교대 완료. 프로그램 시작 0.2초 만에 핵심 경로가 전부 C2.' },
-];
-function drawTl(selIdx = 7) {
-  const tl = document.getElementById('tl');
-  const t0 = 75, t1 = 200, pos = t => ((t - t0) / (t1 - t0)) * 100;
-  let html = '';
-  LANES.forEach((ln, li) => {
-    html += `<div class="lane"><span class="lname mono">${ln}</span><span class="ltrack">`;
-    EV.forEach((e, i) => {
-      if (e.lane === li) html += `<span class="ev ${e.cls}${i === selIdx ? ' sel' : ''}" data-i="${i}" style="left:${pos(e.t)}%">${e.txt}</span>`;
-    });
-    html += '</span></div>';
+<h3>공들이는 번역가를 끄면</h3>
+<figure>
+  <div id="cmp"></div>
+  <figcaption>V5, 1억 줄 real. C1만 쓰면 비트 연산 · Unsafe · 인라이닝을 C2만큼 못 해서 느려요. <span class="tag real">실측</span></figcaption>
+</figure>
+<p>C1만 쓰면 <b>55%</b> 느려져요(1.30 ÷ 0.84). <span class="tag calc">계산</span> C2만 쓰는 쪽은 이렇게 짧은 프로그램에선 조금 이득이지만, 시작이 중요한 서버에선 계층형(C1 → C2)이 유리해요.</p>
+<p><b>실무에서는</b> 배포 직후 첫 요청들이 느린 “워밍업”이 바로 이 구간이에요.</p>
+<details><summary>V3의 같은 실험 · 인터프리터만 · 인라이닝</summary>
+  <p>V3는 네 설정이 1.55 · 1.56 · 1.60 · 1.99초로 거의 평평해요. 병목이 이미 JDK 안에서 최적화된 이름 비교와 메모리라 번역가 차이가 안 나요.</p>
+  <table><tr><th>데이터</th><th class="r">V5 기본</th><th class="r">V5 -Xint</th><th class="r">V3 기본</th><th class="r">V3 -Xint</th></tr>
+  <tr><td>1M 줄</td><td class="r">0.13</td><td class="r">0.89</td><td class="r">0.17</td><td class="r">0.27</td></tr>
+  <tr><td>10M 줄</td><td class="r">0.23</td><td class="r">2.68</td><td class="r">—</td><td class="r">—</td></tr></table>
+  <p>인터프리터만 쓰면(<code>-Xint</code>) V5가 V3보다 느려요. <code>Unsafe.getLong</code> · <code>numberOfTrailingZeros</code>가 기계어 한 줄이 아니라 진짜 메서드 호출이 되거든요. “최적화된 코드”는 JIT을 전제로 한 최적화예요.</p>
+  <p>인라이닝(호출 자리에 메서드 본문을 붙여 넣기): C1은 35바이트를 넘는 메서드를 넣지 않아서 <code>fastLine</code>(249바이트)은 “too large”예요. C2는 자주 불리면 325바이트까지 넣어서 <code>work</code> 안에 <code>fastLine</code>, 그 안에 <code>Table.add</code>(180바이트)까지 펼쳐요. 붙여 넣은 뒤에야 범위 검사 제거 · 탈출 분석 같은 최적화가 메서드 경계를 넘어 작동해요.</p>
+</details>
+
+<!-- ───────── 7장 ───────── -->
+<h2 id="ch7" data-short="10억 줄"><span class="step">7장</span>파일이 RAM보다 크면 어떻게 될까요?</h2>
+<p>4장과 5장 사이에 하나를 건너뛰었어요. V4는 <b>mmap</b>을 썼어요. 파일을 메모리처럼 바로 읽게 해 주는 운영체제 기능이에요. 커널이 들고 있는 파일 조각(<b>페이지 캐시</b>)을 우리 프로그램의 주소에 그대로 붙여서 복사가 없어요.</p>
+<figure>
+  <div id="v4"></div>
+  <figcaption>1억 줄 real. 복사를 없앴는데 거의 그대로예요. <span class="tag real">실측</span></figcaption>
+</figure>
+<p>1.33GB 복사는 8스레드로 0.1초 남짓이라 병목이 아니었어요. <span class="tag est">추정</span> 그리고 <b>RSS</b>(프로세스가 실제 RAM에 올려 둔 양)가 58MB에서 1310MB로 뛰었어요. 메모리를 더 쓴 게 아니라 붙여 둔 페이지 캐시가 집계될 뿐이에요. 메모리 그래프만 보고 누수라고 판단하면 안 되는 대표적인 경우예요.</p>
+<p>이제 데이터를 <b>10억 줄(13.3GB)</b>로 늘려요. RAM(8GB)보다 커요. 1억 줄에서 가장 빨랐던 V5 8바이트씩(mmap 사용)은 몇 등일까요? 경쟁자는 V3 직접 만든 표(read, 느린 파서)와 V6 read + 8바이트씩이에요.</p>
+<div class="choices" id="p7">
+  <button data-v="1">1등</button>
+  <button data-v="2">2등</button>
+  <button data-v="last">꼴찌</button>
+</div>
+<p class="readout" id="p7n">하나를 골라 두면 아래에서 비교해 드려요.</p>
+<figure>
+  <div class="seg" id="fSeg"><button data-v="small">파일 1.33GB</button><button data-v="big" aria-pressed="true">파일 13.3GB</button></div>
+  <div class="actions"><button class="primary" data-play="pages">▶ 재생</button><button data-reset="pages">처음으로</button></div>
+  <canvas id="pages"></canvas>
+  <div class="readout" id="pages-r"></div>
+  <figcaption>칸 하나 = 4KB 페이지 여러 장을 묶은 덩어리, 회색 테두리 상자 = RAM. read()는 “여기서부터 32MB”를 한 번에 요청하고, 다 쓴 페이지는 쉽게 버려져요. mmap은 처음 닿는 페이지마다 <b>page fault</b>(“이 페이지 아직 없어요” 하고 커널로 들어가는 일)가 나고, RAM이 차면 다른 페이지를 쫓아내요. <span class="tag model">모형</span></figcaption>
+</figure>
+<div class="actions"><button class="primary" id="show7">실측 공개</button></div>
+<div class="reveal" id="r7">
+  <div class="kicker">10억 줄, V5 8바이트씩(mmap) <span class="tag real">실측</span></div>
+  <div class="big"><span class="bad">꼴찌</span></div>
+  <p data-verdict></p>
+</div>
+<figure>
+  <div id="b3"></div>
+  <figcaption>10억 줄 real. 세로선은 <code>dd</code>로 파일만 읽은 시간(3.1GB/s, 디스크 한계)이에요. <span class="tag real">실측</span></figcaption>
+</figure>
+
+<h3>커널에 몇 번 들어갔을까요?</h3>
+<p>파일 <span class="knob" id="kGB" data-values="1.33,5,8,13.3,20" data-label="파일 크기 GB">13.3</span>GB를 4KB 페이지로 나누면 <b id="kPF"></b>장이에요. mmap은 페이지마다 한 번씩 커널에 들어가요. <span class="tag calc">계산</span></p>
+<p>실제로 잰 page fault는 V5 <b>3,246,607번</b>, V6는 <b>430번</b>이에요. <span class="tag real">실측</span></p>
+<figure>
+  <div id="us"></div>
+  <figcaption>10억 줄, 모든 코어의 CPU 시간 합. 파랑 = user(파싱), 주황 = sys(커널). V5는 커널에서 파싱만큼 시간을 썼어요. <span class="tag real">실측</span></figcaption>
+</figure>
+<p>V6 8.2초는 디스크 벽(4.27초)의 두 배예요. 아직 <b>CPU가 병목</b>이에요.</p>
+<div class="multiples cols-2">
+  <figure><h3>read()</h3><p class="sub">“여기서부터 32MB”를 시스템 콜 한 번에. 커널이 순차 읽기임을 알고 크게 미리 읽어요.</p><p class="cost"><b>대가</b> — 커널에서 버퍼로 복사가 한 번 있고, 버퍼를 직접 관리해야 해요.</p></figure>
+  <figure><h3>mmap</h3><p class="sub">페이지 캐시를 주소에 그대로 붙여요. 복사가 없어요.</p><p class="cost"><b>대가</b> — 파일이 RAM보다 크면 page fault와 쫓아내기가 쏟아져요. 결과가 OS와 파일 크기에 따라 뒤집혀요. 원 대회(Linux, 파일은 RAM 디스크)에선 mmap이 정답이었어요.</p></figure>
+</div>
+<p>“mmap이 빠르다”는 <b>조건부 진실</b>이에요.</p>
+<p><b>실무에서는</b> 컨테이너 메모리 그래프의 RSS만 보고 누수로 오판하는 경우가 이것과 같아요.</p>
+<details><summary>10억 줄 표 · V6의 설계 · 네이티브 이미지</summary>
+  <table><tr><th>버전</th><th>읽는 방식</th><th class="r">real</th><th class="r">user</th><th class="r">sys</th><th class="r">page faults</th></tr>
+  <tr><td>V3</td><td>read()</td><td class="r">14.10–14.21</td><td class="r">90</td><td class="r">6.3</td><td class="r">2,732</td></tr>
+  <tr><td>V5</td><td>mmap</td><td class="r">23.39–27.14</td><td class="r">35–40</td><td class="r">26–31</td><td class="r">3,246,607</td></tr>
+  <tr><td>V6</td><td>read() + V5 파싱</td><td class="r">8.14–8.29</td><td class="r">39–40</td><td class="r">8.6–9.3</td><td class="r">430</td></tr></table>
+  <p>V6 real은 bench 3회 범위예요(<code>time -l</code>로 따로 한 번 더 잰 값은 8.62). 13.3GB ÷ 4KB = 3,242,319라서, 실측 324만 번은 “페이지마다 거의 한 번씩”이에요. 1억 줄일 땐 파일이 페이지 캐시에 다 있어서 page fault가 나도 연결만 하면 됐어요(V5 sys 0.46초).</p>
+  <p>V6는 V3처럼 <code>read()</code>로 읽되 버퍼를 힙 밖(<code>allocateDirect</code>)에 둬서 주소가 고정돼요. 그래서 V5의 파서를 그대로 써요. 스레드 수: 4개 9.82초, 8개 8.1–8.4초, 16개 8.06초.</p>
+  <p><b>GraalVM 네이티브 이미지</b>는 실행 전에 전부 기계어로 번역한 실행 파일이에요(빌드 57초). 1M 줄은 JIT 0.17초 → 0.08초(JVM 시작 · 워밍업 없음), 1억 줄 0.76–0.82초, 10억 줄 7.58–8.12초로 길게 돌면 JIT과 거의 같아요. RSS 297MB → 263MB. 대신 빌드 때 보이지 않는 클래스는 못 쓰고(닫힌 세계 가정), 실행 중 프로파일로 하는 추측 최적화가 없어요.</p>
+  <p>이 결과는 OS마다 달라요. Linux는 <code>madvise(MADV_SEQUENTIAL)</code>이나 huge page로 mmap을 개선할 여지가 있어요. 기초: <a href="../basics/02-os.md#6-3-페이지-폴트">02 페이지 폴트</a> · <a href="../basics/02-os.md#7-1-남는-ram은-파일-캐시로">02 페이지 캐시</a></p>
+</details>
+
+<!-- ───────── 마무리 ───────── -->
+<h2 id="end" data-short="정리"><span class="step">정리</span>세 줄로</h2>
+<ul class="take">
+  <li><b>가장 큰 한 방은 병렬화가 아니라 만들지 않기였어요.</b> 줄마다 문자열 · 소수를 안 만들자 3.6배.</li>
+  <li><b>일을 나누는 것과 일을 줄이는 것은 달라요.</b> 병렬화는 나누고, 자료구조 · 비트 연산은 줄여요. user 시간을 같이 보면 구별돼요.</li>
+  <li><b>“빠르다”는 늘 조건부예요.</b> GC, JIT, mmap 모두 데이터 크기와 환경에 따라 결론이 뒤집혀요.</li>
+</ul>
+<figure>
+  <div class="seg" id="ldSeg"><button data-v="m" aria-pressed="true">1억 줄</button><button data-v="b">10억 줄</button></div>
+  <div class="seg" id="ldMet"><button data-v="real" aria-pressed="true">real (벽시계)</button><button data-v="user">user (CPU 합)</button></div>
+  <div id="ladderEnd"></div>
+  <p class="say" id="ldSay"></p>
+  <figcaption>수염 = 여러 번 잰 범위. 정확한 값은 아래 원본 표에 있어요. <span class="tag real">실측</span></figcaption>
+</figure>
+
+<details><summary>실측 원본 표</summary>
+  <p>1억 줄(1.33GB, 페이지 캐시에 다 들어감), 8스레드, 첫 실행 제외.</p>
+  <table><tr><th>버전</th><th class="r">real</th><th class="r">user</th><th class="r">maxRSS</th></tr>
+  <tr><td>V0</td><td class="r">30.15</td><td class="r">29.5</td><td class="r">148MB</td></tr><tr><td>V1</td><td class="r">8.24–8.43</td><td class="r">7.9</td><td class="r">114MB</td></tr><tr><td>V2</td><td class="r">2.48–2.67</td><td class="r">16–17</td><td class="r">~220MB</td></tr><tr><td>V3</td><td class="r">1.43–1.59</td><td class="r">9.0–10.5</td><td class="r">~58MB</td></tr><tr><td>V4</td><td class="r">1.52–1.55</td><td class="r">~10</td><td class="r">1310MB</td></tr><tr><td>V5</td><td class="r">0.82–0.89</td><td class="r">4.9–5.3</td><td class="r">1311MB</td></tr><tr><td>V6</td><td class="r">0.83–0.95</td><td class="r">4.5–4.7</td><td class="r">297MB</td></tr><tr><td>네이티브</td><td class="r">0.76–0.82</td><td class="r">4.2</td><td class="r">263MB</td></tr></table>
+  <p>10억 줄(13.3GB, RAM 8GB보다 큼).</p>
+  <table><tr><th>버전</th><th class="r">real</th><th class="r">user</th><th class="r">sys</th><th class="r">maxRSS</th></tr>
+  <tr><td>V0</td><td class="r">316.14 (1회)</td><td class="r">301</td><td class="r">12.5</td><td class="r">115MB</td></tr><tr><td>V3</td><td class="r">14.10–14.21</td><td class="r">90</td><td class="r">6.3</td><td class="r">62MB</td></tr><tr><td>V5</td><td class="r">23.39–27.14</td><td class="r">35–40</td><td class="r">26–31</td><td class="r">2.8–3.3GB</td></tr><tr><td>V6</td><td class="r">8.14–8.29</td><td class="r">39–40</td><td class="r">8.6–9.3</td><td class="r">297–312MB</td></tr><tr><td>네이티브</td><td class="r">7.58–8.12</td><td class="r">40</td><td class="r">7.6–9.2</td><td class="r">263MB</td></tr><tr><td><code>dd</code> (파일만 읽기)</td><td class="r">4.27</td><td></td><td></td><td></td></tr></table>
+  <p>재는 법: <code>bench.sh</code>가 <code>/usr/bin/time -l</code>로 real · user · sys · 최대 RSS를 재요. 같은 명령을 3번 돌리고 첫 회(디스크에서 처음 읽는 회차)는 참고만 해요. JVM 시작과 JIT 워밍업도 시간에 들어가요(원 대회도 그렇게 쟀어요). 그래서 JMH 대신 <code>time</code>을 썼어요.</p>
+</details>
+<details><summary>모형과 실측의 차이</summary>
+  <p>이 페이지에서 시뮬레이션은 7장 페이지 그림 하나예요. 페이지 칸 수 · 커널 진입 횟수는 비율을 보여 주려는 모형이고, 실제 페이지 수(324만 장)나 미리 읽기 크기와는 달라요. 결론에 쓰는 숫자는 <span class="tag real">실측</span> 표시가 붙은 것뿐이에요. 1장 객체 그림, 3장 GC 눈금 · 힙 그림도 모양만 보여 주는 그림이에요(GC 눈금 위치는 고르게 놓았어요).</p>
+</details>
+<details><summary>출처 · 더 갈 수 있는 곳</summary>
+  <p>원래 과제는 Gunnar Morling이 2024년 1월 연 The One Billion Row Challenge예요. <a class="tag lit" href="https://github.com/gunnarmorling/1brc">문헌</a> 이 노트의 코드는 새로 짰고, 기온 파싱만 merykitty 제출(Apache-2.0)의 방식을 따랐어요.</p>
+  <p>이 노트에서 안 한 것: 한 스레드가 여러 줄을 번갈아 파싱하기, 이름 길이별 빠른 길, Vector API(진짜 SIMD), 끝물에 조각을 더 잘게, AppCDS, 매핑 해제를 기다리지 않고 끝내기.</p>
+</details>
+<div class="links"><a class="chip" href="concept.md">노트 본문 (concept)</a><a class="chip" href="runbook.md">따라 하기 (runbook)</a></div>
+
+</main>
+<script src="../../visual-kit/kit.js"></script>
+<script>
+'use strict';
+// ───────── 실측 (concept.md · runbook.md) ─────────
+const M = {
+  m: { // 1억 줄 real(lo–hi) · user(lo–hi)
+    V0: [30.15, 30.15, 29.5, 29.5], V1: [8.24, 8.43, 7.9, 7.9], V2: [2.48, 2.67, 16, 17], V3: [1.43, 1.59, 9.0, 10.5],
+    V4: [1.52, 1.55, 10, 10], V5: [0.82, 0.89, 4.9, 5.3], V6: [0.83, 0.95, 4.5, 4.7], N: [0.76, 0.82, 4.2, 4.2],
+  },
+  b: { // 10억 줄 real(lo–hi) · user(lo–hi) · sys(lo–hi)
+    V0: [316.14, 316.14, 301, 301, 12.5, 12.5], V3: [14.10, 14.21, 90, 90, 6.3, 6.3], V5: [23.39, 27.14, 35, 40, 26, 31],
+    V6: [8.14, 8.29, 39, 40, 8.6, 9.3], N: [7.58, 8.12, 40, 40, 7.6, 9.2],
+  },
+  dd: 4.27,
+  mid: { V1: 8.3, V2: 2.5, V3: 1.5, V5: 0.85, V6b: 8.2 },     // concept 본문이 쓰는 대표값
+  jfr0: [['parseDouble', 26], ['substring', 13], ['split', 12], ['readLine', 12], ['TreeMap', 9], ['UTF-8', 7]],
+  jfr1: [['String 생성', 31], ['바이트 루프', 27], ['hash · hashCode', 20], ['HashMap', 16]],
+  threads: [[1, 3.04, 3.11], [2, 1.90, 1.90], [4, 1.06, 1.06], [8, 0.82, 0.82], [16, 0.87, 0.87]],
+  gc: { n: 47, ms: 41.926, sumLo: 39, sumHi: 57, epsT: 2.446, heap: 2048 },
+  gcKinds: [['Serial', 2.36], ['Parallel', 2.96], ['G1 (기본)', 2.38], ['ZGC', 4.13], ['세대형 ZGC', 4.14], ['Epsilon', null]],
+  alloc: [2640, 20],
+  compilers: [['기본 (C1 → C2)', 0.84], ['C1만', 1.30], ['C2만', 0.79], ['Graal JIT', 0.87]],
+  pf: { V5: 3246607, V6: 430 },
+  fileBytes: 13280539013,
+};
+const NICK = { V0: '편한 API', V1: '바이트로 읽기', V2: '8조각 나누기', V3: '직접 만든 표', V4: 'mmap', V5: '8바이트씩', V6: 'read + 8바이트씩', N: '네이티브 이미지' };
+const C = Kit.C, $ = Kit.$, $$ = Kit.$$;
+const f2 = (v) => (v >= 100 ? v.toFixed(0) : v.toFixed(2).replace(/0$/, ''));
+const range = (lo, hi, u = '초') => (lo === hi ? f2(lo) : `${f2(lo)}–${f2(hi)}`) + u;
+
+// ───────── 계단 (버전 사다리) ─────────
+function ladder(el, o) {
+  const set = o.set || 'm', met = o.met || 'real', D = M[set];
+  const keys = Object.keys(D);
+  const rows = keys.map((k) => {
+    const d = D[k], lo = met === 'real' ? d[0] : d[2], hi = met === 'real' ? d[1] : d[3];
+    const shown = !o.upto || keys.indexOf(k) <= keys.indexOf(o.upto);
+    const cur = (o.cur || []).includes(k);
+    if (!shown) return { label: k === 'N' ? '네이티브' : k, sub: NICK[k], value: 0, color: 'quiet', text: '?' };
+    return {
+      label: k === 'N' ? '네이티브' : k, sub: NICK[k], value: (lo + hi) / 2, lo: lo === hi ? null : lo, hi,
+      color: cur || !o.upto ? 'c1' : 'quiet', hl: cur, text: cur || (o.textAll && o.textAll.includes(k)) ? range(lo, hi) : '',
+    };
   });
-  html += '<div class="axis"><span></span><span class="ticks">' +
-    [80, 100, 120, 140, 160, 180, 200].map(t => `<span style="left:${pos(t)}%">${t}ms</span>`).join('') + '</span></div>';
-  tl.innerHTML = html;
-  tl.querySelectorAll('.ev').forEach(el => el.addEventListener('click', () => {
-    const i = +el.dataset.i;
-    document.getElementById('jitDetail').innerHTML = EV[i].d;
-    drawTl(i);
-  }));
+  if (set === 'b' && met === 'real' && o.dd) return Kit.bars(el, rows, { max: o.max, ref: { value: M.dd, label: 'dd 4.27초' } });
+  return Kit.bars(el, rows, { max: o.max });
 }
-drawTl();
-document.getElementById('jitDetail').innerHTML = EV[7].d;
+Kit.bars('#ladder0', Object.keys(M.m).map((k) => ({ label: k === 'N' ? '네이티브' : k, sub: NICK[k], value: 0, color: 'quiet', text: '?' })), { max: 1 });
 
-bars(document.getElementById('jitBars'), [
-  { n: 'V5 기본', v: 0.84, label: '0.84' },
-  { n: 'V5 C1만', v: 1.30, label: '1.30', c: 'var(--blue)' },
-  { n: 'V5 C2만', v: 0.79, label: '0.79', c: 'var(--green)' },
-  { n: 'V5 Graal', v: 0.87, label: '0.87', c: 'var(--violet)' },
-  { n: 'V3 기본', v: 1.55, label: '1.55' },
-  { n: 'V3 C1만', v: 1.56, label: '1.56', c: 'var(--blue)' },
-  { n: 'V3 C2만', v: 1.60, label: '1.60', c: 'var(--green)' },
-  { n: 'V3 Graal', v: 1.99, label: '1.99', c: 'var(--violet)' },
-], { max: 2.0 });
+// ───────── 예측 ─────────
+const P = {};
+const mk = (id, answer, extra = {}) => (P[id] = Kit.predict('#' + id, { answer, note: '#' + id + 'n', ...extra }));
+mk('p0', 'noobj', { picked: '좋아요. 1장 끝에서 확인해요.' });
+mk('p2', '3'); mk('p3', '2'); mk('p4', '45', { picked: '좋아요. 아래 그림의 ▶로 한 걸음씩 따라가 봐요.' });
+mk('p5', '0'); mk('p6', 'early'); mk('p7', 'last');
+const onShow = (btn, fn) => $(btn).addEventListener('click', fn);
 
-// ---------- mmap ----------
-bars(document.getElementById('mmapBars'), [
-  { n: 'V3 read', v: 90.5, v2: 6.3, label: '14.15s' },
-  { n: 'V5 mmap', v: 36.6, v2: 28.8, label: '25.60s' },
-  { n: 'V6 read', v: 39.4, v2: 9.0, label: '8.24s' },
-  { n: '네이티브', v: 39.9, v2: 8.4, label: '7.85s' },
-], { max: 100 });
+// ───────── 1장: 객체 그림 ─────────
+const objs = new Kit.Stage('#objs', {
+  rate: 1, autoplay: true,
+  init() {}, step() {}, done() { return this.t >= 8; },
+  height: (W) => (W < 420 ? 250 : 210),
+  draw(g, W, H) {
+    const n = Math.floor(this.t * 3), cap = 40, compact = W < 420;
+    const lane = (y, label, per, sub) => {
+      g.font = Kit.font(13, 600); g.fillStyle = C.text; g.textAlign = 'left'; g.textBaseline = 'middle';
+      Kit.text(g, label, 0, y, compact ? W / 2 : 116, 13, 600); g.fillStyle = C.muted; Kit.text(g, sub, 0, y + 18, compact ? W / 2 : 116);
+      const made = n * per, eden = made % cap, gcs = Math.floor(made / cap);
+      const x0 = compact ? 0 : 120, y0 = compact ? y + 30 : y - 10, w = W - x0, cell = Math.min(14, (w - 4) / 20 - 3);
+      for (let i = 0; i < Math.min(n, 12); i++) {       // 읽은 줄 = 파란 칸
+        g.fillStyle = C.c1; g.fillRect(x0 + i * (cell + 3), y0, cell, cell * 0.6);
+      }
+      g.strokeStyle = C.quiet; g.lineWidth = 1.2;
+      g.strokeRect(x0, y0 + cell, w - 2, (cell + 3) * 2 + 6);
+      for (let i = 0; i < eden; i++) Kit.ball(g, x0 + 8 + (i % 20) * (cell + 3), y0 + cell + 10 + Math.floor(i / 20) * (cell + 3), cell / 2 - 1, C.c2);
+      if (this.playing && gcs && made % cap < per) { g.fillStyle = Kit.alpha(C.wait, .25); g.fillRect(x0, y0 + cell, w - 2, (cell + 3) * 2 + 6); }
+      g.fillStyle = C.muted; g.textAlign = 'right'; g.font = Kit.font(12);
+      Kit.text(g, `객체 ${made}개 · GC ${gcs}번`, W - 4, y0 - 6, W / 2);
+    };
+    lane(compact ? 14 : 40, 'V0 편한 API', 5, '줄마다 객체 5개 → 상자 = Eden');
+    lane(compact ? 136 : 140, 'V1 바이트로 읽기', 1, '줄마다 객체 1개 → 상자 = Eden');
+    this.say(`읽은 줄 ${n}개 — Eden 상자가 차면 GC가 치워요`);
+  },
+  onEnd() { show1(); },
+});
+function show1() {
+  P.p0.reveal('#r1', `30.15초 → 8.3초, 스레드는 그대로 1개예요. 나머지 세 가지는 2장 3.3배, 4장 1.7배, 5장 1.8배예요. <span class="tag calc">계산</span>`);
+  ladder('#ladder1', { upto: 'V1', cur: ['V0', 'V1'], max: 31 });
+}
+onShow('#show1', show1);
+$('#r1big').textContent = (M.m.V0[0] / M.mid.V1).toFixed(1) + '배';
 
-// ---------- threads / GC ----------
-bars(document.getElementById('thrBars'), [
-  { n: '1', v: 3.07, label: '3.04–3.11s' },
-  { n: '2', v: 1.90, label: '1.90s' },
-  { n: '4', v: 1.06, label: '1.06s' },
-  { n: '8', v: 0.82, label: '0.82s', c: 'var(--green)' },
-  { n: '16', v: 0.87, label: '0.87s', c: 'var(--warn)' },
-]);
-bars(document.getElementById('gcBars'), [
-  { n: 'Serial', v: 2.36, label: '2.36s' },
-  { n: 'Parallel', v: 2.96, label: '2.96s' },
-  { n: 'G1', v: 2.38, label: '2.38s (기본)', c: 'var(--green)' },
-  { n: 'ZGC', v: 4.13, label: '4.13s', c: 'var(--violet)' },
-  { n: '세대형ZGC', v: 4.14, label: '4.14s', c: 'var(--violet)' },
-  { n: 'Epsilon', v: 2.2, label: 'OOM ~2초', c: 'var(--danger)' },
-], { max: 4.5 });
+// 정수 파싱 단계
+const INT = '-12.3';
+new Kit.Stepper('#intFig', {
+  steps: INT.length + 1, auto: 900, controls: null,
+  onStep(i) {
+    let t = 0, neg = false;
+    for (let k = 0; k < Math.min(i, INT.length); k++) { const b = INT[k]; if (b === '-') neg = true; else if (b !== '.') t = t * 10 + +b; }
+    $('#intT').innerHTML = '<div class="brow"><span class="bl">바이트</span>' + [...INT].map((c, k) => `<span class="b ch ${k === i ? 'on' : k < i ? '' : 'dim'}">${c}</span>`).join('')
+      + '</div><div class="brow"><span class="bl">16진수</span>' + [...INT].map((c, k) => `<span class="b ${k < i ? '' : 'dim'}">${c.charCodeAt(0).toString(16).toUpperCase()}</span>`).join('') + '</div>';
+    const b = INT[i - 1];
+    $('#intSay').innerHTML = i === 0 ? '<code>t = 0</code>에서 시작해요.'
+      : i === INT.length ? `끝. 부호를 붙이면 <b>${neg ? -t : t}</b>예요. 0.1도 단위 정수라서 소수가 필요 없어요.`
+      : b === '-' ? '<code>-</code> → 부호만 기억해요.' : b === '.' ? '<code>.</code> → 건너뛰어요.'
+      : `<code>'${b}'</code> → <code>t = t × 10 + ${b}</code> = <b>${t}</b>`;
+  },
+});
+const jfrBars = (el, rows, hl) => Kit.bars(el, rows.map(([l, v], i) => ({ label: l, value: v, color: i === hl ? 'c2' : 'c1', hl: i === hl, text: i === hl ? '22 + 9%' : '' })), { max: 32 });
+jfrBars('#jfr0', M.jfr0, -1); jfrBars('#jfr1', M.jfr1, 0);
+
+// ───────── 2장 ─────────
+let cutI = 0;
+const cut = Kit.canvas('#cut', (g, W, H) => {
+  const s = cutI, y = 30, h = 26, lines = [];
+  let x = 0, seed = 7;
+  while (x < W) { seed = (seed * 9301 + 49297) % 233280; const w = 10 + (seed / 233280) * 22; lines.push([x, Math.min(w, W - x)]); x += w; }
+  lines.forEach(([lx, lw], i) => { g.fillStyle = Kit.alpha(C.c1, i % 2 ? .55 : .8); g.fillRect(lx, y, lw - 1.5, h); });
+  g.font = Kit.font(12); g.textBaseline = 'middle'; g.textAlign = 'left'; g.fillStyle = C.muted;
+  Kit.text(g, '파일 — 칸 하나가 한 줄', 0, 12, W);
+  if (s >= 1) for (let k = 1; k < 8; k++) {
+    const cx = (W * k) / 8, ln = lines.find(([lx, lw]) => cx >= lx && cx < lx + lw);
+    const bx = s >= 2 ? ln[0] + ln[1] - 0.75 : cx;
+    g.fillStyle = s >= 2 ? C.ok : C.bad; g.fillRect(bx - 1, y - 6, 2.5, h + 12);
+    g.textAlign = 'center'; Kit.text(g, s >= 2 ? '✓' : '×', bx, y + h + 12, 20); g.textAlign = 'left';
+  }
+  if (s >= 3) {
+    for (let k = 0; k < 8; k++) {
+      const cx = (W * (k + 0.5)) / 8;
+      Kit.ball(g, cx, y + h + 26, Math.min(9, W / 40), C.c2);
+      g.strokeStyle = C.quiet; g.beginPath(); g.moveTo(cx, y + h + 36); g.lineTo(W / 2, y + h + 66); g.stroke();
+    }
+    Kit.ball(g, W / 2, y + h + 72, 9, C.c2);
+    g.fillStyle = C.muted; g.textAlign = 'center'; Kit.text(g, '스레드마다 자기 HashMap → 끝에 한 번 합치기', W / 2, y + h + 94, W);
+  }
+}, { height: () => 160 });
+const cutStep = new Kit.Stepper('#cutFig', {
+  steps: ['1억 줄짜리 파일 하나', '크기로 8등분 — 경계가 줄 한가운데를 잘라요', '경계를 다음 줄바꿈 바로 뒤로 밀어요', '스레드 8개가 자기 조각을 읽어요'],
+  onStep: (i) => { cutI = i; cut.redraw(); }, auto: 1400,
+});
+onShow('#show2', () => {
+  P.p2.reveal('#r2', `8.3초 → 2.5초예요. 1장의 3.6배보다 작아요.`);
+  ladder('#ladder2', { upto: 'V2', cur: ['V1', 'V2'], max: 31 });
+});
+Kit.bars('#ru', [
+  { label: 'V1 real', value: M.mid.V1, lo: M.m.V1[0], hi: M.m.V1[1], color: 'quiet', text: '8.3초' },
+  { label: 'V1 user', value: M.m.V1[2], color: 'c1', text: '7.9초' },
+  { label: 'V2 real', value: M.mid.V2, lo: M.m.V2[0], hi: M.m.V2[1], color: 'quiet', text: '2.5초' },
+  { label: 'V2 user', value: 16.5, lo: M.m.V2[2], hi: M.m.V2[3], color: 'c1', text: '16~17초', hl: true },
+], { max: 18 });
+let th = 8;
+const cores = Kit.canvas('#cores', (g, W) => {
+  const run = Math.min(th, 8), cells = [];
+  for (let i = 0; i < 8; i++) cells.push(i < run ? { color: 'c1', progress: th > 4 && i >= 4 ? 0.6 : 1 } : null);
+  Kit.slots(g, { x: 0, y: 0, w: W, n: 8, label: `물리 코어 4개 × 하이퍼스레드 2 — 스레드 ${th}개`, cells, queue: Array(Math.max(0, th - 8)).fill('c1'), queueLabel: '줄 선 스레드' });
+}, { height: (W) => Kit.slots(null, { w: W, n: 8, label: 'x', queue: [] }).h + 4 });
+const thRows = () => M.threads.map(([n, lo, hi]) => ({
+  label: n + '스레드', value: (lo + hi) / 2, lo: lo === hi ? null : lo, hi, color: n === 16 ? 'wait' : 'c1', hl: n === th,
+  text: [1, 8, 16].includes(n) ? range(lo, hi) : '',
+}));
+const thB = Kit.bars('#thBars', thRows(), { max: 3.2 });
+Kit.seg('#thSeg', { onChange: (v) => { th = +v; cores.redraw(); thB.update(thRows()); } });
+$('#thTab').innerHTML = M.threads.map(([n, lo, hi]) => `<tr><td>${n}</td><td class="r">${range(lo, hi, '')}</td><td class="r">${(((M.threads[0][1] + M.threads[0][2]) / 2) / ((lo + hi) / 2)).toFixed(1)}×</td></tr>`).join('');
+
+// ───────── 3장 ─────────
+let gcZoom = 1;
+const gcline = Kit.canvas('#gcline', (g, W) => {
+  const total = 2.55, x = (t) => (t / total) * W, y = 26, h = 22;
+  g.fillStyle = Kit.alpha(C.c1, .7); g.fillRect(0, y, W, h);
+  const w = Math.max(1, x(M.gc.ms / 1000 / M.gc.n) * gcZoom);
+  g.fillStyle = C.wait;
+  for (let i = 0; i < M.gc.n; i++) g.fillRect(x(0.16 + (i * 2.3) / M.gc.n), y - 4, w, h + 8);
+  g.font = Kit.font(12); g.fillStyle = C.muted; g.textBaseline = 'middle';
+  g.textAlign = 'left'; Kit.text(g, '0초', 0, y + h + 16, 60); g.textAlign = 'right'; Kit.text(g, '2.5초', W, y + h + 16, 60);
+  g.textAlign = 'left'; g.fillStyle = C.text; Kit.text(g, gcZoom > 1 ? '주황 = GC 멈춤 (20배로 부풀림)' : '파랑 = 일하는 시간, 주황 = GC 멈춤', 0, 10, W);
+}, { height: () => 78 });
+Kit.seg('#gcSeg', { onChange: (v) => { gcZoom = +v; gcline.redraw(); } });
+onShow('#show3', () => P.p3.reveal('#r3', `2.5초 중 2% 안팎이에요. Young GC는 46~48번이었어요. <b>GC는 범인이 아니었어요.</b> 비싼 건 객체를 <b>만드는 쪽</b>이에요.`));
+const heap = new Kit.Stage('#heap', {
+  rate: 1, init() {}, step() {}, done() { return this.t >= M.gc.epsT; },
+  height: () => 150,
+  draw(g, W) {
+    const t = this.t, frac = t / M.gc.epsT, bw = W - 4;
+    const bar = (y, label, used, col) => {
+      g.font = Kit.font(12); g.fillStyle = C.text; g.textAlign = 'left'; g.textBaseline = 'middle'; Kit.text(g, label, 0, y, W);
+      g.fillStyle = C.surface2; g.fillRect(0, y + 12, bw, 22);
+      g.fillStyle = col; g.fillRect(0, y + 12, bw * Math.min(1, used), 22);
+    };
+    const saw = (t * 9) % 1;                                  // G1: 차고 비우기 (모양만)
+    bar(14, 'G1 — 차면 치워서 다시 17M로', 0.04 + saw * 0.06, saw < 0.08 ? C.wait : C.c2);
+    const full = frac >= 1;
+    bar(82, `Epsilon — 치우지 않음 · 힙 ${Math.round(frac * M.gc.heap)}M / ${M.gc.heap}M${full ? ' × OOM' : ''}`, frac, full ? C.bad : C.c2);
+    this.say(full ? `${M.gc.epsT}초 — OutOfMemoryError로 죽었어요` : `${t.toFixed(1)}초`);
+    $('#oom').hidden = !full;
+  },
+});
+Kit.bars('#gcG1', [{ label: 'real', value: 2.38, text: '2.38초' }], { max: 4.5 });
+Kit.bars('#gcZ', [{ label: 'real', value: 4.13, color: 'wait', text: '4.13초' }], { max: 4.5 });
+Kit.bars('#gcE', [{ label: 'real', fail: true, text: '메모리 부족' }], { max: 4.5 });
+$('#gcTab').innerHTML = M.gcKinds.map(([n, v]) => `<tr><td>${n}</td><td class="r">${v ?? 'OOM (2초 남짓에 힙 2GB를 다 씀)'}</td></tr>`).join('');
+
+// ───────── 4장: 포인터 걸음 ─────────
+const HM = [ // [x, y, 이름] (0~1 좌표)
+  [0.08, 0.15, 'key String'], [0.30, 0.15, 'byte[]'], [0.62, 0.12, 'table[]'], [0.85, 0.40, 'Node'],
+  [0.55, 0.62, 'key String'], [0.20, 0.55, 'byte[]'], [0.80, 0.85, 'Agg'],
+];
+const HMS = [
+  ['읽은 바이트로 <b>key String</b>을 만들어요(byte[] 복사 + 디코딩). 새 객체 2개.', [0, 1], []],
+  ['<code>key.hashCode()</code> — 이름 바이트를 전부 훑어요.', [0, 1], []],
+  ['<code>table[hash &amp; (n-1)]</code> — 표에서 칸을 찾아요.', [2], [[0, 2]]],
+  ['칸에 든 <b>Node</b> 객체로 건너뛰어요. <b>1걸음</b>', [3], [[2, 3]]],
+  ['Node의 key(String)로 건너뛰어요. <b>2걸음</b>', [4], [[3, 4]]],
+  ['String 안의 byte[]로 건너뛰어 바이트를 비교해요. <b>3걸음</b>', [5], [[4, 5]]],
+  ['Node의 value(Agg)로 건너뛰어 최저 · 최고 · 합계를 고쳐요. <b>4걸음</b>. 표 안에서 충돌이 있으면 더 걸어요.', [6], [[3, 6]]],
+];
+let hmI = 0;
+const arrow = (g, a, b, col) => {
+  g.strokeStyle = col; g.fillStyle = col; g.lineWidth = 2;
+  const ang = Math.atan2(b[1] - a[1], b[0] - a[0]), ex = b[0] - Math.cos(ang) * 14, ey = b[1] - Math.sin(ang) * 14;
+  g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(ex, ey); g.stroke();
+  g.beginPath(); g.moveTo(ex, ey); g.lineTo(ex - 8 * Math.cos(ang - .45), ey - 8 * Math.sin(ang - .45)); g.lineTo(ex - 8 * Math.cos(ang + .45), ey - 8 * Math.sin(ang + .45)); g.fill();
+};
+const hm = Kit.canvas('#hm', (g, W, H) => {
+  const P2 = HM.map(([x, y]) => [12 + x * (W - 24), 14 + y * (H - 34)]);
+  g.font = Kit.font(11); g.textAlign = 'center'; g.textBaseline = 'middle';
+  for (let k = 0; k <= hmI; k++) for (const [a, b] of HMS[k][2]) arrow(g, P2[a], P2[b], k === hmI ? C.c1 : Kit.alpha(C.c1, .35));
+  HM.forEach(([, , name], i) => {
+    const on = HMS[hmI][1].includes(i), seen = HMS.slice(0, hmI + 1).some((s) => s[1].includes(i));
+    Kit.ball(g, P2[i][0], P2[i][1], 9, seen ? C.c2 : Kit.alpha(C.c2, .25));
+    if (on) { g.strokeStyle = C.wait; g.lineWidth = 2; g.beginPath(); g.arc(P2[i][0], P2[i][1], 13, 0, 7); g.stroke(); }
+    g.fillStyle = seen ? C.text : C.muted; Kit.text(g, name, P2[i][0], P2[i][1] + 20, 80, 11);
+  });
+}, { height: () => 210 });
+new Kit.Stepper('#hmFig', { controls: '#hmCtl', steps: HMS.length, auto: 1300, onStep(i) { hmI = i; hm.redraw(); $('#hmSay').innerHTML = HMS[i][0]; } });
+const TBS = ['<code>;</code>를 찾으며 해시를 <b>같이</b> 계산해 둬요. 새 객체 0개.', '<code>names[i]</code>의 바이트와 읽은 바이트를 그대로 비교해요. <b>1걸음</b>', '같은 칸 번호 i로 <code>mins · maxs · sums · counts</code>를 고쳐요. 배열이 연속이라 다음 걸음이 가까워요.'];
+let tbI = 0;
+const tb = Kit.canvas('#tb', (g, W, H) => {
+  const names = ['names', 'hashes', 'mins', 'maxs', 'sums', 'counts'], n = 10, lw = 56, cw = (W - lw - 4) / n, ch = 20, hi = 6;
+  g.font = Kit.font(11); g.textBaseline = 'middle';
+  names.forEach((nm, r) => {
+    const y = 12 + r * (ch + 8);
+    g.fillStyle = C.muted; g.textAlign = 'left'; Kit.text(g, nm, 0, y + ch / 2, lw - 4, 11);
+    for (let c = 0; c < n; c++) {
+      const on = c === hi && (tbI === 0 ? r === 1 : tbI === 1 ? r === 0 : r >= 2);
+      g.fillStyle = on ? C.c1 : c === hi && tbI >= r - 1 ? Kit.alpha(C.c1, .35) : Kit.alpha(C.c1, .12);
+      g.fillRect(lw + c * cw, y, cw - 2, ch);
+    }
+  });
+  g.fillStyle = C.text; g.textAlign = 'center'; Kit.text(g, '칸 i', lw + hi * cw + cw / 2, H - 8, 60, 11);
+}, { height: () => 190 });
+new Kit.Stepper('#tbFig', { controls: '#tbCtl', steps: TBS.length, auto: 1300, onStep(i) { tbI = i; tb.redraw(); $('#tbSay').innerHTML = TBS[i]; } });
+onShow('#show4', () => {
+  P.p4.reveal('#r4', `HashMap은 포인터를 4~5번 건너뛰어요. V3는 객체를 거의 안 만들어서 GC가 한 번도 돌지 않아요. 시간도 2.5초 → 1.5초, user는 16초 → 10초로 <b>CPU 일 자체가</b> 줄었어요.`);
+  ladder('#ladder4', { upto: 'V3', cur: ['V2', 'V3'], max: 31 });
+});
+Kit.canvas('#line64', (g, W) => {
+  const n = 16, cw = (W - 70) / n;
+  const row = (y, label, cells) => {
+    g.font = Kit.font(12); g.fillStyle = C.muted; g.textAlign = 'left'; g.textBaseline = 'middle'; Kit.text(g, label, 0, y + 11, 66);
+    cells.forEach((c, i) => { g.fillStyle = c; g.fillRect(70 + i * cw, y, cw - 2, 22); });
+  };
+  row(6, '객체 배열', [...Array(4).fill(C.quiet), ...Array(4).fill(C.c1), ...Array(4).fill(C.quiet), ...Array(2).fill(C.c2), ...Array(2).fill(C.quiet)]);
+  row(40, 'int[]', Array(n).fill(C.c1));
+  g.fillStyle = C.muted; g.font = Kit.font(11); g.textAlign = 'left';
+  Kit.text(g, '칸 = 4바이트, 한 줄 = 64바이트 · 회색 = 헤더 · 빈칸, 분홍 = 포인터', 0, 82, W, 11);
+}, { height: () => 92 });
+
+// ───────── 5장: SWAR ─────────
+const M64 = (1n << 64n) - 1n;
+const enc = new TextEncoder();
+const hex2 = (b) => b.toString(16).toUpperCase().padStart(2, '0');
+const byteOf = (v, i) => Number((v >> BigInt(i * 8)) & 0xFFn);
+const leLong = (buf, off) => { let v = 0n; for (let i = 7; i >= 0; i--) v = (v << 8n) | BigInt(buf[off + i] ?? 0); return v; };
+const tz = (v) => { v &= M64; if (!v) return 64; let n = 0; while (!((v >> BigInt(n)) & 1n)) n++; return n; };
+const showCh = (b) => (b === 0x3B ? ';' : b === 0x0A ? '\\n' : b >= 0x20 && b < 0x7F ? String.fromCharCode(b) : '·');
+const I8 = [7, 6, 5, 4, 3, 2, 1, 0];
+const head = '<div class="brow bh"><span class="bl">바이트</span>' + I8.map((i) => `<span class="b">${i}</span>`).join('') + '</div>';
+const chars = (w) => '<div class="brow"><span class="bl">문자</span>' + I8.map((i) => `<span class="b ch">${showCh(byteOf(w, i))}</span>`).join('') + '</div>';
+const row = (label, v, hl = [], dimZero = false, cls = '') => `<div class="brow ${cls}"><span class="bl" title="${label}">${label}</span>`
+  + I8.map((i) => { const b = byteOf(v, i); return `<span class="b ${hl.includes(i) ? 'hl' : dimZero && !b ? 'dim' : ''}">${hex2(b)}</span>`; }).join('') + '</div>';
+const note = (label, html, cls = '') => `<div class="brow ${cls}"><span class="bl">${label}</span><span class="bn">${html}</span></div>`;
+const lineBuf = (name, temp) => { const a = enc.encode(name + ';' + temp + '\n'), b = enc.encode('Oslo;3.2\n'), buf = new Uint8Array(a.length + 24); buf.set(a); buf.set(b, a.length); return buf; };
+function semi(buf, p) {
+  const w = leLong(buf, p), x = (w ^ 0x3B3B3B3B3B3B3B3Bn) & M64, sub = (x - 0x0101010101010101n) & M64, nx = ~x & M64;
+  const m = sub & nx & 0x8080808080808080n, at = [0, 1, 2, 3, 4, 5, 6, 7].filter((i) => byteOf(w, i) === 0x3B);
+  return { w, x, sub, nx, m, at, mi: [0, 1, 2, 3, 4, 5, 6, 7].filter((i) => byteOf(m, i)), t: tz(m) };
+}
+function semiRows(r, upto = 6, base = 0) {
+  const k = r.t >>> 3, out = [head, chars(r.w), row('w = 8바이트', r.w, [], false, upto === 0 ? 'new' : '')];
+  const L = [['x = w ^ 0x3B…', r.x, r.at, true], ['x − 0x01…', r.sub, []], ['~x', r.nx, []], ['& 0x80…', r.m, r.mi, true]];
+  L.slice(0, upto).forEach(([l, v, h, d], i) => out.push(row(l, v, h, d, i === upto - 1 ? 'new' : '')));
+  if (upto >= 5) out.push(note('찾은 자리', r.m ? `오른쪽 0의 개수 ${r.t} → ${r.t} &gt;&gt;&gt; 3 = <b class="ok">✓ ${k}</b> → 이름 길이 ${base + k}바이트` : '이 8바이트엔 <code>;</code>가 없어요 → 다음 8바이트로', upto === 5 ? 'new' : ''));
+  return out.join('');
+}
+const BUSAN = semi(enc.encode('Busan;12'), 0);
+const SEMI_SAY = ['메모리에서 8바이트를 long 하나로 읽어요. 첫 바이트 <code>B</code>가 맨 오른쪽이에요.', '<code>;</code>(3B)로 채운 값과 XOR — <code>;</code> 자리만 00이 돼요.', '각 바이트에서 1을 빼요. 00에서 빌려 와 FF가 돼요.', '<code>x</code>를 뒤집어요.', '둘과 0x80…을 AND — 00이었던 바이트의 맨 윗비트만 남아요.', '오른쪽부터 0을 세면 47개 → 8로 나누면 5. if는 한 번도 없었어요.'];
+new Kit.Stepper('#semiFig', { steps: SEMI_SAY, auto: 1500, onStep(i) { $('#semiT').innerHTML = semiRows(BUSAN, i); } });
+onShow('#show5', () => {
+  P.p5.reveal('#r5', `CPU 일이 절반이 됐어요. 벽시계로는 1.5초 → 0.85초예요. <code>;</code>를 찾는 데 <b>if는 0번</b>이었죠.`);
+  ladder('#ladder5', { upto: 'V5', cur: ['V4', 'V5'], max: 31, met: 'user' });
+});
+function temp(buf, p) {
+  const word = leLong(buf, p + 1), inv = ~word & 0x10101000n & M64, dot = tz(inv);
+  const signed = ((~word << 59n) & M64) >> 63n ? -1n : 0n, mask = ~(signed & 0xFFn) & M64;
+  const digits = (((word & mask) << BigInt(28 - dot)) & M64) & 0x0F000F0F00n;
+  const abs = (((digits * 0x640a0001n) & M64) >> 32n) & 0x3FFn;
+  return { word, inv, dot, signed, mask, digits, abs, t: signed ? -abs : abs };
+}
+function tempRows(r, upto = 6) {
+  const dB = r.dot >>> 3, out = [head, chars(r.word), row('word', r.word, [], false, upto === 0 ? 'new' : '')];
+  const L = [
+    () => row('~word & 0x1010…', r.inv, [dB], true) + note('점 위치', `켜진 첫 비트 = ${r.dot} → 점은 바이트 ${dB}`),
+    () => note('부호', `첫 바이트의 비트 4를 맨 위로 올려 복제 → signed = <b>${r.signed}</b> ${r.signed ? '(마이너스)' : ''}`),
+    () => row(`정렬 (${28 - r.dot}비트 밀기)`, r.digits, [1, 2, 4], true),
+    () => note('곱셈 한 번', `(digits × 0x640a0001) &gt;&gt;&gt; 32 = <b>${r.abs}</b>`),
+    () => note('부호 적용', `t = <b class="ok">${r.t}</b> (0.1도 단위)`),
+  ];
+  L.slice(0, upto).forEach((f, i) => out.push(i === upto - 1 ? f().replace(/class="brow /g, 'class="brow new ') : f()));
+  return out.join('');
+}
+const T123 = temp(lineBuf('', '-12.3'), 0);
+new Kit.Stepper('#tmpFig', {
+  steps: ['<code>;</code> 다음 8바이트를 long으로 읽어요.', '점 찾기 — 숫자는 비트 4가 켜져 있고 점은 꺼져 있어요.', '부호 — <code>-</code>도 비트 4가 꺼져 있어요. if 없이 -1 또는 0을 만들어요.', '정렬 — 부호 바이트를 지우고 밀면 숫자가 바이트 1 · 2 · 4에 와요.', '곱셈 한 번으로 백 · 십 · 일의 자리를 합쳐요.', '부호를 붙여요.'],
+  auto: 1500, onStep(i) { $('#tmpT').innerHTML = tempRows(T123, i); },
+});
+$('#four').innerHTML = ['12.3', '-12.3', '4.5', '-4.5'].map((s) => {
+  const r = temp(lineBuf('', s), 0);
+  return `<figure><h3><code>${s}</code></h3><p class="sub">점 ${r.dot} · 부호 ${r.signed}</p><div class="bytes"><div class="brow b4">${I8.map((i) => `<span class="b ${[1, 2, 4].includes(i) ? 'hl' : 'dim'}">${byteOf(r.digits, i)}</span>`).join('')}</div></div><div class="result"><div><strong>${r.t}</strong>t</div></div></figure>`;
+}).join('');
+function lab() {
+  const name = $('#inName').value, t = $('#inTemp').value.trim(), err = $('#labErr');
+  if (!name || /[;\n]/.test(name)) { err.textContent = '이름에는 ;나 줄바꿈을 넣을 수 없어요.'; return; }
+  if (!/^-?\d{1,2}\.\d$/.test(t)) { err.textContent = '기온은 X.X · XX.X · -X.X · -XX.X 넷 중 하나여야 해요.'; return; }
+  err.textContent = '';
+  const buf = lineBuf(name, t);
+  let html = '', p = 0;
+  for (let round = 1; round < 12; round++) {
+    const r = semi(buf, p);
+    html += `<p class="small"><b>${round}번째 8바이트</b> (줄 시작 + ${p})</p><div class="bytes">${semiRows(r, 6, p)}</div>`;
+    if (r.m) { p += r.t >>> 3; break; }
+    p += 8;
+  }
+  html += `<p class="small"><b>기온</b> (<code>;</code> 다음부터)</p><div class="bytes">${tempRows(temp(buf, p))}</div>`;
+  $('#lab').innerHTML = html;
+}
+['#inName', '#inTemp'].forEach((s) => $(s).addEventListener('input', lab));
+$$('#exs button').forEach((b) => b.addEventListener('click', () => { [$('#inName').value, $('#inTemp').value] = b.dataset.ex.split('|'); lab(); }));
+lab();
+
+// ───────── 6장: JIT 시간 줄 ─────────
+// [시각ms, 줄, 설명, 핵심?]  줄: 0 fastLine · 1 work OSR · 2 work 일반 진입
+const EV = [
+  [85, 0, '85ms — <code>fastLine</code>(한 줄 파싱)이 자주 불려서 C1이 번역해요. 실행하면서 분기 방향 · 타입을 기록해요.', 1],
+  [88, 0, '88ms — 기록이 쌓이자 C2가 공들인 버전을 내놔요.', 1],
+  [93, 1, '93ms — <code>work</code>는 한 번 불리면 루프를 수백만 번 돌아요. 루프 도중에 C1 코드로 갈아 끼워요(OSR).', 0],
+  [94, 2, '94ms — 다음 조각에서 <code>work</code>를 새로 부를 때 쓸 C1 버전이에요.', 0],
+  [97, 1, '97ms — 도는 중인 <code>work</code> 루프가 C2 코드로 갈아타요. 핵심 경로가 전부 C2가 됐어요.', 1],
+  [99, 0, '99ms — C2 버전이 있으니 <code>fastLine</code>의 C1 버전은 은퇴해요. 정상적인 교대예요.', 0],
+  [108, 1, '108ms — OSR C1 버전도 은퇴해요.', 0],
+  [153, 1, '153ms — C2가 만든 OSR 코드를 <b class="bad">버려요(deopt)</b>. 잠시 인터프리터로 돌아가요. 이유는 아래에서 봐요.', 1],
+  [167, 1, '167ms — 고친 기록으로 C2가 다시 번역해요.', 1],
+  [177, 2, '177ms — 다음 조각부터는 처음부터 C2 코드로 들어가요.', 0],
+  [191, 2, '191ms — 마지막 C1 버전이 은퇴해요. 교대 완료.', 0],
+];
+const SEGS = [ // [줄, 시작, 끝, 종류]
+  [0, 85, 88, 'c1'], [0, 88, 200, 'c2'], [1, 93, 97, 'c1'], [1, 97, 153, 'c2'], [1, 153, 167, 'int'], [1, 167, 200, 'c2'], [2, 94, 177, 'c1'], [2, 177, 200, 'c2'],
+];
+let jitNow = 85;
+const jit = Kit.canvas('#jit', (g, W) => {
+  const rows = ['fastLine', 'work (OSR)', 'work'].map((label, k) => ({
+    label,
+    segs: SEGS.filter((s) => s[0] === k && s[1] <= jitNow).map(([, a, b, kind]) => [a, Math.min(b, jitNow), kind === 'int' ? 'wait' : 'c1', kind === 'c2' ? 'C2' : kind === 'c1' ? 'C1' : '', kind === 'c1' ? 'ghost' : kind === 'int' ? 'hatch' : undefined]),
+    marks: EV.filter((e) => e[1] === k && e[0] <= jitNow && /은퇴|버려요/.test(e[2])).map((e) => [e[0], /버려요/.test(e[2]) ? 'bad' : 'quiet']),
+  }));
+  const L = Kit.lanes(g, { x: 0, y: 0, w: W, tMin: 75, tMax: 200, unit: 'ms', rows, now: jitNow, ticks: W < 420 ? [100, 150, 200] : [75, 100, 125, 150, 175, 200] });
+  if (jitNow >= 153) { g.fillStyle = C.bad; g.textAlign = 'left'; Kit.text(g, '× 버림', L.X(153) + 9, 42, L.X(167) - L.X(153) + 30, 11, 700); }
+}, { height: (W) => Kit.lanes(null, { w: W, tMax: 200, rows: [{}, {}, {}] }).h });
+let jitSp;
+function jitSteps(all) {
+  if (jitSp) jitSp.bar.remove(), jitSp.ol?.remove();
+  const ev = EV.filter((e) => all || e[3]);
+  jitSp = new Kit.Stepper('#jitFig', { steps: ev.map((e) => e[2]), auto: 1400, onStep(i) { jitNow = ev[i][0]; jit.redraw(); } });
+  $('#jitFig').prepend($('#jitSeg'));
+}
+jitSteps(false);
+Kit.seg('#jitSeg', { onChange: (v) => jitSteps(v === 'all') });
+onShow('#show6', () => P.p6.reveal('#r6', `0.85초 중 처음 0.1초 만이에요. 교대가 다 끝나는 건 191ms예요. 그래서 워밍업이 차지하는 몫이 작아요.`));
+const bcLog = Kit.log('#bc');
+const DEOPT = [
+  ['C2가 번역할 때 이 루프는 <b>73만 번</b> 돌면서 125번 줄(루프 탈출)로 한 번도 빠져나간 적이 없었어요.', 6, 3],
+  ['C2는 기록을 믿고 “탈출은 없다”고 가정해요. 탈출하는 코드를 아예 만들지 않고 <b>함정</b>만 심어요.', 6, 3],
+  ['첫 조각을 다 읽어 실제로 탈출하는 순간 함정이 터져요(<code>unstable_if</code>).', 6, 3],
+  ['인터프리터로 돌아가 기록을 고치고(153ms), 탈출까지 포함해 다시 번역해요(167ms).', 6, 4],
+];
+new Kit.Stepper('#deoptFig', {
+  steps: DEOPT.map((d) => d[0]), list: true, auto: 1800,
+  onStep(i) { bcLog.show(DEOPT[i][1], DEOPT[i][2]); $('#trap').hidden = i < 2; },
+});
+Kit.bars('#cmp', M.compilers.map(([l, v], i) => ({ label: l, value: v, color: i === 1 ? 'wait' : 'c1', hl: i < 2, text: i < 2 ? v.toFixed(2) + '초' : '' })), { max: 1.4 });
+
+// ───────── 7장 ─────────
+Kit.bars('#v4', [
+  { label: 'V3', sub: NICK.V3, value: 1.51, lo: M.m.V3[0], hi: M.m.V3[1], color: 'quiet', text: range(M.m.V3[0], M.m.V3[1]) },
+  { label: 'V4', sub: NICK.V4, value: 1.535, lo: M.m.V4[0], hi: M.m.V4[1], text: range(M.m.V4[0], M.m.V4[1]), hl: true },
+], { max: 1.7 });
+let fileBig = true;
+const pages = new Kit.Stage('#pages', {
+  rate: 1,
+  init() {
+    const R = 24, F = fileBig ? 40 : 4;
+    this.R = R; this.F = F; this.k = 0; this.acc = 0;
+    // 큰 파일: RAM에 다른 프로그램 페이지 8칸. 작은 파일: 파일이 이미 캐시에 있음(반복 실행)
+    const base = () => ({ ram: fileBig ? Array(8).fill({ who: 'other' }) : Array.from({ length: F }, (_, i) => ({ who: 'file', p: i })), calls: 0, evict: 0, flash: null });
+    this.r = base(); this.m = base();
+  },
+  step(dt) {
+    this.acc += dt;
+    while (this.acc >= 0.12 && this.k < this.F) {
+      this.acc -= 0.12;
+      const p = this.k++, R = this.R;
+      const load = (s, q, mapped) => {
+        if (s.ram.some((c) => c.who === 'file' && c.p === q)) { if (mapped) s.flash = { q, kind: 'soft' }; return; }
+        if (s.ram.length >= R) {                       // 쫓아내기
+          const i = mapped ? s.ram.findIndex((c) => c.who !== 'buf') : s.ram.findIndex((c) => c.used || c.who === 'other');
+          s.ram.splice(Math.max(0, i), 1); s.evict++; s.flash = { kind: 'evict' };
+        }
+        s.ram.push({ who: 'file', p: q, mapped });
+      };
+      // mmap: 페이지마다 커널 진입
+      this.m.calls++; load(this.m, p, true); this.m.flash = this.m.flash || { q: p, kind: 'fault' };
+      // read(): 4덩어리마다 한 번 요청, 커널이 미리 읽음. 다 쓴 페이지는 버리기 쉬움
+      if (p % 4 === 0) { this.r.calls++; for (let q = p; q < Math.min(p + 4, this.F); q++) load(this.r, q, false); }
+      this.r.ram.forEach((c) => { if (c.who === 'file' && c.p < p) c.used = true; });
+    }
+  },
+  done() { return this.k >= this.F && this.acc > 0.3; },
+  height: (W) => (W < 520 ? 300 : 170),
+  draw(g, W) {
+    const two = W >= 520, pw = two ? (W - 20) / 2 : W;
+    const panel = (s, x, y, title) => {
+      g.font = Kit.font(13, 600); g.fillStyle = C.text; g.textAlign = 'left'; g.textBaseline = 'middle'; Kit.text(g, title, x, y + 8, pw, 13, 600);
+      const per = 8, cw = Math.min(26, (pw - 8) / per - 4);
+      g.strokeStyle = C.quiet; g.lineWidth = 1.5; g.strokeRect(x, y + 20, per * (cw + 4) + 4, 3 * (cw + 4) + 4);
+      s.ram.forEach((c, i) => {
+        const cx = x + 4 + (i % per) * (cw + 4), cy = y + 24 + Math.floor(i / per) * (cw + 4);
+        g.fillStyle = c.who === 'other' || c.used ? Kit.alpha(C.quiet, .5) : c.mapped ? C.c1 : Kit.alpha(C.c1, .55);
+        g.fillRect(cx, cy, cw, cw);
+      });
+      if (s.flash && this.playing) {
+        g.fillStyle = Kit.alpha(s.flash.kind === 'evict' ? C.bad : C.wait, .3);
+        g.fillRect(x, y + 20, per * (cw + 4) + 4, 3 * (cw + 4) + 4);
+        g.fillStyle = s.flash.kind === 'evict' ? C.bad : C.wait; g.textAlign = 'right';
+        Kit.text(g, s.flash.kind === 'evict' ? '× 쫓아내기' : 'page fault', x + per * (cw + 4), y + 8, pw / 2, 12, 700); g.textAlign = 'left';
+      }
+      g.font = Kit.font(12); g.fillStyle = C.muted;
+      Kit.text(g, `커널 진입 ${s.calls}번 · 쫓아낸 덩어리 ${s.evict}개`, x, y + 36 + 3 * (cw + 4) + 4, pw);
+      s.flash = null;
+    };
+    panel(this.r, 0, 0, 'read()');
+    panel(this.m, two ? pw + 20 : 0, two ? 0 : 150, 'mmap');
+    this.say(`읽은 덩어리 ${this.k} / ${this.F}` + (fileBig ? ' — 파일이 RAM 상자보다 커요' : ' — 파일이 이미 RAM에 있어요'));
+  },
+});
+Kit.seg('#fSeg', { onChange: (v) => { fileBig = v === 'big'; pages.reset(); } });
+onShow('#show7', () => {
+  P.p7.reveal('#r7', `23.4~27.1초예요. 느린 파서를 쓰는 V3보다도 느리고, V6보다 약 3배 느려요. <span class="tag calc">계산</span>`);
+});
+Kit.bars('#b3', ['V3', 'V5', 'V6'].map((k) => {
+  const d = M.b[k];
+  return { label: k, sub: NICK[k], value: (d[0] + d[1]) / 2, lo: d[0], hi: d[1], color: k === 'V5' ? 'bad' : 'c1', hl: k === 'V5', text: range(d[0], d[1]) };
+}), { max: 28, ref: { value: M.dd, label: 'dd 4.27초' } });
+Kit.bars('#us', ['V3', 'V5', 'V6'].map((k) => {
+  const d = M.b[k];
+  return { label: k, sub: NICK[k], parts: [{ value: (d[2] + d[3]) / 2, color: 'c1' }, { value: (d[4] + d[5]) / 2, color: 'wait' }], text: k === 'V5' ? 'sys 26~31초' : '' };
+}), { max: 100 });
+Kit.knob('#kGB', { onChange: (v) => { $('#kPF').textContent = '약 ' + Kit.num(Math.round((v === 13.3 ? M.fileBytes : v * 1e9) / 4096 / 1e4)) + '만'; } });
+$('#kPF').textContent = '약 ' + Kit.num(Math.round(M.fileBytes / 4096 / 1e4)) + '만';
+
+// ───────── 마무리 계단 ─────────
+let ldSet = 'm', ldMet = 'real';
+function ladderEnd() {
+  const keys = Object.keys(M[ldSet]), first = keys[0], last = ldMet === 'real' ? (ldSet === 'm' ? 'V5' : 'N') : (ldSet === 'm' ? 'N' : 'V5');
+  ladder('#ladderEnd', { set: ldSet, met: ldMet, textAll: [first, last], dd: true });
+  const d = M[ldSet], lo = d[first][ldMet === 'real' ? 0 : 2];
+  $('#ldSay').innerHTML = ldSet === 'b' && ldMet === 'real'
+    ? `10억 줄: V0 316초 → V6 ${M.mid.V6b}초(<b>${Math.round(lo / M.mid.V6b)}배</b>), 네이티브 7.6초(<b>${Math.round(lo / 7.6)}배</b>). <span class="tag calc">계산</span>`
+    : ldMet === 'user' ? '병렬화(V2)에서 user가 늘고, 표(V3)와 8바이트씩(V5)에서 줄어요. 일을 나누는 것과 줄이는 것의 차이예요.'
+    : `1억 줄: V0 30초 → V5 0.85초. 선형 눈금이라 뒤쪽 막대는 거의 안 보여요.`;
+}
+Kit.seg('#ldSeg', { onChange: (v) => { ldSet = v; ladderEnd(); } });
+Kit.seg('#ldMet', { onChange: (v) => { ldMet = v; ladderEnd(); } });
+ladderEnd();
 </script>
 </body>
 </html>

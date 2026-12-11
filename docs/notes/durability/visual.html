@@ -4,1172 +4,885 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>내구성과 fsync — 커밋 한 번이 디스크에 닿기까지</title>
+<link rel="stylesheet" href="../../visual-kit/kit.css">
 <style>
-  :root {
-    --bg: #f6f7f9;
-    --panel: #ffffff;
-    --ink: #1a1d21;
-    --muted: #5f6672;
-    --line: #e2e5ea;
-    --accent: #0d9488;
-    --accent-ink: #0f766e;
-    --on-accent: #ffffff;
-    --press-bg: #0f766e;
-    --warn: #92400e;
-    --danger: #b91c1c;
-    --blue: #1d4ed8;
-    --violet: #6d28d9;
-    --green: #166534;
-    --code-bg: #f1f3f5;
-    --active-bg: #e7f6f4;
-    --lv-p: #858c97;
-    --lv-po: #2563eb;
-    --lv-ord: #7c3aed;
-    --lv-pow: #0d9488;
-    --s2: #c2410c;
-    --hit: #c9ced6;
-    --shadow: 0 1px 3px rgba(0,0,0,.06), 0 4px 12px rgba(0,0,0,.04);
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #16181c;
-      --panel: #1f2227;
-      --ink: #e6e8eb;
-      --muted: #9aa2ad;
-      --line: #333941;
-      --accent: #2dd4bf;
-      --accent-ink: #5eead4;
-      --on-accent: #042f2e;
-      --press-bg: #2dd4bf;
-      --warn: #f0b45e;
-      --danger: #f87171;
-      --blue: #60a5fa;
-      --violet: #a78bfa;
-      --green: #4ade80;
-      --code-bg: #14161a;
-      --active-bg: #12302d;
-      --lv-p: #7b828e;
-      --lv-po: #3b82f6;
-      --lv-ord: #8b5cf6;
-      --lv-pow: #2dd4bf;
-      --s2: #ea580c;
-      --hit: #4a505a;
-      --shadow: 0 1px 3px rgba(0,0,0,.3), 0 4px 12px rgba(0,0,0,.2);
-    }
-  }
-  * { box-sizing: border-box; }
-  body {
-    margin: 0; padding: 0;
-    background: var(--bg); color: var(--ink);
-    font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard",
-                 "Malgun Gothic", system-ui, sans-serif;
-    line-height: 1.65;
-    -webkit-font-smoothing: antialiased;
-    overflow-wrap: break-word;
-  }
-  a { color: var(--accent-ink); }
-  code, .mono {
-    font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
-    font-size: .86em; overflow-wrap: anywhere;
-  }
-  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .wrap { max-width: 1120px; margin: 0 auto; padding: 28px 20px 80px; }
-  header h1 { font-size: 1.5rem; margin: 0 0 6px; letter-spacing: -.01em; }
-  header p { margin: 0 0 10px; color: var(--muted); font-size: .9rem; }
-  header .links { margin-bottom: 22px; font-size: .9rem; }
-
-  .tabs { display: flex; gap: 6px; border-bottom: 2px solid var(--line); margin-bottom: 24px; flex-wrap: wrap; }
-  .tab {
-    appearance: none; border: 0; background: none; cursor: pointer;
-    padding: 10px 14px; font-size: .9rem; font-weight: 600;
-    color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -2px;
-    font-family: inherit; transition: color .15s;
-  }
-  .tab:hover { color: var(--ink); }
-  .tab[aria-selected="true"] { color: var(--accent-ink); border-bottom-color: var(--accent); }
-  .panel[hidden] { display: none; }
-
-  .controls { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 14px; }
-  .controls .sep { width: 12px; }
-  button.btn {
-    appearance: none; cursor: pointer; font-family: inherit; font-size: .85rem; font-weight: 600;
-    padding: 7px 14px; border-radius: 7px; border: 1px solid var(--line);
-    background: var(--panel); color: var(--ink); transition: all .15s;
-  }
-  button.btn:hover { border-color: var(--accent); }
-  button.btn[aria-pressed="true"] { background: var(--press-bg); border-color: var(--press-bg); color: var(--on-accent); }
-  button.btn:disabled { opacity: .45; cursor: default; }
-  .card {
-    background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
-    padding: 18px 20px; box-shadow: var(--shadow); margin-bottom: 18px;
-  }
-  .card h3 { margin: 0 0 10px; font-size: 1.02rem; }
-  .muted { color: var(--muted); }
-  .small { font-size: .82rem; }
-  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
-  @media (max-width: 820px) { .grid2 { grid-template-columns: 1fr; } }
-  .grid2 > *, .stackgrid > *, .paths > *, .cards4 > *, .brow > *, .bline > * { min-width: 0; }
-  .detail { margin-top: 14px; padding: 12px 14px; border-left: 3px solid var(--accent); background: var(--active-bg); border-radius: 0 8px 8px 0; font-size: .9rem; }
-  .detail b { color: var(--accent-ink); }
-  .ok { color: var(--green); font-weight: 700; }
-  .bad { color: var(--danger); font-weight: 700; }
-  .warn { color: var(--warn); font-weight: 700; }
-  footer { margin-top: 40px; font-size: .8rem; color: var(--muted); }
-  footer code { word-break: break-all; }
-  pre.code {
-    background: var(--code-bg); border-radius: 8px; padding: 10px 12px; overflow-x: auto;
-    font-size: .8rem; line-height: 1.5; margin: 8px 0; white-space: pre-wrap;
-  }
-  .badge { display: inline-block; font-size: .7rem; font-weight: 700; padding: 1px 7px; border-radius: 9px; vertical-align: 1px; margin-left: 4px; white-space: nowrap; }
-  .badge.real { background: rgba(21,128,61,.13); color: var(--green); }
-  .badge.calc { background: rgba(180,83,9,.13); color: var(--warn); }
-  .badge.pic  { background: rgba(109,40,217,.12); color: var(--violet); }
-  .badge.inf  { background: transparent; border: 1px dashed var(--warn); color: var(--warn); }
-  .legend { display: flex; gap: 14px; font-size: .8rem; color: var(--muted); margin-top: 8px; flex-wrap: wrap; }
-  .legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -2px; margin-right: 4px; }
-
-  .tscroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
-  table.t { border-collapse: collapse; width: 100%; font-size: .84rem; font-variant-numeric: tabular-nums; }
-  table.t th, table.t td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
-  table.t th { color: var(--muted); font-weight: 700; font-size: .78rem; white-space: nowrap; }
-  table.t td.n, table.t th.n { text-align: right; white-space: nowrap; }
-  table.t tr.hl td { background: var(--active-bg); font-weight: 700; }
-
-  /* ---- bars ---- */
-  .bars { display: flex; flex-direction: column; gap: 6px; }
-  .brow { display: grid; grid-template-columns: 220px 1fr; gap: 10px; align-items: center; font-size: .84rem; }
-  .brow .blabel { line-height: 1.3; }
-  .brow.sel .blabel { font-weight: 800; color: var(--accent-ink); }
-  .bline { display: grid; grid-template-columns: 1fr 120px; gap: 8px; align-items: center; }
-  .btrack { position: relative; height: 14px; }
-  .bfill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 0 4px 4px 0; transition: width .35s; min-width: 2px; }
-  .bval { font-size: .78rem; font-variant-numeric: tabular-nums; color: var(--ink); white-space: nowrap; }
-  .bval .muted { font-size: .72rem; }
-  .axis { display: grid; grid-template-columns: 220px 1fr; gap: 10px; font-size: .7rem; color: var(--muted); margin-top: 2px; }
-  .axis .ax { position: relative; height: 1.4em; margin-right: 128px; }
-  .axis .ax span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
-  .grid-lines { position: relative; }
-  @media (max-width: 640px) {
-    .brow, .axis { grid-template-columns: 1fr; }
-    .axis > div:first-child { display: none; }
-    .bline { grid-template-columns: 1fr 104px; }
-    .axis .ax { margin-right: 112px; }
-  }
-  .f-p { background: var(--lv-p); } .f-po { background: var(--lv-po); }
-  .f-ord { background: var(--lv-ord); } .f-pow { background: var(--lv-pow); }
-  .f-s2 { background: var(--s2); } .f-mut { background: var(--hit); }
-
-  .stats { display: flex; gap: 12px; flex-wrap: wrap; margin: 8px 0; }
-  .tile { flex: 1 1 150px; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: var(--panel); }
-  .tile .k { font-size: .76rem; color: var(--muted); }
-  .tile .v { font-size: 1.5rem; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.2; color: var(--accent-ink); }
-  .tile .v.warnv { color: var(--warn); } .tile .v.badv { color: var(--danger); }
-  .tile .s { font-size: .76rem; color: var(--muted); }
-
-  /* ---- 층 스택 ---- */
-  .stackgrid { display: grid; grid-template-columns: 1fr 320px; gap: 16px; align-items: start; }
-  @media (max-width: 900px) { .stackgrid { grid-template-columns: 1fr; } }
-  .layers { display: flex; flex-direction: column; gap: 0; position: relative; }
-  .layer { position: relative; border: 1px solid var(--line); border-radius: 9px; padding: 9px 12px 9px 44px; background: var(--panel); transition: all .2s; }
-  .layer + .arrow { height: 16px; margin-left: 26px; border-left: 2px dotted var(--line); }
-  .layer .nm { font-weight: 700; font-size: .9rem; }
-  .layer .ds { font-size: .78rem; color: var(--muted); }
-  .layer .ix { position: absolute; left: 10px; top: 9px; width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--line); font-size: .72rem; font-weight: 800; display: flex; align-items: center; justify-content: center; color: var(--muted); }
-  .layer.reached { border-color: var(--accent); background: var(--active-bg); }
-  .layer.reached .ix { border-color: var(--accent); color: var(--accent-ink); }
-  .layer.ret { box-shadow: 0 0 0 2px var(--accent) inset; }
-  .layer .tag { float: right; font-size: .72rem; font-weight: 700; padding: 1px 7px; border-radius: 8px; margin-left: 6px; }
-  .layer .tag.ret { background: var(--press-bg); color: var(--on-accent); }
-  .layer .tag.bar { background: rgba(109,40,217,.15); color: var(--violet); }
-  .layer .tag.vol { background: rgba(180,83,9,.13); color: var(--warn); }
-  .layer.wiped { background: repeating-linear-gradient(135deg, rgba(220,38,38,.10) 0 7px, transparent 7px 14px); border-color: var(--danger); }
-  .layer.wiped .nm { text-decoration: line-through; text-decoration-color: var(--danger); }
-  .layer.lied { background: repeating-linear-gradient(45deg, rgba(220,38,38,.08) 0 7px, transparent 7px 14px); border-style: dashed; border-color: var(--danger); }
-  .layer.transit .nm::after { content: " (통과)"; font-weight: 400; color: var(--muted); font-size: .76rem; }
-  .verdict { font-size: 1.05rem; font-weight: 800; margin: 6px 0; }
-  .verdict.ok { color: var(--green); } .verdict.lose { color: var(--danger); } .verdict.mid { color: var(--warn); }
-
-  /* ---- 상태 칸 ---- */
-  .st { display: inline-block; padding: 2px 8px; border-radius: 6px; font-size: .78rem; font-weight: 700; line-height: 1.35; }
-  .st-ok { background: rgba(21,128,61,.12); color: var(--green); }
-  .st-lose { background: rgba(180,83,9,.14); color: var(--warn); }
-  .st-break { background: rgba(220,38,38,.14); color: var(--danger); }
-  .st-mid { background: rgba(109,40,217,.12); color: var(--violet); }
-  .st-old { background: var(--code-bg); color: var(--ink); border: 1px solid var(--line); }
-
-  /* ---- 파일 교체 ---- */
-  .steps { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 10px 0; }
-  .step { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; font-size: .8rem; background: var(--panel); }
-  .step.done { border-color: var(--accent); background: var(--active-bg); }
-  .step.sync { font-weight: 800; }
-  .step .no { font-weight: 800; color: var(--accent-ink); margin-right: 4px; }
-  .crash { color: var(--danger); font-weight: 800; font-size: 1rem; padding: 0 2px; }
-  .chev { color: var(--muted); }
-  .disk { display: flex; gap: 12px; flex-wrap: wrap; align-items: stretch; margin-top: 8px; }
-  .file { border: 2px solid var(--line); border-radius: 8px; padding: 8px 12px; min-width: 150px; font-size: .82rem; }
-  .file b { font-family: ui-monospace, Menlo, monospace; }
-  .file.new { border-color: var(--green); } .file.zero { border-color: var(--danger); border-style: dashed; }
-  .file.old { border-color: var(--hit); } .file.either { border-color: var(--warn); }
-
-  /* ---- 그룹 커밋 타임라인 ---- */
-  .tlwrap { width: 100%; overflow: hidden; }
-  svg.tl { width: 100%; height: auto; display: block; }
-  svg.tl text { font-size: 11px; fill: var(--muted); font-family: -apple-system, system-ui, sans-serif; }
-  svg.tl .fs { fill: var(--press-bg); }
-  svg.tl .fslab { fill: var(--on-accent); font-weight: 700; font-size: 11px; }
-  svg.tl .sql { fill: var(--lv-po); opacity: .55; }
-  svg.tl .wait { fill: var(--warn); opacity: .35; }
-  svg.tl .inf { fill: var(--accent); opacity: .55; }
-  svg.tl .cur { stroke: var(--danger); stroke-width: 2; }
-  svg.tl .grid { stroke: var(--line); stroke-width: 1; }
-  .qbox { display: flex; gap: 3px; flex-wrap: wrap; min-height: 22px; }
-  .qbox i { display: inline-block; width: 14px; height: 14px; border-radius: 3px; background: var(--warn); opacity: .7; }
-  .qbox i.f { background: var(--accent); opacity: 1; }
-  .msg { min-height: 3.2em; font-size: .9rem; }
-
-  /* ---- 손실 행렬 ---- */
-  table.mx td:first-child { min-width: 170px; }
-  table.mx button.rowbtn { appearance: none; border: 0; background: none; padding: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; font-weight: 600; }
-  table.mx button.rowbtn:hover { color: var(--accent-ink); text-decoration: underline; }
-  table.mx tr.sel td { background: var(--active-bg); }
-  table.mx tr.sel td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
-  table.mx td.dim .st { opacity: .35; }
-  .cards4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 10px; }
-  @media (max-width: 820px) { .cards4 { grid-template-columns: 1fr 1fr; } }
-  .oc { border: 1px solid var(--line); border-radius: 10px; padding: 10px; font-size: .84rem; }
-  .oc h5 { margin: 0 0 4px; font-size: .8rem; color: var(--muted); }
-  .oc.c-ok { border-color: var(--green); } .oc.c-lose { border-color: var(--warn); } .oc.c-break { border-color: var(--danger); border-width: 2px; }
-
-  /* ---- 컨테이너 경로 ---- */
-  .paths { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
-  @media (max-width: 760px) { .paths { grid-template-columns: 1fr; } }
-  .path { border: 2px solid var(--line); border-radius: 12px; padding: 10px; transition: border-color .2s, opacity .2s; }
-  .path.on { border-color: var(--accent); }
-  .path.off { opacity: .5; }
-  .path h4 { margin: 0 0 6px; font-size: .92rem; }
-  .pbox { border: 1px solid var(--line); border-radius: 7px; padding: 5px 8px; font-size: .78rem; background: var(--panel); }
-  .pbox.q { border-style: dashed; border-color: var(--warn); color: var(--warn); font-weight: 700; }
-  .pbox.ram { border-color: var(--hit); }
-  .pdown { text-align: center; color: var(--muted); font-size: .72rem; line-height: 1.2; padding: 2px 0; }
-  .pdown b { color: var(--accent-ink); }
-  .ptop { border: 1px solid var(--accent); background: var(--active-bg); border-radius: 8px; padding: 6px 10px; font-size: .84rem; font-weight: 700; text-align: center; margin-bottom: 10px; }
-  .pnum { font-size: 1.3rem; font-weight: 800; color: var(--accent-ink); font-variant-numeric: tabular-nums; }
-  .inference { border: 2px dashed var(--warn); border-radius: 12px; padding: 12px 14px; margin-top: 12px; }
-  .inference h4 { margin: 0 0 6px; font-size: .95rem; }
-  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .out { margin: 10px 0 0; padding: 10px 14px; border-radius: var(--r-in); background: var(--surface-2); line-height: 1.6; min-height: 3.2em; }
+  .out b.lose { color: var(--muted); }
+  .seg-row { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
+  .pat[hidden], .xs[hidden] { display: none; }
 </style>
 </head>
 <body>
-<div class="wrap">
-<header>
-  <h1>내구성과 fsync — "OK가 돌아온 커밋은 어디까지 내려갔나"</h1>
-  <p>MacBook Pro 2018 (T2 컨트롤러 SSD) · macOS 15.8.3 APFS · JDK 21.0.10 · OrbStack 2.2.3 (게스트 커널 7.0.14) ·
-     PostgreSQL 16.14 · MySQL 8.0.46 · Redis 7 · 측정일 2026-12-09.
-     표의 값은 <b>3회 반복의 중앙값</b>이고 괄호는 최소–최대다. 이 기계 한 대의 값이니 절대값보다 <b>비율과 모양</b>을 보자.</p>
-  <p><span class="badge real">실측</span> 은 노트의 벤치 출력 그대로, <span class="badge calc">계산</span> 은 실측값끼리 나누거나 뺀 것,
-     <span class="badge pic">그림</span> 은 동작 규칙을 눈으로 보이려고 그린 것, <span class="badge inf">추정 · 확신도 중</span> 은 노트가 추정이라고 밝힌 결론이다.</p>
-  <div class="links">글: <a href="concept.md">concept.md</a> · 직접 돌리는 절차와 전체 출력: <a href="runbook.md">runbook.md</a></div>
+<main>
+
+<header class="cover">
+  <h1>커밋 한 번이<br>디스크에 닿기까지</h1>
+  <p class="lede"><code>COMMIT</code>에 OK가 돌아와도 데이터가 디스크에 있다는 뜻은 아니에요. 어디까지 내려갔느냐가 어떤 장애에서 살아남는지를 정해요. 한 층씩 내려가며, 맥 한 대에서 잰 비용으로 확인해 볼게요.</p>
+  <nav class="chips" data-auto></nav>
+  <p class="readtime" data-readtime></p>
+  <p class="small muted">먼저 읽으면 좋은 것 — <a href="../basics/02-os.md#7-2-쓰기도-일단-캐시에--그래서-db는-fsync를-한다">운영체제 7-2절(페이지 캐시)</a> · <a href="../basics/05-database.md#4-페이지와-버퍼-풀--데이터가-실제로-놓이는-곳">데이터베이스 4절(버퍼 풀)</a> · <a href="../transactions/concept.md#2-2-acid--트랜잭션이-약속하는-네-가지">ACID의 D</a> · <a href="../basics/glossary.md">용어집</a></p>
 </header>
 
-<nav class="tabs" role="tablist" aria-label="내구성 노트 그림">
-  <button class="tab" role="tab" id="t-layers" aria-controls="p-layers" aria-selected="true">쓰기 한 번의 여정</button>
-  <button class="tab" role="tab" id="t-cost" aria-controls="p-cost" aria-selected="false" tabindex="-1">맥에서 잰 비용</button>
-  <button class="tab" role="tab" id="t-replace" aria-controls="p-replace" aria-selected="false" tabindex="-1">안전한 파일 교체</button>
-  <button class="tab" role="tab" id="t-group" aria-controls="p-group" aria-selected="false" tabindex="-1">그룹 커밋</button>
-  <button class="tab" role="tab" id="t-loss" aria-controls="p-loss" aria-selected="false" tabindex="-1">무엇을 잃나</button>
-  <button class="tab" role="tab" id="t-ctr" aria-controls="p-ctr" aria-selected="false" tabindex="-1">컨테이너 안의 fsync</button>
-</nav>
+<!-- ═════════════ 1장 ═════════════ -->
+<h2 id="ch1" data-short="write()의 OK"><span class="step">1장</span>write()가 OK를 돌려주면, 데이터는 어디 있을까요?</h2>
+<p><b>파일에 4KiB를 <code>write()</code>했고 OK가 돌아왔어요. 바로 그때 전원이 꺼지면, 이 데이터는 남아 있을까요?</b></p>
+<div class="choices" id="p1">
+  <button data-v="stay">남아요 — 디스크에 썼으니까요</button>
+  <button data-v="gone">사라질 수 있어요</button>
+</div>
+<p class="readout" id="p1n">하나를 골라 두면, 뒤에서 실제 결과와 비교해 드려요.</p>
 
-<!-- ================= 1. 쓰기 한 번의 여정 ================= -->
-<section class="panel" id="p-layers" role="tabpanel" aria-labelledby="t-layers" tabindex="0">
-  <div class="card">
-    <h3>4KiB 한 번 쓰기 — 맥에서 무엇을 부르면 어디까지 내려가나 <span class="badge pic">그림</span> <span class="badge real">비용은 실측 p50</span></h3>
-    <div class="controls" role="group" aria-label="호출 선택">
-      <span class="muted small">부른 것:</span>
-      <button class="btn" data-call="write" aria-pressed="false"><code>write()</code>만</button>
-      <button class="btn" data-call="fsync" aria-pressed="true"><code>fsync</code></button>
-      <button class="btn" data-call="barrier" aria-pressed="false"><code>F_BARRIERFSYNC</code></button>
-      <button class="btn" data-call="full" aria-pressed="false"><code>F_FULLFSYNC</code></button>
-    </div>
-    <div class="controls" role="group" aria-label="장애 선택">
-      <span class="muted small">그 직후 장애:</span>
-      <button class="btn" data-fail="none" aria-pressed="true">없음</button>
-      <button class="btn" data-fail="P" aria-pressed="false">P 프로세스 크래시</button>
-      <button class="btn" data-fail="O" aria-pressed="false">O OS 크래시</button>
-      <button class="btn" data-fail="W" aria-pressed="false">W 전원 손실</button>
-      <button class="btn" data-fail="Ws" aria-pressed="false">W* flush가 안 닿음</button>
-    </div>
-    <div class="stackgrid">
-      <div class="layers" id="layers"></div>
-      <div>
-        <div class="stats">
-          <div class="tile"><div class="k">1회 비용 (p50, 덮어쓰기)</div><div class="v" id="lyCost">—</div><div class="s" id="lyOps"></div></div>
-        </div>
-        <div class="verdict" id="lyVerdict" aria-live="polite"></div>
-        <div class="small" id="lyWhy"></div>
-        <div class="detail small" id="lyNote"></div>
-      </div>
-    </div>
-    <div class="legend">
-      <span><i style="background:var(--active-bg);border:1px solid var(--accent)"></i>호출이 데이터를 내려보낸 층</span>
-      <span><i style="background:repeating-linear-gradient(135deg,rgba(220,38,38,.35) 0 3px,transparent 3px 6px);border:1px solid var(--danger)"></i>장애로 사라지는 층</span>
-      <span><i style="border:1px dashed var(--danger)"></i>W*: 정직하지 않은 아래 층이 "다 내렸다"고 거짓말</span>
-    </div>
-  </div>
+<h3><span class="step">무대</span>그림 읽는 법</h3>
+<p>데이터는 디스크로 가는 길에 층을 몇 개 지나요. 이 글의 그림은 끝까지 이 네 층을 써요.</p>
+<div class="legend">
+  <span class="sw box c1"></span><span><b class="c1">파란 블록</b> — 우리 데이터예요. 4KiB 한 덩어리, 또는 DB의 커밋 기록 한 줄. 데이터가 <b>가장 깊이 내려간 곳</b>에 그려요</span>
+  <span class="sw box ok"></span><span><b class="ok">↩ OK</b> — 호출이 돌아온 순간 블록이 있던 층</span>
+  <span class="sw cell quiet"></span><span><b>점선 빈 자리</b> — 장애로 <b>잃은</b> 데이터예요</span>
+  <span class="sw box bad"></span><span><b class="bad">빨간 블록</b> — <b>깨진</b> 데이터예요. 잃는 것보다 나빠요(4장)</span>
+  <span class="sw box wait"></span><span><b class="wait">노란 막대</b> — 기다리는 중이에요</span>
+</div>
+<p>장애는 위에서 덮어 내려오는 <b>덮개</b>로 그려요. 덮개 안의 층은 지워져요. 장애는 셋으로 나눠요.</p>
+<ul class="take">
+  <li><b>P · 프로그램 크래시</b> — 프로그램만 죽어요(<code>kill -9</code>, OOM). 프로그램 메모리가 지워져요.</li>
+  <li><b>O · OS 크래시</b> — 운영체제가 죽어요(커널 패닉, VM 강제 종료). OS 메모리까지 지워져요.</li>
+  <li><b>W · 전원 꺼짐</b> — 드라이브 안의 임시칸까지 지워져요. 저장 칸(NAND)에 닿은 것만 남아요.</li>
+</ul>
 
-  <div class="grid2">
-    <div class="card">
-      <h3>장애는 하나가 아니다 — P · O · W · W*</h3>
-      <div class="tscroll"><table class="t">
-        <thead><tr><th>기호</th><th>장애</th><th>무엇이 사라지나</th><th>예</th></tr></thead>
-        <tbody>
-          <tr><td><b>P</b></td><td>프로세스 크래시</td><td>프로세스 메모리 (앱 버퍼, DB 버퍼 풀)</td><td><code>kill -9</code>, OOM killer</td></tr>
-          <tr><td><b>O</b></td><td>OS 크래시</td><td>+ 페이지 캐시</td><td>커널 패닉, 하이퍼바이저가 VM을 끔</td></tr>
-          <tr><td><b>W</b></td><td>전원 손실 (정직한 디바이스)</td><td>+ 디바이스 쓰기 캐시 (flush된 건 남음)</td><td>정전, 전원 버튼 길게</td></tr>
-          <tr><td><b>W*</b></td><td>전원 손실 + flush가 안 닿음</td><td>+ flush했다고 믿은 것까지</td><td>flush를 무시하는 SSD, 중간 층이 flush를 삼킴</td></tr>
-        </tbody>
-      </table></div>
-      <p class="small muted">"안전하다"는 말은 <b>어떤 장애에 대해서</b>인지를 빼면 뜻이 없다. 노트북은 배터리가 있어 W가 드물고, 클라우드 VM은 O가 W보다 흔하다.</p>
-    </div>
-    <div class="card">
-      <h3>같은 "sync"가 맥에서 무엇이 되나 <span class="muted small">(각 프로젝트 소스에서 확인, concept 5-2)</span></h3>
-      <div class="tscroll"><table class="t">
-        <thead><tr><th>API</th><th>macOS에서 실제 호출</th><th>Linux</th></tr></thead>
-        <tbody>
-          <tr class="hl"><td>Java <code>FileChannel.force()</code></td><td><code>F_FULLFSYNC</code> (metaData 인자 무시)</td><td><code>fsync</code>/<code>fdatasync</code></td></tr>
-          <tr class="hl"><td>Java <code>FileDescriptor.sync()</code></td><td><code>fsync</code></td><td><code>fsync</code></td></tr>
-          <tr><td>Java <code>RandomAccessFile "rwd"/"rws"</code></td><td><code>O_DSYNC</code>/<code>O_SYNC</code></td><td>같음</td></tr>
-          <tr><td>Go <code>File.Sync()</code> · Rust <code>sync_all()</code></td><td><code>F_FULLFSYNC</code></td><td><code>fsync</code></td></tr>
-          <tr><td>Node.js <code>fs.fsync</code></td><td><code>F_FULLFSYNC</code> → 실패 시 <code>F_BARRIERFSYNC</code> → <code>fsync</code></td><td><code>fsync</code></td></tr>
-          <tr><td>Python <code>os.fsync</code></td><td><code>fsync</code></td><td><code>fsync</code></td></tr>
-          <tr><td>SQLite (기본 <code>fullfsync=OFF</code>)</td><td><code>fsync</code></td><td><code>fdatasync</code></td></tr>
-          <tr><td>PostgreSQL 16 기본 <code>wal_sync_method</code></td><td><code>open_datasync</code> (<code>O_DSYNC</code>)</td><td><code>fdatasync</code></td></tr>
-          <tr><td>Redis AOF</td><td><code>F_FULLFSYNC</code></td><td><code>fdatasync</code></td></tr>
-          <tr><td>MySQL 8.0 InnoDB</td><td><code>fsync</code> (F_FULLFSYNC 코드 없음)</td><td><code>fsync</code></td></tr>
-        </tbody>
-      </table></div>
-    </div>
-  </div>
-</section>
+<h3><span class="step">장면</span>write() 한 번</h3>
+<figure>
+  <div class="actions"><button class="primary" data-play="s1">▶ write() 재생</button><button data-reset="s1">처음으로</button></div>
+  <canvas id="s1"></canvas>
+  <div class="readout" id="s1-r"></div>
+  <div class="seg-row"><span class="small muted">그다음 장애</span><div class="seg" id="s1c"><button data-v="">없음</button><button data-v="P">P</button><button data-v="O">O</button><button data-v="W">W</button></div></div>
+  <figcaption>블록이 OS 메모리에 닿자마자 OK가 돌아와요. 장애 단추로 덮개를 내려 보세요. <span class="tag fig">그림</span></figcaption>
+</figure>
 
-<!-- ================= 2. 맥에서 잰 비용 ================= -->
-<section class="panel" id="p-cost" role="tabpanel" aria-labelledby="t-cost" tabindex="0" hidden>
-  <div class="card">
-    <h3>4KiB 쓰기 + "내려라" 1회의 p50 <span class="badge real">실측 · 1,000회 × 3반복 중앙값</span></h3>
-    <div class="controls" role="group" aria-label="쓰기 모드">
-      <button class="btn" data-mode="ov" aria-pressed="true">덮어쓰기 (크기 불변)</button>
-      <button class="btn" data-mode="ap" aria-pressed="false">append (매번 크기 증가)</button>
-      <span class="sep"></span>
-      <button class="btn" data-grp="all" aria-pressed="true">C + Java</button>
-      <button class="btn" data-grp="C" aria-pressed="false">C만</button>
-      <button class="btn" data-grp="J" aria-pressed="false">Java만</button>
-    </div>
-    <p class="small muted" style="margin:0 0 8px">막대 길이는 <b>로그 눈금</b>이다 (2µs와 20,000µs를 한 화면에). 눈금 한 칸 = 10배.</p>
-    <div class="bars" id="costBars"></div>
-    <div class="axis"><div></div><div class="ax" id="costAxis"></div></div>
-    <div class="legend">
-      <span><i class="f-p"></i>P까지 (페이지 캐시)</span>
-      <span><i class="f-po"></i>P · O까지 (드라이브로 전송)</span>
-      <span><i class="f-ord"></i>P · O + 쓰기 순서</span>
-      <span><i class="f-pow"></i>P · O · W (드라이브 캐시 flush)</span>
-    </div>
-    <div class="detail" id="costNote"></div>
-  </div>
-
-  <div class="grid2">
-    <div class="card">
-      <h3>Java 두 API — 이름은 둘 다 "sync"</h3>
-      <div class="stats">
-        <div class="tile"><div class="k"><code>FileDescriptor.sync()</code></div><div class="v">32µs</div><div class="s">= C <code>fsync</code> 30µs와 겹침 · 초당 27,981 <span class="badge real">실측</span></div></div>
-        <div class="tile"><div class="k"><code>FileChannel.force(true)</code></div><div class="v badv">20,867µs</div><div class="s">= C <code>F_FULLFSYNC</code> 20,892µs와 겹침 · 초당 48 <span class="badge real">실측</span></div></div>
-      </div>
-      <p class="small">차이는 <b>약 650배</b> <span class="badge calc">계산 · 20,867 ÷ 32</span>. concept 1절의 "700배"는 C 기준(20,892 ÷ 30 ≈ 696)으로 반올림한 값이다.
-        <code>force(false)</code> 20,920µs와 <code>force(true)</code> 20,867µs는 구별되지 않는다 — macOS 구현이 <code>metaData</code> 인자를 보지 않는다.</p>
-      <p class="small muted">시스템 콜을 직접 추적(<code>dtruss</code>)하지는 못했다(sudo 필요). 결론은 JDK 소스와 지연 일치에 기댄다.</p>
-    </div>
-    <div class="card">
-      <h3>숫자가 말하는 것</h3>
-      <ul class="small" style="padding-left:18px;margin:0">
-        <li><b>내구성의 진짜 가격은 디바이스 flush다.</b> 드라이브로 보내기 30µs, 드라이브 캐시를 매체까지 비우기 20.9ms.</li>
-        <li><b><code>F_FULLFSYNC</code>는 거의 고정 비용.</b> 덮어쓰기든 append든 p50이 20.8~20.9ms. 쓴 양과 상관없는 "캐시 비우기" 한 번의 값. 초당 47회.</li>
-        <li><b>배리어는 <code>fsync</code>의 약 8배, <code>F_FULLFSYNC</code>의 약 1/87</b> <span class="badge calc">계산 · 241÷30, 20,892÷241</span>. 순서만 지키는 데에도 드라이브와 한 번 주고받는다.</li>
-        <li><b><code>O_DSYNC</code>·<code>O_SYNC</code>(= Java <code>"rwd"</code>·<code>"rws"</code>)는 <code>fsync</code>와 같은 비용.</b> 드라이브 flush를 안 한다는 강한 정황 → 맥 기본 설정 PostgreSQL(<code>open_datasync</code>)은 W에 안전하지 않다는 <b>추론</b>.</li>
-        <li><b>append는 덮어쓰기의 약 3.5배</b> <span class="badge calc">계산 · 104÷30</span>. 파일 크기 · 블록 할당 메타데이터까지 내려야 해서. APFS에서는 <code>fdatasync</code>도 못 줄였다 (104 vs 104). PostgreSQL이 WAL을 미리 0으로 채워 두는 이유.</li>
-      </ul>
-      <div class="detail small"><b>실무로 옮기면</b>: 맥에서 커밋마다 <code>force()</code>를 부르는 JVM 앱은 한 스레드에서 <b>초당 47번</b>이 한계다. "맥에서 잰 fsync 숫자"를 서버(PLP SSD)에 그대로 옮기면 안 된다.</div>
-    </div>
-  </div>
-</section>
-
-<!-- ================= 3. 안전한 파일 교체 ================= -->
-<section class="panel" id="p-replace" role="tabpanel" aria-labelledby="t-replace" tabindex="0" hidden>
-  <div class="card">
-    <h3>설정 파일 하나 바꾸기 — 단계 사이에서 죽으면 디스크에 무엇이 남나 <span class="badge pic">그림 · concept 6-1의 규칙</span></h3>
-    <div class="controls" role="group" aria-label="교체 패턴">
-      <button class="btn" data-pat="0" aria-pressed="false">(i) 그 자리에 덮어쓰기</button>
-      <button class="btn" data-pat="1" aria-pressed="false">(ii) 임시 파일 → rename</button>
-      <button class="btn" data-pat="2" aria-pressed="false">(iii) + fsync</button>
-      <button class="btn" data-pat="3" aria-pressed="true">(iv) + 디렉터리 fsync</button>
-    </div>
-    <div class="controls">
-      <label class="small muted" for="crashAt">OS 크래시 · 전원 손실 시점:</label>
-      <input type="range" id="crashAt" min="0" max="5" value="5" style="width:200px">
-      <span class="small" id="crashLbl"></span>
-    </div>
-    <div class="steps" id="repSteps"></div>
-    <div class="disk" id="repDisk" aria-live="polite"></div>
-    <div class="detail small" id="repWhy"></div>
-    <p class="small muted">POSIX가 <code>rename</code>에 약속하는 원자성은 <b>다른 프로세스가 보기에</b> "옛 파일 아니면 새 파일"이라는 가시성이다. 크래시 뒤 무엇이 남는지는 아무 말도 없다.
-      맥에서 W(전원 손실)까지 막으려면 그림의 <code>fsync</code> 자리에 <code>F_FULLFSYNC</code>가 들어가야 한다.</p>
-  </div>
-
-  <div class="card">
-    <h3>올바름의 가격 — 4KiB 파일 200번 교체, p50 <span class="badge real">실측</span></h3>
-    <div class="controls" role="group" aria-label="환경">
-      <button class="btn" data-renv="0" aria-pressed="false">맥 <code>fsync</code></button>
-      <button class="btn" data-renv="1" aria-pressed="true">맥 <code>F_FULLFSYNC</code></button>
-      <button class="btn" data-renv="2" aria-pressed="false">컨테이너 볼륨 (btrfs)</button>
-    </div>
-    <div class="bars" id="repBars"></div>
-    <div class="axis"><div></div><div class="ax" id="repAxis"></div></div>
-    <div class="tscroll" style="margin-top:14px"><table class="t">
-      <thead><tr><th>패턴</th><th class="n">맥 fsync</th><th class="n">맥 F_FULLFSYNC</th><th class="n">볼륨(btrfs)</th><th class="n">볼륨 FLUSH/회</th><th class="n">볼륨 쓰기 요청/회</th></tr></thead>
-      <tbody>
-        <tr><td>(i) 그 자리에 덮어쓰기</td><td class="n">150µs</td><td class="n">124µs</td><td class="n">62µs</td><td class="n">0</td><td class="n"><b>1.00</b></td></tr>
-        <tr><td>(ii) 임시 파일 write → rename</td><td class="n">305µs</td><td class="n">305µs</td><td class="n">91µs</td><td class="n">0</td><td class="n"><b>1.00</b></td></tr>
-        <tr><td>(iii) + <b>fsync</b> → rename</td><td class="n">393µs</td><td class="n"><b>22.1ms</b></td><td class="n">1.4ms</td><td class="n">2.00</td><td class="n">4.01</td></tr>
-        <tr><td>(iv) (iii) + <b>디렉터리 fsync</b></td><td class="n">421µs</td><td class="n"><b>43.1ms</b></td><td class="n">2.9ms</td><td class="n">4.01</td><td class="n">7.08</td></tr>
-        <tr><td class="muted">(iv) ÷ (i) <span class="badge calc">계산</span></td><td class="n">약 2.8배</td><td class="n">약 348배</td><td class="n">약 47배</td><td></td><td></td></tr>
-      </tbody>
-    </table></div>
-    <ul class="small" style="padding-left:18px">
-      <li><b>올바름의 가격은 환경에 따라 3배에서 350배.</b> 디렉터리 <code>F_FULLFSYNC</code>가 21ms를 통째로 한 번 더 더한다. 그래서 많은 프로그램이 (ii)에서 멈춘다.</li>
-      <li><b>btrfs에서 디렉터리 fsync는 공짜가 아니다.</b> FLUSH가 정확히 2회 더 나가고(2.00 → 4.01) 지연도 2배(1.4 → 2.9ms). 사전 예상("같은 로그 커밋에 묻어갈 것")과 반대였다.</li>
-      <li><b>(i)·(ii)에서 <code>fsync</code> 없이도 쓰기 요청이 정확히 1회씩</b> 나갔다. FLUSH는 0이니 내구성은 아니다. 파일시스템이 덮어쓰기 패턴을 알아채고 writeback을 바로 시작한 것으로 보인다 — 2009년 ext4 <code>auto_da_alloc</code> 계열의 휴리스틱(btrfs 소스로 확인하지는 않음).</li>
-    </ul>
-  </div>
-
-  <div class="card">
-    <h3>왜 이게 중요한가 — 문헌</h3>
-    <div class="stats">
-      <div class="tile"><div class="k">2009 ext4 지연 할당</div><div class="v warnv" style="font-size:1.1rem">0바이트 설정 파일</div><div class="s">(ii)처럼 ①을 빼먹은 앱이 많았다. ext3가 우연히 가려 주던 것</div></div>
-      <div class="tile"><div class="k">ALICE (OSDI'14) · 앱 11개</div><div class="v">60개</div><div class="s">크래시 일관성 취약점</div></div>
-      <div class="tile"><div class="k">그중 시스템 콜 순서가 바뀌어 생긴 것</div><div class="v">27개</div><div class="s">파일시스템마다 영속 순서가 다르다</div></div>
-      <div class="tile"><div class="k">"rename 전에 데이터 먼저" 휴리스틱이 고치는 것</div><div class="v warnv">3개</div><div class="s">60개 중</div></div>
-    </div>
-    <p class="small muted">반복되는 패턴: 규격이 보장하지 않는 동작에 앱이 기대고 → 파일시스템이 바뀌어 깨지고 → 파일시스템이 앱을 위해 휴리스틱을 넣는다.</p>
-  </div>
-</section>
-
-<!-- ================= 4. 그룹 커밋 ================= -->
-<section class="panel" id="p-group" role="tabpanel" aria-labelledby="t-group" tabindex="0" hidden>
-  <div class="card">
-    <h3>리더가 fsync 하는 동안 커밋이 쌓인다 <span class="badge pic">그림 · fsync 1.2ms · SQL 0.7ms로 돌린 모형</span></h3>
-    <div class="controls">
-      <button class="btn" id="gcFirst">⏮ 처음</button>
-      <button class="btn" id="gcPrev">◀ 이전</button>
-      <button class="btn" id="gcNext">다음 ▶</button>
-      <button class="btn" id="gcPlay">▶ 재생</button>
-      <span class="sep"></span>
-      <span class="muted small">클라이언트 수:</span>
-      <button class="btn" data-gcn="1" aria-pressed="false">1</button>
-      <button class="btn" data-gcn="4" aria-pressed="true">4</button>
-      <button class="btn" data-gcn="16" aria-pressed="false">16</button>
-    </div>
-    <div class="tlwrap"><svg class="tl" id="gcSvg" role="img" aria-label="그룹 커밋 타임라인"></svg></div>
-    <div class="legend">
-      <span><i style="background:var(--accent)"></i>WAL fsync (숫자 = 묻어간 커밋 수 k)</span>
-      <span><i style="background:var(--lv-po);opacity:.55"></i>SQL 실행</span>
-      <span><i style="background:var(--warn);opacity:.35"></i>fsync를 기다림 (쌓임)</span>
-      <span><i style="background:var(--accent);opacity:.55"></i>내 커밋이 들어간 fsync</span>
-    </div>
-    <div class="grid2" style="margin-top:12px">
-      <div>
-        <div class="msg" id="gcMsg" aria-live="polite"></div>
-        <div class="small muted">지금 다음 fsync를 기다리는 커밋</div>
-        <div class="qbox" id="gcQueue"></div>
-      </div>
-      <div class="stats" style="margin:0">
-        <div class="tile"><div class="k">모형의 k (지금까지)</div><div class="v" id="gcK">—</div><div class="s" id="gcKs"></div></div>
-        <div class="tile"><div class="k">실측 PostgreSQL k · TPS</div><div class="v" id="gcReal">—</div><div class="s" id="gcReals"></div></div>
-      </div>
-    </div>
-    <div class="detail small">fsync 한 번에 평균 <b>k</b>개가 묻어가면 <b>TPS ≈ k / L</b>. fsync(1.2ms)가 SQL(0.7ms)보다 길면, 한 그룹이 fsync를 기다리는 동안 다른 그룹이 SQL을 끝내고 줄을 선다 → <b>두 그룹이 번갈아</b> fsync, 그룹 크기는 N ÷ 2. 클라이언트 4개에서 실측 k가 <b>정확히 2.00</b>(세 번 모두)인 이유다. 16개에서는 모형의 8보다 조금 작은 7.32.</div>
-  </div>
-
-  <div class="grid2">
-    <div class="card">
-      <h3>PostgreSQL <code>pgbench -N</code> 20초 <span class="badge real">실측</span></h3>
-      <div class="tscroll"><table class="t">
-        <thead><tr><th>synchronous_commit</th><th class="n">클라이언트</th><th class="n">TPS</th><th class="n">평균 지연</th><th class="n">k</th></tr></thead>
-        <tbody>
-          <tr><td>on</td><td class="n">1</td><td class="n"><b>539</b> (449–547)</td><td class="n">1.86ms</td><td class="n"><b>1.00</b></td></tr>
-          <tr><td>on</td><td class="n">4</td><td class="n">1,308 (1,230–1,328)</td><td class="n">3.06ms</td><td class="n"><b>2.00</b></td></tr>
-          <tr><td>on</td><td class="n">16</td><td class="n">3,851 (3,041–3,936)</td><td class="n">4.16ms</td><td class="n"><b>7.32</b></td></tr>
-          <tr><td>off</td><td class="n">1</td><td class="n">2,424 (1,628–2,622)</td><td class="n">0.41ms</td><td class="n">307</td></tr>
-          <tr><td>off</td><td class="n">4</td><td class="n">5,612 (5,432–5,816)</td><td class="n">0.71ms</td><td class="n">549</td></tr>
-          <tr><td>off</td><td class="n">16</td><td class="n">12,008 (11,010–12,156)</td><td class="n">1.33ms</td><td class="n">1,054</td></tr>
-        </tbody>
-      </table></div>
-      <p class="small">k = 커밋 수 ÷ WAL fsync 수. 볼륨의 <code>fdatasync</code>는 <code>pg_test_fsync</code>로 1,176µs(초당 850회). 클라이언트 1개면 539 TPS = 1 / 1.86ms, 그중 약 1.2ms가 fsync.
-        TPS는 k와 같이 는다: 4개 <b>약 2.4배</b>, 16개 <b>약 7.1배</b> <span class="badge calc">계산 · ÷539</span>. <code>off</code>는 fsync를 커밋 경로에서 빼서 1개에서 약 4.5배, 16개에서는 약 3.1배 <span class="badge calc">계산</span>.</p>
-    </div>
-    <div class="card">
-      <h3><code>commit_delay</code> — 일부러 기다리면? (클라이언트 16) <span class="badge real">실측</span></h3>
-      <div class="bars" id="cdBars"></div>
-      <p class="small"><b>k는 두 배 넘게 늘었는데(7.35 → 15.8) TPS는 떨어졌다</b>(3,815 → 3,071, −20%). WAL fsync는 10,145 → 3,892번(약 1/2.6)으로 줄었지만 커밋마다 기다리는 시간이 늘었다. 이 환경의 fsync는 1.2ms로 싸서 기다림의 비용이 더 크다.</p>
-      <p class="small muted">클라이언트 4개에서는 0 / 600 / 2000µs 모두 TPS 1,337 / 1,310 / 1,277, k 1.99 — 아무 효과가 없다. 동시 활성 트랜잭션이 <code>commit_siblings</code>(기본 5)개 이상이어야 기다리기 때문. 이 표의 delay 0(3,815 · 7.35)은 왼쪽 표의 on·16(3,851 · 7.32)과 다른 실행이다.</p>
-    </div>
-  </div>
-
-  <div class="card">
-    <h3>MySQL 8.0 — 커밋 경로에 로그가 두 개 (redo + binlog) <span class="badge real">실측 · 클라이언트 1</span></h3>
-    <p class="small muted" style="margin-top:0"><code>tc</code> = <code>innodb_flush_log_at_trx_commit</code> (1: 커밋마다 redo fsync · 2: OS에 write, fsync는 1초마다 · 0: write도 1초마다), <code>sb</code> = <code>sync_binlog</code>. 8.0은 <b>binlog 켬 · sb=1이 기본</b>이다.</p>
-    <div class="bars" id="myBars"></div>
-    <div class="stats" style="margin-top:12px">
-      <div class="tile"><div class="k">8.0 기본값 (tc=1, sb=1) 커밋 1회</div><div class="v badv">3.55ms</div><div class="s">281 TPS · 커밋당 redo fsync 1.26 + binlog sync 1.00</div></div>
-      <div class="tile"><div class="k">tc=2만 바꾸면</div><div class="v warnv">약 1.6배</div><div class="s">281 → 461 TPS — binlog sync가 그대로 남는다 <span class="badge calc">계산</span></div></div>
-      <div class="tile"><div class="k">tc=2 · sb=0 (둘 다 끔)</div><div class="v">약 18배</div><div class="s">281 → 5,072 TPS <span class="badge calc">계산</span></div></div>
-      <div class="tile"><div class="k">binlog 끔, tc=1</div><div class="v">2.04ms</div><div class="s">491 TPS · 커밋당 fsync 1회로 준다</div></div>
-    </div>
-    <div class="tscroll" style="margin-top:8px"><table class="t">
-      <thead><tr><th>설정 (동시성)</th><th class="n">클라이언트 1</th><th class="n">4</th><th class="n">16</th><th>16개일 때 그룹 크기</th></tr></thead>
-      <tbody>
-        <tr><td>tc=1, sb=1 (기본값)</td><td class="n">281</td><td class="n">597</td><td class="n">1,504</td><td>binlog 7.1 · redo 5.9</td></tr>
-        <tr><td>tc=2, sb=1</td><td class="n">461</td><td class="n">955</td><td class="n">3,435</td><td>binlog 7.7</td></tr>
-        <tr><td>tc=1, binlog 끔</td><td class="n">491</td><td class="n">1,074</td><td class="n">3,743</td><td>redo 7.7</td></tr>
-        <tr><td>tc=2, binlog 끔</td><td class="n">7,831</td><td class="n">20,080</td><td class="n">20,141</td><td>(fsync 없음)</td></tr>
-      </tbody>
-    </table></div>
-    <p class="small">클라이언트 4개에서 커밋당 sync가 <b>정확히 0.50</b> — PostgreSQL의 k = 2.00과 같은 "두 그룹 번갈아" 현상. 기본값(1,504)은 binlog 끈 쪽(3,743)의 약 40% <span class="badge calc">계산</span>. "tc 하나로 10배" 같은 글은 binlog가 기본으로 꺼져 있던 5.7을 전제했을 수 있다.</p>
-  </div>
-
-  <div class="card">
-    <h3>세 DB의 수렴 — 클라이언트 1, "커밋마다 fsync" <span class="badge real">실측</span></h3>
-    <div class="bars" id="cvBars"></div>
-    <p class="small">제품도 언어도 다른데 같은 대역에 모인다. 셋 다 "컨테이너 볼륨 fsync 1회(약 1.1ms) + 명령 실행"이 한 커밋이기 때문이다.
-      명령 실행이 0이라 해도 천장은 1 ÷ 1,091µs ≈ <b>917/s</b> <span class="badge calc">계산</span>. 커밋 성능을 정하는 건 DB 엔진보다 <b>그 아래 fsync 한 번의 값</b>이다.
-      Redis <code>always</code>도 클라이언트 16개면 SET 약 8개당 fsync 1회 — 이름 없는 그룹 커밋이다 (4,646/s).</p>
-  </div>
-</section>
-
-<!-- ================= 5. 무엇을 잃나 ================= -->
-<section class="panel" id="p-loss" role="tabpanel" aria-labelledby="t-loss" tabindex="0" hidden>
-  <div class="card">
-    <h3>손실을 허용하는 설정 — 장애별로 정확히 무엇을 잃나 <span class="muted small">(근거: 각 제품 공식 문서 · concept 10절)</span></h3>
-    <div class="controls" role="group" aria-label="강조할 장애">
-      <span class="muted small">강조할 장애:</span>
-      <button class="btn" data-col="-1" aria-pressed="true">전부</button>
-      <button class="btn" data-col="0" aria-pressed="false">P 프로세스</button>
-      <button class="btn" data-col="1" aria-pressed="false">O OS</button>
-      <button class="btn" data-col="2" aria-pressed="false">W 전원</button>
-      <button class="btn" data-col="3" aria-pressed="false">W* flush가 안 닿음</button>
-    </div>
-    <div class="legend" style="margin:0 0 10px">
-      <span><span class="st st-ok">✓ 없음</span></span>
-      <span><span class="st st-lose">↓ 잃는다</span> 최근 커밋 몇 개 — DB는 일관된 상태로 복구</span>
-      <span><span class="st st-break">✗ 깨진다</span> DB 자체가 손상될 수 있음</span>
-    </div>
-    <div class="tscroll"><table class="t mx" id="mx"></table></div>
-    <p class="small muted">설정 이름을 누르면 아래에 자세히 나온다. "(추론)"은 문서가 직접 말하지 않아 노트가 추론한 칸이다.</p>
-  </div>
-  <div class="card">
-    <h3 id="lsTitle">—</h3>
-    <div class="cards4" id="lsCards" aria-live="polite"></div>
-    <div class="detail small" id="lsPerf"></div>
-  </div>
-  <div class="card">
-    <h3>표를 읽는 열쇠 세 가지</h3>
-    <ul class="small" style="padding-left:18px;margin:0">
-      <li><b>P 열은 거의 "없음"이다.</b> <code>write()</code>까지 한 데이터는 페이지 캐시에 있고 커널은 살아 있다. 표에서 P에 손실이 적힌 줄은 MySQL tc=0(로그 버퍼를 프로세스 메모리에 둔다)과 PostgreSQL <code>synchronous_commit=off</code>다. DB 프로세스(mysqld)만 죽는 경우라면 MySQL tc=2로도 충분하다. fsync는 OS 크래시와 정전을 위한 것이다.</li>
-      <li><b>"잃는다"와 "깨진다"는 다르다.</b> <code>synchronous_commit=off</code>나 tc=2는 업무 판단으로 고를 수 있다. <code>fsync=off</code>, <code>full_page_writes=off</code>, doublewrite 끔은 거의 언제나 잘못이다. PostgreSQL 문서도 <code>synchronous_commit=off</code>를 <code>fsync=off</code>의 안전한 대안으로 소개한다.</li>
-      <li><b>W* 열은 설정으로 막을 수 없다.</b> 아래 층이 flush를 무시하거나 약하게 바꾸면 소프트웨어가 할 수 있는 건 없다. 맥(기본 <code>fsync</code>만 쓰는 MySQL, PostgreSQL 기본값)과 컨테이너가 이 열에 들어갈 수 있는 환경이다.</li>
-    </ul>
-    <p class="small muted">어떤 장애를 막고 싶은지 먼저 정하고, 그다음에 설정을 고르자.</p>
-  </div>
-</section>
-
-<!-- ================= 6. 컨테이너 안의 fsync ================= -->
-<section class="panel" id="p-ctr" role="tabpanel" aria-labelledby="t-ctr" tabindex="0" hidden>
-  <div class="card">
-    <h3>맥의 Docker는 리눅스 VM 안 — 컨테이너의 <code>fsync</code>는 층을 몇 개 더 지난다 <span class="badge real">수치 실측</span> <span class="badge pic">경로는 그림</span></h3>
-    <div class="controls" role="group" aria-label="경로 선택">
-      <button class="btn" data-path="vol" aria-pressed="true">named volume</button>
-      <button class="btn" data-path="bind" aria-pressed="false">bind mount</button>
-      <button class="btn" data-path="tmpfs" aria-pressed="false">tmpfs</button>
-      <button class="btn" data-path="odirect" aria-pressed="false">volume · <code>O_DIRECT</code>만</button>
-    </div>
-    <div class="ptop">컨테이너 프로세스 <code id="ctrCall">fsync()</code> · 4KiB</div>
-    <div class="paths">
-      <div class="path" id="path-vol">
-        <h4>named volume</h4>
-        <div class="pnum" id="pv-num">1,091µs</div>
-        <div class="small muted" style="margin-bottom:6px" id="pv-sub">fsync p50 덮어쓰기 · append 1,377µs</div>
-        <div class="pbox">게스트 리눅스 커널 7.0.14</div><div class="pdown">▼</div>
-        <div class="pbox">btrfs (<code>/dev/vdb1</code>)</div><div class="pdown" id="pv-fl">▼ <b>FLUSH 정확히 2.00회</b> · 쓰기 요청 4.01회<br>FLUSH 1회 <b>0.5ms</b></div>
-        <div class="pbox">virtio-blk (<code>write_cache=write back</code>, <code>fua=0</code>)</div><div class="pdown">▼</div>
-        <div class="pbox q">OrbStack(맥 프로세스) / Apple 프레임워크가 디스크 이미지 파일에 <b>???</b></div><div class="pdown">▼</div>
-        <div class="pbox">APFS → 맥 SSD</div>
-      </div>
-      <div class="path" id="path-bind">
-        <h4>bind mount (호스트 폴더)</h4>
-        <div class="pnum">312µs</div>
-        <div class="small muted" style="margin-bottom:6px">fsync p50 덮어쓰기 · append 503µs</div>
-        <div class="pbox">게스트 리눅스 커널</div><div class="pdown">▼</div>
-        <div class="pbox">virtiofs (FUSE) FSYNC 요청</div><div class="pdown">▼ vdb를 안 지난다 · <b>FLUSH 0</b></div>
-        <div class="pbox q">OrbStack이 맥 파일에 <b>???</b></div><div class="pdown">▼</div>
-        <div class="pbox">APFS → 맥 SSD</div>
-      </div>
-      <div class="path" id="path-tmpfs">
-        <h4>tmpfs</h4>
-        <div class="pnum">약 1µs</div>
-        <div class="small muted" style="margin-bottom:6px">모든 방식이 1µs 안팎 (기준선)</div>
-        <div class="pbox ram">RAM — 내려갈 곳이 없다</div>
-        <div class="pdown">FLUSH 0</div>
-      </div>
-    </div>
-    <div class="detail small" id="ctrNote"></div>
-  </div>
-
-  <div class="card">
-    <h3>같은 눈금에 놓으면 — 컨테이너 숫자는 맥의 어느 대역인가 <span class="badge real">실측 p50</span></h3>
-    <div class="bars" id="ctrBars"></div>
-    <div class="axis"><div></div><div class="ax" id="ctrAxis"></div></div>
-    <div class="legend">
-      <span><i class="f-s2"></i>컨테이너 안에서 잰 값</span>
-      <span><i class="f-po"></i>맥 <code>fsync</code></span>
-      <span><i class="f-ord"></i>맥 <code>F_BARRIERFSYNC</code></span>
-      <span><i class="f-pow"></i>맥 <code>F_FULLFSYNC</code></span>
-    </div>
-    <p class="small">게스트가 본 FLUSH 한 번(0.5ms)은 맥 <code>F_FULLFSYNC</code>(20.9ms)보다 <b>약 40배 빠르고</b> <span class="badge calc">계산 · 20.9 ÷ 0.5</span>, <code>F_BARRIERFSYNC</code>(0.24~0.49ms)와 같은 대역이다.
-      bind mount의 312 / 503µs도 맥 배리어의 241 / 486µs와 닮았다.</p>
-  </div>
-
-  <div class="grid2">
-    <div class="card">
-      <h3>OrbStack은 게스트의 FLUSH를 무엇으로 바꾸나</h3>
-      <p class="small">직접 보는 도구(<code>dtruss</code>, <code>fs_usage</code>)는 sudo가 필요해 막혔다. 대신 OrbStack Helper 바이너리를 <b>정적으로</b> 봤다.</p>
-      <div class="stats">
-        <div class="tile"><div class="k"><code>fcntl</code> 호출</div><div class="v">132곳</div></div>
-        <div class="tile"><div class="k">인자 85 (<code>F_BARRIERFSYNC</code>)</div><div class="v">11곳</div></div>
-        <div class="tile"><div class="k">인자 51 (<code>F_FULLFSYNC</code>)</div><div class="v warnv">2곳</div><div class="s">Go <code>File.Sync()</code> 경로일 가능성</div></div>
-      </div>
-      <p class="small muted">Go 심볼 <code>vmgr.barrierFsyncPath</code>, 그리고 Apple Virtualization.framework의 디스크 연결 생성자(<code>…synchronizationMode:…</code>) 이름도 있다. FLUSH를 OrbStack 코드가 아니라 Apple 프레임워크가 처리하고 OrbStack은 동기화 모드만 고르는 구조일 수도 있다.</p>
-      <div class="inference">
-        <h4>추정 <span class="badge inf">확신도 중간</span></h4>
-        <p class="small" style="margin:0 0 6px">"OrbStack 환경에서 게스트의 FLUSH는 맥의 <code>F_FULLFSYNC</code>가 아니라 배리어(<code>F_BARRIERFSYNC</code>) 수준으로 처리된다."</p>
-        <p class="small muted" style="margin:0 0 6px">근거: 지연이 배리어와 같은 대역이라는 측정 + 배리어 호출이 여럿이라는 정적 근거. OrbStack 코드가 하는지 Apple 프레임워크가 하는지, 어느 호출이 하는지는 정적으로 확정하지 못했다.</p>
-        <p class="small" style="margin:0"><b>확신도 높음</b>: 어느 쪽이든 측정된 지연(0.5ms)은 드라이브 캐시 flush(20.9ms)가 <b>아니다</b>.
-          OrbStack 블로그의 "SSD로 보내질 때까지 기다린다"와도 모순되지 않는다 — 드라이브로 보내는 것과 매체에 쓰는 것은 다르다.</p>
-      </div>
-    </div>
-    <div class="card">
-      <h3>이 추정이 맞다면 — 컨테이너 안 DB의 보장</h3>
-      <div class="tscroll"><table class="t">
-        <thead><tr><th>장애</th><th>컨테이너 안에서 fsync 한 데이터</th></tr></thead>
-        <tbody>
-          <tr><td>컨테이너 · DB 프로세스 크래시</td><td><span class="st st-ok">안전</span></td></tr>
-          <tr><td>게스트 리눅스 커널 크래시</td><td><span class="st st-ok">안전</span> FLUSH가 VM 밖으로 나갔다</td></tr>
-          <tr><td>맥 OS 크래시</td><td><span class="st st-ok">안전할 가능성 높음</span> 드라이브까지는 감</td></tr>
-          <tr><td>맥 전원 손실</td><td><span class="st st-break">보장 없음</span> 드라이브 캐시를 비우지 않음 — 다만 순서는 지켜질 수 있다</td></tr>
-        </tbody>
-      </table></div>
-      <p class="small">맥북은 배터리가 있어 마지막 줄이 현실이 되는 일은 드물고, 개발용 DB라면 충분하다. 그 대가로 커밋이 약 19배 빠르다 <span class="badge calc">계산 · 20,892 ÷ 1,091µs</span> (concept은 "20배"로 적는다).
-        중요한 건 이게 <b>무료가 아니라 선택</b>이라는 것. 이 맥에서 잰 커밋 숫자를 서버에 그대로 옮기면 안 되는 이유다.</p>
-      <div class="detail small"><b>VM 일반으로 넓히면</b>: Apple Virtualization.framework는 디스크마다 동기화 모드를 <code>full</code>(저장소까지) · <code>fsync</code>(드라이브까지, best-effort) · <code>none</code> 중에서 고르게 한다. QEMU <code>cache=unsafe</code>는 게스트의 FLUSH를 아예 무시한다. "VM 안에서 fsync 했다"에는 언제나 "그 아래가 무엇을 했나"라는 질문이 붙는다.</div>
-    </div>
-  </div>
-</section>
-
-<footer>
-  저장소 루트에서 <code>./docs/notes/durability/bench/e1_host.sh 1000 3</code> (맥 비용) · <code>e2_container_paths.sh 1000 3</code> (컨테이너 세 경로) ·
-  <code>e5_pgbench.sh matrix 20 3</code> · <code>e6_mysql_commit.sh binlog 15 3</code> · <code>e7_replace.sh 200 3</code> · <code>e8_redis_aof.sh 20000 3</code>로 같은 숫자를 다시 만들 수 있다 (포트 3310 · 5434 · 6381).
-  끝나면 <code>docker compose -f docs/notes/durability/docker-compose.yml --profile bench --profile nobin down -v</code>로 지운다. 자세한 절차는 <a href="runbook.md">runbook.md</a>.
-</footer>
+<div class="reveal" id="r1">
+  <div class="kicker">write() 한 번에 걸린 시간 <span class="tag real">실측 · 3회 중앙값</span></div>
+  <div class="big"><span data-m="write" data-d="1">2.2</span>µs</div>
+  <p data-verdict></p>
 </div>
 
+<figure>
+  <canvas id="lad1"></canvas>
+  <figcaption>로그 눈금이에요. 눈금 한 칸이 10배예요. 오른쪽 빈자리는 2장에서 채워요. <span class="tag real">실측</span></figcaption>
+</figure>
+<p>P(프로그램 크래시)에서는 데이터가 살아남아요. OS가 살아 있으니 나중에 대신 내려 주거든요. 하지만 O부터는 사라져요. <span class="mark">"저장했어요"라는 말에는 <b>어떤 장애에 대해서</b>인지가 붙어야 해요.</span></p>
+<details>
+  <summary>실제로는 층이 더 있어요</summary>
+  <ul>
+    <li>OS 메모리와 드라이브 사이에 파일시스템(블록 할당 · 저널) → 블록 계층 → 드라이버(NVMe 명령)가 있어요. 그림에서는 화살표 하나로 줄였어요.</li>
+    <li>드라이브 안에는 FTL(논리 주소 → 물리 페이지 지도)이 있어요. NAND는 덮어쓸 수 없어서 늘 새 자리에 써요.</li>
+    <li>OS는 메모리에 쌓인 쓰기를 주기적으로 내려 보내요(Linux: 5초마다, 30초 지난 것). <code>fsync()</code>는 "지금 내려라"는 명령이에요.</li>
+    <li>노트북은 배터리가 있어 W가 드물고, 클라우드 VM은 호스트가 VM을 죽이는 O가 W보다 흔해요.</li>
+  </ul>
+</details>
+
+<!-- ═════════════ 2장 ═════════════ -->
+<h2 id="ch2" data-short="두 가지 sync"><span class="step">2장</span>둘 다 'sync'인데, 무엇이 다를까요?</h2>
+<p>디스크까지 내리라고 시키는 시스템 콜이 <code>fsync()</code>예요. Java에는 이걸 부르는 방법이 두 가지 있어요. <code>FileDescriptor.sync()</code>와 <code>FileChannel.force()</code>요.</p>
+<p><b>같은 맥, 같은 JDK 21에서 두 메서드를 한 번 부르는 시간은 얼마나 다를까요?</b></p>
+<div class="choices" id="p2">
+  <button data-v="same">거의 같아요</button>
+  <button data-v="x3">2~3배</button>
+  <button data-v="x10">10배쯤</button>
+  <button data-v="x100">수백 배</button>
+</div>
+<p class="readout" id="p2n">하나를 골라 두면, 뒤에서 비교해 드려요.</p>
+
+<figure>
+  <div class="actions"><button class="primary" data-play="s2">▶ 둘 다 재생</button><button data-reset="s2">처음으로</button></div>
+  <canvas id="s2"></canvas>
+  <div class="readout" id="s2-r"></div>
+  <figcaption>왼쪽 <code>sync()</code>는 블록이 드라이브 임시칸에 닿자마자 돌아와요. 오른쪽 <code>force()</code>는 드라이브가 임시칸을 저장 칸까지 비울 때까지 기다려요. 움직이는 시간 비율은 실제와 달라요. <span class="tag fig">그림</span></figcaption>
+</figure>
+
+<div class="reveal" id="r2">
+  <div class="kicker"><code>force()</code> ÷ <code>sync()</code> <span class="tag calc">계산</span></div>
+  <div class="big">약 650배</div>
+  <p class="small"><code>sync()</code> <b data-m="syncJ">32</b>µs · <code>force()</code> <b data-m="forceT" data-ms="1">20.9</b>ms <span class="tag real">실측 · 3회 중앙값</span></p>
+  <p data-verdict></p>
+</div>
+
+<h3><span class="step">원리</span>비싼 건 "드라이브 비우기"예요</h3>
+<p>맥의 <code>fsync()</code>는 데이터를 드라이브에 <b>건네주기만</b> 해요. man page도 드라이브가 그걸 한참 뒤에, 순서도 바꿔서 쓸 수 있다고 적어요. <code>sync()</code>가 이걸 불러요.</p>
+<p>비싼 일은 <b>flush</b>예요. 드라이브가 임시칸을 저장 칸까지 비우는 일이에요. <code>force()</code>는 맥에서 <code>F_FULLFSYNC</code>로 flush까지 시켜요.</p>
+<p class="sentence">커밋마다 한 번씩, <span class="knob" id="k2" data-min="1" data-max="1000" data-step="1" data-label="커밋 횟수">200</span>번 부르면 <code>sync()</code>로는 <b id="k2a">6.4ms</b>, <code>force()</code>로는 <b id="k2b">4.2초</b>예요. <span class="tag calc">계산 = 횟수 × 1회 시간</span></p>
+<p class="small muted">200번은 <a href="../jpa/concept.md#8-5-mysql에서-sequence가-identity보다-느렸던-이유">JPA 노트 8-5절</a>의 "커밋 200번"이에요. 거기서 커밋이 왜 그렇게 비쌌는지가 이 노트의 출발점이에요.</p>
+
+<h3><span class="step">비교</span>맥에서 고를 수 있는 네 단계</h3>
+<p>같은 4KiB를 쓰고 "내려라"를 부르는 방법이 맥에는 네 가지 있어요. 깊이 내려갈수록 살아남는 장애가 늘고, 값도 올라가요.</p>
+<div class="multiples cols-4" id="m2"></div>
+<figure>
+  <canvas id="lad2"></canvas>
+  <figcaption>네 단계를 한 눈금에 놓았어요. Java <code>sync()</code>는 <code>fsync</code>와, <code>force()</code>는 <code>F_FULLFSYNC</code>와 시간이 겹쳐요. 하는 일이 같다는 뜻이에요. <span class="tag real">실측</span></figcaption>
+</figure>
+<p class="small muted">실무에서는 — 맥에서 개발하는 JVM 앱이 커밋마다 <code>force()</code>를 부르면 한 스레드에 초당 47번이 한계예요. 서버의 PLP SSD(정전 대비 커패시터가 있는 SSD)에서는 flush가 수십 µs라 수천 번이 될 수 있어요 <span class="tag lit">문헌</span>. 맥에서 잰 숫자를 서버로 옮기면 안 돼요.</p>
+<details>
+  <summary>언어와 DB는 맥에서 무엇을 부르나</summary>
+  <div id="t52"></div>
+  <p>JDK 9부터 <code>force()</code>가 <code>F_FULLFSYNC</code>로 바뀌었어요(JDK-8080589). <code>FileDescriptor.sync()</code>는 그때 바뀌지 않았어요.</p>
+</details>
+<details>
+  <summary>맥 기본 PostgreSQL은 전원 꺼짐에 안전할까요?</summary>
+  <p><code>O_DSYNC</code> · <code>O_SYNC</code>(Java <code>"rwd"</code> · <code>"rws"</code>)도 <code>fsync</code>와 비용이 같았어요(27µs). 드라이브 flush를 하지 않는다는 강한 정황이에요. 맥의 PostgreSQL 기본값(<code>open_datasync</code>)이 이것이라, 기본 설정은 W에 안전하지 않다는 추론이 나와요. <span class="tag est">추정</span> 시스템 콜을 직접 추적하지는 못했어요(sudo 필요).</p>
+  <p>POSIX 규격은 <code>fsync</code>가 무엇을 보장하는지 구현에 맡겨요. macOS SDK는 동기화 I/O 지원을 "안 함"(-1)으로 정의해요. 그래서 드라이브 앞에서 멈춰도 규격 위반이 아니에요.</p>
+</details>
+<details>
+  <summary>왜 flush가 비싼가 · 실측 원본 표</summary>
+  <p>flush는 데이터만이 아니라 그 데이터를 찾는 지도(FTL 매핑)까지 NAND에 내려야 해요. 전원이 돌아온 뒤 찾을 수 있어야 하니까요. 그래서 쓰기 한 번보다 훨씬 비싸요.</p>
+  <div id="t53"></div>
+  <p class="small">4KiB, 1,000회 중 워밍업 50회 제외, 3회 반복의 중앙값(괄호는 최소–최대). C로 잰 <code>fsync</code> 대 <code>F_FULLFSYNC</code>는 약 700배예요 <span class="tag calc">계산</span>.</p>
+</details>
+
+<!-- ═════════════ 3장 ═════════════ -->
+<h2 id="ch3" data-short="커밋 여러 개"><span class="step">3장</span>DB의 커밋 한 번, 그리고 여러 개가 동시에 오면?</h2>
+<h3><span class="step">장면 1</span>DB의 커밋 = 로그 한 줄 + fsync 한 번</h3>
+<p>DB가 커밋마다 데이터 페이지를 전부 디스크에 쓰면 너무 느려요. 그래서 거의 모든 DB는 <b>로그(WAL)</b>를 써요. 바뀐 내용을 로그 끝에 한 줄 붙이고, 그 줄만 fsync 해요. 데이터 페이지는 메모리에 두었다가 나중에 써요.</p>
+<figure>
+  <canvas id="s3a"></canvas>
+  <figcaption>데이터 페이지는 프로그램 메모리(DB 버퍼)에 남고, 로그 한 줄만 끝까지 내려간 뒤 OK가 돌아와요. 크래시가 나면 로그로 다시 만들어요. <span class="tag fig">그림</span></figcaption>
+</figure>
+<p>그래서 클라이언트가 하나면 커밋 속도의 천장은 fsync 속도예요. 실제로 클라이언트 하나에 "커밋마다 디스크에" 설정을 쓰면, 세 DB가 거의 같은 자리에 모여요.</p>
+<figure>
+  <div id="b3"></div>
+  <figcaption>클라이언트 1개, 커밋마다 fsync 설정, 초당 커밋 수예요. 제품도 언어도 다른데 같은 대역이에요. 셋 다 컨테이너 볼륨 fsync 한 번(약 1.1ms) + 명령 실행이 커밋 한 번이거든요. 세로선은 fsync만 할 때의 천장이에요(1 ÷ 1,091µs ≈ 917, <span class="tag calc">계산</span>). <span class="tag real">실측</span></figcaption>
+</figure>
+
+<h3><span class="step">질문</span>클라이언트가 16개라면</h3>
+<p><b>fsync는 한 번에 하나씩만 해요. 그럼 PostgreSQL에 클라이언트를 1개에서 16개로 늘리면 초당 커밋 수는 어떻게 될까요?</b></p>
+<div class="choices" id="p3">
+  <button data-v="same">그대로예요 — fsync 앞에 줄을 서니까요</button>
+  <button data-v="x2">2배쯤</button>
+  <button data-v="x5">5~10배</button>
+  <button data-v="x16">16배</button>
+</div>
+<p class="readout" id="p3n">하나를 골라 두면, 뒤에서 비교해 드려요.</p>
+
+<h3><span class="step">장면 2</span>리더가 fsync 하는 동안</h3>
+<p>클라이언트 4개로 시간을 쪼개 볼게요. 한 클라이언트가 리더가 되어 fsync를 하는 동안, 다른 클라이언트가 커밋하러 오면 <b class="wait">줄</b>을 서요. 그리고 <b>다음 fsync 한 번에 같이</b> 내려가요.</p>
+<figure id="gcFig">
+  <canvas id="gcCv"></canvas>
+  <div class="readout" id="gcR"></div>
+  <div class="legend row"><span><i class="sw box quiet"></i>SQL 실행</span><span><i class="sw box wait"></i>fsync 기다림</span><span><i class="sw box c1"></i>fsync에 실려 내려감 (숫자 = 실은 커밋 수)</span><span><i class="sw box ok"></i>OK</span></div>
+  <figcaption>fsync 1.2ms, SQL 실행과 왕복 0.7ms로 돌린 모형이에요(9-2절의 실측 분해). ▶로 0.5ms씩 넘겨 보세요. <span class="tag model">모형</span></figcaption>
+</figure>
+
+<div class="reveal" id="r3">
+  <div class="kicker">클라이언트 1개 → 16개, 초당 커밋 수 <span class="tag calc">계산</span></div>
+  <div class="big">7.1배</div>
+  <p class="small">PostgreSQL <b data-m="pg.tps.0">539</b> → <b data-m="pg.tps.2">3,851</b> TPS · fsync 한 번에 커밋 <b data-m="pg.k.2" data-d="2">7.32</b>개 <span class="tag real">실측 · 3회 중앙값</span></p>
+  <p data-verdict></p>
+</div>
+
+<h3><span class="step">원리</span>fsync 한 번에 몇 개가 묻어가나</h3>
+<p>fsync 한 번에 묻어간 커밋 수를 <b>k</b>라고 해요. 커밋 수 ÷ fsync 수예요. 초당 커밋 수는 k와 거의 같은 비율로 늘어요(1개 대비 4개 2.4배, 16개 7.1배).</p>
+<p class="sentence">클라이언트를 <span class="knob" id="k3" data-values="1,2,4,8,16" data-label="클라이언트 수">4</span>개로 바꾸면, 위 그림의 모형은 k = <b id="k3o">2.00</b>으로 모여요. <span class="tag model">모형</span></p>
+<p>4개에서 실측 k가 세 번 모두 <b>정확히 2.00</b>이었어요. fsync(1.2ms)가 SQL(0.7ms)보다 길어서, 한 무리가 fsync 하는 동안 다른 무리가 SQL을 끝내고 다음 fsync를 기다리거든요. 결국 <b>두 무리가 번갈아</b> fsync를 해요. 16개에서는 모형이 8, 실측이 7.32예요.</p>
+
+<h3><span class="step">비교</span>클라이언트 수, 그리고 일부러 기다리기</h3>
+<div class="multiples cols-4" id="m3"></div>
+<details>
+  <summary>PostgreSQL 실측 원본 표 · <code>commit_delay</code></summary>
+  <div id="t92"></div>
+  <p class="small"><code>pgbench -N</code>, 20초, scale 10, <code>wal_sync_method=fdatasync</code>(이 볼륨에서 1,176µs). k = <code>xact_commit</code> 차이 ÷ <code>wal_sync</code>. <code>off</code>는 커밋 경로에서 fsync를 빼요(4장).</p>
+  <div id="t92cd"></div>
+  <p class="small"><code>commit_delay</code>는 동시에 활성인 트랜잭션이 <code>commit_siblings</code>(기본 5)개 이상일 때만 기다려요. 그래서 클라이언트 4개에서는 아무 효과가 없었어요(1,337 / 1,310 / 1,277 TPS, k 1.99). 16개 표는 첫 표와 다른 실험이라 기준값이 조금 달라요.</p>
+  <ul>
+    <li>MySQL도 클라이언트 4개에서 커밋당 sync가 정확히 0.50이었어요. "두 무리가 번갈아" 모형은 DB를 가리지 않아요(9-3절).</li>
+    <li>Redis <code>appendfsync always</code>는 클라이언트 16개면 SET 약 8개당 fsync 1회예요. 이름은 없지만 그룹 커밋이에요(9-4절).</li>
+    <li>로그가 있어도 페이지가 찢어지면(쓰는 도중 전원이 꺼져 앞 절반만 새 내용) 복구를 못 해요. PostgreSQL <code>full_page_writes</code>와 InnoDB doublewrite가 이걸 막아요.</li>
+  </ul>
+</details>
+
+<!-- ═════════════ 4장 ═════════════ -->
+<h2 id="ch4" data-short="빠른 설정의 대가"><span class="step">4장</span>빠른 설정은 무엇을 잃을까요?</h2>
+<p>MySQL 8.0은 커밋 한 번에 일지를 <b>두 개</b> 써요. <b class="c1">R</b>(redo 로그)은 장애 복구용이고, <b class="c1">B</b>(binlog)는 복제 · 시점 복구용이에요. 기본 설정은 커밋마다 둘 다 fsync 해요.</p>
+<p><b>MySQL에서 "커밋마다 R을 디스크까지 내리기"만 끄면, 초당 커밋 수는 몇 배가 될까요?</b></p>
+<div class="choices" id="p4">
+  <button data-v="x10">10배 이상</button>
+  <button data-v="x2">2~5배</button>
+  <button data-v="lt2">2배가 안 돼요</button>
+  <button data-v="same">그대로예요</button>
+</div>
+<p class="readout" id="p4n">하나를 골라 두면, 뒤에서 비교해 드려요.</p>
+
+<figure>
+  <div class="actions"><button class="primary" id="b4">▶ R의 fsync만 끄기</button></div>
+  <div class="seg-row"><span class="small muted">R: <code>innodb_flush_log_at_trx_commit</code></span><div class="seg" id="s4tc"><button data-v="1">1 · 커밋마다 fsync</button><button data-v="2">2 · OS에만</button><button data-v="0">0 · 1초마다</button></div></div>
+  <div class="seg-row"><span class="small muted">B: <code>sync_binlog</code></span><div class="seg" id="s4sb"><button data-v="1">1 · 커밋마다 fsync</button><button data-v="0">0 · OS에 맡김</button></div></div>
+  <canvas id="s4"></canvas>
+  <div class="readout" id="s4-r"></div>
+  <div class="seg-row"><span class="small muted">그다음 장애</span><div class="seg" id="s4c"><button data-v="">없음</button><button data-v="P">P</button><button data-v="O">O</button><button data-v="W">W</button></div></div>
+  <figcaption>OK가 돌아온 순간 두 일지가 있는 층이에요. 아래 숫자는 그 조합에서 클라이언트 1개로 잰 초당 커밋 수예요(9-3절). <span class="tag real">실측</span></figcaption>
+</figure>
+
+<div class="reveal" id="r4">
+  <div class="kicker">R의 fsync만 껐을 때 (<code>innodb_flush_log_at_trx_commit=2</code>) <span class="tag calc">계산</span></div>
+  <div class="big">1.6배</div>
+  <p class="small"><b data-m="my.11">281</b> → <b data-m="my.21">461</b> TPS <span class="tag real">실측</span></p>
+  <p data-verdict></p>
+</div>
+<p>R을 OS 메모리에 맡겨도 <b class="c1">B</b>가 여전히 커밋마다 끝까지 내려가요. 둘 다 끄면(<code>sync_binlog=0</code>까지) 5,072 TPS, 18배예요. "이 설정 하나로 10배"라는 글은 binlog가 기본으로 꺼져 있던 MySQL 5.7을 전제했을 수 있어요.</p>
+<p>장애 단추를 눌러 보면 무엇을 잃는지 보여요. <span class="mark">mysqld만 죽는 경우(P)가 걱정이라면 R을 OS에만 맡겨도 충분해요.</span> fsync는 O와 W를 위한 거예요.</p>
+
+<h3><span class="step">비교</span>잃는 설정과 깨지는 설정</h3>
+<p>OS 크래시(O)가 났을 때를 나란히 놓았어요. 앞의 셋은 최근 커밋 몇 개를 <b>잃지만</b> DB는 일관된 상태로 돌아와요. 마지막은 DB 자체가 <b class="bad">깨질 수</b> 있어요.</p>
+<div class="multiples cols-4" id="m4"></div>
+<p><span class="mark">잃는 설정은 업무 판단으로 고를 수 있어요. 깨지는 설정은 거의 언제나 잘못이에요.</span> PostgreSQL 문서도 <code>synchronous_commit=off</code>를 <code>fsync=off</code>의 안전한 대안으로 소개해요.</p>
+
+<h3><span class="step">직접 해 보기</span>설정 × 장애</h3>
+<p>세 DB의 설정 12가지를 골라 보세요. 근거는 각 제품의 공식 문서예요(10절). 문서가 직접 말하지 않아 추론한 칸에는 표시를 붙였어요.</p>
+<figure>
+  <div class="seg" id="xDb"><button data-v="my">MySQL</button><button data-v="pg">PostgreSQL</button><button data-v="rd">Redis</button></div>
+  <div id="xSets"></div>
+  <div class="seg-row"><span class="small muted">장애</span><div class="seg" id="xCr"><button data-v="P">P · 프로그램</button><button data-v="O">O · OS</button><button data-v="W">W · 전원</button></div></div>
+  <canvas id="xCv"></canvas>
+  <div class="out" id="xOut" aria-live="polite"></div>
+</figure>
+<details>
+  <summary>손실 표 전체 · MySQL 실측 원본 표</summary>
+  <div id="t10"></div>
+  <p class="small">W*는 6장에서 나와요. 소프트웨어는 할 일을 다 했는데 아래 층이 flush를 무시하거나 약하게 바꾼 경우예요. 이 열은 설정으로 막을 수 없어요.</p>
+  <div id="t93"></div>
+  <p class="small">클라이언트마다 자기 행 하나를 계속 <code>UPDATE</code>(autocommit, 경합 없음), 15초. binlog를 켜면 fsync 없이도 비용이 있어요. tc=2 · sb=0(5,072)이 binlog 끈 tc=2(7,831)보다 35% 느려요.</p>
+  <p class="small"><a href="../jpa/concept.md#8-5-mysql에서-sequence가-identity보다-느렸던-이유">JPA 노트 8-5절</a>과 맞물려요. 거기서 tc를 1→2로 바꾸자 시퀀스 번호 받기가 2.3ms 줄었어요. 여기서 binlog 끈 커밋은 2.04 → 0.13ms로 약 1.9ms 차이예요 <span class="tag calc">계산</span>. 비슷한 크기예요.</p>
+</details>
+
+<!-- ═════════════ 5장 ═════════════ -->
+<h2 id="ch5" data-short="파일 안전하게 바꾸기"><span class="step">5장</span>파일 하나를 안전하게 바꾸려면</h2>
+<p>이번엔 DB가 아니라 우리 코드가 직접 파일을 쓰는 경우예요. 파일에는 내용 말고도 <b class="c2">이름표</b>가 있어요. 이름 · 크기 같은 메타데이터예요. 내용과 이름표는 <b>따로</b> 디스크로 내려가요.</p>
+<p>설정 파일을 안전하게 바꾸는 흔한 방법은 "임시 파일에 쓰고 → 이름 바꾸기(rename)"예요. rename은 이름표만 바꿔 다는 거라, 다른 프로그램 눈에는 "옛 파일 아니면 새 파일"로만 보여요.</p>
+<p><b>fsync 없이 임시 파일에 쓰고 rename까지 끝났어요. 바로 그때 크래시가 나면, <code>config</code>에는 무엇이 남을 수 있을까요?</b></p>
+<div class="choices" id="p5">
+  <button data-v="new">새 내용</button>
+  <button data-v="either">새 내용 아니면 옛 내용</button>
+  <button data-v="zero">0바이트 빈 파일도 가능해요</button>
+</div>
+<p class="readout" id="p5n">하나를 골라 두면, 뒤에서 비교해 드려요.</p>
+
+<figure>
+  <div class="seg" id="s5p"><button data-v="0">(i) 덮어쓰기</button><button data-v="1">(ii) rename</button><button data-v="2">(iii) + fsync</button><button data-v="3">(iv) + 디렉터리 fsync</button></div>
+  <div id="s5box"></div>
+  <canvas id="s5"></canvas>
+  <div class="actions"><button id="s5x" aria-pressed="false">⚡ 여기서 크래시</button></div>
+  <div class="out" id="s5o" aria-live="polite"></div>
+  <figcaption>위는 OS 메모리, 아래는 디스크예요. 디스크 줄은 <b>지금 크래시가 나면 남을 수 있는 최악</b>을 그려요. ▶로 한 줄씩 넘기고 ⚡로 메모리를 지워 보세요. <span class="tag fig">그림</span></figcaption>
+</figure>
+
+<div class="reveal" id="r5">
+  <div class="kicker">(ii) rename 직후 크래시, 디스크의 <code>config</code> <a class="tag lit" href="https://lwn.net/Articles/322823/">문헌 · LWN 2009</a></div>
+  <div class="big word">0바이트 파일</div>
+  <p data-verdict></p>
+</div>
+<p>fsync가 없으면 파일시스템이 <b class="c2">이름표</b>(rename)를 <b class="c1">내용</b>보다 먼저 디스크에 쓸 수 있어요. 2009년 ext4가 쓰기를 미루기 시작하자, Ubuntu 사용자들의 설정 파일이 크래시 뒤 0바이트가 됐어요. 디렉터리 fsync가 없으면(iii) 0바이트는 아니지만 <b>옛 파일로 돌아갈</b> 수 있어요.</p>
+<p><span class="mark">rename의 원자성은 다른 프로그램이 볼 때 이야기예요. 크래시 뒤에 무엇이 남는지는 아무것도 약속하지 않아요.</span> 안전한 교체에는 fsync가 두 번 필요해요. 파일 하나, 디렉터리 하나.</p>
+
+<h3><span class="step">비교</span>올바름의 가격</h3>
+<p>네 패턴을 맥에서 드라이브 flush까지(<code>F_FULLFSYNC</code>) 해서 200번씩 재 봤어요. <span class="mark">제대로 하면 설정 파일 하나 저장에 43.1ms</span>예요. 디렉터리 fsync가 flush 한 번(약 21ms)을 통째로 더하거든요.</p>
+<div class="multiples cols-4" id="m5"></div>
+<p>사람은 43ms를 못 느끼지만, 초당 수백 번 상태를 저장하는 프로그램에는 치명적이에요. 그래서 많은 프로그램이 (ii)에서 멈추고, 2009년 같은 일이 생겨요.</p>
+<details>
+  <summary>환경별 원본 표 · append는 왜 비싼가</summary>
+  <div id="t64"></div>
+  <p class="small">맥 <code>fsync</code>로 재면 (i) → (iv)가 2.8배라 별것 아니어 보여요. 드라이브 flush까지 하면 약 350배예요 <span class="tag calc">계산</span>. 컨테이너 볼륨(btrfs)은 fsync 없는 (i) · (ii)에서도 쓰기 요청이 1회씩 나갔어요. 데이터를 먼저 쓰는 휴리스틱으로 보이지만 FLUSH는 0이라 내구성은 아니에요.</p>
+  <p class="small">이름표에는 크기도 적혀 있어요. 그래서 크기가 바뀌는 쓰기(append)는 이름표까지 내려야 해서, 같은 4KiB라도 덮어쓰기의 3.5배예요(<code>fsync</code> 30 → 104µs) <span class="tag real">실측</span>. PostgreSQL이 WAL 파일을 미리 0으로 채워 두는 이유예요.</p>
+</details>
+<details>
+  <summary>앱 11개에서 취약점 60개 (ALICE, OSDI'14)</summary>
+  <p>LevelDB, SQLite, Git, PostgreSQL 등 11개 앱의 시스템 콜 기록으로 가능한 크래시 상태를 전부 만들어 봤더니 <b>크래시 일관성 취약점 60개</b>가 나왔어요. 27개는 시스템 콜 순서가 바뀌어 생겼고, 2009년 뒤 들어간 "rename 전에 데이터 먼저" 휴리스틱이 고치는 건 3개뿐이었어요. <a class="tag lit" href="https://www.usenix.org/conference/osdi14/technical-sessions/presentation/pillai">문헌</a></p>
+</details>
+<details>
+  <summary>fsync가 에러를 돌려주면? — 다시 시도하면 안 돼요</summary>
+  <p>Linux는 쓰기가 실패한 페이지를 깨끗한 것으로 표시하거나 버려요. 그래서 두 번째 <code>fsync</code>는 다시 쓸 게 없어 <b>성공</b>을 돌려줘요. 데이터는 디스크에도 메모리에도 없는데요. 2018년 PostgreSQL이 이걸 발견하고(fsyncgate), fsync가 실패하면 서버를 멈추고 WAL로 처음부터 복구하도록 바꿨어요. <a class="tag lit" href="https://lwn.net/Articles/752063/">문헌</a></p>
+  <p>2020년 연구는 PostgreSQL · SQLite · Redis 등 어느 앱도 fsync 실패에서 완전히 복구하지 못한다는 걸 보였어요. 결론은 "복구는 디스크의 상태만 믿어야 한다"예요. <a class="tag lit" href="https://www.usenix.org/conference/atc20/presentation/rebello">문헌</a></p>
+</details>
+
+<!-- ═════════════ 6장 ═════════════ -->
+<h2 id="ch6" data-short="컨테이너 안의 fsync"><span class="step">6장</span>컨테이너 안의 fsync는 어디서 멈출까요?</h2>
+<p>3 · 4장의 DB는 전부 맥의 Docker(OrbStack) 컨테이너 안에서 돌았어요. 맥의 Docker는 사실 <b>리눅스 가상 머신(VM) 안</b>에서 돌아요. 그러니 컨테이너의 fsync는 층을 몇 개 더 지나요.</p>
+<p><b>컨테이너 안에서 fsync를 하면, 맥에서 <code>F_FULLFSYNC</code>를 한 것만큼 안전할까요?</b></p>
+<div class="choices" id="p6">
+  <button data-v="same">같아요 — 결국 같은 SSD니까요</button>
+  <button data-v="slow">더 느리고 더 안전해요 — 층이 더 많으니까요</button>
+  <button data-v="fast">더 빠르고 덜 안전해요</button>
+</div>
+<p class="readout" id="p6n">하나를 골라 두면, 뒤에서 비교해 드려요.</p>
+
+<figure>
+  <div class="actions"><button class="primary" data-play="s6">▶ fsync 재생</button><button data-reset="s6">처음으로</button></div>
+  <canvas id="s6"></canvas>
+  <div class="readout" id="s6-r"></div>
+  <div class="seg-row"><span class="small muted">그다음 장애</span><div class="seg" id="s6c"><button data-v="">없음</button><button data-v="P">컨테이너</button><button data-v="G">VM 커널</button><button data-v="O">맥 OS</button><button data-v="W">맥 전원</button></div></div>
+  <figcaption>게스트 리눅스는 가상 디스크에 FLUSH를 보내요. fsync 한 번에 정확히 2번이에요. 그 FLUSH를 OrbStack이 맥에서 무엇으로 바꾸는지가 질문이에요. <span class="tag fig">그림</span></figcaption>
+</figure>
+
+<div class="reveal" id="r6">
+  <div class="kicker">게스트가 본 FLUSH 한 번 <span class="tag real">실측 · 3회 중앙값</span></div>
+  <div class="big"><span data-m="ctr.flush" data-d="1">0.5</span>ms</div>
+  <p data-verdict></p>
+</div>
+
+<h3><span class="step">원리</span>같은 눈금에 놓으면</h3>
+<figure>
+  <canvas id="lad6"></canvas>
+  <figcaption>2장과 같은 눈금이에요. 컨테이너의 FLUSH는 맥의 flush(<code>F_FULLFSYNC</code>)보다 약 40배 빠르고 <span class="tag calc">계산</span>, 배리어 근처에 떨어져요. <span class="tag real">실측</span></figcaption>
+</figure>
+<p>그래서 이렇게 추정해요. OrbStack은 게스트의 FLUSH를 드라이브 flush가 아니라 <b>배리어</b>(순서만 지키라는 표시)로 처리해요. <span class="tag est" data-conf="중간">추정</span> 다만 "0.5ms는 드라이브 캐시 비우기가 아니다"는 확신도가 높아요. 드라이브로 <b>보내는</b> 것과 저장 칸에 <b>쓰는</b> 것은 다르니까요.</p>
+<p>장애 단추에서 "맥 전원"을 눌러 보세요. 컨테이너 안 DB는 fsync까지 다 했는데도 데이터를 잃어요. <span class="mark">소프트웨어는 할 일을 다 했는데 아래 층이 flush를 약하게 바꾼 경우, 이걸 <b>W*</b>라고 불러요.</span> 설정으로는 막을 수 없어요.</p>
+<p>개발용 DB라면 이 정도로 충분하고, 대가로 fsync 한 번이 약 19배 싸요 <span class="tag est">추정</span>. 무료가 아니라 <b>선택</b>이에요. 맥과 컨테이너에서 잰 커밋 숫자를 서버로 그대로 옮기면 안 되는 이유예요.</p>
+<p class="small muted">한 줄 더 — <code>O_DIRECT</code>로 쓰면 FLUSH가 0번 나가요. 페이지 캐시만 건너뛸 뿐 내구성은 아니에요. 그래서 InnoDB는 <code>O_DIRECT</code>여도 fsync를 따로 불러요.</p>
+<details>
+  <summary>데이터를 두는 곳에 따라 · 어떻게 쟀나</summary>
+  <div id="t11"></div>
+  <ul>
+    <li>게스트의 <code>/sys/block/vdb/stat</code>을 방식마다 전후로 읽었어요. 5번째 필드는 쓰기 요청 수, 16번째는 FLUSH 수, 17번째는 FLUSH에 쓴 ms예요.</li>
+    <li>btrfs의 fsync 한 번 = FLUSH 2번 + 쓰기 요청 4번이에요. 작은 저널(log tree)을 쓰고 FLUSH, 슈퍼블록을 쓰고 FLUSH로 보여요. 디스크가 FUA를 지원하지 않거든요.</li>
+    <li>OrbStack이 부르는 시스템 콜을 직접 보려던 <code>dtruss</code>는 SIP 때문에 거절됐어요. 대신 OrbStack Helper를 정적으로 봤어요. <code>fcntl</code> 호출 132곳 중 <code>F_BARRIERFSYNC</code>(85)를 넣는 곳이 11곳, <code>F_FULLFSYNC</code>(51)가 2곳이었어요.</li>
+    <li>VM 일반: Apple Virtualization.framework는 디스크마다 동기화 모드(full · fsync · none)를 고르게 해요. QEMU <code>cache=unsafe</code>는 FLUSH를 아예 무시해요.</li>
+  </ul>
+</details>
+
+<!-- ═════════════ 마무리 ═════════════ -->
+<h2 id="end" data-short="정리"><span class="step">정리</span>세 줄로</h2>
+<ul class="take">
+  <li><b>"저장했어요"는 어떤 장애까지인지와 함께 말해요.</b> write()는 P까지, 맥 fsync는 O까지(추정), 드라이브 flush까지 가야 W까지예요.</li>
+  <li><b>내구성의 가격은 드라이브 flush예요.</b> 이름이 아니라 실제로 무엇을 부르는지 확인해요. 같은 JDK에서 <code>sync()</code>와 <code>force()</code>는 약 650배 차이가 나요.</li>
+  <li><b>커밋은 묶어서 싸게, 느슨하게 갈 거면 "잃는" 설정만.</b> 맥과 컨테이너에서 잰 숫자는 서버로 옮기지 않아요.</li>
+</ul>
+<details>
+  <summary>모형과 실측의 차이</summary>
+  <p>3장 타임라인은 fsync 1.2ms, SQL 0.7ms를 고정값으로 둔 모형이에요. k는 잘 맞아요. 클라이언트 4개에서 모형 2.00(실측 2.00), 16개에서 모형 8(실측 7.32)이에요.</p>
+  <p>하지만 모형의 초당 커밋 수(k ÷ 1.2ms)는 실측보다 크게 나와요. 16개에서 약 6,700 대 3,851이에요. 실측에서는 부하가 오르면 fsync 간격이 1.2ms보다 길어지거든요(3,851 ÷ 7.32 ≈ 초당 fsync 526번 → 약 1.9ms, <span class="tag calc">계산</span>). 그래서 본문은 모형의 초당 커밋 수를 쓰지 않고 k와 배수만 써요.</p>
+  <p>나머지 그림(층 그림 · 파일 교체)은 규칙을 보여 주는 그림이에요. 층은 네 개로 줄였고, 블록은 데이터가 가장 깊이 내려간 곳 하나만 그렸어요. 실제로는 위층에도 사본이 남아 있어요.</p>
+</details>
+<details>
+  <summary>실험 환경 · 출처</summary>
+  <ul>
+    <li>MacBook Pro 2018 (Intel i5-8259U, RAM 8GB, APPLE SSD AP0256M · T2), macOS 15.8.3 APFS, JDK 21.0.10, Apple clang 17. 측정일 2026-12-09.</li>
+    <li>OrbStack 2.2.3 (게스트 커널 7.0.14) · mysql 8.0.46 · postgres 16.14 · redis 7.</li>
+    <li>표의 값은 3회 반복의 중앙값이에요. 이 기계 한 대의 값이니 절대값보다 비율과 모양을 봐요.</li>
+    <li>입문 요약으로는 <a href="https://danluu.com/file-consistency/">Dan Luu, Files are hard</a>가 좋아요. 연구 지도와 체크리스트는 노트 12 · 13절에 있어요.</li>
+  </ul>
+</details>
+<div class="links"><a class="chip" href="concept.md">노트 본문 (concept)</a><a class="chip" href="runbook.md">직접 돌려 보기 (runbook)</a><a class="chip" href="../resilience/visual.html">다음 — 외부 호출과 장애 전파</a></div>
+
+</main>
+<script src="../../visual-kit/kit.js"></script>
 <script>
-// ---------- 공용 ----------
-const $ = id => document.getElementById(id);
-function pressGroup(selector, el) {
-  document.querySelectorAll(selector).forEach(b => b.setAttribute('aria-pressed', b === el));
-}
-function fmt(v) { return v >= 1000 ? v.toLocaleString('en-US') : String(v); }
-function logPct(v, lo, hi) {
-  return Math.max(0, Math.min(100, (Math.log10(v) - Math.log10(lo)) / (Math.log10(hi) - Math.log10(lo)) * 100));
-}
-function pct(v, max) { return Math.max(0, Math.min(100, v / max * 100)); }
-function bline(cls, w, text) {
-  return `<div class="bline"><div class="btrack"><div class="bfill ${cls}" style="width:${w}%"></div></div><div class="bval">${text}</div></div>`;
-}
-function us(v) { return v >= 1000 ? (v / 1000).toFixed(v >= 10000 ? 1 : 2).replace(/\.?0+$/, '') + 'ms' : v + 'µs'; }
-function logAxis(el, lo, hi, ticks) {
-  el.innerHTML = ticks.map(([v, l]) => { const p = logPct(v, lo, hi); return `<span style="left:${p}%${p < 3 ? ';transform:none' : ''}">${l}</span>`; }).join('');
-}
-const ST = { ok: '✓', lose: '↓', break: '✗', mid: '◐', old: '·' };
-function st(cls, text) { return `<span class="st st-${cls}">${ST[cls] || ''} ${text}</span>`; }
-
-// ---------- 탭 (키보드: ←/→/Home/End) ----------
-const tabs = [...document.querySelectorAll('[role="tab"]')];
-function selectTab(t, focus) {
-  tabs.forEach(x => {
-    const on = x === t;
-    x.setAttribute('aria-selected', on);
-    x.tabIndex = on ? 0 : -1;
-    $(x.getAttribute('aria-controls')).hidden = !on;
-  });
-  if (focus) t.focus();
-}
-tabs.forEach((t, i) => {
-  t.addEventListener('click', () => selectTab(t, false));
-  t.addEventListener('keydown', e => {
-    let j = null;
-    if (e.key === 'ArrowRight') j = (i + 1) % tabs.length;
-    else if (e.key === 'ArrowLeft') j = (i - 1 + tabs.length) % tabs.length;
-    else if (e.key === 'Home') j = 0;
-    else if (e.key === 'End') j = tabs.length - 1;
-    if (j !== null) { e.preventDefault(); selectTab(tabs[j], true); }
-  });
+'use strict';
+// ═════════════ 실측 숫자 (concept.md 절 번호) ═════════════
+const M = {
+  // 5-3 맥 4KiB, p50 µs, 3회 중앙값
+  write: 2.2, fsyncC: 30, fdatasync: 29, odsync: 27, barrier: 241, full: 20892, fullOps: 47,
+  syncJ: 32, rwd: 33, rws: 30, forceF: 20920, forceT: 20867,
+  ap: { write: 10, fsync: 104, barrier: 486, full: 20830, syncJ: 110, forceT: 20877 },
+  ops: { write: 445524, fsync: 31855, barrier: 3420, full: 47, syncJ: 27981 },
+  // 6-4 파일 교체 200회 p50 µs
+  rep: { mac: [150, 305, 393, 421], full: [124, 305, 22100, 43100], vol: [62, 91, 1400, 2900], fl: ['0', '0', '2.00', '4.01'], wr: ['1.00', '1.00', '4.01', '7.08'] },
+  // 9-2 PostgreSQL pgbench -N
+  pg: { n: [1, 4, 16], tps: [539, 1308, 3851], lat: [1.86, 3.06, 4.16], k: [1.00, 2.00, 7.32], off: [2424, 5612, 12008], offLat: [0.41, 0.71, 1.33], offK: [307, 549, 1054] },
+  cd: { d: ['0', '600µs', '2000µs'], tps: [3815, 3303, 3071], k: [7.35, 8.95, 15.8], fs: [10145, 7448, 3892] },
+  // 9-3 MySQL 클라이언트 1 (tc+sb)
+  my: { 11: 281, 10: 419, 21: 461, '01': 494, 20: 5072, '00': 7436, nb1: 491, nb2: 7831, nb0: 10551 },
+  myMs: { 11: 3.55, 10: 2.39, 21: 2.17, '01': 2.02, 20: 0.20, '00': 0.13, nb1: 2.04, nb2: 0.13, nb0: 0.10 },
+  // 9-4 Redis
+  rd: { always: 558, always50: 1.65, everysec: 38462, no: 44843, always16: 4646, everysec16: 79681, no16: 79051 },
+  // 11 컨테이너 (OrbStack)
+  ctr: { vol: 1091, volAp: 1377, flush: 0.5, flushPer: 2.00, bind: 312, bindAp: 503, tmpfs: 1, odirect: 29 },
+};
+const C = Kit.C;
+const $ = Kit.$;
+const get = (p) => p.split('.').reduce((o, k) => o?.[k], M);
+document.querySelectorAll('[data-m]').forEach((e) => {
+  const v = get(e.dataset.m);
+  if (v == null) return console.warn('M 없음', e.dataset.m);
+  e.textContent = e.dataset.ms ? +(v / 1000).toFixed(1) : Kit.num(v, +(e.dataset.d || 0));
 });
+const fmtUs = (v) => (v >= 1000 ? +(v / 1000).toFixed(v >= 10000 ? 1 : 2) + 'ms' : Kit.num(v, v < 10 && v % 1 ? 1 : 0) + 'µs');
 
-// ---------- 1. 층 ----------
-const LAYERS = [
-  { nm: '앱 메모리', ds: 'byte[] · ByteBuffer · DB 버퍼 풀', vol: 'P' },
-  { nm: '커널 페이지 캐시', ds: 'dirty page. write()는 여기로 복사하고 바로 돌아온다', vol: 'O' },
-  { nm: '파일시스템', ds: 'APFS: CoW · 메타데이터 (ext4: 저널, btrfs: log tree)', transit: true },
-  { nm: '블록 계층 · 드라이버', ds: 'Linux 기준 PREFLUSH · FUA 표시 → NVMe Write / Flush 명령', transit: true },
-  { nm: 'SSD 컨트롤러 쓰기 캐시', ds: 'DRAM · SLC 버퍼 + FTL 매핑 표. 휘발성', vol: 'W' },
-  { nm: 'NAND 셀', ds: '여기까지 와야 전원이 끊겨도 남는다' },
-];
-// 장애별로 사라지는 층 (2-2절)
-const WIPE = { none: [], P: [0], O: [0, 1, 2, 3], W: [0, 1, 2, 3, 4], Ws: [0, 1, 2, 3, 4] };
-const CALLS = {
-  write:   { reach: 1, cost: '2.2µs', ops: '초당 445,524회', ret: '페이지 캐시에 복사되자마자 돌아온다',
-             note: '<b>write()가 돌아왔다</b>는 건 커널 메모리에 복사됐다는 뜻일 뿐이다. 장애가 없으면 커널이 나중에(writeback) 내려 보낸다. Redis <code>appendfsync no</code>, InnoDB tc=2가 P에 안전한 이유가 이것.' },
-  fsync:   { reach: 4, cost: '30µs', ops: '초당 31,855회', ret: '드라이브로 전송하면 돌아온다',
-             note: 'macOS <code>fsync(2)</code> man page: 데이터를 <b>호스트에서 드라이브로</b> 옮길 뿐, 드라이브는 한참 뒤에 <b>순서도 바꿔서</b> 매체에 쓸 수 있다 — "not a theoretical edge case". Java <code>FileDescriptor.sync()</code>(32µs)가 이것이다. <b>Linux의 fsync는 디바이스 캐시 flush를 포함한다</b>는 점이 다르다.' },
-  barrier: { reach: 4, barrier: true, cost: '241µs', ops: '초당 3,420회', ret: '드라이브에 배리어를 걸면 돌아온다',
-             note: '"순서는 지키지만 지금 영속됐다고는 말하지 않는다." 배리어 앞의 쓰기가 뒤의 쓰기보다 먼저 영속된다. 순서와 내구성을 분리하자는 연구(OptFS SOSP\'13, Barrier-Enabled IO Stack FAST\'18)가 상용 OS에 들어간 예. WAL처럼 "로그가 데이터보다 먼저 닿기만 하면 되는" 곳에 맞다.' },
-  full:    { reach: 5, cost: '20,892µs', ops: '초당 47회 (20.9ms)', ret: '드라이브 캐시 전체를 매체까지 비우면 돌아온다',
-             note: '<b>내구성의 진짜 가격.</b> 캐시의 사용자 데이터 + 그걸 찾는 데 필요한 FTL 매핑까지 NAND에 내린다. Java <code>FileChannel.force()</code>(20,867µs), Go <code>File.Sync()</code>, Redis AOF가 이것을 부른다. 서버용 PLP SSD라면 이 비용이 수십 µs로 떨어진다.' },
+// ═════════════ 층 그림 (틀 A) ═════════════
+const LV = {
+  app: { n: '프로그램 메모리', short: '프로그램', s: 'JVM 힙 · DB 버퍼', v: 'P' },
+  os: { n: 'OS 메모리', s: '페이지 캐시', v: 'O' },
+  drv: { n: '드라이브 임시칸', short: '임시칸', s: 'SSD 안 캐시', v: 'W', maybe: 'O' },
+  nand: { n: '저장 칸', s: 'NAND', v: null },
 };
-// [verdict class, verdict text, why]
-const OUT = {
-  write:   { none: ['ok', '장애 없음 → 결국 내려간다', 'writeback이 나중에 처리한다 (Linux: 5초마다, 30초 지난 것).'],
-             P: ['ok', '살아남는다', '데이터는 이미 커널 메모리에 있고, 커널은 살아 있다.'],
-             O: ['lose', '잃는다', '페이지 캐시가 통째로 증발한다.'],
-             W: ['lose', '잃는다', '페이지 캐시에서 내려가지도 않았다.'],
-             Ws: ['lose', '잃는다', '페이지 캐시에서 내려가지도 않았다.'] },
-  fsync:   { none: ['ok', '장애 없음 → 결국 매체까지', '드라이브가 자기 일정대로 NAND에 쓴다.'],
-             P: ['ok', '살아남는다', '이미 드라이브까지 갔다.'],
-             O: ['mid', '아마 살아남는다 (추론)', '데이터는 드라이브 캐시에 있고 드라이브에 전원이 있으니 결국 쓰일 것이다. 다만 macOS man page는 "OS가 크래시하면" 일부 · 전부를 잃을 수 있다고 적는다.'],
-             W: ['lose', '보장 없음 — 잃을 수 있다', '드라이브 캐시는 휘발성이다. 게다가 순서도 바뀔 수 있어 "뒤의 것만 남는" 상태도 가능.'],
-             Ws: ['lose', '잃을 수 있다', 'flush조차 요청하지 않았다.'] },
-  barrier: { none: ['ok', '장애 없음 → 결국 매체까지', '배리어 순서대로 NAND에 쓴다.'],
-             P: ['ok', '살아남는다', '이미 드라이브까지 갔다.'],
-             O: ['mid', '아마 살아남는다 (추론)', '데이터는 드라이브 캐시에 있다. fsync와 같은 이유로 문서가 보장하지는 않는다.'],
-             W: ['mid', '최근 것은 잃을 수 있지만 순서는 지킨다', '반환 시점의 영속은 보장하지 않는다. 대신 배리어 뒤의 쓰기가 앞의 쓰기보다 먼저 남는 일은 없다.'],
-             Ws: ['lose', '보장 없음', '아래 층이 배리어를 지키는지부터 믿을 수 없다.'] },
-  full:    { none: ['ok', '장애 없음 → 이미 매체에', ''],
-             P: ['ok', '살아남는다', ''],
-             O: ['ok', '살아남는다', ''],
-             W: ['ok', '살아남는다 (드라이브가 정직하다면)', '반환 전에 드라이브 캐시를 매체까지 비웠다.'],
-             Ws: ['lose', '잃을 수 있다', '소프트웨어가 할 수 있는 건 다 했는데 아래 층이 거짓말한 경우. FAST\'13 연구에서 소비자 SSD 15종 중 13종이 전원 장애에 비트 손상 · 찢어진 쓰기 · 순서 위반 · 사망을 보였다.'] },
-};
-let lyCall = 'fsync', lyFail = 'none';
-function renderLayers() {
-  const c = CALLS[lyCall], wipe = WIPE[lyFail];
-  let h = '';
-  LAYERS.forEach((L, i) => {
-    const cls = ['layer'];
-    if (i <= c.reach) cls.push('reached');
-    if (i === c.reach) cls.push('ret');
-    if (L.transit) cls.push('transit');
-    if (wipe.includes(i)) cls.push('wiped');
-    if (lyFail === 'Ws' && i === 5) cls.push('lied');
-    let tags = '';
-    if (i === c.reach) tags += `<span class="tag ret">← 여기서 반환</span>`;
-    if (c.barrier && i === 4) tags += `<span class="tag bar">배리어 │ 순서 표시</span>`;
-    if (L.vol) tags += `<span class="tag vol">${L.vol}에 사라짐</span>`;
-    if (i === 5 && lyFail === 'Ws') tags += `<span class="tag vol">"다 내렸다"는 거짓말</span>`;
-    h += `<div class="${cls.join(' ')}"><span class="ix">${i + 1}</span>${tags}<div class="nm">${L.nm}</div><div class="ds">${L.ds}</div></div>`;
-    if (i < LAYERS.length - 1) h += '<div class="arrow" aria-hidden="true"></div>';
+const STACK = [LV.app, LV.os, LV.drv, LV.nand];
+const RANK = { P: 1, G: 2, O: 3, W: 4 };
+const CRASH = { P: 'P · 프로그램 크래시', O: 'O · OS 크래시', W: 'W · 전원 꺼짐' };
+const rr = (g, x, y, w, h, r) => { g.beginPath(); g.roundRect(x, y, w, h, r); };
+
+// o: { levels, blocks: [{ lv, label, color, state }], ok, crash, crashLabel, prog: { lv, p }, notes: { i: text }, title }
+function drawStack(g, x, y, w, o) {
+  const L = o.levels, narrow = w < 330;
+  const rh = narrow ? 40 : 46, gap = 12, top = o.title ? 22 : 0;
+  const nameW = Math.min(w * (narrow ? 0.5 : 0.44), 180);
+  const Y = (lv) => y + top + lv * (rh + gap);
+  const h = top + L.length * (rh + gap) - gap + 6;
+  if (!g) return h;
+  const wiped = (i) => !!(L[i].v && o.crash && RANK[L[i].v] <= RANK[o.crash]);
+  if (o.title) { g.font = Kit.font(13, 700); g.fillStyle = C.text; g.textAlign = 'left'; Kit.text(g, o.title, x, y + 9, w, 13, 700); }
+  L.forEach((l, i) => {
+    const ry = Y(i);
+    if (l.transit) {
+      g.setLineDash([4, 3]); g.strokeStyle = C.quiet; g.lineWidth = 1; rr(g, x + 0.5, ry + 0.5, w - 1, rh - 1, 8); g.stroke(); g.setLineDash([]);
+    } else { g.fillStyle = C.surface2; rr(g, x, ry, w, rh, 8); g.fill(); }
+    g.textAlign = 'left'; g.fillStyle = C.text; g.font = Kit.font(narrow ? 12 : 13, 700);
+    const sub = !narrow || (o.subs && o.subs[i]);
+    Kit.text(g, w < 240 && l.short ? l.short : l.n, x + 10, ry + rh / 2 - (sub ? 8 : 0), nameW - 14, narrow ? 12 : 13, 700);
+    if (sub) { g.font = Kit.font(11); g.fillStyle = C.muted; Kit.text(g, (o.subs && o.subs[i]) || l.s, x + 10, ry + rh / 2 + 9, nameW - 14, 11); }
+    if (o.notes && o.notes[i]) { g.font = Kit.font(12, 600); g.fillStyle = C.muted; g.textAlign = 'right'; Kit.text(g, o.notes[i], x + w - 10, ry + rh / 2, w - nameW - 20, 12, 600); }
+    if (i < L.length - 1) { g.fillStyle = C.quiet; g.font = Kit.font(10); g.textAlign = 'center'; Kit.text(g, '▼', x + 18, ry + rh + gap / 2, 20, 10); }
   });
-  $('layers').innerHTML = h;
-  $('lyCost').textContent = c.cost;
-  $('lyOps').innerHTML = `${c.ops} · ${c.ret} <span class="badge real">실측</span>`;
-  const o = OUT[lyCall][lyFail];
-  const failName = { none: '장애 없음', P: 'P 프로세스 크래시', O: 'O OS 크래시', W: 'W 전원 손실', Ws: 'W* flush가 안 닿음' }[lyFail];
-  $('lyVerdict').className = 'verdict ' + o[0];
-  $('lyVerdict').textContent = (lyFail === 'none' ? '' : failName + ' → ') + o[1];
-  $('lyWhy').textContent = o[2];
-  $('lyNote').innerHTML = c.note;
-}
-document.querySelectorAll('[data-call]').forEach(b => b.onclick = () => { pressGroup('[data-call]', b); lyCall = b.dataset.call; renderLayers(); });
-document.querySelectorAll('[data-fail]').forEach(b => b.onclick = () => { pressGroup('[data-fail]', b); lyFail = b.dataset.fail; renderLayers(); });
-renderLayers();
-
-// ---------- 2. 맥 비용 (concept 5-3 표) ----------
-// lv: p / po / ord / pow ; ops: 덮어쓰기 초당 (concept 표의 한 행이 두 방식을 합친 경우 첫 줄에만)
-const COST = [
-  { g: 'C', n: '<code>write()</code>만', ov: 2.2, ap: 10, r: '2.1–2.8', ops: '445,524', lv: 'p' },
-  { g: 'C', n: '<code>fsync</code>', ov: 30, ap: 104, ops: '31,855 (fsync·fdatasync 행)', lv: 'po' },
-  { g: 'C', n: '<code>fdatasync</code>', ov: 29, ap: 104, lv: 'po' },
-  { g: 'C', n: '<code>O_DSYNC</code>', ov: 27, ap: 104, ops: '32,777 (O_DSYNC·O_SYNC 행)', lv: 'po' },
-  { g: 'C', n: '<code>O_SYNC</code>', ov: 27, ap: 103, lv: 'po' },
-  { g: 'C', n: '<code>F_BARRIERFSYNC</code>', ov: 241, ap: 486, r: '239–245', ops: '3,420', lv: 'ord' },
-  { g: 'C', n: '<code>F_FULLFSYNC</code>', ov: 20892, ap: 20830, r: '20,875–20,934', ops: '47', lv: 'pow' },
-  { g: 'J', n: 'Java <code>FileDescriptor.sync()</code>', ov: 32, ap: 110, r: '32–33', ops: '27,981', lv: 'po' },
-  { g: 'J', n: 'Java <code>RandomAccessFile "rwd"</code>', ov: 33, ap: 104, ops: '26,397 (rwd·rws 행)', lv: 'po' },
-  { g: 'J', n: 'Java <code>RandomAccessFile "rws"</code>', ov: 30, ap: 104, lv: 'po' },
-  { g: 'J', n: 'Java <code>FileChannel.force(false)</code>', ov: 20920, ap: 20861, ops: '47', lv: 'pow' },
-  { g: 'J', n: 'Java <code>FileChannel.force(true)</code>', ov: 20867, ap: 20877, ops: '48', lv: 'pow' },
-];
-const C_LO = 1, C_HI = 40000, C_TICKS = [[1, '1µs'], [10, '10µs'], [100, '100µs'], [1000, '1ms'], [10000, '10ms']];
-let costMode = 'ov', costGrp = 'all';
-function renderCost() {
-  const rows = COST.filter(r => costGrp === 'all' || r.g === costGrp);
-  $('costBars').innerHTML = rows.map(r => {
-    const v = r[costMode];
-    let sub = '';
-    if (costMode === 'ov') sub = `${r.r ? '범위 ' + r.r + ' · ' : ''}${r.ops ? '초당 ' + r.ops : ''}`;
-    else sub = `덮어쓰기 ${fmt(r.ov)}µs의 ×${(v / r.ov).toFixed(r.ov < 100 ? 1 : 2)} <span class="badge calc">계산</span>`;
-    return `<div class="brow${r.g === 'J' ? ' j' : ''}"><div class="blabel">${r.n}<br><span class="muted small">${sub}</span></div>
-      ${bline('f-' + r.lv, logPct(v, C_LO, C_HI), `${fmt(v)} µs`)}</div>`;
-  }).join('');
-  logAxis($('costAxis'), C_LO, C_HI, C_TICKS);
-  $('costNote').innerHTML = costMode === 'ov'
-    ? '<b>덮어쓰기</b>: 미리 써 둔 4KiB 파일의 같은 자리를 계속 덮는다(크기 불변). 막대 색이 같은 묶음끼리 길이도 같다 — 비용은 <b>무엇을 보장하느냐</b>로 정해진다. Java 막대가 C 막대와 겹치는 위치가 곧 그 API의 정체다.'
-    : '<b>append</b>: 빈 파일 끝에 계속 붙인다(매번 크기 변화). <code>fsync</code> 계열은 약 3.5배로 뛰지만 <code>F_FULLFSYNC</code>는 거의 그대로(20,892 → 20,830µs) — 드라이브 캐시 비우기의 고정 비용이 메타데이터 비용을 덮는다. append의 원래 출력은 <a href="runbook.md">runbook 2절</a>.';
-}
-document.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { pressGroup('[data-mode]', b); costMode = b.dataset.mode; renderCost(); });
-document.querySelectorAll('[data-grp]').forEach(b => b.onclick = () => { pressGroup('[data-grp]', b); costGrp = b.dataset.grp; renderCost(); });
-renderCost();
-
-// ---------- 3. 파일 교체 ----------
-// 각 단계 직후 크래시(O·W)했을 때 디스크의 config. [class, 제목, 설명]
-const PATS = [
-  { name: '(i) 그 자리에 덮어쓰기',
-    steps: ['open(config, O_TRUNC) — 0바이트로 자른다', 'write(새 내용)', 'close'], sync: [],
-    out: [
-      ['old', '옛 내용', '아직 아무것도 안 했다.'],
-      ['zero', '0바이트일 수 있다', '옛 내용은 이미 잘려 나갔고 새 내용은 아직 없다. 돌아갈 곳이 없는 패턴이다.'],
-      ['zero', '0바이트 · 일부 · 새 내용 중 무엇이든', 'fsync가 없으니 새 내용이 디스크에 닿았다는 보장이 없다. 컨테이너 볼륨에서는 쓰기 요청이 1회 나가지만 FLUSH는 0이었다.'],
-      ['zero', '0바이트 · 일부 · 새 내용 중 무엇이든', '끝까지 fsync가 없다. 운이 좋으면 writeback이 먼저 끝난다.'],
-    ] },
-  { name: '(ii) 임시 파일 → rename',
-    steps: ['config.tmp에 write', 'close', 'rename(tmp → config)'], sync: [],
-    out: [
-      ['old', '옛 내용', '아직 아무것도 안 했다.'],
-      ['old', '옛 내용 (tmp는 쓰레기)', 'config는 건드리지 않았다.'],
-      ['old', '옛 내용 (tmp는 쓰레기)', 'config는 건드리지 않았다.'],
-      ['zero', '0바이트일 수 있다', '①(fsync)이 없으면 파일시스템이 이름 변경(메타데이터)을 데이터보다 먼저 디스크에 쓸 수 있다. 2009년 ext4 사건이 바로 이것.'],
-    ] },
-  { name: '(iii) + fsync',
-    steps: ['config.tmp에 write', 'fsync(fd) ①', 'close', 'rename ②'], sync: [1],
-    out: [
-      ['old', '옛 내용', '아직 아무것도 안 했다.'],
-      ['old', '옛 내용', 'tmp는 아직 디스크에 없을 수 있지만 config는 무사하다.'],
-      ['old', '옛 내용 (tmp는 디스크에 안전)', '새 내용이 디스크에 있다. 아직 이름만 안 바꿨다.'],
-      ['old', '옛 내용 (tmp는 디스크에 안전)', ''],
-      ['either', '옛 내용 또는 새 내용', '③(디렉터리 fsync)이 없으면 rename 자체가 디스크에 안 닿았을 수 있다 → 옛 파일로 돌아간다. 원자성은 지켰지만 내구성이 없다. 0바이트는 아니다.'],
-    ] },
-  { name: '(iv) + 디렉터리 fsync',
-    steps: ['config.tmp에 write', 'fsync(fd) ①', 'close', 'rename ②', 'fsync(디렉터리) ③'], sync: [1, 4],
-    out: [
-      ['old', '옛 내용', '아직 아무것도 안 했다.'],
-      ['old', '옛 내용', 'config는 무사하다.'],
-      ['old', '옛 내용 (tmp는 디스크에 안전)', ''],
-      ['old', '옛 내용 (tmp는 디스크에 안전)', ''],
-      ['either', '옛 내용 또는 새 내용', '아직 ③ 전이다. 어느 쪽이든 온전한 파일이다.'],
-      ['new', '새 내용 — 확정', '파일 하나, 디렉터리 하나. fsync 두 번이 교과서 패턴이다. (맥에서 W까지 막으려면 두 자리 모두 F_FULLFSYNC — 그 값이 43.1ms다.)'],
-    ] },
-];
-let patIdx = 3;
-const FILECLS = { old: 'old', zero: 'zero', either: 'either', new: 'new' };
-const FILEST = { old: 'old', zero: 'break', either: 'lose', new: 'ok' };
-function renderRep(resetSlider) {
-  const p = PATS[patIdx], n = p.steps.length;
-  const sl = $('crashAt');
-  sl.max = n;
-  if (resetSlider) sl.value = n;
-  const k = Math.min(+sl.value, n);
-  $('crashLbl').textContent = k === 0 ? '시작 전' : `${k}단계 직후`;
-  sl.setAttribute('aria-valuetext', $('crashLbl').textContent);
-  let h = '';
-  p.steps.forEach((s, i) => {
-    if (k === i) h += '<span class="crash" aria-label="크래시">⚡</span>';
-    h += `<span class="step${i < k ? ' done' : ''}${p.sync.includes(i) ? ' sync' : ''}"><span class="no">${i + 1}</span><code>${s}</code></span>`;
-    if (i < n - 1) h += '<span class="chev" aria-hidden="true">›</span>';
-  });
-  if (k === n) h += '<span class="crash" aria-label="크래시">⚡</span>';
-  $('repSteps').innerHTML = h;
-  const o = p.out[k];
-  $('repDisk').innerHTML = `<div class="file ${FILECLS[o[0]]}"><div class="small muted">크래시 뒤 디스크의</div><b>config</b><div>${st(FILEST[o[0]], o[1])}</div></div>`;
-  $('repWhy').innerHTML = `<b>${p.name}</b> — ${o[2] || '앞 단계와 같다.'}`;
-}
-document.querySelectorAll('[data-pat]').forEach(b => b.onclick = () => { pressGroup('[data-pat]', b); patIdx = +b.dataset.pat; renderRep(true); });
-$('crashAt').oninput = () => renderRep(false);
-renderRep(true);
-
-const REP = {
-  names: ['(i) 그 자리에 덮어쓰기', '(ii) 임시 파일 → rename', '(iii) + fsync', '(iv) + 디렉터리 fsync'],
-  env: [
-    { v: [150, 305, 393, 421], cls: 'f-po' },
-    { v: [124, 305, 22100, 43100], cls: 'f-pow' },
-    { v: [62, 91, 1400, 2900], cls: 'f-s2', fl: ['0', '0', '2.00', '4.01'], wr: ['1.00', '1.00', '4.01', '7.08'] },
-  ],
-};
-const R_LO = 10, R_HI = 100000, R_TICKS = [[10, '10µs'], [100, '100µs'], [1000, '1ms'], [10000, '10ms'], [100000, '100ms']];
-let repEnv = 1;
-function renderRepBars() {
-  const e = REP.env[repEnv];
-  $('repBars').innerHTML = REP.names.map((nm, i) => {
-    const sub = e.fl ? `FLUSH ${e.fl[i]}회 · 쓰기 요청 ${e.wr[i]}회` : '';
-    return `<div class="brow"><div class="blabel">${nm}${sub ? `<br><span class="muted small">${sub}</span>` : ''}</div>${bline(e.cls, logPct(e.v[i], R_LO, R_HI), us(e.v[i]))}</div>`;
-  }).join('');
-  logAxis($('repAxis'), R_LO, R_HI, R_TICKS);
-}
-document.querySelectorAll('[data-renv]').forEach(b => b.onclick = () => { pressGroup('[data-renv]', b); repEnv = +b.dataset.renv; renderRepBars(); });
-renderRepBars();
-
-// ---------- 4. 그룹 커밋 모형 ----------
-const GC_L = 1.2, GC_S = 0.7, GC_T = 10;   // ms. concept 9-2: fdatasync 약 1.2ms, SQL 실행·왕복 약 0.7ms
-const GC_REAL = { 1: ['k 1.00', 'TPS 539 (클라이언트 1)'], 4: ['k 2.00', 'TPS 1,308 (클라이언트 4)'], 16: ['k 7.32', 'TPS 3,851 (클라이언트 16)'] };
-function gcSim(N) {
-  // 짝수 번 클라이언트는 함께 출발, 홀수 번은 첫 fsync 도중에 하나씩 도착하도록 흩어 놓는다
-  let arr = [];
-  const seg = Array.from({ length: N }, () => []);
-  const half = Math.max(1, N / 2);
-  for (let c = 0; c < N; c++) {
-    const s = c % 2 === 0 ? 0 : 0.1 + Math.floor(c / 2) * (0.9 / half);
-    seg[c].push(['sql', s, s + GC_S]); arr.push({ t: s + GC_S, c });
+  // 덮개
+  let last = -1; L.forEach((_, i) => { if (wiped(i)) last = i; });
+  if (last >= 0) {
+    const yb = Y(last) + rh + gap / 2;
+    g.fillStyle = Kit.alpha(C.bg, 0.72); g.fillRect(x - 2, y + top - 4, w + 4, yb - y - top + 4);
+    g.strokeStyle = C.text; g.lineWidth = 2; g.beginPath();
+    for (let xx = x; xx <= x + w; xx += 8) g.lineTo(xx, yb + ((xx - x) / 8 % 2 ? 3 : -3));
+    g.stroke();
+    const t = '⚡ ' + (o.crashLabel || CRASH[o.crash]);
+    g.font = Kit.font(12, 700); const tw = g.measureText(t).width + 16;
+    g.fillStyle = C.text; rr(g, x + w - tw - 4, yb - 11, tw, 22, 11); g.fill();
+    g.fillStyle = C.bg; g.textAlign = 'center'; Kit.text(g, t, x + w - tw / 2 - 4, yb, w - 8, 12, 700);
   }
-  const fs = [];
-  let free = 0;
+  // 블록
+  const okW = o.ok != null ? (narrow ? 40 : 52) : 8;
+  const lx = x + nameW, laneW = w - nameW - okW, nb = o.blocks.length;
+  const bw = Math.min(o.bw || 78, (laneW - 6 * (nb - 1)) / nb), bh = rh - 12;
+  o.blocks.forEach((b, j) => {
+    const bx = lx + j * (bw + 6), by = Y(b.lv) + 6, li = Math.round(b.lv);
+    let s = b.state;
+    if (!s && o.crash) {
+      if (wiped(li)) s = 'lost';
+      else if (L[li].maybe && RANK[o.crash] >= RANK[L[li].maybe]) s = 'maybe';
+      else s = 'safe';
+    }
+    const c = C[b.color || 'c1'];
+    g.textAlign = 'center'; g.font = Kit.font(narrow ? 11 : 12, 600);
+    if (s === 'lost') {
+      g.setLineDash([4, 3]); g.strokeStyle = C.quiet; g.lineWidth = 1.5; rr(g, bx + 1, by + 1, bw - 2, bh - 2, 6); g.stroke(); g.setLineDash([]);
+      g.fillStyle = C.muted; Kit.text(g, '잃음', bx + bw / 2, by + bh / 2, bw - 6, narrow ? 11 : 12, 600);
+    } else if (s === 'broken') {
+      g.fillStyle = C.bad; rr(g, bx, by, bw, bh, 6); g.fill();
+      g.strokeStyle = C.surface; g.lineWidth = 2; g.beginPath();
+      g.moveTo(bx + bw * 0.55, by); g.lineTo(bx + bw * 0.42, by + bh * 0.45); g.lineTo(bx + bw * 0.6, by + bh * 0.6); g.lineTo(bx + bw * 0.48, by + bh); g.stroke();
+      g.fillStyle = C.onAccent; Kit.text(g, '깨짐', bx + bw / 4 + 2, by + bh / 2, bw / 2, narrow ? 11 : 12, 600);
+    } else {
+      g.fillStyle = s === 'maybe' ? Kit.alpha(c, 0.4) : c; rr(g, bx, by, bw, bh, 6); g.fill();
+      g.fillStyle = s === 'maybe' ? C.text : C.onAccent;
+      Kit.text(g, s === 'maybe' ? '아마 남음' : b.label, bx + bw / 2, by + bh / 2, bw - 6, narrow ? 11 : 12, 600);
+      if (s === 'safe' || s === 'maybe') {
+        g.fillStyle = s === 'safe' ? C.ok : C.muted; g.beginPath(); g.arc(bx + bw - 2, by + 2, 8, 0, 7); g.fill();
+        g.fillStyle = C.surface; g.font = Kit.font(11, 700); Kit.text(g, s === 'safe' ? '✓' : '?', bx + bw - 2, by + 3, 14, 11, 700);
+      }
+    }
+  });
+  if (o.prog) {
+    const py = Y(o.prog.lv) + rh - 5;
+    g.fillStyle = Kit.alpha(C.wait, 0.25); g.fillRect(lx, py, laneW, 3);
+    g.fillStyle = C.wait; g.fillRect(lx, py, laneW * o.prog.p, 3);
+  }
+  if (o.ok != null) {
+    const oy = Y(o.ok) + rh / 2, ox = x + w - okW + 4;
+    g.fillStyle = Kit.alpha(C.ok, 0.15); rr(g, ox, oy - 11, okW - 10, 22, 11); g.fill();
+    g.fillStyle = C.ok; g.font = Kit.font(12, 700); g.textAlign = 'center'; Kit.text(g, '↩ OK', ox + (okW - 10) / 2, oy, okW - 12, 12, 700);
+  }
+  return h;
+}
+const stackH = (W, o) => drawStack(null, 0, 0, W, o);
+const lerp = (t, a, b, t0, t1) => (t <= t0 ? a : t >= t1 ? b : a + (b - a) * (t - t0) / (t1 - t0));
+
+// ═════════════ 로그 눈금 사다리 (틀 C) ═════════════
+function drawLadder(g, W, pts, o = {}) {
+  const pad = 22, X = (v) => pad + (Math.log10(v) / 5) * (W - 2 * pad), ay = 44;
+  g.strokeStyle = C.line; g.lineWidth = 2; g.beginPath(); g.moveTo(pad, ay); g.lineTo(W - pad, ay); g.stroke();
+  g.font = Kit.font(11); g.textAlign = 'center';
+  ['1µs', '10µs', '100µs', '1ms', '10ms', '100ms'].forEach((t, i) => {
+    const x = X(10 ** i); g.fillStyle = C.line; g.fillRect(x - 0.5, ay - 4, 1, 8);
+    g.fillStyle = C.muted; Kit.text(g, t, x, ay + 34, 60, 11);
+  });
+  if (o.empty) { g.fillStyle = C.quiet; g.font = Kit.font(12); Kit.text(g, o.empty, X(2000), ay - 16, W / 2, 12); }
+  pts.forEach((p) => {
+    const x = X(p.v);
+    g.beginPath(); g.arc(x, ay, p.hl ? 7 : 5.5, 0, 7);
+    g.fillStyle = C[p.color || 'c1']; g.fill();
+    g.font = Kit.font(12, p.hl ? 700 : 500); g.fillStyle = p.hl ? C.text : C.muted;
+    const tw = g.measureText(p.label).width / 2;
+    Kit.text(g, p.label, Kit.clamp(x, tw + 2, W - tw - 2), p.below ? ay + 18 : ay - 16, W - 4, 12, p.hl ? 700 : 500);
+  });
+}
+const ladder = (id, pts, o) => Kit.canvas(id, (g, W) => drawLadder(g, W, pts, o), { height: 88 });
+
+// ═════════════ 1장 ═════════════
+const q1 = Kit.predict('#p1', { answer: 'gone', note: '#p1n', picked: '좋아요. 장면을 재생하면 결과가 나와요.' });
+let c1 = '';
+const s1 = new Kit.Stage('#s1', {
+  dt: 0.01, rate: 1,
+  done() { return this.t >= 1.1; },
+  height: (W) => stackH(W, { levels: STACK, blocks: [{}] }),
+  draw(g, W) {
+    const t = this.t, lv = lerp(t, 0, 1, 0.2, 0.7);
+    drawStack(g, 0, 0, W, { levels: STACK, blocks: [{ lv, label: '4KiB' }], ok: t >= 0.75 ? 1 : null, crash: t >= 0.75 ? c1 : '' });
+    if (t < 0.2) this.say('프로그램 메모리에 4KiB가 있어요.');
+    else if (t < 0.75) this.say('write() — OS 메모리로 복사하는 중이에요.');
+    else this.say(c1 ? `${CRASH[c1]} → ${c1 === 'P' ? '살아남아요. OS가 나중에 내려 줘요.' : '사라져요. OS 메모리에만 있었거든요.'}` : 'OS 메모리에 닿자마자 OK. 디스크에는 아직 아무것도 없어요.');
+  },
+  onEnd() { q1.reveal('#r1', '메모리에 복사만 하고 돌아온 시간이에요. 디스크는 아직 구경도 못 했어요. 그래서 전원이 꺼지면 <b>사라질 수 있어요</b>. 아래에서 장애를 바꿔 눌러 보세요.'); },
+});
+Kit.seg('#s1c', { onChange(v) { c1 = v; if (s1.t < 0.75) s1.finish(); else s1.redraw(); } });
+ladder('#lad1', [{ v: M.write, label: 'write() ' + M.write + 'µs', hl: true }], { empty: '?  ·  ?  ·  ?' });
+
+// ═════════════ 2장 ═════════════
+const q2 = Kit.predict('#p2', { answer: 'x100', note: '#p2n', picked: '좋아요. 두 호출을 재생해 보세요.' });
+const s2 = new Kit.Stage('#s2', {
+  dt: 0.01, rate: 1,
+  done() { return this.t >= 3.4; },
+  height(W) { const w = W < 560 ? (W - 12) / 2 : (W - 24) / 2; return stackH(w, { levels: STACK, blocks: [{}], title: 'x' }); },
+  draw(g, W) {
+    const t = this.t, w = W < 560 ? (W - 12) / 2 : (W - 24) / 2;
+    const a = lerp(t, 0, 2, 0.1, 0.4);
+    drawStack(g, 0, 0, w, { title: 'FileDescriptor.sync()', levels: STACK, blocks: [{ lv: a, label: '4KiB' }], ok: t >= 0.42 ? 2 : null });
+    const b = t < 3 ? a : lerp(t, 2, 3, 3, 3.2);
+    drawStack(g, W - w, 0, w, { title: 'FileChannel.force()', levels: STACK, blocks: [{ lv: b, label: '4KiB' }], ok: t >= 3.25 ? 3 : null, prog: t > 0.4 && t < 3.2 ? { lv: 2, p: lerp(t, 0, 1, 0.4, 3) } : null });
+    this.say(t < 0.42 ? '둘 다 OS 메모리를 지나 드라이브로 보내요.' : t < 3 ? 'sync()는 이미 돌아왔어요. force()는 드라이브가 임시칸을 비우기를 기다려요(flush).' : t < 3.25 ? 'flush 끝 — 저장 칸에 닿았어요.' : '둘 다 끝. force()만 저장 칸까지 확인하고 돌아왔어요.');
+  },
+  onEnd() { q2.reveal('#r2', '이름은 둘 다 "sync"지만 하는 일이 달라요. <code>sync()</code>는 드라이브 임시칸까지, <code>force()</code>는 저장 칸까지예요.'); },
+});
+const k2 = Kit.knob('#k2', { onChange: (v) => { $('#k2a').textContent = fmtUs(v * M.syncJ); $('#k2b').textContent = v * M.full >= 1e6 ? +(v * M.full / 1e6).toFixed(1) + '초' : fmtUs(v * M.full); } });
+k2.set(200);
+$('#k2a').textContent = fmtUs(200 * M.syncJ); $('#k2b').textContent = +(200 * M.full / 1e6).toFixed(1) + '초';
+
+const M2 = [
+  { h: '<code>write()</code>만', sub: 'OS 메모리에 복사하고 돌아와요.', lv: 1, v: M.write, keep: 'P', cost: 'O(OS 크래시)부터 잃어요.' },
+  { h: '<code>fsync</code>', sub: '드라이브에 건네주고 돌아와요. Java <code>sync()</code>가 이것.', lv: 2, v: M.fsyncC, keep: 'P · O <span class="tag est">추정</span>', cost: '전원이 꺼지면 잃을 수 있어요. 문서는 O도 보장하지 않아요.' },
+  { h: '<code>F_BARRIERFSYNC</code>', sub: '드라이브에 건네고 "순서만 지켜라" 표시를 붙여요.', lv: 2, v: M.barrier, keep: 'P · O <span class="tag est">추정</span> + 쓰기 순서', cost: '돌아온 순간 저장 칸에 있다는 보장은 없어요.' },
+  { h: '<code>F_FULLFSYNC</code>', sub: '드라이브 임시칸을 저장 칸까지 비워요. Java <code>force()</code>가 이것.', lv: 3, v: M.full, keep: 'P · O · W', cost: `한 스레드에 초당 ${M.fullOps}번이 한계예요.` },
+];
+$('#m2').innerHTML = M2.map((m, i) => `<figure><h3>${m.h}</h3><p class="sub">${m.sub}</p><canvas id="m2c${i}"></canvas>
+  <div class="result"><div><strong>${fmtUs(m.v)}</strong>1회 p50</div><div><span class="tag real">실측</span></div></div>
+  <p class="cost"><b>살아남는 장애</b> ${m.keep}<br><b>대가</b> — ${m.cost}</p></figure>`).join('');
+M2.forEach((m, i) => Kit.canvas('#m2c' + i, (g, W) => drawStack(g, 0, 0, W, { levels: STACK, blocks: [{ lv: m.lv, label: '4KiB' }], ok: m.lv, subs: i === 2 ? { 2: '+ 순서 표시' } : null }),
+  { height: (W) => stackH(W, { levels: STACK, blocks: [{}] }) }));
+ladder('#lad2', [
+  { v: M.write, label: 'write()' }, { v: M.fsyncC, label: 'fsync · sync()', below: true },
+  { v: M.barrier, label: 'BARRIER' }, { v: M.full, label: 'FULLFSYNC · force()', hl: true, below: true },
+]);
+
+// ═════════════ 3장 ═════════════
+Kit.canvas('#s3a', (g, W) => drawStack(g, 0, 0, W, { levels: STACK, blocks: [{ lv: 0, label: '데이터 페이지' }, { lv: 3, label: '로그 한 줄' }], ok: 3, bw: 96 }),
+  { height: (W) => stackH(W, { levels: STACK, blocks: [{}] }) });
+Kit.bars('#b3', [
+  { label: 'PostgreSQL', sub: 'synchronous_commit=on', value: M.pg.tps[0] },
+  { label: 'MySQL', sub: 'binlog 끔 · tc=1', value: M.my.nb1 },
+  { label: 'Redis', sub: 'appendfsync always', value: M.rd.always },
+], { max: 1000, min: 0, ref: { value: Math.round(1e6 / M.ctr.vol), label: 'fsync만의 천장' }, format: (v) => Kit.num(v) + '/s' });
+
+// 그룹 커밋 모형: fsync 1.2ms, SQL·왕복 0.7ms (concept 9-2)
+const GC = { L: 1.2, S: 0.7, T: 10 };
+function gcSim(N, T) {
+  let arr = []; const seg = Array.from({ length: N }, () => []), half = Math.max(1, N / 2);
+  for (let c = 0; c < N; c++) {   // 짝수 번은 함께 출발, 홀수 번은 첫 fsync 도중에 흩어져 도착
+    const s = c % 2 === 0 ? 0 : 0.1 + Math.floor(c / 2) * (0.9 / half);
+    seg[c].push(['sql', s, s + GC.S]); arr.push({ t: s + GC.S, c });
+  }
+  const fs = []; let free = 0;
   while (arr.length) {
     arr.sort((a, b) => a.t - b.t);
-    const ta = arr[0].t;
-    if (ta > GC_T) break;
-    const start = Math.max(ta, free), end = start + GC_L;
-    const batch = arr.filter(a => a.t <= start + 1e-9);
-    arr = arr.filter(a => a.t > start + 1e-9);
-    fs.push({ start, end, batch });
-    batch.forEach(a => {
+    if (arr[0].t > T) break;
+    const start = Math.max(arr[0].t, free), end = start + GC.L;
+    const batch = arr.filter((a) => a.t <= start + 1e-9);
+    arr = arr.filter((a) => a.t > start + 1e-9);
+    fs.push({ start, end, n: batch.length });
+    batch.forEach((a) => {
       if (start > a.t) seg[a.c].push(['wait', a.t, start]);
-      seg[a.c].push(['inf', start, end]);
-      seg[a.c].push(['sql', end, end + GC_S]);
-      arr.push({ t: end + GC_S, c: a.c });
+      seg[a.c].push(['inf', start, end], ['sql', end, end + GC.S]);
+      arr.push({ t: end + GC.S, c: a.c });
     });
     free = end;
   }
-  // 단계 = fsync 시작·끝 시각 (같은 시각은 하나로)
-  const times = [0];
-  fs.forEach(f => {
-    if (f.start <= GC_T) times.push(+f.start.toFixed(4));
-    if (f.end <= GC_T) { times.push(+(f.end - 0.05).toFixed(4)); times.push(+f.end.toFixed(4)); }  // 끝나기 직전: 쌓인 줄을 보여 준다
-  });
-  const steps = [...new Set(times)].sort((a, b) => a - b);
-  return { N, seg, fs, steps };
+  return { N, seg, fs };
 }
-let gcN = 4, gc = gcSim(4), gcStep = 0, gcTimer = null;
-function gcRender() {
-  const W = 1000, padL = 70, padR = 10, rowH = gcN > 4 ? 12 : 22, gap = gcN > 4 ? 3 : 6;
-  const fsH = 26, top = 6;
-  const H = top + fsH + 10 + gcN * (rowH + gap) + 24;
-  const x = t => padL + (W - padL - padR) * t / GC_T;
-  const cur = gc.steps[gcStep];
-  let s = `<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg">`;
-  for (let t = 0; t <= GC_T; t += 1) s += `<line class="grid" x1="${x(t)}" x2="${x(t)}" y1="${top}" y2="${H - 18}"/><text x="${x(t)}" y="${H - 4}" text-anchor="middle">${t}ms</text>`;
-  s += `<text x="4" y="${top + 17}">fsync</text>`;
-  gc.fs.forEach(f => {
-    if (f.start >= cur) return;
-    const e = Math.min(f.end, cur, GC_T);
-    s += `<rect class="fs" x="${x(f.start)}" y="${top}" width="${Math.max(1, x(e) - x(f.start) - (e === f.end ? 2 : 0))}" height="${fsH}" rx="4"/>`;
-    if (x(e) - x(f.start) > 18) s += `<text class="fslab" x="${(x(f.start) + x(e)) / 2}" y="${top + 17}" text-anchor="middle">${f.batch.length}</text>`;
-  });
-  const y0 = top + fsH + 10;
-  for (let c = 0; c < gcN; c++) {
-    const y = y0 + c * (rowH + gap);
-    if (gcN <= 4 || c % 4 === 0) s += `<text x="4" y="${y + rowH - 3}">${gcN <= 4 ? '클라이언트 ' + (c + 1) : 'c' + (c + 1)}</text>`;
-    gc.seg[c].forEach(([k, a, b]) => {
-      if (a >= cur || a >= GC_T) return;
-      const e = Math.min(b, cur, GC_T);
-      s += `<rect class="${k}" x="${x(a)}" y="${y}" width="${Math.max(0.5, x(e) - x(a))}" height="${rowH}" rx="2"/>`;
-    });
-  }
-  s += `<line class="cur" x1="${x(cur)}" x2="${x(cur)}" y1="${top - 4}" y2="${H - 18}"/></svg>`;
-  $('gcSvg').outerHTML = s.replace('<svg ', '<svg class="tl" id="gcSvg" role="img" aria-label="그룹 커밋 타임라인" ');
-
-  // 상태
-  const running = gc.fs.find(f => f.start <= cur + 1e-9 && f.end > cur + 1e-9);
-  const ended = gc.fs.filter(f => f.end <= cur + 1e-9);
-  const justEnded = ended.length ? ended[ended.length - 1] : null;
-  const waiting = [];
-  for (let c = 0; c < gcN; c++) {
-    if (gc.seg[c].some(([k, a, b]) => k === 'wait' && a <= cur + 1e-9 && b > cur + 1e-9)) waiting.push(c);
-  }
-  let msg = '';
-  if (gcStep === 0) msg = `시작. 클라이언트 ${gcN}개가 SQL을 실행하고 커밋하러 온다. <b>다음 ▶</b>으로 fsync 시작 · 끝마다 한 칸씩.`;
-  else {
-    const idx = running ? gc.fs.indexOf(running) + 1 : 0;
-    if (justEnded && Math.abs(justEnded.end - cur) < 1e-6) msg += `fsync #${gc.fs.indexOf(justEnded) + 1} 끝 → 커밋 <b>${justEnded.batch.length}개</b>가 한꺼번에 OK. `;
-    if (running && Math.abs(running.start - cur) < 1e-6) msg += `리더가 fsync #${idx} 시작 — 기다리던 커밋 <b>${running.batch.length}개</b>를 한 번에 내린다. `;
-    if (running && Math.abs(running.start - cur) > 1e-6) msg += `fsync #${idx} 진행 중 (${running.batch.length}개를 싣고 1.2ms). `;
-    if (running && waiting.length) msg += `그사이 도착한 <b>${waiting.length}개</b>가 다음 fsync를 기다리며 쌓여 있다.`;
-    else if (running && Math.abs(running.start - cur) > 1e-6) msg += '기다리는 커밋은 아직 없다.';
-    if (!running && !msg) msg = 'fsync가 쉬고 있다 — 커밋을 기다린다.';
-  }
-  $('gcMsg').innerHTML = msg;
-  $('gcQueue').innerHTML = waiting.map(() => '<i></i>').join('') + (waiting.length ? '' : '<span class="small muted">없음</span>');
-  const commits = ended.reduce((a, f) => a + f.batch.length, 0);
-  $('gcK').textContent = ended.length ? (commits / ended.length).toFixed(2) : '—';
-  $('gcKs').innerHTML = `끝난 fsync ${ended.length}번 · 커밋 ${commits}개 <span class="badge calc">계산 · 모형</span>${gcN > 1 ? ` — 모형이 수렴하는 값 N÷2 = ${gcN / 2}` : ''}`;
-  $('gcReal').textContent = GC_REAL[gcN][0];
-  $('gcReals').innerHTML = GC_REAL[gcN][1] + ' <span class="badge real">실측</span>';
-  $('gcPrev').disabled = gcStep === 0; $('gcFirst').disabled = gcStep === 0;
-  $('gcNext').disabled = gcStep >= gc.steps.length - 1;
+const modelK = (N) => { const f = gcSim(N, 80).fs.slice(3); return f.reduce((a, x) => a + x.n, 0) / f.length; };
+function gcRows(sim, now) {
+  const cut = (a, b) => [a, Math.min(b, now)];
+  const rows = [{ label: 'fsync', segs: sim.fs.filter((f) => f.start < now).map((f) => [...cut(f.start, f.end), 'c1', String(f.n)]) }];
+  sim.seg.forEach((ss, c) => rows.push({
+    label: sim.N <= 4 || c % 4 === 0 ? `${c + 1}번` : '',
+    segs: ss.filter((s) => s[1] < now).map(([k, a, b]) => (k === 'sql' ? [...cut(a, b), 'quiet', '', 'ghost'] : k === 'wait' ? [...cut(a, b), 'wait', '', 'hatch'] : [...cut(a, b), 'c1'])),
+    marks: sim.N <= 4 ? ss.filter((s) => s[0] === 'inf' && s[2] <= now).map((s) => [s[2], 'ok']) : [],
+  }));
+  return rows;
 }
-function gcStop() { if (gcTimer) { clearInterval(gcTimer); gcTimer = null; } $('gcPlay').textContent = '▶ 재생'; }
-$('gcFirst').onclick = () => { gcStop(); gcStep = 0; gcRender(); };
-$('gcPrev').onclick = () => { gcStop(); gcStep = Math.max(0, gcStep - 1); gcRender(); };
-$('gcNext').onclick = () => { gcStop(); gcStep = Math.min(gc.steps.length - 1, gcStep + 1); gcRender(); };
-$('gcPlay').onclick = () => {
-  if (gcTimer) { gcStop(); return; }
-  if (gcStep >= gc.steps.length - 1) gcStep = 0;
-  $('gcPlay').textContent = '⏸ 멈춤';
-  gcTimer = setInterval(() => { if (gcStep >= gc.steps.length - 1) { gcStop(); return; } gcStep++; gcRender(); }, 700);
-};
-document.querySelectorAll('[data-gcn]').forEach(b => b.onclick = () => {
-  gcStop(); pressGroup('[data-gcn]', b); gcN = +b.dataset.gcn; gc = gcSim(gcN); gcStep = 0; gcRender();
+const lanesOpt = (sim, now, W) => ({ x: 0, y: 0, w: W, tMax: GC.T, unit: 'ms', now: now < GC.T ? now : null, rows: gcRows(sim, now), rowH: sim.N > 4 ? 9 : 22, ticks: [0, 2, 4, 6, 8, 10] });
+let gcN = 4, gc = gcSim(4, GC.T), gcNow = 0;
+const gcView = Kit.canvas('#gcCv', (g, W) => Kit.lanes(g, lanesOpt(gc, gcNow, W)), { height: (W) => Kit.lanes(null, lanesOpt(gc, gcNow, W)).h });
+const q3 = Kit.predict('#p3', { answer: 'x5', note: '#p3n', picked: '좋아요. 아래 장면을 끝까지 넘겨 보세요.' });
+function gcSay() {
+  const done = gc.fs.filter((f) => f.end <= gcNow + 1e-9), run = gc.fs.find((f) => f.start <= gcNow + 1e-9 && f.end > gcNow + 1e-9);
+  const waiting = gc.seg.filter((ss) => ss.some(([k, a, b]) => k === 'wait' && a <= gcNow && b > gcNow)).length;
+  const commits = done.reduce((a, f) => a + f.n, 0);
+  $('#gcR').textContent = `${gcNow.toFixed(1)}ms · ` + (run ? `fsync가 커밋 ${run.n}개를 싣고 내려가는 중` : 'fsync 쉬는 중') + (waiting ? ` · ${waiting}개가 다음 fsync를 기다려요` : '')
+    + (done.length ? ` · 끝난 fsync ${done.length}번에 커밋 ${commits}개 → k = ${(commits / done.length).toFixed(2)}` : '');
+}
+const gcSp = new Kit.Stepper('#gcFig', {
+  steps: 21, auto: 450, label: '0.5ms씩 넘기기',
+  onStep(i) { gcNow = i * 0.5; gcView.redraw(); gcSay(); if (i === 20) q3.reveal('#r3', '클라이언트가 늘수록 fsync 한 번에 더 많은 커밋이 묻어가요. fsync 횟수는 거의 그대로인데, 한 번에 싣는 양이 늘어요.'); },
 });
-gcRender();
+gcSay();
+Kit.knob('#k3', { onChange(v) { gcN = v; gc = gcSim(v, GC.T); $('#k3o').textContent = modelK(v).toFixed(2); gcView.redraw(); gcSay(); } });
+$('#k3o').textContent = modelK(4).toFixed(2);
 
-// commit_delay (클라이언트 16)
-(function () {
-  const D = [['0', 3815, 7.35, '10,145', ''], ['600µs', 3303, 8.95, '7,448', '−13%'], ['2000µs', 3071, 15.8, '3,892', '−20%']];
-  const tMax = 4000, kMax = 16;
-  $('cdBars').innerHTML = D.map(([d, tps, k, n, dp], i) => `
-    <div class="brow"><div class="blabel"><b>commit_delay ${d}</b><br><span class="muted small">WAL fsync ${n}번 (20초)${i ? ` · TPS ${dp} <span class="badge calc">계산</span>` : ''}</span></div>
-      <div>${bline('f-pow', pct(k, kMax), `k ${k}`)}${bline('f-s2', pct(tps, tMax), `${fmt(tps)} TPS`)}</div></div>`).join('') +
-    `<div class="legend"><span><i class="f-pow"></i>k (묻어간 커밋 수, 0~16 눈금)</span><span><i class="f-s2"></i>TPS (0~4,000 눈금)</span></div>`;
-})();
-
-// MySQL 클라이언트 1
-(function () {
-  const M = [
-    ['tc=1, sb=1 (8.0 기본값)', 3.55, 281, 'redo 1.26 · binlog 1.00', true],
-    ['tc=1, sb=0', 2.39, 419, 'redo 1.21 · binlog 0'],
-    ['tc=2, sb=1', 2.17, 461, 'redo 0.01 · binlog 1.00'],
-    ['tc=0, sb=1', 2.02, 494, 'redo 0.01 · binlog 1.00'],
-    ['tc=2, sb=0', 0.20, 5072, 'fsync 0 · 0'],
-    ['tc=0, sb=0', 0.13, 7436, 'fsync 0 · 0'],
-    ['tc=1, binlog 끔', 2.04, 491, 'redo 1.06', true],
-    ['tc=2, binlog 끔', 0.13, 7831, 'fsync 0'],
-    ['tc=0, binlog 끔', 0.10, 10551, 'fsync 0'],
-  ];
-  $('myBars').innerHTML = M.map(([n, ms, tps, f, hl]) => `
-    <div class="brow${hl ? ' sel' : ''}"><div class="blabel">${n}<br><span class="muted small">커밋당 ${f}</span></div>
-    ${bline(ms > 1 ? 'f-s2' : 'f-mut', pct(ms, 3.8), `${ms.toFixed(2)}ms · ${fmt(tps)} TPS`)}</div>`).join('') +
-    '<div class="legend"><span>막대 = 커밋 1회 시간 (선형 눈금)</span><span><i class="f-s2"></i>커밋마다 fsync가 남은 설정</span><span><i class="f-mut"></i>커밋 경로에 fsync 없음</span></div>';
-})();
-
-// 세 DB 수렴
-(function () {
-  const V = [['PostgreSQL <code>synchronous_commit=on</code>', 539, 'TPS'], ['MySQL binlog 끔 · tc=1', 491, 'TPS'], ['Redis <code>appendfsync always</code>', 558, 'SET/s · p50 1.66ms']];
-  const max = 1000;
-  $('cvBars').innerHTML = V.map(([n, v, u]) => `<div class="brow"><div class="blabel">${n}</div>${bline('f-pow', pct(v, max), `${v} ${u.split(' ')[0]}`)}</div>`).join('') +
-    `<div class="brow"><div class="blabel muted">천장: 1 ÷ 볼륨 fsync 1,091µs <span class="badge calc">계산</span></div>${bline('f-mut', pct(917, max), '917 /s')}</div>`;
-})();
-
-// ---------- 5. 손실 행렬 (concept 10절) ----------
-const LOSS = [
-  { db: 'MySQL', n: '기본 (tc=1, sb=1, doublewrite 켬)', c: [['ok', '없음'], ['ok', '없음'], ['ok', '없음'], ['break', '최근 커밋 유실, 최악엔 손상']], perf: '281 TPS · 커밋 3.55ms (클라이언트 1)' },
-  { db: 'MySQL', n: 'tc=2', c: [['ok', '없음 (추론: 커밋마다 OS에 write)'], ['lose', '약 1초'], ['lose', '약 1초'], ['lose', '약 1초 이상']], perf: '461 TPS (sb=1) · 5,072 TPS (sb=0) · binlog 끔 7,831 TPS (클라이언트 1)' },
-  { db: 'MySQL', n: 'tc=0', c: [['lose', '약 1초'], ['lose', '약 1초'], ['lose', '약 1초'], ['lose', '약 1초 이상']], perf: '494 TPS (sb=1) · 7,436 TPS (sb=0) · binlog 끔 10,551 TPS (클라이언트 1)' },
-  { db: 'MySQL', n: 'sb=0', c: [['ok', '없음'], ['lose', 'binlog에 빠진 커밋 → 복제 · PITR 어긋남'], ['lose', '같음'], ['lose', '같음']], perf: '419 TPS (tc=1, sb=0, 클라이언트 1)' },
-  { db: 'MySQL', n: 'doublewrite 끔', c: [['ok', '없음'], ['break', '찢어진 페이지 가능'], ['break', '가능'], ['break', '가능']], perf: '이 노트에서 재지 않았다.' },
-  { db: 'PostgreSQL', n: '기본 (sync_commit=on, fsync=on, FPW=on)', c: [['ok', '없음'], ['ok', '없음'], ['ok', '없음'], ['break', '최근 커밋 유실 · 손상 가능']], perf: '539 TPS · 1.86ms (클라이언트 1) · 3,851 TPS (16)' },
-  { db: 'PostgreSQL', n: '<code>synchronous_commit=off</code>', c: [['lose', '최대 wal_writer_delay × 3 (기본 600ms)'], ['lose', '같음'], ['lose', '같음'], ['lose', '같음 이상']], perf: '2,424 TPS (클라이언트 1, on의 약 4.5배) · 12,008 TPS (16) <span class="badge calc">배수는 계산</span>' },
-  { db: 'PostgreSQL', n: '<code>fsync=off</code>', c: [['ok', '없음'], ['break', 'DB 손상 가능'], ['break', '손상 가능'], ['break', '손상 가능']], perf: '이 노트에서 재지 않았다.' },
-  { db: 'PostgreSQL', n: '<code>full_page_writes=off</code>', c: [['ok', '없음'], ['break', '찢어진 페이지 → 손상 가능'], ['break', '손상 가능'], ['break', '손상 가능']], perf: '이 노트에서 재지 않았다.' },
-  { db: 'Redis', n: '<code>appendfsync always</code>', c: [['ok', '없음'], ['ok', '없음'], ['ok', '없음'], ['lose', '최근 쓰기 유실 가능']], perf: '558 SET/s (클라이언트 1) · 4,646 SET/s (16)' },
-  { db: 'Redis', n: '<code>everysec</code>', c: [['ok', '없음'], ['lose', '약 1~2초'], ['lose', '같음'], ['lose', '같음']], perf: '38,462 SET/s (클라이언트 1) · 79,681 SET/s (16)' },
-  { db: 'Redis', n: '<code>no</code>', c: [['ok', '없음'], ['lose', 'OS writeback 주기 (Linux 기본 약 30초)'], ['lose', '같음'], ['lose', '같음']], perf: '44,843 SET/s (클라이언트 1) · 79,051 SET/s (16)' },
+const M3 = [
+  { h: '클라이언트 1', sub: '기다릴 상대가 없어요. fsync 한 번에 하나.', N: 1, k: M.pg.k[0], cost: '초당 커밋 수 ≈ 1 ÷ 커밋 한 번의 시간이 천장이에요.' },
+  { h: '클라이언트 4', sub: '두 무리가 번갈아 fsync를 해요.', N: 4, k: M.pg.k[1], cost: '한 커밋은 조금 더 기다려요. 평균 지연 1.86 → 3.06ms.' },
+  { h: '클라이언트 16', sub: '줄이 길어질수록 한 번에 더 많이 실어요.', N: 16, k: M.pg.k[2], cost: '평균 지연 4.16ms. 대신 초당 커밋 수는 7.1배예요.' },
 ];
-const COLS = ['P (프로세스)', 'O (OS)', 'W (전원)', 'W* (flush가 안 닿음)'];
-let lsIdx = 1, lsCol = -1;
-function renderLoss() {
-  let h = `<thead><tr><th>설정</th>${COLS.map((c, i) => `<th${lsCol >= 0 && lsCol !== i ? ' class="muted"' : ''}>${c}</th>`).join('')}</tr></thead><tbody>`;
-  let last = '';
-  LOSS.forEach((r, i) => {
-    if (r.db !== last) { h += `<tr><td colspan="5" class="small muted" style="padding-top:10px"><b>${r.db}</b></td></tr>`; last = r.db; }
-    h += `<tr class="${i === lsIdx ? 'sel' : ''}"><td><button class="rowbtn" data-ls="${i}" aria-pressed="${i === lsIdx}">${r.n}</button></td>` +
-      r.c.map(([k, t], j) => `<td class="${lsCol >= 0 && lsCol !== j ? 'dim' : ''}">${st(k, t)}</td>`).join('') + '</tr>';
-  });
-  $('mx').innerHTML = h + '</tbody>';
-  document.querySelectorAll('[data-ls]').forEach(b => b.onclick = () => { lsIdx = +b.dataset.ls; renderLoss(); });
-  const r = LOSS[lsIdx];
-  $('lsTitle').innerHTML = `${r.db} · ${r.n}`;
-  const word = { ok: '안전', lose: '잃는다', break: '깨질 수 있다' };
-  $('lsCards').innerHTML = r.c.map(([k, t], j) => `<div class="oc c-${k}"><h5>${COLS[j]}</h5><div class="${k === 'ok' ? 'ok' : k === 'lose' ? 'warn' : 'bad'}">${ST[k]} ${word[k]}</div><div class="small">${t}</div></div>`).join('');
-  const worst = r.c.some(c => c[0] === 'break') ? 'break' : r.c.some(c => c[0] === 'lose') ? 'lose' : 'ok';
-  const onlyWs = r.c.slice(0, 3).every(c => c[0] === 'ok');
-  let sum;
-  if (onlyWs) sum = '<b>설정으로 할 수 있는 건 다 했다.</b> 남은 위험은 W* 열 — 아래 층이 flush를 무시하거나 약하게 바꾸는 경우뿐이다.';
-  else if (r.c.slice(0, 3).some(c => c[0] === 'break')) sum = '<b>"깨지는" 설정이다.</b> 최근 커밋 몇 개가 아니라 DB 자체가 손상될 수 있다. 거의 언제나 잘못된 선택이다.';
-  else sum = '<b>"잃는" 설정이다.</b> 최근 커밋 몇 개를 잃지만 DB는 일관된 상태로 복구된다. 업무 판단으로 고를 수 있다.';
-  $('lsPerf').innerHTML = `${sum}<br><span class="muted">이 설정의 실측 속도:</span> ${r.perf} ${/재지/.test(r.perf) ? '' : '<span class="badge real">실측</span>'}`;
-}
-document.querySelectorAll('[data-col]').forEach(b => b.onclick = () => { pressGroup('[data-col]', b); lsCol = +b.dataset.col; renderLoss(); });
-renderLoss();
+$('#m3').innerHTML = M3.map((m, i) => `<figure><h3>${m.h}</h3><p class="sub">${m.sub}</p><canvas id="m3c${i}"></canvas>
+  <div class="result"><div><strong>k ${m.k.toFixed(2)}</strong>fsync 한 번에 커밋</div><div><span class="tag real">실측</span></div></div>
+  <p class="cost"><b>대가</b> — ${m.cost}</p></figure>`).join('')
+  + `<figure><h3>16 + 일부러 기다리기</h3><p class="sub"><code>commit_delay</code> 2000µs. 리더가 fsync 직전에 2ms 기다려 더 많이 모아요.</p><div id="m3cd"></div>
+  <div class="result"><div><strong>k ${M.cd.k[2]}</strong>두 배 넘게 모았지만</div><div><strong>−20%</strong>초당 커밋</div><div><span class="tag real">실측</span></div></div>
+  <p class="cost"><b>대가</b> — fsync가 싼 디스크(1.2ms)에서는 기다리는 비용이 묶는 이득보다 커요. 별도 실험이라 기준 k는 ${M.cd.k[0]}예요. 켜기 전에 꼭 재 봐야 해요.</p></figure>`;
+M3.forEach((m, i) => { const sim = gcSim(m.N, GC.T); Kit.canvas('#m3c' + i, (g, W) => Kit.lanes(g, lanesOpt(sim, GC.T, W)), { height: (W) => Kit.lanes(null, lanesOpt(sim, GC.T, W)).h }); });
+Kit.bars('#m3cd', [
+  { label: '기다림 없음', value: M.cd.tps[0], text: '' },
+  { label: '2000µs', value: M.cd.tps[2], text: '', color: 'wait' },
+], { max: 4000, min: 0 });
 
-// ---------- 6. 컨테이너 ----------
-const CTR = {
-  vol: { on: 'vol', call: 'fsync()', note: '<b>btrfs의 fsync 한 번 = FLUSH 정확히 2번 + 쓰기 요청 4번.</b> 세 번 반복, 여섯 방식(<code>fsync</code> · <code>fdatasync</code> · <code>O_DSYNC</code> · <code>O_SYNC</code> · <code>O_DIRECT</code>+fsync) 모두 2.00. log tree를 쓰고 FLUSH, 그다음 슈퍼블록 — 디스크가 FUA를 지원하지 않아(<code>fua=0</code>) "쓰기 + FLUSH"로 흉내 내니 두 번이다. <code>pg_test_fsync</code>로 재도 <code>fdatasync</code> 1,176µs(초당 850회)로 맞는다. 카운터는 게스트의 <code>/sys/block/vdb/stat</code> (5번째: 쓰기 요청, 16번째: FLUSH 수, 17번째: FLUSH ms).' },
-  bind: { on: 'bind', call: 'fsync()', note: '<b>bind mount는 vdb를 지나지 않는다</b> — FLUSH 카운터가 0이다. virtiofs의 FSYNC 요청을 맥 쪽 OrbStack이 받아 맥 파일에 무언가를 한다. 312µs / append 503µs는 맥의 배리어(241 / 486µs) 대역이다.' },
-  tmpfs: { on: 'tmpfs', call: 'fsync()', note: '<b>tmpfs는 기준선</b>이다. RAM이라 내려갈 곳이 없고, 어떤 sync 방식이든 1µs 안팎. 이 경로의 데이터는 컨테이너 · VM이 내려가면 사라진다.' },
-  odirect: { on: 'vol', call: 'write() · O_DIRECT', note: '<b><code>O_DIRECT</code>만으로는 FLUSH가 0번이다</b> (29µs, 쓰기 요청 1). 페이지 캐시는 건너뛰었지만 디바이스 캐시를 비우라는 명령은 없었다. "<code>O_DIRECT</code>는 내구성이 아니다"가 카운터로 보인다. 그래서 InnoDB는 <code>innodb_flush_method=O_DIRECT</code>여도 여전히 <code>fsync</code>를 부른다.' },
-};
-let ctrPath = 'vol';
-function renderCtr() {
-  const c = CTR[ctrPath];
-  ['vol', 'bind', 'tmpfs'].forEach(p => {
-    const el = $('path-' + p);
-    el.classList.toggle('on', p === c.on);
-    el.classList.toggle('off', p !== c.on);
-  });
-  $('ctrCall').textContent = c.call;
-  if (ctrPath === 'odirect') {
-    $('pv-num').textContent = '29µs';
-    $('pv-sub').textContent = 'O_DIRECT 쓰기 p50 (fsync 없음)';
-    $('pv-fl').innerHTML = '▼ <b>FLUSH 0회</b> · 쓰기 요청 1회<br>페이지 캐시만 건너뜀';
-  } else {
-    $('pv-num').textContent = '1,091µs';
-    $('pv-sub').textContent = 'fsync p50 덮어쓰기 · append 1,377µs';
-    $('pv-fl').innerHTML = '▼ <b>FLUSH 정확히 2.00회</b> · 쓰기 요청 4.01회<br>FLUSH 1회 <b>0.5ms</b>';
+// ═════════════ 4장 ═════════════
+const POS = { tc: { 1: 3, 2: 1, 0: 0 }, sb: { 1: 3, 0: 1 } };
+let tc = '1', sb = '1', c4 = '';
+const s4 = Kit.canvas('#s4', (g, W) => drawStack(g, 0, 0, W, { levels: STACK, blocks: [{ lv: POS.tc[tc], label: 'R' }, { lv: POS.sb[sb], label: 'B' }], crash: c4, bw: 54 }),
+  { height: (W) => stackH(W, { levels: STACK, blocks: [{}] }) });
+function s4say() {
+  const tps = M.my[tc + sb], lost = [];
+  if (c4) {
+    if (RANK[STACK[POS.tc[tc]].v] <= RANK[c4]) lost.push('R의 최근 약 1초');
+    if (RANK[STACK[POS.sb[sb]].v] <= RANK[c4]) lost.push('B에서 빠진 커밋(복제 · 시점 복구가 어긋나요)');
   }
-  $('ctrNote').innerHTML = c.note;
+  $('#s4-r').textContent = `tc=${tc}, sb=${sb} → 초당 ${Kit.num(tps)}번 커밋 (클라이언트 1)` + (c4 ? ` · ${CRASH[c4]} → ${lost.length ? lost.join(', ') + '를 잃어요' : '잃는 것 없음'}` : '');
+  s4.redraw();
 }
-document.querySelectorAll('[data-path]').forEach(b => b.onclick = () => { pressGroup('[data-path]', b); ctrPath = b.dataset.path; renderCtr(); });
-renderCtr();
-(function () {
-  const B = [
-    ['컨테이너 tmpfs <code>fsync</code>', 1, 'f-s2', '약 1µs'],
-    ['컨테이너 볼륨 <code>O_DIRECT</code>만', 29, 'f-s2', '29µs · FLUSH 0'],
-    ['맥 <code>fsync</code> (덮어쓰기)', 30, 'f-po', '30µs'],
-    ['맥 <code>F_BARRIERFSYNC</code> (덮어쓰기)', 241, 'f-ord', '241µs'],
-    ['컨테이너 bind mount <code>fsync</code>', 312, 'f-s2', '312µs'],
-    ['맥 <code>F_BARRIERFSYNC</code> (append)', 486, 'f-ord', '486µs'],
-    ['컨테이너 볼륨 FLUSH 1회', 500, 'f-s2', '0.5ms'],
-    ['컨테이너 bind mount <code>fsync</code> (append)', 503, 'f-s2', '503µs'],
-    ['컨테이너 볼륨 <code>fsync</code> (= FLUSH 2회)', 1091, 'f-s2', '1,091µs'],
-    ['컨테이너 볼륨 <code>fsync</code> (append)', 1377, 'f-s2', '1,377µs'],
-    ['맥 <code>F_FULLFSYNC</code>', 20892, 'f-pow', '20,892µs'],
-  ];
-  $('ctrBars').innerHTML = B.map(([n, v, cls, t]) => `<div class="brow"><div class="blabel">${n}</div>${bline(cls, logPct(v, C_LO, C_HI), t)}</div>`).join('');
-  logAxis($('ctrAxis'), C_LO, C_HI, C_TICKS);
-})();
+const segTc = Kit.seg('#s4tc', { onChange(v) { tc = v; s4say(); } });
+Kit.seg('#s4sb', { onChange(v) { sb = v; s4say(); } });
+Kit.seg('#s4c', { onChange(v) { c4 = v; s4say(); } });
+s4say();
+const q4 = Kit.predict('#p4', { answer: 'lt2', note: '#p4n', picked: '좋아요. 아래 단추로 확인해 보세요.' });
+$('#b4').addEventListener('click', () => { segTc.set('2'); q4.reveal('#r4', '<b>B</b>(binlog)가 여전히 커밋마다 fsync 하거든요.'); });
+
+const M4 = [
+  { h: 'MySQL 기본', sub: 'tc=1, sb=1. 정직한 서버 기준.', b: [[3, 'R'], [3, 'B']], v: M.my[11], keep: '잃지 않아요', cost: '커밋마다 fsync 두 번.' },
+  { h: 'R만 OS에', sub: 'tc=2, sb=1', b: [[1, 'R'], [3, 'B']], v: M.my[21], keep: '약 1초 잃어요', cost: '빨라지는 건 고작 1.6배.' },
+  { h: '둘 다 OS에', sub: 'tc=2, sb=0', b: [[1, 'R'], [1, 'B']], v: M.my[20], keep: '약 1초 + binlog 어긋남', cost: '18배 빠른 대신 복제 · 시점 복구가 어긋날 수 있어요.' },
+  { h: 'PostgreSQL <code>fsync=off</code>', sub: '로그를 아예 내리지 않아요.', b: [[1, 'WAL', 'broken']], v: null, keep: '<b class="bad">DB가 깨질 수 있어요</b>', cost: '최근 몇 개가 아니라 DB 전체가 위험해요. 고르면 안 되는 설정이에요.' },
+];
+$('#m4').innerHTML = M4.map((m, i) => `<figure><h3>${m.h}</h3><p class="sub">${m.sub}</p><canvas id="m4c${i}"></canvas>
+  <div class="result"><div><strong>${m.v ? Kit.num(m.v) : '—'}</strong>${m.v ? '초당 커밋' : '이 노트에서 재지 않았어요'}</div>${m.v ? '<div><span class="tag real">실측</span></div>' : ''}</div>
+  <p class="cost"><b>O 뒤</b> ${m.keep}<br><b>대가</b> — ${m.cost}</p></figure>`).join('');
+M4.forEach((m, i) => Kit.canvas('#m4c' + i, (g, W) => drawStack(g, 0, 0, W, { levels: STACK, crash: 'O', blocks: m.b.map(([lv, label, state]) => ({ lv, label, state })), bw: 46 }),
+  { height: (W) => stackH(W, { levels: STACK, blocks: [{}] }) }));
+
+// 직접 해 보기 — concept 10절 표. k: ok · lose · break, b: [층, 이름, 약한가]
+const LOSS = {
+  my: [
+    { n: '기본', d: 'tc=1, sb=1, doublewrite 켬', b: [[3, 'R'], [3, 'B']], c: [['ok', '없음'], ['ok', '없음'], ['ok', '없음'], ['break', '최근 커밋 유실, 최악엔 손상']], perf: `초당 ${Kit.num(M.my[11])}번 (클라이언트 1)` },
+    { n: 'tc=2', d: '커밋마다 OS에 write, fsync는 1초마다', b: [[1, 'R', 1], [3, 'B']], c: [['ok', '없음 (추론: 커밋마다 OS에 write)'], ['lose', '약 1초'], ['lose', '약 1초'], ['lose', '약 1초 이상']], perf: `초당 ${Kit.num(M.my[21])}번 (sb=1) · ${Kit.num(M.my[20])}번 (sb=0)` },
+    { n: 'tc=0', d: 'write도 1초마다', b: [[0, 'R', 1], [3, 'B']], c: [['lose', '약 1초'], ['lose', '약 1초'], ['lose', '약 1초'], ['lose', '약 1초 이상']], perf: `초당 ${Kit.num(M.my['01'])}번 (sb=1) · ${Kit.num(M.my['00'])}번 (sb=0)` },
+    { n: 'sb=0', d: 'binlog를 OS에 맡김', b: [[3, 'R'], [1, 'B', 1]], c: [['ok', '없음'], ['lose', 'binlog에 빠진 커밋 → 복제 · PITR 어긋남'], ['lose', '같음'], ['lose', '같음']], perf: `초당 ${Kit.num(M.my[10])}번 (tc=1)` },
+    { n: 'doublewrite 끔', d: '찢어진 페이지를 막는 장치를 끔', b: [[3, 'R'], [3, '페이지', 1]], c: [['ok', '없음'], ['break', '찢어진 페이지 가능'], ['break', '가능'], ['break', '가능']], perf: '' },
+  ],
+  pg: [
+    { n: '기본', d: 'synchronous_commit=on, fsync=on, FPW=on', b: [[3, 'WAL']], c: [['ok', '없음'], ['ok', '없음'], ['ok', '없음'], ['break', '최근 커밋 유실 · 손상 가능']], perf: `초당 ${Kit.num(M.pg.tps[0])}번 (클라이언트 1)` },
+    { n: 'sync_commit=off', d: 'WAL writer가 주기적으로 내림', b: [[0, 'WAL', 1]], c: [['lose', '최대 wal_writer_delay × 3 (기본 600ms)'], ['lose', '같음'], ['lose', '같음'], ['lose', '같음 이상']], perf: `초당 ${Kit.num(M.pg.off[0])}번 (클라이언트 1, 약 4.5배)` },
+    { n: 'fsync=off', d: 'fsync를 아예 안 함', b: [[1, 'WAL', 1]], c: [['ok', '없음'], ['break', 'DB 손상 가능'], ['break', '손상 가능'], ['break', '손상 가능']], perf: '' },
+    { n: 'FPW=off', d: 'full_page_writes=off', b: [[3, 'WAL'], [3, '페이지', 1]], c: [['ok', '없음'], ['break', '찢어진 페이지 → 손상 가능'], ['break', '손상 가능'], ['break', '손상 가능']], perf: '' },
+  ],
+  rd: [
+    { n: 'always', d: '명령마다 fsync', b: [[3, 'AOF']], c: [['ok', '없음'], ['ok', '없음'], ['ok', '없음'], ['lose', '최근 쓰기 유실 가능']], perf: `초당 ${Kit.num(M.rd.always)}번 (클라이언트 1, p50 ${M.rd.always50}ms)` },
+    { n: 'everysec', d: '1초마다 fsync', b: [[1, 'AOF', 1]], c: [['ok', '없음'], ['lose', '약 1~2초'], ['lose', '같음'], ['lose', '같음']], perf: `초당 ${Kit.num(M.rd.everysec)}번 (클라이언트 1)` },
+    { n: 'no', d: 'OS에 맡김', b: [[1, 'AOF', 1]], c: [['ok', '없음'], ['lose', 'OS writeback 주기 (Linux 기본 약 30초)'], ['lose', '같음'], ['lose', '같음']], perf: `초당 ${Kit.num(M.rd.no)}번 (클라이언트 1)` },
+  ],
+};
+const DBN = { my: 'MySQL', pg: 'PostgreSQL', rd: 'Redis' };
+let xDb = 'my', xI = { my: 0, pg: 0, rd: 0 }, xC = 'O';
+$('#xSets').innerHTML = Object.keys(LOSS).map((db) => `<div class="seg xs" id="xs-${db}"${db === 'my' ? '' : ' hidden'}>${LOSS[db].map((r, i) => `<button data-v="${i}">${r.n}</button>`).join('')}</div>`).join('');
+const xView = Kit.canvas('#xCv', (g, W) => {
+  const r = LOSS[xDb][xI[xDb]], k = r.c[RANK[xC] - 1][0];
+  drawStack(g, 0, 0, W, { levels: STACK, crash: xC, bw: 64, blocks: r.b.map(([lv, label, weak]) => ({ lv, label, state: weak ? (k === 'break' ? 'broken' : k === 'lose' ? 'lost' : 'safe') : (k === 'break' && r.b.length === 1 ? 'broken' : 'safe') })) });
+}, { height: (W) => stackH(W, { levels: STACK, blocks: [{}] }) });
+function xSay() {
+  const r = LOSS[xDb][xI[xDb]], [k, t] = r.c[RANK[xC] - 1];
+  const word = { ok: '<b class="ok">안전해요</b>', lose: '<b class="lose">잃어요</b>', break: '<b class="bad">깨질 수 있어요</b>' }[k];
+  $('#xOut').innerHTML = `<b>${DBN[xDb]} · ${r.n}</b> <span class="muted">(${r.d})</span><br>${CRASH[xC]} → ${word} — ${t}${/추론/.test(t) ? ' <span class="tag est">추정</span>' : ''}`
+    + `<br><span class="small muted">${r.perf ? '이 설정의 속도: ' + r.perf + ' <span class="tag real">실측</span>' : '이 설정의 속도는 이 노트에서 재지 않았어요.'}</span>`;
+  xView.redraw();
+}
+Object.keys(LOSS).forEach((db) => Kit.seg('#xs-' + db, { onChange(v) { xI[db] = +v; xSay(); } }));
+Kit.seg('#xDb', { onChange(v) { xDb = v; Object.keys(LOSS).forEach((d) => { $('#xs-' + d).hidden = d !== v; }); xSay(); } });
+Kit.seg('#xCr', { value: 'O', onChange(v) { xC = v; xSay(); } });
+xSay();
+
+// ═════════════ 5장 ═════════════
+// 각 단계: [메모리 파일들, 디스크(크래시 뒤 최악) 파일들, 결과 종류, 결과 설명]
+const o = (n) => [['config', 'old']], cf = (v) => ['config', v], tmp = ['config.tmp', 'new'];
+const PATS = [
+  { steps: ['시작 전', '<code>open(config, O_TRUNC)</code> — 0바이트로 잘라요', '<code>write(새 내용)</code>', '<code>close()</code>'],
+    st: [[[], o(), 'old', '옛 내용 그대로예요.'],
+      [[cf('empty')], [cf('empty')], 'zero', '0바이트일 수 있어요. 옛 내용은 이미 잘렸고 새 내용은 아직 없어요. 돌아갈 곳이 없는 패턴이에요.'],
+      [[cf('new')], [cf('empty')], 'zero', '0바이트 · 일부 · 새 내용 중 무엇이든 될 수 있어요. fsync가 없으니 새 내용이 디스크에 닿았다는 보장이 없어요.'],
+      [[cf('new')], [cf('empty')], 'zero', '끝까지 fsync가 없어요. 운이 좋으면 OS가 먼저 내려 줘요.']] },
+  { steps: ['시작 전', '<code>config.tmp</code>에 <code>write(새 내용)</code>', '<code>close()</code>', '<code>rename(config.tmp → config)</code>'],
+    st: [[[], o(), 'old', '옛 내용 그대로예요.'],
+      [[tmp], o(), 'old', '옛 내용이에요. config는 건드리지 않았어요(tmp는 쓰레기로 남을 수 있어요).'],
+      [[tmp], o(), 'old', '옛 내용이에요.'],
+      [[cf('new')], [cf('empty')], 'zero', '0바이트일 수 있어요. fsync가 없으면 파일시스템이 이름표(rename)를 내용보다 먼저 디스크에 쓸 수 있어요.']] },
+  { steps: ['시작 전', '<code>config.tmp</code>에 <code>write(새 내용)</code>', '<code>fsync(fd)</code> ① 내용을 디스크에', '<code>close()</code>', '<code>rename(config.tmp → config)</code>'],
+    st: [[[], o(), 'old', '옛 내용 그대로예요.'],
+      [[tmp], o(), 'old', '옛 내용이에요.'],
+      [[tmp], [cf('old'), tmp], 'old', '옛 내용이에요. 새 내용은 tmp로 디스크에 안전해요.'],
+      [[tmp], [cf('old'), tmp], 'old', '옛 내용이에요. 아직 이름만 안 바꿨어요.'],
+      [[cf('new')], [cf('either')], 'either', '옛 내용 또는 새 내용. 0바이트는 아니에요. 하지만 디렉터리 fsync가 없으면 rename 자체가 디스크에 안 닿았을 수 있어서, 옛 파일로 돌아갈 수 있어요.']] },
+  { steps: ['시작 전', '<code>config.tmp</code>에 <code>write(새 내용)</code>', '<code>fsync(fd)</code> ① 내용을 디스크에', '<code>close()</code>', '<code>rename(config.tmp → config)</code>', '<code>fsync(디렉터리)</code> ③ 바뀐 이름을 디스크에'],
+    st: [[[], o(), 'old', '옛 내용 그대로예요.'],
+      [[tmp], o(), 'old', '옛 내용이에요.'],
+      [[tmp], [cf('old'), tmp], 'old', '옛 내용이에요. 새 내용은 tmp로 디스크에 안전해요.'],
+      [[tmp], [cf('old'), tmp], 'old', '옛 내용이에요.'],
+      [[cf('new')], [cf('either')], 'either', '옛 내용 또는 새 내용. 어느 쪽이든 온전한 파일이에요.'],
+      [[cf('new')], [cf('new')], 'new', '새 내용으로 확정이에요. 파일 하나, 디렉터리 하나 — fsync 두 번이 교과서 패턴이에요.']] },
+];
+const OUTW = { old: '<b>옛 내용</b>', zero: '<b class="bad">0바이트</b>', either: '<b class="wait">옛 또는 새</b>', new: '<b class="ok">새 내용</b>' };
+function drawFiles(g, W, st, crash) {
+  const narrow = W < 420, nameW = narrow ? 70 : 104, rh = 50, gap = 12;
+  const rows = [['OS 메모리', st[0]], ['디스크', st[1]]];
+  if (!g) return 2 * rh + gap + 4;
+  rows.forEach(([nm, files], r) => {
+    const y = r * (rh + gap);
+    g.fillStyle = C.surface2; rr(g, 0, y, W, rh, 8); g.fill();
+    g.fillStyle = C.text; g.font = Kit.font(13, 700); g.textAlign = 'left'; Kit.text(g, nm, 10, y + rh / 2, nameW - 14, 13, 700);
+    const fw = Math.min(190, (W - nameW - 10) / 2 - 6);
+    if (!files.length) { g.fillStyle = C.quiet; g.font = Kit.font(12); Kit.text(g, '비어 있음', nameW, y + rh / 2, W - nameW, 12); }
+    files.forEach(([name, ver], j) => {
+      const x = nameW + j * (fw + 10), ty = y + 10, th = rh - 20, tw = fw * 0.5;
+      g.fillStyle = C.c2; g.beginPath();   // 이름표: 왼쪽이 뾰족한 꼬리표
+      g.moveTo(x, ty + th / 2); g.lineTo(x + 8, ty); g.lineTo(x + tw, ty); g.lineTo(x + tw, ty + th); g.lineTo(x + 8, ty + th); g.closePath(); g.fill();
+      g.fillStyle = C.onAccent; g.font = Kit.font(narrow ? 10 : 12, 600); g.textAlign = 'center'; Kit.text(g, name, x + tw / 2 + 4, ty + th / 2, tw - 12, narrow ? 10 : 12, 600);
+      const cx = x + tw + 3, cw = fw - tw - 3;
+      if (ver === 'empty') {
+        g.setLineDash([4, 3]); g.strokeStyle = C.bad; g.lineWidth = 1.5; rr(g, cx + 1, ty + 1, cw - 2, th - 2, 5); g.stroke(); g.setLineDash([]);
+        g.fillStyle = C.bad; Kit.text(g, '0바이트', cx + cw / 2, ty + th / 2, cw - 4, 12, 600);
+      } else {
+        g.fillStyle = ver === 'new' ? C.c1 : ver === 'old' ? Kit.alpha(C.quiet, 0.35) : Kit.alpha(C.c1, 0.3);
+        rr(g, cx, ty, cw, th, 5); g.fill();
+        g.fillStyle = ver === 'new' ? C.onAccent : C.text;
+        Kit.text(g, { new: '새 내용', old: '옛 내용', either: '옛 또는 새' }[ver], cx + cw / 2, ty + th / 2, cw - 4, 12, 600);
+      }
+    });
+  });
+  if (crash) {
+    g.fillStyle = Kit.alpha(C.bg, 0.75); g.fillRect(0, 0, W, rh + 4);
+    g.font = Kit.font(12, 700); const t = narrow ? '⚡ 크래시' : '⚡ 크래시 — 메모리가 지워졌어요', tw = g.measureText(t).width + 16;
+    g.fillStyle = C.text; rr(g, W - tw - 4, rh / 2 - 11, tw, 22, 11); g.fill();
+    g.fillStyle = C.bg; g.textAlign = 'center'; Kit.text(g, t, W - tw / 2 - 4, rh / 2, W - 8, 12, 700);
+  }
+  return 2 * rh + gap + 4;
+}
+let pat = 1, crash5 = false;
+const sp5 = [];
+const q5 = Kit.predict('#p5', { answer: 'zero', note: '#p5n', picked: '좋아요. 아래 (ii)를 끝까지 넘겨 보세요.' });
+const s5view = Kit.canvas('#s5', (g, W) => drawFiles(g, W, PATS[pat].st[sp5[pat] ? sp5[pat].i : 0], crash5), { height: (W) => drawFiles(null, W, [[], []]) });
+function s5say(k) {
+  if (k == null) { if (!sp5[pat]) return; k = sp5[pat].i; }
+  const s = PATS[pat].st[k];
+  $('#s5o').innerHTML = `이 단계 직후 크래시 → 디스크의 config: ${OUTW[s[2]]} — ${s[3]}`;
+  s5view.redraw();
+}
+$('#s5box').innerHTML = PATS.map((p, i) => `<div class="pat" id="pat${i}"${i === pat ? '' : ' hidden'}></div>`).join('');
+PATS.forEach((p, i) => {
+  sp5[i] = new Kit.Stepper('#pat' + i, { steps: p.steps, list: true, auto: 1100, label: '한 줄씩 넘기기',
+    onStep(k) { if (i !== pat) return; s5say(k); if (i === 1 && k === p.steps.length - 1) q5.reveal('#r5', 'fsync가 없으면 이름표가 먼저 디스크에 닿을 수 있어요. 새 이름표가 아직 빈 내용을 가리키는 거예요.'); } });
+});
+Kit.seg('#s5p', { value: '1', onChange(v) { $('#pat' + pat).hidden = true; pat = +v; $('#pat' + pat).hidden = false; s5say(); } });
+$('#s5x').addEventListener('click', (e) => { crash5 = !crash5; e.currentTarget.setAttribute('aria-pressed', crash5); e.currentTarget.textContent = crash5 ? '⚡ 크래시 되돌리기' : '⚡ 여기서 크래시'; s5view.redraw(); });
+s5say();
+const M5 = [
+  { h: '(i) 그 자리에 덮어쓰기', cost: '돌아갈 옛 파일이 없어요. 쓰는 도중 죽으면 0바이트예요.' },
+  { h: '(ii) 임시 파일 → rename', cost: 'fsync가 없어 빨라요. 대신 0바이트 위험이 남아요.' },
+  { h: '(iii) + fsync', cost: '0바이트는 막아요. 옛 파일로 돌아갈 수는 있어요.' },
+  { h: '(iv) + 디렉터리 fsync', cost: '새 내용 확정. flush가 두 번이라 가장 비싸요.' },
+];
+$('#m5').innerHTML = M5.map((m, i) => `<figure><h3>${m.h}</h3><p class="sub">끝까지 한 뒤 크래시가 나면 남을 수 있는 최악이에요.</p><canvas id="m5c${i}"></canvas>
+  <div class="result"><div><strong>${fmtUs(M.rep.full[i])}</strong>1회 p50 · 맥 flush</div><div><span class="tag real">실측</span></div></div>
+  <p class="cost"><b>대가</b> — ${m.cost}</p></figure>`).join('');
+PATS.forEach((p, i) => Kit.canvas('#m5c' + i, (g, W) => drawFiles(g, W, p.st[p.st.length - 1], true), { height: (W) => drawFiles(null, W, [[], []]) }));
+
+// ═════════════ 6장 ═════════════
+const STACK6 = [
+  { n: '컨테이너 안 DB', s: '프로세스 메모리', v: 'P' },
+  { n: '리눅스 VM 메모리', s: '게스트 페이지 캐시', v: 'G' },
+  { n: 'OrbStack → 맥', s: '가상 디스크의 FLUSH를 받아요', v: null, transit: true },
+  { n: '드라이브 임시칸', s: '맥 SSD 안 캐시', v: 'W', maybe: 'O' },
+  { n: '저장 칸', s: 'NAND', v: null },
+];
+const CRASH6 = { P: '컨테이너 크래시', G: 'VM 커널 크래시', O: '맥 OS 크래시', W: '맥 전원 꺼짐 = W*' };
+const SAY6 = { P: '안전해요.', G: '안전해요. FLUSH가 VM 밖으로 나갔거든요.', O: '아마 안전해요. 드라이브까지는 갔어요. 단 macOS man page는 OS 크래시에도 잃을 수 있다고 적어요.', W: '보장이 없어요. 드라이브 임시칸을 비우지 않았거든요. 게스트는 "다 내렸다"고 믿었는데요.' };
+const q6 = Kit.predict('#p6', { answer: 'fast', note: '#p6n', picked: '좋아요. 재생해 보세요.' });
+let c6 = '';
+const s6 = new Kit.Stage('#s6', {
+  dt: 0.01, rate: 1,
+  done() { return this.t >= 1.8; },
+  height: (W) => stackH(W, { levels: STACK6, blocks: [{}] }),
+  draw(g, W) {
+    const t = this.t, lv = t < 0.6 ? lerp(t, 0, 1, 0.1, 0.5) : lerp(t, 1, 3, 0.7, 1.4);
+    const fl = t < 0.95 ? 0 : t < 1.3 ? 1 : 2, end = t >= 1.5;
+    drawStack(g, 0, 0, W, { levels: STACK6, blocks: [{ lv, label: '커밋' }], ok: end ? 3 : null, crash: end ? c6 : '', crashLabel: CRASH6[c6],
+      notes: { 2: t >= 0.95 ? `FLUSH ${fl}회 · ???` : '' } });
+    this.say(t < 0.6 ? 'DB가 write() — 게스트 리눅스의 메모리로 가요.' : !end ? 'fsync() — 게스트가 가상 디스크로 내리고 FLUSH를 보내요.' : c6 ? `${CRASH6[c6]} → ${SAY6[c6]}` : 'OK. 게스트는 "저장 칸까지 갔다"고 믿어요. 그런데 맥에서 블록은 어디 있을까요?');
+  },
+  onEnd() { q6.reveal('#r6', `맥 <code>F_FULLFSYNC</code>(${+(M.full / 1000).toFixed(1)}ms)보다 약 40배 빨라요. 같은 SSD인데 이렇게 빠르면, 드라이브 임시칸을 비우지 않았다는 뜻이에요.`); },
+});
+Kit.seg('#s6c', { onChange(v) { c6 = v; if (s6.t < 1.5) s6.finish(); else s6.redraw(); } });
+ladder('#lad6', [
+  { v: M.fsyncC, label: '맥 fsync' }, { v: M.barrier, label: '맥 BARRIER' },
+  { v: M.ctr.flush * 1000, label: '컨테이너 FLUSH', hl: true, below: true }, { v: M.full, label: '맥 FULLFSYNC' },
+]);
+
+// ═════════════ 펼침 표 (열 때 채움 — 읽는 시간에 넣지 않으려고) ═════════════
+const table = (head, rows) => `<table><tr>${head.map((h) => `<th>${h}</th>`).join('')}</tr>${rows.map((r) => `<tr>${r.map((c, i) => `<td${i && typeof c === 'number' ? ' class="r"' : ''}>${typeof c === 'number' ? Kit.num(c, c % 1 ? (c < 10 ? 2 : 1) : 0) : c}</td>`).join('')}</tr>`).join('')}</table>`;
+const TABLES = {
+  t52: () => table(['API', '맥에서 실제 호출', 'Linux에서'], [
+    ['Java <code>FileChannel.force()</code>', '<b>F_FULLFSYNC</b>', 'fsync / fdatasync'], ['Java <code>FileDescriptor.sync()</code>', '<b>fsync</b>', 'fsync'],
+    ['Java <code>RandomAccessFile "rwd"/"rws"</code>', 'O_DSYNC / O_SYNC', '같음'], ['Go <code>File.Sync()</code> · Rust <code>sync_all()</code>', 'F_FULLFSYNC', 'fsync'],
+    ['Node.js <code>fs.fsync</code>', 'F_FULLFSYNC → 실패 시 BARRIER → fsync', 'fsync'], ['Python <code>os.fsync</code>', 'fsync', 'fsync'],
+    ['SQLite (기본)', 'fsync', 'fdatasync'], ['PostgreSQL 16 기본 WAL', 'open_datasync (O_DSYNC)', 'fdatasync'],
+    ['Redis AOF', 'F_FULLFSYNC', 'fdatasync'], ['MySQL 8.0 InnoDB', 'fsync', 'fsync']]),
+  t53: () => table(['방식', '덮어쓰기 p50', 'append p50', '초당 (덮어쓰기)'], [
+    ['<code>write()</code>만', '2.2µs (2.1–2.8)', M.ap.write + 'µs', M.ops.write], ['<code>fsync</code> / <code>fdatasync</code>', `${M.fsyncC} / ${M.fdatasync}µs`, '104 / 104µs', M.ops.fsync],
+    ['<code>O_DSYNC</code> / <code>O_SYNC</code>', `${M.odsync} / 27µs`, '104 / 103µs', 32777], ['<code>F_BARRIERFSYNC</code>', `${M.barrier}µs (239–245)`, M.ap.barrier + 'µs', M.ops.barrier],
+    ['<code>F_FULLFSYNC</code>', '20,892µs (20,875–20,934)', '20,830µs', M.ops.full], ['Java <code>FileDescriptor.sync()</code>', `${M.syncJ}µs (32–33)`, M.ap.syncJ + 'µs', M.ops.syncJ],
+    ['Java <code>"rwd"</code> / <code>"rws"</code>', `${M.rwd} / ${M.rws}µs`, '104 / 104µs', 26397], ['Java <code>force(false)</code>', '20,920µs', '20,861µs', 47], ['Java <code>force(true)</code>', '20,867µs', '20,877µs', 48]]),
+  t92: () => table(['synchronous_commit', '클라이언트', 'TPS', '평균 지연', 'k'], [
+    ...M.pg.n.map((n, i) => ['on', n, M.pg.tps[i], M.pg.lat[i] + 'ms', M.pg.k[i].toFixed(2)]),
+    ...M.pg.n.map((n, i) => ['off', n, M.pg.off[i], M.pg.offLat[i] + 'ms', M.pg.offK[i]])]),
+  t92cd: () => table(['클라이언트 16 · commit_delay', 'TPS', 'k', 'WAL fsync 수 (20초)'], M.cd.d.map((d, i) => [d, M.cd.tps[i], M.cd.k[i], M.cd.fs[i]])),
+  t10: () => table(['설정', 'P', 'O', 'W', 'W*'], Object.keys(LOSS).flatMap((db) => LOSS[db].map((r) => [`${DBN[db]} ${r.n}`, ...r.c.map((c) => c[1])]))),
+  t93: () => table(['설정 (클라이언트 1)', 'TPS', '커밋 1회'], [
+    ['tc=1, sb=1 (8.0 기본값)', M.my[11], M.myMs[11] + 'ms'], ['tc=1, sb=0', M.my[10], M.myMs[10] + 'ms'], ['tc=2, sb=1', M.my[21], M.myMs[21] + 'ms'],
+    ['tc=0, sb=1', M.my['01'], M.myMs['01'] + 'ms'], ['tc=2, sb=0', M.my[20], M.myMs[20].toFixed(2) + 'ms'], ['tc=0, sb=0', M.my['00'], M.myMs['00'] + 'ms'],
+    ['tc=1, binlog 끔', M.my.nb1, M.myMs.nb1 + 'ms'], ['tc=2, binlog 끔', M.my.nb2, M.myMs.nb2 + 'ms'], ['tc=0, binlog 끔', M.my.nb0, M.myMs.nb0.toFixed(2) + 'ms']]),
+  t64: () => table(['패턴', '맥 fsync', '맥 F_FULLFSYNC', '컨테이너 볼륨', 'FLUSH/회', '쓰기 요청/회'], M5.map((m, i) => [m.h, fmtUs(M.rep.mac[i]), fmtUs(M.rep.full[i]), fmtUs(M.rep.vol[i]), M.rep.fl[i], M.rep.wr[i]])),
+  t11: () => table(['경로', 'fsync p50 (덮어쓰기 / append)', '게스트 FLUSH / fsync'], [
+    ['named volume (btrfs)', `${Kit.num(M.ctr.vol)} / ${Kit.num(M.ctr.volAp)}µs`, `정확히 ${M.ctr.flushPer.toFixed(2)} (1회 ${M.ctr.flush}ms)`], ['bind mount (virtiofs)', `${M.ctr.bind} / ${M.ctr.bindAp}µs`, '0 (가상 디스크를 안 지나요)'],
+    ['tmpfs', `약 ${M.ctr.tmpfs}µs`, '0 (RAM)'], ['(volume) <code>O_DIRECT</code>만', `${M.ctr.odirect}µs`, '<b>0</b> (쓰기 요청 1)']])
+    + '<p class="small">bind mount의 312 / 503µs도 맥 fsync보다 한참 느리고 flush보다 한참 빨라 배리어 계열로 보여요 <span class="tag est" data-conf="낮음~중간">추정</span>.</p>',
+};
+Object.keys(TABLES).forEach((id) => {
+  const el = $('#' + id), d = el.closest('details');
+  const fill = () => { if (!el.innerHTML) { el.innerHTML = TABLES[id](); el.querySelectorAll('table').forEach((t) => { const w = document.createElement('div'); w.className = 'table-wrap'; t.before(w); w.append(t); }); } };
+  d.addEventListener('toggle', () => { if (d.open) fill(); });
+});
 </script>
 </body>
 </html>

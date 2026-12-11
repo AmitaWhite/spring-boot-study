@@ -139,8 +139,12 @@ public class DemoApplication {
 com.example.demo          ← DemoApplication (스캔 시작점)
 ├── coffee                ← 스캔됨
 ├── product               ← 스캔됨
-└── lifecycle             ← 스캔됨
+└── notes
+    ├── lifecycle         ← 스캔됨 (이 노트의 실습 코드)
+    └── jpa, tx, ...      ← 다른 노트의 코드도 전부 스캔됨
 ```
+
+다른 노트용 패키지까지 스캔되기 때문에, 기본 실행에서도 `notes.jpa`·`notes.tx`의 리포지토리가 빈으로 올라온다(런북 실습 4에서 22개 중 7개).
 
 만약 `com.other.something`에 `@Component`를 두면 **아무리 어노테이션이 맞아도 등록되지 않는다.** 빈을 못 찾는다는 에러의 가장 흔한 원인이다.
 
@@ -169,7 +173,7 @@ com.example.demo          ← DemoApplication (스캔 시작점)
 | 단계                   | 시점               | 개입 방법                          | 주의                                               |
 | ---------------------- | ------------------ | ---------------------------------- | -------------------------------------------------- |
 | ① 인스턴스화           | 객체 생성          | **생성자 주입은 여기서 이미 완료** | 필드/세터 주입 값은 아직 `null`                    |
-| ② 의존성 주입          | 필드·세터 채우기   | `@Autowired` 필드/세터             | 순환참조가 여기서 해소됨                           |
+| ② 의존성 주입          | 필드·세터 채우기   | `@Autowired` 필드/세터             | 순환참조는 허용 설정을 켰을 때만 여기서 해소됨     |
 | ③ Aware                | 컨테이너 정보 전달 | `BeanNameAware` 등                 | 프레임워크에 결합되므로 앱 코드에선 잘 안 씀       |
 | ④/⑧ BeanPostProcessor  | 모든 빈 전후 가공  | `BeanPostProcessor` 구현           | **`@Transactional`, `@Async` 프록시가 ⑧에서 생성** |
 | ⑤ `@PostConstruct`     | 주입 완료 직후     | 표준(`jakarta.annotation`)         | **가장 권장.** 이 빈 자신의 초기화용               |
@@ -209,8 +213,36 @@ public class Foo {
 | 다른 빈 상태   | 아직 준비 안 됐을 수 있음 | 전부 준비됨                        | 전부 준비됨                             |
 | 프록시(AOP)    | ❌ 아직 없음              | ✅ 있음                            | ✅ 있음                                 |
 | 실행 인자 접근 | ❌                        | ✅ `ApplicationArguments`          | ❌                                      |
-| 예외 발생 시   | 기동 실패                 | 기동 실패                          | 기동은 성공, 로그만 남음                |
+| 예외 발생 시   | 기동 실패                 | 기동 실패                          | **기동 실패** (`Started` 로그 뒤라도)   |
 | 용도           | **이 빈 자신의 초기화**   | **애플리케이션 차원의 시작 작업**  | 알림, 워밍업 등 부수 작업               |
+
+### `ApplicationReadyEvent`에서 예외가 나면
+
+"이미 다 떴으니 리스너가 실패해도 앱은 계속 돈다"고 생각하기 쉽지만, 실제로는 **기동 실패**로 처리된다. `ApplicationReadyEvent`를 받는 리스너에서 일부러 예외를 던지는 빈을 `notes/lifecycle` 패키지에 잠깐 넣고(확인 후 삭제) 띄워 보면 이렇게 된다.
+
+```java
+@Component
+class ReadyFailProbe {
+    @EventListener(ApplicationReadyEvent.class)
+    void onReady() {
+        throw new IllegalStateException("ready 리스너에서 일부러 던짐");
+    }
+}
+```
+
+**실제 출력 (앞부분 시각 등은 줄임)**
+
+```text
+... Started DemoApplication in 5.284 seconds (process running for 5.769)
+[STARTUP] (B) ApplicationRunner — 웹 서버 기동 완료. ...
+... ERROR ... o.s.boot.SpringApplication : Application run failed
+
+java.lang.IllegalStateException: ready 리스너에서 일부러 던짐
+... Commencing graceful shutdown. Waiting for active requests to complete
+[LIFECYCLE] LifecycleDemoBean 5. @PreDestroy — 컨테이너 종료 시작
+```
+
+`Started DemoApplication`이 이미 찍혔는데도 Spring Boot는 `Application run failed`를 남기고 컨텍스트를 닫는다. 웹 서버도 내려가고 프로세스는 종료 코드 1로 끝난다. 즉 세 훅 모두 **예외를 그냥 던지면 앱이 죽는다.** 실패해도 앱은 살아 있어야 하는 부수 작업(알림, 워밍업)이라면 리스너 안에서 직접 `try`/`catch`로 잡아 로그만 남겨야 한다.
 
 ### 지금 `DataLoader`는 어떤가
 
@@ -497,7 +529,7 @@ public class A {
 | `final` 사용       | ✅                                              | ❌                        | ❌              |
 | 불변 보장          | ✅                                              | ❌                        | ❌              |
 | 순수 Java로 테스트 | ✅ `new A(mockB)`                               | ❌ 리플렉션 필요          | △               |
-| 순환참조 발견 시점 | **기동 시 즉시 실패**                           | 런타임까지 숨음           | 런타임까지 숨음 |
+| 순환참조 발견 시점 | **기동 시 즉시 실패**                           | 기동 시 실패 (Boot 2.6+)  | 필드와 같음     |
 | 의존성 과다 감지   | ✅ 생성자가 길어져 눈에 띔                      | ❌ 무한정 늘려도 티 안 남 | ❌              |
 | 코드 길이          | 길다 (Lombok `@RequiredArgsConstructor`로 해결) | 짧다                      | 중간            |
 
@@ -521,9 +553,20 @@ The dependencies of some of the beans in the application context form a cycle:
 └─────┘
 ```
 
-기동 실패는 나쁜 게 아니라 **설계 문제를 배포 전에 알려주는 신호**다. 필드 주입이면 이게 조용히 통과되어 런타임에 터진다.
+기동 실패는 나쁜 게 아니라 **설계 문제를 배포 전에 알려주는 신호**다.
 
-Spring Boot 2.6부터 순환참조는 기본 금지다. 임시 회피는 `@Lazy`지만, 근본 해결은 공통 로직을 제3의 빈으로 분리하는 것이다.
+**Spring Boot 2.6부터는 필드 주입이어도 기동이 실패한다.** `spring.main.allow-circular-references`의 기본값이 `false`라서 주입 방식과 상관없이 순환참조가 기본 금지이기 때문이다. 필드 주입이면 에러 화면에 `alpha (field private ... Alpha.beta)`처럼 고리를 만드는 필드가 찍힌다.
+
+차이는 이 설정을 `true`로 켰을 때 드러난다.
+
+| `allow-circular-references` | 생성자 주입 | 필드·세터 주입                   |
+| --------------------------- | ----------- | -------------------------------- |
+| `false` (기본)              | 기동 실패   | 기동 실패                        |
+| `true`                      | 기동 실패   | **기동 성공** — 고리가 숨어 버림 |
+
+필드·세터 주입은 빈 껍데기 객체를 먼저 만들어 서로에게 건네준 뒤 필드를 나중에 채울 수 있어서, 설정을 켜면 조용히 통과한다. 생성자 주입은 생성자가 끝나야 객체가 생기므로 건네줄 껍데기가 없어 설정을 켜도 실패한다(`Despite circular references being allowed, the dependency cycle between beans could not be broken.`). 누가 설정 한 줄로 안전장치를 꺼도 생성자 주입은 끝까지 고리를 잡아 준다.
+
+임시 회피는 `@Lazy`(진짜 객체 대신 프록시를 먼저 주입)지만, 근본 해결은 공통 로직을 제3의 빈으로 분리하는 것이다.
 
 > 실습으로 재현 → 실습 9
 

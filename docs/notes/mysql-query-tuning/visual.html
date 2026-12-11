@@ -3,871 +3,914 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>MySQL 8 쿼리 튜닝 — 인덱스 · 실행 계획 · LATERAL · CTE · 통계</title>
+<title>MySQL 쿼리 튜닝 — 몇 행을, 몇 번 읽었나</title>
+<link rel="stylesheet" href="../../visual-kit/kit.css">
 <style>
-  :root {
-    --bg: #f6f7f9;
-    --panel: #ffffff;
-    --ink: #1a1d21;
-    --muted: #6b7280;
-    --line: #e2e5ea;
-    --accent: #00758f;        /* MySQL teal */
-    --accent-ink: #005a6e;
-    --warn: #d97706;
-    --danger: #dc2626;
-    --blue: #2563eb;
-    --violet: #7c3aed;
-    --green: #16a34a;
-    --code-bg: #f1f3f5;
-    --active-bg: #e0f2f5;
-    --shadow: 0 1px 3px rgba(0,0,0,.06), 0 4px 12px rgba(0,0,0,.04);
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #16181c;
-      --panel: #1f2227;
-      --ink: #e6e8eb;
-      --muted: #9aa2ad;
-      --line: #333941;
-      --accent: #3fb8d0;
-      --accent-ink: #7fd3e3;
-      --warn: #f0b45e;
-      --danger: #f87171;
-      --blue: #60a5fa;
-      --violet: #a78bfa;
-      --green: #4ade80;
-      --code-bg: #14161a;
-      --active-bg: #173038;
-      --shadow: 0 1px 3px rgba(0,0,0,.3), 0 4px 12px rgba(0,0,0,.2);
-    }
-  }
-  * { box-sizing: border-box; }
-  body {
-    margin: 0; padding: 0;
-    background: var(--bg); color: var(--ink);
-    font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard",
-                 "Malgun Gothic", system-ui, sans-serif;
-    line-height: 1.65;
-    -webkit-font-smoothing: antialiased;
-  }
-  a { color: var(--accent-ink); }
-  code, .mono {
-    font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
-    font-size: .875em;
-  }
-  .wrap { max-width: 1120px; margin: 0 auto; padding: 28px 20px 80px; }
-
-  header h1 { font-size: 1.5rem; margin: 0 0 6px; letter-spacing: -.01em; }
-  header p { margin: 0 0 22px; color: var(--muted); font-size: .9rem; }
-
-  /* ---- tabs ---- */
-  .tabs { display: flex; gap: 6px; border-bottom: 2px solid var(--line); margin-bottom: 24px; flex-wrap: wrap; }
-  .tab {
-    appearance: none; border: 0; background: none; cursor: pointer;
-    padding: 10px 14px; font-size: .9rem; font-weight: 600;
-    color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -2px;
-    font-family: inherit; transition: color .15s;
-  }
-  .tab:hover { color: var(--ink); }
-  .tab[aria-selected="true"] { color: var(--accent-ink); border-bottom-color: var(--accent); }
-  .panel[hidden] { display: none; }
-
-  /* ---- shared ---- */
-  .controls { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 14px; }
-  button.btn {
-    appearance: none; cursor: pointer; font-family: inherit; font-size: .85rem; font-weight: 600;
-    padding: 7px 14px; border-radius: 7px; border: 1px solid var(--line);
-    background: var(--panel); color: var(--ink); transition: all .15s;
-  }
-  button.btn:hover { border-color: var(--accent); color: var(--accent-ink); }
-  button.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-  button.btn.primary:hover { filter: brightness(1.07); color: #fff; }
-  button.btn.sel { border-color: var(--accent); color: var(--accent-ink); background: var(--active-bg); }
-  .hint { color: var(--muted); font-size: .82rem; }
-
-  .split { display: grid; grid-template-columns: minmax(0,1.15fr) minmax(0,1fr); gap: 20px; align-items: start; }
-  .split.even { grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
-  @media (max-width: 860px) { .split, .split.even { grid-template-columns: 1fr; } }
-
-  .card {
-    background: var(--panel); border: 1px solid var(--line);
-    border-radius: 10px; padding: 16px 18px; box-shadow: var(--shadow); margin-bottom: 16px;
-  }
-  .card h3 { margin: 0 0 10px; font-size: .95rem; }
-
-  .note {
-    margin-top: 12px; padding: 10px 12px; border-radius: 8px;
-    background: var(--code-bg); font-size: .82rem; border-left: 3px solid var(--accent);
-  }
-  .note.warn { border-left-color: var(--warn); }
-  .note.danger { border-left-color: var(--danger); }
-  .note strong { color: var(--accent-ink); }
-
-  .why { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 18px; }
-  @media (max-width: 760px) { .why { grid-template-columns: 1fr; } }
-  .why > div { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; font-size: .84rem; }
-  .why h4 { margin: 0 0 4px; font-size: .78rem; color: var(--muted); letter-spacing: .03em; }
-  .why .rb { display: inline-block; margin-top: 6px; font-size: .74rem; color: var(--muted); }
-
-  .badge {
-    display: inline-block; padding: 1px 7px; border-radius: 999px;
-    font-size: .68rem; font-weight: 700; margin-left: 6px; vertical-align: 1px;
-  }
-  .badge.real { background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--accent-ink); }
-  .badge.sim  { background: color-mix(in srgb, var(--blue) 18%, transparent); color: var(--blue); }
-
-  .presets { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; align-items: center; }
-  .presets .hint { margin-right: 4px; }
-  .preset {
-    appearance: none; cursor: pointer; font-family: inherit;
-    font-size: .8rem; padding: 6px 11px; border-radius: 6px;
-    border: 1px solid var(--line); background: var(--panel); color: var(--ink); transition: all .15s;
-  }
-  .preset:hover { border-color: var(--accent); }
-  .preset.sel { background: var(--accent); border-color: var(--accent); color: #fff; }
-
-  pre.out {
-    margin: 0; padding: 12px; border-radius: 8px; background: var(--code-bg);
-    font-size: .76rem; overflow: auto; white-space: pre; max-height: 300px;
-    font-family: ui-monospace, Menlo, monospace; line-height: 1.5;
-  }
-  table.mini { width: 100%; border-collapse: collapse; font-size: .8rem; margin-top: 10px; }
-  table.mini th, table.mini td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
-  table.mini th { color: var(--muted); font-weight: 600; font-size: .74rem; }
-  table.mini td.num { text-align: right; font-family: ui-monospace, Menlo, monospace; }
-  table.mini code { background: var(--code-bg); padding: 1px 5px; border-radius: 4px; }
-  table.mini tr.click { cursor: pointer; }
-  table.mini tr.click:hover td { background: var(--code-bg); }
-  table.mini tr.sel td { background: var(--active-bg); }
-
-  /* ---- bar charts ---- */
-  .bars { font-size: .8rem; }
-  .bar-row { display: grid; grid-template-columns: 190px 1fr 96px; gap: 8px; align-items: center; margin: 5px 0; }
-  .bar-row .lbl { color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .bar-track { background: var(--code-bg); border-radius: 5px; height: 16px; position: relative; overflow: hidden; }
-  .bar-fill { height: 100%; border-radius: 5px; background: var(--accent); transition: width .6s cubic-bezier(.2,.8,.2,1); }
-  .bar-fill.warn { background: var(--warn); } .bar-fill.danger { background: var(--danger); }
-  .bar-fill.blue { background: var(--blue); } .bar-fill.violet { background: var(--violet); }
-  .bar-fill.green { background: var(--green); }
-  .bar-row .val { font-family: ui-monospace, Menlo, monospace; text-align: right; font-size: .76rem; }
-  .bar-row.sel .lbl { font-weight: 700; color: var(--accent-ink); }
-  .bar-row.na .val { color: var(--muted); font-family: inherit; }
-
-  /* ---- svg diagram ---- */
-  svg { display: block; width: 100%; height: auto; }
-  svg text { font-family: ui-monospace, Menlo, monospace; fill: var(--ink); }
-  .bx rect { fill: var(--panel); stroke: var(--line); stroke-width: 1.5; transition: all .25s; }
-  .bx text { font-size: 11px; }
-  .bx .t { font-weight: 700; font-size: 12px; }
-  .bx.hot rect { fill: var(--active-bg); stroke: var(--accent); stroke-width: 2.5; }
-  .bx.off { opacity: .25; }
-  .ln { stroke: var(--muted); stroke-width: 1.3; fill: none; transition: all .25s; }
-  .ln.hot { stroke: var(--accent); stroke-width: 2.6; }
-  .ln.off { opacity: .2; }
-  .lbl-s { font-size: 10.5px; fill: var(--muted); }
-  .lbl-s.hot { fill: var(--accent-ink); font-weight: 700; }
-  .zone { fill: none; stroke: var(--line); stroke-dasharray: 4 4; }
-  .zone-t { font-size: 11px; fill: var(--muted); font-weight: 700; }
-
-  /* ---- ladder ---- */
-  .ladder { display: flex; flex-direction: column; gap: 6px; }
-  .rung {
-    display: grid; grid-template-columns: 74px 1fr 92px; gap: 10px; align-items: center;
-    padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer;
-    background: var(--panel); transition: all .15s; font-size: .82rem;
-  }
-  .rung:hover { border-color: var(--accent); }
-  .rung.sel { background: var(--active-bg); border-color: var(--accent); }
-  .rung .ty { font-family: ui-monospace, Menlo, monospace; font-weight: 700; }
-  .rung .rw { font-family: ui-monospace, Menlo, monospace; text-align: right; color: var(--muted); font-size: .76rem; }
-  .rung .meter { height: 4px; border-radius: 2px; margin-top: 4px; background: var(--accent); }
-
-  .slider-row { display: flex; gap: 12px; align-items: center; margin: 6px 0 12px; }
-  .slider-row input { flex: 1; accent-color: var(--accent); }
-  .plan-chip { display: inline-block; padding: 2px 10px; border-radius: 999px; font-weight: 700;
-    font-family: ui-monospace, Menlo, monospace; font-size: .85rem; }
-  .plan-chip.range { background: color-mix(in srgb, var(--green) 20%, transparent); color: var(--green); }
-  .plan-chip.all { background: color-mix(in srgb, var(--danger) 18%, transparent); color: var(--danger); }
-
-  /* ---- fan-out table anim ---- */
-  .tbls { display: grid; grid-template-columns: 1fr 1fr 1.4fr; gap: 12px; font-size: .78rem; }
-  @media (max-width: 760px) { .tbls { grid-template-columns: 1fr; } }
-  .tbls table { width: 100%; border-collapse: collapse; }
-  .tbls th, .tbls td { padding: 4px 6px; border-bottom: 1px solid var(--line); font-family: ui-monospace, Menlo, monospace; }
-  .tbls th { color: var(--muted); font-weight: 600; font-family: inherit; }
-  .tbls caption { text-align: left; font-weight: 700; padding-bottom: 4px; font-size: .82rem; }
-  .tbls tr { transition: background .3s, opacity .3s; }
-  .tbls tr.hot td { background: var(--active-bg); }
-  .tbls tr.dup td { background: color-mix(in srgb, var(--danger) 14%, transparent); }
-  .tbls tr.hide { opacity: 0; }
-  .sum-line { margin-top: 8px; font-family: ui-monospace, Menlo, monospace; font-size: .82rem; }
-  .sum-line b.bad { color: var(--danger); } .sum-line b.ok { color: var(--green); }
-
-  .foot { margin-top: 30px; color: var(--muted); font-size: .76rem; border-top: 1px solid var(--line); padding-top: 12px; }
+  .fan { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 14px; }
+  .fan .res { grid-column: 1 / -1; }
+  .fan caption { text-align: left; color: var(--muted); }
+  .fan tr.dup td { color: var(--bad); font-weight: 600; }
+  .fan tr.dup td:first-child::after { content: " × 복제"; }
+  .fan tr.gone td { visibility: hidden; }
+  .fan tr.on td { background: var(--hl); }
+  .sumline { font-variant-numeric: tabular-nums; }
+  .minibar { position: relative; height: 10px; background: var(--surface-2); border-radius: var(--r-in); }
+  .minibar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: var(--r-in); }
+  .minibar b { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--text); }
+  .cards3 { display: grid; gap: 10px; grid-template-columns: repeat(3, 1fr); margin: var(--block) 0; }
+  .cards3 > div { border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; background: var(--surface); }
+  .cards3 b { display: block; }
+  @media (max-width: 620px) { .cards3 { grid-template-columns: 1fr; } .fan { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
-<div class="wrap">
+<main>
 
-<header>
-  <h1>MySQL 8 쿼리 튜닝 — 인덱스 · 실행 계획 · LATERAL · CTE · 통계</h1>
-  <p>
-    실습 SQL 은 <code>sql/01~08</code>, 설명은 <a href="README.md"><code>README.md</code></a> 와 <code>labs/</code> ·
-    <span class="badge real">실측</span> = 이 저장소의 Docker MySQL 에서 실제로 잰 값,
-    <span class="badge sim">시뮬레이션</span> = 그 동작을 단순화해 보여 주는 그림
-  </p>
+<header class="cover">
+  <h1>몇 행을, 몇 번 읽었나<br><small class="muted">MySQL 쿼리가 느려지는 세 가지 방식</small></h1>
+  <p class="lede">느린 쿼리는 대개 너무 많이 읽거나, 나쁘게 읽거나, 여러 번 읽어요. 같은 그림 하나로 셋을 차례로 보고, 마지막에는 빠른데 틀린 쿼리도 봐요.</p>
+  <nav class="chips" data-auto></nav>
+  <p class="readtime" data-readtime></p>
+  <p class="small muted">측정 환경: MySQL 8.0.46 · 버퍼 풀 256MB · orders 50만 건 · 캐시가 데워진 상태. 시간은 머신마다 달라요. <b>건수와 계획의 모양</b>을 봐 주세요.</p>
 </header>
 
-<div class="tabs" role="tablist">
-  <button class="tab" role="tab" aria-selected="true"  data-panel="p-tree">B+Tree · 클러스터드</button>
-  <button class="tab" role="tab" aria-selected="false" data-panel="p-type">실행 계획 type 사다리</button>
-  <button class="tab" role="tab" aria-selected="false" data-panel="p-lat">LATERAL 루프 비용</button>
-  <button class="tab" role="tab" aria-selected="false" data-panel="p-cte">CTE 병합 vs 구체화</button>
-  <button class="tab" role="tab" aria-selected="false" data-panel="p-fan">1:N 조인 뻥튀기</button>
-  <button class="tab" role="tab" aria-selected="false" data-panel="p-stat">통계 · 히스토그램</button>
+<!-- ═════════════ 무대 ═════════════ -->
+<h2 id="stage" data-short="무대"><span class="step">무대</span>그림 읽는 법</h2>
+<p>같은 50만 건 테이블인데, 어떤 쿼리는 <b>0.01초</b>, 어떤 쿼리는 <b>24초</b>가 걸려요. <span class="tag real">실측</span> 무엇이 다를까요? 그걸 보려면 MySQL이 데이터를 어떻게 들고 있는지부터 알아야 해요.</p>
+<p><b class="c2">테이블</b>은 행 전체가 PK(기본 키) 순서로 줄지어 놓인 것이에요. <b class="c1">인덱스</b>는 컬럼 하나의 값을 정렬해 둔 사본이에요. 값마다 그 행의 PK가 붙어 있어요. 책 뒤의 "찾아보기"와 비슷해요.</p>
+
+<figure id="figStage">
+  <canvas id="cvStage" role="img" aria-label="인덱스 띠와 테이블 띠, 찾아 들어가기와 왕복"></canvas>
+  <figcaption>칸 하나는 항목 여러 개예요. 칠한 칸은 읽은 곳, 옅은 칸은 안 읽은 곳이에요. 칸 수는 비율만 보여 줘요. <span class="tag fig">그림</span></figcaption>
+</figure>
+
+<div class="legend">
+  <span class="sw box c1"></span><span><b class="c1">인덱스 띠</b> — 값 순서로 정렬된 사본(값 + PK). 위에 작은 나무는 "찾아 들어가기"예요. 몇 백만 건이어도 3~4단계면 닿아요</span>
+  <span class="sw box c2"></span><span><b class="c2">테이블 띠</b> — PK 순서로 놓인 행 전체. 왼쪽부터 쭉 훑는 건 <b>순서대로 읽기</b>예요</span>
+  <span class="sw line c2"></span><span><b>왕복 선</b> — 인덱스에서 찾은 PK를 들고 테이블로 한 번 더 가는 것. 여기저기 흩어져서 <b>무작위 읽기</b>예요</span>
+  <span class="sw box ok"></span><span><b class="ok">✓ 결과</b>로 남는 칸 (칸 안에 ✓)</span>
+  <span class="sw box bad"></span><span><b class="bad">헛읽기</b> — 읽었지만 버린 칸 (빗금)</span>
 </div>
 
-<!-- ============================ TAB 1: B+Tree ============================ -->
-<section class="panel" id="p-tree" role="tabpanel">
-  <div class="why">
-    <div><h4>무엇을 확인하나</h4>
-      보조 인덱스(<code>idx_orders_date</code>)의 잎에는 <b>(order_date, PK)</b> 만 있다.
-      나머지 컬럼(amount 등)이 필요하면 PK 로 <b>클러스터드 인덱스를 한 번 더</b> 내려가야 한다.
-      필요한 컬럼이 전부 보조 인덱스에 있으면(커버링) 두 번째 여행이 사라진다.
-      <span class="rb">02_innodb_index.sql · labs/02</span></div>
-    <div><h4>왜 이런 결과인가</h4>
-      InnoDB 테이블은 그 자체가 PK 순서의 B+Tree(클러스터드 인덱스)다. Oracle 의 힙 + ROWID 와 달리
-      보조 인덱스는 "주소" 대신 <b>PK 값</b>을 들고 있다. 그래서 보조 인덱스로 찾은 행 하나마다
-      PK 트리를 다시 탄다 — 행이 많으면 이 왕복이 풀 스캔보다 비싸진다.</div>
-  </div>
+<p>계획은 <b>EXPLAIN</b>으로 봐요. 쿼리를 실행하지 않고 "어떻게 읽을지"만 보여 주는 명령이에요. 처음에는 두 칸만 보면 돼요.</p>
+<ul>
+  <li><code>type</code> — 어떻게 읽나(한 조각만, 인덱스 전부, 테이블 전부 …)</li>
+  <li><code>rows</code> — 몇 행을 읽을 거라고 <b>짐작</b>했나. 실제 값이 아니에요</li>
+</ul>
+<p><code>EXPLAIN ANALYZE</code>는 진짜로 돌려 보고 <code>loops</code>(그 부분을 몇 번 반복했나)까지 알려 줘요. 이 글은 질문 하나만 반복해요. <span class="mark"><b>몇 행을, 몇 번 읽었나.</b></span></p>
 
-  <div class="controls">
-    <button class="btn primary" id="tr-play">▶ 찾아가기</button>
-    <button class="btn" id="tr-q1">SELECT COUNT(*) … (커버링)</button>
-    <button class="btn sel" id="tr-q2">SELECT SUM(amount) … (PK 왕복)</button>
-    <span class="hint" id="tr-step">조건: order_date &gt;= '2025-12-01' AND &lt; '2025-12-02'</span>
-  </div>
+<div class="cards3">
+  <div><b>① 많이 읽어요</b>100건이 필요한데 50만 건을 읽어요 → <a href="#more">1장</a></div>
+  <div><b>② 나쁘게 읽어요</b>같은 건수라도 흩어진 곳을 하나씩 읽어요 → <a href="#worse">2장</a></div>
+  <div><b>③ 여러 번 읽어요</b>같은 일을 바깥 행 수만큼 반복해요 → <a href="#loop">3장</a></div>
+</div>
 
-  <div class="card" style="padding:10px">
-    <svg id="tr-svg" viewBox="0 0 1060 400" role="img" aria-label="보조 인덱스와 클러스터드 인덱스"></svg>
-  </div>
+<details>
+  <summary>페이지 · 버퍼 풀 · 첫 실행이 느린 이유</summary>
+  <p>InnoDB는 행 하나가 필요해도 그 행이 든 <b>16KB 페이지</b>를 통째로 읽어요. 한 번 읽은 페이지는 메모리(버퍼 풀)에 남아서, 같은 쿼리도 두 번째가 빨라요. 2장의 FORCE INDEX도 첫 실행은 0.49초, 그다음부터는 0.17~0.20초였어요. <span class="tag real">실측</span> 그래서 시간은 두세 번 재서 봐요.</p>
+  <p><code>EXPLAIN ANALYZE</code>는 진짜로 실행해요. <code>SLEEP(1)</code>이 든 3행 쿼리는 3.01초가 걸렸고, 조인 UPDATE에 걸면 데이터는 안 바뀌어도 64행에 잠금을 잡았어요. 운영 DB에서는 가벼운 SELECT에만 써요. (labs/01 §5)</p>
+  <p>기초: <a href="../basics/05-database.md">05. 데이터베이스 4~6절</a> · <a href="../basics/01-computer.md#5-순차-읽기-vs-무작위-읽기--이-레포를-관통하는-원리">01. 순차 vs 무작위</a></p>
+</details>
 
-  <div class="split even">
-    <div class="card"><h3>실측 — 반년치 범위 <span class="badge real">실측</span></h3>
-      <table class="mini">
-        <tr><th>쿼리</th><th>계획</th><th>결과</th></tr>
-        <tr><td><code>COUNT(*)</code> 반년</td><td>range, <b>Using index</b></td><td class="num">0.03~0.04 s<br>Handler_read_next 82,652</td></tr>
-        <tr><td><code>SUM(amount)</code> 반년</td><td>옵티마이저가 <b>ALL</b> 선택</td><td class="num">0.13~0.16 s</td></tr>
-        <tr><td>같은 SUM + FORCE INDEX</td><td>range + PK 왕복</td><td class="num">0.17~0.20 s<br>(첫 실행 0.49 s)</td></tr>
-      </table>
-      <div class="note">커버링이면 잎만 옆으로 훑는다(Using index). amount 하나가 끼는 순간
-        8만 번의 PK 왕복이 붙고, 옵티마이저는 차라리 통째 읽기를 고른다.</div>
-    </div>
-    <div class="card"><h3>인덱스 크기 <span class="badge real">실측</span></h3>
-      <div class="bars" id="tr-size"></div>
-      <div class="note warn">PRIMARY 의 크기 = 테이블 데이터 크기. 보조 인덱스는 (키 + PK) 만 들고 있어 훨씬 작다.
-        나중에 한꺼번에 만든 인덱스(idx_*_status)는 INSERT 중에 채워진 것보다 촘촘하다(페이지 분할 없음).</div>
-    </div>
+<!-- ═════════════ 1장 ═════════════ -->
+<h2 id="more" data-short="① 많이 읽기"><span class="step">1장</span>인덱스가 있으면 하루치만 읽을까요?</h2>
+<p>먼저 EXPLAIN의 <code>type</code>이 그림에서 어떻게 보이는지 볼게요. 버튼을 눌러 보세요.</p>
+<figure>
+  <div class="seg" id="segLadder">
+    <button data-v="range" aria-pressed="true">range</button><button data-v="index">index</button><button data-v="all">ALL</button>
   </div>
-</section>
+  <canvas id="cvLadder" role="img" aria-label="type별로 읽는 범위"></canvas>
+  <div class="readout" id="ladderR"></div>
+  <figcaption><code>index</code>와 <code>ALL</code>은 둘 다 <b>전부 읽기</b>예요. 인덱스 띠를 읽느냐, 테이블 띠를 읽느냐만 달라요. PK나 같은 값으로 한 건씩 찾는 <code>const</code> · <code>ref</code>는 range보다도 더 적게 읽어요. <span class="tag fig">그림</span></figcaption>
+</figure>
 
-<!-- ============================ TAB 2: type ladder ============================ -->
-<section class="panel" id="p-type" role="tabpanel" hidden>
-  <div class="why">
-    <div><h4>무엇을 확인하나</h4>
-      EXPLAIN 의 <code>type</code> 은 "테이블을 어떤 방식으로 읽나". 위로 갈수록 적게 읽는다.
-      단, <b>ALL 이 항상 나쁜 건 아니다</b> — 범위가 넓어지면 옵티마이저가 일부러 ALL 을 고른다.
-      <span class="rb">01_explain.sql · 02_innodb_index.sql · 08_stats_hints.sql</span></div>
-    <div><h4>왜 이런 결과인가</h4>
-      인덱스 범위 읽기는 행마다 PK 왕복(무작위 읽기)이 붙고, 풀 스캔은 순서대로 쭉 읽는다.
-      옵티마이저는 둘의 <b>비용 추정치</b>를 비교한다. 이 데이터에선 3개월(74,300행)까지 range, 반년부터 ALL.</div>
-  </div>
+<p><code>order_date</code>에 인덱스가 있어요. 이제 2025년 6월 15일 하루치 주문을 이렇게 찾아요.</p>
+<pre>SELECT COUNT(*) FROM orders WHERE <mark>DATE(order_date)</mark> = '2025-06-15';</pre>
+<p>인덱스에서 하루치만 읽을까요?</p>
+<div class="choices" id="p1">
+  <button data-v="day">하루치만 — 날짜 인덱스가 있으니까</button>
+  <button data-v="some">조금 더 — 앞뒤 며칠쯤</button>
+  <button data-v="all">전부 — 인덱스를 처음부터 끝까지</button>
+</div>
+<p class="readout" id="p1n">하나를 골라 두면, 아래 결과와 비교해 드려요.</p>
 
-  <div class="split">
-    <div class="card"><h3>type 사다리 — 눌러 보기 <span class="badge real">실측 rows</span></h3>
-      <div class="ladder" id="ty-ladder"></div>
-    </div>
-    <div class="card"><h3 id="ty-title">const</h3>
-      <pre class="out" id="ty-sql"></pre>
-      <div class="note" id="ty-note"></div>
-    </div>
-  </div>
+<figure>
+  <div class="actions"><button class="primary" data-play="cvDate">▶ 재생</button><button data-reset="cvDate">처음으로</button></div>
+  <canvas id="cvDate" role="img" aria-label="DATE를 씌운 조건과 반열린 구간의 읽는 범위 비교"></canvas>
+  <div class="readout" id="cvDate-r"></div>
+  <figcaption>위는 <code>DATE()</code>를 씌운 쿼리, 아래는 같은 뜻을 <code>&gt;= '2025-06-15' AND &lt; '2025-06-16'</code>로 쓴 쿼리예요. <span class="tag fig">그림</span></figcaption>
+</figure>
 
-  <div class="card"><h3>어디서 ALL 로 넘어가나 — 날짜 범위 슬라이더 <span class="badge real">실측</span></h3>
-    <div class="slider-row">
-      <span class="hint">1일</span><input type="range" id="tp-r" min="0" max="4" step="1" value="0"><span class="hint">1년</span>
-    </div>
-    <div style="display:flex; gap:16px; align-items:center; flex-wrap:wrap; margin-bottom:8px">
-      <b id="tp-label">1일</b><span class="plan-chip range" id="tp-chip">range</span>
-      <span class="mono" id="tp-rows">rows 441</span>
-    </div>
-    <div class="bar-track" style="height:22px"><div class="bar-fill" id="tp-bar" style="width:0"></div></div>
-    <div class="hint" style="margin-top:4px">막대 = EXPLAIN rows 추정 / 전체 50만 행 · <code>SELECT *</code> 기준</div>
-    <div class="note" id="tp-note"></div>
-  </div>
+<div class="reveal" id="r1">
+  <div class="kicker">실제로 돌려 본 결과 <span class="tag real">실측</span></div>
+  <div class="big"><span class="bad">약 50만</span> 항목</div>
+  <p data-verdict></p>
+</div>
 
-  <div class="card"><h3>반년치 SUM(amount) — 옵티마이저 트레이스의 비용 <span class="badge real">실측</span></h3>
-    <div class="bars" id="tp-cost"></div>
-    <div class="note">트레이스: <code>range_scan_alternatives</code> → idx_orders_date rows 173,610 cost 60763.8,
-      <code>"chosen": false, "cause": "cost"</code>. <code>Last_query_cost</code> 도 기본 50375.8 vs FORCE INDEX 78124.8.
-      실제 시간도 풀 스캔이 빨랐다(0.14 s vs 0.23 s) — 이번엔 옵티마이저가 옳았다.</div>
-  </div>
-</section>
+<p>왜 그럴까요? <span class="mark">인덱스는 컬럼의 <b>원래 값</b> 순서로 정렬돼 있어요.</span> 원래 값으로 묻는 범위 조건이면 나무를 타고 시작점을 찾은 뒤, 끝날 때까지 옆으로 훑으면 돼요. 그런데 컬럼에 함수를 씌우면 옵티마이저는 그 순서를 쓸 수 있는지 알아보지 못해요. 사실 <code>DATE()</code>는 순서를 지키는 함수인데도요. 그래서 항목마다 <code>DATE()</code>를 계산해 보며 전부 읽어요.</p>
+<p>고치는 법은 하나예요. <b>컬럼은 그대로 두고, 상수 쪽을 바꿔요.</b></p>
 
-<!-- ============================ TAB 3: LATERAL ============================ -->
-<section class="panel" id="p-lat" role="tabpanel" hidden>
-  <div class="why">
-    <div><h4>무엇을 확인하나</h4>
-      "상품마다 최근 주문 3건" 을 LATERAL 로 짜면 안쪽 쿼리가 <b>바깥 행 수만큼</b> 다시 실행된다
-      (<code>Materialize (invalidate on row from p)</code>, <code>loops=N</code>).
-      그래서 <b>시간 ≈ 바깥 행 수 × 한 번 도는 비용</b>. 현업 증상(70건 0.8초, 1,700건 20초)을 그대로 재현했다.
-      <span class="rb">04_lateral.sql · labs/04</span></div>
-    <div><h4>왜 이런 결과인가</h4>
-      한 번 도는 비용은 <b>안쪽이 어떤 인덱스를 타느냐</b>로 정해진다. 연결 컬럼 인덱스가 없으면 날짜 인덱스를 거꾸로
-      수천 행씩 훑고(A1), 있으면 250행 + 정렬(B), 복합 인덱스 + ORDER BY 에 연결 컬럼까지 넣으면 3행만 읽고 끝(C′).</div>
-  </div>
+<h3>같은 원리, 세 가지 모습</h3>
+<div class="multiples">
+  <figure>
+    <h3>① 함수 대신 반열린 구간</h3>
+    <p class="sub"><code>DATE(col) = 날짜</code> → <code>col &gt;= 날짜 AND col &lt; 다음날</code></p>
+    <canvas id="m1a" role="img" aria-label="함수 조건과 반열린 구간"></canvas>
+    <div class="result"><div><strong>0.15 → 0.01초</strong>같은 475건 <span class="tag real">실측</span></div></div>
+    <p class="cost"><b>대가</b> — 없어요. 쿼리만 고치면 돼요. <code>BETWEEN … 23:59:59</code>는 소수점 초가 있는 컬럼에서 경계가 새니 반열린 구간이 정석이에요.</p>
+  </figure>
+  <figure>
+    <h3>② LIKE는 앞이 고정돼야</h3>
+    <p class="sub"><code>LIKE 'ORD20251201%'</code>는 시작점이 있지만 <code>LIKE '%0012345'</code>는 없어요.</p>
+    <canvas id="m1b" role="img" aria-label="LIKE 접두어와 앞 퍼센트"></canvas>
+    <div class="result"><div><strong>0.25초</strong>앞 %: 전부 읽기 <span class="tag real">실측</span></div></div>
+    <p class="cost"><b>대가</b> — 뒤쪽 검색이 꼭 필요하면 아는 앞부분 조건을 하나 더 붙여요(주문번호의 날짜 등). 그래도 안 되면 FULLTEXT 같은 다른 도구를 검토해요.</p>
+  </figure>
+  <figure>
+    <h3>③ 복합 인덱스는 순서가 중요해요</h3>
+    <p class="sub">12월의 CANCEL 건수. <code>(status, date)</code>와 <code>(date, status)</code>로 비교해요.</p>
+    <canvas id="m1c" role="img" aria-label="복합 인덱스 컬럼 순서 비교"></canvas>
+    <div class="result"><div><strong>529 → 13,733</strong>읽은 항목 <span class="tag real">실측</span></div></div>
+    <p class="cost"><b>규칙</b> — 같다(=) 조건 컬럼을 앞에, 범위 컬럼을 뒤에 둬요. 범위 뒤의 컬럼은 "찾기"가 아니라 "거르기"에만 쓰여요.</p>
+  </figure>
+</div>
+<p class="small muted">실무에서는 — EXPLAIN 다음에 <code>SHOW WARNINGS</code>도 봐요. <code>1739</code>가 보이면 형 변환 때문에 인덱스를 못 쓰는 중이에요.</p>
 
-  <div class="presets" id="lat-n"><span class="hint">바깥 행 수</span></div>
-  <div class="presets" id="lat-v"><span class="hint">방식</span></div>
+<details>
+  <summary>세부 — 숫자의 출처와 다른 패턴</summary>
+  <ul>
+    <li><b>"약 50만 항목"</b>: <code>type=index</code>, EXPLAIN rows 498,138(짐작)이에요. 실제 테이블은 500,000건이에요. 고친 쿼리는 range 475(짐작)이고 실제 시간은 0.15초 → 0.01초예요. (labs/03 패턴 1, concept §1)</li>
+    <li>"하루"의 rows가 곳곳에서 달라요. 위 type 그림의 471은 2025-12-01, 이 장의 475는 06-15, 2장의 441은 06-01이에요.</li>
+    <li><b>함수 인덱스</b>(8.0.13+): <code>CREATE INDEX … ((DATE(order_date)))</code>를 만들면 ref 475가 돼요. 쿼리 식과 인덱스 식이 글자 그대로 같아야 쓰여요. <code>LIKE '%@kakao.com'</code>은 ALL 20,091이고, 인덱스와 같은 식은 ref 5,000이에요.</li>
+    <li><b>형 변환</b>: 문자 컬럼 <code>phone = 01071974160</code>(숫자)은 ALL 20,091, <code>'01071974160'</code>(문자)은 ref 1이에요. 결과도 틀릴 수 있어요(<code>'010-1234-5678' = 10</code>이 참). 경고는 이렇게 나와요.
+      <pre class="warn">Warning 1739  Cannot use ref access on index 'idx_customer_phone'
+              due to type or collation conversion on field 'phone'</pre></li>
+    <li><b>LIKE</b>: 앞 고정 range 471, 앞 % 전부 읽기 0.25초. <code>'ORD20251221%' AND LIKE '%0012345'</code>처럼 앞 조건을 붙이면 range 465예요.</li>
+    <li><b>복합 인덱스</b>: <code>Handler_read_next</code>(인덱스를 따라 읽은 횟수)가 529 vs 13,733이에요. 옵티마이저도 <code>(status, date)</code>를 골랐어요(<code>key_len 47</code>). (labs/02 §4)</li>
+    <li><b>다른 테이블 컬럼끼리 OR</b>: 1.39초 → UNION으로 쪼개면 0.00초. (labs/03 패턴 6)</li>
+  </ul>
+</details>
 
-  <div class="split">
-    <div class="card"><h3>바깥 행 <span id="lat-nlbl">70</span>개일 때 — 전체 시간 <span class="badge real">실측</span></h3>
-      <div class="bars" id="lat-bars"></div>
-      <div class="hint" style="margin-top:6px">막대는 로그 눈금이 아니라 그대로 — A1 이 얼마나 튀는지 보자</div>
-      <h3 style="margin-top:14px">루프 시뮬레이션 <span class="badge sim">시뮬레이션</span></h3>
-      <div class="controls" style="margin-bottom:6px">
-        <button class="btn primary" id="lat-play">▶ 루프 돌리기</button>
-        <span class="hint mono" id="lat-clock">loops 0 / 70</span>
-      </div>
-      <canvas id="lat-cv"></canvas>
-    </div>
-    <div class="card"><h3 id="lat-vt">방식</h3>
-      <pre class="out" id="lat-plan"></pre>
-      <div class="note" id="lat-note"></div>
-    </div>
-  </div>
-</section>
+<!-- ═════════════ 2장 ═════════════ -->
+<h2 id="worse" data-short="② 나쁘게 읽기"><span class="step">2장</span>인덱스를 타면 늘 빠를까요?</h2>
+<p>이번에는 반년치(2025-01~06, <b>82,652건</b>) 매출 합계를 구해요.</p>
+<pre>SELECT COUNT(*), SUM(<mark>amount</mark>) FROM orders
+WHERE order_date &gt;= '2025-01-01' AND order_date &lt; '2025-07-01';</pre>
+<p>날짜 인덱스가 있는데도 옵티마이저는 <code>type=ALL</code>, 테이블 전부 읽기를 골랐어요. 인덱스를 억지로 쓰게(<code>FORCE INDEX</code>) 하면 빨라질까요?</p>
+<div class="choices" id="p2">
+  <button data-v="fast">확실히 빨라진다 — 인덱스니까</button>
+  <button data-v="same">비슷하다</button>
+  <button data-v="slow">오히려 느려진다</button>
+</div>
+<p class="readout" id="p2n">하나를 골라 두면, 아래 세 단계를 본 뒤 결과와 비교해 드려요.</p>
 
-<!-- ============================ TAB 4: CTE ============================ -->
-<section class="panel" id="p-cte" role="tabpanel" hidden>
-  <div class="why">
-    <div><h4>무엇을 확인하나</h4>
-      CTE 는 <b>병합(merge)</b>되면 그냥 인라인 뷰처럼 풀려서 원래 테이블의 인덱스를 쓴다.
-      <b>구체화(materialize)</b>되면 결과를 임시 테이블로 한 번 만들고, 그 뒤로는 원래 인덱스 대신
-      자동 인덱스 <code>&lt;auto_key0&gt;</code> 와 정렬로 버틴다.
-      <span class="rb">05_cte.sql · labs/05</span></div>
-    <div><h4>왜 이런 결과인가</h4>
-      구체화는 "한 번 만드는 고정 비용" + "매 루프 auto_key 조회·정렬" 이다.
-      바깥 행이 적을수록 고정 비용이 상대적으로 커서 손해가 크다(70행에서 36배).
-      CTE 는 가독성 도구이지 성능 도구가 아니다 — 계획은 EXPLAIN 으로 확인한다.</div>
-  </div>
+<figure id="figWorse">
+  <canvas id="cvWorse" role="img" aria-label="커버링, 테이블 왕복, 풀 스캔 세 단계"></canvas>
+  <div class="readout" id="worseR"></div>
+  <figcaption>반년은 3년치 데이터의 6분의 1이에요. 테이블은 PK 순서라서, 같은 날짜의 주문이 테이블에서는 여기저기 흩어져 있어요. <span class="tag fig">그림</span></figcaption>
+</figure>
 
-  <div class="controls">
-    <button class="btn sel" id="cte-m">병합 (기본)</button>
-    <button class="btn" id="cte-x">NO_MERGE(recent) — 구체화</button>
-  </div>
-  <div class="card" style="padding:10px">
-    <svg id="cte-svg" viewBox="0 0 1060 300" role="img" aria-label="CTE 병합과 구체화"></svg>
-  </div>
-  <div class="split even">
-    <div class="card"><h3>실측 — LATERAL 안의 CTE <span class="badge real">실측</span></h3>
-      <div class="bars" id="cte-bars"></div>
-      <div class="note warn">힌트는 <b>읽는 쪽 쿼리 블록</b>에서 <b>별칭</b>으로 건다. 위치나 이름이 틀리면
-        에러 없이 Warning 3128 만 남기고 무시된다 — EXPLAIN 후 SHOW WARNINGS.</div>
-    </div>
-    <div class="card"><h3 id="cte-pt">계획 (FORMAT=TREE 요약)</h3>
-      <pre class="out" id="cte-plan"></pre>
-    </div>
-  </div>
-</section>
+<div class="reveal" id="r2">
+  <div class="kicker">세 번씩 돌려 본 결과 <span class="tag real">실측 · 3회</span></div>
+  <div class="big"><span class="bad">0.17~0.20초</span></div>
+  <p data-verdict></p>
+</div>
 
-<!-- ============================ TAB 5: fan-out ============================ -->
-<section class="panel" id="p-fan" role="tabpanel" hidden>
-  <div class="why">
-    <div><h4>무엇을 확인하나</h4>
-      "주소도 같이 보자" 며 1:N 테이블을 조인하는 순간, 주문 한 건이 <b>주소 개수만큼 복제</b>되고
-      SUM · COUNT 가 부푼다. 에러도 경고도 없다. 결과가 그럴듯해서 더 위험하다.
-      <span class="rb">06_know_your_table.sql · labs/06</span></div>
-    <div><h4>왜 이런 결과인가</h4>
-      조인은 "짝이 맞는 모든 조합"을 만든다. customer_address 의 한 행은 고객이 아니라 <b>배송지</b>다
-      (PK = address_id, customer_id 는 UNIQUE 아님). 테이블을 처음 보면 <code>COUNT(*)</code> vs
-      <code>COUNT(DISTINCT 키)</code> 부터 비교한다.</div>
+<p>무작위 왕복 한 번은 옆 칸을 훑는 것보다 비싸요. 조금 읽을 때는 인덱스가 이겨요. 많이 읽을수록 왕복 값이 쌓이다가, 어느 지점에서 테이블을 통째로 훑는 쪽에 역전돼요. 기간을 넓혀 가며 옵티마이저가 실제로 무엇을 골랐는지 볼게요.</p>
+<figure>
+  <div class="seg" id="segPeriod">
+    <button data-v="0" aria-pressed="true">하루</button><button data-v="1">한 달</button><button data-v="2">3개월</button><button data-v="3">1년</button>
   </div>
+  <canvas id="cvPeriod" role="img" aria-label="기간에 따른 옵티마이저의 선택"></canvas>
+  <div class="readout" id="periodR"></div>
+  <figcaption>3개월까지는 range(인덱스 + 왕복), 1년은 ALL(테이블 훑기)이었어요. 경계는 대략 15~35% 사이 어딘가예요. 정해진 숫자는 없고, 행 크기와 통계에 따라 옵티마이저가 그때그때 계산해요. (labs/02 §3) <span class="tag real">실측 · 계획</span></figcaption>
+</figure>
 
-  <div class="controls">
-    <button class="btn primary" id="fan-play">▶ 조인하기</button>
-    <button class="btn" id="fan-fix">고침: is_default = 1</button>
-    <button class="btn" id="fan-reset">↺ 처음으로</button>
-    <span class="hint">예시 데이터 <span class="badge sim">시뮬레이션</span></span>
-  </div>
-  <div class="card">
-    <div class="tbls">
-      <table id="fan-o"><caption>orders</caption>
-        <tr><th>order_id</th><th>customer</th><th>amount</th></tr>
-        <tr data-c="7"><td>101</td><td>7</td><td>10,000</td></tr>
-        <tr data-c="9"><td>102</td><td>9</td><td>20,000</td></tr>
-      </table>
-      <table id="fan-a"><caption>customer_address</caption>
-        <tr><th>addr_id</th><th>customer</th><th>default</th></tr>
-        <tr data-c="7" data-d="1"><td>11</td><td>7</td><td>1</td></tr>
-        <tr data-c="7" data-d="0"><td>12</td><td>7</td><td>0</td></tr>
-        <tr data-c="7" data-d="0"><td>13</td><td>7</td><td>0</td></tr>
-        <tr data-c="9" data-d="1"><td>14</td><td>9</td><td>1</td></tr>
-      </table>
-      <table id="fan-r"><caption>조인 결과</caption>
-        <tr><th>order_id</th><th>addr_id</th><th>amount</th></tr>
-      </table>
-    </div>
-    <div class="sum-line" id="fan-sum">원래 SUM(amount) = 30,000 (주문 2건)</div>
-  </div>
+<h3>그럼 어떻게 하나요</h3>
+<div class="multiples">
+  <figure>
+    <h3>① 커버링</h3>
+    <p class="sub">필요한 컬럼이 인덱스에 다 있으면 테이블에 안 가요. PK는 모든 인덱스에 원래 들어 있어요.</p>
+    <canvas id="m2a" role="img" aria-label="커버링 인덱스"></canvas>
+    <div class="result"><div><strong>0.04초</strong>COUNT(*), MAX(order_id) <span class="tag real">실측</span></div></div>
+    <p class="cost"><b>대가</b> — 컬럼을 인덱스에 늘리면 인덱스가 커지고, INSERT · UPDATE마다 그 나무도 고쳐야 해요.</p>
+  </figure>
+  <figure>
+    <h3>② 범위를 좁히기</h3>
+    <p class="sub">질문 자체를 좁혀요. 한 달이면 옵티마이저도 range를 골라요.</p>
+    <canvas id="m2b" role="img" aria-label="좁은 범위"></canvas>
+    <div class="result"><div><strong>range</strong>한 달 <span class="tag real">실측 · 계획</span></div></div>
+    <p class="cost"><b>대가</b> — 화면 · 요구사항을 협의해야 해요. 그래도 현장에서 가장 먼저 할 일이에요.</p>
+  </figure>
+  <figure>
+    <h3>③ 풀 스캔 그대로</h3>
+    <p class="sub">반년처럼 넓으면 순서대로 훑는 쪽이 나아요.</p>
+    <canvas id="m2c" role="img" aria-label="풀 스캔"></canvas>
+    <div class="result"><div><strong>0.13~0.16초</strong>옵티마이저의 선택 <span class="tag real">실측</span></div></div>
+    <p class="cost"><b>대가</b> — 테이블이 버퍼 풀보다 크면 디스크를 읽어야 해서 이 판단의 값이 달라져요.</p>
+  </figure>
+</div>
+<p>인덱스 강제는 처방이 아니에요. "인덱스가 있는데 왜 ALL이죠?"는 대개 <b>넓은 범위 × 테이블 왕복</b> 때문이에요.</p>
 
-  <div class="card"><h3>실측 — 2025년 12월 주문 <span class="badge real">실측</span></h3>
-    <div class="bars" id="fan-bars"></div>
-    <table class="mini">
-      <tr><th>쿼리</th><th>건수</th><th>합계</th></tr>
-      <tr><td>orders 만</td><td class="num">13,733</td><td class="num">1,384,932,800</td></tr>
-      <tr><td>+ JOIN customer_address</td><td class="num" style="color:var(--danger)">27,451</td><td class="num" style="color:var(--danger)">2,771,839,700</td></tr>
-      <tr><td>SUM(DISTINCT amount) 로 "때우기"</td><td class="num">—</td><td class="num" style="color:var(--danger)">199,922,300</td></tr>
-      <tr><td>고침 1: <code>AND a.is_default = 1</code></td><td class="num">13,733</td><td class="num">1,384,932,800</td></tr>
-      <tr><td>고침 2: 양쪽을 고객 단위로 먼저 집계</td><td class="num">고객 9,876</td><td class="num">1,384,932,800</td></tr>
-      <tr><td>고침 3: <code>EXISTS</code></td><td class="num">13,733</td><td class="num">1,384,932,800</td></tr>
+<details>
+  <summary>세부 — 옵티마이저는 어떻게 계산했나 (비용 그래프)</summary>
+  <p>옵티마이저 트레이스(labs/08 §4-2)에 두 후보의 비용이 남아 있어요. 풀 스캔은 50,377.9(497,908행), 인덱스는 60,763.8(짐작 173,610행)이에요. 인덱스 쪽은 행당 약 0.35라서, 행 수에 비례하는 직선으로 그렸어요. <span class="tag calc">계산</span></p>
+  <div id="costChart"></div>
+  <p class="small">두 선은 <b>짐작 행 수</b> 약 14.4만(테이블의 29%)에서 만나요. <span class="tag calc">계산</span> 3개월 이하는 모두 직선이 더 낮아 range였고, 반년은 더 높아 ALL이었어요. 1년은 range 짐작치가 기록에 없어서 그래프에서 뺐어요.</p>
+  <ul>
+    <li><b>짐작 vs 실제</b>: 반년의 짐작은 173,610행인데 실제는 82,652건이에요. 넓은 범위에서는 짐작이 2배 남짓 크게 나왔어요. 그래서 이 그래프의 가로축은 "짐작한 행 수"예요. 실제 행 수로 따지면 경계는 더 낮을 수 있어요.</li>
+    <li><code>Last_query_cost</code>: 옵티마이저 선택 50,375.8 · 0.14초, FORCE INDEX 78,124.8 · 0.23초(labs/08 §4-1). 78,124.8은 60,763.8에 행 평가 비용 0.1 × 173,610을 한 번 더 더한 값과 같아요. <span class="tag calc">계산</span></li>
+    <li>인덱스도 공간이에요. PRIMARY(= 테이블) 36.6MB에 보조 인덱스 넷이 26.6 · 18.5 · 16.5 · 16.5MB예요. (labs/02 §5)</li>
+    <li>Oracle · PostgreSQL은 인덱스가 행의 물리 주소를 들고 있어서 바로 가요. InnoDB는 PK를 들고 PK 나무를 한 번 더 내려가요. 그래서 InnoDB에서는 커버링의 가치가 더 커요.</li>
+  </ul>
+</details>
+
+<!-- ═════════════ 3장 ═════════════ -->
+<h2 id="loop" data-short="③ 여러 번 읽기"><span class="step">3장</span>목록이 70건에서 1,700건이 되면?</h2>
+<p>현장에서 실제로 있었던 일이에요. 상품 목록 쿼리에 "상품마다 최근 주문 3건"을 붙였더니, <b>목록 70건에 0.8초</b>가 걸렸어요. <a class="tag lit" href="labs/04-lateral.md">문헌 · 현장 보고</a></p>
+<pre>SELECT p.*, r.* FROM product p
+JOIN <mark>LATERAL</mark> (SELECT … FROM orders o
+              WHERE o.product_id = p.product_id
+              ORDER BY o.order_date DESC LIMIT 3) r ON TRUE
+WHERE p.product_id &lt;= @n;</pre>
+<p><b>LATERAL</b>은 "바깥 행 한 줄마다 안쪽 쿼리를 한 번씩 다시 실행해요"라는 뜻이에요. 안쪽은 최신 순으로 3건만 원하니까, 날짜 인덱스를 <b>최신부터 거꾸로</b> 읽으며 이 상품 주문인지 확인해요.</p>
+<p>목록이 1,700건이 되면 몇 초가 걸릴까요?</p>
+<div class="choices" id="p3">
+  <button data-v="1">1초 안팎 — 3건씩만 가져오니까</button>
+  <button data-v="3">2~3초</button>
+  <button data-v="20">20초쯤</button>
+</div>
+<p class="readout" id="p3n">하나를 골라 두고 아래에서 1,700건을 돌려 보세요.</p>
+
+<figure>
+  <div class="actions"><button class="primary" id="lp70">▶ 70건</button><button class="primary" id="lp1700">▶ 1,700건</button><button data-reset="cvLoop">처음으로</button></div>
+  <canvas id="cvLoop" role="img" aria-label="바깥 목록 한 줄마다 안쪽 쿼리가 반복되는 모습"></canvas>
+  <div class="readout" id="cvLoop-r"></div>
+  <figcaption>왼쪽은 바깥 목록이에요. 한 칸에 불이 들어올 때마다 오른쪽 안쪽 쿼리가 한 번 돌아요. 오른쪽 띠는 최신 쪽만 크게 키운 것이고, 칸 1개는 약 200항목이에요. 화면 속 시간은 실측에 비례하되 줄였어요. <span class="tag model">모형</span></figcaption>
+</figure>
+
+<div class="reveal" id="r3">
+  <div class="kicker">1,700건으로 돌려 본 결과 <span class="tag real">실측</span></div>
+  <div class="big"><span class="bad">24.29초</span></div>
+  <p data-verdict></p>
+</div>
+
+<p>시간은 <b>바깥 행 수 × 안쪽 한 번의 비용</b>이에요. 파란 숫자를 끌어 보세요.</p>
+<p class="sentence">바깥 목록이 <span class="knob" id="kN" data-values="70,500,1700" data-label="바깥 행 수">1700</span>건이고, 안쪽 한 번에 <span class="knob" id="kP" data-values="14,0.55,0.07" data-label="안쪽 1회 비용">14</span>씩 걸리면 → 약 <b id="kOut"></b> <span class="tag calc">계산</span></p>
+<p class="verdict" id="kVer"></p>
+<pre>-> Table scan on r  (actual time=0.772..0.772 rows=3 <mark>loops=70</mark>)
+    -> Materialize (invalidate on row from p)  (actual time=0.77..0.77 rows=3 <mark>loops=70</mark>)</pre>
+<p class="small muted"><code>EXPLAIN ANALYZE</code>에서 <code>loops</code>가 바깥 건수와 같은 줄을 찾으면 돼요. 1회 0.77ms × 70 ≈ 54ms였고, 맨 위 줄의 실제 시간 54.5ms와 맞았어요. (labs/04 §1, B 상태)</p>
+
+<h3>안쪽 한 번을 줄이는 네 가지</h3>
+<p>같은 틀에서 안쪽만 바꿨어요. 띠의 칸 1개는 약 200항목으로 네 칸 모두 같아요. <span class="wait"><b>노란 덩어리</b></span>는 정렬처럼 결과를 내기 전에 먼저 치르는 일이에요.</p>
+<div class="multiples cols-4">
+  <figure>
+    <h3>A1 · 지금 상태</h3>
+    <p class="sub">상품 컬럼 인덱스가 없어서 날짜 인덱스를 거꾸로 훑어요.</p>
+    <canvas id="m3a" role="img" aria-label="A1 안쪽 한 번"></canvas>
+    <div class="result"><div><strong>24.29초</strong>1,700건 <span class="tag real">실측</span></div></div>
+    <p class="cost">한 번에 약 6천 항목을 읽어야 3건이 나와요.</p>
+  </figure>
+  <figure>
+    <h3>B · (product_id)</h3>
+    <p class="sub">이 상품 주문만 읽고 정렬해서 3건.</p>
+    <canvas id="m3b" role="img" aria-label="B 안쪽 한 번"></canvas>
+    <div class="result"><div><strong>0.99초</strong>1,700건 <span class="tag real">실측</span></div></div>
+    <p class="cost"><b>대가</b> — 한 번에 약 250항목 + 정렬. 여전히 건수에 정비례해요.</p>
+  </figure>
+  <figure>
+    <h3>C′ · 복합 + ORDER BY 한 줄</h3>
+    <p class="sub"><code>(product_id, order_date)</code> 인덱스를 거꾸로 3건만.</p>
+    <canvas id="m3c" role="img" aria-label="C 프라임 안쪽 한 번"></canvas>
+    <div class="result"><div><strong>0.13초</strong>1,700건 <span class="tag real">실측</span></div></div>
+    <p class="cost"><b>대가</b> — 인덱스 12.5MB, INSERT마다 갱신. 그리고 <b>쿼리 수정이 꼭 함께</b> 가야 해요(아래).</p>
+  </figure>
+  <figure>
+    <h3>D · ROW_NUMBER()</h3>
+    <p class="sub">반복을 없애고, 대상 주문 전부에 번호를 매겨 3건씩 남겨요.</p>
+    <canvas id="m3d" role="img" aria-label="D 반복 없이 한 번에 정렬"></canvas>
+    <div class="result"><div><strong>1.36초</strong>1,700건 <span class="tag real">실측</span></div></div>
+    <p class="cost"><b>대가</b> — 42만여 행을 한 번에 정렬해요. 그룹마다 3건만 필요한 이 경우엔 불리해요.</p>
+  </figure>
+</div>
+<p>C′에서 인덱스만 만들면 정렬이 그대로 남아요. MySQL 8.0 옵티마이저는 바깥 값으로 찾을 때 "이 인덱스 순서가 곧 정렬 순서"라는 걸 알아보지 못하거든요. <code>ORDER BY o.product_id DESC, o.order_date DESC</code>로 인덱스와 모양을 맞춰 주면 알아봐요. 안쪽에서 <code>product_id</code>는 어차피 한 값이라 결과 순서는 똑같아요.</p>
+<p>A1(24.29초)에서 C′(0.13초)까지 <b>약 190배</b>예요. <span class="tag calc">계산</span> 그래서 인덱스를 제안할 때는 <span class="mark">"인덱스 + 쿼리 수정"을 한 세트로</span>, 전후 <code>EXPLAIN ANALYZE</code>와 함께 내요.</p>
+
+<h3>직접 해 보기</h3>
+<figure>
+  <p>바깥 <span class="knob" id="xN" data-values="70,500,1700" data-label="바깥 건수" data-hint="no">500</span>건 ·
+    <span class="seg" id="xM"><button data-v="A1" aria-pressed="true">A1</button><button data-v="B">B</button><button data-v="C">C′</button><button data-v="D">D</button></span></p>
+  <div class="actions"><button class="primary" data-play="cvX">▶ 재생</button><button data-speed="cvX">2배속</button></div>
+  <canvas id="cvX" role="img" aria-label="바깥 건수와 방식을 고른 루프 모형"></canvas>
+  <div class="readout" id="cvX-r"></div>
+  <figcaption id="xCap"></figcaption>
+</figure>
+<p class="small muted">실무에서는 — 시간이 건수에 비례하면 LATERAL뿐 아니라 SELECT 절의 스칼라 서브쿼리, 상관 서브쿼리, 행마다 부르는 함수도 같은 모양이에요.</p>
+
+<details>
+  <summary>세부 — 측정 표, 원인 가르는 절차, CTE의 함정</summary>
+  <table>
+    <tr><th>방식</th><th class="r">70건</th><th class="r">500건</th><th class="r">1,700건</th><th class="r">1회 비용</th><th class="r">1회 읽는 행</th></tr>
+    <tr><td>A1 날짜 역순</td><td class="r">0.98초</td><td class="r">6.57초</td><td class="r">24.29초</td><td class="r">약 14ms</td><td class="r">약 5,900~6,500</td></tr>
+    <tr><td>B 연결 컬럼</td><td class="r">0.06초</td><td class="r">0.40초</td><td class="r">0.99초</td><td class="r">0.6~0.8ms</td><td class="r">약 250 + 정렬</td></tr>
+    <tr><td>C′ 복합 + 수정</td><td class="r">0.02초</td><td class="r">0.05초</td><td class="r">0.13초</td><td class="r">약 0.07ms</td><td class="r">3</td></tr>
+    <tr><td>D ROW_NUMBER</td><td class="r">0.06초</td><td class="r">-</td><td class="r">1.36초</td><td class="r" colspan="2">반복 없음 · 425,090행 정렬</td></tr>
+  </table>
+  <p class="small">A2(쓸 인덱스가 전혀 없음)는 10건 1.76초, 30건 5.38초, 1회 약 175ms였어요. 위 끌기 숫자의 B 값 0.55ms는 1,700건에서 잰 1회 비용이에요(labs/04 §5). (labs/04 §2~4)</p>
+  <p><b>"원래 쿼리 탓인가, 내가 붙인 부분 탓인가" 가르는 순서</b> (labs/04 §5)</p>
+  <ol>
+    <li>붙인 부분을 뺀 원래 쿼리를 재요(t0). 이 실습은 0.00초였어요.</li>
+    <li>붙인 쿼리를 재요(t1). 0.95초였으니 붙인 부분이 99.9%예요.</li>
+    <li>건수를 2~3단계로 바꿔 재요. 정비례하면 반복되는 부분이 있어요. 기울기가 1회 비용이에요(약 0.57ms).</li>
+    <li><code>EXPLAIN ANALYZE</code>에서 <code>loops</code> = 바깥 건수인 줄을 찾아 그 1회 비용을 줄여요.</li>
+  </ol>
+  <p><b>CTE(WITH)로 감싸면?</b> (labs/05 §3~4) CTE가 바깥 쿼리에 녹아들면(<b>병합</b>) 손해가 없어요. 그런데 결과를 임시 테이블로 따로 만들면(<b>구체화</b>) 원래 인덱스와 끊어져요. GROUP BY · UNION ALL이 있거나 <code>NO_MERGE</code> 힌트를 주면 구체화돼요. 70건 기준으로 병합은 0.01초, 구체화는 0.41초였어요. 7월 이후 주문 83,382행으로 임시 테이블을 한 번 만들고, 루프마다 42행을 찾아 다시 정렬했거든요. UNION ALL CTE는 0.58초였어요. 처방은 CTE를 작은 목록 쪽에 두는 거예요. 1,700건에서 0.16초였어요. 구체화 비용은 건수와 상관없이 0.36~0.41초쯤 고정으로 붙어요.</p>
+  <p class="small">PostgreSQL은 <code>(product_id, order_date)</code> 인덱스만 있으면 LATERAL 안에서도 대개 바로 거꾸로 읽어요. ORDER BY 우회는 MySQL 8.0의 특성이에요.</p>
+</details>
+
+<!-- ═════════════ 4장 ═════════════ -->
+<h2 id="est" data-short="추정이 틀리면"><span class="step">4장</span>옵티마이저의 짐작이 틀리면 어떻게 될까요?</h2>
+<p>조인할 때 먼저 읽는 테이블을 <b>드라이빙 테이블</b>이라고 해요. 바깥이 작을수록 안쪽을 덜 찾아가니 유리해요. 옵티마이저는 "어느 쪽이 작을지"를 <b>짐작</b>해서 정해요.</p>
+<p>일반 등급(<code>grade='N'</code>) 고객의 환불(<code>status='REFUND'</code>) 주문 합계를 구해요. 두 컬럼 다 인덱스가 없어요. 근거가 없으면 옵티마이저는 '같다' 조건을 대충 10%로 쳐요. 그래서 실제로는 85%인 N 등급 고객 수를 <b>8배 적게</b> 짐작했어요. 결과가 틀릴까요, 느려질까요?</p>
+<div class="choices" id="p4">
+  <button data-v="wrong">결과가 틀린다</button>
+  <button data-v="slow">결과는 맞고 느려진다</button>
+  <button data-v="both">둘 다</button>
+  <button data-v="none">아무 일 없다</button>
+</div>
+<p class="readout" id="p4n">하나를 골라 두고 아래 단계를 넘겨 보세요.</p>
+
+<figure id="figEst">
+  <canvas id="cvEst" role="img" aria-label="조인 순서와 찾아가기 횟수"></canvas>
+  <figcaption>왼쪽이 먼저 읽는 테이블, 오른쪽이 찾아가는 테이블이에요. 화살표 1개 ≈ 찾아가기 1,000번이에요. 점선은 옵티마이저가 짐작한 그림이에요. <span class="tag fig">그림</span></figcaption>
+</figure>
+
+<div class="reveal" id="r4">
+  <div class="kicker">같은 쿼리, 같은 결과 4,171건 <span class="tag real">실측</span></div>
+  <div class="big"><span class="bad">1.15</span> → <span class="ok">0.17초</span></div>
+  <p data-verdict></p>
+</div>
+
+<p><b>히스토그램</b>은 값마다 몇 %인지 세어 둔 통계예요. 인덱스가 아니라서 찾기에는 안 쓰이고 짐작에만 쓰여요. 짐작이 어떻게 계산되는지 끌어 보세요.</p>
+<p class="sentence">N 등급 비율을 <span class="knob" id="kF" data-values="10,25,50,84.85" data-label="짐작 비율">10</span>로 짐작하면 → 고객 20,114명(짐작한 테이블 크기) × 그 비율 = <b id="kFo"></b>, orders 찾아가기도 그만큼이라고 계산해요. <span class="tag calc">계산</span></p>
+<p class="verdict" id="kFv"></p>
+
+<h3>세 가지 상태</h3>
+<div class="multiples">
+  <figure>
+    <h3>히스토그램 없음</h3>
+    <p class="sub">고객 먼저 → N 고객마다 주문 25건씩 찾아가기.</p>
+    <canvas id="m4a" role="img" aria-label="히스토그램 없음"></canvas>
+    <div class="result"><div><strong>1.15초</strong><span class="tag real">실측</span></div></div>
+    <p class="cost">짐작 10%가 순서를 잘못 고르게 했어요.</p>
+  </figure>
+  <figure>
+    <h3>히스토그램 있음</h3>
+    <p class="sub">주문 먼저 훑기 → 환불 건마다 고객 1명.</p>
+    <canvas id="m4b" role="img" aria-label="히스토그램 있음"></canvas>
+    <div class="result"><div><strong>0.17초</strong><span class="tag real">실측</span></div></div>
+    <p class="cost"><b>대가</b> — 자동으로 갱신되지 않아요. 만들 때 테이블을 읽어서 운영에서는 DBA와 협의해요.</p>
+  </figure>
+  <figure>
+    <h3>있음 + 힌트로 옛 순서</h3>
+    <p class="sub"><code>/*+ JOIN_ORDER(c, o) */</code>로 고객 먼저를 강제했어요.</p>
+    <canvas id="m4c" role="img" aria-label="힌트로 옛 순서 강제"></canvas>
+    <div class="result"><div><strong>1.21초</strong><span class="tag real">실측</span></div></div>
+    <p class="cost"><b>대가</b> — 힌트는 "쓴 시점의 데이터"에 고정돼요. 분포가 바뀌면 발목을 잡아요.</p>
+  </figure>
+</div>
+<p>그래서 처방 순서는 <b>① 쿼리 고치기 → ② 통계 고치기 → ③ 근거를 붙여 인덱스 제안 → ④ 힌트</b>예요. 힌트를 쓴다면 왜 썼는지 주석으로 남겨요.</p>
+<p class="small muted">실무에서는 — EXPLAIN의 짐작(<code>rows × filtered</code>)과 실제 건수가 10배 이상 다르면 통계를 의심해요. <code>filtered 10.00</code>처럼 딱 떨어지는 값은 "근거 없음" 신호예요.</p>
+
+<details>
+  <summary>세부 — 히스토그램과 힌트의 함정</summary>
+  <ul>
+    <li>짐작: <code>grade='N'</code> filtered 10.00 → 2,011명, 실제 16,969명. 히스토그램을 만들자 filtered가 84.85(N), 1.02(REFUND)로 바뀌었어요. (labs/08 §1~3)</li>
+    <li>끌기 숫자를 84.85%로 두면 약 17,067명이 나와요. 실제 16,969명과 조금 다른 건 바탕인 20,114명이 짐작한 테이블 크기여서예요(실제 20,000명).</li>
+    <li>히스토그램 만들기: orders 5.25초, customer 1.25초. 값 종류가 적어서 값마다 정확한 비율(singleton)로 저장됐어요.</li>
+    <li>같은 원인: <code>status='REFUND'</code> 하나만 물어도 짐작 약 49,800건 vs 실제 4,969건이었어요. (labs/01 §2)</li>
+    <li>옵티마이저 힌트는 주석 문법이라, 이름이 틀려도 에러 없이 무시돼요. 힌트를 쓴 뒤에는 <code>SHOW WARNINGS</code>까지 봐요.
+      <pre class="warn">Warning 3128  Unresolved name `o`@`select#1` `idx_nope` for INDEX hint</pre></li>
+    <li>운영에서 처음 보는 무거운 SELECT는 <code>/*+ MAX_EXECUTION_TIME(200) */</code>로 상한을 걸 수 있어요(넘으면 ERROR 3024).</li>
+  </ul>
+</details>
+
+<!-- ═════════════ 5장 ═════════════ -->
+<h2 id="fan" data-short="빠른데 틀린 쿼리"><span class="step">5장</span>주소를 붙이면 합계는 어떻게 될까요?</h2>
+<p>마지막은 느린 쿼리가 아니라 <b>틀린 쿼리</b>예요. 요청은 "12월 매출 합계와 주문 건수, 고객 주소도 같이 보고 싶다"였어요.</p>
+<pre>SELECT COUNT(*), SUM(o.amount)
+FROM orders o <mark>JOIN customer_address a ON a.customer_id = o.customer_id</mark>
+WHERE o.order_date &gt;= '2025-12-01' AND o.order_date &lt; '2026-01-01';</pre>
+<p>그런데 고객 한 명에 주소가 여러 개일 수 있어요. 이런 관계를 <b>1:N</b>(하나에 여럿)이라고 해요. 합계는 어떻게 될까요?</p>
+<div class="choices" id="p5">
+  <button data-v="same">그대로</button>
+  <button data-v="down">줄어든다</button>
+  <button data-v="up">늘어난다</button>
+  <button data-v="err">에러가 난다</button>
+</div>
+<p class="readout" id="p5n">하나를 골라 두고 아래에서 조인을 한 줄씩 넘겨 보세요.</p>
+
+<figure id="figFan">
+  <div class="fan">
+    <table id="tO"><caption>orders (주문)</caption>
+      <tr><th>주문</th><th>고객</th><th class="r">금액</th></tr>
+      <tr><td>101</td><td>7</td><td class="r">10,000</td></tr>
+      <tr><td>102</td><td>9</td><td class="r">20,000</td></tr>
     </table>
-    <div class="note danger">SUM(DISTINCT) 는 "금액이 같은 다른 주문"까지 하나로 합친다 — 정답의 1/7 도 안 된다.
-      고객당 주소는 1~3개(평균 2.0)라 이 데이터에선 정확히 약 2배로 부풀었다.</div>
-  </div>
-</section>
-
-<!-- ============================ TAB 6: stats ============================ -->
-<section class="panel" id="p-stat" role="tabpanel" hidden>
-  <div class="why">
-    <div><h4>무엇을 확인하나</h4>
-      인덱스 없는 컬럼 조건(<code>grade='N'</code>, <code>status='REFUND'</code>)은 추정 근거가 없어
-      옵티마이저가 <b>10%</b> 로 가정한다. 히스토그램은 그 분포표를 만들어 준다 — 인덱스가 아니라 <b>통계</b>다.
-      <span class="rb">08_stats_hints.sql · labs/08</span></div>
-    <div><h4>왜 이런 결과인가</h4>
-      grade='N' 은 실제 85%(16,969명)인데 2,011명으로 추정 → 고객을 먼저 읽고 주문을 16,969번 찾아감.
-      히스토그램이 생기자 REFUND(1%)를 먼저 걸러 4,969번만 고객을 찾는다. 결과는 같고 <b>시간만</b> 바뀐다.</div>
-  </div>
-
-  <div class="controls">
-    <button class="btn sel" id="st-off">히스토그램 없음</button>
-    <button class="btn" id="st-on">히스토그램 있음</button>
-    <button class="btn" id="st-hint">있음 + JOIN_ORDER(c, o)</button>
-  </div>
-  <div class="split">
-    <div class="card"><h3>조인 순서 <span class="badge real">실측</span></h3>
-      <svg id="st-svg" viewBox="0 0 560 260" role="img" aria-label="조인 순서"></svg>
-      <table class="mini" id="st-tbl"></table>
-    </div>
-    <div class="card"><h3>시간 <span class="badge real">실측</span></h3>
-      <div class="bars" id="st-bars"></div>
-      <pre class="out" id="st-plan" style="margin-top:12px"></pre>
-      <div class="note warn" id="st-note"></div>
+    <table id="tA"><caption>customer_address (주소)</caption>
+      <tr><th>주소</th><th>고객</th><th>기본</th></tr>
+      <tr><td>11</td><td>7</td><td>1</td></tr>
+      <tr><td>12</td><td>7</td><td>0</td></tr>
+      <tr><td>13</td><td>7</td><td>0</td></tr>
+      <tr><td>14</td><td>9</td><td>1</td></tr>
+    </table>
+    <div class="res">
+      <table id="tJ"><caption>조인 결과</caption>
+        <tr><th>주문</th><th>주소</th><th class="r">금액</th></tr>
+        <tr class="gone"><td>101</td><td>11</td><td class="r">10,000</td></tr>
+        <tr class="gone"><td>101</td><td>12</td><td class="r">10,000</td></tr>
+        <tr class="gone"><td>101</td><td>13</td><td class="r">10,000</td></tr>
+        <tr class="gone"><td>102</td><td>14</td><td class="r">20,000</td></tr>
+      </table>
+      <div class="sumline" id="fanSum"></div>
     </div>
   </div>
-</section>
+  <figcaption>예시 데이터예요. 조인은 짝이 맞는 <b>모든 조합</b>을 만들어요. <span class="tag fig">그림</span></figcaption>
+</figure>
 
-<div class="foot">
-  측정: MySQL 8.0.46 (Docker, OrbStack, macOS) · innodb_buffer_pool_size 256M · performance_schema OFF ·
-  orders 500,000 / customer 20,000 / customer_address 40,047 / product 2,000.
-  시간은 두 번 이상 돌린 따뜻한(warm) 캐시 기준이며 실행마다 ±수십 % 흔들린다. 숫자보다 <b>배수와 모양</b>을 보자.
+<div class="reveal" id="r5">
+  <div class="kicker">실제 12월 데이터 <span class="tag real">실측</span></div>
+  <div class="big"><span class="bad">2.0배</span></div>
+  <p data-verdict></p>
 </div>
 
+<p>먼저 "<b>한 행은 무엇인가</b>"를 봐야 해요. <code>customer_address</code>의 PK는 <code>address_id</code>예요. 그러니까 한 행은 고객이 아니라 <b>주소 하나</b>예요. 실제 데이터에서 고객당 주소는 1~3개였고, 평균이 약 2개라서 합계가 거의 정확히 2배가 됐어요.</p>
+<p class="sentence">예시에서 고객 7의 주소가 <span class="knob" id="kA" data-values="1,2,3" data-label="고객 7의 주소 수">3</span>개면 → 조인 결과 <b id="kAo"></b> <span class="tag calc">계산</span></p>
+
+<h3>바로잡는 네 가지 (하나는 함정)</h3>
+<p class="small muted">막대의 세로선은 정답 합계, 막대 끝은 각 방법의 합계예요. 같은 눈금이에요.</p>
+<div class="multiples cols-4">
+  <figure>
+    <h3>① 기본 주소만</h3>
+    <p class="sub"><code>AND a.is_default = 1</code>로 조인을 1:1로 만들어요.</p>
+    <div class="minibar"><i style="width:50%;background:var(--ok)"></i><b style="left:50%"></b></div>
+    <div class="result"><div><strong class="ok">✓ 정답</strong></div></div>
+    <p class="cost"><b>대가</b> — "고객당 기본 주소 1개"가 <b>데이터로</b> 보장될 때만 맞아요. 먼저 확인해요.</p>
+  </figure>
+  <figure>
+    <h3>② 먼저 집계하고 조인</h3>
+    <p class="sub">양쪽을 고객 1행으로 만든 뒤 붙여요.</p>
+    <div class="minibar"><i style="width:50%;background:var(--ok)"></i><b style="left:50%"></b></div>
+    <div class="result"><div><strong>9,876명</strong>정답 합계 <span class="tag real">실측</span></div></div>
+    <p class="cost">가장 일반적인 해법이에요. 양쪽 정보가 다 필요한 질문에 맞아요.</p>
+  </figure>
+  <figure>
+    <h3>③ EXISTS</h3>
+    <p class="sub">주소가 "있는지"만 필요하면 조인 대신 <code>EXISTS</code>.</p>
+    <div class="minibar"><i style="width:50%;background:var(--ok)"></i><b style="left:50%"></b></div>
+    <div class="result"><div><strong class="ok">✓ 정답</strong></div></div>
+    <p class="cost">행이 복제되지 않아요.</p>
+  </figure>
+  <figure>
+    <h3>✗ SUM(DISTINCT)</h3>
+    <p class="sub">겹친 금액을 한 번만 세면 될까요?</p>
+    <div class="minibar"><i style="width:7.2%;background:var(--bad)"></i><b style="left:50%"></b></div>
+    <div class="result"><div><strong class="bad">× 199,922,300</strong>약 7분의 1 <span class="tag real">실측</span></div></div>
+    <p class="cost">금액이 같은 <b>다른 주문</b>까지 하나로 합쳐 버려요. 고쳤다고 착각하기 쉬운 오답이에요.</p>
+  </figure>
 </div>
 
+<div class="cards3">
+  <div><b>조인 전</b><code>COUNT(*)</code> vs <code>COUNT(DISTINCT 조인키)</code>. 주소 40,047행 vs 고객 20,000명 → 다르면 1:N이에요.</div>
+  <div><b>조인 후</b><code>COUNT(*)</code> vs <code>COUNT(DISTINCT 주문 PK)</code>. 27,451 vs 13,733 → 다르면 행이 복제됐어요.</div>
+  <div><b>합계가 이상하면</b><code>SUM(DISTINCT)</code>로 때우지 말고, 먼저 집계한 뒤 조인해요.</div>
+</div>
+<p class="small muted">실무에서는 — 1:N 뻥튀기는 SQL 조인의 뜻 자체라서 MySQL · Oracle · Impala 어디서나 똑같이 나요.</p>
+
+<details>
+  <summary>세부 — 실제 숫자와 처음 보는 테이블 파악 순서</summary>
+  <table>
+    <tr><th>쿼리</th><th class="r">건수</th><th class="r">매출 합계</th></tr>
+    <tr><td>기준: orders만</td><td class="r">13,733</td><td class="r">1,384,932,800</td></tr>
+    <tr><td>주소를 조인</td><td class="r">27,451</td><td class="r">2,771,839,700</td></tr>
+    <tr><td>① is_default = 1</td><td class="r">13,733</td><td class="r">1,384,932,800</td></tr>
+    <tr><td>② 먼저 집계 후 조인</td><td class="r">고객 9,876</td><td class="r">1,384,932,800</td></tr>
+    <tr><td>③ EXISTS</td><td class="r">13,733</td><td class="r">1,384,932,800</td></tr>
+    <tr><td>✗ SUM(DISTINCT amount)</td><td class="r">-</td><td class="r">199,922,300</td></tr>
+  </table>
+  <p class="small">고객당 주소: 1개 6,613명 · 2개 6,727명 · 3개 6,660명. <code>is_default = 1</code>은 20,000행에 고객 20,000명이라 1:1이 데이터로 확인됐어요. (labs/06)</p>
+  <p>처음 보는 테이블은 이 순서로 봐요. <code>SHOW CREATE TABLE</code>(PK가 무엇인가) → 대략 크기(<code>table_rows</code>는 짐작이에요. 498,023 vs 실제 500,000) → 샘플 → 코드값 분포 → <b>조인 키 중복</b> → 날짜 범위. 분포를 보는 쿼리도 좁은 기간부터 돌려요. 전체 0.32초, 12월 한 달 0.03초였어요.</p>
+</details>
+
+<!-- ═════════════ 정리 ═════════════ -->
+<h2 id="end" data-short="정리"><span class="step">정리</span>세 줄로</h2>
+<ul class="take">
+  <li><b>튜닝은 덜 읽기예요.</b> 몇 행을(rows) 몇 번(loops) 읽었나를 먼저 봐요.</li>
+  <li><b>인덱스는 원래 값 순서로만 도와줘요.</b> 컬럼을 가공하면 다 읽고, 넓게 읽으면 왕복이 풀 스캔보다 비싸요.</li>
+  <li><b>빠르기 전에 맞아야 해요.</b> 1:N 조인은 에러 없이 합계를 부풀려요.</li>
+</ul>
+
+<details>
+  <summary>모형과 실측의 차이</summary>
+  <ul>
+    <li>두 줄 그림의 칸 수는 축척이 아니에요. 비율만 보여 주는 그림이고, 숫자는 공개 카드와 표에서만 읽어요.</li>
+    <li>3장 루프 모형은 실측 전체 시간에 비례하게 움직이되, 화면에서는 최대 6초쯤으로 줄였어요. 안쪽 띠의 칸 수(약 6천 · 250 · 3항목)는 실측 1회 행 수를 200으로 나눈 값이에요.</li>
+    <li>2장 비용 그래프의 직선은 트레이스의 두 점으로 만든 계산이에요. 가로축은 짐작 행 수이고, 실제 행 수와 2배쯤 차이 나요.</li>
+    <li>EXPLAIN의 rows는 모두 짐작이에요. 실제 건수는 <code>Handler_read_*</code> 카운터나 <code>EXPLAIN ANALYZE</code>로 봐요.</li>
+    <li>"0.8초 / 20초"는 현장 보고 수치예요. 이 환경에서 재현한 값이 0.98초 / 24.29초예요.</li>
+  </ul>
+</details>
+<details>
+  <summary>측정 환경과 출처</summary>
+  <p>MacBook(Intel i5-8259U) · macOS 15 · OrbStack · MySQL 8.0.46(Docker <code>mysql:8.0</code>) · 버퍼 풀 256MB · <code>performance_schema</code> OFF · product 2,000 / customer 20,000 / customer_address 40,047 / orders 500,000. 데이터는 <code>CRC32</code>로 만들어서 누가 만들어도 건수 · 분포가 같아요. 시간은 캐시가 데워진 뒤 2~3회 잰 값이에요.</p>
+  <p>출처: <a href="concept.md">concept.md</a> §1 · §4 · §7, labs 01 · 02 · 03 · 04 · 05 · 06 · 08.</p>
+</details>
+
+<div class="links">
+  <a class="chip" href="README.md">README · 실습 시작</a>
+  <a class="chip" href="concept.md">배경 개념</a>
+  <a class="chip" href="labs/04-lateral.md">04 LATERAL</a>
+  <a class="chip" href="labs/06-know-your-table.md">06 테이블 파악</a>
+  <a class="chip" href="checklist.md">회사 체크리스트</a>
+</div>
+
+</main>
+<script src="../../visual-kit/kit.js"></script>
 <script>
 'use strict';
+// ───────── 실측 숫자 (SPEC 6절) — concept.md · labs/*.md 와 대조 ─────────
+const M = {
+  date: { s: 0.15, fixS: 0.01, rows: 475 },                       // labs/03 패턴 1
+  ladderRange: 471,                                               // labs/01 §1 (2025-12-01)
+  half: { rows: 82652, cover: 0.04, full: '0.13~0.16', force: '0.17~0.20' }, // labs/02 §3
+  plans: [{ k: '하루', rows: 441, plan: 'range' }, { k: '한 달', rows: 24990, plan: 'range' },
+          { k: '3개월', rows: 74300, plan: 'range' }, { k: '1년', rows: null, plan: 'ALL' }],
+  trace: { full: 50377.9, fullRows: 497908, idx: 60763.8, idxRows: 173610 },   // labs/08 §4-2
+  lat: {                                                          // labs/04 §2~5
+    n: [70, 500, 1700],
+    A1: [0.98, 6.57, 24.29], B: [0.06, 0.40, 0.99], C: [0.02, 0.05, 0.13], D: [0.06, null, 1.36],
+    per: { A1: 6000, B: 250, C: 3 }, perMs: { 14: 'A1', 0.55: 'B', 0.07: 'C' }, dSort: 425090,
+  },
+  st: { est: 2011, act: 16969, base: 20114, refund: 4969, none: 1.15, hist: 0.17, hint: 1.21 }, // labs/08
+  fan: { n: 13733, sum: 1384932800, jn: 27451, jsum: 2771839700 },  // labs/06
+};
+const C = Kit.C, N = Kit.num;
+const NAME = { A1: 'A1', B: 'B', C: 'C′', D: 'D' };
 
-/* ===================== common ===================== */
-var showHooks = {};
-document.querySelectorAll('.tab').forEach(function (t) {
-  t.addEventListener('click', function () {
-    document.querySelectorAll('.tab').forEach(function (x) { x.setAttribute('aria-selected', 'false'); });
-    document.querySelectorAll('.panel').forEach(function (p) { p.hidden = true; });
-    t.setAttribute('aria-selected', 'true');
-    document.getElementById(t.dataset.panel).hidden = false;
-    if (showHooks[t.dataset.panel]) showHooks[t.dataset.panel]();
+// ───────── 두 줄 그림 (인덱스 띠 c1 · 테이블 띠 c2) ─────────
+const LB = 18, SH = 18, BAR = 3, TR = 28, GAP = 46;
+const nCells = (W) => (W < 340 ? 24 : W < 520 ? 32 : 48);
+// 2023-01-01 ~ 2025-12-31 (1,095일) 안에서의 위치
+const dayFrac = (s) => (Date.parse(s) - Date.parse('2023-01-01')) / 864e5 / 1095;
+const hash = (i, n) => ((i * 2654435761) >>> 0) % n;
+
+function frameH(f) {
+  return LB + (f.tree != null ? TR : 0) + SH + BAR + (f.bot ? GAP + SH + BAR : 0) + (f.sweep != null ? 14 : 0) + 4;
+}
+function label(g, W, txt, y, col, note) {
+  g.textBaseline = 'middle';
+  g.font = Kit.font(12, 600); g.textAlign = 'left';
+  const tw = g.measureText(txt).width;
+  g.fillStyle = C.surface; g.fillRect(0, y - 8, tw + 6, 16);
+  g.fillStyle = col; g.fillText(txt, 0, y);
+  if (note) {
+    g.font = Kit.font(11); g.textAlign = 'right';
+    const nw = g.measureText(note).width;
+    if (nw + tw + 16 < W) { g.fillStyle = C.surface; g.fillRect(W - nw - 4, y - 8, nw + 4, 16); g.fillStyle = C.muted; g.fillText(note, W, y); }
+  }
+}
+// f = { n, tree, top: {label, note, base, st(i,n)}, bot: {...}, hops: [[i, j]], sweep: 0..1 }
+// st 결과: null(안 읽음) · 'read'(띠 색) · 'dim' · 'bad' · 'ok' · 'wait'
+function frame(g, W, f, y0 = 0) {
+  const n = f.n || nCells(W), gp = n > 40 ? 1.5 : 2, cw = (W - gp * (n - 1)) / n;
+  const X = (i) => i * (cw + gp), CX = (i) => X(i) + cw / 2;
+  const topY = y0 + LB + (f.tree != null ? TR : 0), botY = topY + SH + BAR + GAP;
+  const row = (y, base, st) => {
+    for (let i = 0; i < n; i++) {
+      const k = st ? st(i, n) : null;
+      g.fillStyle = !k ? C.surface2 : k === 'read' ? C[base] : k === 'dim' ? Kit.alpha(C[base], .3) : C[k];
+      g.fillRect(X(i), y, cw, SH);
+      if (k === 'ok' || k === 'bad') shapeMark(g, X(i), y, cw, SH, k);
+    }
+    g.fillStyle = C[base]; g.fillRect(0, y + SH + 1, W, BAR - 1);
+  };
+  const tb = f.top.base || 'c1';
+  row(topY, tb, f.top.st);
+  if (f.tree != null && f.tree >= 0) {
+    const tx = CX(f.tree), rx = W / 2, ry = y0 + LB + 4, bx = (rx + tx) / 2, by = y0 + LB + TR / 2;
+    g.strokeStyle = C.c1; g.lineWidth = 1.5;
+    g.beginPath(); g.moveTo(rx, ry); g.lineTo(bx, by); g.lineTo(tx, topY - 1); g.stroke();
+    g.fillStyle = C.c1; for (const [x, y] of [[rx, ry], [bx, by]]) g.fillRect(x - 9, y - 3, 18, 7);
+  }
+  label(g, W, f.top.label, y0 + 9, C[tb], f.top.note);
+  if (f.bot) {
+    g.strokeStyle = Kit.alpha(C.c2, .6); g.lineWidth = 1;
+    for (const [i, j] of f.hops || []) { g.beginPath(); g.moveTo(CX(i), topY + SH + BAR); g.lineTo(CX(j), botY - 1); g.stroke(); }
+    const bb = f.bot.base || 'c2';
+    label(g, W, f.bot.label, botY - 10, C[bb], f.bot.note);
+    row(botY, bb, f.bot.st);
+    if (f.sweep != null) {
+      const y = botY + SH + BAR + 8, x = Math.max(8, W * f.sweep);
+      g.strokeStyle = C.c2; g.fillStyle = C.c2; g.lineWidth = 1.5;
+      g.beginPath(); g.moveTo(0, y); g.lineTo(x, y); g.stroke();
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x - 6, y - 4); g.lineTo(x - 6, y + 4); g.fill();
+    }
+  }
+  return n;
+}
+// 색만으로 구분하지 않기(SPEC 7절): 결과 칸은 ✓, 헛읽기 칸은 빗금
+function shapeMark(g, x, y, w, h, k) {
+  g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip();
+  g.strokeStyle = Kit.alpha(C.surface, k === 'ok' ? 1 : .55); g.lineWidth = k === 'ok' ? 1.8 : 1;
+  g.beginPath();
+  if (k === 'ok') { const cx = x + w / 2, cy = y + h / 2, r = Math.min(w, h) * .32; g.moveTo(cx - r, cy); g.lineTo(cx - r * .3, cy + r * .7); g.lineTo(cx + r, cy - r * .7); }
+  else for (let d = -h; d < w; d += 5) { g.moveTo(x + d, y + h); g.lineTo(x + d + h, y); }
+  g.stroke(); g.restore();
+}
+const scaleNote = (n) => `칸 1개 ≈ ${(50 / n).toFixed(1)}만 항목`;
+const cellOf = (s, n) => Math.min(n - 1, Math.floor(dayFrac(s) * n));
+const span = (a, b, n) => [Math.floor(dayFrac(a) * n), Math.max(Math.floor(dayFrac(a) * n), Math.ceil(dayFrac(b) * n) - 1)];
+const hopsFor = (lo, hi, n, k = 3) => { const h = []; for (let i = lo; i <= hi; i++) for (let j = 0; j < k; j++) h.push([i, hash(i * 7 + j + 3, n)]); return h; };
+const IDX = '인덱스 (order_date 순)', TBL = '테이블 (PK 순, 행 전체)';
+const both = { tree: 0, top: {}, bot: {} };
+
+// ───────── 무대 ─────────
+let stageSp = null;
+const stageView = Kit.canvas('#cvStage', (g, W) => {
+  const n = nCells(W), i = stageSp ? stageSp.i : 0, t = cellOf('2025-12-01', n);
+  const hops = i >= 2 ? [[t, hash(5, n)], [t, hash(11, n)], [t, hash(23, n)]] : [];
+  frame(g, W, {
+    tree: i >= 1 ? t : -1,
+    top: { label: IDX, note: scaleNote(n), st: (k) => (i >= 1 && k === t ? 'read' : null) },
+    bot: { label: TBL, st: (k) => (hops.some((h) => h[1] === k) ? 'read' : null) }, hops,
   });
+}, { height: () => frameH(both) });
+stageSp = new Kit.Stepper('#figStage', {
+  steps: ['인덱스는 값 순서, 테이블은 PK 순서예요',
+    '인덱스로 찾기: 나무를 타고 내려가 시작점을 찾아요',
+    '인덱스에 없는 컬럼이 필요하면 PK를 들고 테이블로 왕복해요'],
+  onStep: () => stageView.redraw(), auto: 1800,
 });
-function $(id) { return document.getElementById(id); }
-function css(name) { return getComputedStyle(document.documentElement).getPropertyValue('--' + name).trim(); }
-function fmtN(n) { return n.toLocaleString('en-US'); }
-var SVGNS = 'http://www.w3.org/2000/svg';
-function el(tag, attrs, parent, text) {
-  var e = document.createElementNS(SVGNS, tag);
-  for (var k in attrs) e.setAttribute(k, attrs[k]);
-  if (text != null) e.textContent = text;
-  if (parent) parent.appendChild(e);
-  return e;
-}
-function box(svg, id, x, y, w, h, title, lines) {
-  var g = el('g', { 'class': 'bx', id: id }, svg);
-  el('rect', { x: x, y: y, width: w, height: h, rx: 7 }, g);
-  el('text', { x: x + 10, y: y + 18, 'class': 't' }, g, title);
-  (lines || []).forEach(function (s, i) { el('text', { x: x + 10, y: y + 36 + i * 15 }, g, s); });
-  return g;
-}
-function line(svg, id, x1, y1, x2, y2, label, lx, ly) {
-  var p = el('path', { 'class': 'ln', id: id, d: 'M' + x1 + ' ' + y1 + ' L' + x2 + ' ' + y2, 'marker-end': 'url(#arr)' }, svg);
-  if (label) el('text', { x: lx, y: ly, 'class': 'lbl-s', id: id + '-t' }, svg, label);
-  return p;
-}
-function defs(svg) {
-  var d = el('defs', {}, svg);
-  var m = el('marker', { id: 'arr', viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto-start-reverse' }, d);
-  el('path', { d: 'M0 0 L10 5 L0 10 z', fill: css('muted') }, m);
-}
-function cls(id, c, on) { var e = $(id); if (e) e.classList.toggle(c, on); }
-// bars: [{l, v, cls, na, txt}] ; max auto
-function bars(target, rows, unit, max, selIdx) {
-  var m = max || Math.max.apply(null, rows.map(function (r) { return r.v || 0; }));
-  target.innerHTML = rows.map(function (r, i) {
-    var w = r.na ? 0 : Math.max(0.6, (r.v / m) * 100);
-    var val = r.na ? '측정 안 함' : (r.txt || (r.v + unit));
-    return '<div class="bar-row' + (i === selIdx ? ' sel' : '') + (r.na ? ' na' : '') + '"><div class="lbl" title="' + r.l + '">' + r.l + '</div>' +
-      '<div class="bar-track"><div class="bar-fill ' + (r.cls || '') + '" style="width:0" data-w="' + w + '"></div></div>' +
-      '<div class="val">' + val + '</div></div>';
-  }).join('');
-  requestAnimationFrame(function () {
-    target.querySelectorAll('.bar-fill').forEach(function (f) { f.style.width = f.dataset.w + '%'; });
+
+// ───────── 1장 ─────────
+const ladder = Kit.seg('#segLadder', { onChange: () => ladderView.redraw() });
+const ladderView = Kit.canvas('#cvLadder', (g, W) => {
+  const n = nCells(W), v = ladder.value || 'range', t = cellOf('2025-12-01', n);
+  frame(g, W, {
+    tree: v === 'range' ? t : -1,
+    top: { label: IDX, note: scaleNote(n), st: (k) => (v === 'index' ? 'read' : v === 'range' && k === t ? 'ok' : null) },
+    bot: { label: TBL, st: () => (v === 'all' ? 'read' : null) },
   });
+  Kit.$('#ladderR').textContent = v === 'range' ? `type range — 2025-12-01 하루, rows ${N(M.ladderRange)} (짐작)`
+    : v === 'index' ? 'type index — 인덱스 띠를 처음부터 끝까지' : 'type ALL — 테이블 띠를 처음부터 끝까지';
+}, { height: () => frameH(both) });
+
+const q1 = Kit.predict('#p1', { answer: 'all', note: '#p1n', picked: '좋아요. 아래 그림을 재생해 보세요.' });
+const oneH = frameH({ tree: 0, top: {} });
+new Kit.Stage('#cvDate', {
+  dt: 0.01, rate: 0.33,
+  done() { return this.t >= 1; },
+  height: () => oneH * 2 + 14,
+  draw(g, W) {
+    const n = nCells(W), t = cellOf('2025-06-15', n), sw = Math.min(n, Math.floor(this.t * 1.15 * n));
+    frame(g, W, { tree: -1, top: { label: "DATE(order_date) = '2025-06-15'", note: scaleNote(n),
+      st: (k) => (k < sw ? (k === t ? 'ok' : 'bad') : null) } });
+    frame(g, W, { tree: this.t > 0.08 ? t : -1, top: { label: ">= '2025-06-15' AND < '2025-06-16'",
+      st: (k) => (k === t && this.t > 0.15 ? 'ok' : null) } }, oneH + 14);
+    this.say(`위: ${sw} / ${n}칸 읽음 · 아래: ${this.t > 0.15 ? 1 : 0} / ${n}칸 읽음`);
+  },
+  onEnd() {
+    q1.reveal('#r1', `475건을 찾으려고 인덱스 전체를 처음부터 끝까지 읽었어요(<code>type=index</code>). 시간은 ${M.date.s}초였어요. 반열린 구간으로 고치면 range로 ${M.date.rows}건만 읽고 <b>${M.date.fixS}초</b>예요. <span class="tag real">실측</span>`);
+  },
+});
+
+function twoTop(id, a, b) {
+  const h = frameH({ tree: 0, top: {} });
+  return Kit.canvas(id, (g, W) => {
+    const n = nCells(W);
+    frame(g, W, a(n), 0); frame(g, W, b(n), h + 8);
+  }, { height: () => h * 2 + 8 });
 }
-function selBtn(ids, on) { ids.forEach(function (id) { $(id).classList.toggle('sel', id === on); }); }
+twoTop('#m1a', (n) => ({ tree: -1, top: { label: 'DATE(col) = 상수', st: (k) => (k === cellOf('2025-06-15', n) ? 'ok' : 'bad') } }),
+  (n) => ({ tree: cellOf('2025-06-15', n), top: { label: 'col >= 상수 AND < 상수', st: (k) => (k === cellOf('2025-06-15', n) ? 'ok' : null) } }));
+twoTop('#m1b', (n) => ({ tree: cellOf('2025-12-01', n), top: { label: "LIKE 'ORD20251201%'", st: (k) => (k === cellOf('2025-12-01', n) ? 'ok' : null) } }),
+  (n) => ({ tree: -1, top: { label: "LIKE '%0012345'", st: (k) => (k === hash(9, n) ? 'ok' : 'bad') } }));
+twoTop('#m1c', () => ({ n: 26, tree: 12, top: { label: '(status, date)', note: '12월 부근 확대', st: (k) => (k === 12 ? 'ok' : null) } }),
+  () => ({ n: 26, tree: 0, top: { label: '(date, status)', st: (k) => (k === 17 ? 'ok' : 'bad') } }));
 
-/* ===================== TAB 1: B+Tree ===================== */
-var tr = { covering: false, timers: [] };
-(function buildTree() {
-  var s = $('tr-svg'); defs(s);
-  el('rect', { x: 10, y: 10, width: 500, height: 380, rx: 10, 'class': 'zone' }, s);
-  el('text', { x: 22, y: 30, 'class': 'zone-t' }, s, '보조 인덱스 idx_orders_date  (키 + PK)');
-  el('rect', { x: 550, y: 10, width: 500, height: 380, rx: 10, 'class': 'zone' }, s);
-  el('text', { x: 562, y: 30, 'class': 'zone-t' }, s, '클러스터드 인덱스 PRIMARY = 테이블 본체');
-
-  box(s, 's-root', 170, 44, 180, 50, '루트', ['… | 2025-07 | …']);
-  box(s, 's-br',   170, 134, 180, 50, '가지', ['… | 2025-12 | …']);
-  box(s, 's-l1',   24,  236, 150, 132, '잎 (이전)', ['11-30 23:57 → 615356', '11-30 23:58 → 200166', '…']);
-  box(s, 's-l2',   186, 236, 150, 132, '잎 ★', ['12-01 00:01 → 268074', '12-01 00:04 → 493203', '12-01 00:08 → 359235', '… (471행)']);
-  box(s, 's-l3',   348, 236, 150, 132, '잎 (다음)', ['12-01 …', '12-02 00:05 → 344618', '…']);
-  line(s, 's-a1', 260, 94, 260, 132);
-  line(s, 's-a2', 260, 184, 261, 234, '키로 내려간다', 268, 214);
-  el('path', { 'class': 'ln', id: 's-next', d: 'M336 330 L346 330', 'marker-end': 'url(#arr)' }, s);
-  el('text', { x: 186, y: 386, 'class': 'lbl-s', id: 's-next-t' }, s, '잎끼리 연결 → 옆으로 훑기(range)');
-
-  box(s, 'c-root', 710, 44, 180, 50, '루트', ['PK … | 300000 | …']);
-  box(s, 'c-br',   710, 134, 180, 50, '가지', ['PK … | 260000 | …']);
-  box(s, 'c-leaf', 640, 236, 320, 132, '잎 = 행 전체', ['order_id   268074', 'order_no   ORD2025…', 'customer_id, product_id', 'status, amount ← 필요!', 'order_date 12-01 00:01']);
-  line(s, 'c-a1', 800, 94, 800, 132);
-  line(s, 'c-a2', 800, 184, 800, 234);
-  line(s, 'x-hop', 336, 270, 706, 70, 'PK 268074 로 다시 루트부터', 450, 150);
-})();
-var TR_STEPS = ['s-root', 's-a1', 's-br', 's-a2', 's-l2', 's-next', 'x-hop', 'c-root', 'c-a1', 'c-br', 'c-a2', 'c-leaf'];
-function trReset() {
-  tr.timers.forEach(clearTimeout); tr.timers = [];
-  TR_STEPS.forEach(function (id) { cls(id, 'hot', false); cls(id + '-t', 'hot', false); });
-  ['x-hop', 'x-hop-t', 'c-root', 'c-a1', 'c-br', 'c-a2', 'c-leaf'].forEach(function (id) { cls(id, 'off', tr.covering); });
-  $('tr-step').textContent = tr.covering
-    ? 'COUNT(*): 필요한 값이 인덱스 잎에 다 있다 → PK 쪽은 갈 필요 없음 (Extra: Using index)'
-    : 'SUM(amount): amount 는 잎에 없다 → 행마다 PK 트리를 다시 탄다';
-}
-function trPlay() {
-  trReset();
-  var steps = tr.covering ? TR_STEPS.slice(0, 6) : TR_STEPS;
-  var msgs = { 's-root': '① 루트에서 2025-12-01 이 속한 가지를 고른다', 's-br': '② 가지 → 잎', 's-l2': '③ 잎에서 첫 키 발견 (12-01 00:01 → PK 268074)',
-    's-next': tr.covering ? '④ 잎만 옆으로 훑으며 센다. 끝 — 471행 × 0번 왕복' : '④ 다음 키로 넘어가기 전에…',
-    'x-hop': '⑤ PK 268074 를 들고 클러스터드 인덱스 루트로', 'c-leaf': '⑥ 행 전체에서 amount 읽기. 이걸 471번 반복 (반년이면 17만 번)' };
-  steps.forEach(function (id, i) {
-    tr.timers.push(setTimeout(function () {
-      cls(id, 'hot', true); cls(id + '-t', 'hot', true);
-      if (msgs[id]) $('tr-step').textContent = msgs[id];
-    }, i * 380));
+// ───────── 2장 ─────────
+const q2 = Kit.predict('#p2', { answer: 'slow', note: '#p2n', picked: '좋아요. 아래 세 단계를 넘겨 보세요.' });
+let worseSp = null;
+const worseView = Kit.canvas('#cvWorse', (g, W) => {
+  const n = nCells(W), i = worseSp ? worseSp.i : 0, [lo, hi] = span('2025-01-01', '2025-07-01', n);
+  const hops = i === 1 ? hopsFor(lo, hi, n) : [];
+  frame(g, W, {
+    tree: i < 2 ? lo : -1, sweep: i === 2 ? 1 : null,
+    top: { label: IDX, note: scaleNote(n), st: (k) => (i < 2 && k >= lo && k <= hi ? 'read' : null) },
+    bot: { label: TBL, st: (k) => (i === 2 || hops.some((h) => h[1] === k) ? 'read' : null) }, hops,
   });
-}
-$('tr-play').onclick = trPlay;
-$('tr-q1').onclick = function () { tr.covering = true; selBtn(['tr-q1', 'tr-q2'], 'tr-q1'); trReset(); };
-$('tr-q2').onclick = function () { tr.covering = false; selBtn(['tr-q1', 'tr-q2'], 'tr-q2'); trReset(); };
-trReset();
-bars($('tr-size'), [
-  { l: 'PRIMARY (= 데이터)', v: 36.6, cls: 'blue' }, { l: 'uk_order_no', v: 26.6 }, { l: 'idx_orders_date', v: 18.5 },
-  { l: 'idx_orders_customer', v: 16.5 }, { l: 'idx_orders_product', v: 16.5 },
-  { l: 'idx_date_status (나중에)', v: 13.5, cls: 'green' }, { l: 'idx_status_date (나중에)', v: 13.5, cls: 'green' }
-], ' MB');
-
-/* ===================== TAB 2: type ladder ===================== */
-var LADDER = [
-  { t: 'const', rows: 1, m: 'PK·UNIQUE 를 상수로 = 최대 1행. 최적화 중에 미리 읽어 상수 취급',
-    sql: "EXPLAIN SELECT * FROM orders WHERE order_id = 1;\n-- type const  key PRIMARY  rows 1" },
-  { t: 'eq_ref', rows: 1, m: '조인에서 상대 행 하나당 PK·UNIQUE 로 정확히 1행',
-    sql: "SELECT … FROM orders o JOIN product p\n  ON p.product_id = o.product_id\nWHERE o.customer_id = 777;\n-- o: ref (31)   p: eq_ref PRIMARY rows 1" },
-  { t: 'ref', rows: 31, m: 'UNIQUE 아닌 인덱스를 = 로. 여러 행 가능',
-    sql: "EXPLAIN SELECT * FROM orders WHERE customer_id = 777;\n-- type ref  key idx_orders_customer  rows 31\n-- 실제: Handler_read_key 1, read_next 31" },
-  { t: 'range', rows: 471, m: '인덱스의 한 구간을 훑는다 (BETWEEN, <, >, IN, LIKE \'abc%\')',
-    sql: "EXPLAIN SELECT * FROM orders\nWHERE order_date >= '2025-12-01'\n  AND order_date <  '2025-12-02';\n-- type range  rows 471  Using index condition" },
-  { t: 'index', rows: 497908, m: '인덱스 전체를 처음부터 끝까지. 테이블보다 작을 뿐 "전부" 읽는다',
-    sql: "EXPLAIN SELECT COUNT(*) FROM orders;\n-- type index  key idx_orders_customer  rows 497908\n-- 가장 작은 보조 인덱스를 통째로 센다" },
-  { t: 'ALL', rows: 497908, m: '테이블(클러스터드 인덱스) 전체 스캔',
-    sql: "EXPLAIN SELECT * FROM orders WHERE status = 'REFUND';\n-- type ALL  rows 497908  filtered 10.00\n-- 추정 약 4.98만 vs 실제 4,969 (status 는 인덱스·통계 없음)\n-- 실제: Handler_read_rnd_next 500,001" }
-];
-(function buildLadder() {
-  var box = $('ty-ladder');
-  LADDER.forEach(function (r, i) {
-    var d = document.createElement('div'); d.className = 'rung'; d.dataset.i = i;
-    var pct = Math.max(1, Math.log10(r.rows + 1) / Math.log10(500001) * 100);
-    d.innerHTML = '<div class="ty">' + r.t + '</div><div>' + r.m + '<div class="meter" style="width:' + pct + '%;background:' +
-      (i < 3 ? 'var(--green)' : i < 4 ? 'var(--accent)' : 'var(--danger)') + '"></div></div><div class="rw">rows ' + fmtN(r.rows) + '</div>';
-    d.onclick = function () { tyPick(i); };
-    box.appendChild(d);
+  Kit.$('#worseR').textContent = [
+    `COUNT(*), MAX(order_id): 인덱스 띠만 옆으로 훑고 끝 — ${M.half.cover}초 (Using index)`,
+    'SUM(amount): amount는 인덱스에 없어요 → 찾은 건마다 테이블로 왕복(무작위 읽기)',
+    '풀 스캔: 테이블 띠를 왼쪽부터 순서대로 훑어요(순차 읽기)'][i];
+}, { height: () => frameH({ tree: 0, top: {}, bot: {}, sweep: 1 }) });
+worseSp = new Kit.Stepper('#figWorse', {
+  steps: ['커버링: 인덱스만 읽기', '인덱스 + 테이블 왕복', '테이블 통째로 훑기'],
+  onStep(i) {
+    worseView.redraw();
+    if (i === 2) q2.reveal('#r2', `FORCE INDEX로 인덱스 + 왕복을 강제하니 <b>${M.half.force}초</b>, 옵티마이저가 고른 풀 스캔은 <b>${M.half.full}초</b>였어요. 옵티마이저가 맞았어요. 8만 건마다 테이블에 한 번씩 왕복하는 것보다 통째로 훑는 쪽이 쌌던 거예요. <span class="tag real">실측 · 3회</span>`);
+  }, auto: 1800,
+});
+const period = Kit.seg('#segPeriod', { onChange: () => periodView.redraw() });
+const PER = [['2025-06-01', '2025-06-02'], ['2025-06-01', '2025-07-01'], ['2025-06-01', '2025-09-01'], ['2025-01-01', '2026-01-01']];
+const periodView = Kit.canvas('#cvPeriod', (g, W) => {
+  const n = nCells(W), v = +(period.value || 0), [lo, hi] = span(...PER[v], n), p = M.plans[v], all = p.plan === 'ALL';
+  const hops = all ? [] : hopsFor(lo, hi, n, v === 0 ? 2 : 3);
+  frame(g, W, {
+    tree: all ? -1 : lo, sweep: all ? 1 : null,
+    top: { label: IDX, note: scaleNote(n), st: (k) => (k >= lo && k <= hi ? (all ? 'dim' : 'read') : null) },
+    bot: { label: TBL, st: (k) => (all || hops.some((h) => h[1] === k) ? 'read' : null) }, hops,
   });
-})();
-function tyPick(i) {
-  document.querySelectorAll('.rung').forEach(function (r) { r.classList.toggle('sel', +r.dataset.i === i); });
-  var r = LADDER[i];
-  $('ty-title').textContent = 'type = ' + r.t;
-  $('ty-sql').textContent = r.sql;
-  $('ty-note').innerHTML = i <= 3
-    ? '막대 길이는 rows 의 <b>로그</b> 눈금. 위로 갈수록 읽는 양이 자릿수 단위로 준다.'
-    : '<b>index</b> 와 <b>ALL</b> 은 둘 다 "전부 읽기". 다만 <code>Using index</code> 가 붙은 index 는 작은 트리만 읽어 ALL 보다 싸다.';
-}
-tyPick(0);
+  Kit.$('#periodR').textContent = `${p.k}: 옵티마이저는 ${p.plan}` + (p.rows ? ` (짐작 rows ${N(p.rows)})` : ' — 테이블 전부 훑기');
+}, { height: () => frameH({ tree: 0, top: {}, bot: {}, sweep: 1 }) });
+const smallFrame = (id, f) => Kit.canvas(id, (g, W) => frame(g, W, f(nCells(W))), { height: () => frameH({ tree: 0, top: {}, bot: {}, sweep: 1 }) });
+smallFrame('#m2a', (n) => { const [lo, hi] = span('2025-01-01', '2025-07-01', n); return { tree: lo, top: { label: '인덱스', st: (k) => (k >= lo && k <= hi ? 'read' : null) }, bot: { label: '테이블' } }; });
+smallFrame('#m2b', (n) => { const [lo, hi] = span('2025-06-01', '2025-07-01', n), hops = hopsFor(lo, hi, n); return { tree: lo, top: { label: '인덱스', st: (k) => (k >= lo && k <= hi ? 'read' : null) }, bot: { label: '테이블', st: (k) => (hops.some((h) => h[1] === k) ? 'read' : null) }, hops }; });
+smallFrame('#m2c', () => ({ tree: -1, sweep: 1, top: { label: '인덱스' }, bot: { label: '테이블', st: () => 'read' } }));
 
-var TP = [
-  { l: '1일', rows: 441, plan: 'range', n: '하루치 441행. 인덱스로 찾아가는 게 당연히 싸다.' },
-  { l: '1개월', rows: 24990, plan: 'range', n: '약 2.5만 행(5%)도 아직 range.' },
-  { l: '3개월', rows: 74300, plan: 'range', n: '약 7.4만 행(15%)까지 range.' },
-  { l: '반년 (SUM)', rows: 173610, plan: 'ALL', n: '트레이스 추정 17만 행(35%). PK 왕복 17만 번 > 통째 읽기 → ALL (filtered 34.85).' },
-  { l: '1년', rows: 498138, plan: 'ALL', n: '전체 스캔 + filtered 50.00. 인덱스는 후보(possible_keys)에만 남는다.' }
-];
-function tpShow() {
-  var t = TP[+$('tp-r').value];
-  $('tp-label').textContent = t.l;
-  var c = $('tp-chip'); c.textContent = t.plan; c.className = 'plan-chip ' + (t.plan === 'ALL' ? 'all' : 'range');
-  $('tp-rows').textContent = (t.plan === 'ALL' ? '범위 추정 ' : 'rows ') + fmtN(t.rows);
-  var b = $('tp-bar'); b.style.width = (t.rows / 500000 * 100) + '%'; b.className = 'bar-fill ' + (t.plan === 'ALL' ? 'danger' : 'green');
-  $('tp-note').innerHTML = t.n + ' <span class="hint">(02_innodb_index.sql)</span>';
-}
-$('tp-r').oninput = tpShow; tpShow();
-bars($('tp-cost'), [
-  { l: '풀 스캔 cost (채택)', v: 50377.9, cls: 'green', txt: '50,377.9' },
-  { l: 'idx_orders_date range', v: 60763.8, cls: 'danger', txt: '60,763.8' },
-  { l: '풀 스캔 시간', v: 0.14, cls: 'green', txt: '0.14 s' },
-  { l: 'FORCE INDEX 시간', v: 0.23, cls: 'danger', txt: '0.23 s' }
-], '', null);
-// 비용과 시간은 단위가 달라 각각 정규화
-(function () {
-  var fills = $('tp-cost').querySelectorAll('.bar-fill');
-  var w = [50377.9 / 60763.8 * 100, 100, 0.14 / 0.23 * 100, 100];
-  fills.forEach(function (f, i) { f.dataset.w = w[i]; });
-  requestAnimationFrame(function () { fills.forEach(function (f) { f.style.width = f.dataset.w + '%'; }); });
-})();
+// 비용 그래프 (펼침 안)
+const per = M.trace.idx / M.trace.idxRows, cross = M.trace.full / per;
+const costChart = Kit.line('#costChart', [
+  { name: '인덱스 + 왕복', color: 'c1', points: [[0, 0], [250000, 250000 * per]] },
+  { name: '풀 스캔', color: 'c2', points: [[0, M.trace.full], [250000, M.trace.full]] },
+  { name: 'range를 고른 기간', color: 'ok', points: M.plans.filter((p) => p.rows).map((p) => [p.rows, p.rows * per]) },
+  { name: '반년 → ALL', color: 'bad', points: [[M.trace.idxRows, M.trace.idx]] },
+], { height: 240, xLabel: '짐작한 행 수', yLabel: '비용', fmtX: (v) => (v >= 1e4 ? N(v / 1e4) + '만' : N(v)), fmtY: (v) => N(v / 1e4, v % 1e4 ? 1 : 0) + '만', label: '인덱스 비용과 풀 스캔 비용' });
+Kit.$('#costChart').closest('details').addEventListener('toggle', () => costChart.redraw());
+console.assert(Math.abs(cross - 143937) < 50, 'cross');
 
-/* ===================== TAB 3: LATERAL ===================== */
-var LAT = {
-  A1: { name: 'A1 · 연결 컬럼 인덱스 없음', short: 'A1 날짜 인덱스 역순', cls: 'danger', t: { 70: 0.98, 500: 6.57, 1700: 24.29 },
-        per: { 70: 6501, 500: 5913, 1700: 5905 }, perMs: 13.5,
-        plan: "-> Nested loop inner join\n   -> Index range scan on p (PRIMARY)   rows=N\n   -> Materialize (invalidate on row from p)  loops=N\n      -> Limit: 3\n         -> Filter: o.product_id = p.product_id\n            -> Index scan on o using idx_orders_date\n               (reverse)  rows≈5,900~6,500  loops=N",
-        note: '<b>현업 증상 재현</b>(70건 0.8초 / 1,700건 20초). 날짜 인덱스를 최신부터 거꾸로 훑으며 "이 상품인가?" 를 확인 — 3건 찾을 때까지 루프마다 약 6천 행, 약 13.5 ms. 둘 다 끄면(A2) 풀 스캔 + 정렬로 루프당 약 175 ms (10건 1.76 s).' },
-  B:  { name: 'B · 연결 컬럼 인덱스만', short: 'B 연결 컬럼 인덱스', cls: 'warn', t: { 70: 0.06, 500: 0.40, 1700: 0.99 },
-        per: { 70: 252, 500: 250, 1700: 250 }, perMs: 0.55,
-        plan: "-> Materialize (invalidate on row from p)  loops=N\n   -> Limit: 3\n      -> Sort: o.order_date DESC, limit input to 3\n         -> Index lookup on o using idx_orders_product\n            (product_id=p.product_id)  rows≈250  loops=N",
-        note: 'idx_orders_product 로 그 상품 주문 약 250행을 모두 가져와 <b>정렬</b>한 뒤 3건. 루프당 0.55~0.76 ms. 1,700건이면 약 1초 — 여전히 행 수에 비례한다.' },
-  C2: { name: 'C′ · 복합 인덱스 + ORDER BY 에 연결 컬럼', short: "C′ 복합 + ORDER BY 보정", cls: 'green', t: { 70: 0.02, 500: 0.05, 1700: 0.13 },
-        per: { 70: 3, 500: 3, 1700: 3 }, perMs: 0.07,
-        plan: "-- 인덱스 (product_id, order_date) +\n-- ORDER BY o.product_id DESC, o.order_date DESC\n-> Materialize (invalidate on row from p)  loops=N\n   -> Limit: 3\n      -> Index lookup on o using idx_orders_product_date\n         (product_id=p.product_id) (reverse)  rows=3",
-        note: '정렬 없이 인덱스를 거꾸로 3행만 읽고 끝. <b>복합 인덱스만으로는 Sort 가 남았다</b>(8.0 옵티마이저 한계) — ORDER BY 에 연결 컬럼을 넣어야 인덱스 순서를 그대로 쓴다. 1,700건 24.29 s → 0.13 s (약 190배).' },
-  D:  { name: 'D · ROW_NUMBER() 로 다시 쓰기', short: 'D ROW_NUMBER', cls: 'violet', t: { 70: 0.06, 500: null, 1700: 1.36 },
-        per: null, perMs: null,
-        plan: "-- LATERAL 대신 한 번에:\n-- 먼저 orders 를 거르고(product_id <= N) 창 함수로 번호\n-> Window: row_number() OVER (PARTITION BY product_id\n                              ORDER BY order_date DESC)\n   -> Sort  (1,700건: 425,090행)\n      -> Table scan on o  (500,000행)",
-        note: '루프가 없다 — 대신 대상 전체를 한 번 읽고 정렬. 바깥 행이 적을 땐 괜찮지만(70건 0.06 s), 1,700건이면 42만 행 정렬로 1.36 s. 인덱스를 못 만들 때의 대안 정도.' }
-};
-var lat = { n: 70, v: 'A1', anim: null };
-(function () {
-  [70, 500, 1700].forEach(function (n) {
-    var b = document.createElement('button'); b.className = 'preset'; b.textContent = fmtN(n) + '행'; b.dataset.n = n;
-    b.onclick = function () { lat.n = n; latShow(); }; $('lat-n').appendChild(b);
-  });
-  Object.keys(LAT).forEach(function (k) {
-    var b = document.createElement('button'); b.className = 'preset'; b.textContent = LAT[k].short; b.dataset.v = k;
-    b.onclick = function () { lat.v = k; latShow(); }; $('lat-v').appendChild(b);
-  });
-})();
-function latShow() {
-  $('lat-n').querySelectorAll('.preset').forEach(function (b) { b.classList.toggle('sel', +b.dataset.n === lat.n); });
-  $('lat-v').querySelectorAll('.preset').forEach(function (b) { b.classList.toggle('sel', b.dataset.v === lat.v); });
-  $('lat-nlbl').textContent = fmtN(lat.n);
-  var keys = Object.keys(LAT);
-  bars($('lat-bars'), keys.map(function (k) {
-    var v = LAT[k].t[lat.n];
-    return v == null ? { l: LAT[k].short, na: true } : { l: LAT[k].short, v: v, cls: LAT[k].cls, txt: v.toFixed(2) + ' s' };
-  }), ' s', null, keys.indexOf(lat.v));
-  var V = LAT[lat.v];
-  $('lat-vt').textContent = V.name;
-  $('lat-plan').textContent = V.plan.replace(/N\b/g, fmtN(lat.n));
-  var per = V.per ? '<br>루프 ' + fmtN(lat.n) + '번 × 한 번에 약 <b>' + fmtN(V.per[lat.n]) + '행</b> 읽기' : '';
-  $('lat-note').innerHTML = V.note + per;
-  latStop(); latDraw(0);
-}
-function latStop() { if (lat.anim) cancelAnimationFrame(lat.anim); lat.anim = null; }
-function latDraw(k) {
-  var cv = $('lat-cv'); var w = cv.clientWidth; if (!w) return;
-  var h = 120, dpr = window.devicePixelRatio || 1;
-  cv.width = w * dpr; cv.height = h * dpr; cv.style.height = h + 'px';
-  var c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, w, h);
-  var n = lat.n, cols = n <= 70 ? 35 : n <= 500 ? 50 : 85, rows = Math.ceil(n / cols);
-  var cw = (w - 4) / cols, ch = Math.min(14, (h - 4) / rows);
-  var col = css(LAT[lat.v].cls === 'green' ? 'green' : LAT[lat.v].cls), muted = css('line');
-  for (var i = 0; i < n; i++) {
-    c.fillStyle = i < k ? col : muted;
-    c.fillRect(2 + (i % cols) * cw, 2 + Math.floor(i / cols) * ch, Math.max(1, cw - 1.5), Math.max(1, ch - 1.5));
+// ───────── 3장 ─────────
+const CELLS_PER = 200;   // 안쪽 띠: 칸 1개 ≈ 200항목
+function inner(g, x, y, w, m, f, seed) {
+  const n = 30, gp = 2, cw = (w - gp * (n - 1)) / n;
+  g.textBaseline = 'middle'; g.textAlign = 'left'; g.font = Kit.font(12, 600);
+  const head = { A1: ['날짜 인덱스 (최신 →)', 'c1'], B: ['상품 인덱스 (product_id)', 'c1'], C: ['(product_id, order_date)', 'c1'], D: ['반복 없음', 'muted'] }[m];
+  g.fillStyle = C[head[1]]; g.fillText(head[0], x, y + 8);
+  const sy = y + LB;
+  for (let i = 0; i < n; i++) { g.fillStyle = C.surface2; g.fillRect(x + i * (cw + gp), sy, cw, SH); }
+  g.font = Kit.font(11); g.fillStyle = C.muted;
+  if (m === 'A1') {
+    const read = Math.ceil(f * n), oks = [hash(seed, 10) + 1, hash(seed + 1, 9) + 11, hash(seed + 2, 8) + 21];
+    for (let i = n - read; i < n; i++) { const k = oks.includes(n - 1 - i) ? 'ok' : 'bad'; g.fillStyle = C[k]; g.fillRect(x + i * (cw + gp), sy, cw, SH); shapeMark(g, x + i * (cw + gp), sy, cw, SH, k); }
+    g.fillStyle = C.muted; g.fillText('약 6,000항목 읽어 이 상품 것 3건', x, sy + SH + 12);
+  } else if (m === 'B') {
+    const wB = (M.lat.per.B / CELLS_PER) * (cw + gp);
+    g.fillStyle = C.c1; g.fillRect(x, sy, wB * Math.min(1, f * 2), SH);
+    if (f > 0.5) { g.fillStyle = C.wait; g.fillRect(x + wB + 6, sy, Math.min(4 * (cw + gp), (f - 0.5) * 8 * (cw + gp)), SH); g.fillStyle = C.wait; g.fillText('정렬', x + wB + 6 + 4 * (cw + gp) + 6, sy + SH / 2); }
+    g.fillStyle = C.muted; g.fillText('약 250항목 + 정렬', x, sy + SH + 12);
+  } else if (m === 'C') {
+    g.fillStyle = C.ok; g.fillRect(x + w - Math.max(3, (3 / CELLS_PER) * cw), sy, Math.max(3, (3 / CELLS_PER) * cw), SH);
+    g.fillStyle = C.muted; g.fillText('거꾸로 3항목만, 정렬 없음', x, sy + SH + 12);
+  } else {
+    g.fillStyle = C.wait; g.fillRect(x, sy, w * f, SH);
+    g.fillStyle = C.muted; g.fillText(`${N(M.lat.dSort)}행을 한 번에 정렬 (칸 축척 밖)`, x, sy + SH + 12);
   }
-  $('lat-clock').textContent = 'loops ' + fmtN(Math.min(k, n)) + ' / ' + fmtN(n) +
-    (LAT[lat.v].t[n] != null ? '   경과 ≈ ' + (LAT[lat.v].t[n] * Math.min(k, n) / n).toFixed(2) + ' s' : '');
+  return LB + SH + 22;
 }
-$('lat-play').onclick = function () {
-  latStop();
-  if (lat.v === 'D') { $('lat-clock').textContent = 'D 는 루프가 없다 — 한 번 읽고 한 번 정렬'; latDraw(lat.n); return; }
-  // 실제 시간에 비례하되 화면에선 최대 6초로 압축
-  var real = LAT[lat.v].t[lat.n], dur = Math.min(6000, Math.max(600, real * 1000 / 4)), t0 = null;
-  function step(now) {
-    if (t0 == null) t0 = now;
-    var k = Math.floor(lat.n * Math.min(1, (now - t0) / dur));
-    latDraw(k);
-    if (k < lat.n) lat.anim = requestAnimationFrame(step); else lat.anim = null;
+const INNER_H = LB + SH + 22;
+function loopDraw(st, g, W) {
+  const p = st.p, wide = W >= 520, L = wide ? Math.floor(W * 0.34) : W, AH = 96;
+  const s = Math.max(3, Math.min(16, Math.floor(Math.sqrt((L * AH) / p.n)))), cols = Math.max(1, Math.floor(L / s));
+  g.textBaseline = 'middle'; g.textAlign = 'left'; g.font = Kit.font(12, 600); g.fillStyle = C.c2;
+  g.fillText(`바깥 목록 product (${N(p.n)}행)`, 0, 8);
+  const D = p.m === 'D', k = D ? (st.t >= 1 ? p.n : 0) : Math.min(p.n, Math.floor(st.t * p.n)), f = D ? st.t : (st.t * p.n) % 1;
+  for (let i = 0; i < p.n; i++) {
+    const x = (i % cols) * s, y = LB + Math.floor(i / cols) * s;
+    g.fillStyle = i < k ? C.c2 : i === k && st.playing && !D ? C.text : C.surface2;
+    g.fillRect(x, y, s - (s > 4 ? 1 : 0), s - (s > 4 ? 1 : 0));
   }
-  lat.anim = requestAnimationFrame(step);
-};
-showHooks['p-lat'] = function () { latDraw(0); };
-latShow();
-
-/* ===================== TAB 4: CTE ===================== */
-var cte = { mat: false };
-(function buildCte() {
-  var s = $('cte-svg'); defs(s);
-  box(s, 'k-p', 20, 110, 170, 70, 'product p', ['바깥 행 N개', 'loops 의 원천']);
-  box(s, 'k-lat', 250, 110, 200, 70, 'LATERAL (… LIMIT 3)', ['루프마다 다시 실행', 'invalidate on row']);
-  box(s, 'k-idx', 520, 20, 250, 86, '원래 인덱스 (병합)', ['idx_orders_product_date', '(reverse) rows=3', '정렬 없음']);
-  box(s, 'k-mat', 520, 170, 250, 110, 'CTE 임시 테이블 (구체화)', ['Materialize CTE recent', '83,382행 — 1번만', '테이블 스캔 50만 행', '≈ 0.36~0.41 s']);
-  box(s, 'k-auto', 820, 170, 220, 110, '<auto_key0> 조회 + Sort', ['루프마다', '≈ 42행 꺼내서 정렬', '그중 3행', '원래 인덱스는 못 씀']);
-  box(s, 'k-orders', 820, 20, 220, 86, 'orders', ['50만 행', '인덱스 그대로']);
-  line(s, 'k-l0', 190, 145, 248, 145, 'N번', 205, 138);
-  line(s, 'k-lm', 450, 130, 518, 70, '병합', 465, 92);
-  line(s, 'k-lx', 450, 165, 518, 215, '구체화', 455, 205);
-  line(s, 'k-li', 770, 63, 818, 63);
-  line(s, 'k-la', 770, 225, 818, 225, 'N번', 780, 218);
-  line(s, 'k-lo', 930, 106, 930, 168, '처음 1번', 936, 140);
-})();
-var CTE_PLAN = {
-  merge: "WITH recent AS (SELECT … FROM orders\n                WHERE order_date >= '2025-07-01')\n… LATERAL (SELECT … FROM recent r\n           WHERE r.product_id = p.product_id\n           ORDER BY r.product_id DESC, r.order_date DESC\n           LIMIT 3)\n\n-> Materialize (invalidate on row from p)  loops=70\n   -> Limit: 3\n      -> Filter: order_date >= '2025-07-01'\n         -> Index lookup on orders\n            using idx_orders_product_date (reverse)\n            rows=3  loops=70",
-  mat: "… LATERAL (SELECT /*+ NO_MERGE(recent) */ …)\n\n-> Materialize (invalidate on row from p)  loops=70\n   -> Limit: 3\n      -> Sort: … limit input to 3   loops=70\n         -> Index lookup on recent using <auto_key0>\n            (product_id=p.product_id)  rows≈42  loops=70\n            -> Materialize CTE recent\n               rows=83,382  loops=1  (≈0.41 s)\n               -> Table scan on orders  rows=500,000"
-};
-function cteShow() {
-  selBtn(['cte-m', 'cte-x'], cte.mat ? 'cte-x' : 'cte-m');
-  ['k-idx', 'k-lm', 'k-li', 'k-lm-t'].forEach(function (id) { cls(id, 'hot', !cte.mat); cls(id, 'off', cte.mat); });
-  ['k-mat', 'k-auto', 'k-lx', 'k-la', 'k-lo', 'k-lx-t', 'k-la-t', 'k-lo-t'].forEach(function (id) { cls(id, 'hot', cte.mat); cls(id, 'off', !cte.mat); });
-  cls('k-lat', 'hot', true); cls('k-p', 'hot', true); cls('k-l0', 'hot', true);
-  $('cte-pt').textContent = cte.mat ? '계획 — 구체화 (FORMAT=TREE 요약)' : '계획 — 병합 (FORMAT=TREE 요약)';
-  $('cte-plan').textContent = cte.mat ? CTE_PLAN.mat : CTE_PLAN.merge;
+  const rows = Math.ceil(p.n / cols), ix = wide ? L + 20 : 0, iy = wide ? 0 : LB + rows * s + 14;
+  inner(g, ix, iy, W - ix, p.m, st.t >= 1 ? 1 : f, k * 3 + 1);
+  const T = M.lat[p.m][M.lat.n.indexOf(p.n)];
+  st.say(D ? (st.t >= 1 ? `반복 없이 한 번에 정렬해 끝 — 실측 ${T}초` : '반복 없음 · 정렬 중')
+    : `loops ${N(k)} / ${N(p.n)} · 읽은 항목 약 ${N(k * M.lat.per[p.m])} · ` + (T != null ? `실측 전체 ${T}초 중 약 ${(T * Math.min(1, st.t)).toFixed(2)}초` : '이 건수는 측정 안 함'));
 }
-$('cte-m').onclick = function () { cte.mat = false; cteShow(); };
-$('cte-x').onclick = function () { cte.mat = true; cteShow(); };
-cteShow();
-bars($('cte-bars'), [
-  { l: '70행 · 병합', v: 0.01, cls: 'green', txt: '0.01 s' },
-  { l: '70행 · NO_MERGE', v: 0.41, cls: 'danger', txt: '0.41 s' },
-  { l: '70행 · UNION ALL CTE', v: 0.58, cls: 'danger', txt: '0.58 s' },
-  { l: '1,700행 · 병합', v: 0.18, cls: 'green', txt: '0.18 s' },
-  { l: '1,700행 · NO_MERGE', v: 0.41, cls: 'danger', txt: '0.41 s' },
-  { l: '드라이빙 CTE 1,700 (구체화 1 ms)', v: 0.16, cls: 'blue', txt: '0.16 s' }
-], ' s');
-
-/* ===================== TAB 5: fan-out ===================== */
-var fan = { timers: [] };
-function fanReset() {
-  fan.timers.forEach(clearTimeout); fan.timers = [];
-  var r = $('fan-r'); while (r.rows.length > 1) r.deleteRow(1);
-  document.querySelectorAll('#fan-o tr, #fan-a tr').forEach(function (tr) { tr.classList.remove('hot', 'dup', 'hide'); });
-  $('fan-sum').innerHTML = '원래 SUM(amount) = <b class="ok">30,000</b> (주문 2건)';
+function loopH(W, n) {
+  const wide = W >= 520, L = wide ? Math.floor(W * 0.34) : W, s = Math.max(3, Math.min(16, Math.floor(Math.sqrt((L * 96) / n)))), cols = Math.max(1, Math.floor(L / s));
+  const gh = LB + Math.ceil(n / cols) * s;
+  return wide ? Math.max(gh, INNER_H) + 4 : gh + 14 + INNER_H + 4;
 }
-function fanRun(onlyDefault) {
-  fanReset();
-  var orders = [].slice.call($('fan-o').rows, 1), addrs = [].slice.call($('fan-a').rows, 1);
-  if (onlyDefault) addrs.forEach(function (a) { if (a.dataset.d === '0') a.classList.add('hide'); });
-  var out = [], sum = 0, i = 0;
-  orders.forEach(function (o) {
-    addrs.forEach(function (a) {
-      if (a.dataset.c !== o.dataset.c || (onlyDefault && a.dataset.d === '0')) return;
-      out.push([o, a]);
-    });
-  });
-  var seen = {};
-  out.forEach(function (pair, k) {
-    fan.timers.push(setTimeout(function () {
-      document.querySelectorAll('#fan-o tr, #fan-a tr').forEach(function (tr) { tr.classList.remove('hot'); });
-      var o = pair[0], a = pair[1]; o.classList.add('hot'); a.classList.add('hot');
-      var id = o.cells[0].textContent, amt = +o.cells[2].textContent.replace(/,/g, '');
-      var row = $('fan-r').insertRow(-1);
-      row.innerHTML = '<td>' + id + '</td><td>' + a.cells[0].textContent + '</td><td>' + o.cells[2].textContent + '</td>';
-      if (seen[id]) row.classList.add('dup'); seen[id] = true;
-      sum += amt; i++;
-      var done = k === out.length - 1;
-      $('fan-sum').innerHTML = '조인 후 SUM(amount) = <b class="' + (sum > 30000 ? 'bad' : 'ok') + '">' + fmtN(sum) + '</b> (' + i + '행)' +
-        (done ? (sum > 30000 ? ' — 주문 101 이 주소 3개만큼 복제됐다 (원래 30,000)' : ' — 고객당 주소 1행으로 고정 → 1:1, 합계 그대로') : '');
-    }, 550 * (k + 1)));
+const durOf = (T) => Math.min(6, Math.max(1.2, 1 + 2 * Math.sqrt(T || 0.3)));
+function loopStage(id, params) {
+  return new Kit.Stage(id, {
+    dt: 0.002,
+    init() { this.p = params(); this.rate = 1 / durOf(M.lat[this.p.m][M.lat.n.indexOf(this.p.n)]); },
+    done() { return this.t >= 1; },
+    height(W) { return loopH(W, 1700); },
+    draw(g, W) { loopDraw(this, g, W); },
   });
 }
-$('fan-play').onclick = function () { fanRun(false); };
-$('fan-fix').onclick = function () { fanRun(true); };
-$('fan-reset').onclick = fanReset;
-fanReset();
-bars($('fan-bars'), [
-  { l: '정답 (orders 만)', v: 1384932800, cls: 'green', txt: '13.8억' },
-  { l: '+ 주소 조인', v: 2771839700, cls: 'danger', txt: '27.7억 (×2.0)' },
-  { l: 'SUM(DISTINCT) 때우기', v: 199922300, cls: 'warn', txt: '2.0억' },
-  { l: '고침 1·2·3', v: 1384932800, cls: 'green', txt: '13.8억' }
-], '');
-
-/* ===================== TAB 6: stats ===================== */
-var ST = {
-  off: { first: 'c', est: { c: '2,011', o: '24.7 / 루프' }, act: { c: '16,969', o: '25 / 루프' }, loops: 16969, t: 1.15,
-    plan: "-> Nested loop inner join  (actual rows=4171)\n   -> Filter: (c.grade = 'N')\n        (rows=2011)  (actual rows=16969)\n      -> Table scan on c  rows=20000\n   -> Filter: (o.status = 'REFUND')\n      -> Index lookup on o using idx_orders_customer\n           (actual rows=25 loops=16969)",
-    note: '추정 2,011 vs 실제 16,969 — <b>8배</b> 틀렸다. 근거 없는 조건은 10%(filtered 10.00) 로 친다. 그래서 "고객부터 읽는 게 싸다" 고 오판.' },
-  on: { first: 'o', est: { o: '5,065', c: '0.848 / 루프' }, act: { o: '4,969', c: '0.839 / 루프' }, loops: 4969, t: 0.17,
-    plan: "-> Nested loop inner join  (actual rows=4171)\n   -> Filter: (o.status = 'REFUND')\n        (rows=5065)  (actual rows=4969)\n      -> Table scan on o  rows=500000\n   -> Filter: (c.grade = 'N')\n      -> Single-row index lookup on c using PRIMARY\n           (actual rows=1 loops=4969)",
-    note: '히스토그램: status=REFUND <b>1.02%</b>, grade=N <b>84.85%</b>. 추정이 실제와 거의 같아지자 순서가 뒤집혔다. 풀 스캔(약 0.15 s)이 1.7만 번 인덱스 조회보다 싸다.' },
-  hint: { first: 'c', est: { c: '16,969 (정확)', o: '0.245 / 루프' }, act: { c: '16,969', o: '25 / 루프' }, loops: 16969, t: 1.21,
-    plan: "SELECT /*+ JOIN_ORDER(c, o) */ …\n\n-- 통계는 정확해졌지만 힌트가 옛 순서를 강제\n-> Nested loop inner join\n   -> c 먼저 (16,969행)\n   -> o 를 16,969번 조회",
-    note: '힌트는 "그때 데이터"에 맞춘 고정값. 분포가 바뀌면 힌트가 발목을 잡는다. 힌트보다 통계를 바로잡는 게 먼저다.' }
+const q3 = Kit.predict('#p3', { answer: '20', note: '#p3n', picked: '좋아요. ▶ 1,700건을 눌러 보세요.' });
+let lpN = 70;
+const lp = loopStage('#cvLoop', () => ({ n: lpN, m: 'A1' }));
+lp.onEnd = (st) => {
+  if (st.p.n === 1700) q3.reveal('#r3', `안쪽 쿼리가 1,700번 돌았고, 한 번에 약 6천 항목씩 읽었어요. 현장의 1,700건 20초 <a class="tag lit" href="labs/04-lateral.md">문헌</a>와 같은 모양이에요. 시간이 건수에 거의 정비례해요. 70건 ${M.lat.A1[0]}초 → 500건 ${M.lat.A1[1]}초 → 1,700건 ${M.lat.A1[2]}초. <span class="tag real">실측</span>`);
 };
-var st = 'off';
-function stShow() {
-  selBtn(['st-off', 'st-on', 'st-hint'], 'st-' + st);
-  var S = ST[st], s = $('st-svg'); s.innerHTML = ''; defs(s);
-  var first = S.first === 'c' ? ['customer c', "grade = 'N'"] : ['orders o', "status = 'REFUND'"];
-  var second = S.first === 'c' ? ['orders o', 'idx_orders_customer'] : ['customer c', 'PRIMARY (eq_ref)'];
-  var g1 = box(s, 'st-1', 30, 40, 220, 90, '① ' + first[0], [first[1], '추정 ' + S.est[S.first], '실제 ' + S.act[S.first]]);
-  var sk = S.first === 'c' ? 'o' : 'c';
-  var g2 = box(s, 'st-2', 310, 40, 220, 90, '② ' + second[0], [second[1], '추정 ' + S.est[sk], '실제 ' + S.act[sk]]);
-  g1.classList.add('hot');
-  line(s, 'st-l', 250, 85, 308, 85, '', 0, 0).classList.add('hot');
-  el('text', { x: 280, y: 160, 'text-anchor': 'middle', 'class': 'lbl-s hot' }, s, '② 를 ' + fmtN(S.loops) + '번 찾아간다 (loops)');
-  el('text', { x: 280, y: 200, 'text-anchor': 'middle', 'class': 'lbl-s' }, s, '결과는 언제나 4,171행 · 420,640,300 — 바뀌는 건 시간뿐');
-  el('text', { x: 280, y: 230, 'text-anchor': 'middle', 'class': 'lbl-s' }, s, '실제 분포: N 16,969 · G 2,439 · V 592 / REFUND 4,969');
-  $('st-tbl').innerHTML = '<tr><th>조건</th><th>히스토그램 없음</th><th>있음</th></tr>' +
-    "<tr><td><code>grade='N'</code> filtered</td><td class=\"num\">10.00</td><td class=\"num\">84.85</td></tr>" +
-    "<tr><td><code>status='REFUND'</code> filtered</td><td class=\"num\">10.00</td><td class=\"num\">1.02</td></tr>" +
-    '<tr><td>히스토그램 만들기</td><td colspan="2">orders 5.25 s · customer 1.25 s (테이블을 읽는다 → 운영은 DBA 영역)</td></tr>';
-  bars($('st-bars'), [
-    { l: '히스토그램 없음 (c → o)', v: 1.15, cls: 'danger', txt: '1.15 s' },
-    { l: '히스토그램 있음 (o → c)', v: 0.17, cls: 'green', txt: '0.17 s' },
-    { l: '있음 + JOIN_ORDER(c, o)', v: 1.21, cls: 'warn', txt: '1.21 s' }
-  ], ' s', null, ['off', 'on', 'hint'].indexOf(st));
-  $('st-plan').textContent = S.plan;
-  $('st-note').innerHTML = S.note;
-}
-$('st-off').onclick = function () { st = 'off'; stShow(); };
-$('st-on').onclick = function () { st = 'on'; stShow(); };
-$('st-hint').onclick = function () { st = 'hint'; stShow(); };
-stShow();
+Kit.$('#lp70').addEventListener('click', () => { lpN = 70; lp.play(); });
+Kit.$('#lp1700').addEventListener('click', () => { lpN = 1700; lp.play(); });
 
-window.addEventListener('resize', function () { if (!$('p-lat').hidden) latDraw(0); });
+const kN = Kit.knob('#kN', { format: (v) => N(v), onChange: calcLoop });
+const kP = Kit.knob('#kP', { format: (v) => v + 'ms', onChange: calcLoop });
+function calcLoop() {
+  const n = kN.value, p = kP.value, m = M.lat.perMs[p], sec = (n * p) / 1000;
+  Kit.$('#kOut').textContent = (sec < 1 ? sec.toFixed(2) : sec.toFixed(1)) + '초';
+  Kit.$('#kVer').innerHTML = `이 조합의 실측: <b>${NAME[m]}</b>, ${N(n)}건 ${M.lat[m][M.lat.n.indexOf(n)]}초 <span class="tag real">실측</span>`;
+}
+calcLoop();
+const innerCard = (id, m) => Kit.canvas(id, (g, W) => inner(g, 0, 0, W, m, 1, 4), { height: INNER_H });
+innerCard('#m3a', 'A1'); innerCard('#m3b', 'B'); innerCard('#m3c', 'C'); innerCard('#m3d', 'D');
+
+const xN = Kit.knob('#xN', { format: (v) => N(v), hint: false, onChange: () => { lx.reset(); xCap(); } });
+const xM = Kit.seg('#xM', { onChange: () => { lx.reset(); xCap(); } });
+const lx = loopStage('#cvX', () => ({ n: xN.value, m: xM.value || 'A1' }));
+function xCap() {
+  const m = xM.value || 'A1', T = M.lat[m][M.lat.n.indexOf(xN.value)];
+  Kit.$('#xCap').innerHTML = `${NAME[m]} · ${N(xN.value)}건: ` + (T != null ? `실측 ${T}초 <span class="tag real">실측</span>` : '측정 안 함') + ' · 움직임은 시간을 줄인 모형이에요. <span class="tag model">모형</span>';
+}
+xCap();
+
+// ───────── 4장 ─────────
+const q4 = Kit.predict('#p4', { answer: 'slow', note: '#p4n', picked: '좋아요. 아래 단계를 넘겨 보세요.' });
+const EST = [
+  { L: ['customer c', '2만 행 훑기', `N 등급 짐작 ${N(M.st.est)}명`], R: ['orders o', '고객 인덱스로', '고객마다 약 25건'], ghost: 2, arrows: 0, mid: `옵티마이저의 계획: 찾아가기 약 ${N(M.st.est)}번` },
+  { L: ['customer c', '2만 행 훑기', `실제 ${N(M.st.act)}명`], R: ['orders o', '고객 인덱스로', '고객마다 약 25건'], ghost: 2, arrows: 17, mid: `실제: 찾아가기 ${N(M.st.act)}번 · 약 42만 행` },
+  { L: ['orders o', '50만 행 훑기', `환불 ${N(M.st.refund)}건`], R: ['customer c', 'PK로', '건마다 1명'], ghost: 0, arrows: 5, mid: `찾아가기 ${N(M.st.refund)}번` },
+];
+const joinH = (small) => (small ? 120 : 170);
+function joinDraw(g, W, s, small) {
+  const H = joinH(small), bw = Math.min(small ? W * 0.4 : 200, W * 0.38), top = 22, bh = H - top - 4;
+  g.textBaseline = 'middle';
+  const box = (x, lines) => {
+    g.fillStyle = Kit.alpha(C.c2, .08); g.fillRect(x, top, bw, bh);
+    g.strokeStyle = C.c2; g.lineWidth = 1.5; g.strokeRect(x + .75, top + .75, bw - 1.5, bh - 1.5);
+    g.textAlign = 'left';
+    lines.forEach((t, i) => { g.font = Kit.font(i ? (small ? 11 : 12) : (small ? 12 : 14), i ? 400 : 700); g.fillStyle = i ? C.muted : C.c2; g.fillText(t, x + 8, top + 14 + i * (small ? 16 : 20)); });
+  };
+  box(0, small ? s.L.slice(0, 2) : s.L); box(W - bw, small ? s.R.slice(0, 2) : s.R);
+  const arrow = (j, cnt, dashed) => {
+    const y = top + 10 + (cnt > 1 ? (j * (bh - 20)) / (cnt - 1) : (bh - 20) / 2), x1 = bw + 4, x2 = W - bw - 6;
+    g.strokeStyle = dashed ? C.quiet : C.c1; g.fillStyle = g.strokeStyle; g.lineWidth = dashed ? 1.5 : 1.2;
+    g.setLineDash(dashed ? [5, 4] : []); g.beginPath(); g.moveTo(x1, y); g.lineTo(x2, y); g.stroke(); g.setLineDash([]);
+    g.beginPath(); g.moveTo(x2 + 4, y); g.lineTo(x2 - 3, y - 3.5); g.lineTo(x2 - 3, y + 3.5); g.fill();
+  };
+  for (let j = 0; j < s.arrows; j++) arrow(j, s.arrows, false);
+  for (let j = 0; j < s.ghost; j++) arrow(j, s.ghost, true);
+  if (!small) { g.font = Kit.font(12, 600); g.fillStyle = C.text; g.textAlign = 'center'; g.fillText(s.mid, W / 2, 9); }
+}
+let estSp = null;
+const estView = Kit.canvas('#cvEst', (g, W) => joinDraw(g, W, EST[estSp ? estSp.i : 0], false), { height: joinH(false) });
+estSp = new Kit.Stepper('#figEst', {
+  steps: ['히스토그램 없음 — 옵티마이저가 본 그림', '히스토그램 없음 — 실제', '히스토그램 있음'],
+  onStep(i) {
+    estView.redraw();
+    if (i === 2) q4.reveal('#r4', `결과는 둘 다 4,171건으로 같아요. 짐작이 틀리면 결과는 맞고, <b>느려져요</b>. 고객부터 읽으면 16,969명마다 주문을 찾아가 약 42만 행을 읽었고, 주문부터 읽으면 환불 4,969건마다 고객 1명만 찾았어요. <span class="tag real">실측</span>`);
+  }, auto: 2000,
+});
+const joinCard = (id, s) => Kit.canvas(id, (g, W) => joinDraw(g, W, s, true), { height: joinH(true) });
+joinCard('#m4a', EST[1]); joinCard('#m4b', EST[2]); joinCard('#m4c', EST[1]);
+const kF = Kit.knob('#kF', { format: (v) => v + '%', onChange: calcEst });
+function calcEst() {
+  const c = Math.round((M.st.base * kF.value) / 100);
+  Kit.$('#kFo').textContent = N(c) + '명';
+  Kit.$('#kFv').innerHTML = kF.value === 10 ? `히스토그램이 없을 때의 짐작이에요. 실제는 ${N(M.st.act)}명 — 8배 적게 봤어요.`
+    : kF.value === 84.85 ? `히스토그램 값이에요. 실제 ${N(M.st.act)}명과 거의 같아요. 이제 주문부터 읽는 쪽이 싸다고 판단해요.` : '짐작이 커질수록 "고객부터" 계획의 비용이 커져요.';
+}
+calcEst();
+
+// ───────── 5장 ─────────
+const q5 = Kit.predict('#p5', { answer: 'up', note: '#p5n', picked: '좋아요. 아래 단계를 넘겨 보세요.' });
+const jRows = Kit.$$('#tJ tr').slice(1), oRows = Kit.$$('#tO tr').slice(1), aRows = Kit.$$('#tA tr').slice(1);
+const PAIRS = [[0, 0], [0, 1], [0, 2], [1, 3]], AMT = [10000, 10000, 10000, 20000];
+function fanShow(i) {
+  let sum = 0;
+  jRows.forEach((r, k) => { r.classList.toggle('gone', k >= i); r.classList.toggle('dup', k < i && k >= 1 && k <= 2); if (k < i) sum += AMT[k]; });
+  [...oRows, ...aRows].forEach((r) => r.classList.remove('on'));
+  if (i > 0) { oRows[PAIRS[i - 1][0]].classList.add('on'); aRows[PAIRS[i - 1][1]].classList.add('on'); }
+  Kit.$('#fanSum').innerHTML = i === 0 ? '원래 SUM(amount) = <b class="ok">30,000</b> (주문 2건)'
+    : `조인 후 SUM(amount) = <b class="${sum > 30000 ? 'bad' : ''}">${N(sum)}</b> (${i}행)` + (i === 4 ? ' — 주문 101이 주소 수만큼 세 번 들어갔어요' : '');
+}
+new Kit.Stepper('#figFan', {
+  steps: ['조인 전', '주문 101 × 주소 11', '주문 101 × 주소 12', '주문 101 × 주소 13', '주문 102 × 주소 14'],
+  onStep(i) {
+    fanShow(i);
+    if (i === 4) q5.reveal('#r5', `12월 주문 13,733건의 합계 ${N(M.fan.sum)}원이, 주소를 붙이자 ${N(M.fan.jn)}행 · <b>${N(M.fan.jsum)}원</b>이 됐어요. 에러도 경고도 없어요. 그럴듯한 숫자라서 더 위험해요. <span class="tag real">실측</span>`);
+  }, auto: 1400,
+});
+fanShow(0);
+const kA = Kit.knob('#kA', { onChange: calcFan });
+function calcFan() { const a = kA.value; Kit.$('#kAo').textContent = `${a + 1}행, 합계 ${N(a * 10000 + 20000)}원 (원래 30,000원)`; }
+calcFan();
 </script>
 </body>
 </html>

@@ -3,1056 +3,1032 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>JPA 성능 — 영속성 컨텍스트 · N+1 · fetch join · 배치 INSERT · 벌크 UPDATE · OSIV</title>
+<title>JPA 성능 — SQL은 언제, 몇 번 나갈까요</title>
+<link rel="stylesheet" href="../../visual-kit/kit.css">
 <style>
-  :root {
-    --bg: #f6f7f9;
-    --panel: #ffffff;
-    --ink: #1a1d21;
-    --muted: #6b7280;
-    --line: #e2e5ea;
-    --accent: #4f46e5;
-    --accent-ink: #4338ca;
-    --warn: #d97706;
-    --danger: #dc2626;
-    --blue: #2563eb;
-    --violet: #7c3aed;
-    --green: #16a34a;
-    --code-bg: #f1f3f5;
-    --active-bg: #eef0fd;
-    --s1: #2563eb;   /* H2 */
-    --s2: #c2410c;   /* MySQL (rewrite 끔) */
-    --s3: #7c3aed;   /* MySQL (rewrite 켬) */
-    --hit: #c9ced6;
-    --shadow: 0 1px 3px rgba(0,0,0,.06), 0 4px 12px rgba(0,0,0,.04);
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #16181c;
-      --panel: #1f2227;
-      --ink: #e6e8eb;
-      --muted: #9aa2ad;
-      --line: #333941;
-      --accent: #818cf8;
-      --accent-ink: #a5b4fc;
-      --warn: #f0b45e;
-      --danger: #f87171;
-      --blue: #60a5fa;
-      --violet: #a78bfa;
-      --green: #4ade80;
-      --code-bg: #14161a;
-      --active-bg: #23264a;
-      --s1: #3b82f6;
-      --s2: #ea580c;
-      --s3: #8b5cf6;
-      --hit: #4a505a;
-      --shadow: 0 1px 3px rgba(0,0,0,.3), 0 4px 12px rgba(0,0,0,.2);
-    }
-  }
-  * { box-sizing: border-box; }
-  body {
-    margin: 0; padding: 0;
-    background: var(--bg); color: var(--ink);
-    font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard",
-                 "Malgun Gothic", system-ui, sans-serif;
-    line-height: 1.65;
-    -webkit-font-smoothing: antialiased;
-  }
-  a { color: var(--accent-ink); }
-  code, .mono {
-    font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
-    font-size: .86em;
-  }
-  .wrap { max-width: 1120px; margin: 0 auto; padding: 28px 20px 80px; }
-  header h1 { font-size: 1.5rem; margin: 0 0 6px; letter-spacing: -.01em; }
-  header p { margin: 0 0 22px; color: var(--muted); font-size: .9rem; }
-
-  .tabs { display: flex; gap: 6px; border-bottom: 2px solid var(--line); margin-bottom: 24px; flex-wrap: wrap; }
-  .tab {
-    appearance: none; border: 0; background: none; cursor: pointer;
-    padding: 10px 14px; font-size: .9rem; font-weight: 600;
-    color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -2px;
-    font-family: inherit; transition: color .15s;
-  }
-  .tab:hover { color: var(--ink); }
-  .tab[aria-selected="true"] { color: var(--accent-ink); border-bottom-color: var(--accent); }
-  .panel[hidden] { display: none; }
-
-  .controls { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 14px; }
-  .controls .sep { width: 12px; }
-  .controls label { font-size: .85rem; color: var(--muted); display: flex; align-items: center; gap: 6px; }
-  button.btn {
-    appearance: none; cursor: pointer; font-family: inherit; font-size: .85rem; font-weight: 600;
-    padding: 7px 14px; border-radius: 7px; border: 1px solid var(--line);
-    background: var(--panel); color: var(--ink); transition: all .15s;
-  }
-  button.btn:hover { border-color: var(--accent); }
-  button.btn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
-  button.btn:disabled { opacity: .45; cursor: default; }
-  .card {
-    background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
-    padding: 18px 20px; box-shadow: var(--shadow); margin-bottom: 18px;
-  }
-  .card h3 { margin: 0 0 10px; font-size: 1.02rem; }
-  .muted { color: var(--muted); }
-  .small { font-size: .82rem; }
-  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
-  @media (max-width: 820px) { .grid2 { grid-template-columns: 1fr; } }
-  .detail { margin-top: 14px; padding: 12px 14px; border-left: 3px solid var(--accent); background: var(--active-bg); border-radius: 0 8px 8px 0; font-size: .9rem; }
-  .detail b { color: var(--accent-ink); }
-  .ok { color: var(--green); font-weight: 700; }
-  .bad { color: var(--danger); font-weight: 700; }
-  .warn { color: var(--warn); font-weight: 700; }
-  footer { margin-top: 40px; font-size: .8rem; color: var(--muted); }
-  pre.code {
-    background: var(--code-bg); border-radius: 8px; padding: 10px 12px; overflow-x: auto;
-    font-size: .8rem; line-height: 1.5; margin: 8px 0; white-space: pre-wrap;
-  }
-  pre.code.err { border-left: 3px solid var(--danger); }
-  pre.code.wrn { border-left: 3px solid var(--warn); }
-  .badge { display: inline-block; font-size: .7rem; font-weight: 700; padding: 1px 7px; border-radius: 9px; vertical-align: 1px; margin-left: 4px; }
-  .badge.real { background: rgba(22,163,74,.14); color: var(--green); }
-  .badge.calc { background: rgba(217,119,6,.16); color: var(--warn); }
-  .badge.pic  { background: rgba(124,58,237,.14); color: var(--violet); }
-  .legend { display: flex; gap: 14px; font-size: .8rem; color: var(--muted); margin-top: 8px; flex-wrap: wrap; }
-  .legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -2px; margin-right: 4px; }
-  ol.stepl { margin: 6px 0 12px; padding-left: 22px; font-size: .86rem; }
-  ol.stepl li { margin: 2px 0; opacity: .4; }
-  ol.stepl li.done { opacity: 1; }
-  ol.stepl li.now { opacity: 1; font-weight: 700; color: var(--accent-ink); }
-  ol.stepl li.skip { text-decoration: line-through; }
-  input[type=range] { width: 180px; }
-
-  /* ---- 영속성 컨텍스트 ---- */
-  .pcgrid { display: grid; grid-template-columns: 1fr 330px; gap: 14px; }
-  @media (max-width: 900px) { .pcgrid { grid-template-columns: 1fr; } }
-  .memo { border: 2px dashed var(--accent); border-radius: 12px; padding: 12px; background: var(--active-bg); }
-  .memo > h4 { margin: 0 0 8px; font-size: .92rem; color: var(--accent-ink); }
-  .memo3 { display: grid; grid-template-columns: 1.2fr 1fr; gap: 10px; }
-  @media (max-width: 640px) { .memo3 { grid-template-columns: 1fr; } }
-  .mbox { background: var(--panel); border: 1px solid var(--line); border-radius: 9px; padding: 8px 10px; min-height: 96px; }
-  .mbox h5 { margin: 0 0 6px; font-size: .8rem; color: var(--muted); font-weight: 700; }
-  .mbox.full { grid-column: 1 / -1; }
-  .ent { font-size: .8rem; padding: 4px 7px; border-radius: 6px; border: 1px solid var(--line); margin-bottom: 4px; font-variant-numeric: tabular-nums; transition: background .2s; }
-  .ent b { font-family: ui-monospace, Menlo, monospace; font-size: .78rem; }
-  .ent.flash { background: rgba(79,70,229,.14); border-color: var(--accent); }
-  .ent.dirty { border-color: var(--warn); background: rgba(217,119,6,.10); }
-  .ent .chg { color: var(--warn); font-weight: 700; }
-  .ent.q { border-left: 4px solid var(--warn); font-family: ui-monospace, Menlo, monospace; font-size: .74rem; }
-  .refline { font-size: .84rem; margin-top: 8px; }
-  .sqlbox { border: 1px solid var(--line); border-radius: 10px; padding: 10px; background: var(--panel); }
-  .sqlbox h4 { margin: 0 0 6px; font-size: .9rem; display: flex; justify-content: space-between; align-items: baseline; }
-  .bignum { font-size: 1.9rem; font-weight: 800; font-variant-numeric: tabular-nums; color: var(--accent-ink); line-height: 1.1; }
-  .sqllog { list-style: none; margin: 6px 0 0; padding: 0; max-height: 330px; overflow-y: auto; }
-  .sqllog li { font-family: ui-monospace, Menlo, monospace; font-size: .72rem; padding: 4px 6px; border-radius: 5px; margin-bottom: 3px; background: var(--code-bg); border-left: 3px solid var(--line); word-break: break-all; }
-  .sqllog li .n { color: var(--muted); margin-right: 4px; }
-  .sqllog li.k-select { border-left-color: var(--s1); }
-  .sqllog li.k-insert { border-left-color: var(--green); }
-  .sqllog li.k-update { border-left-color: var(--warn); }
-  .sqllog li.k-seq { border-left-color: var(--violet); }
-  .sqllog li.k-commit { border-left-color: var(--ink); font-weight: 700; background: transparent; }
-  .sqllog li.new { outline: 2px solid var(--accent); }
-  .sqllog li .why { display: block; font-family: -apple-system, system-ui, sans-serif; color: var(--muted); font-size: .72rem; }
-
-  /* ---- N+1 ---- */
-  .npgrid { display: grid; grid-template-columns: 1fr 300px; gap: 14px; align-items: start; }
-  @media (max-width: 900px) { .npgrid { grid-template-columns: 1fr; } }
-  .ords { display: grid; grid-template-columns: repeat(20, 1fr); gap: 3px; }
-  .oc { aspect-ratio: 1.6; border-radius: 3px; background: var(--code-bg); border: 1px solid var(--line); transition: background .1s; }
-  .oc.sql { background: var(--accent); border-color: var(--accent); }
-  .oc.hit { background: var(--hit); border-color: var(--hit); }
-  .oc.pre { background: rgba(79,70,229,.25); border-color: rgba(79,70,229,.35); }
-  .oc.cur { outline: 2px solid var(--ink); }
-  .stat { display: flex; gap: 18px; flex-wrap: wrap; font-size: .88rem; margin: 8px 0; }
-  .stat b { font-variant-numeric: tabular-nums; }
-
-  /* ---- bars ---- */
-  .bars { display: flex; flex-direction: column; gap: 6px; }
-  .brow { display: grid; grid-template-columns: 220px 1fr; gap: 10px; align-items: center; font-size: .84rem; }
-  .brow.sel .blabel { font-weight: 800; color: var(--accent-ink); }
-  .brow .blabel { line-height: 1.3; }
-  .bstack { display: flex; flex-direction: column; gap: 2px; }
-  .bline { display: grid; grid-template-columns: 1fr 92px; gap: 8px; align-items: center; }
-  .btrack { position: relative; height: 14px; }
-  .bfill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 0 4px 4px 0; transition: width .35s; min-width: 2px; }
-  .bfill.s1 { background: var(--s1); }
-  .bfill.s2 { background: var(--s2); }
-  .bfill.s3 { background: var(--s3); }
-  .bfill.acc { background: var(--accent); }
-  .bfill.mut { background: var(--hit); }
-  .bval { font-size: .78rem; font-variant-numeric: tabular-nums; color: var(--ink); white-space: nowrap; }
-  .bval .muted { font-size: .72rem; }
-  @media (max-width: 640px) { .brow { grid-template-columns: 1fr; } }
-
-  /* ---- 페이징 상자 ---- */
-  .rbwrap { display: flex; flex-wrap: wrap; gap: 2px; margin: 4px 0 10px; }
-  .rb { width: 11px; height: 11px; border-radius: 2px; background: var(--accent); }
-  .rb.c { background: var(--s1); }
-  .rb.drop { background: transparent; border: 1px dashed var(--danger); opacity: .7; }
-  .rb.cnt { background: var(--muted); }
-  .sqlhead { font-size: .82rem; font-weight: 700; margin-top: 6px; }
-  .sqlhead .muted { font-weight: 400; }
-
-  /* ---- 벌크 ---- */
-  .bulkgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
-  @media (max-width: 820px) { .bulkgrid { grid-template-columns: 1fr; } }
-  .gbox { border: 2px solid var(--line); border-radius: 12px; padding: 12px; min-height: 150px; }
-  .gbox h4 { margin: 0 0 8px; font-size: .9rem; }
-  .gbox.pcx { border-style: dashed; border-color: var(--accent); background: var(--active-bg); }
-  .grade { font-size: 1.5rem; font-weight: 800; font-family: ui-monospace, Menlo, monospace; }
-  .grade.stale { color: var(--danger); }
-  .grade.fresh { color: var(--green); }
-  .ghost { margin-top: 8px; padding: 6px 8px; border: 1px dashed var(--muted); border-radius: 8px; font-size: .8rem; color: var(--muted); }
-  .readout { margin-top: 10px; font-size: .9rem; font-weight: 700; min-height: 1.6em; }
-
-  /* ---- OSIV 타임라인 ---- */
-  .tl { position: relative; margin: 10px 0 6px; }
-  .tlrow { display: grid; grid-template-columns: 150px 1fr; gap: 10px; align-items: center; margin-bottom: 8px; font-size: .82rem; }
-  .tltrack { position: relative; height: 26px; background: var(--code-bg); border-radius: 6px; }
-  .tlbar { position: absolute; top: 3px; bottom: 3px; border-radius: 5px; font-size: .72rem; color: #fff; display: flex; align-items: center; padding-left: 6px; white-space: nowrap; overflow: hidden; transition: left .35s, width .35s; }
-  .tlbar.req { background: var(--muted); }
-  .tlbar.tx { background: var(--green); }
-  .tlbar.pc { background: var(--accent); }
-  .tlbar.conn { background: var(--s2); }
-  .tlbar.slow { background: repeating-linear-gradient(135deg, rgba(217,119,6,.35) 0 6px, rgba(217,119,6,.15) 6px 12px); color: var(--ink); }
-  .tlmark { position: absolute; top: -4px; bottom: -4px; width: 3px; border-radius: 2px; }
-  .tlmark.boom { background: var(--danger); }
-  .tlmark.q { background: var(--warn); }
-  .tlaxis { display: grid; grid-template-columns: 150px 1fr; gap: 10px; font-size: .72rem; color: var(--muted); }
-  .tlaxis div:last-child { position: relative; height: 1.5em; }
-  .tlaxis span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
-  .tlaxis span.l { transform: none; } .tlaxis span.r { transform: translateX(-100%); }
-  .holdbar { display: grid; grid-template-columns: 150px 1fr 60px; gap: 10px; align-items: center; font-size: .82rem; margin: 4px 0; }
+  .minibar { height: 8px; border-radius: var(--r-in); background: var(--surface-2); overflow: hidden; }
+  .minibar > i { display: block; height: 100%; background: var(--c1); border-radius: var(--r-in); }
+  .say { font-size: 15px; margin: 8px 0 0; min-height: 3.2em; }
 </style>
 </head>
 <body>
-<div class="wrap">
-<header>
-  <h1>JPA 성능 — "그래서 SQL이 몇 번 나가나"</h1>
-  <p>H2 2.3.232 (같은 JVM 안) · MySQL 8.0.46 (Docker) · Spring Boot 3.5.15 · Hibernate 6.6.53 ·
-     숫자는 전부 <code>./gradlew -q jpaLab</code> 실측 출력이다. 화면에 <span class="badge calc">계산</span>
-     이라고 붙은 곳은 실측값에서 공식으로 구한 것, <span class="badge pic">그림</span>은 동작 규칙을 눈으로 보이려고 그린 것이다.
-     글은 <a href="concept.md">concept.md</a>, 직접 돌리는 절차는 <a href="runbook.md">runbook.md</a>.</p>
+<main>
+
+<header class="cover">
+  <h1>JPA는 SQL을<br>언제, 몇 번 보낼까요</h1>
+  <p class="lede">JPA는 SQL을 대신 써 줘요. 그런데 언제 · 몇 번 보낼지도 대신 정해요. 그 횟수를 한 장면씩 직접 세어 봐요.</p>
+  <nav class="chips" data-auto></nav>
+  <p class="readtime" data-readtime></p>
+  <p class="small muted">실험 데이터는 고객 100명 · 주문 200건(고객마다 2건) · 상품 줄 600개(주문마다 3개) · 쿠폰 200장이에요. "SQL 수"는 JDBC 드라이버에 실제로 넘어간 문장 수예요. 테이블 · 조인 · JPA의 층이 낯설면 <a href="../basics/05-database.md">기초 05. 데이터베이스</a>를 먼저 보면 좋아요.</p>
 </header>
 
-<nav class="tabs" role="tablist">
-  <button class="tab" role="tab" aria-selected="true" data-tab="pc">영속성 컨텍스트</button>
-  <button class="tab" role="tab" aria-selected="false" data-tab="np">N+1 재생</button>
-  <button class="tab" role="tab" aria-selected="false" data-tab="fj">fetch join 의 함정</button>
-  <button class="tab" role="tab" aria-selected="false" data-tab="batch">1만 건 INSERT</button>
-  <button class="tab" role="tab" aria-selected="false" data-tab="bulk">벌크 UPDATE 와 stale</button>
-  <button class="tab" role="tab" aria-selected="false" data-tab="osiv">LazyInit · OSIV</button>
-</nav>
+<!-- ═════════ 1장 · 메모장 ═════════ -->
+<h2 id="pc" data-short="메모장"><span class="step">1장</span>같은 고객을 두 번 읽으면?</h2>
+<p>JPA로 고객 한 명을 읽을 때는 <code>em.find(Customer.class, 1L)</code>를 써요. Spring Data의 <code>findById(1L)</code>가 안에서 부르는 것도 이거예요.</p>
+<p>그럼 <b>트랜잭션 하나</b> 안에서 같은 고객을 <code>find</code>로 두 번 읽으면, DB로 SQL은 몇 번 나갈까요?</p>
+<div class="choices" id="p1">
+  <button data-v="0">0번 — 둘 다 어딘가에 저장된 걸 꺼내요</button>
+  <button data-v="1">1번 — 처음 한 번만 DB에 가요</button>
+  <button data-v="2">2번 — find를 두 번 불렀으니까요</button>
+</div>
+<p class="readout" id="p1n">하나를 골라 두면, 아래 장면에서 실제 결과와 비교해 드려요.</p>
 
-<!-- ================= 1. 영속성 컨텍스트 ================= -->
-<section class="panel" id="p-pc">
-  <div class="card">
-    <h3>한 트랜잭션 안의 메모장 — 단계마다 SQL이 나가나 안 나가나 <span class="badge pic">실측 (a)(c)(d)(e)를 한 흐름으로 이은 그림</span></h3>
-    <div class="controls">
-      <button class="btn" id="pcFirst">⏮ 처음</button>
-      <button class="btn" id="pcPrev">◀ 이전</button>
-      <button class="btn" id="pcNext">다음 ▶</button>
-      <span class="sep"></span>
-      <span class="muted small">id 전략:</span>
-      <button class="btn" data-pcmode="seq" aria-pressed="true">SEQUENCE</button>
-      <button class="btn" data-pcmode="idt" aria-pressed="false">IDENTITY</button>
-      <span class="sep"></span>
-      <button class="btn" id="pcJpql" aria-pressed="true">⑤ JPQL 단계 넣기</button>
-    </div>
-    <ol class="stepl" id="pcSteps"></ol>
-    <div class="pcgrid">
-      <div class="memo">
-        <h4>영속성 컨텍스트 (EntityManager 하나 = 메모장 하나)</h4>
-        <div class="memo3">
-          <div class="mbox"><h5>1차 캐시 — id → 객체 (지금 모습)</h5><div id="pcCache"></div></div>
-          <div class="mbox"><h5>스냅숏 — DB에서 읽은 순간의 복사본</h5><div id="pcSnap"></div></div>
-          <div class="mbox full"><h5>쓰기 지연 SQL 대기열 — flush 때 한꺼번에 나간다</h5><div id="pcQueue"></div></div>
-        </div>
-        <div class="refline" id="pcRef"></div>
-      </div>
-      <div class="sqlbox">
-        <h4><span>DB로 나간 SQL</span><span class="bignum" id="pcCount">0</span></h4>
-        <ul class="sqllog" id="pcLog"></ul>
-      </div>
-    </div>
-    <div class="detail" id="pcMsg"></div>
-  </div>
-  <div class="card small">
-    <b>실측 원문 요약</b> (h2_pc · mysql_pc):
-    (a) 같은 트랜잭션에서 같은 id find 두 번 → SQL 1번, <code>==</code> true ·
-    (b) 트랜잭션 두 개 → SQL 2번, <code>==</code> false ·
-    (c) 이름만 바꾸고 save 안 함 → 커밋 때 SELECT + UPDATE ·
-    (d) persist 3개: SEQUENCE 직후 INSERT 0 → 커밋 후 3 (시퀀스 호출 H2 2번 / MySQL 4번), IDENTITY 직후 3 ·
-    (e) persist 1개 뒤 JPQL count → INSERT가 count보다 먼저 나가고 결과 1 ·
-    (f) 준영속 객체를 바꾸면 SQL 0번, <code>merge</code> 하면 SELECT 후 UPDATE.
-    <div class="detail">
-      영속성 컨텍스트는 트랜잭션마다 하나씩 생기는 <b>메모장</b>이다. 한 번 읽은 객체는 메모장(1차 캐시)에서 다시 꺼내므로 SQL이 안 나가고 같은 객체(<code>==</code>)가 나온다.
-      값을 바꾸면 바로 UPDATE하지 않고, 커밋 직전(flush)에 <b>스냅숏과 비교</b>해서 달라진 것만 UPDATE한다. 그래서 <code>save()</code>를 안 불러도 저장된다.
-      INSERT도 대기열에 모아 두지만, <b>IDENTITY</b>는 DB가 id를 만들어 주기 때문에 INSERT를 해 봐야 id를 알 수 있어 persist 즉시 나간다.
-    </div>
-  </div>
-</section>
+<h3>그림 읽는 법</h3>
+<p>이 글의 그림은 끝까지 같은 틀을 써요. 왼쪽은 우리 앱, 오른쪽은 DB, 가운데는 둘 사이를 오가는 길이에요. 기호는 장마다 필요한 것만 하나씩 늘어나요. 지금은 셋이에요.</p>
+<div class="legend">
+  <span class="sw box c1"></span><span><b class="c1">파란 알약</b> — SQL 한 번이에요. 앱에서 DB로 갔다가 결과를 들고 돌아오는 왕복 하나예요. 이 페이지의 주인공이에요</span>
+  <span class="sw cell quiet"></span><span><b>흰 카드</b> — 엔티티 객체(<code>Customer</code> 같은 자바 객체)예요</span>
+  <span class="sw cell ok"></span><span><b class="ok">초록 테두리</b> — DB에 가지 않고 메모장에서 꺼냈다는 뜻이에요</span>
+</div>
+<p>앱 안의 상자가 <b>메모장</b>이에요. 정식 이름은 <b>영속성 컨텍스트</b>(persistence context)예요. 트랜잭션 하나 동안 읽은 엔티티를 <span class="mark">id를 열쇠로</span> 적어 두고, 트랜잭션이 끝나면 사라져요.</p>
 
-<!-- ================= 2. N+1 ================= -->
-<section class="panel" id="p-np" hidden>
-  <div class="card">
-    <h3>주문 200건 목록을 그리면서 SQL이 늘어나는 모습</h3>
-    <div class="controls">
-      <span class="muted small">각 행에서 읽는 것:</span>
-      <button class="btn" data-npscen="A" aria-pressed="true">(A) 고객 이름 — @ManyToOne</button>
-      <button class="btn" data-npscen="B" aria-pressed="false">(B) 상품 줄 수 — @OneToMany</button>
-    </div>
-    <div class="controls" id="npMethods"></div>
-    <div class="controls">
-      <button class="btn" id="npPlay">▶ 재생</button>
-      <button class="btn" id="npEnd">끝까지</button>
-      <button class="btn" id="npReset">⏮ 처음</button>
-    </div>
-    <div class="npgrid">
-      <div>
-        <div class="ords" id="npGrid"></div>
-        <div class="legend">
-          <span><i style="background:var(--accent)"></i>이 행을 그리다가 SQL이 나감</span>
-          <span><i style="background:var(--hit)"></i>1차 캐시에서 꺼냄 (SQL 없음)</span>
-          <span><i style="background:rgba(79,70,229,.25)"></i>첫 쿼리 때 이미 다 들고 옴</span>
-          <span class="badge pic">행 순서는 id 순 · 고객-001의 주문 2건이 붙어 있다고 가정</span>
-        </div>
-      </div>
-      <div class="sqlbox">
-        <h4><span>나간 SQL</span><span class="bignum" id="npCount">0</span></h4>
-        <div class="stat small" id="npStat"></div>
-        <ul class="sqllog" id="npLog" style="max-height:220px"></ul>
-        <div class="small muted" style="margin-top:6px">SQL 문장은 모양만 보인 것이다 (실제로는 열 목록이 더 길다).</div>
-      </div>
-    </div>
-    <div class="detail" id="npMsg"></div>
-  </div>
+<figure id="f1">
+  <canvas id="cv1"></canvas>
+  <p class="say" id="s1"></p>
+  <figcaption>한 트랜잭션 안에서 일어나는 일을 단계별로 그렸어요. ← → 키로도 넘겨요. <span class="tag fig">그림</span></figcaption>
+</figure>
 
-  <div class="card">
-    <h3>같은 실험, 걸린 시간 (중앙값 5회) <span class="badge real">실측</span></h3>
-    <div class="controls">
-      <button class="btn" id="npLog10" aria-pressed="true">로그 스케일</button>
-      <span class="muted small" id="npScaleNote"></span>
-    </div>
-    <div class="bars" id="npBars"></div>
-    <div class="legend">
-      <span><i style="background:var(--s1)"></i>H2 (같은 JVM 안의 메모리 DB)</span>
-      <span><i style="background:var(--s2)"></i>MySQL 8.0 (Docker, 네트워크 왕복 있음)</span>
-    </div>
-    <div class="detail" id="npWhy"></div>
-  </div>
-</section>
+<div class="reveal" id="r1">
+  <div class="kicker">실제로 돌려 본 결과 <span class="tag real">실측</span></div>
+  <div class="big"><span class="c1">SQL <span data-m="pc.sameTx">1</span>번</span></div>
+  <p data-verdict></p>
+</div>
 
-<!-- ================= 3. fetch join 함정 ================= -->
-<section class="panel" id="p-fj" hidden>
-  <div class="card">
-    <h3>(a) 컬렉션 fetch join + 페이징 — 고객 100명 중 첫 페이지 10명 (+ 주문)</h3>
-    <div class="controls" id="pgMethods"></div>
-    <div id="pgView"></div>
-    <div class="legend">
-      <span><i style="background:var(--s1)"></i>고객 행</span>
-      <span><i style="background:var(--accent)"></i>고객+주문 행 (실제로 쓰는 것)</span>
-      <span><i style="border:1px dashed var(--danger)"></i>DB가 보냈지만 자바 메모리에서 버린 행</span>
-      <span><i style="background:var(--muted)"></i>count 결과 1행</span>
-      <span class="badge real">SQL 수 · 읽은 행 수 · ms 실측</span><span class="badge pic">상자 배치는 그림</span>
-    </div>
-    <div class="detail">
-      <code>join fetch c.orders</code>를 하면 DB 결과는 "고객 × 주문" 행이 된다. 여기에 LIMIT 10을 붙이면 고객 10명이 아니라 <b>행 10개</b>가 잘리므로 Hibernate는 LIMIT을 SQL에 붙이지 않고 <b>200행을 전부 받아서 자바에서 자른다</b> (HHH90003004 경고).
-      데이터가 10만 건이면 10만 건을 메모리에 올린다. 해법은 고객만 페이징하고 주문은 배치 페치로 따로 가져오거나(②), id만 먼저 페이징한 뒤 그 id로 fetch join 하는 것(③)이다.
-    </div>
-  </div>
+<p>처음 <code>find</code>는 메모장에 고객 1번이 없으니 SELECT를 보내요. 돌아온 객체를 메모장에 적어 두고, 두 번째 <code>find</code>는 메모장에서 꺼내요. 그래서 두 변수는 <b>같은 객체</b>예요(<code>==</code>가 true). 이 메모장의 목록을 <b>1차 캐시</b>라고 불러요.</p>
+<p>이름만 바꾼 4단계도 눈여겨봐요. <code>save()</code>를 부르지 않았는데 커밋 때 UPDATE가 나갔어요 <span class="tag real">실측</span>. 커밋 직전에 메모장의 변경을 SQL로 내보내는 순간을 <b>flush</b>라고 해요. 그때 처음 읽은 값의 사본(<b>스냅숏</b>)과 비교해서 달라진 엔티티를 UPDATE해요. 이게 <b>변경 감지</b>(dirty checking)예요.</p>
+<p class="small muted">실무에서는 — 트랜잭션 안에서 읽은 엔티티는 필드만 바꾸면 돼요. <code>save()</code>를 또 부를 필요가 없어요.</p>
 
-  <div class="card">
-    <h3>(b) 컬렉션 두 개를 한 번에 fetch join — 행이 곱으로 불어난다</h3>
-    <pre class="code err">List 두 개 (Customer.orders + Customer.coupons) 를 함께 join fetch
-java.lang.IllegalArgumentException
+<details>
+  <summary>트랜잭션을 둘로 나누면 · 준영속 · save()의 속사정</summary>
+  <ul>
+    <li><b>트랜잭션 두 개</b>에서 한 번씩 <code>find</code> → SQL 2번, 두 객체 <code>==</code> false <span class="tag real">실측</span>. 메모장은 트랜잭션마다 따로예요. 그래서 1차 캐시는 여러 요청이 나눠 쓰는 캐시가 아니라 "같은 행을 두 객체로 만들지 않는 장치"에 가까워요.</li>
+    <li>UPDATE는 <code>name</code>만이 아니라 <code>grade=?,name=?</code> 모든 컬럼을 SET해요. Hibernate가 엔티티마다 UPDATE 문장 하나를 미리 만들어 재사용하거든요. 바뀐 컬럼만 쓰려면 <code>@DynamicUpdate</code>.</li>
+    <li>트랜잭션이 끝난 뒤의 엔티티는 <b>준영속</b>이에요. 고쳐도 SQL 0번이에요. <code>merge()</code>하면 SELECT 후 UPDATE, SQL 2번 <span class="tag real">실측</span>.</li>
+    <li>Spring Data <code>save()</code>는 새 엔티티면 <code>persist</code>, 아니면 <code>merge</code>예요. id를 앱이 직접 넣는 엔티티는 merge로 가서 INSERT 전에 SELECT가 한 번 더 나가요. <code>Persistable</code>로 고쳐요.</li>
+    <li>읽기만 하는 트랜잭션은 <code>@Transactional(readOnly = true)</code>로 스냅숏과 변경 감지를 건너뛸 수 있어요(<a href="../transactions/concept.md">트랜잭션 노트 11절</a>).</li>
+  </ul>
+  <pre>(a) 한 트랜잭션에서 같은 id 를 find 두 번
+    SQL 1번, 두 객체 == → true
+(b) 트랜잭션 두 개에서 한 번씩 find
+    SQL 2번, 두 객체 == → false
+(c) find → 이름만 바꾸고 save 안 함 → 커밋
+    SQL 2번 (UPDATE 1번)
+    1. select c1_0.id,c1_0.grade,c1_0.name from jpa_customers c1_0 where c…
+    2. update jpa_customers set grade=?,name=? where id=?</pre>
+</details>
+
+<!-- ═════════ 2장 · N+1 ═════════ -->
+<h2 id="np" data-short="N+1"><span class="step">2장</span>주문 200건을 그리면 SQL은 몇 번?</h2>
+<p>엔티티 필드에 다른 엔티티가 들어 있는 걸 <b>연관</b>이라고 해요. 주문에는 고객이 있고(<code>order.getCustomer()</code>), 상품 줄 목록이 있어요(<code>order.getLines()</code>).</p>
+<p>JPA는 연관을 처음 꺼낼 때까지 읽기를 미룰 수 있어요. 이걸 <b>LAZY</b>(지연 로딩)라고 해요. 그 자리에는 진짜 대신 빈 껍데기(<b>프록시</b>)가 있다가, 처음 값을 꺼내는 순간 SELECT를 보내요.</p>
+<p>화면에 주문 목록 200건을 그리면서, 줄마다 상품 줄 수를 찍는다고 해 봐요. 코드에는 쿼리가 한 줄뿐이에요.</p>
+<pre>List&lt;PurchaseOrder&gt; orders = em.createQuery("select o from PurchaseOrder o", …).getResultList();
+for (PurchaseOrder o : orders) print(o.getLines().size());</pre>
+<p>SQL은 몇 번 나갈까요?</p>
+<div class="choices" id="p2">
+  <button data-v="1">1번 — 쿼리는 한 줄이니까요</button>
+  <button data-v="2">2번 — 주문 한 번, 상품 줄 한 번</button>
+  <button data-v="201">201번 — 목록 한 번 + 주문마다 한 번</button>
+  <button data-v="601">601번 — 상품 줄마다 한 번</button>
+</div>
+<p class="readout" id="p2n">골라 두고 아래 그림을 재생해 봐요.</p>
+
+<figure>
+  <div class="actions">
+    <button class="primary" id="np-B">▶ 재생</button>
+    <button data-speed="cv2">2배속</button>
+    <button data-reset="cv2">처음으로</button>
+  </div>
+  <canvas id="cv2"></canvas>
+  <div class="readout" id="cv2-r"></div>
+  <figcaption>왼쪽 작은 네모 200개가 주문이에요. 점선 네모는 연관이 아직 프록시인 주문, 꽉 찬 네모는 상품 줄을 읽어 온 주문이에요. <span class="tag fig">그림</span></figcaption>
+</figure>
+
+<div class="reveal" id="r2">
+  <div class="kicker">실제로 돌려 본 결과 <span class="tag real">실측 · H2 · MySQL 같음</span></div>
+  <div class="big"><span class="c1">SQL <span data-m="np.B.lazy.0">201</span>번</span></div>
+  <p data-verdict></p>
+</div>
+
+<p>목록을 가져오는 쿼리 <b>1번</b>, 그리고 주문마다 연관을 가져오는 쿼리 <b>N번</b>. 그래서 <b>N+1 문제</b>라고 불러요. 개발 DB에 주문이 10건일 때는 아무도 몰라요. 운영에서 1,000건이 되면 1,001번이 나가요.</p>
+<p>그런데 N이 늘 주문 수는 아니에요. 고객 이름을 찍으면 어떨까요? 같은 고객의 두 번째 주문은 1장의 메모장이 일해요.</p>
+<div class="actions"><button id="np-A">▶ 고객 이름을 찍으면?</button></div>
+<p class="readout" id="npA-note">버튼을 누르면 위 그림이 고객 이름 버전으로 다시 재생돼요.</p>
+
+<h3>왜 느릴까요</h3>
+<p>SQL 하나하나가 느린 게 아니에요. 쿼리마다 앱과 DB 사이를 한 번씩 <b>왕복</b>하거든요(<a href="../basics/04-network.md">기초 04. 네트워크</a>). 숫자를 좌우로 끌어 보세요.</p>
+<p class="sentence">목록이 <span class="knob" id="kN" data-min="10" data-max="2000" data-step="10" data-label="목록 건수">200</span>건이고 쿼리 한 번에 <span class="knob" id="kR" data-min="0.1" data-max="5" data-step="0.1" data-label="쿼리 한 번 비용(ms)">1.1</span>ms가 들면, SQL <b id="kNq">201</b>번에 약 <b id="kNt">221ms</b>예요. <span class="tag calc">계산</span></p>
+<p class="small muted">식은 (N + 1) × 한 번 비용이에요. 기본값 1.1ms는 이 실험의 MySQL에서 걸린 시간 ÷ SQL 수로 낸 값이에요. DB가 다른 서버에 있으면 한 번 비용이 더 커져요.</p>
+<p>같은 실험을 같은 JVM 안의 메모리 DB(H2)로 돌리면 왕복이 거의 공짜라서 이 차이가 잘 안 보여요. <span class="mark">H2로만 테스트하면 N+1을 못 봐요.</span></p>
+<p class="small muted">실무에서는 — 개발 중에 <code>org.hibernate.SQL=DEBUG</code> 로그를 켜고, 목록 한 번에 SQL이 몇 줄 찍히는지 세어 봐요.</p>
+
+<details>
+  <summary>H2와 MySQL 시간 비교 · +N의 정체</summary>
+  <figure>
+    <h3>(B) 상품 줄 수 읽기 — 같은 SQL 수, 다른 시간 <span class="tag real">실측 · 중앙값 5회</span></h3>
+    <div id="bH2"></div>
+    <figcaption>H2에서는 LAZY 그대로가 join fetch의 약 3배, MySQL에서는 약 20배예요 <span class="tag calc">계산</span>. join fetch는 3장에서 봐요.</figcaption>
+  </figure>
+  <ul>
+    <li>MySQL에서 늘어난 시간(34 → 229ms, 195ms)을 SQL 약 200번으로 나누면 순수한 왕복 비용은 약 1ms예요 <span class="tag calc">계산</span>(<a href="runbook.md">런북 ⑥-2</a>).</li>
+    <li>+N은 to-one 연관(고객)이면 <b>서로 다른 외래 키 값의 수</b>, 컬렉션(상품 줄)이면 <b>부모 수</b>예요. 주문 1만 건에 고객이 9천 명이면 +9천이에요.</li>
+  </ul>
+</details>
+
+<!-- ═════════ 3장 · 줄이는 법 ═════════ -->
+<h2 id="fix" data-short="줄이는 법"><span class="step">3장</span>N+1을 줄이는 법</h2>
+<p>가장 먼저 떠오르는 생각은 "미루지 말고 처음부터 같이 가져오면 되지 않을까?"예요. 그게 <b>EAGER</b>(즉시 로딩)예요. 사실 <code>@ManyToOne</code>의 기본값이 EAGER예요.</p>
+<p>힌트 하나. 목록 조회(<code>findAll()</code>, <code>@Query</code>)는 <b>JPQL</b>로 나가요. 테이블 대신 엔티티 이름으로 쓰는 JPA의 쿼리 언어예요. Hibernate는 JPQL을 글자 그대로 SQL로 옮겨요.</p>
+<p>연관을 EAGER로 바꾸고 주문 200건 목록을 가져오면, 상품 줄을 <b>읽지 않아도</b> SQL은 몇 번일까요?</p>
+<div class="choices" id="p3">
+  <button data-v="one">1번 — JOIN으로 한 번에 같이 가져와요</button>
+  <button data-v="same">201번 — 2장과 같아요</button>
+</div>
+<p class="readout" id="p3n">골라 두고 재생해 봐요. 이번 코드는 목록만 가져오고 연관은 건드리지 않아요.</p>
+<figure>
+  <div class="actions"><button class="primary" data-play="cv3">▶ 재생</button><button data-speed="cv3">2배속</button></div>
+  <canvas id="cv3"></canvas>
+  <div class="readout" id="cv3-r"></div>
+  <figcaption>2장과 같은 그림이에요. 연관 매핑만 EAGER로 바꿨어요. <span class="tag fig">그림</span></figcaption>
+</figure>
+<div class="reveal" id="r3">
+  <div class="kicker">실제로 돌려 본 결과 <span class="tag real">실측</span></div>
+  <div class="big"><span class="bad"><span data-m="np.eagerUnread.B">201</span>번</span> 그대로</div>
+  <p data-verdict></p>
+</div>
+<p>JPQL <code>select o from PurchaseOrder o</code>는 글자 그대로 <code>select … from jpa_orders</code>가 돼요. EAGER라고 JOIN이 붙지 않아요. 대신 결과를 받자마자 "EAGER니까 지금 채워야 해" 하며 주문마다 SELECT를 보내요. N+1이 사라진 게 아니라 <span class="mark">앞당겨졌을 뿐</span>이에요. 그래서 실무 규칙은 "모든 연관에 <code>fetch = LAZY</code>를 적고, 필요한 곳에서 한 번에 가져온다"예요.</p>
+
+<h3>한 번에 가져오는 네 가지</h3>
+<p>같은 (B) 문제를 네 방법으로 풀었어요. 카드의 큰 숫자는 SQL 수, 아래 분홍 타일은 DB가 돌려준 행이에요(타일 하나 = 20행).</p>
+<div class="legend row"><span><i class="sw box c2"></i><b class="c2">분홍 타일</b> — DB가 돌려준 행</span></div>
+<div class="actions"><button class="primary" data-play="m1 m2 m3 m4">▶ 넷 다 재생</button></div>
+<div class="multiples cols-4">
+  <figure>
+    <h3>join fetch</h3>
+    <p class="sub">"이번 쿼리에서는 같이 가져와." JPQL에 <code>join fetch o.lines</code>.</p>
+    <canvas id="m1"></canvas>
+    <div class="result"><div><strong data-m="np.B.fetch.0">1</strong>SQL</div><div><span class="tag real">실측</span></div></div>
+    <p class="cost"><b>대가</b> — 주문 1건이 상품 줄 3행으로 불어나서 와요. 컬렉션에 페이징을 걸면 안 돼요(4장).</p>
+  </figure>
+  <figure>
+    <h3>@EntityGraph</h3>
+    <p class="sub">어노테이션으로 쓰는 join fetch예요. <code>findAll()</code>에도 붙어요.</p>
+    <canvas id="m2"></canvas>
+    <div class="result"><div><strong data-m="np.B.graph.0">1</strong>SQL</div><div><span class="tag real">실측</span></div></div>
+    <p class="cost"><b>대가</b> — join fetch와 같아요.</p>
+  </figure>
+  <figure>
+    <h3>IN으로 묶어 읽기</h3>
+    <p class="sub">공식 이름은 배치 페치예요. 설정 한 줄로 프록시 100개를 <code>in (?, …)</code> 하나로 읽어요.</p>
+    <canvas id="m3"></canvas>
+    <div class="result"><div><strong data-m="np.B.batch.0">3</strong>SQL</div><div><span class="tag real">실측</span></div></div>
+    <p class="cost"><b>대가</b> — SQL이 1 + N/100번이에요. 대신 행이 불어나지 않고 페이징과도 잘 맞아요.</p>
+  </figure>
+  <figure>
+    <h3>전용 객체(DTO)</h3>
+    <p class="sub">필요한 칸만 골라 담는 자바 레코드예요. 개수는 DB가 세요.</p>
+    <canvas id="m4"></canvas>
+    <div class="result"><div><strong data-m="np.B.dto.0">1</strong>SQL</div><div><span class="tag real">실측</span></div></div>
+    <p class="cost"><b>대가</b> — 가장 가볍지만 그냥 데이터예요. 고쳐도 UPDATE가 안 나가고 연관도 못 따라가요.</p>
+  </figure>
+</div>
+<p>흔한 기본 전략은 <span class="mark">IN으로 묶어 읽기를 전역으로 켜 두고, 꼭 필요한 곳만 join fetch</span>예요. 읽기 전용 목록 · 통계는 전용 객체가 가장 빨라요.</p>
+<p class="small muted">실무에서는 — <code>spring.jpa.properties.hibernate.default_batch_fetch_size=100</code> 한 줄이에요.</p>
+
+<h3>직접 해 보기 — IN으로 묶어 읽기</h3>
+<p>부모 <span class="knob" id="kP" data-min="10" data-max="1000" data-step="10" data-label="부모 수">200</span>개를 묶음 <span class="knob" id="kB" data-values="10,25,50,100,200" data-label="묶음 크기">100</span>개씩 읽으면 SQL은 <b id="kPo">3</b>번이에요. <span class="tag calc">계산</span></p>
+<figure>
+  <canvas id="cvIn"></canvas>
+  <figcaption id="cvInCap">마지막 IN 절의 <code>?</code> 칸이에요. <code>?</code> 개수는 남은 개수와 상관없이 늘 묶음 크기만큼이고, 빈자리는 null로 채워요. 문장 모양이 하나로 고정돼야 DB가 실행 계획을 다시 쓰기 좋거든요. <span class="tag fig">그림</span></figcaption>
+</figure>
+
+<details>
+  <summary>네 방법의 시간 · 읽은 행 (MySQL, 중앙값 5회)</summary>
+  <div id="tNP"></div>
+  <ul>
+    <li>(A)는 고객 이름, (B)는 상품 줄 수를 읽었어요. "읽은 행"은 DB가 돌려준 행 수예요.</li>
+    <li>전용 객체는 join fetch 시간의 절반 이하예요. 메모장에 아무것도 안 올라가서 스냅숏도 프록시도 없거든요.</li>
+    <li>Hibernate 6은 join fetch로 불어난 행에서 같은 주문을 메모리에서 저절로 걸러 줘요. 예전 글의 <code>select distinct</code>는 이제 필요 없어요. <code>join fetch</code>는 inner join이라 고객이 없는 주문은 빠져요(필요하면 <code>left join fetch</code>).</li>
+    <li>EAGER는 엔티티를 따로 만드는 대신 fetch profile로 재현했어요. (B)의 268ms에는 프로필용 로더를 만드는 비용이 섞였을 수 있어요 <span class="tag est">추정</span>. 시간보다 SQL 수를 봐요.</li>
+    <li><code>em.find</code>로 한 건을 찾을 때만 EAGER가 JOIN으로 같이 와요.</li>
+  </ul>
+</details>
+
+<!-- ═════════ 4장 · 페이징 ═════════ -->
+<h2 id="page" data-short="페이징"><span class="step">4장</span>fetch join에 페이징을 걸면?</h2>
+<p>고객 100명 중 첫 페이지 10명을 주문과 함께 보여 주려고 해요. join fetch로 주문을 같이 가져오고, "10명만"을 걸었어요.</p>
+<pre>em.createQuery("select c from Customer c join fetch c.orders order by c.id", Customer.class)
+  .setFirstResult(0).setMaxResults(10)   // 첫 페이지 10명
+  .getResultList();</pre>
+<p>고객마다 주문이 2건이에요. DB는 몇 행을 보낼까요?</p>
+<div class="choices" id="p4">
+  <button data-v="10">10행 — 10명만 달라고 했으니까요</button>
+  <button data-v="20">20행 — 10명 × 주문 2건</button>
+  <button data-v="30">30행 — 고객 10 + 주문 20</button>
+  <button data-v="200">200행 — 전부</button>
+</div>
+<p class="readout" id="p4n">골라 두고 재생해 봐요.</p>
+<figure>
+  <div class="actions"><button class="primary" data-play="cv4">▶ 재생</button><button data-reset="cv4">처음으로</button></div>
+  <canvas id="cv4"></canvas>
+  <div class="readout" id="cv4-r"></div>
+  <figcaption>한 줄에 고객 10명, 고객 한 명 = 타일 두 개(주문 두 건과 JOIN한 행)예요. <span class="tag fig">그림</span></figcaption>
+</figure>
+<pre class="warn">WARN org.hibernate.orm.query
+    HHH90003004: firstResult/maxResults specified with collection
+    fetch; applying in memory</pre>
+<p class="small muted">위는 그때 Hibernate가 남긴 경고 원문이에요. "컬렉션을 fetch하면서 페이징을 걸어서, 메모리에서 자른다"는 뜻이에요. <span class="tag real">실측</span></p>
+<div class="reveal" id="r4">
+  <div class="kicker">실제로 돌려 본 결과 <span class="tag real">실측</span></div>
+  <div class="big"><span class="c2"><span data-m="pg.fetchPage.1">200</span>행</span></div>
+  <p data-verdict></p>
+</div>
+
+<p>왜 SQL에서 자르지 못할까요? JOIN 결과는 <b>고객 × 주문</b> 행이에요. 숫자를 끌어서 SQL에 <code>limit</code>을 붙여 보세요.</p>
+<p class="sentence">SQL에 limit <span class="knob" id="kL" data-min="2" data-max="40" data-step="1" data-label="limit 행 수">10</span>을 붙이면 고객은 <b id="kLo">5명</b>이에요. <span class="tag calc">계산</span></p>
+<figure><canvas id="cvL"></canvas><figcaption>limit은 <b>행</b>을 자르지 고객을 자르지 않아요. 고객마다 주문 수가 다르니 SQL로는 "고객 10명"을 자를 수 없어요. 그래서 Hibernate가 전부 받아서 자바에서 10명을 잘라요. 고객이 100만 명이면 100만 명 × 주문을 메모리에 올렸다가 버려요. 메모리 부족(OOM)의 전형적인 원인이에요. <span class="tag fig">그림</span></figcaption></figure>
+
+<h3>처방 — 같은 그림으로</h3>
+<div class="multiples">
+  <figure>
+    <h3>① join fetch + 10명만</h3>
+    <p class="sub">지금 코드 그대로예요.</p>
+    <canvas id="g1"></canvas>
+    <div class="result"><div><strong data-m="pg.fetchPage.1">200</strong>읽은 행</div><div><span class="tag real">실측</span></div></div>
+    <p class="cost"><b>대가</b> — 경고 한 줄만 남기고 전부 메모리로 와요.</p>
+  </figure>
+  <figure>
+    <h3>② 10명만 + IN으로 묶어 읽기</h3>
+    <p class="sub">고객만 <code>limit 10</code>, 주문은 3장의 IN 묶음으로.</p>
+    <canvas id="g2"></canvas>
+    <div class="result"><div><strong data-m="pg.pageBatch.1">30</strong>읽은 행</div><div><span class="tag real">실측</span></div></div>
+    <p class="cost"><b>대가</b> — SQL이 하나 더 나가요(2번).</p>
+  </figure>
+  <figure>
+    <h3>③ id 10개만 먼저</h3>
+    <p class="sub">id만 <code>limit 10</code>으로 얻고, 그 id로 join fetch.</p>
+    <canvas id="g3"></canvas>
+    <div class="result"><div><strong data-m="pg.idPage.1">30</strong>읽은 행</div><div><span class="tag real">실측</span></div></div>
+    <p class="cost"><b>대가</b> — 쿼리를 두 개 써야 해요(SQL 2번).</p>
+  </figure>
+</div>
+<p>개발 · 테스트 환경에서는 이 경고를 <b>예외</b>로 바꿔 두면 놓치지 않아요: <code>hibernate.query.fail_on_pagination_over_collection_fetch: true</code>.</p>
+
+<h3>직접 해 보기 — 묶으면 곱, 나누면 합</h3>
+<p>고객의 주문 · 상품 줄 · 쿠폰을 한 쿼리에 다 join fetch하면 행이 <b>곱</b>으로 불어나요. 세 번에 나눠 가져오면 <b>합</b>으로 늘어요. 쿠폰 수를 바꿔 보세요.</p>
+<figure>
+  <div class="controls"><label for="xk">고객당 쿠폰</label><input id="xk" type="range" min="2" max="10" step="1" value="2"><output id="xko" for="xk"></output></div>
+  <div id="bK"></div>
+  <figcaption id="bKcap"></figcaption>
+</figure>
+<p>그래서 규칙은 하나예요. <span class="mark">컬렉션 join fetch는 쿼리 하나에 하나만.</span> 여럿이면 나눠 가져오거나 IN으로 묶어 읽어요.</p>
+
+<details>
+  <summary>페이징 원본 표 · 컬렉션 두 개의 예외 · 전체 행 수</summary>
+  <div id="tPG"></div>
+  <p>④는 Spring Data <code>@EntityGraph</code> + <code>Pageable</code>이에요. 같은 경고가 나요. 201행 = 200행 + 전체 개수를 세는 count 쿼리 1행이에요. 경고를 예외로 바꾸면 이렇게 나와요.</p>
+  <pre class="err">org.hibernate.HibernateException
+    setFirstResult() or setMaxResults() specified with collection
+    fetch join (in-memory pagination was about to be applied, but
+    'hibernate.query.fail_on_pagination_over_collection_fetch' is
+    enabled)</pre>
+  <p><code>List</code> 컬렉션 두 개를 한 번에 join fetch하면 아예 예외가 나요. 순서도 중복 구분도 없는 컬렉션(<b>bag</b>)이 둘이면, 곱해진 행에서 진짜 개수를 알 수 없거든요. <code>Set</code>으로 바꾸면 예외는 사라지지만 행 곱셈은 그대로예요.</p>
+  <pre class="err">java.lang.IllegalArgumentException
 ← 원인 org.hibernate.loader.MultipleBagFetchException
     cannot simultaneously fetch multiple bags:
     [com.example.demo.notes.jpa.domain.Customer.coupons,
     com.example.demo.notes.jpa.domain.Customer.orders]</pre>
-    <p class="small muted" style="margin:4px 0 10px">List(bag)를 Set으로 바꾸면 예외는 사라진다. 그런데 행 수는? 고객 100명 · 고객당 주문 2건 · 주문당 상품 줄 3개 고정, 쿠폰 수만 바꿔 보자.</p>
-    <div class="controls">
-      <label>고객당 쿠폰 <input type="range" id="cpK" min="2" max="10" value="2"> <b id="cpKV">2</b>장</label>
-      <span id="cpBadge"></span>
-    </div>
-    <div class="bars" id="cpBars"></div>
-    <div class="legend">
-      <span><i style="background:var(--danger)"></i>한 방 fetch join (Set) — 곱</span>
-      <span><i style="background:var(--green)"></i>쿼리를 나눔 — 합</span>
-    </div>
-    <div class="detail">
-      한 SQL에 컬렉션 두 개를 조인하면 고객 한 명당 <b>주문 수 × 쿠폰 수</b> 행이 나온다 (2 × 2 = 4, 쿠폰 10장이면 2 × 10 = 20). 상품 줄까지 붙이면 2 × 3 × 10 = 60행.
-      쿼리를 나누면 각자 자기 행만 읽으니 <b>합</b>으로 늘어난다. SQL 수는 1번 → 3~5번으로 늘지만, 읽는 행은 쿠폰 10장에서 6000 → 1800~1900으로 준다.
-      "SQL 한 번이 무조건 좋다"가 아니라 <b>SQL 수와 읽는 행 수를 함께</b> 봐야 한다.
-    </div>
-  </div>
-</section>
+  <div id="tBG"></div>
+  <p class="small muted">H2 결과예요. 행 수는 MySQL도 같아요. 나눠 가져오면 같은 트랜잭션의 메모장이 같은 고객 객체에 컬렉션을 하나씩 채워 줘요.</p>
+</details>
 
-<!-- ================= 4. 배치 INSERT ================= -->
-<section class="panel" id="p-batch" hidden>
-  <div class="card">
-    <h3>10,000행 INSERT — JDBC 호출 수 vs 서버가 받은 INSERT 수 <span class="badge real">실측</span></h3>
-    <div class="controls">
-      <button class="btn" data-benv="h2" aria-pressed="false">H2</button>
-      <button class="btn" data-benv="off" aria-pressed="true">MySQL · rewriteBatchedStatements=false (기본)</button>
-      <button class="btn" data-benv="on" aria-pressed="false">MySQL · rewriteBatchedStatements=true</button>
-    </div>
-    <div class="bars" id="bView"></div>
-    <div class="legend">
-      <span><i style="background:var(--accent)"></i>JDBC 호출 수 (executeBatch 한 번 = 1)</span>
-      <span><i style="background:var(--s2)"></i>서버가 처리한 INSERT 문 수 (MySQL <code>Com_insert</code> 증가분)</span>
-      <span>막대 길이: 0 ~ 10,000 같은 눈금</span>
-    </div>
-    <div class="detail" id="bMsg"></div>
-  </div>
-  <div class="card">
-    <h3>걸린 시간 (중앙값 3회) — 세 환경 한눈에 <span class="badge real">실측</span> <span class="muted small">로그 스케일</span></h3>
-    <div class="bars" id="bTime"></div>
-    <div class="legend">
-      <span><i style="background:var(--s1)"></i>H2</span>
-      <span><i style="background:var(--s2)"></i>MySQL rewrite 끔</span>
-      <span><i style="background:var(--s3)"></i>MySQL rewrite 켬</span>
-    </div>
-    <div class="detail">
-      <b>MySQL에서 SEQUENCE가 오히려 느린 이유</b> — MySQL에는 시퀀스가 없어서 Hibernate가 <code>jpa_sequence_items_seq</code> <b>테이블</b>로 흉내 낸다.
-      id 50개(allocationSize)마다 SELECT + UPDATE를 하고 이걸 <b>별도 트랜잭션으로 커밋</b>하므로, 1만 행이면 200번 커밋한다 ("기타 400" = 200 × 2문장, 서버가 받은 문장 수 ③ 11,003 vs ① 10,003).
-      InnoDB는 기본 설정에서 커밋마다 redo 로그를 디스크에 fsync하니, 이 200번의 커밋이 그대로 시간이 된다. rewrite를 켠 ④(995ms)가 ⑤(218ms)보다 느린 데에는 Hibernate 엔티티 처리 비용과 함께 이 200번의 커밋이 들어 있다.
-      <br><b>진단</b> <span class="badge real">실측</span> — 커밋의 fsync 를 미루자(<code>SET GLOBAL innodb_flush_log_at_trx_commit = 2</code>: 커밋 때 OS 에만 쓰고 fsync 는 1초마다, rewrite 켬) ④ 995 → <b>492ms</b>, ⑤ 218 → <b>171ms</b>. 번호 받기 한 번에 (995−218)/200 ≈ <b>3.9ms</b> → (492−171)/200 ≈ <b>1.6ms</b>.
-    </div>
-  </div>
-</section>
+<!-- ═════════ 5장 · INSERT ═════════ -->
+<h2 id="insert" data-short="1만 건 INSERT"><span class="step">5장</span>1만 건 INSERT, 배치를 켜면?</h2>
+<p>이번엔 쓰기예요. 먼저 1장에서 미뤄 둔 메모장의 기능 하나를 볼게요. 새 기호가 하나 늘어요.</p>
+<div class="legend row"><span><i class="sw box wait"></i><b class="wait">노란 칸</b> — 쓰기 대기열. flush를 기다리는 INSERT예요</span></div>
+<figure id="f5">
+  <canvas id="cv5"></canvas>
+  <p class="say" id="s5"></p>
+  <figcaption><span class="tag fig">그림</span></figcaption>
+</figure>
+<p><code>persist()</code>(새 엔티티에 대한 <code>save()</code>)는 "지금 INSERT 해"가 아니라 "저장해 줘"예요. 그래서 INSERT를 대기열에 모아 둘 수 있고, 모아 둔 여러 문장을 한 번의 호출로 보내는 게 <b>JDBC 배치</b>예요.</p>
+<p>그런데 id를 정하는 방법(<b>id 전략</b>)에 따라 달라요. <b>SEQUENCE</b>는 번호를 DB에서 미리 받아 둬요. <b>IDENTITY</b>는 DB가 INSERT할 때 번호를 정해요(MySQL <code>AUTO_INCREMENT</code>). persist 3번 직후 나간 INSERT는 SEQUENCE <span data-m="pc.seq.after">0</span>번, IDENTITY <span data-m="pc.idt.after">3</span>번이었어요 <span class="tag real">실측</span>.</p>
 
-<!-- ================= 5. 벌크 ================= -->
-<section class="panel" id="p-bulk" hidden>
-  <div class="card">
-    <h3>벌크 UPDATE 뒤의 옛 값 — 메모장과 DB를 나란히 <span class="badge pic">실측 h2_bulk ①~③ 의 규칙대로 움직이는 그림</span></h3>
-    <div class="controls">
-      <button class="btn" data-bk="find"><code>find(Customer, 1)</code></button>
-      <button class="btn" data-bk="bulk">벌크 UPDATE (100행)</button>
-      <button class="btn" data-bk="jpql">JPQL 로 다시 조회</button>
-      <button class="btn" data-bk="scalar">grade 컬럼만 조회</button>
-      <button class="btn" data-bk="clear"><code>em.clear()</code></button>
-      <span class="sep"></span>
-      <button class="btn" id="bkAuto" aria-pressed="false">@Modifying(clearAutomatically = true)</button>
-      <button class="btn" id="bkReset">⏮ 처음</button>
-    </div>
-    <div class="bulkgrid">
-      <div class="gbox pcx">
-        <h4>영속성 컨텍스트 안의 Customer#1</h4>
-        <div id="bkPc"></div>
-      </div>
-      <div class="gbox">
-        <h4>DB 의 jpa_customers (id=1)</h4>
-        <div id="bkDb"></div>
-      </div>
-    </div>
-    <div class="readout" id="bkRead"></div>
-    <div class="stat small"><span>이번 시나리오 SQL <b id="bkSql">0</b>번</span></div>
-    <ul class="sqllog" id="bkLog" style="max-height:200px"></ul>
-    <div class="detail">
-      <code>update Customer c set c.grade = 'VIP'</code> 같은 벌크 JPQL은 메모장을 거치지 않고 <b>DB에 바로</b> 실행된다. 이미 메모장에 올라온 객체는 옛 값(BASIC) 그대로다.
-      JPQL로 다시 조회해도 DB가 새 값을 돌려주지만 Hibernate는 "이미 메모장에 있는 객체"를 돌려주므로 <b>여전히 옛 값</b>이다 (실측: <code>grade = BASIC ← DB 를 읽고도 옛 값</code>).
-      벌크 뒤에는 <code>em.clear()</code>나 <code>@Modifying(clearAutomatically = true)</code>로 메모장을 비워야 새로 읽는다. 단, clear 전에 들고 있던 참조는 준영속(옛 값)으로 남는다.
-    </div>
-  </div>
-  <div class="card small">
-    <b>실측 원문 요약</b> (h2_bulk · mysql_bulk 동일):
-    ① 바뀐 행 100개 · 읽어 둔 객체 BASIC · 다시 find (SQL 0번, 같은 객체) BASIC · JPQL 재조회 (SQL 1번) BASIC · 스칼라 조회 VIP · clear() 후 find (SQL 1번) VIP.
-    ② Spring Data <code>@Modifying</code> (clearAutomatically 없음) → GOLD 로 바꿨는데 findById 다시 (같은 객체 true) VIP.
-    ③ <code>clearAutomatically = true</code> → SILVER: findById 다시 (같은 객체 false) SILVER, 옛 객체 (<code>em.contains</code> = false) GOLD.
-    ④ 이름만 바꾸고 바로 벌크 UPDATE → executeUpdate 한 번에 SQL 2번:
-    <code>update jpa_customers set grade=?,name=? where id=?</code> 다음 <code>update jpa_customers c1_0 set grade='BRONZE'</code>
-    — 벌크 직전에도 auto flush는 한다. 문제는 flush가 아니라 <b>clear를 안 하는 것</b>이다.
-  </div>
-</section>
+<p>이제 질문이에요. IDENTITY 엔티티 1만 건을 <code>saveAll</code>로 넣으면서 JDBC 배치 50을 켜면, DB에 몇 번에 나눠 보낼까요?</p>
+<div class="choices" id="p5">
+  <button data-v="1">1번 — 한꺼번에</button>
+  <button data-v="200">200번 — 50개씩 묶어서</button>
+  <button data-v="10000">10,000번 — 하나씩</button>
+</div>
+<p class="readout" id="p5n">골라 두고 아래에서 1만 건을 넣어 봐요.</p>
 
-<!-- ================= 6. LazyInit · OSIV ================= -->
-<section class="panel" id="p-osiv" hidden>
-  <div class="card">
-    <h3>요청 하나의 타임라인 — 트랜잭션이 끝난 뒤 LAZY 연관을 건드리면</h3>
-    <div class="controls">
-      <button class="btn" data-osiv="off" aria-pressed="true">spring.jpa.open-in-view=false</button>
-      <button class="btn" data-osiv="on" aria-pressed="false">open-in-view=true (Boot 기본값)</button>
-    </div>
-    <div class="controls">
-      <span class="muted small">컨트롤러에서 접근:</span>
-      <button class="btn" data-lz="lines" aria-pressed="true"><code>order.getLines().size()</code></button>
-      <button class="btn" data-lz="name" aria-pressed="false"><code>order.getCustomer().getName()</code></button>
-      <button class="btn" data-lz="id" aria-pressed="false"><code>order.getCustomer().getId()</code></button>
-    </div>
-    <div class="tl" id="tl"></div>
-    <div class="tlaxis"><div></div><div><span class="l" style="left:0">요청 시작</span><span style="left:26%">서비스 (@Transactional)</span><span style="left:66%">컨트롤러 · 뷰 · JSON 직렬화</span><span class="r" style="left:100%">응답 끝</span></div></div>
-    <div id="lzOut" style="margin-top:12px"></div>
-    <div class="detail" id="osivMsg"></div>
+<figure>
+  <div class="actions">
+    <div class="seg" id="sgId"><button data-v="idt" aria-pressed="true">IDENTITY</button><button data-v="seq">SEQUENCE</button></div>
+    <div class="seg" id="sgRw"><button data-v="off" aria-pressed="true">재작성 끔</button><button data-v="on">재작성 켬</button></div>
+    <button class="primary" data-play="cv5b">▶ 1만 건 넣기</button>
   </div>
-  <div class="card">
-    <h3>커넥션을 쥐는 시간 <span class="badge pic">그림 — 위 타임라인의 비율</span></h3>
-    <div id="holdBars"></div>
-    <p class="small muted" style="margin:8px 0 0">
-      Spring의 <code>HibernateJpaVendorAdapter</code>는 <code>hibernate.connection.handling_mode=DELAYED_ACQUISITION_AND_HOLD</code>를 강제한다 (spring-orm 6.2.19 소스).
-      처음 필요할 때 커넥션을 잡고, <b>EntityManager가 닫힐 때까지 놓지 않는다</b>. OSIV에서는 그 시점이 응답이 끝날 때다.
-      그래서 뷰 렌더링이나 외부 API 호출이 느리면 그동안 DB 일을 안 해도 커넥션 풀이 비어 간다.
-      Boot는 값을 명시하지 않으면 시작할 때 이렇게 경고한다:
-    </p>
-    <pre class="code wrn">spring.jpa.open-in-view is enabled by default. Therefore, database queries may be performed during view rendering. Explicitly configure spring.jpa.open-in-view to disable this warning</pre>
-  </div>
-</section>
+  <canvas id="cv5b"></canvas>
+  <div class="readout" id="cv5b-r"></div>
+  <figcaption>1만 건이 지나가는 세 층이에요. 숫자는 각 조합의 실측값이에요(MySQL, Hibernate 배치 50). <span class="tag real">실측</span> <span class="tag fig">그림</span></figcaption>
+</figure>
+<div class="reveal" id="r5">
+  <div class="kicker">IDENTITY + 배치 50 <span class="tag real">실측</span></div>
+  <div class="big"><span class="c1">호출 <span data-m="batch.on.1.1">10,000</span>번</span></div>
+  <p data-verdict></p>
+</div>
+<p>배치를 켰는데 하나씩 갔어요. 경고도 없어요. 바로 위 IDENTITY 장면 그대로예요. id를 알려면 INSERT를 해 봐야 하니 <span class="mark">모아 둘 대기열 자체가 없어요.</span> Hibernate는 IDENTITY의 INSERT 배치를 조용히 꺼요.</p>
+<p>위 그림에서 SEQUENCE로 바꿔 보세요. 알약(호출)은 200번으로 줄어요. 그런데 "재작성 끔"이면 상자(서버가 받은 INSERT)는 여전히 1만 개예요. MySQL 드라이버는 배치를 받아도 기본으로 서버에 한 줄씩 보내거든요. <code>rewriteBatchedStatements=true</code>를 켜야 드라이버가 50개를 <code>insert … values (…), (…), …</code> 한 문장으로 다시 써요.</p>
+<p class="small muted">함정 — Hibernate SQL 로그에는 재작성을 켜도 INSERT가 한 줄씩 찍혀요. 다시 쓰는 일은 그보다 아래인 드라이버에서 일어나거든요.</p>
 
-<footer>
-  프로젝트 루트에서 <code>./gradlew -q jpaLab -Pscenario=pc,nplus1,paging,bags,batch,bulk,lazyinit</code> (H2), 뒤에 <code>-Pdb=mysql</code>을 붙이면 Docker MySQL(포트 3309)로 같은 숫자를 다시 만들 수 있다.
-  시간(ms)은 참고용이고, 비교는 SQL 수와 읽은 행 수를 먼저 본다.
-</footer>
+<h3>세 가지 방법의 시간</h3>
+<p>MySQL, 재작성을 켠 상태에서 1만 건을 넣는 데 걸린 시간이에요.</p>
+<div class="multiples">
+  <figure>
+    <h3>IDENTITY saveAll</h3>
+    <p class="sub">JPA로 하나씩, id는 DB가 정해요.</p>
+    <div class="minibar"><i id="mb1"></i></div>
+    <div class="result"><div><strong><span data-m="batch.on.0.3">4,469</span>ms</strong>1만 건</div><div><span class="tag real">실측 · 중앙값 3회</span></div></div>
+    <p class="cost"><b>대가</b> — 배치가 안 돼요. 드라이버 옵션도 소용없어요.</p>
+  </figure>
+  <figure>
+    <h3>SEQUENCE + 배치 50</h3>
+    <p class="sub">JPA로, 번호를 미리 받고 50개씩 묶어요.</p>
+    <div class="minibar"><i id="mb2"></i></div>
+    <div class="result"><div><strong><span data-m="batch.on.3.3">995</span>ms</strong>1만 건</div><div><span class="tag real">실측 · 중앙값 3회</span></div></div>
+    <p class="cost"><b>대가</b> — MySQL엔 시퀀스가 없어서 테이블로 흉내 내요. 번호 받기 200번이 따로 커밋해요.</p>
+  </figure>
+  <figure>
+    <h3>JdbcTemplate 배치 50</h3>
+    <p class="sub">JPA 없이 SQL을 직접 50개씩 묶어요.</p>
+    <div class="minibar"><i id="mb3"></i></div>
+    <div class="result"><div><strong><span data-m="batch.on.4.3">218</span>ms</strong>1만 건</div><div><span class="tag real">실측 · 중앙값 3회</span></div></div>
+    <p class="cost"><b>대가</b> — JPA를 거치지 않아요. 엔티티 · 변경 감지가 없어요.</p>
+  </figure>
+</div>
+<p>IDENTITY saveAll과 JdbcTemplate 배치는 약 <b>20배</b> 차이예요 <span class="tag calc">계산</span>. MySQL에서 대량 INSERT라면 JdbcTemplate + 재작성이 가장 확실해요.</p>
+
+<details>
+  <summary>전체 표 · SEQUENCE가 MySQL에서 느린 이유</summary>
+  <div id="tBT"></div>
+  <div id="tBT2"></div>
+  <p class="small muted">배치는 50개씩, 끔 · 켬은 재작성(rewriteBatchedStatements). 호출 = INSERT를 보낸 JDBC 호출 수(<code>executeBatch</code> 한 번 = 1). 기타 = 시퀀스 호출 등. 서버I = MySQL이 처리한 INSERT 문 수(<code>Com_insert</code>). 서버Q = MySQL이 받은 문장 수(시퀀스 · commit 포함).</p>
+  <p><b>SEQUENCE가 느린 이유</b> — MySQL은 시퀀스를 테이블로 흉내 내서, 번호 50개를 받을 때마다 <b>별도 커넥션 · 별도 트랜잭션</b>으로 SELECT + UPDATE + COMMIT을 해요. 1만 건이면 200번 커밋하고, 커밋마다 디스크 동기화(fsync)를 기다려요. 한 번만 MySQL의 커밋 설정을 바꿔(fsync를 1초마다로) 돌렸더니 SEQUENCE + 배치가 <span data-m="batch.fsync.seq.0">995</span> → <span data-m="batch.fsync.seq.1">492</span>ms가 됐어요 <span class="tag real">실측</span>. 번호 받기 한 번이 약 3.9 → 1.6ms예요 <span class="tag calc">계산</span>. 다만 MySQL 쪽 시간은 실행마다 편차가 커요. 커밋의 디스크 비용은 <a href="../durability/concept.md">내구성 노트 9-3절</a>에서 따로 재요.</p>
+  <p>④의 서버Q가 ⑤보다 1,000개 많은 건 번호 받기에서 나온 문장이에요. 한 번에 5문장꼴(autocommit 끄기 → SELECT … FOR UPDATE → UPDATE → COMMIT → autocommit 켜기)로 보여요 <span class="tag est">추정</span>. 그래서 persist 3번 실험에서도 "그 밖의 SQL"이 H2는 2, MySQL은 4예요(번호 받기 2번 × SELECT + UPDATE) <span class="tag real">실측</span>.</p>
+  <p>H2는 왕복도 디스크도 없어서 절대값이 수십 배 작아요. H2에서 IDENTITY ①이 ②보다 늘 느린 이유는 확인하지 못했어요. JIT 예열 차이일 수 있지만 그것만은 아닐 수 있어요 <span class="tag est">추정</span>.</p>
+  <p>flush는 커밋 직전 말고도 일어나요. JPQL을 실행하기 직전, 그 쿼리가 읽는 테이블에 대기 중인 변경이 있으면 먼저 flush해요. 겹치는 테이블이 없으면 안 해요 <a class="tag lit" href="https://docs.hibernate.org/orm/6.6/userguide/html_single/Hibernate_User_Guide.html">문헌</a>. native SQL 앞에서는 늘 flush해요.</p>
+  <p>대량 INSERT가 중요한 테이블이라면 선택지는 셋이에요. SEQUENCE(진짜 시퀀스가 있는 PostgreSQL · Oracle이면 이 비용이 없어요), 앱이 만든 id + <code>Persistable</code>, JdbcTemplate.</p>
+</details>
+
+<!-- ═════════ 6장 · 벌크 UPDATE ═════════ -->
+<h2 id="bulk" data-short="벌크 UPDATE"><span class="step">6장</span>벌크 UPDATE 뒤에 다시 읽으면?</h2>
+<p>"모든 고객 등급을 VIP로"처럼 많은 행을 한 문장으로 바꾸는 걸 <b>벌크 연산</b>이라고 해요. 하나씩 읽어 고치면 UPDATE가 행 수만큼 나가니 JPQL 한 문장으로 해요.</p>
+<pre>em.createQuery("update Customer c set c.grade = 'VIP'").executeUpdate();</pre>
+<p>고객들을 이미 읽어 둔 상태(등급 BASIC)에서 이걸 실행하고, <b>JPQL로 다시 조회</b>하면 등급이 뭐로 보일까요?</p>
+<div class="choices" id="p6">
+  <button data-v="vip">VIP — DB를 다시 읽었으니까요</button>
+  <button data-v="basic">BASIC — 원래 값 그대로</button>
+</div>
+<p class="readout" id="p6n">골라 두고 단계를 넘겨 봐요.</p>
+<figure id="f6">
+  <canvas id="cv6"></canvas>
+  <p class="say" id="s6"></p>
+  <figcaption>빨간 테두리는 옛 값, 빨간 점선은 받았다가 버린 행이에요. <span class="tag fig">그림</span></figcaption>
+</figure>
+<div class="reveal" id="r6">
+  <div class="kicker">JPQL로 다시 조회한 등급 <span class="tag real">실측</span></div>
+  <div class="big word"><span class="bad">BASIC</span></div>
+  <p data-verdict></p>
+</div>
+<p>벌크 UPDATE는 메모장을 건너뛰고 DB에 바로 실행돼요. 메모장의 고객 객체는 모르고요. 다시 조회하면 SQL은 실제로 나가고 DB는 VIP를 돌려줘요. 그런데 Hibernate는 결과의 id를 보고 "이 id는 이미 메모장에 있어요" 하며 <span class="mark">메모장의 객체를 돌려줘요.</span> 1장의 "같은 행 = 같은 객체"의 뒷면이에요.</p>
+<p class="small muted">엔티티가 아니라 컬럼 값만(<code>select c.grade …</code>) 조회하면 메모장을 거치지 않아서 VIP가 보여요.</p>
+
+<h3>처방 — 메모장을 비우기</h3>
+<div class="multiples">
+  <figure>
+    <h3>그대로 다시 조회</h3>
+    <p class="sub">벌크 뒤에 아무것도 안 해요.</p>
+    <canvas id="b1"></canvas>
+    <div class="result"><div><strong class="bad">× 옛 값</strong>다시 조회한 등급</div><div><span class="tag real">실측</span></div></div>
+    <p class="cost"><b>대가</b> — 예외도 없이 조용히 틀린 값이에요.</p>
+  </figure>
+  <figure>
+    <h3><code>em.clear()</code> 후 조회</h3>
+    <p class="sub">메모장을 비우면 DB에서 새로 읽어요(SQL 1번).</p>
+    <canvas id="b2"></canvas>
+    <div class="result"><div><strong class="ok">✓ 새 값</strong>다시 조회한 등급</div><div><span class="tag real">실측</span></div></div>
+    <p class="cost"><b>대가</b> — 아직 flush 안 된 다른 변경도 같이 버려요.</p>
+  </figure>
+  <figure>
+    <h3>clearAutomatically</h3>
+    <p class="sub">Spring Data <code>@Modifying(clearAutomatically = true)</code>가 벌크 직후 메모장을 비워 줘요.</p>
+    <canvas id="b3"></canvas>
+    <div class="result"><div><strong class="ok">✓ 새 값</strong>다시 조회한 등급</div><div><span class="tag real">실측</span></div></div>
+    <p class="cost"><b>대가</b> — 전에 들고 있던 변수는 메모장 밖(준영속)이라 여전히 옛 값이에요. 다시 조회해서 써요.</p>
+  </figure>
 </div>
 
+<details>
+  <summary>원문 출력 · 벌크 직전의 flush</summary>
+  <pre>① EntityManager: 고객을 읽고 → update Customer set grade='VIP'
+  바뀐 행 100개
+  읽어 둔 객체의 grade                grade = BASIC
+  다시 find (SQL 0번, 같은 객체 true) grade = BASIC
+  JPQL 로 다시 조회 (SQL 1번)         grade = BASIC  ← DB 를 읽고도 옛 값
+  grade 컬럼만 조회 (스칼라)          grade = VIP    ← DB 의 실제 값
+  clear() 후 find (SQL 1번)           grade = VIP
+② Spring Data @Modifying (clearAutomatically 없음) → 'GOLD'
+  findById 다시 (같은 객체 true)      grade = VIP    ← 옛 값
+③ @Modifying(clearAutomatically = true) → 'SILVER'
+  findById 다시 (같은 객체 false)     grade = SILVER
+  옛 객체 (em.contains = false)       grade = GOLD   ← 준영속, 옛 값</pre>
+  <p>이름만 바꾸고 바로 벌크 UPDATE를 실행하면, Hibernate가 벌크 직전에 같은 테이블의 대기 변경을 먼저 flush해요 <span class="tag real">실측</span>.</p>
+  <pre>executeUpdate 한 번에 SQL 2번 — 실행 순서:
+  1. update jpa_customers set grade=?,name=? where id=?
+  2. update jpa_customers c1_0 set grade='BRONZE'</pre>
+  <p>그래서 <code>flushAutomatically = true</code>는 <b>다른 테이블</b>에 대기 변경이 있을 때만 쓸모가 있어요. 그때는 auto flush가 안 일어나는데, <code>clearAutomatically</code>가 메모장을 비우면 그 변경이 버려지거든요. 둘을 같이 쓰거나, 벌크 연산은 트랜잭션 맨 앞에서 해요.</p>
+</details>
+
+<!-- ═════════ 7장 · 트랜잭션 밖 ═════════ -->
+<h2 id="lazy" data-short="트랜잭션 밖"><span class="step">7장</span>트랜잭션이 끝난 뒤 연관을 건드리면?</h2>
+<p>흔한 구조예요. 서비스가 <code>@Transactional</code> 안에서 주문을 찾아 돌려주고, 컨트롤러가 그 주문으로 응답을 만들어요.</p>
+<pre>@Transactional(readOnly = true)
+public PurchaseOrder getOrder(Long id) { return repo.findById(id).get(); }
+
+// 컨트롤러 (트랜잭션 밖)
+PurchaseOrder o = service.getOrder(1L);
+return new OrderResponse(o.getCustomer().getName());</pre>
+<p>Spring Boot의 기본 설정 하나를 끈 상태라면, 마지막 줄에서 어떻게 될까요?</p>
+<div class="choices" id="p7">
+  <button data-v="name">이름이 나와요 — 이미 읽어 둔 주문이니까요</button>
+  <button data-v="sql">SQL이 한 번 더 나가고 이름이 나와요</button>
+  <button data-v="ex">예외가 나요</button>
+</div>
+<p class="readout" id="p7n">골라 두고 단계를 넘겨 봐요.</p>
+<figure id="f7">
+  <canvas id="cv7"></canvas>
+  <p class="say" id="s7"></p>
+  <figcaption>요청 하나의 시간표예요. 파란 마름모는 SQL, 세로선은 지금이에요. <span class="tag fig">그림</span></figcaption>
+</figure>
+<div class="reveal" id="r7">
+  <div class="kicker">실제로 돌려 본 결과 <span class="tag real">실측</span></div>
+  <div class="big word"><span class="bad">LazyInitializationException</span></div>
+  <p data-verdict></p>
+</div>
+<p>프록시는 "필요하면 <b>내 메모장</b>을 통해 가져올게요"라는 약속이에요. 트랜잭션이 끝나 메모장이 닫히면 약속을 지킬 길이 없어요. 메시지의 "no session"이 바로 그 뜻이에요. 무엇을 건드리느냐에 따라 결과가 달라요.</p>
+<div class="seg" id="sgLz"><button data-v="name" aria-pressed="true">getCustomer().getName()</button><button data-v="lines">getLines().size()</button><button data-v="id">getCustomer().getId()</button></div>
+<div id="lzOut"></div>
+
+<h3>그런데 보통은 예외가 안 나요</h3>
+<p>Spring Boot 웹 앱을 띄우면 시작 로그에 이런 경고가 찍혀요. 본 적 있죠? <span class="tag real">실측</span></p>
+<pre class="warn">spring.jpa.open-in-view is enabled by default. Therefore, database
+queries may be performed during view rendering. Explicitly configure
+spring.jpa.open-in-view to disable this warning</pre>
+<p><b>OSIV</b>(Open Session In View)는 <span class="mark">요청이 끝날 때까지 메모장을 열어 두는 설정</span>이에요. Boot는 기본으로 켜 둬요. 위 질문은 이걸 끈 상태였어요. 켜면 컨트롤러에서도 LAZY 로딩이 되니 예외가 안 나요. 대신 치르는 게 있어요.</p>
+<div class="multiples cols-2">
+  <figure>
+    <h3>OSIV 꺼짐</h3>
+    <p class="sub"><code>open-in-view=false</code> — 메모장은 서비스와 함께 닫혀요.</p>
+    <canvas id="o1"></canvas>
+    <div class="result"><div><strong class="bad">× 예외</strong>컨트롤러의 LAZY 접근</div><div><span class="tag real">실측</span></div></div>
+    <p class="cost"><b>대가</b> — 바깥에서 LAZY를 건드리면 예외예요. 서비스 안에서 필요한 걸 다 채워 전용 객체(DTO)로 내보내야 해요.</p>
+  </figure>
+  <figure>
+    <h3>OSIV 켜짐 (기본값)</h3>
+    <p class="sub">메모장이 요청 끝까지 열려 있어요.</p>
+    <canvas id="o2"></canvas>
+    <div class="result"><div><strong class="ok">✓ 이름</strong>컨트롤러의 LAZY 접근</div><div><span class="tag fig">그림</span></div></div>
+    <p class="cost"><b>대가</b> — <b>DB 커넥션을 요청 끝까지 쥐어요.</b> 컨트롤러가 느린 외부 API를 부르는 동안에도요. 동시 요청이 몰리면 커넥션 풀이 말라요.</p>
+  </figure>
+</div>
+<p>빗금 막대가 "일 없이 쥐고만 있는" 커넥션이에요. 그래서 많은 팀이 <code>spring.jpa.open-in-view=false</code>로 끄고, 서비스 안에서 DTO를 만들어 내보내요. 끄면 숨어 있던 예외가 드러나는데, 그게 바로 고칠 곳의 목록이에요.</p>
+<p class="small muted">하면 안 되는 해결 — <code>hibernate.enable_lazy_load_no_trans=true</code>. 예외는 사라지지만 프록시를 건드릴 때마다 임시 커넥션을 새로 열어요. N+1이 숨어 버려요. Hibernate도 권장하지 않아요 <a class="tag lit" href="https://docs.hibernate.org/orm/6.6/userguide/html_single/Hibernate_User_Guide.html">문헌</a>.</p>
+
+<details>
+  <summary>커넥션을 쥐는 이유 · 숨는 쿼리</summary>
+  <ul>
+    <li>Spring은 Hibernate를 "커넥션은 처음 필요할 때 잡고, 메모장이 닫힐 때까지 놓지 않는다"(<code>DELAYED_ACQUISITION_AND_HOLD</code>) 모드로 설정해요 <a class="tag lit" href="https://docs.hibernate.org/orm/6.6/javadocs/org/hibernate/resource/jdbc/spi/PhysicalConnectionHandlingMode.html">문헌</a>. OSIV에서는 메모장이 요청 끝에 닫히니, 서비스 트랜잭션이 끝나도 커넥션이 풀로 돌아가지 않아요(<a href="../transactions/concept.md">트랜잭션 노트 14절</a>의 풀 고갈과 같은 모양).</li>
+    <li>컨트롤러 · JSON 변환 단계의 LAZY 로딩은 트랜잭션 없이 자동 커밋으로 하나씩 나가요. N+1이 서비스 밖으로 숨어서 찾기 어려워져요.</li>
+    <li>"이 서비스가 무슨 데이터를 읽나"를 서비스 코드만 봐서는 알 수 없게 돼요.</li>
+  </ul>
+</details>
+
+<!-- ═════════ 정리 ═════════ -->
+<h2 id="end"><span class="step">정리</span>세 줄로</h2>
+<ul class="take">
+  <li><b>JPA의 성능 문제는 대부분 "SQL 한 번이 느린 것"이 아니라 "SQL이 너무 많이 나가는 것"입니다.</b> 먼저 세어 봐요.</li>
+  <li><b>연관은 모두 LAZY, IN으로 묶어 읽기를 기본으로, 필요한 곳만 join fetch.</b> 컬렉션 join fetch는 쿼리당 하나, 읽기 전용 화면은 전용 객체(DTO).</li>
+  <li><b>메모장의 경계를 알아 둬요.</b> IDENTITY는 배치를 막고, 벌크는 메모장을 건너뛰고, 트랜잭션이 끝나면 프록시는 못 써요.</li>
+</ul>
+<details>
+  <summary>실측 원본 표</summary>
+  <p><b>N+1 — H2 (중앙값 5회)</b></p>
+  <div id="tNPh2"></div>
+  <p class="small muted">MySQL 표는 3장 펼침, 페이징 · 컬렉션은 4장 펼침, INSERT는 5장 펼침, 벌크는 6장 펼침에 있어요.</p>
+</details>
+<details>
+  <summary>그림이 보여 주는 것과 안 보여 주는 것</summary>
+  <p>이 페이지에는 시뮬레이션 모형이 없어요. 장면은 전부 <span class="tag fig">그림</span>이에요. SQL이 <b>언제 · 어떤 순서로</b> 나가는지만 보여 주고, 걸린 시간이나 동시에 일어나는 일은 그리지 않아요. 2장 · 3장의 알약 속도도 실제 시간 비율이 아니에요. 결론에 쓰는 숫자는 <span class="tag real">실측</span>(직접 잰 값)과 <span class="tag calc">계산</span>(실측에서 식으로 낸 값)뿐이에요.</p>
+</details>
+<details>
+  <summary>측정 환경 · 출처</summary>
+  <p>MacBook Pro 2018 (Intel i5-8259U, 4코어 8스레드, RAM 8GB) · macOS 15 · Docker(OrbStack) · MySQL 8.0.46 · Spring Boot 3.5.15 (Hibernate 6.6.53, Spring Data JPA 3.5.12) · H2 2.3.232 · MySQL Connector/J 9.7.0 · JDK 21. 모든 실측은 이 노트의 <code>./gradlew -q jpaLab</code> 출력이에요. 절차는 런북에 있어요.</p>
+  <p><a href="https://docs.hibernate.org/orm/6.6/userguide/html_single/Hibernate_User_Guide.html">Hibernate 6.6 User Guide</a> — 영속성 컨텍스트 · Fetching · Batching 장.</p>
+</details>
+<div class="links">
+  <a class="chip" href="concept.md">노트 본문</a>
+  <a class="chip" href="runbook.md">런북</a>
+  <a class="chip" href="../durability/concept.md">다음 노트: 내구성과 fsync</a>
+</div>
+
+</main>
+<script src="../../visual-kit/kit.js"></script>
 <script>
-// ---------- tabs ----------
-document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => {
-  document.querySelectorAll('.tab').forEach(x => x.setAttribute('aria-selected', x === t));
-  document.querySelectorAll('.panel').forEach(p => p.hidden = p.id !== 'p-' + t.dataset.tab);
-}));
-const $ = id => document.getElementById(id);
-function pressGroup(selector, el) {
-  document.querySelectorAll(selector).forEach(b => b.setAttribute('aria-pressed', b === el));
-}
-function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
-function fmt(v) { return v == null ? '—' : (v >= 1000 ? v.toLocaleString('en-US') : String(v)); }
-function pct(v, max) { return Math.max(0, Math.min(100, v / max * 100)); }
-function logPct(v, lo, hi) {
-  return Math.max(0, Math.min(100, (Math.log10(v) - Math.log10(lo)) / (Math.log10(hi) - Math.log10(lo)) * 100));
-}
-function bline(cls, w, text) {
-  return `<div class="bline"><div class="btrack"><div class="bfill ${cls}" style="width:${w}%"></div></div><div class="bval">${text}</div></div>`;
-}
-function logList(el, items, highlightFrom) {
-  el.innerHTML = items.map((it, i) =>
-    `<li class="k-${it.k}${i >= highlightFrom ? ' new' : ''}">${it.n ? `<span class="n">${it.n}.</span>` : ''}${esc(it.s)}${it.why ? `<span class="why">${esc(it.why)}</span>` : ''}</li>`).join('');
-  el.scrollTop = el.scrollHeight;
-}
-
-// =====================================================================
-// 1. 영속성 컨텍스트 — h2_pc.txt 의 (a)(c)(d)(e) 를 한 트랜잭션처럼 이은 그림
-// =====================================================================
-const SQL_SELECT_C = 'select c1_0.id,c1_0.grade,c1_0.name from jpa_customers c1_0 where c…';
-const SQL_UPDATE_C = 'update jpa_customers set grade=?,name=? where id=?';
-const SQL_INSERT_S = 'insert into jpa_sequence_items (name,price,id) values (?,?,?)';
-const SQL_INSERT_I = 'insert into jpa_identity_items … (id 는 DB 가 만든다)';
-const SQL_COUNT_S = 'select count(si1_0.id) from jpa_sequence_items si1_0';
-const SQL_COUNT_I = 'select count(…) from jpa_identity_items …';
-const PC_STEPS = [
-  '트랜잭션 시작 — 메모장이 비어 있다',
-  'Customer a = em.find(Customer.class, 1)',
-  'Customer b = em.find(Customer.class, 1)  — 같은 id 한 번 더',
-  'a.changeName("이름-바꿈")  — save() 는 안 부른다',
-  'em.persist(item) × 3',
-  'JPQL: select count(i) from Item i',
-  '커밋',
-];
-let pcMode = 'seq', pcJpql = true, pcStep = 0;
-
-function pcBuild(k) {
-  const s = { cache: [], snap: null, queue: [], log: [], sql: 0, msg: '', ref: '', flash: null, logMark: 0 };
-  const seq = pcMode === 'seq';
-  const table = seq ? 'SequenceItem' : 'IdentityItem';
-  let name = null, snapName = null;
-  const pushSql = (sql, kind, why) => { s.sql++; s.log.push({ s: sql, k: kind, n: s.sql, why }); };
-  function flushAll(why) {
-    // ActionQueue 순서: INSERT 먼저, 그다음 UPDATE (변경 감지 결과)
-    s.queue.forEach(q => pushSql(q, 'insert', why));
-    s.queue = [];
-    if (name !== snapName) { pushSql(SQL_UPDATE_C, 'update', '스냅숏과 다름 → UPDATE'); snapName = name; }
-  }
-  for (let i = 0; i <= k; i++) {
-    const before = s.log.length;
-    s.flash = null;
-    s.ref = '';
-    if (i === 0) {
-      s.msg = '<b>@Transactional</b> 메서드가 시작되면 EntityManager(메모장)가 하나 생긴다. 아직 아무것도 모른다.';
-    } else if (i === 1) {
-      pushSql(SQL_SELECT_C, 'select', '1차 캐시에 없음 → DB 조회');
-      name = snapName = '고객-001';
-      s.flash = 'Customer#1';
-      s.msg = '1차 캐시에 Customer#1 이 없다 → <b>SELECT 1번</b>. 읽어 온 객체를 1차 캐시에 넣고, 똑같은 복사본을 <b>스냅숏</b>으로 떠 둔다.';
-    } else if (i === 2) {
-      s.flash = 'Customer#1';
-      s.ref = '<span class="ok">a == b → true</span> · 이번 단계 SQL 0번 <span class="badge real">실측 (a): SQL 1번, == true</span>';
-      s.msg = '1차 캐시에 있으니 DB에 안 간다. <b>SQL 0번</b>, 그리고 <b>같은 객체</b>가 나온다. (트랜잭션을 둘로 나누면 SQL 2번, <code>==</code> false — 실측 (b))';
-    } else if (i === 3) {
-      name = '이름-바꿈';
-      s.flash = 'Customer#1';
-      s.msg = 'setter 만 불렀다. <b>SQL 없음</b>. Hibernate 는 지금 이 변경을 모른다. flush 때 지금 모습과 <b>스냅숏을 비교</b>해서 달라진 걸 알아낸다. <span class="badge real">실측 (c): 커밋 때 UPDATE 1번</span>';
-    } else if (i === 4) {
-      if (seq) {
-        pushSql('(시퀀스에서 다음 id 받기)', 'seq', 'id 를 미리 받아 둔다');
-        pushSql('(시퀀스에서 다음 id 받기)', 'seq', 'pooled 최적화 — 처음엔 두 번');
-        s.queue = [1, 2, 3].map(() => SQL_INSERT_S);
-        s.msg = 'persist 직후 <b>INSERT 0번</b>. 시퀀스에서 id 만 받아 두고(시퀀스 호출 2번, allocationSize 50 이라 남은 id 는 메모리에서 쓴다) INSERT 는 대기열에 쌓는다. ' +
-                '<span class="badge real">실측 (d): 직후 0 → 커밋 후 3, 시퀀스 H2 2번 · MySQL 4번</span>';
-      } else {
-        [1, 2, 3].forEach(() => pushSql(SQL_INSERT_I, 'insert', 'persist 즉시'));
-        s.msg = 'persist 직후 <b>INSERT 3번</b>. IDENTITY 는 DB 가 id 를 만들어 주므로 INSERT 를 해 봐야 id 를 알 수 있다. 1차 캐시에 넣으려면 id 가 필요하니 미룰 수 없다 → <b>JDBC 배치도 못 쓴다</b>. ' +
-                '<span class="badge real">실측 (d): 직후 3, 커밋 후 3</span>';
-      }
-      [1, 2, 3].forEach(n => s.cache.push({ key: `${table}#${n}`, val: `name=상품${n}`, isNew: true }));
-      s.flash = 'new';
-    } else if (i === 5) {
-      if (!pcJpql) { s.msg = '(JPQL 단계를 뺐다 — 다음 단계로)'; s.logMark = s.log.length; continue; }
-      if (seq) {
-        flushAll('auto flush — count 보다 먼저');
-        pushSql(SQL_COUNT_S, 'select', '결과 = 3');
-        s.msg = 'count 는 <code>jpa_sequence_items</code> 를 읽는데, 대기열에 같은 테이블 INSERT 가 있다 → 결과가 틀리지 않게 <b>먼저 flush</b>. ' +
-                '한번 flush 하기로 하면 Hibernate 는 대기 중인 것 <b>전부</b>(고객 UPDATE 포함)를 내보낸다. ' +
-                '<span class="badge real">실측 (e): INSERT 가 count 보다 먼저, 결과 1 (persist 1개)</span>';
-      } else {
-        pushSql(SQL_COUNT_I, 'select', '결과 = 3 (INSERT 는 이미 나감)');
-        s.msg = '대기 중인 건 고객 UPDATE(<code>jpa_customers</code>) 뿐인데 count 는 <code>jpa_identity_items</code> 를 읽는다 → <b>겹치지 않으니 flush 안 함</b>. ' +
-                'Hibernate 의 AUTO flush 는 "쿼리가 읽는 테이블에 대기 중인 변경이 있을 때만"이다. <span class="badge pic">규칙: Hibernate 소스 · UG 7.1</span>';
-      }
-    } else if (i === 6) {
-      const had = s.queue.length + (name !== snapName ? 1 : 0);
-      flushAll('커밋 직전 flush');
-      s.log.push({ s: 'COMMIT', k: 'commit' });
-      s.msg = had
-        ? `커밋 직전 flush: 대기열과 변경 감지 결과가 나간다 (SQL ${had}번). <code>save()</code> 를 안 불렀는데도 UPDATE 가 나간 것에 주목. 다시 읽은 이름 = <b>이름-바꿈</b> <span class="badge real">실측 (c)</span>`
-        : '커밋 직전 flush: 이미 ⑤ 에서 다 나가서 보낼 게 없다. COMMIT 만 간다.';
-    }
-    s.logMark = before;
-  }
-  s.cache.unshift(name ? { key: 'Customer#1', val: `name=${name}, grade=BASIC`, dirty: name !== snapName } : null);
-  s.cache = s.cache.filter(Boolean);
-  s.snap = snapName ? { key: 'Customer#1', val: `name=${snapName}, grade=BASIC` } : null;
-  s.name = name; s.snapName = snapName;
-  return s;
-}
-function renderPc() {
-  const s = pcBuild(pcStep);
-  $('pcSteps').innerHTML = PC_STEPS.map((t, i) => {
-    const cls = [i < pcStep ? 'done' : '', i === pcStep ? 'now' : '', (i === 5 && !pcJpql) ? 'skip' : ''].join(' ');
-    return `<li class="${cls}"><code>${esc(t)}</code></li>`;
-  }).join('');
-  $('pcCache').innerHTML = s.cache.length ? s.cache.map(e => {
-    const fl = (s.flash === e.key || (s.flash === 'new' && e.isNew)) ? ' flash' : '';
-    let val = esc(e.val);
-    if (e.dirty) val = val.replace('이름-바꿈', '<span class="chg">이름-바꿈</span>');
-    return `<div class="ent${fl}${e.dirty ? ' dirty' : ''}"><b>${e.key}</b> ${val}</div>`;
-  }).join('') : '<span class="muted small">비어 있음</span>';
-  $('pcSnap').innerHTML = s.snap
-    ? `<div class="ent"><b>${s.snap.key}</b> ${esc(s.snap.val)}</div>` +
-      (s.name !== s.snapName ? `<div class="small warn">지금 모습과 다름 → flush 때 UPDATE</div>` : `<div class="small muted">지금 모습과 같음</div>`)
-    : '<span class="muted small">비어 있음</span>';
-  $('pcQueue').innerHTML = s.queue.length
-    ? s.queue.map((q, i) => `<div class="ent q">${i + 1}. ${esc(q)}</div>`).join('')
-    : `<span class="muted small">${pcMode === 'idt' && pcStep >= 4 ? '비어 있음 — IDENTITY 는 쌓지 않고 바로 보냈다' : '비어 있음'}</span>`;
-  $('pcRef').innerHTML = s.ref;
-  $('pcCount').textContent = s.sql;
-  logList($('pcLog'), s.log, s.logMark);
-  $('pcMsg').innerHTML = s.msg;
-  $('pcPrev').disabled = pcStep === 0;
-  $('pcNext').disabled = pcStep === PC_STEPS.length - 1;
-}
-$('pcFirst').onclick = () => { pcStep = 0; renderPc(); };
-$('pcPrev').onclick = () => { if (pcStep > 0) pcStep--; renderPc(); };
-$('pcNext').onclick = () => { if (pcStep < PC_STEPS.length - 1) pcStep++; renderPc(); };
-document.querySelectorAll('[data-pcmode]').forEach(b => b.onclick = () => {
-  pressGroup('[data-pcmode]', b); pcMode = b.dataset.pcmode; renderPc();
+'use strict';
+// ───────── 실측 숫자 (concept.md · runbook.md) ─────────
+// np: [SQL, ms, 결과, 읽은 행] · pg: [SQL, 읽은 행, ms] · bags: [SQL, 읽은 행, ms]
+// batch: [INSERT, 호출, 기타, ms, 서버I, 서버Q], 행 순서 ① IDENTITY saveAll ② +배치50 ③ SEQUENCE saveAll ④ +배치50 ⑤ JdbcTemplate 배치50
+const M = {
+  pc: { sameTx: 1, twoTx: 2, dirty: { sql: 2, update: 1 }, seq: { after: 0, commit: 3, other: { h2: 2, my: 4 } },
+        idt: { after: 3, commit: 3, other: 0 }, detached: 0, merge: 2 },
+  np: {
+    A: { lazy: [101, 137, 200, 300], eager: [101, 115, 200, 300], fetch: [1, 9.4, 200, 200],
+         graph: [1, 9.5, 200, 200], batch: [2, 14, 200, 300], dto: [1, 4.6, 200, 200] },
+    B: { lazy: [201, 229, 600, 800], eager: [201, 268, 600, 800], fetch: [1, 11, 600, 600],
+         graph: [1, 12, 600, 600], batch: [3, 14, 600, 800], dto: [1, 4.4, 600, 200] },
+    h2: { A: { lazy: 27, eager: 15, fetch: 5.6, graph: 6.4, batch: 8.7, dto: 0.7 },
+          B: { lazy: 34, eager: 82, fetch: 11, graph: 12, batch: 13, dto: 0.8 } },
+    eagerUnread: { lazy: 1, A: 101, B: 201 },
+  },
+  pg: { fetchPage: [1, 200, 16], pageBatch: [2, 30, 9.1], idPage: [2, 30, 8.0], graphPage: [2, 201, 18],
+        h2ms: [11, 3.9, 3.1, 14], limit: ['없음', '있음, 없음', '있음, 없음', '없음, 없음'] },
+  bags: { 2: { set2: [1, 400, 38], set3: [1, 1200, 54], split: [3, 1000, 35], batch: [5, 1100, 35] },
+          10: { set2: [1, 2000, 23], set3: [1, 6000, 50], split: [3, 1800, 31], batch: [5, 1900, 25] } },
+  batch: {
+    off: [[10000, 10000, 0, 4441, 10000, 10003], [10000, 10000, 0, 4329, 10000, 10003], [10000, 10000, 400, 6485, 10000, 11003],
+          [10000, 200, 400, 7521, 10000, 11203], [10000, 200, 0, 4248, 10000, 10203]],
+    on:  [[10000, 10000, 0, 4469, 10000, 10003], [10000, 10000, 0, 3968, 10000, 10003], [10000, 10000, 400, 4304, 10000, 11003],
+          [10000, 200, 400, 995, 200, 1403], [10000, 200, 0, 218, 200, 403]],
+    h2:  [[10000, 10000, 0, 680], [10000, 10000, 0, 382], [10000, 10000, 200, 143], [10000, 200, 200, 81], [10000, 200, 0, 34]],
+    fsync: { seq: [995, 492], jdbc: [218, 171] },
+  },
+  lazy: {
+    lines: 'org.hibernate.LazyInitializationException\n    failed to lazily initialize a collection of role:\n    com.example.demo.notes.jpa.domain.PurchaseOrder.lines: could not\n    initialize proxy - no Session',
+    name: 'org.hibernate.LazyInitializationException\n    Could not initialize proxy\n    [com.example.demo.notes.jpa.domain.Customer#1] - no session',
+    id: 1,
+  },
+};
+const C = Kit.C, $ = Kit.$;
+const get = (path) => path.split('.').reduce((o, k) => (o == null ? o : o[k]), M);
+document.querySelectorAll('[data-m]').forEach((el) => {
+  const v = get(el.dataset.m);
+  if (typeof v === 'number') el.textContent = Kit.num(v, v % 1 ? 1 : 0);
 });
-$('pcJpql').onclick = () => { pcJpql = !pcJpql; $('pcJpql').setAttribute('aria-pressed', pcJpql); renderPc(); };
-renderPc();
 
-// =====================================================================
-// 2. N+1 — h2_nplus1.txt / mysql_nplus1.txt
-//    sql: 실측 SQL 수, rows: 읽은 행, h2/my: ms (중앙값 5회)
-// =====================================================================
-const NP = {
-  A: { what: '고객 이름', methods: [
-    { k: '①', name: 'LAZY 그대로', sql: 101, h2: 27, my: 137, rows: 300 },
-    { k: '②', name: 'EAGER (fetch profile)', sql: 101, h2: 15, my: 115, rows: 300 },
-    { k: '③', name: 'join fetch', sql: 1, h2: 5.6, my: 9.4, rows: 200 },
-    { k: '④', name: '@EntityGraph', sql: 1, h2: 6.4, my: 9.5, rows: 200 },
-    { k: '⑤', name: '배치 페치 100', sql: 2, h2: 8.7, my: 14, rows: 300 },
-    { k: '⑥', name: 'DTO 프로젝션', sql: 1, h2: 0.7, my: 4.6, rows: 200 },
-  ] },
-  B: { what: '상품 줄 수', methods: [
-    { k: '①', name: 'LAZY 그대로', sql: 201, h2: 34, my: 229, rows: 800 },
-    { k: '②', name: 'EAGER (fetch profile)', sql: 201, h2: 82, my: 268, rows: 800 },
-    { k: '③', name: 'join fetch', sql: 1, h2: 11, my: 11, rows: 600 },
-    { k: '④', name: '@EntityGraph', sql: 1, h2: 12, my: 12, rows: 600 },
-    { k: '⑤', name: '배치 페치 100', sql: 3, h2: 13, my: 14, rows: 800 },
-    { k: '⑥', name: 'DTO 프로젝션', sql: 1, h2: 0.8, my: 4.4, rows: 200 },
-  ] },
-};
-const NP_DESC = {
-  '①': '목록 SQL 1번 뒤, 행을 그리면서 연관을 처음 건드릴 때마다 SQL이 하나씩 나간다.',
-  '②': 'EAGER 는 "나중에"가 아니라 "목록을 받자마자" 연관을 따로따로 SELECT 한다. 연관을 안 읽어도 getResultList() 만으로 같은 수가 나간다 (실측). 즉 EAGER 는 N+1 을 고치지 않고 앞당길 뿐이다.',
-  '③': '<code>join fetch</code> 로 목록과 연관을 SQL 한 번에 가져온다. 행을 그릴 때는 SQL이 없다.',
-  '④': '<code>@EntityGraph(attributePaths = …)</code> 는 쿼리를 안 고치고 fetch join 을 덧붙인다. 결과는 ③ 과 같다.',
-  '⑤': '처음 연관을 건드리는 순간, 아직 안 읽은 것들을 <code>where id in (?,…,?)</code> 로 100개씩 묶어서 가져온다. (? 100개, 빈자리는 null 바인딩 — 실측)',
-  '⑥': '엔티티 대신 필요한 값만 <code>select new …</code> 로 받는다. 영속성 컨텍스트에 안 올라가서 가장 빠르지만, 받은 객체는 수정해도 저장되지 않는다.',
-};
-let npScen = 'A', npIdx = 0, npPos = -1, npTimer = null, npEvents = [];
-
-function npBuildEvents() {
-  const m = NP[npScen].methods[npIdx];
-  const A = npScen === 'A';
-  const listSql = { k: 'select', s: 'select o1_0.id,… from jpa_orders o1_0', why: '주문 목록' };
-  const ev = []; // ev[0] = 첫 쿼리, ev[r+1] = r번째 행
-  const first = [listSql];
-  const rows = Array.from({ length: 200 }, () => ({ cls: 'pre', sql: [] }));
-  if (m.k === '①') {
-    for (let r = 0; r < 200; r++) {
-      if (A) {
-        if (r % 2 === 0) rows[r] = { cls: 'sql', sql: [{ k: 'select', s: 'select … from jpa_customers c1_0 where c1_0.id=?', why: `고객-${String(r / 2 + 1).padStart(3, '0')} — 처음 봄` }] };
-        else rows[r] = { cls: 'hit', sql: [] };
-      } else rows[r] = { cls: 'sql', sql: [{ k: 'select', s: 'select … from jpa_order_lines l1_0 where l1_0.order_id=?', why: `주문 ${r + 1} 의 상품 줄` }] };
-    }
-  } else if (m.k === '②') {
-    const n = A ? 100 : 200;
-    for (let i = 0; i < n; i++) first.push(A
-      ? { k: 'select', s: 'select … from jpa_customers c1_0 where c1_0.id=?', why: `EAGER — 고객 ${i + 1}` }
-      : { k: 'select', s: 'select … from jpa_order_lines l1_0 where l1_0.order_id=?', why: `EAGER — 주문 ${i + 1}` });
-  } else if (m.k === '③' || m.k === '④') {
-    first[0] = A ? { k: 'select', s: 'select o1_0.id,…,c1_0.id,c1_0.name,… from jpa_orders o1_0 join jpa_customers c1_0 on …', why: m.name }
-                 : { k: 'select', s: 'select o1_0.id,…,l1_0.id,… from jpa_orders o1_0 join jpa_order_lines l1_0 on …', why: m.name };
-  } else if (m.k === '⑤') {
-    for (let r = 0; r < 200; r++) rows[r] = { cls: 'hit', sql: [] };
-    const inq = A ? '… where c1_0.id in (?,?,…,?)  (? 100개)' : '… where l1_0.order_id in (?,?,…,?)  (? 100개)';
-    rows[0] = { cls: 'sql', sql: [{ k: 'select', s: inq, why: A ? '고객 100명 한꺼번에' : '주문 1~100 의 상품 줄' }] };
-    if (!A) rows[100] = { cls: 'sql', sql: [{ k: 'select', s: inq, why: '주문 101~200 의 상품 줄' }] };
-  } else if (m.k === '⑥') {
-    first[0] = A ? { k: 'select', s: 'select new …OrderCustomerName(o.id, c.name) … join o.customer c', why: 'DTO' }
-                 : { k: 'select', s: 'select new …OrderLineCount(o.id, count(l)) … left join o.lines l group by o.id', why: 'DTO' };
-  }
-  ev.push(first);
-  rows.forEach(r => ev.push(r));
-  return ev;
+// ───────── 그리기 도우미 ─────────
+function rr(g, x, y, w, h, r) { g.beginPath(); g.roundRect(x, y, w, h, r); }
+function tx(g, s, x, y, o = {}) {   // 캔버스 글자는 모두 Kit.text로 (폭에 맞춰 줄이고 넘치면 …)
+  const al = o.al || 'left', W = g.canvas.clientWidth || 300;
+  g.fillStyle = o.c || C.text; g.textAlign = al; g.textBaseline = 'middle';
+  const room = al === 'left' ? W - x : al === 'right' ? x : 2 * Math.min(x, W - x);
+  Kit.text(g, s, x, y, Math.max(10, Math.min(o.max || room, room)), o.size || 12, o.w || 400);
 }
-function npRender() {
-  const m = NP[npScen].methods[npIdx];
-  const log = [];
-  let cnt = 0;
-  const cells = $('npGrid').children;
-  for (let i = 0; i < 200; i++) cells[i].className = 'oc';
-  if (npPos >= 0) npEvents[0].forEach(x => log.push(x));
-  for (let r = 0; r < 200; r++) {
-    if (r + 1 <= npPos) {
-      const e = npEvents[r + 1];
-      cells[r].className = 'oc ' + e.cls + (r + 1 === npPos ? ' cur' : '');
-      e.sql.forEach(x => log.push(x));
+// 알약 하나 = SQL 한 번
+function pill(g, cx, cy, label, o = {}) {
+  g.font = Kit.font(11, 600);
+  const w = Math.min(o.maxW || 999, Math.max(36, g.measureText(label).width + 14)), h = 20;
+  g.fillStyle = o.ghost ? Kit.alpha(C.c1, 0.25) : C.c1; rr(g, cx - w / 2, cy - h / 2, w, h, 10); g.fill();
+  tx(g, label, cx, cy, { c: o.ghost ? C.c1 : C.onAccent, size: 11, w: 600, al: 'center', max: w - 8 });
+}
+function arrow(g, x0, x1, y, back, c) {
+  g.strokeStyle = c || Kit.alpha(C.c1, 0.5); g.lineWidth = 1.5;
+  g.beginPath(); g.moveTo(x0, y); g.lineTo(x1, y); g.stroke();
+  const ax = back ? x0 : x1, d = back ? 6 : -6;
+  g.beginPath(); g.moveTo(ax, y); g.lineTo(ax + d, y - 4); g.lineTo(ax + d, y + 4); g.closePath();
+  g.fillStyle = c || Kit.alpha(C.c1, 0.5); g.fill();
+}
+function card(g, x, y, w, cd) {
+  const h = cd.snap ? 46 : 32;
+  if (cd.snap) { g.strokeStyle = C.quiet; g.lineWidth = 1; rr(g, x + 3, y + 3, w, h, 6); g.stroke(); }
+  g.fillStyle = C.surface; rr(g, x, y, w, h, 6); g.fill();
+  const st = { ok: [C.ok, 2.5], bad: [C.bad, 2.5], quiet: [C.quiet, 1.2] }[cd.st] || [C.line, 1.2];
+  g.setLineDash(cd.st === 'quiet' ? [4, 3] : []); g.strokeStyle = st[0]; g.lineWidth = st[1]; g.stroke(); g.setLineDash([]);
+  const qc = cd.st === 'quiet' ? C.quiet : null;
+  tx(g, cd.id, x + 8, y + 10, { size: 11, w: 700, max: w - 14, c: qc || C.text });
+  tx(g, cd.val, x + 8, y + 23, { size: 11, w: cd.changed ? 700 : 400, c: qc || (cd.st === 'bad' ? C.bad : cd.changed ? C.text : C.muted), max: w - 14 });
+  if (cd.snap) tx(g, '스냅숏 ' + cd.snap, x + 8, y + 37, { size: 10, c: C.quiet, max: w - 14 });
+  if (cd.st === 'ok' || cd.st === 'bad') tx(g, cd.st === 'ok' ? '✓' : '×', x + w - 8, y + 10, { c: st[0], size: 13, w: 700, al: 'right' });
+  return y + h;
+}
+// 틀 A — 왕복 레인: 왼쪽 앱(메모장) · 가운데 길 · 오른쪽 DB
+function frameA(g, W, H, o) {
+  const narrow = W < 460, aw = Math.round(W * (o.aw || (narrow ? 0.44 : 0.4))), dbx = Math.round(W * (o.dbx || 0.7));
+  const lx0 = aw + 6, lx1 = dbx - 6, lc = (lx0 + lx1) / 2;
+  g.strokeStyle = C.line; g.lineWidth = 1; rr(g, 0.5, 0.5, aw - 1, H - 1, 10); g.stroke();
+  tx(g, '앱 (자바)', 10, 13, { c: C.muted, size: 11 });
+  const mx = 8, my = 26, mw = aw - 16, mh = H - 34;
+  if (o.inner) o.inner(g, mx, my, mw, mh);
+  else {
+    g.setLineDash(o.closed ? [4, 3] : []); g.strokeStyle = o.closed ? C.quiet : C.text; g.lineWidth = 1.5;
+    rr(g, mx, my, mw, mh, 8); g.stroke(); g.setLineDash([]);
+    tx(g, o.closed ? '메모장 (닫힘)' : '메모장', mx + 8, my + 12, { c: o.closed ? C.quiet : C.text, size: 11, w: 600 });
+    let y = my + 24;
+    for (const cd of o.cards || []) y = card(g, mx + 8, y, mw - 16, cd) + 6;
+    if (o.queue) {
+      tx(g, '쓰기 대기열', mx + 8, y + 7, { c: C.wait, size: 11, w: 600 }); y += 16;
+      if (!o.queue.length) tx(g, o.queueEmpty || '비어 있음', mx + 8, y + 9, { c: C.quiet, size: 11, max: mw - 16 });
+      const cw = Math.min(54, (mw - 24) / 3);
+      o.queue.forEach((q, i) => {
+        const x = mx + 8 + i * (cw + 4);
+        g.fillStyle = Kit.alpha(C.wait, 0.16); rr(g, x, y, cw, 18, 4); g.fill();
+        g.strokeStyle = C.wait; g.lineWidth = 1.2; g.stroke();
+        tx(g, q, x + cw / 2, y + 9, { c: C.wait, size: 10, al: 'center', max: cw - 4 });
+      });
     }
   }
-  log.forEach((x, i) => { x.n = i + 1; });
-  cnt = log.length;
-  $('npCount').textContent = cnt;
-  const done = npPos >= 200;
-  const drawn = Math.max(0, Math.min(200, npPos));
-  $('npStat').innerHTML =
-    `<span>그린 행 <b>${drawn}</b>/200</span>` +
-    (done ? `<span>실측 SQL <b>${m.sql}</b> ${cnt === m.sql ? '<span class="ok">= 카운터</span>' : '<span class="bad">≠</span>'}</span><span>DB가 돌려준 행 <b>${m.rows}</b> <span class="badge real">실측</span></span>` : '');
-  const tail = log.slice(-40);
-  const added = npPos === 0 ? npEvents[0].length : (npPos >= 1 && npPos <= 200 && npTimer ? npEvents[npPos].sql.length : 0);
-  logList($('npLog'), tail, tail.length - Math.min(added, tail.length));
-  const A = npScen === 'A';
-  $('npMsg').innerHTML = `<b>${m.k} ${m.name}</b> — ${NP_DESC[m.k]}` +
-    (m.k === '①' ? (A
-      ? ' 고객은 100명인데 주문이 200건이라, 같은 고객의 두 번째 주문은 <b>1차 캐시에서</b> 꺼낸다 (회색). 그래서 +200 이 아니라 <b>+100</b> → 101번.'
-      : ' 컬렉션은 주문마다 따로라 캐시 덕을 못 본다. <b>+200</b> → 201번.') : '');
-}
-function npStop() { if (npTimer) { clearInterval(npTimer); npTimer = null; } $('npPlay').textContent = '▶ 재생'; }
-function npSetup() {
-  npStop();
-  npEvents = npBuildEvents();
-  npPos = -1;
-  $('npMethods').innerHTML = '<span class="muted small">방식:</span>' + NP[npScen].methods.map((m, i) =>
-    `<button class="btn" data-npm="${i}" aria-pressed="${i === npIdx}">${m.k} ${m.name}</button>`).join('');
-  document.querySelectorAll('[data-npm]').forEach(b => b.onclick = () => { npIdx = +b.dataset.npm; npSetup(); npBars(); });
-  npRender();
-}
-$('npGrid').innerHTML = Array.from({ length: 200 }, (_, i) => `<div class="oc" title="주문 ${i + 1} · 고객-${String((i >> 1) + 1).padStart(3, '0')}"></div>`).join('');
-$('npPlay').onclick = () => {
-  if (npTimer) { npStop(); return; }
-  if (npPos >= 200) npPos = -1;
-  $('npPlay').textContent = '⏸ 멈춤';
-  npTimer = setInterval(() => {
-    npPos++;
-    npRender();
-    if (npPos >= 200) npStop();
-  }, 18);
-};
-$('npEnd').onclick = () => { npStop(); npPos = 200; npRender(); };
-$('npReset').onclick = () => { npStop(); npPos = -1; npRender(); };
-document.querySelectorAll('[data-npscen]').forEach(b => b.onclick = () => {
-  pressGroup('[data-npscen]', b); npScen = b.dataset.npscen; npSetup(); npBars();
-});
-let npLogScale = true;
-function npBars() {
-  const ms = NP[npScen].methods;
-  const max = Math.max(...ms.map(m => m.my));
-  const lo = 0.3, hi = max * 1.1;
-  const w = v => npLogScale ? logPct(v, lo, hi) : pct(v, hi);
-  $('npScaleNote').textContent = npLogScale ? '막대 길이는 로그 눈금 (0.7ms 와 268ms 를 한 화면에)' : '막대 길이는 선형 눈금';
-  $('npBars').innerHTML = ms.map((m, i) => `
-    <div class="brow${i === npIdx ? ' sel' : ''}">
-      <div class="blabel">${m.k} ${m.name}<br><span class="muted small">SQL ${m.sql}번 · 읽은 행 ${m.rows}</span></div>
-      <div class="bstack">
-        ${bline('s1', w(m.h2), `${m.h2} ms <span class="muted">H2</span>`)}
-        ${bline('s2', w(m.my), `${m.my} ms <span class="muted">MySQL</span>`)}
-      </div>
-    </div>`).join('');
-  // 왕복 계산: (N+1 방식 MySQL ms − join fetch MySQL ms) / 늘어난 SQL 수
-  const jf = ms[2], lazy = ms[0], eager = ms[1];
-  const per = m => ((m.my - jf.my) / (m.sql - jf.sql)).toFixed(2);
-  const perH2 = m => ((m.h2 - jf.h2) / (m.sql - jf.sql) * 1000).toFixed(0);
-  $('npWhy').innerHTML =
-    `<b>왜 MySQL 에서 더 느린가 = 왕복 횟수 × SQL 한 번 값</b>. H2 는 같은 JVM 안이라 SQL 한 번이 메서드 호출 수준이고, MySQL 은 SQL 마다 네트워크를 한 번 오간다. ` +
-    `<span class="badge calc">계산</span> (① MySQL ${lazy.my}ms − ③ ${jf.my}ms) ÷ 늘어난 SQL ${lazy.sql - jf.sql}번 = <b>${per(lazy)}ms</b>, ` +
-    `② 로 하면 <b>${per(eager)}ms</b> — SQL 한 번 더 할 때마다 약 1~1.3ms. 같은 계산을 H2 로 하면 ① 기준 ${perH2(lazy)}µs 다. ` +
-    `그래서 H2 에서는 "몇 ms 차이"로 보이던 N+1 이 진짜 DB 서버에서는 열 배 넘게 벌어진다. 주문이 1만 건이면 1만 × 약 1ms ≈ 10초다 <span class="badge calc">계산</span>.`;
-}
-$('npLog10').onclick = () => { npLogScale = !npLogScale; $('npLog10').setAttribute('aria-pressed', npLogScale); npBars(); };
-npSetup(); npBars();
-
-// =====================================================================
-// 3-a. 페이징 — h2_paging.txt / mysql_paging.txt
-// =====================================================================
-const PG = [
-  { k: '①', name: 'fetch join + 페이징', sql: 1, rows: 200, h2: 11, my: 16, warn: true,
-    sqls: [{ t: 'select c.*, o.* from jpa_customers c join jpa_orders o … (limit 없음)', boxes: [['k', 20], ['drop', 180]] }],
-    note: 'LIMIT 이 SQL 에 <b>안 붙었다</b>. 200행을 다 받고 앞의 고객 10명분(20행)만 남긴다.' },
-  { k: '②', name: '페이징 + 배치 페치 100', sql: 2, rows: 30, h2: 3.9, my: 9.1,
-    sqls: [{ t: 'select … from jpa_customers … limit 10', boxes: [['c', 10]] },
-           { t: 'select … from jpa_orders where customer_id in (?,…)', boxes: [['k', 20]] }],
-    note: '고객만 LIMIT 10 으로 자르고, 주문은 그 10명 것만 IN 으로 가져온다.' },
-  { k: '③', name: 'id 만 페이징 → fetch join', sql: 2, rows: 30, h2: 3.1, my: 8.0,
-    sqls: [{ t: 'select c.id from jpa_customers … limit 10', boxes: [['c', 10]] },
-           { t: 'select c.*, o.* … join fetch … where c.id in (:ids)', boxes: [['k', 20]] }],
-    note: 'id 10개를 먼저 페이징하고, 그 id 들로만 fetch join. 페이징 대상이 컬렉션 조인이 아니니 LIMIT 이 제대로 붙는다.' },
-  { k: '④', name: '@EntityGraph + Pageable', sql: 2, rows: 201, h2: 14, my: 18, warn: true,
-    sqls: [{ t: 'select c.*, o.* … (limit 없음)', boxes: [['k', 20], ['drop', 180]] },
-           { t: 'select count(c.id) from jpa_customers … (Page 의 전체 개수)', boxes: [['cnt', 1]] }],
-    note: '@EntityGraph 도 결국 fetch join 이라 ① 과 똑같이 메모리 페이징이 된다. 여기에 Page 용 count 쿼리가 하나 더.' },
-];
-let pgIdx = 0;
-function renderPg() {
-  $('pgMethods').innerHTML = PG.map((m, i) => `<button class="btn" data-pg="${i}" aria-pressed="${i === pgIdx}">${m.k} ${m.name}</button>`).join('');
-  document.querySelectorAll('[data-pg]').forEach(b => b.onclick = () => { pgIdx = +b.dataset.pg; renderPg(); });
-  const m = PG[pgIdx];
-  let html = `<div class="stat"><span>SQL <b>${m.sql}</b>번</span><span>DB가 보낸 행 <b>${m.rows}</b></span><span>결과 고객 10 / 주문 20</span>` +
-             `<span>H2 <b>${m.h2}</b>ms · MySQL <b>${m.my}</b>ms</span></div>`;
-  m.sqls.forEach((q, i) => {
-    const n = q.boxes.reduce((a, b) => a + b[1], 0);
-    html += `<div class="sqlhead">SQL ${i + 1} <span class="muted">— ${esc(q.t)} · ${n}행</span></div><div class="rbwrap">`;
-    q.boxes.forEach(([c, cnt]) => { for (let j = 0; j < cnt; j++) html += `<span class="rb ${c}"></span>`; });
-    html += '</div>';
+  const dw = W - dbx;
+  g.strokeStyle = C.line; g.lineWidth = 1; rr(g, dbx + 0.5, 0.5, dw - 1, H - 1, 10); g.stroke();
+  tx(g, 'DB', dbx + 10, 13, { c: C.muted, size: 11 });
+  (o.db || []).forEach((l, i) => {
+    const L = typeof l === 'string' ? { t: l } : l;
+    tx(g, L.t, dbx + 10, 40 + i * 20, { c: L.c ? C[L.c] : C.text, size: L.size || 12, w: L.b ? 700 : 400, max: dw - 18 });
   });
-  html += `<p class="small" style="margin:4px 0">${m.note}</p>`;
-  if (m.warn) html += `<pre class="code wrn">WARN org.hibernate.orm.query
-    HHH90003004: firstResult/maxResults specified with collection
-    fetch; applying in memory</pre>
-    <p class="small muted" style="margin:2px 0">경고 대신 예외로 막으려면 <code>hibernate.query.fail_on_pagination_over_collection_fetch=true</code> → (실측)</p>
-    <pre class="code err">org.hibernate.HibernateException
-    setFirstResult() or setMaxResults() specified with collection
-    fetch join (in-memory pagination was about to be applied, but
-    'hibernate.query.fail_on_pagination_over_collection_fetch' is
-    enabled)</pre>`;
-  $('pgView').innerHTML = html;
-}
-renderPg();
-
-// =====================================================================
-// 3-b. 곱집합 — h2_bags.txt / mysql_bags.txt (쿠폰 2장, 10장만 실측)
-//    고객 100 · 주문 200 · 상품 줄 600 · 쿠폰 100k
-// =====================================================================
-const BAGS = [
-  { k: '②', name: 'Set 두 개 fetch join', sql: 1, type: 'mul', f: k => 100 * 2 * k, formula: '고객 100 × 주문 2 × 쿠폰 k',
-    real: { 2: { rows: 400, h2: 38, my: 39 }, 10: { rows: 2000, h2: 23, my: 27 } } },
-  { k: '③', name: '② + 상품 줄 (Set·List·Set)', sql: 1, type: 'mul', f: k => 100 * 2 * 3 * k, formula: '고객 100 × 주문 2 × 상품 줄 3 × 쿠폰 k',
-    real: { 2: { rows: 1200, h2: 54, my: 56 }, 10: { rows: 6000, h2: 50, my: 50 } } },
-  { k: '④', name: '나눠서 fetch join 세 번 (List)', sql: 3, type: 'add', f: k => 200 + 100 * k + 600, formula: '주문 200 + 쿠폰 100k + 상품 줄 600',
-    real: { 2: { rows: 1000, h2: 35, my: 47 }, 10: { rows: 1800, h2: 31, my: 31 } } },
-  { k: '⑤', name: 'fetch join 없이 배치 페치 100', sql: 5, type: 'add', f: k => 100 + 200 + 100 * k + 600, formula: '고객 100 + 주문 200 + 쿠폰 100k + 상품 줄 600',
-    real: { 2: { rows: 1100, h2: 35, my: 40 }, 10: { rows: 1900, h2: 25, my: 28 } } },
-];
-// 공식이 실측과 맞는지 스스로 확인 (어긋나면 콘솔에 남긴다)
-BAGS.forEach(b => [2, 10].forEach(k => { if (b.f(k) !== b.real[k].rows) console.warn('bags 공식 불일치', b.k, k); }));
-function renderBags() {
-  const k = +$('cpK').value;
-  $('cpKV').textContent = k;
-  const isReal = k === 2 || k === 10;
-  $('cpBadge').innerHTML = isReal ? '<span class="badge real">실측값</span>' : '<span class="badge calc">계산 — 실측은 2장 · 10장뿐, 사이 값은 공식</span>';
-  const max = 6000;
-  $('cpBars').innerHTML = BAGS.map(b => {
-    const rows = b.f(k);
-    const r = isReal ? b.real[k] : null;
-    const col = b.type === 'mul' ? 'var(--danger)' : 'var(--green)';
-    return `<div class="brow">
-      <div class="blabel">${b.k} ${b.name}<br><span class="muted small">SQL ${b.sql}번 · ${b.formula}</span></div>
-      <div class="bstack">
-        <div class="bline"><div class="btrack"><div class="bfill" style="width:${pct(rows, max)}%;background:${col}"></div></div>
-        <div class="bval"><b>${fmt(rows)}</b>행${r ? ` <span class="muted">${r.h2}/${r.my}ms</span>` : ''}</div></div>
-      </div></div>`;
-  }).join('') + `<div class="small muted" style="margin-top:4px">ms 는 실측 지점에서만 표시 (H2/MySQL, 중앙값 5회). 이 정도 크기(최대 6,000행)에서는 시간 차이가 크지 않다. 비교는 읽은 행 수를 먼저 본다.</div>`;
-}
-$('cpK').oninput = renderBags;
-renderBags();
-
-// =====================================================================
-// 4. 배치 INSERT — h2_batch.txt / mysql_batch.txt / mysql_batch_rewrite.txt
-//    [이름, 호출, 기타, ms, 서버I, 서버Q]
-// =====================================================================
-const BNAMES = ['① IDENTITY saveAll', '② IDENTITY saveAll + 배치 50', '③ SEQUENCE saveAll', '④ SEQUENCE saveAll + 배치 50', '⑤ JdbcTemplate.batchUpdate 50'];
-const BATCH = {
-  h2:  { label: 'H2', cls: 's1', rows: [[10000, 0, 680, null, null], [10000, 0, 382, null, null], [10000, 200, 143, null, null], [200, 200, 81, null, null], [200, 0, 34, null, null]] },
-  off: { label: 'MySQL rewrite 끔', cls: 's2', rows: [[10000, 0, 4441, 10000, 10003], [10000, 0, 4329, 10000, 10003], [10000, 400, 6485, 10000, 11003], [200, 400, 7521, 10000, 11203], [200, 0, 4248, 10000, 10203]] },
-  on:  { label: 'MySQL rewrite 켬', cls: 's3', rows: [[10000, 0, 4469, 10000, 10003], [10000, 0, 3968, 10000, 10003], [10000, 400, 4304, 10000, 11003], [200, 400, 995, 200, 1403], [200, 0, 218, 200, 403]] },
-};
-const BMSG = {
-  h2: 'H2 에서는 <b>JDBC 호출 수</b>만 본다 (같은 JVM 이라 서버 카운터가 없다). ② 는 배치 50 을 켰는데도 호출이 10,000번 — <b>IDENTITY 는 배치가 안 된다</b>. ' +
-      'INSERT 를 해야 id 를 알 수 있어서 persist 마다 바로 하나씩 보내기 때문이다. SEQUENCE(④)는 id 를 미리 받아 두니 50개씩 묶여 200번이 된다.',
-  off: '<b>함정</b>: ④ · ⑤ 는 JDBC 호출이 200번으로 줄었는데 <b>서버가 받은 INSERT 는 여전히 10,000개</b>다. MySQL 드라이버는 기본값(rewriteBatchedStatements=false)이면 배치를 받아도 INSERT 를 한 줄씩 보낸다. ' +
-       '그래서 시간도 거의 그대로(4,248ms). ④ 는 시퀀스 흉내 테이블까지 더해져 가장 느리다.',
-  on: '<code>rewriteBatchedStatements=true</code> 를 켜면 드라이버가 50개를 <code>insert … values (…),(…),…</code> 한 문장으로 다시 써서 보낸다 → 서버 INSERT <b>200개</b>. ' +
-      '⑤ 4,248 → <b>218ms</b>, ④ 7,521 → <b>995ms</b>. IDENTITY(①②)는 애초에 배치가 안 되니 이 옵션도 소용없다. Hibernate SQL 로그에는 여전히 INSERT 가 한 줄씩 찍힌다는 점에 주의.',
-};
-let bEnv = 'off';
-function renderBatch() {
-  const e = BATCH[bEnv];
-  $('bView').innerHTML = e.rows.map((r, i) => {
-    const [calls, other, ms, srvI, srvQ] = r;
-    return `<div class="brow">
-      <div class="blabel">${BNAMES[i]}<br><span class="muted small"><b style="color:var(--ink)">${fmt(ms)} ms</b> · 기타 SQL ${other}${srvQ != null ? ` · 서버 문장 ${fmt(srvQ)}` : ''}</span></div>
-      <div class="bstack">
-        ${bline('acc', pct(calls, 10000), `호출 <b>${fmt(calls)}</b>`)}
-        ${srvI != null ? bline('s2', pct(srvI, 10000), `서버 INSERT <b>${fmt(srvI)}</b>`) : bline('mut', 0, '<span class="muted">서버 측정 없음</span>')}
-      </div></div>`;
-  }).join('');
-  $('bMsg').innerHTML = BMSG[bEnv];
-}
-document.querySelectorAll('[data-benv]').forEach(b => b.onclick = () => { pressGroup('[data-benv]', b); bEnv = b.dataset.benv; renderBatch(); });
-renderBatch();
-(function renderBatchTime() {
-  const lo = 15, hi = 10000;
-  $('bTime').innerHTML = BNAMES.map((n, i) => `<div class="brow"><div class="blabel">${n}</div><div class="bstack">` +
-    ['h2', 'off', 'on'].map(k => bline(BATCH[k].cls, logPct(BATCH[k].rows[i][2], lo, hi), `${fmt(BATCH[k].rows[i][2])} ms`)).join('') +
-    '</div></div>').join('');
-})();
-
-// =====================================================================
-// 5. 벌크 UPDATE — h2_bulk.txt 의 규칙대로 움직이는 그림
-// =====================================================================
-const GRADES = ['VIP', 'GOLD', 'SILVER', 'BRONZE'];
-let bk;
-function bkReset() {
-  bk = { db: 'BASIC', pc: null, ghost: null, sql: 0, log: [], read: '', mark: 0, g: 0 };
-  renderBk();
-}
-function bkSql(s, kind, why) { bk.sql++; bk.log.push({ s, k: kind, n: bk.sql, why }); }
-const bkAct = {
-  find() {
-    if (bk.pc) { bk.read = `find → SQL 0번 · 같은 객체 · grade = <span class="grade-inline ${bk.pc.grade === bk.db ? 'ok' : 'bad'}">${bk.pc.grade}</span>` + (bk.pc.grade !== bk.db ? ' ← 옛 값 (실측 ①②)' : ''); return; }
-    bkSql('select c1_0.id,c1_0.grade,c1_0.name from jpa_customers c1_0 where c…', 'select', '1차 캐시에 없음');
-    bk.pc = { grade: bk.db };
-    bk.read = `find → SQL 1번 · grade = <span class="ok">${bk.db}</span>`;
-  },
-  bulk() {
-    const g = GRADES[bk.g++ % GRADES.length];
-    bkSql(`update jpa_customers c1_0 set grade='${g}'`, 'update', '벌크 — 메모장을 거치지 않고 DB 로 직행 · 100행');
-    bk.db = g;
-    if (bkAuto && bk.pc) {
-      bk.ghost = bk.pc.grade; bk.pc = null;
-      bk.read = `벌크 UPDATE → DB = ${g}. clearAutomatically 라 메모장을 비웠다. 들고 있던 참조는 준영속 (em.contains = false).`;
-    } else {
-      bk.read = `벌크 UPDATE → 바뀐 행 100개, DB = ${g}.` + (bk.pc ? ` 메모장의 객체는 <span class="bad">${bk.pc.grade}</span> 그대로.` : '');
-    }
-  },
-  jpql() {
-    bkSql('select c1_0.id,c1_0.grade,c1_0.name from jpa_customers c1_0 where c1_0.id=?', 'select', 'JPQL — DB 를 읽는다');
-    if (bk.pc) {
-      bk.read = bk.pc.grade !== bk.db
-        ? `JPQL → SQL 1번, DB 는 ${bk.db} 를 돌려줬지만 결과 객체 grade = <span class="bad">${bk.pc.grade}</span> ← 이미 메모장에 있는 객체를 돌려준다 (실측 ①)`
-        : `JPQL → SQL 1번, grade = <span class="ok">${bk.pc.grade}</span>`;
-    } else { bk.pc = { grade: bk.db }; bk.read = `JPQL → SQL 1번, 새로 올림 · grade = <span class="ok">${bk.db}</span>`; }
-  },
-  scalar() {
-    bkSql('select c1_0.grade from jpa_customers c1_0 where c1_0.id=?', 'select', '스칼라 — 엔티티가 아니라 값');
-    bk.read = `grade 컬럼만 조회 → <span class="ok">${bk.db}</span> ← DB 의 실제 값 (엔티티가 아니라서 메모장과 상관없다)`;
-  },
-  clear() {
-    if (bk.pc) bk.ghost = bk.pc.grade;
-    bk.pc = null;
-    bk.read = 'em.clear() → 메모장을 비웠다. SQL 은 없다. 다음 find 는 DB 에서 새로 읽는다.';
-  },
-};
-let bkAuto = false;
-function renderBk() {
-  const stale = bk.pc && bk.pc.grade !== bk.db;
-  $('bkPc').innerHTML = bk.pc
-    ? `<div class="grade ${stale ? 'stale' : 'fresh'}">${bk.pc.grade}</div><div class="small ${stale ? 'bad' : 'muted'}">${stale ? 'DB 와 다르다 — stale' : 'DB 와 같다'}</div>`
-    : '<div class="muted small">비어 있음</div>';
-  if (bk.ghost) $('bkPc').innerHTML += `<div class="ghost">clear 전에 받아 둔 참조 (준영속): grade = ${bk.ghost} — 이 객체를 고쳐도 저장되지 않는다</div>`;
-  $('bkDb').innerHTML = `<div class="grade">${bk.db}</div><div class="small muted">고객 100명 전부 같은 값</div>`;
-  $('bkRead').innerHTML = bk.read;
-  $('bkSql').textContent = bk.sql;
-  logList($('bkLog'), bk.log, bk.mark);
-}
-document.querySelectorAll('[data-bk]').forEach(b => b.onclick = () => { bk.mark = bk.log.length; bkAct[b.dataset.bk](); renderBk(); });
-$('bkAuto').onclick = () => { bkAuto = !bkAuto; $('bkAuto').setAttribute('aria-pressed', bkAuto); };
-$('bkReset').onclick = bkReset;
-bkReset();
-
-// =====================================================================
-// 6. LazyInitializationException · OSIV
-//    예외 문구는 h2_lazyinit.txt 실측, 타임라인 · 커넥션 막대는 그림 (research §8)
-// =====================================================================
-const LZ = {
-  lines: { ex: true, text: 'org.hibernate.LazyInitializationException\n    failed to lazily initialize a collection of role:\n    com.example.demo.notes.jpa.domain.PurchaseOrder.lines: could not\n    initialize proxy - no Session' },
-  name:  { ex: true, text: 'org.hibernate.LazyInitializationException\n    Could not initialize proxy\n    [com.example.demo.notes.jpa.domain.Customer#1] - no session' },
-  id:    { ex: false, text: '예외 없음, 값 = 1 (프록시가 id 는 이미 들고 있다)' },
-};
-let osiv = 'off', lz = 'lines';
-// 위치는 요청 0~100 기준 그림 단위
-const T = { req: [0, 100], tx: [14, 38], access: 52, slow: [60, 90] };
-function bar(cls, a, b, label) { return `<div class="tlbar ${cls}" style="left:${a}%;width:${b - a}%">${label}</div>`; }
-function renderOsiv() {
-  const on = osiv === 'on';
-  const L = LZ[lz];
-  const pcR = on ? [2, 98] : T.tx;
-  const connR = on ? [T.tx[0], 98] : T.tx;
-  const needsDb = lz !== 'id';
-  const markCls = !needsDb ? '' : (on ? 'q' : 'boom');
-  const mark = markCls ? `<div class="tlmark ${markCls}" style="left:${T.access}%"></div>` : '';
-  $('tl').innerHTML = [
-    ['HTTP 요청', bar('req', ...T.req, '요청 처리')],
-    ['@Transactional', bar('tx', ...T.tx, '서비스: order = find(…)')],
-    ['영속성 컨텍스트', bar('pc', ...pcR, on ? '요청 끝까지 열려 있음' : '트랜잭션과 함께 닫힘') + mark],
-    ['DB 커넥션', bar('conn', ...connR, on ? '쥐고 있음 (HOLD)' : '커밋 때 반납') + (on && needsDb ? mark : '')],
-    ['느린 일', bar('slow', ...T.slow, '외부 API · 뷰 렌더링')],
-  ].map(([n, inner]) => `<div class="tlrow"><div>${n}</div><div class="tltrack">${inner}</div></div>`).join('') +
-    `<div class="tlrow"><div></div><div class="small muted" style="position:relative;height:1.4em"><span style="position:absolute;left:${T.access}%;transform:translateX(-50%);white-space:nowrap">▲ 컨트롤러에서 LAZY 접근</span></div></div>`;
-
-  let out;
-  if (!on) {
-    out = L.ex
-      ? `<div class="bad">트랜잭션이 끝나 메모장이 닫혔다 → 예외 <span class="badge real">실측 원문</span></div><pre class="code err">${esc(L.text)}</pre>`
-      : `<div class="ok">${esc(L.text)} <span class="badge real">실측</span></div>`;
-  } else {
-    out = L.ex
-      ? `<div class="warn">예외 없이 SELECT 가 나간다 — 단, 트랜잭션 밖(자동 커밋)이고, 이 순간에도 커넥션을 쥐고 있다 <span class="badge pic">그림 · 실측 아님</span></div>`
-      : `<div class="ok">${esc(L.text)} — OSIV 와 상관없이 SQL 없음 <span class="badge real">실측</span></div>`;
+  if (o.count != null) tx(g, `${o.countLabel || 'SQL'} ${Kit.num(o.count)}${o.countUnit || '번'}`, lc, 14, { c: o.count ? C.c1 : C.muted, size: 13, w: 700, al: 'center', max: lx1 - lx0 + 8 });
+  (o.pills || []).forEach((p, i) => {
+    const y = 46 + i * 30;
+    arrow(g, lx0, lx1, y + 12, p.back);
+    pill(g, lc, y, p.label, { maxW: lx1 - lx0 });
+    if (p.note) tx(g, p.note, lc, y + 22, { c: C.muted, size: 10, al: 'center', max: lx1 - lx0 + 6 });
+  });
+  if (o.moving) {   // 오가는 알약 하나 (p: 0→0.5 가는 길, 0.5→1 오는 길)
+    const p = o.moving.p, x = p < 0.5 ? lx0 + 18 + (lx1 - lx0 - 36) * p * 2 : lx1 - 18 - (lx1 - lx0 - 36) * (p - 0.5) * 2;
+    arrow(g, lx0, lx1, 70, false, Kit.alpha(C.line, 1));
+    pill(g, x, 56, o.moving.label, { maxW: lx1 - lx0 });
   }
-  $('lzOut').innerHTML = out;
-  $('osivMsg').innerHTML = on
-    ? '<b>OSIV 켬</b>: 영속성 컨텍스트가 요청이 끝날 때까지 열려 있어서 컨트롤러 · 뷰 · JSON 직렬화에서도 LAZY 로딩이 된다. 편하지만 ' +
-      '① 서비스 밖에서 SQL 이 몰래 나가 N+1 이 숨고, ② 그 SQL 은 트랜잭션 보장이 없고, ③ <b>커넥션을 응답이 끝날 때까지 쥔다</b>. 느린 외부 호출 동안에도 풀의 커넥션 하나가 묶인다.'
-    : '<b>OSIV 끔</b>: 영속성 컨텍스트는 트랜잭션과 함께 닫힌다. 그 뒤에 초기화 안 된 프록시나 컬렉션을 건드리면 <code>LazyInitializationException</code>. ' +
-      '해법은 예외를 없애는 설정(<code>enable_lazy_load_no_trans</code> — 접근마다 임시 세션 · 커넥션을 새로 여는 안티패턴)이 아니라, 서비스 안에서 <b>필요한 것을 fetch join · DTO 로 미리 다 읽어 오는 것</b>이다. 단, <code>getId()</code> 는 프록시가 이미 알고 있어 예외가 안 난다.';
-  const offHold = T.tx[1] - T.tx[0], onHold = 98 - T.tx[0];
-  $('holdBars').innerHTML =
-    `<div class="holdbar"><div>OSIV 끔</div><div class="btrack"><div class="bfill s2" style="width:${offHold}%"></div></div><div class="bval">${offHold}%</div></div>` +
-    `<div class="holdbar"><div>OSIV 켬</div><div class="btrack"><div class="bfill s2" style="width:${onHold}%"></div></div><div class="bval">${onHold}%</div></div>` +
-    `<div class="small muted">요청 시간 중 커넥션을 쥔 비율 (그림 단위). 이 그림의 비율이라면, 풀 크기가 같을 때 OSIV 를 켠 쪽이 커넥션을 약 ${(onHold / offHold).toFixed(1)}배 오래 쥐니 그만큼 풀이 빨리 바닥난다 <span class="badge calc">계산 · 그림 비율 기준</span>.</div>`;
+  if (o.discard) {  // 받았다가 버린 행
+    const y = 46 + (o.pills || []).length * 30 + 4, w = Math.min(lx1 - lx0, 80);
+    g.setLineDash([4, 3]); g.strokeStyle = C.bad; g.lineWidth = 1.5; rr(g, lc - w / 2, y, w, 22, 5); g.stroke(); g.setLineDash([]);
+    tx(g, o.discard, lc, y + 11, { c: C.bad, size: 10, al: 'center', max: w - 6 });
+  }
+  return { aw, dbx };
 }
-document.querySelectorAll('[data-osiv]').forEach(b => b.onclick = () => { pressGroup('[data-osiv]', b); osiv = b.dataset.osiv; renderOsiv(); });
-document.querySelectorAll('[data-lz]').forEach(b => b.onclick = () => { pressGroup('[data-lz]', b); lz = b.dataset.lz; renderOsiv(); });
-renderOsiv();
+// 행 타일 (c2). st: 'c2' | 'bad' | 'empty' | 'quiet'
+function tile(g, x, y, s, st) {
+  if (st === 'c2') { g.fillStyle = C.c2; g.fillRect(x, y, s, s); return; }
+  if (st === 'bad') {
+    g.fillStyle = Kit.alpha(C.bad, 0.12); g.fillRect(x, y, s, s);
+    g.setLineDash([2, 2]); g.strokeStyle = C.bad; g.lineWidth = 1; g.strokeRect(x + 0.5, y + 0.5, s - 1, s - 1); g.setLineDash([]); return;
+  }
+  g.strokeStyle = st === 'quiet' ? Kit.alpha(C.quiet, 0.6) : C.line; g.lineWidth = 1; g.strokeRect(x + 0.5, y + 0.5, s - 1, s - 1);
+}
+
+// ───────── 1장 · 메모장 (단계 넘기기) ─────────
+const S1 = [
+  { label: '트랜잭션 시작', say: '<code>@Transactional</code> 메서드가 시작되면 빈 메모장이 하나 생겨요.', o: { count: 0 } },
+  { label: 'find(1)', say: '메모장에 고객 1번이 없어요. SELECT를 보내고, 돌아온 객체와 그 사본(스냅숏)을 메모장에 적어요.',
+    o: { count: 1, pills: [{ label: 'SELECT' }], cards: [{ id: 'Customer#1', val: 'name=고객1', snap: 'name=고객1' }] } },
+  { label: 'find(1) 한 번 더', say: '이번엔 길이 조용해요. 메모장에서 꺼냈거든요. 두 변수는 같은 객체예요.',
+    o: { count: 1, cards: [{ id: 'Customer#1', val: 'name=고객1', snap: 'name=고객1', st: 'ok' }] } },
+  { label: '이름만 바꿈', say: '<code>changeName("이름-바꿈")</code>만 불렀어요. <code>save()</code>는 안 불러요. SQL도 아직 없어요. 카드와 스냅숏이 달라졌을 뿐이에요.',
+    o: { count: 1, cards: [{ id: 'Customer#1', val: 'name=이름-바꿈', snap: 'name=고객1', changed: true }] } },
+  { label: '커밋', say: '커밋 직전 flush에서 카드와 스냅숏을 비교해요. 달라졌으니 UPDATE가 나가요.',
+    o: { count: 2, pills: [{ label: 'UPDATE' }], cards: [{ id: 'Customer#1', val: 'name=이름-바꿈', snap: 'name=이름-바꿈' }] } },
+];
+const q1 = Kit.predict('#p1', { answer: '1', note: '#p1n', picked: '좋아요. 아래 단계를 넘겨 봐요.' });
+let st1 = 0;
+const v1 = Kit.canvas('#cv1', (g, W, H) => frameA(g, W, H, { db: ['jpa_customers', { t: '1번: 고객1', c: 'muted', size: 11 }], ...S1[st1].o }), { height: 190 });
+new Kit.Stepper('#f1', {
+  steps: S1.map((s) => s.label), auto: 1600,
+  onStep(i) {
+    st1 = i; v1.redraw(); $('#s1').innerHTML = S1[i].say;
+    if (i >= 2 && !$('#r1').classList.contains('show')) q1.reveal('#r1', '<code>find</code>를 두 번 불렀지만 DB에는 한 번만 갔어요.');
+  },
+});
+
+// ───────── 2 · 3장 · N+1 재생 ─────────
+const TRIP = 0.025, LIST = 0.5;
+const npCell = (w) => Math.max(4, Math.min(12, Math.floor((w - 38) / 20)));
+function npOpts(id, mode, extra = {}) {
+  return {
+    dt: 0.005, readout: '#' + id + '-r',
+    init() { this.mode = this.mode || mode; },
+    done() { return this.t >= LIST + 200 * TRIP + 0.1; },
+    height: (W) => { const w = Math.round(W * (W < 460 ? 0.46 : 0.42)) - 16; return 26 + 18 + 10 * (npCell(w) + 2) + 30; },
+    draw(g, W, H) {
+      const m = this.mode, t = this.t, started = this.playing || t > 0;
+      const k = t < LIST ? -1 : Math.min(200, Math.floor((t - LIST) / TRIP));   // 끝난 주문 수
+      const isHit = (j) => m === 'A' && j % 2 === 1;                           // 같은 고객의 두 번째 주문
+      let pills = t < LIST ? 0 : 1;
+      for (let j = 0; j < Math.min(k, 200); j++) if (!isHit(j)) pills++;
+      const cur = k >= 0 && k < 200 ? k : -1;
+      let moving = null;
+      if (started && t < LIST) moving = { p: t / LIST, label: 'SELECT 주문' };
+      else if (cur >= 0 && !isHit(cur)) moving = { p: ((t - LIST) % TRIP) / TRIP, label: 'SELECT' };
+      const sqlNow = t < LIST ? (started ? 0 : 0) : pills + (moving && t >= LIST ? 0 : 0);
+      frameA(g, W, H, {
+        aw: W < 460 ? 0.46 : 0.42, count: started ? sqlNow : 0, moving,
+        db: m === 'A' ? ['jpa_orders', 'jpa_customers'] : ['jpa_orders', 'jpa_order_lines'],
+        inner(g2, x, y, w, h) {
+          tx(g2, m === 'E' ? '주문 200건 (연관은 안 읽어요)' : '주문 200건', x, y + 6, { c: C.muted, size: 11, max: w });
+          const cols = 20, s = npCell(w);
+          for (let j = 0; j < 200; j++) {
+            const cx = x + (j % cols) * (s + 2), cy = y + 18 + Math.floor(j / cols) * (s + 2);
+            if (t < LIST) { g2.strokeStyle = C.line; g2.lineWidth = 1; g2.strokeRect(cx + 0.5, cy + 0.5, s - 1, s - 1); continue; }
+            if (j < k || (j === cur && isHit(j))) {
+              if (isHit(j)) { g2.fillStyle = C.ok; g2.beginPath(); g2.arc(cx + s / 2, cy + s / 2, s / 2, 0, 7); g2.fill(); }
+              else { g2.fillStyle = Kit.alpha(C.text, 0.55); g2.fillRect(cx, cy, s, s); }
+            } else { g2.setLineDash([2, 2]); g2.strokeStyle = C.quiet; g2.lineWidth = 1; g2.strokeRect(cx + 0.5, cy + 0.5, s - 1, s - 1); g2.setLineDash([]); }
+          }
+          if (m === 'A') tx(g2, '초록 동그라미 = 메모장에서 꺼낸 고객', x, y + h - 8, { c: C.ok, size: 10, max: w });
+        },
+      });
+      if (started) this.say(`SQL ${Kit.num(sqlNow)}번 · 처리한 주문 ${Math.max(0, Math.min(200, k))} / 200`);
+      else this.say('');
+    },
+    ...extra,
+  };
+}
+const q2 = Kit.predict('#p2', { answer: '201', note: '#p2n', picked: '좋아요. 그림을 재생해 봐요.' });
+const st2 = new Kit.Stage('#cv2', npOpts('cv2', 'B', {
+  onEnd(s) {
+    if (s.mode === 'B') q2.reveal('#r2', '목록 1번 + 주문 200건마다 1번이에요.');
+    else $('#npA-note').innerHTML = `고객 이름이면 SQL <b>${M.np.A.lazy[0]}번</b>이에요 <span class="tag real">실측</span>. 고객이 100명뿐이라, 같은 고객의 두 번째 주문은 메모장에서 꺼냈어요. +N은 <b>서로 다른 고객 수</b>예요.`;
+  },
+}));
+$('#np-B').onclick = () => { st2.mode = 'B'; st2.play(); };
+$('#np-A').onclick = () => { st2.mode = 'A'; st2.play(); $('#cv2').scrollIntoView({ block: 'center', behavior: Kit.reduced() ? 'auto' : 'smooth' }); };
+const q3 = Kit.predict('#p3', { answer: 'same', note: '#p3n', picked: '좋아요. 재생해 봐요.' });
+new Kit.Stage('#cv3', npOpts('cv3', 'E', { onEnd() { q3.reveal('#r3', `연관을 안 읽어도 ${M.np.eagerUnread.B}번이에요. LAZY로 두고 목록만 가져오면 ${M.np.eagerUnread.lazy}번이었어요.`); } }));
+
+// 2장 knob: (N + 1) × 한 번 비용
+const kN = Kit.knob('#kN', { onChange: upN }), kR = Kit.knob('#kR', { onChange: upN });
+function upN() {
+  const n = kN.value + 1;
+  $('#kNq').textContent = Kit.num(n);
+  $('#kNt').textContent = Kit.dur(Math.round(n * kR.value));
+}
+upN();
+Kit.bars('#bH2', [
+  { label: 'LAZY 그대로', sub: 'H2 · SQL 201', value: M.np.h2.B.lazy, color: 'quiet', text: M.np.h2.B.lazy + 'ms' },
+  { label: 'LAZY 그대로', sub: 'MySQL · SQL 201', value: M.np.B.lazy[1], color: 'c1', text: M.np.B.lazy[1] + 'ms', hl: true },
+  { label: 'join fetch', sub: 'H2 · SQL 1', value: M.np.h2.B.fetch, color: 'quiet', text: M.np.h2.B.fetch + 'ms' },
+  { label: 'join fetch', sub: 'MySQL · SQL 1', value: M.np.B.fetch[1], color: 'c1', text: M.np.B.fetch[1] + 'ms' },
+]);
+
+// 3장 미니 무대: SQL 알약 n개 + 받은 행 타일(타일 하나 = 20행)
+function miniOpts(row) {
+  const [sql, , , rows] = row, D = 0.6;
+  return {
+    dt: 0.01, height: 112, readout: '#none',
+    done() { return this.t >= sql * D + 0.1; },
+    draw(g, W, H) {
+      const t = this.t, started = this.playing || t > 0, fin = this.done();
+      const doneQ = started ? Math.min(sql, Math.floor(t / D)) : 0, frac = started ? Math.min(1, t / (sql * D)) : 0;
+      tx(g, `SQL ${doneQ}번`, 0, 10, { c: doneQ ? C.c1 : C.muted, size: 12, w: 700 });
+      const pw = 26;
+      for (let i = 0; i < Math.min(sql, 6); i++) {
+        g.fillStyle = i < doneQ ? C.c1 : Kit.alpha(C.c1, 0.18); rr(g, i * (pw + 4), 22, pw, 12, 6); g.fill();
+      }
+      tx(g, '받은 행', 0, 50, { c: C.muted, size: 11 });
+      const n = Math.round(rows / 20), shown = Math.round(n * (fin ? 1 : frac)), s = 8, per = Math.max(1, Math.floor((W + 2) / (s + 2)));
+      for (let i = 0; i < n; i++) tile(g, (i % per) * (s + 2), 62 + Math.floor(i / per) * (s + 2), s, i < shown ? 'c2' : 'empty');
+    },
+  };
+}
+['fetch', 'graph', 'batch', 'dto'].forEach((k, i) => new Kit.Stage('#m' + (i + 1), miniOpts(M.np.B[k])));
+
+// 3장 직접 해 보기: IN 절 칸
+const kP = Kit.knob('#kP', { onChange: () => vIn.redraw() }), kB = Kit.knob('#kB', { onChange: () => vIn.redraw() });
+const inH = (W) => { const b = kB.value, per = Math.max(10, Math.floor((W + 2) / 14)); return 34 + Math.ceil(b / per) * 14; };
+const vIn = Kit.canvas('#cvIn', (g, W) => {
+  const n = kP.value, b = kB.value, q = Math.ceil(n / b), last = n - (q - 1) * b;
+  $('#kPo').textContent = Kit.num(1 + q);
+  tx(g, `목록 1번 + IN 절 ${q}번 · 마지막 IN 절: 채운 칸 ${last} / 빈자리(null) ${b - last}`, 0, 10, { c: C.muted, size: 12, max: W });
+  const s = 12, per = Math.max(10, Math.floor((W + 2) / (s + 2)));
+  for (let i = 0; i < b; i++) {
+    const x = (i % per) * (s + 2), y = 26 + Math.floor(i / per) * (s + 2);
+    if (i < last) { g.fillStyle = C.c1; g.fillRect(x, y, s, s); } else tile(g, x, y, s, 'quiet');
+  }
+}, { height: inH });
+
+// ───────── 4장 · 페이징 ─────────
+// 틀 B — 행 격자: 한 줄에 고객 10명, 고객 한 명 = 타일 두 개
+function gridB(g, W, y0, n, stOf) {
+  const per = 10, s = Math.max(5, Math.min(14, Math.floor((W - per * 5) / (per * 2 + 0.5)) - 1));
+  for (let i = 0; i < n; i++) {
+    const c = Math.floor(i / 2), j = i % 2;
+    tile(g, (c % per) * (2 * s + 6) + j * (s + 1), y0 + Math.floor(c / per) * (s + 3), s, stOf(i));
+  }
+  return y0 + Math.ceil(n / 2 / per) * (s + 3);
+}
+const q4 = Kit.predict('#p4', { answer: '200', note: '#p4n', picked: '좋아요. 재생해 봐요.' });
+new Kit.Stage('#cv4', {
+  dt: 0.01,
+  done() { return this.t >= 3; },
+  height: (W) => (W < 460 ? 150 : 190),
+  draw(g, W) {
+    const t = this.t, started = this.playing || t > 0;
+    const got = started ? Math.min(200, Math.floor((t / 2) * 200)) : 0, cut = t >= 2.3;
+    tx(g, started ? 'SQL 1번 — limit 없음' : 'SQL을 보내기 전', 0, 10, { c: started ? C.c1 : C.muted, size: 12, w: 700 });
+    tx(g, `받은 행 ${got}`, W, 10, { c: got ? C.c2 : C.muted, size: 12, w: 700, al: 'right' });
+    const end = gridB(g, W, 26, 200, (i) => (i >= got ? 'empty' : cut && i >= 20 ? 'bad' : 'c2'));
+    if (cut) tx(g, '자바에서 위 10명(20행)만 남기고 나머지는 버려요', 0, end + 10, { c: C.bad, size: 12, max: W });
+    this.say(cut ? '첫 줄 10명만 남았어요.' : '');
+  },
+  onEnd() { q4.reveal('#r4', `SQL에 <code>limit</code>이 없었어요. 그중 ${M.pg.fetchPage[1] - 20}행은 받자마자 버렸어요 <span class="tag calc">계산</span>.`); },
+});
+const kL = Kit.knob('#kL', { onChange: () => vL.redraw() });
+const vL = Kit.canvas('#cvL', (g, W) => {
+  const L = kL.value, full = Math.floor(L / 2);
+  $('#kLo').textContent = full + '명' + (L % 2 ? ' (+ 주문이 반만 온 고객 1명)' : '');
+  tx(g, `limit ${L} → 행 ${L}개`, 0, 10, { c: C.c2, size: 12, w: 700 });
+  gridB(g, W, 26, 60, (i) => (i < L ? 'c2' : 'quiet'));
+}, { height: (W) => (W < 460 ? 70 : 90) });
+function groupsDraw(groups) {
+  return (g, W) => {
+    let y = 0;
+    const s = 7, per = Math.max(10, Math.floor((W + 2) / (s + 2)));
+    for (const gr of groups) {
+      tx(g, gr.label, 0, y + 8, { c: C.c1, size: 11, w: 600, max: W }); y += 18;
+      for (let i = 0; i < gr.n; i++) tile(g, (i % per) * (s + 2), y + Math.floor(i / per) * (s + 2), s, gr.keep != null && i >= gr.keep ? 'bad' : 'c2');
+      y += Math.ceil(gr.n / per) * (s + 2) + 8;
+    }
+  };
+}
+Kit.canvas('#g1', groupsDraw([{ label: 'SQL 1 · 고객 × 주문 (limit 없음)', n: 200, keep: 20 }]), { height: (W) => 30 + Math.ceil(200 / Math.max(10, Math.floor((W + 2) / 9))) * 9 });
+Kit.canvas('#g2', groupsDraw([{ label: 'SQL 1 · 고객 (limit 10)', n: 10 }, { label: 'SQL 2 · 주문 (IN 묶음)', n: 20 }]), { height: 92 });
+Kit.canvas('#g3', groupsDraw([{ label: 'SQL 1 · id (limit 10)', n: 10 }, { label: 'SQL 2 · 고객 + 주문 (join fetch)', n: 20 }]), { height: 92 });
+
+// 4장 직접 해 보기: 곱 vs 합 (계산, k = 2 · 10은 실측과 같음)
+const bK = Kit.bars('#bK', [], { max: 6000 });
+function upK() {
+  const k = +$('#xk').value, mul = 100 * 2 * 3 * k, add = 200 + 600 + 100 * k, real = M.bags[k];
+  $('#xko').textContent = k + '장';
+  bK.update([
+    { label: '한 쿼리로 묶기', sub: '고객 100 × 주문 2 × 상품 줄 3 × 쿠폰 ' + k, value: mul, color: 'bad', text: Kit.num(mul) + '행', hl: !!real },
+    { label: '세 번에 나눠', sub: '주문 200 + 상품 줄 600 + 쿠폰 ' + 100 * k, value: add, color: 'ok', text: Kit.num(add) + '행', hl: !!real },
+  ]);
+  $('#bKcap').innerHTML = real
+    ? `쿠폰 ${k}장은 실제로 잰 값과 같아요(${Kit.num(real.set3[1])}행 · ${Kit.num(real.split[1])}행). <span class="tag real">실측 · H2</span> <span class="tag calc">계산</span>`
+    : '식으로 낸 행 수예요. 쿠폰 2장과 10장은 실측과 정확히 같아요. <span class="tag calc">계산</span>';
+}
+$('#xk').addEventListener('input', upK); upK();
+
+// ───────── 5장 · INSERT ─────────
+const S5 = [
+  { label: 'SEQUENCE · persist 3번', say: '번호는 미리 받아 뒀어요. INSERT는 대기열에 쌓고 아직 안 보내요.',
+    o: { count: 0, countLabel: 'INSERT', queue: ['INSERT', 'INSERT', 'INSERT'], cards: [{ id: 'Item#1~3', val: 'id를 이미 알아요' }] } },
+  { label: 'SEQUENCE · 커밋', say: 'flush 때 대기열의 3개가 나가요. JDBC 배치를 켜면 이걸 <b>한 번의 호출</b>로 묶어 보내요.',
+    o: { count: 3, countLabel: 'INSERT', queue: [], pills: [{ label: 'INSERT ×3', note: '배치 = 한 번에' }], cards: [{ id: 'Item#1~3', val: 'id를 이미 알아요' }] } },
+  { label: 'IDENTITY · persist 3번', say: 'id는 DB가 INSERT할 때 정해요. 메모장은 id를 열쇠로 적으니, persist마다 INSERT를 <b>바로</b> 보내서 id를 받아 와요.',
+    o: { count: 3, countLabel: 'INSERT', queue: [], queueEmpty: '비어 있음 — 모을 게 없어요', pills: [{ label: 'INSERT' }, { label: 'INSERT' }, { label: 'INSERT' }], cards: [{ id: 'Item#?', val: 'id는 DB가 정해요' }] } },
+];
+let st5 = 0;
+const v5 = Kit.canvas('#cv5', (g, W, H) => frameA(g, W, H, { db: ['jpa_…_items'], ...S5[st5].o }), { height: 160 });
+new Kit.Stepper('#f5', { steps: S5.map((s) => s.label), auto: 1800, onStep(i) { st5 = i; v5.redraw(); $('#s5').innerHTML = S5[i].say; } });
+
+const q5 = Kit.predict('#p5', { answer: '10000', note: '#p5n', picked: '좋아요. 1만 건을 넣어 봐요.' });
+const cfg = { id: 'idt', rw: 'off' };
+const row5 = () => M.batch[cfg.rw][cfg.id === 'idt' ? 1 : 3];   // ② IDENTITY + 배치 50 · ④ SEQUENCE + 배치 50
+const st5b = new Kit.Stage('#cv5b', {
+  dt: 0.01,
+  init() { this.p = 0; },
+  step() { this.p = Math.min(1, this.t / 1.5); },
+  done() { return this.t >= 1.6; },
+  height: 306,
+  draw(g, W) {
+    const r = row5(), p = this.p, idt = cfg.id === 'idt', rw = cfg.rw === 'on';
+    const boxes = [
+      ['saveAll', '안은 for문이에요 — persist 1만 번'],
+      ['Hibernate · 배치 50', idt ? 'IDENTITY — 모아 둘 대기열이 없어요' : '대기열에 50개씩 모아 한 번에'],
+      ['MySQL 드라이버', rw ? '재작성 켬 — 50개를 한 문장으로' : '재작성 끔 — 다시 한 줄씩'],
+      ['MySQL 서버', ''],
+    ];
+    const bh = 44, gap = 42, nx = W < 460 ? 10 : 200;
+    boxes.forEach(([t, note], i) => {
+      const y = i * (bh + gap);
+      g.strokeStyle = C.line; g.lineWidth = 1; g.fillStyle = C.surface; rr(g, 0.5, y + 0.5, W - 1, bh, 8); g.fill(); g.stroke();
+      tx(g, t, 12, y + (W < 460 && note ? 14 : bh / 2), { size: 13, w: 700 });
+      if (note) tx(g, note, W < 460 ? 12 : nx, y + (W < 460 ? 32 : bh / 2), { c: C.muted, size: 12, max: W - (W < 460 ? 24 : nx + 12) });
+      if (i === 1 && !idt && W >= 460) for (let k = 0; k < 5; k++) { g.fillStyle = Kit.alpha(C.wait, 0.3); g.strokeStyle = C.wait; rr(g, W - 80 + k * 13, y + 16, 10, 12, 2); g.fill(); g.stroke(); }
+      if (i < 3) {
+        const ay = y + bh, x = 28;
+        g.strokeStyle = C.line; g.lineWidth = 1.5; g.beginPath(); g.moveTo(x, ay + 4); g.lineTo(x, ay + gap - 6); g.stroke();
+        g.fillStyle = C.line; g.beginPath(); g.moveTo(x, ay + gap - 2); g.lineTo(x - 5, ay + gap - 9); g.lineTo(x + 5, ay + gap - 9); g.fill();
+        const my = ay + gap / 2;
+        if (i === 0) tx(g, 'persist × 10,000', x + 16, my, { c: C.muted, size: 12 });
+        if (i === 1) { pill(g, x + 34, my, '호출'); tx(g, `JDBC 호출 ${Kit.num(Math.round(r[1] * p))}번`, x + 60, my, { c: C.c1, size: 14, w: 700 }); }
+        if (i === 2) {
+          g.strokeStyle = C.text; g.lineWidth = 1.5; g.strokeRect(x + 14, my - 8, 16, 16);
+          tx(g, `서버가 받은 INSERT ${Kit.num(Math.round(r[4] * p))}개`, x + 40, my, { size: 14, w: 700 });
+        }
+      }
+    });
+    this.say(p >= 1 ? `${idt ? 'IDENTITY' : 'SEQUENCE'} · 재작성 ${rw ? '켬' : '끔'} — 호출 ${Kit.num(r[1])}번, 서버 INSERT ${Kit.num(r[4])}개` : '');
+  },
+  onEnd() { if (cfg.id === 'idt' && !$('#r5').classList.contains('show')) q5.reveal('#r5', '배치 50을 켰는데도 하나씩 갔어요.'); },
+});
+const replay = () => st5b.play();
+Kit.seg('#sgId', { onChange: (v) => { cfg.id = v; replay(); } });
+Kit.seg('#sgRw', { onChange: (v) => { cfg.rw = v; replay(); } });
+const mbMax = M.batch.on[0][3];
+[[0, '#mb1'], [3, '#mb2'], [4, '#mb3']].forEach(([i, id]) => { $(id).style.width = (M.batch.on[i][3] / mbMax * 100).toFixed(1) + '%'; });
+
+// ───────── 6장 · 벌크 UPDATE (단계 넘기기) ─────────
+const S6 = [
+  { label: '고객을 읽어 둔 상태', say: '고객 100명을 읽어서 메모장에 있어요. 모두 BASIC이에요.',
+    o: { count: 0, cards: [{ id: 'Customer#1 외 99', val: 'grade=BASIC' }], db: ['jpa_customers', 'grade = BASIC (100행)'] } },
+  { label: '벌크 UPDATE', say: '벌크 UPDATE는 메모장을 거치지 않고 DB로 바로 가요. DB의 100행이 VIP가 됐어요. 메모장은 몰라요.',
+    o: { count: 1, pills: [{ label: 'UPDATE', note: '메모장을 건너뜀' }], cards: [{ id: 'Customer#1 외 99', val: 'grade=BASIC' }], db: ['jpa_customers', { t: 'grade = VIP (100행)', b: true }] } },
+  { label: 'JPQL로 다시 조회', say: 'SELECT가 나가고 DB는 VIP 행을 돌려줘요. 그런데 "이 id는 이미 메모장에 있어요" — 돌아온 행은 버리고 메모장의 객체를 돌려줘요.',
+    o: { count: 2, pills: [{ label: 'SELECT', back: true }], discard: 'VIP 행 버림', cards: [{ id: 'Customer#1 외 99', val: 'grade=BASIC', st: 'bad' }], db: ['jpa_customers', { t: 'grade = VIP (100행)', b: true }] } },
+  { label: 'clear() 후 다시 find', say: '메모장을 비우면 다음 find는 DB에서 새로 읽어요. 이제 VIP예요.',
+    o: { count: 3, pills: [{ label: 'SELECT', back: true }], cards: [{ id: 'Customer#1', val: 'grade=VIP', st: 'ok' }], db: ['jpa_customers', { t: 'grade = VIP (100행)', b: true }] } },
+];
+const q6 = Kit.predict('#p6', { answer: 'basic', note: '#p6n', picked: '좋아요. 단계를 넘겨 봐요.' });
+let st6 = 0;
+const v6 = Kit.canvas('#cv6', (g, W, H) => frameA(g, W, H, S6[st6].o), { height: 170 });
+new Kit.Stepper('#f6', {
+  steps: S6.map((s) => s.label), auto: 1800,
+  onStep(i) {
+    st6 = i; v6.redraw(); $('#s6').innerHTML = S6[i].say;
+    if (i >= 2 && !$('#r6').classList.contains('show')) q6.reveal('#r6', 'SQL은 나갔고 DB는 VIP를 돌려줬는데, 메모장의 옛 객체가 이겼어요.');
+  },
+});
+
+const B6 = [
+  [{ id: 'Customer#1', val: 'grade=옛 값', st: 'bad' }],
+  [{ id: 'Customer#1', val: 'grade=새 값', st: 'ok' }],
+  [{ id: 'Customer#1', val: 'grade=새 값', st: 'ok' }, { id: '옛 변수', val: 'grade=옛 값', st: 'quiet' }],
+];
+B6.forEach((cards, i) => Kit.canvas('#b' + (i + 1), (g, W, H) => frameA(g, W, H, { aw: 0.55, dbx: 0.6, cards, db: [{ t: 'grade=새 값', size: 11 }] }), { height: i === 2 ? 136 : 98 }));
+
+// ───────── 7장 · 트랜잭션 밖 (시간표) ─────────
+function lanesOf(osiv, upto) {
+  const cut = (segs) => segs.filter((s) => s[0] < upto).map((s) => [s[0], Math.min(s[1], upto), ...s.slice(2)]);
+  const access = osiv ? [[60, 'c1']] : [[60, 'bad']];
+  const rows = [
+    { label: 'HTTP 요청', segs: cut([[0, 100, 'quiet', '', 'ghost']]) },
+    { label: '서비스', sub: '@Transactional', segs: cut([[14, 38, 'muted', '']]), marks: upto > 20 ? [[20, 'c1']] : [] },
+    { label: '메모장', segs: cut(osiv ? [[2, 98, 'ok', '열림', 'ghost']] : [[14, 38, 'ok', '열림', 'ghost']]), marks: upto > 60 ? access : [] },
+    { label: 'DB 커넥션', segs: cut(osiv ? [[14, 38, 'muted', ''], [38, 98, 'wait', '쥐고만 있어요', 'hatch']] : [[14, 38, 'muted', '']]) },
+    { label: '컨트롤러', segs: cut([[45, 98, 'quiet', '외부 API · JSON', 'ghost']]) },
+  ];
+  return rows;
+}
+const lanesBands = (osiv, upto) => (!osiv && upto > 60 ? [[57, 63, 'bad', '× 예외']] : osiv && upto > 60 ? [[57, 63, 'ok', '✓ LAZY 로딩']] : []);
+const S7 = [
+  { label: '요청 시작', now: 6, say: '요청이 들어왔어요. 아직 메모장도 커넥션도 없어요.' },
+  { label: '서비스에서 find', now: 22, say: '서비스 트랜잭션이 시작되며 메모장과 커넥션이 생기고, 주문을 SELECT해요. 고객은 아직 프록시예요.' },
+  { label: '서비스 끝', now: 40, say: '트랜잭션이 끝나며 메모장이 닫히고 커넥션도 풀로 돌아가요. 주문 객체는 컨트롤러로 넘어가요.' },
+  { label: '컨트롤러에서 getName()', now: 62, say: '컨트롤러가 <code>getCustomer().getName()</code>을 불러요. 프록시는 자기 메모장을 찾는데…' },
+];
+const q7 = Kit.predict('#p7', { answer: 'ex', note: '#p7n', picked: '좋아요. 단계를 넘겨 봐요.' });
+let st7 = 0;
+const v7 = Kit.canvas('#cv7', (g, W) => {
+  Kit.lanes(g, { w: W, tMax: 100, ticks: [], now: S7[st7].now, rows: lanesOf(false, S7[st7].now), bands: lanesBands(false, S7[st7].now) });
+}, { height: (W) => Kit.lanes(null, { w: W, tMax: 100, ticks: [], rows: lanesOf(false, 100), bands: lanesBands(false, 100) }).h });
+new Kit.Stepper('#f7', {
+  steps: S7.map((s) => s.label), auto: 1800,
+  onStep(i) {
+    st7 = i; v7.redraw(); $('#s7').innerHTML = S7[i].say;
+    if (i >= 3 && !$('#r7').classList.contains('show')) q7.reveal('#r7', '메모장이 이미 닫혀서 SQL을 보낼 수 없어요.');
+  },
+});
+const lzSeg = Kit.seg('#sgLz', { onChange: showLz });
+function showLz(v) {
+  const box = $('#lzOut');
+  box.innerHTML = v === 'id'
+    ? `<pre>예외 없음, 값 = ${M.lazy.id}</pre><p class="small">프록시는 id는 이미 들고 있어요(주문 행의 customer_id로 알아요). SQL도 필요 없어요. <span class="tag real">실측</span></p>`
+    : `<pre class="err"></pre><p class="small">${v === 'lines' ? '컬렉션은 "no Session"' : '프록시는 "no session"'}이에요. 대소문자까지 원문 그대로예요. <span class="tag real">실측</span></p>`;
+  if (v !== 'id') box.firstChild.textContent = M.lazy[v];
+}
+showLz(lzSeg.value);
+[['#o1', false], ['#o2', true]].forEach(([id, on]) => Kit.canvas(id, (g, W) => {
+  Kit.lanes(g, { w: W, tMax: 100, ticks: [], rows: lanesOf(on, 100), bands: lanesBands(on, 100) });
+}, { height: (W) => Kit.lanes(null, { w: W, tMax: 100, ticks: [], rows: lanesOf(on, 100), bands: lanesBands(on, 100) }).h }));
+
+// ───────── 펼침 표 ─────────
+function table(el, head, rows) {
+  $(el).innerHTML = '<table><tr>' + head.map((h, i) => `<th${i ? ' class="r"' : ''}>${h}</th>`).join('') + '</tr>'
+    + rows.map((r) => '<tr>' + r.map((c, i) => `<td${i ? ' class="r"' : ''}>${typeof c === 'number' ? Kit.num(c, c % 1 ? 1 : 0) : c}</td>`).join('') + '</tr>').join('') + '</table>';
+}
+const NPN = [['lazy', '① LAZY 그대로'], ['eager', '② EAGER'], ['fetch', '③ join fetch'], ['graph', '④ @EntityGraph'], ['batch', '⑤ IN으로 묶어 읽기 100'], ['dto', '⑥ 전용 객체(DTO)']];
+table('#tNP', ['방식', '(A) SQL', '(A) ms', '(A) 읽은 행', '(B) SQL', '(B) ms', '(B) 읽은 행'],
+  NPN.map(([k, n]) => [n, M.np.A[k][0], M.np.A[k][1], M.np.A[k][3], M.np.B[k][0], M.np.B[k][1], M.np.B[k][3]]));
+table('#tNPh2', ['방식', '(A) SQL', '(A) ms', '(B) SQL', '(B) ms'],
+  NPN.map(([k, n]) => [n, M.np.A[k][0], M.np.h2.A[k], M.np.B[k][0], M.np.h2.B[k]]));
+const PGN = [['fetchPage', '① fetch join + 페이징'], ['pageBatch', '② 페이징 + IN 묶음 100'], ['idPage', '③ id만 페이징 → fetch join'], ['graphPage', '④ @EntityGraph + Pageable']];
+table('#tPG', ['방식 (MySQL, 중앙값 5회)', 'SQL', '읽은 행', 'ms', 'H2 ms', 'limit 붙었나'],
+  PGN.map(([k, n], i) => [n, M.pg[k][0], M.pg[k][1], M.pg[k][2], M.pg.h2ms[i], M.pg.limit[i]]));
+const BGN = [['set2', '② Set 두 개 fetch join'], ['set3', '③ ② + 상품 줄'], ['split', '④ 나눠서 세 번'], ['batch', '⑤ IN 묶음 100']];
+table('#tBG', ['방식 (H2, 중앙값 5회)', 'SQL', '쿠폰 2장 행', 'ms', '쿠폰 10장 행', 'ms'],
+  BGN.map(([k, n]) => [n, M.bags[2][k][0], M.bags[2][k][1], M.bags[2][k][2], M.bags[10][k][1], M.bags[10][k][2]]));
+const BTN = ['① IDENTITY', '② IDENTITY + 배치', '③ SEQUENCE', '④ SEQUENCE + 배치', '⑤ JdbcTemplate 배치'];
+table('#tBT', ['MySQL (중앙값 3회)', '호출', '기타', '끔 ms', '끔 서버I', '켬 ms', '켬 서버I'],
+  BTN.map((n, i) => { const a = M.batch.off[i], b = M.batch.on[i]; return [n, a[1], a[2], a[3], a[4], b[3], b[4]]; }));
+table('#tBT2', ['서버Q · H2', '끔 서버Q', '켬 서버Q', 'H2 기타', 'H2 ms'],
+  BTN.map((n, i) => { const h = M.batch.h2[i]; return [n, M.batch.off[i][5], M.batch.on[i][5], h[2], h[3]]; }));
 </script>
 </body>
 </html>

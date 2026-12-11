@@ -884,4 +884,5 @@ OSIV 켜짐 (기본값)
 - [다음 노트: 내구성과 fsync](../durability/concept.md) — 8-5절의 "커밋 200번"이 디스크에서 무슨 일을 하는지
 - [MySQL 쿼리 튜닝 노트](../mysql-query-tuning/README.md) — 줄인 SQL 하나하나를 빠르게 만드는 법
 - [Hibernate 6.6 User Guide](https://docs.hibernate.org/orm/6.6/userguide/html_single/Hibernate_User_Guide.html) — 영속성 컨텍스트(Persistence Context), Fetching, Batching 장
+- [Hibernate 6.6 Javadoc — PhysicalConnectionHandlingMode](https://docs.hibernate.org/orm/6.6/javadocs/org/hibernate/resource/jdbc/spi/PhysicalConnectionHandlingMode.html) — `DELAYED_ACQUISITION_AND_HOLD` 등 커넥션 확보 · 반환 시점 모드
 - 용어가 헷갈리면 [용어집](../basics/glossary.md)
