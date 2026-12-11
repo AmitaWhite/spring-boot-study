@@ -755,7 +755,7 @@ CLOSED ──(최근 20건 중 실패 ≥ 50%, 최소 10건)──▶ OPEN
 - **HTTP/2.** 연결 하나에 요청 여러 개를 동시에 싣는다(다중화). 6절의 "연결 200개"가 1개가 된다. 대신 연결 하나가 막히면 전부 막힌다.
 - **마감 시간 전파 구현.** `X-Request-Deadline` 같은 헤더로 남은 시간을 넘기고, 서버가 지난 요청을 버리게 하는 실험.
 - **Resilience4j 자체.** 이 노트는 원리를 보려고 직접 만들었다. 의존성을 추가해(다운로드 필요) 같은 시나리오를 돌리면 슬라이딩 윈도 · 느린 호출 비율 같은 기능을 비교할 수 있다.
-- **hedged request.** 꼬리 지연을 줄이려고 같은 요청을 두 곳에 보내는 기법 — 재시도와 정반대 방향의 거래다.
+- **hedged request.** 꼬리 지연을 줄이려고 같은 요청을 두 곳에 보내는 기법 — 재시도와 정반대 방향의 거래다. → [측정을 믿을 수 있나 노트 7절](../latency/concept.md#7-꼬리-깎기--헤지-요청)에서 실험했다.
 
 ---
 
@@ -764,4 +764,5 @@ CLOSED ──(최근 20건 중 실패 ≥ 50%, 최소 10건)──▶ OPEN
 - [runbook.md](runbook.md) — 실험을 따라 하는 순서와 전체 출력
 - [visual.html](visual.html) — 그림으로 보기
 - [`notes/resilience` 코드](../../../src/main/java/com/example/demo/notes/resilience/README.md)
-- 이전 노트: [내구성과 fsync](../durability/concept.md) · 관련: [스레드 모델](../thread-model/concept.md) · [트랜잭션](../transactions/concept.md)
+- 이전 노트: [내구성과 fsync](../durability/concept.md) · 다음 노트: [측정을 믿을 수 있나](../latency/concept.md) — 꼬리 지연 · 조정된 누락 · 이용률의 벽 · 헤지 요청
+- 관련: [스레드 모델](../thread-model/concept.md) · [트랜잭션](../transactions/concept.md)

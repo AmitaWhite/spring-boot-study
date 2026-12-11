@@ -1,0 +1,696 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>측정을 믿을 수 있나 — 숫자 하나로 말하면 생기는 일</title>
+<link rel="stylesheet" href="../../visual-kit/kit.css">
+<style>
+  .loop { width: 100%; max-width: 520px; display: block; margin: 0 auto; }
+  .loop text { font-size: 13px; }
+  .loop .st { font-weight: 700; }
+</style>
+</head>
+<body>
+<main>
+
+<header class="cover">
+  <h1>측정을 믿을 수 있나<br>숫자 하나로 말하면 생기는 일</h1>
+  <p class="lede">"평균 3ms, p99 2.4ms"라는 보고서가 있어요. 같은 서버를 다른 방법으로 재면 p99가 1초를 넘어요. 지연 시간을 숫자로 말하는 법과, 그 숫자가 틀리게 나오는 이유를 하나씩 확인해요.</p>
+  <nav class="chips" data-auto></nav>
+  <p class="readtime" data-readtime></p>
+  <p class="small muted">모든 실험은 MacBook Pro 2018 한 대에서 했어요. 가짜 서버를 같은 JVM 안에 띄우거나 스레드 풀로 흉내 냈어요. 부하를 만드는 쪽과 서버가 같은 맥에서 돌아서, ms 단위 절대값보다 <b>모양과 비율</b>을 봐 주세요. 표의 값은 3회 반복의 중앙값이에요.</p>
+</header>
+
+<!-- 1장 -->
+<h2 id="avg" data-short="평균"><span class="step">1장</span>평균 3ms는 누구의 3ms일까요?</h2>
+
+<h3><span class="step">질문</span></h3>
+<p>어떤 API를 5,000번 불렀더니 평균 응답 시간이 <b>3.39ms</b>였어요. 빨라 보이죠. 그렇다면 이 중 <span class="mark">50ms가 넘게 걸린 요청</span>은 몇 건일까요?</p>
+<div class="choices" id="p1">
+  <button data-v="0">0건이에요 — 평균이 3ms니까요</button>
+  <button data-v="10">10건쯤이에요</button>
+  <button data-v="100">100건쯤이에요</button>
+</div>
+<p class="readout" id="p1n">하나를 골라 두면, 뒤에서 실제 결과와 비교해 드려요.</p>
+
+<h3><span class="step">무대</span>그림 읽는 법</h3>
+<p>이 글의 그림은 끝까지 기호가 같아요.</p>
+<div class="legend">
+  <span class="sw c1"></span><span><b class="c1">파란 점</b> — 요청 하나. 오른쪽일수록 오래 걸렸어요</span>
+  <span class="sw bad"></span><span><b class="bad">빨강</b> — 느린 요청 · 느린 페이지. 표시 ×도 같이 붙여요</span>
+  <span class="sw wait"></span><span><b class="wait">대기열</b> — 일꾼이 바빠서 줄 선 요청</span>
+  <span class="sw cell quiet"></span><span><b>칸</b> — 일꾼(스레드). 파랗게 차오르는 높이가 일한 만큼이에요</span>
+</div>
+
+<h3><span class="step">장면</span>5,000개를 한 줄로 세우면</h3>
+<p>사실 이 API는 가짜 백엔드예요. 요청의 98%는 1ms, 2%는 50ms 동안 잠들어요. GC 멈춤이나 디스크처럼 가끔 생기는 지연을 흉내 낸 거예요. 걸린 시간을 빠른 순으로 한 줄로 세운 것을 <b>분포</b>라고 해요. 점 하나가 요청 하나이고, 가로축은 눈금 간격이 10배씩 늘어나는 로그 눈금이에요.</p>
+<figure>
+  <canvas id="dots"></canvas>
+  <figcaption>점은 같은 비율(98% · 2%)로 2~3ms와 56~62ms 사이에 뿌린 1,000개예요 <span class="tag model">모형</span>. 세로선 세 개는 실제로 잰 평균 · p50 · p99예요 <span class="tag real">실측</span>.</figcaption>
+</figure>
+
+<div class="reveal" id="r1">
+  <div class="kicker">5,000건 중 50ms가 넘은 요청 <span class="tag real">실측 · 3회 중앙값</span></div>
+  <div class="big"><span class="bad">약 100건</span> (2.08%)</div>
+  <p data-verdict></p>
+</div>
+
+<p>분포는 두 무리예요. 빠른 무리는 2~4ms, 느린 무리는 57~62ms예요. 그 사이 4~50ms에 끝난 요청은 <b>0.46%</b>뿐이에요. 평균 하나로는 이 모양이 보이지 않아요. 그래서 지연은 줄의 <b>자리</b>로 말해요.</p>
+<ul>
+  <li><b>p50(중앙값)</b> — 줄의 정가운데. 절반은 이보다 빨라요. "보통 사용자"의 경험이에요.</li>
+  <li><b>p99</b> — 100명 중 99명은 이보다 빨랐어요. 나머지 한 명이 겪은 시간은 이보다 길어요.</li>
+  <li><b>꼬리</b> — 줄의 끝쪽, 가장 느린 몇 %예요. p99 · p99.9 · 최대가 꼬리를 재는 숫자예요.</li>
+</ul>
+
+<h3><span class="step">원리</span>p99는 1%를 넘어야 움직여요</h3>
+<p>느린 요청의 비율과 시간을 바꿔 보세요. 빠른 요청은 2ms로 고정했어요.</p>
+<p class="sentence">요청의 <span class="knob" id="kQ" data-values="0.2,0.5,0.8,1,1.5,2,5,10" data-label="느린 요청 비율(%)">2</span>%가 <span class="knob" id="kX" data-values="20,50,100,200,500,1000" data-label="느린 요청 시간(ms)">50</span>ms 걸리면 → <b id="kQo"></b></p>
+<p class="verdict" id="kQv"></p>
+<details><summary>가장 가까운 순위 — p99를 세는 법</summary>
+  <p>표본 n개를 빠른 순으로 정렬하고, 앞에서 <code>⌈0.99 × n⌉</code>번째 값을 골라요. 5,000개면 4,950번째예요. 그래서 뒤에서 50개가 p99보다 느려요.</p>
+  <p>표본이 적으면 p99는 흔들려요. 100개의 p99는 "두 번째로 느린 값"이라 하나만 바뀌어도 크게 달라져요. 백분위수끼리는 더하거나 평균 낼 수도 없어요(6장).</p>
+  <table id="t1"></table>
+</details>
+
+<!-- 2장 -->
+<h2 id="fanout" data-short="팬아웃"><span class="step">2장</span>2%짜리 지연을 몇 명이 겪을까요?</h2>
+<p>상품 상세 페이지 하나를 그리려고 서버가 가격 · 재고 · 리뷰 · 추천 · 쿠폰 … 을 <b>동시에</b> 불러요. 이것을 <b>팬아웃</b>이라고 해요. 페이지는 가장 늦게 온 응답까지 기다려요.</p>
+
+<h3><span class="step">질문</span></h3>
+<p>1장의 백엔드(2%가 느림)를 <b>20번</b> 동시에 부르는 페이지가 있어요. 페이지의 몇 %가 느릴까요?</p>
+<div class="choices" id="p2">
+  <button data-v="2">2%예요 — 백엔드와 같아요</button>
+  <button data-v="10">10%쯤이에요</button>
+  <button data-v="30">30%쯤이에요</button>
+  <button data-v="60">절반이 넘어요</button>
+</div>
+<p class="readout" id="p2n">하나를 골라 두면, 뒤에서 실제 결과와 비교해 드려요.</p>
+
+<h3><span class="step">장면</span>페이지 열두 개</h3>
+<p>한 줄이 페이지 하나, 작은 칸 하나가 백엔드 호출 하나예요. 칸 하나라도 빨가면 그 페이지는 느려요.</p>
+<figure>
+  <div class="actions">
+    <div class="seg" id="fanN"><button data-v="5">5번</button><button data-v="20" aria-pressed="true">20번</button><button data-v="100">100번</button></div>
+    <button id="reroll">다시 굴리기</button>
+  </div>
+  <canvas id="fan"></canvas>
+  <div class="readout" id="fan-r"></div>
+  <figcaption>호출마다 2% 확률로 느려요. 굴릴 때마다 달라져요. <span class="tag model">모형</span></figcaption>
+</figure>
+
+<div class="reveal" id="r2">
+  <div class="kicker">20번 부르는 페이지 300개 중 50ms가 넘은 페이지 <span class="tag real">실측 · 3회 중앙값</span></div>
+  <div class="big"><span class="bad">33%</span></div>
+  <p data-verdict></p>
+</div>
+
+<h3><span class="step">원리</span>하나라도 느릴 확률</h3>
+<p>호출 하나가 빠를 확률은 0.98이에요. 20번이 <b>모두</b> 빠를 확률은 0.98을 20번 곱한 값이에요. 그러니 하나라도 느릴 확률은 <code>1 − 0.98²⁰ ≈ 33%</code>예요.</p>
+<p class="sentence">호출 하나가 <span class="knob" id="kP" data-values="0.1,0.5,1,2,5" data-label="느릴 확률(%)">1</span>% 확률로 느리고, 페이지가 <span class="knob" id="kN" data-values="1,5,10,20,50,100,200" data-label="호출 수">100</span>번 부르면 → 느린 페이지 <b id="kPo"></b></p>
+<figure>
+  <div id="fanLine"></div>
+  <figcaption>선은 식 <code>1 − (1 − q)ᴺ</code>으로 그렸어요 <span class="tag calc">계산</span>. 분홍 선은 q = 2%로 직접 잰 값이에요 <span class="tag real">실측</span>.</figcaption>
+</figure>
+<p>구글의 Dean과 Barroso도 같은 계산을 보여 줬어요. 서버 하나가 1% 확률로 1초 걸리면, 100대에 나눠 묻는 요청은 <b>63%</b>가 1초를 넘어요 <a class="tag lit" href="https://research.google/pubs/the-tail-at-scale/">문헌 · The Tail at Scale 2013</a>. 백엔드 입장에서는 드문 일이, 페이지 입장에서는 <span class="mark">보통의 일</span>이 돼요.</p>
+<p class="small muted"><b>실무에서는</b> — 내 API가 여러 곳을 부른다면, 하위 서비스에 평균이 아니라 <b>p99</b>를 물어봐요.</p>
+<details><summary>실측 원본 표</summary>
+  <table id="t2"></table>
+  <p>가상 스레드로 N번 동시에 잠자기(98% 1ms · 2% 50ms)를 하고 전부 기다린 페이지 300개예요. 페이지가 300개라 비율은 몇 %p씩 흔들려요. 재현은 <a href="runbook.md#2-percentile--평균과-팬아웃">런북 2절</a>이에요.</p>
+</details>
+
+<!-- 3장 -->
+<h2 id="omission" data-short="조정된 누락"><span class="step">3장</span>서버가 멈추면 측정기는 무엇을 적을까요?</h2>
+<p>부하 테스트 도구가 요청을 보내는 방식은 크게 두 가지예요.</p>
+<ul>
+  <li><b>닫힌 루프</b> — 요청을 보내고, <b>응답이 와야</b> 다음 요청을 보내요. 직접 짠 <code>for</code> 반복문, <code>wrk</code>, JMeter의 기본 스레드 그룹이 이래요.</li>
+  <li><b>열린 루프</b> — 응답과 상관없이 <b>정해진 시각마다</b> 보내요. 실제 사용자처럼요. 서버가 멈춰도 사용자는 계속 들어오거든요.</li>
+</ul>
+
+<h3><span class="step">질문</span></h3>
+<p>서버는 요청 하나를 1ms에 처리해요. 30초 동안 10ms마다 1건씩 보내기로 했는데, 15초째에 서버가 <span class="mark">1.5초 동안 멈췄어요</span>(긴 GC 멈춤처럼요). 닫힌 루프로 잰 p99는 얼마로 나올까요?</p>
+<div class="choices" id="p3">
+  <button data-v="15">1.5초쯤이에요 — 멈춘 만큼이요</button>
+  <button data-v="hund">수백 ms예요</button>
+  <button data-v="few">몇 ms예요 — 멀쩡해 보여요</button>
+</div>
+<p class="readout" id="p3n">하나를 골라 두면, 뒤에서 실제 결과와 비교해 드려요.</p>
+
+<h3><span class="step">장면</span>같은 멈춤, 세 가지 기록</h3>
+<p>멈춘 순간 앞뒤 3초만 확대했어요. 재생해 보세요. 점 하나가 요청 하나예요. <b>가로</b>는 보낸(보내려던) 시각, <b>세로</b>는 걸린 시간이에요.</p>
+<div class="actions"><button class="primary" data-play="oc ox oo">▶ 셋 다 재생</button></div>
+<div class="multiples">
+  <figure>
+    <h3>닫힌 루프</h3>
+    <p class="sub">응답이 와야 다음을 보내요. 늦어져도 따라잡지 않아요.</p>
+    <canvas id="oc"></canvas>
+    <div class="result"><div><strong>2.42ms</strong>p99 <span class="tag real">실측</span></div></div>
+    <p class="cost"><b>빠진 것</b> — 멈춘 동안 <b>요청 하나</b>만 보냈어요. 나머지 149개는 기록이 없어요.</p>
+  </figure>
+  <figure>
+    <h3>닫힌 루프 + 보정</h3>
+    <p class="sub">긴 표본이 나오면, 보냈어야 할 요청들의 지연을 나중에 채워요.</p>
+    <canvas id="ox"></canvas>
+    <div class="result"><div><strong>1,204ms</strong>p99 <span class="tag real">실측</span></div></div>
+    <p class="cost"><b>대가</b> — 원래 간격(10ms)을 알아야 해요. 줄 서기 같은 2차 효과는 못 채워요.</p>
+  </figure>
+  <figure>
+    <h3>열린 루프</h3>
+    <p class="sub">10ms마다 무조건 보내요. 보내려던 시각부터 재요.</p>
+    <canvas id="oo"></canvas>
+    <div class="result"><div><strong>1,234ms</strong>p99 <span class="tag real">실측</span></div></div>
+    <p class="cost"><b>대가</b> — 부하 도구가 응답을 기다리지 않고 보낼 수 있어야 해요(비동기 · 충분한 연결).</p>
+  </figure>
+</div>
+<p class="small muted">그림은 멈춤 앞뒤만 계산으로 그린 거예요 <span class="tag model">모형</span>. 결과 숫자는 30초 전체를 잰 값이에요.</p>
+
+<div class="reveal" id="r3">
+  <div class="kicker">같은 서버, 같은 멈춤을 잰 p99 <span class="tag real">실측 · 3회 중앙값</span></div>
+  <div class="big">2.42ms → <span class="bad">1,234ms</span></div>
+  <p data-verdict></p>
+</div>
+
+<h3><span class="step">원리</span>측정기가 서버를 봐줬어요</h3>
+<p>닫힌 루프는 서버가 멈추면 <b>같이 멈춰요</b>. 그래서 멈춘 동안 보냈어야 할 요청이 아예 없어요. 2,851개 표본 중 느린 것이 하나뿐이니 p99는 멀쩡해 보여요. 측정기와 서버가 보조를 맞춰(coordinated) 나쁜 순간을 빠뜨렸다(omission)고 해서, 이것을 <b>조정된 누락</b>이라고 해요 <a class="tag lit" href="https://www.youtube.com/watch?v=lJ8ydIuPFeU">문헌 · Gil Tene 2015</a>.</p>
+<p class="sentence">30초 동안 <span class="knob" id="kI" data-values="1,5,10,20,100" data-label="보내는 간격(ms)">10</span>ms마다 보내다가 서버가 <span class="knob" id="kS" data-values="0.1,0.3,0.5,1,1.5,3" data-label="멈춘 시간(초)">1.5</span>초 멈추면 → <b id="kIo"></b></p>
+<p class="verdict" id="kIv"></p>
+<p class="small muted"><b>실무에서는</b> — 부하 테스트 결과를 받으면 먼저 물어봐요. "정해진 도착률로 보냈나요? 지연은 언제부터 쟀나요?"</p>
+<details><summary>열린 루프 도구 · 보정 · 원본 표</summary>
+  <ul>
+    <li><b>wrk2</b> — wrk에 "초당 몇 건"(<code>-R</code>)과 보내려던 시각 기준 측정을 더한 도구예요 <a class="tag lit" href="https://github.com/giltene/wrk2">문헌 · wrk2</a></li>
+    <li><b>k6</b> — <code>constant-arrival-rate</code> 같은 arrival-rate 실행기가 열린 모델이에요 <a class="tag lit" href="https://grafana.com/docs/k6/latest/using-k6/scenarios/concepts/open-vs-closed/">문헌 · k6</a></li>
+    <li><b>Gatling</b> — 주입 방식이 열린 모델과 닫힌 모델로 나뉘어요 <a class="tag lit" href="https://docs.gatling.io/concepts/injection/">문헌 · Gatling</a></li>
+    <li><b>보정</b> — HdrHistogram의 <code>recordValueWithExpectedInterval(값, 간격)</code>이 빠진 표본(L − 10ms, L − 20ms, …)을 채워요 <a class="tag lit" href="https://hdrhistogram.github.io/HdrHistogram/JavaDoc/org/HdrHistogram/AbstractHistogram.html">문헌 · HdrHistogram</a></li>
+  </ul>
+  <table id="t3"></table>
+  <p>"1초 이상" 열이 열린 루프에서 57건인 것은, 멈춤 직후 줄 선 요청 150개를 1ms씩 처리하느라 조금 더 밀렸기 때문이에요. 재현은 <a href="runbook.md#3-omission--조정된-누락">런북 3절</a>, 본문은 <a href="concept.md#5-조정된-누락--측정기가-서버를-봐주면">노트 5절</a>이에요.</p>
+</details>
+
+<!-- 4장 -->
+<h2 id="wall" data-short="이용률의 벽"><span class="step">4장</span>요청이 1.8배가 되면 꼬리는 몇 배가 될까요?</h2>
+<p>서버를 은행 창구로 생각해 봐요. 손님(요청)이 오고, 창구 직원(스레드 · 커넥션 · 코어)이 한 명씩 처리해요. 직원이 바쁜 시간의 비율을 <b>이용률</b>이라고 해요. 이용률 90%면 직원은 10%를 쉬어요.</p>
+<p>그런데 손님은 <b>고르게 오지 않아요</b>. 한꺼번에 몰리는 순간이 있고, 아무도 안 오는 순간이 있어요. 쉬는 10%는 아무도 없을 때 쓰여 버리고, 몰릴 때는 줄이 생겨요.</p>
+
+<h3><span class="step">질문</span></h3>
+<p>일꾼 하나가 일 하나를 평균 0.2ms에 처리해요. 요청을 무작위로 보내면서 이용률을 <b>50%에서 90%</b>로 올렸어요. 요청 수는 1.8배예요. p99는 몇 배가 될까요?</p>
+<div class="choices" id="p4">
+  <button data-v="2">2배쯤이에요 — 요청이 1.8배니까요</button>
+  <button data-v="5">5배쯤이에요</button>
+  <button data-v="20">20배가 넘어요</button>
+</div>
+<p class="readout" id="p4n">하나를 골라 두면, 뒤에서 실제 결과와 비교해 드려요.</p>
+
+<h3><span class="step">장면</span>일꾼 하나와 줄 하나</h3>
+<p>이용률을 골라 재생해 보세요. 아래 그래프는 시간에 따라 새 요청이 얼마나 기다려야 하는지예요. 줄이 길수록 높아요.</p>
+<figure>
+  <div class="actions">
+    <div class="seg" id="rhoSeg"><button data-v="0.5" aria-pressed="true">50%</button><button data-v="0.8">80%</button><button data-v="0.9">90%</button><button data-v="0.95">95%</button></div>
+    <button class="primary" data-play="qs">▶ 재생</button><button data-speed="qs">2배속</button>
+  </div>
+  <canvas id="qs"></canvas>
+  <div class="readout" id="qs-r"></div>
+  <figcaption>도착은 무작위(포아송), 일 시간도 들쭉날쭉(지수분포)해요. 같은 씨앗이라 이용률만 달라요. <span class="tag model">모형</span></figcaption>
+</figure>
+
+<div class="reveal" id="r4">
+  <div class="kicker">이용률 50% → 90%, 일꾼 1 · 일 시간 0.2ms의 p99 <span class="tag real">실측 · 3회 중앙값</span></div>
+  <div class="big">1.79 → <span class="bad">9.19ms</span></div>
+  <p data-verdict></p>
+</div>
+
+<h3><span class="step">원리</span>분모의 1 − ρ</h3>
+<p>무작위 도착 · 들쭉날쭉한 일 시간 · 일꾼 하나인 줄을 <b>M/M/1</b>이라고 불러요. 이 줄에는 깔끔한 식이 있어요. 평균 머무는 시간은 <code>S / (1 − ρ)</code>, p99는 그 4.6배예요(S = 일 시간, ρ = 이용률). ρ가 1에 다가가면 분모가 0에 다가가서 시간이 끝없이 커져요. 이것이 <b>이용률의 벽</b>이에요.</p>
+<p class="sentence">이용률이 <span class="knob" id="kR" data-values="0.1,0.3,0.5,0.7,0.8,0.9,0.95,0.99" data-label="이용률">0.9</span>이면 → 평균은 일 시간의 <b id="kRa"></b>, p99는 <b id="kRb"></b></p>
+<figure>
+  <div id="wallLine"></div>
+  <figcaption>점선은 식 <span class="tag calc">계산</span>, 실선은 이 맥에서 잰 값이에요 <span class="tag real">실측</span>. ρ = 0.9까지 평균은 5% 안팎으로 맞았어요.</figcaption>
+</figure>
+
+<h3><span class="step">비교</span>같은 이용률 90%, 세 가지 줄</h3>
+<p>도착 방식은 그대로 두고, 일 시간과 일꾼 수만 바꿨어요.</p>
+<div class="actions"><button class="primary" data-play="qa qb qc">▶ 셋 다 재생</button></div>
+<div class="multiples">
+  <figure>
+    <h3>일 시간 들쭉날쭉</h3>
+    <p class="sub">일꾼 1 · 일 시간 평균 0.2ms (M/M/1)</p>
+    <canvas id="qa"></canvas>
+    <div class="result"><div><strong>9.19ms</strong>p99 <span class="tag real">실측</span></div></div>
+    <p class="cost"><b>기준</b> — 가끔 오래 걸리는 일 하나 뒤에 줄이 길게 생겨요.</p>
+  </figure>
+  <figure>
+    <h3>일 시간 일정</h3>
+    <p class="sub">일꾼 1 · 일 시간 늘 0.2ms (M/D/1)</p>
+    <canvas id="qb"></canvas>
+    <div class="result"><div><strong>5.94ms</strong>p99 <span class="tag real">실측</span></div></div>
+    <p class="cost"><b>방법</b> — 무거운 일(보고서 · 대량 조회)을 다른 풀로 떼어 내 일 시간을 고르게 해요.</p>
+  </figure>
+  <figure>
+    <h3>일꾼 2 · 줄 하나</h3>
+    <p class="sub">일꾼 2명이 한 줄을 같이 써요 (M/M/2)</p>
+    <canvas id="qc"></canvas>
+    <div class="result"><div><strong>4.61ms</strong>p99 <span class="tag real">실측</span></div></div>
+    <p class="cost"><b>대가</b> — 작은 풀 여러 개보다 큰 풀 하나가 덜 기다려요. 대신 나눠서 얻던 격리(벌크헤드)를 잃어요.</p>
+  </figure>
+</div>
+<p>들쭉날쭉함이 기다림을 만들어요. 킹먼의 식은 줄 서는 시간을 <code>(ρ / (1−ρ)) × (도착 변동² + 일 시간 변동²) / 2 × S</code>로 어림해요. 일 시간이 일정하면 두 번째 항이 절반이 돼요 <a class="tag lit" href="https://www.cs.cmu.edu/~harchol/PerformanceModeling/book.html">문헌 · Harchol-Balter 2013</a>.</p>
+
+<h3><span class="step">직접 해 보기</span>목표에서 거꾸로</h3>
+<p class="sentence">일 시간 <span class="knob" id="kSv" data-values="1,5,10,20,50,100" data-label="일 시간(ms)">20</span>ms인 API의 p99를 <span class="knob" id="kT" data-values="50,100,200,500,1000" data-label="p99 목표(ms)">200</span>ms 안에 두려면 → <b id="kSo"></b></p>
+<p class="verdict" id="kSvv"></p>
+<details><summary>세 줄의 전체 표 · 측정기도 멈춘다</summary>
+  <table id="t4"></table>
+  <p>위 표는 점마다 3회 중앙값이에요. 3회 × 21개 점 = 63개 측정 중 <b>10개</b>에서 p99가 평소의 두 배에서 수십 배로 튀었어요. 같은 난수 씨앗이라 세 번 모두 똑같은 요청이 들어갔는데도요. 일꾼 스레드가 OS에게 잠깐 코어를 빼앗긴 것으로 보여요 <span class="tag est" data-conf="중간">추정</span>.</p>
+  <table id="t4b"></table>
+  <p>바쁜 줄일수록 짧은 멈춤이 오래 남아요. ρ = 0.9에서는 쌓인 줄을 빼는 데 쓸 여유가 10%뿐이거든요. 실제 서버의 GC 멈춤도 똑같이 작용해요. 재현은 <a href="runbook.md#4-queue--이용률의-벽">런북 4절</a>, 본문은 <a href="concept.md#6-이용률의-벽--바쁠수록-기다림은-곡선으로-는다">노트 6절</a>이에요.</p>
+</details>
+
+<!-- 5장 -->
+<h2 id="hedge" data-short="헤지 요청"><span class="step">5장</span>한 번 더 보내면 꼬리가 줄까요?</h2>
+<p>느린 2%를 없앨 수 없다면, <b>기다리지 않는</b> 방법이 있어요. 10ms 안에 답이 없으면 같은 요청을 다른 복제 서버에 <b>한 번 더</b> 보내고, 먼저 온 답을 써요. 이것을 <b>헤지 요청</b>이라고 해요. 재시도와 비슷하지만, 실패를 기다리지 않고 느림만 보고 미리 보내요.</p>
+
+<h3><span class="step">장면 1</span>하위 서버에 여유가 있을 때</h3>
+<p>하위 서버는 98%가 1~3ms, 2%가 60ms예요. 일꾼이 64개라 이용률은 3%쯤이에요.</p>
+<figure>
+  <div id="hedgeA"></div>
+  <figcaption>p99예요. 옆 글자는 추가로 보낸 요청의 비율이에요. <span class="tag real">실측 · 3회 중앙값</span></figcaption>
+</figure>
+<p>요청을 <b>2.2%만 더</b> 보내고 p99가 63.9ms에서 <b>12.9ms</b>로 줄었어요. 12.9ms는 "10ms 기다림 + 두 번째 요청의 1~3ms"예요. 헤지 기준은 하위 서버의 p95 근처에 둬요. 정상 요청은 대부분 그 안에 끝나니 추가 요청은 몇 %에 그쳐요 <a class="tag lit" href="https://research.google/pubs/the-tail-at-scale/">문헌 · The Tail at Scale</a>.</p>
+
+<h3><span class="step">질문</span></h3>
+<p>이번에는 하위 서버의 일꾼이 <b>4개</b>뿐이에요. 헤지 없이 이용률이 <b>61%</b>예요. 같은 "10ms 뒤 한 번 더"를 쓰면 어떻게 될까요?</p>
+<div class="choices" id="p5">
+  <button data-v="good">여전히 p99가 줄어요</button>
+  <button data-v="same">별 차이 없어요</button>
+  <button data-v="worse">훨씬 나빠져요</button>
+</div>
+<p class="readout" id="p5n">하나를 골라 두면, 뒤에서 실제 결과와 비교해 드려요.</p>
+
+<h3><span class="step">장면 2</span>되먹임</h3>
+<figure>
+  <svg class="loop" viewBox="0 0 520 230" role="img" aria-label="바쁜 서버에서 헤지가 부하를 키우는 되먹임 고리">
+    <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="f-bad"/></marker></defs>
+    <rect x="170" y="8" width="180" height="44" rx="10" class="f-surface s-line"/>
+    <text x="260" y="35" text-anchor="middle" class="st">바쁜 순간 줄이 생겨요</text>
+    <rect x="340" y="94" width="176" height="44" rx="10" class="f-surface s-line"/>
+    <text x="428" y="121" text-anchor="middle" class="st">10ms를 넘기는 요청 ↑</text>
+    <rect x="170" y="178" width="180" height="44" rx="10" class="f-surface s-line"/>
+    <text x="260" y="205" text-anchor="middle" class="st">헤지 요청이 나가요</text>
+    <rect x="4" y="94" width="176" height="44" rx="10" class="f-surface s-line"/>
+    <text x="92" y="121" text-anchor="middle" class="st">하위 서버 부하 ↑</text>
+    <path d="M350 40 Q420 50 428 90" fill="none" class="s-bad" stroke-width="2" marker-end="url(#ah)"/>
+    <path d="M428 142 Q420 190 354 198" fill="none" class="s-bad" stroke-width="2" marker-end="url(#ah)"/>
+    <path d="M166 198 Q100 190 92 142" fill="none" class="s-bad" stroke-width="2" marker-end="url(#ah)"/>
+    <path d="M92 90 Q100 50 166 40" fill="none" class="s-bad" stroke-width="2" marker-end="url(#ah)"/>
+  </svg>
+  <figcaption>여유가 없으면 헤지가 줄을 늘리고, 늘어난 줄이 헤지를 또 부르는 고리가 돼요. 늦게 온 쪽 일도 하위 서버는 끝까지 해요(취소하지 않았어요). <span class="tag fig">그림</span></figcaption>
+</figure>
+
+<div class="reveal" id="r5">
+  <div class="kicker">일꾼 4 · 초당 700건, "헤지 10ms"의 p50 <span class="tag real">실측 · 3회 중앙값</span></div>
+  <div class="big">2.86ms → <span class="bad">748ms</span></div>
+  <p data-verdict></p>
+</div>
+
+<h3><span class="step">비교</span>네 가지 방식, 바쁜 서버</h3>
+<figure>
+  <div id="hedgeB"></div>
+  <figcaption>p99예요. 로그 눈금이라 막대 하나가 10배씩이에요. 옆 글자는 추가 요청 비율과 하위 서버 이용률이에요. <span class="tag real">실측 · 3회 중앙값</span></figcaption>
+</figure>
+<p>헤지가 추가 요청 <b>96%</b>로 번져서 이용률이 98%까지 올랐어요. 처음 원인은 60ms짜리 2%였는데, 결과는 거의 모든 요청의 헤지예요. <b>상한</b>(추가 요청을 5%까지만)을 둔 쪽은 무너지지 않았어요. 하지만 p99가 좋아지지도 않았어요. 일꾼 4개 중 하나가 60ms짜리 일에 붙잡혀 있으면 두 번째 요청도 같은 줄에 서거든요.</p>
+<details><summary>언제 쓰나 · 원본 표</summary>
+  <table id="t5"></table>
+  <ul>
+    <li><b>돕는 경우</b> — 하위 서버에 여유가 많고, 느림이 요청에 붙은 우연(GC · 캐시 미스 · 디스크)일 때.</li>
+    <li><b>해로운 경우</b> — 느림이 부하(줄 서기) 때문일 때. 부하를 더해 줄을 더 길게 만들어요.</li>
+    <li><b>쓰면 안 되는 경우</b> — 멱등이 아닌 요청(결제 · 주문 생성). 두 번 실행돼요.</li>
+    <li><b>규칙</b> — 헤지에는 반드시 상한(예산)을 둬요. 재시도 예산과 같은 원리예요(<a href="../resilience/concept.md#8-2-과부하--헛일과-부하-차단">외부 호출 노트 8-2절</a>). 늦은 쪽을 취소할 수 있으면 더 좋아요.</li>
+  </ul>
+  <p>(나)의 숫자는 많이 흔들려요. 헤지 10ms의 p50은 세 번 각각 748 · 529 · 1,360ms였어요. 흔들리지 않은 것은 <b>모양</b>이에요. 세 번 모두 추가 요청이 88% 넘게 번졌고, 상한을 둔 쪽은 5% 근처에서 멈췄어요. 재현은 <a href="runbook.md#5-hedge--헤지-요청">런북 5절</a>이에요.</p>
+</details>
+
+<!-- 6장 -->
+<h2 id="metrics" data-short="운영 지표"><span class="step">6장</span>서버 네 대의 p99를 평균 내면 될까요?</h2>
+<p>운영 환경에서는 같은 API를 서버 여러 대가 나눠 받아요. 서버마다 지연을 기록하고, 대시보드가 그걸 모아 보여 줘요. 문제는 <b>모으는 방법</b>이에요.</p>
+
+<h3><span class="step">질문</span></h3>
+<p>서버 4대가 25,000건씩 받아요. 3대는 건강하고(2~4ms), <b>1대</b>는 요청의 10%가 200ms 걸려요. 전체 요청의 2.49%가 200ms이니, 전체 p99는 200ms예요. 대시보드가 "서버별 p99의 평균"을 보여 주면 몇이 나올까요?</p>
+<div class="choices" id="p6">
+  <button data-v="200">200ms쯤이에요</button>
+  <button data-v="50">50ms쯤이에요</button>
+  <button data-v="4">4ms쯤이에요</button>
+</div>
+<p class="readout" id="p6n">하나를 골라 두면, 뒤에서 실제 결과와 비교해 드려요.</p>
+
+<div class="reveal" id="r6">
+  <div class="kicker">서버별 Micrometer p99(4.00 · 4.00 · 4.00 · 201ms)의 평균 <span class="tag real">실측</span></div>
+  <div class="big"><span class="bad">53.3ms</span></div>
+  <p data-verdict></p>
+</div>
+
+<h3><span class="step">비교</span>전체 p99를 구하는 세 가지 방법</h3>
+<figure>
+  <div id="mBars"></div>
+  <figcaption>같은 10만 건이에요. Micrometer <code>Timer</code> 4개에 기록하고 세 방법으로 합쳤어요. <span class="tag real">실측</span></figcaption>
+</figure>
+<ul>
+  <li><b>p99의 평균</b>은 아픈 서버 하나를 건강한 서버 셋에 묻어요. 53.3ms인 요청은 하나도 없어요.</li>
+  <li><b>히스토그램 칸</b>은 "5ms 이하 몇 건, 10ms 이하 몇 건 …" 같은 경계별 개수예요. 칸끼리는 <span class="mark">더해도 의미가 그대로</span>라서, 합친 칸에서 p99를 다시 계산할 수 있어요. 칸이 거칠수록(여기서는 100~250ms 한 칸) 오차가 생겨요.</li>
+</ul>
+<p>Micrometer 문서도 같은 말을 해요. 서버 안에서 계산한 백분위수는 합칠 수 없고, 히스토그램은 칸을 더해서 합칠 수 있어요 <a class="tag lit" href="https://docs.micrometer.io/micrometer/reference/concepts/histogram-quantiles.html">문헌 · Micrometer</a>.</p>
+
+<h3><span class="step">처방</span>Spring Boot에서 켜기</h3>
+<p>Actuator의 <code>http.server.requests</code>는 기본으로 개수 · 합계 · 최대만 보내요. 이 레포의 <code>latency</code> 프로필에 세 줄을 넣고 앱을 띄워 확인했어요.</p>
+<pre>management.metrics.distribution.percentiles-histogram.http.server.requests=true
+management.metrics.distribution.slo.http.server.requests=50ms,100ms,200ms,500ms
+management.metrics.distribution.percentiles.http.server.requests=0.5,0.99</pre>
+<ol class="log" id="actLog">
+  <li data-k="quiet">/actuator/health 30번 호출</li>
+  <li data-k="c1">http.server.requests → COUNT 30 · MAX 0.151초</li>
+  <li data-k="c1">http.server.requests.percentile phi=0.99 → 0.151초</li>
+  <li data-k="ok">http.server.requests.histogram le=0.05 → 29건 · le=0.2 → 30건</li>
+  <li data-k="wait" class="hl">칸 경계(le)는 0.05 · 0.1 · 0.2 · 0.5 네 개뿐 — 자동 칸은 안 나왔어요</li>
+</ol>
+<p>백분위수는 <code>.percentile</code>, 칸은 <code>.histogram</code>이라는 <b>별도 지표</b>로 나와요. 표본 30개의 p99는 첫 요청 하나(앱이 처음 데워지는 시간)예요. 자동 칸은 Prometheus처럼 칸을 받아 합칠 수 있는 레지스트리가 있을 때만 나가요. <span class="tag real">실측</span></p>
+<details><summary>대시보드를 읽을 때</summary>
+  <ul>
+    <li><b>p99의 평균 · 합계를 그리는 그래프는 의미가 없어요.</b> 시간으로 평균 내는 것도 같아요. "1분 p99 60개의 평균"은 1시간 p99가 아니에요.</li>
+    <li><b>최대도 같이 봐요.</b> p99가 멀쩡해도 최대가 몇 초면, 드물지만 무언가 멈추고 있어요.</li>
+    <li><b>SLO는 비율로 정해요.</b> 칸 경계를 200ms에 두면 "200ms 안에 끝난 비율"이 <code>200ms 이하 개수 ÷ 전체</code>로 바로 나오고, 서버끼리 더해도 맞아요.</li>
+    <li><b>Micrometer의 서버 안 백분위수는 최근 약 2분</b>의 값이에요(기본 <code>expiry</code> 2분 · <code>buffer-length</code> 3).</li>
+    <li><b>어디서 쟀는지 확인해요.</b> Tomcat 안에서 잰 시간에는 그 앞 줄(로드 밸런서 · accept 대기열)에서 기다린 시간이 빠져 있어요. 3장의 "언제부터 쟀나"와 같은 질문이에요.</li>
+  </ul>
+  <p>재현은 <a href="runbook.md#6-metrics--서버-여러-대의-p99">런북 6절</a>, 본문은 <a href="concept.md#8-운영에서-재기--p99를-평균-내지-않는다">노트 8절</a>이에요.</p>
+</details>
+
+<!-- 정리 -->
+<h2 id="end" data-short="정리"><span class="step">정리</span>세 줄로</h2>
+<ul class="take">
+  <li><b>지연은 분포로 말해요.</b> 평균 대신 p50 · p99 · 최대를 같이 써요. 여러 곳을 부르는 API는 하위 서비스의 꼬리가 내 보통이 돼요.</li>
+  <li><b>정해진 시각 기준으로 재요.</b> 응답을 기다렸다 보내는 측정기는 나쁜 순간을 빠뜨려요. 열린 루프로 재거나 보정해요.</li>
+  <li><b>이용률 70~80%면 이미 벽 근처입니다.</b> 꼬리는 직선이 아니라 곡선으로 늘어요. 헤지 · 재시도에는 상한을 두고, 서버 여러 대의 p99는 히스토그램으로 합쳐요.</li>
+</ul>
+<details><summary>모형과 실측의 차이</summary>
+  <p>그림의 점 · 칸 · 줄은 이 페이지 안에서 도는 단순한 계산이에요. 결론에 쓰는 숫자는 <span class="tag real">실측</span> 표시가 붙은 것뿐이에요.</p>
+  <ul>
+    <li><b>1장 점 그림</b> — 빠른 요청은 1.8~3ms, 느린 요청은 56~62ms 사이에 고르게 뿌렸어요. 실제 빠른 무리는 4ms 근처까지 꼬리가 있고(평균 ±1ms 안에 27%), 그 사이 4~50ms에도 0.46%가 있어요. 두 무리라는 점은 같아요.</li>
+    <li><b>3장 점 그림</b> — 멈춤 앞뒤 3초를 식으로 그렸어요. 실제 측정의 1ms 남짓한 흔들림은 그리지 않았어요.</li>
+    <li><b>4장 줄 그림</b> — 일 시간을 0.2ms 대신 화면에서 보이는 길이로 늘렸어요. 몇백 건만 재생하니 씨앗에 따라 줄 길이가 두세 배씩 달라져요. 그래서 그림에는 p99를 적지 않고, 식에 가까운 모양이 나오는 씨앗 하나를 골랐어요. 긴 실측(점마다 8천~6만 건)은 식과 5~10% 안에서 맞았어요.</li>
+  </ul>
+</details>
+<details><summary>실험 환경 · 출처</summary>
+  <p>MacBook Pro 2018 (Intel i5-8259U, RAM 8GB, macOS 15.8.3) · JDK 21.0.10 · Spring Boot 3.5.15 · Micrometer 1.15.12. 측정일 2026-12-11. 부하를 만드는 쪽과 서버가 같은 맥에서 돌아요. 표의 값은 3회 반복의 중앙값이고, 런북의 원본 출력은 한 번 실행한 결과라 조금씩 달라요.</p>
+  <p>참고 문헌은 본문의 <span class="tag lit">문헌</span> 표시에 링크로 달려 있어요. 전체 목록은 <a href="concept.md#9-연구-지도">노트 9절 연구 지도</a>에 있어요.</p>
+</details>
+<div class="links"><a class="chip" href="concept.md">노트 본문 (concept)</a><a class="chip" href="runbook.md">실험 따라 하기 (runbook)</a></div>
+</main>
+<script src="../../visual-kit/kit.js"></script>
+<script>
+'use strict';
+// -- 실측 (concept.md, 3회 중앙값) --
+const M = {
+  http: { mean: 3.39, p50: 2.17, p90: 2.86, p99: 57.6, p999: 61.3, max: 62.3, slow: 2.08, gap: 0.46 }, // 3절
+  fan: [ // 4절: N, p50, p90, p99, 50ms+ 페이지 %, 계산 %
+    [1, 1.65, 1.72, 50.3, 1.3, 2.0], [5, 1.76, 1.89, 59.7, 9.3, 9.6],
+    [20, 1.78, 57.7, 60.3, 33.3, 33.2], [100, 55.9, 60.1, 60.4, 85.7, 86.7],
+  ],
+  omission: [ // 5-2절: 방식, 개수, 평균, p50, p99, p99.9, 최대, 1초 이상
+    ['닫힌 루프', '2,851', '2.46ms', '1.82ms', '2.42ms', '4.72ms', '1,504ms', 1],
+    ['닫힌+보정', '3,002', '39.8ms', '1.84ms', '1,204ms', '1,474ms', '1,504ms', 51],
+    ['열린 루프', '3,000', '44.1ms', '1.88ms', '1,234ms', '1,485ms', '1,503ms', 57],
+  ],
+  rho: [0.1, 0.3, 0.5, 0.7, 0.8, 0.9, 0.95],
+  mm1: { p50: [0.16, 0.21, 0.29, 0.49, 0.72, 1.39, 2.80], mean: [0.23, 0.29, 0.42, 0.69, 1.03, 1.99, 3.71], p99: [1.01, 1.26, 1.79, 2.89, 4.17, 9.19, 15.7] },
+  md1: { p50: [0.20, 0.20, 0.21, 0.34, 0.45, 0.84, 1.75], mean: [0.21, 0.24, 0.30, 0.43, 0.59, 1.19, 2.59], p99: [0.40, 0.59, 0.86, 1.55, 2.24, 5.94, 10.9] },
+  mm2: { p50: [0.15, 0.16, 0.21, 0.30, 0.43, 0.76, 1.49], mean: [0.22, 0.22, 0.28, 0.40, 0.57, 1.04, 1.94], p99: [0.99, 0.98, 1.13, 1.60, 2.16, 4.61, 7.91] },
+  spikes: [ // 6-5절: 점, 1회, 2회, 3회 (p99)
+    ['M/M/1 0.3', '48.0ms', '1.26ms', '1.26ms'], ['M/D/1 0.9', '148ms', '5.94ms', '5.88ms'], ['M/M/2 0.1', '0.95ms', '41.9ms', '0.99ms'],
+  ],
+  hedgeA: [ // 7-1절: 방식, p50, p99, p99.9, 최대, 추가 %, 이용률 %
+    ['그냥', 2.49, 63.9, 65.0, 65.2, 0, 3], ['헤지 10ms', 2.46, 12.9, 14.5, 64.2, 2.2, 3],
+    ['헤지+상한', 2.48, 12.7, 14.3, 64.7, 1.9, 3], ['항상 2번', 2.01, 3.56, 4.69, 63.6, 100, 5],
+  ],
+  hedgeB: [ // 7-2절
+    ['그냥', 2.86, 63.6, 74.0, 108, 0, 61], ['헤지 10ms', 748, 1719, 1739, 1745, 96.4, 98],
+    ['헤지+상한', 3.23, 66.2, 105, 129, 4.9, 70], ['항상 2번', 1054, 1770, 1777, 1778, 100, 100],
+  ],
+  metrics: { avg: 53.3, merged: 190, exact: 200 }, // 8-1절
+};
+const C = Kit.C;
+const fmtMs = (v) => (v >= 100 ? Kit.num(v) : v >= 10 ? v.toFixed(1) : v.toFixed(2)) + 'ms';
+const table = (sel, head, rows) => {
+  Kit.$(sel).innerHTML = '<thead><tr>' + head.map((h, i) => `<th${i ? ' class="r"' : ''}>${h}</th>`).join('') + '</tr></thead><tbody>'
+    + rows.map((r) => '<tr>' + r.map((c, i) => `<td${i ? ' class="r"' : ''}>${c}</td>`).join('') + '</tr>').join('') + '</tbody>';
+};
+// 씨앗을 정하는 난수 (같은 씨앗 = 같은 그림)
+const rng = (seed) => () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+
+// ---------- 1장 · 점 그림 ----------
+const dotsData = (() => {
+  const r = rng(11), out = [];
+  for (let i = 0; i < 1000; i++) out.push({ v: r() < 0.02 ? 56 + r() * 6 : 1.8 + r() * 1.2, y: r() });
+  return out;
+})();
+Kit.canvas('#dots', (g, W, H) => {
+  const pl = 8, pr = 8, top = 30, bot = H - 30;
+  const X = (v) => pl + (Math.log10(v) - 0) / (Math.log10(100)) * (W - pl - pr);
+  g.strokeStyle = C.line; g.lineWidth = 1; g.beginPath(); g.moveTo(pl, bot + 4); g.lineTo(W - pr, bot + 4); g.stroke();
+  g.fillStyle = C.muted; g.font = Kit.font(11); g.textAlign = 'center';
+  [1, 2, 5, 10, 20, 50, 100].forEach((v) => { if (W > 360 || [1, 10, 100].includes(v)) g.fillText(v + (v === 100 ? 'ms' : ''), Kit.clamp(X(v), 14, W - 18), bot + 20); });
+  dotsData.forEach((d) => {
+    g.fillStyle = Kit.alpha(d.v > 40 ? C.bad : C.c1, d.v > 40 ? 0.85 : 0.35);
+    g.beginPath(); g.arc(X(d.v), top + 8 + d.y * (bot - top - 12), d.v > 40 ? 2.6 : 2, 0, 7); g.fill();
+  });
+  const marks = [[M.http.p50, 'p50 ' + fmtMs(M.http.p50), C.ok], [M.http.mean, '평균 ' + fmtMs(M.http.mean), C.wait], [M.http.p99, 'p99 ' + fmtMs(M.http.p99), C.bad]];
+  marks.forEach(([v, lab, col], i) => {
+    const x = X(v); g.strokeStyle = col; g.lineWidth = 2; g.setLineDash(i === 1 ? [4, 3] : []);
+    g.beginPath(); g.moveTo(x, top - 2); g.lineTo(x, bot + 4); g.stroke(); g.setLineDash([]);
+    g.fillStyle = col; g.textAlign = i === 1 ? 'left' : 'right';
+    const tx = i === 0 ? x - 4 : i === 1 ? x + 4 : W - 2;
+    const ty = i === 1 ? 26 : 12;
+    Kit.text(g, lab, tx, ty, i === 0 ? x - 6 : i === 1 ? W - tx : 130, 12, 600);
+  });
+  g.textAlign = 'left';
+}, { height: (W) => (W < 420 ? 170 : 190) });
+const q1 = Kit.predict('#p1', { answer: '100', note: '#p1n', picked: '좋아요. 바로 아래 그림에서 확인해요.' });
+Kit.whenVisible(Kit.$('#dots'), () => setTimeout(() => q1.reveal('#r1', `이 100건은 57ms 안팎, 평균의 <b>17배</b>예요. 평균은 이들을 5,000건에 고루 나눠 1.2ms쯤 끌어올렸을 뿐이에요(p50 ${fmtMs(M.http.p50)} → 평균 ${fmtMs(M.http.mean)}).`), 600));
+
+const upQ = () => {
+  const q = kQ.value / 100, x = kX.value;
+  const mean = (1 - q) * 2 + q * x, p99 = q > 0.01 ? x : 2;
+  Kit.$('#kQo').innerHTML = `평균 ${fmtMs(mean)} · p50 2ms · p99 <span class="${p99 > 2 ? 'bad' : 'ok'}">${fmtMs(p99)}</span> <span class="tag calc">계산</span>`;
+  Kit.$('#kQv').textContent = q > 0.01 ? `느린 요청이 1%보다 많으니 p99가 느린 쪽에 걸려요.`
+    : q === 0.01 ? '딱 1%면 p99는 경계에 걸려요. 표본이 조금만 달라도 2ms와 ' + x + 'ms 사이를 오가요.'
+      : `느린 요청이 1%보다 적으면 p99에는 안 보여요. 평균만 조금 올라가요. 이럴 때는 p99.9나 최대를 봐야 해요.`;
+};
+const kQ = Kit.knob('#kQ', { onChange: () => upQ() }), kX = Kit.knob('#kX', { onChange: () => upQ() });
+upQ();
+table('#t1', ['', '평균', 'p50', 'p90', 'p99', 'p99.9', '최대'], [['HTTP 5,000번', ...['mean', 'p50', 'p90', 'p99', 'p999', 'max'].map((k) => fmtMs(M.http[k]))]]);
+
+// ---------- 2장 · 팬아웃 ----------
+let fanSeed = 3;
+const fanN = Kit.seg('#fanN', { onChange: () => fanView.redraw() });
+const fanView = Kit.canvas('#fan', (g, W) => {
+  const N = +fanN.value, rows = 12, r = rng(fanSeed * 97 + N), lab = 30, gap = N > 50 ? 1 : 2;
+  const cw = Math.max(1.5, (W - lab - 8) / N - gap), rh = 14;
+  let slowPages = 0;
+  for (let p = 0; p < rows; p++) {
+    let slow = false; const y = 4 + p * (rh + 6);
+    for (let i = 0; i < N; i++) {
+      const s = r() < 0.02; slow ||= s;
+      g.fillStyle = s ? C.bad : Kit.alpha(C.c1, 0.35);
+      g.fillRect(i * (cw + gap), y, cw, rh);
+    }
+    if (slow) slowPages++;
+    g.fillStyle = slow ? C.bad : C.ok; g.font = Kit.font(13, 700); g.textAlign = 'right'; g.textBaseline = 'middle';
+    g.fillText(slow ? '× 느림' : '✓', W, y + rh / 2);
+  }
+  g.textAlign = 'left';
+  Kit.$('#fan-r').textContent = `느린 페이지 ${slowPages} / ${rows} · 식으로는 ${(100 * (1 - 0.98 ** N)).toFixed(0)}%`;
+}, { height: () => 12 * 20 + 4 });
+Kit.$('#reroll').addEventListener('click', () => { fanSeed++; fanView.redraw(); });
+const q2 = Kit.predict('#p2', { answer: '30', note: '#p2n', picked: '좋아요. 그림을 몇 번 굴려 보고 아래에서 확인해요.' });
+Kit.whenVisible(Kit.$('#fan'), () => setTimeout(() => q2.reveal('#r2', `계산값 33.2%와 거의 같아요. 백엔드에서는 2%였던 "느림"이 페이지에서는 <b>세 개 중 하나</b>가 됐어요. 100번 부르면 86%예요.`), 900));
+const upP = () => {
+  const q = kP.value / 100, n = kN.value, p = 1 - (1 - q) ** n;
+  Kit.$('#kPo').innerHTML = `${(p * 100).toFixed(p < 0.1 ? 1 : 0)}% <span class="tag calc">계산</span>`;
+};
+const kP = Kit.knob('#kP', { onChange: () => upP() }), kN = Kit.knob('#kN', { onChange: () => upP() });
+upP();
+const Ns = [1, 2, 5, 10, 20, 30, 50, 75, 100];
+Kit.line('#fanLine', [
+  { name: 'q = 1%', color: 'c1', points: Ns.map((n) => [n, 100 * (1 - 0.99 ** n)]), dash: true },
+  { name: 'q = 2%', color: 'wait', points: Ns.map((n) => [n, 100 * (1 - 0.98 ** n)]), dash: true },
+  { name: '실측 2%', color: 'c2', points: M.fan.map((f) => [f[0], f[4]]) },
+], { height: 230, xLabel: '부르는 횟수 N', yLabel: '느린 페이지 %', yMax: 100, xTicks: [1, 20, 40, 60, 80, 100] });
+table('#t2', ['N', 'p50', 'p90', 'p99', '50ms+ 페이지', '1 − 0.98ᴺ'], M.fan.map((f) => [f[0], fmtMs(f[1]), fmtMs(f[2]), fmtMs(f[3]), f[4] + '%', f[5] + '%']));
+
+// ---------- 3장 · 조정된 누락 ----------
+// 모형: 0~3초 구간, 10ms 간격, 1.0초에 1.5초 멈춤, 요청당 1ms
+const OM = { T: 3, gap: 0.01, s0: 1.0, s1: 2.5, svc: 0.001 };
+const omPoints = (kind) => {
+  const pts = [];
+  if (kind === 'oo') {          // 열린 루프: 멈춘 동안 줄 서고, 끝나면 1ms씩 빠져요
+    let free = 0;
+    for (let t = 0; t < OM.T; t += OM.gap) {
+      let start = Math.max(t, free); if (start >= OM.s0 && start < OM.s1) start = OM.s1;
+      free = start + OM.svc; pts.push([t, free - t, free]);
+    }
+  } else {                      // 닫힌 루프: 멈춘 동안 하나만 보내요
+    for (let t = 0; t < OM.T; t += OM.gap) {
+      if (t >= OM.s0 && t < OM.s1) {
+        if (t - OM.s0 < OM.gap / 2) pts.push([t, OM.s1 - t + OM.svc, OM.s1]);
+        else if (kind === 'ox') pts.push([t, OM.s1 - OM.s0 - (t - OM.s0), OM.s1, true]);   // 보정: 나중에 채운 표본
+        continue;
+      }
+      pts.push([t, OM.svc + 0.0005, t + OM.svc]);
+    }
+  }
+  return pts;
+};
+const omStage = (id) => new Kit.Stage('#' + id, {
+  dt: 0.01, rate: 1,
+  init() { this.pts = omPoints(id); },
+  done() { return this.t >= OM.T + 0.2; },
+  height: (W) => (W < 300 ? 150 : 170),
+  draw(g, W, H) {
+    const pl = 30, pb = 22, top = 8, X = (t) => pl + t / OM.T * (W - pl - 6), Y = (v) => H - pb - v / 2 * (H - pb - top);
+    g.fillStyle = Kit.alpha(C.bad, 0.08); g.fillRect(X(OM.s0), top, X(OM.s1) - X(OM.s0), H - pb - top);
+    g.strokeStyle = C.line; g.lineWidth = 1; g.beginPath(); g.moveTo(pl, top); g.lineTo(pl, H - pb); g.lineTo(W - 6, H - pb); g.stroke();
+    g.font = Kit.font(10); g.fillStyle = C.muted; g.textAlign = 'right'; g.textBaseline = 'middle';
+    [0, 0.5, 1, 1.5].forEach((v) => g.fillText(v + '초', pl - 3, Y(v)));
+    g.textAlign = 'center'; Kit.text(g, '멈춤 1.5초', (X(OM.s0) + X(OM.s1)) / 2 - 24, H - 8, 70, 10);
+    let shown = 0, slow = 0;
+    this.pts.forEach(([t, v, done, filled]) => {
+      if (done > this.t && !(filled && this.t > OM.s1)) return;
+      shown++; if (v > 0.5) slow++;
+      g.fillStyle = filled ? C.wait : v > 0.1 ? C.bad : C.c1;
+      g.beginPath(); g.arc(X(t), Y(v), filled ? 1.8 : v > 0.1 && id === 'oc' ? 4 : 2, 0, 7); g.fill();
+    });
+    g.textAlign = 'left';
+    Kit.text(g, `기록 ${shown}개 · 0.5초 넘는 것 ${slow}개`, pl + 4, top + 6, W - pl - 10, 11, 600);
+  },
+});
+['oc', 'ox', 'oo'].forEach(omStage);
+const q3 = Kit.predict('#p3', { answer: 'few', note: '#p3n', picked: '좋아요. 세 그림을 재생해 보고 아래에서 확인해요.' });
+Kit.stages.oc.onEnd = () => q3.reveal('#r3', `닫힌 루프의 p99는 <b>멀쩡해</b> 보여요. 정해진 시각마다 보낸 열린 루프로 재면 500배예요. 1초 넘게 기다린 요청도 닫힌 루프는 1건, 열린 루프는 57건이에요.`);
+const upI = () => {
+  const gap = kI.value / 1000, stall = kS.value, total = Math.round(30 / gap), miss = Math.round(stall / gap) - 1;
+  const share = (miss + 1) / total;
+  Kit.$('#kIo').innerHTML = `닫힌 루프는 ${Kit.num(miss)}개를 안 보내요 <span class="tag calc">계산</span>`;
+  Kit.$('#kIv').textContent = `열린 루프라면 이 ${Kit.num(miss + 1)}개가 평균 ${(stall / 2).toFixed(2)}초씩 기다렸을 거예요. 전체 ${Kit.num(total)}건의 ${(share * 100).toFixed(1)}%라서, ${share >= 0.01 ? 'p99에 그대로 드러나요.' : '1%가 안 돼서 p99에는 안 보이고 p99.9에서 보여요.'}`;
+};
+const kI = Kit.knob('#kI', { onChange: () => upI() }), kS = Kit.knob('#kS', { onChange: () => upI() });
+upI();
+table('#t3', ['', '개수', '평균', 'p50', 'p99', 'p99.9', '최대', '1초 이상'], M.omission.map((r) => [...r.slice(0, 7), r[7] + '건']));
+
+// ---------- 4장 · 이용률의 벽 ----------
+class Queue {
+  constructor(rho, c, det, seed) {
+    this.r = rng(seed); this.c = c; this.det = det; this.lam = rho * c; this.t = 0;
+    this.busy = Array(c).fill(null); this.q = []; this.done = []; this.hist = [];
+    this.next = this.exp(this.lam); this.lastH = 0;
+  }
+  exp(rate) { return -Math.log(1 - this.r()) / rate; }
+  start(job, i) { const s = this.det ? 1 : this.exp(1); Object.assign(job, { st: this.t, svc: s, end: this.t + s }); this.busy[i] = job; }
+  step(dt) {
+    const t1 = this.t + dt;
+    for (;;) {
+      let te = this.next, wi = -1;
+      this.busy.forEach((b, i) => { if (b && b.end < te) { te = b.end; wi = i; } });
+      if (te > t1) break;
+      this.t = te;
+      if (wi >= 0) {
+        this.done.push(te - this.busy[wi].arr); this.busy[wi] = null;
+        if (this.q.length) this.start(this.q.shift(), wi);
+      } else {
+        const job = { arr: te }, f = this.busy.indexOf(null);
+        if (f >= 0) this.start(job, f); else this.q.push(job);
+        this.next = te + this.exp(this.lam);
+      }
+    }
+    this.t = t1;
+    if (this.t - this.lastH >= 0.5) { this.hist.push(this.q.length / this.c); this.lastH = this.t; this.maxQ = Math.max(this.maxQ || 0, this.q.length); }
+  }
+}
+const drawQueue = (st, g, W, H, sim) => {
+  const r = Kit.slots(g, {
+    x: 0, y: 0, w: W, n: sim.c, label: `일꾼 ${sim.c}`, queueLabel: '줄',
+    cells: sim.busy.map((b) => (b ? { color: 'c1', progress: (sim.t - b.st) / b.svc } : null)),
+    queue: sim.q.map(() => 'wait'),
+  });
+  const y0 = r.h + 14, h = H - y0 - 16, maxQ = 30, n = 240, h0 = sim.hist.slice(-n);
+  g.strokeStyle = C.line; g.lineWidth = 1; g.beginPath(); g.moveTo(0, y0 + h); g.lineTo(W, y0 + h); g.stroke();
+  g.fillStyle = Kit.alpha(C.wait, 0.35);
+  h0.forEach((v, i) => { const bh = Math.min(v, maxQ) / maxQ * h; g.fillRect(i / n * W, y0 + h - bh, Math.max(1, W / n), bh); });
+  g.fillStyle = C.muted; g.textAlign = 'left'; g.textBaseline = 'middle';
+  Kit.text(g, W < 320 ? `기다릴 시간 · 위 끝 = 일 ${maxQ}개분` : `새 요청이 기다릴 시간 ≈ 줄 ÷ 일꾼 · 위 끝 = 일 ${maxQ}개분`, 0, y0 + h + 10, W, 10);
+};
+const qStage = (id, opts) => new Kit.Stage('#' + id, {
+  dt: 0.05, rate: opts.rate || 40,
+  init() { this.sim = new Queue(opts.rho(), opts.c, opts.det, 29); },
+  step(dt) { this.sim.step(dt); },
+  done() { return this.t >= (opts.T || 400); },
+  height: (W) => (W < 300 ? 190 : 200),
+  draw(g, W, H) {
+    drawQueue(this, g, W, H, this.sim);
+    const s = this.sim;
+    this.say(`처리 ${Kit.num(s.done.length)}건 · 지금 줄 ${s.q.length} · 가장 길었던 줄 ${s.maxQ || 0}`);
+  },
+});
+const rhoSeg = Kit.seg('#rhoSeg', { onChange: () => Kit.stages.qs.reset() });
+qStage('qs', { rho: () => +rhoSeg.value, c: 1, det: false, T: 600, rate: 60 });
+qStage('qa', { rho: () => 0.9, c: 1, det: false });
+qStage('qb', { rho: () => 0.9, c: 1, det: true });
+qStage('qc', { rho: () => 0.9, c: 2, det: false });
+const q4 = Kit.predict('#p4', { answer: '5', note: '#p4n', picked: '좋아요. 이용률을 바꿔 가며 재생해 보세요.' });
+Kit.stages.qs.onEnd = () => q4.reveal('#r4', `요청은 1.8배인데 p99는 <b>5.1배</b>, 평균도 4.7배(0.42 → 1.99ms)예요. 90%에서 p99는 일 시간 0.2ms의 46배예요. 일은 하나도 느려지지 않았어요. 전부 줄 서는 시간이에요.`);
+const upR = () => {
+  const r = kR.value; Kit.$('#kRa').textContent = (1 / (1 - r)).toFixed(1) + '배';
+  Kit.$('#kRb').innerHTML = (Math.log(100) / (1 - r)).toFixed(0) + '배 <span class="tag calc">계산</span>';
+};
+const kR = Kit.knob('#kR', { onChange: () => upR() });
+upR();
+const theo = (r) => 0.2 / (1 - r);
+const rs = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.85, 0.9, 0.95];
+Kit.line('#wallLine', [
+  { name: 'p99 식', color: 'bad', dash: true, points: rs.map((r) => [r * 100, Math.log(100) * theo(r)]) },
+  { name: 'p99 실측', color: 'bad', points: M.rho.map((r, i) => [r * 100, M.mm1.p99[i]]) },
+  { name: '평균 식', color: 'c1', dash: true, points: rs.map((r) => [r * 100, theo(r)]) },
+  { name: '평균 실측', color: 'c1', points: M.rho.map((r, i) => [r * 100, M.mm1.mean[i]]) },
+], { height: 250, xLabel: '이용률 %', yLabel: 'ms', xTicks: [10, 30, 50, 70, 90], fmtY: (v) => Kit.num(v) });
+const upS = () => {
+  const s = kSv.value, t = kT.value, rho = 1 - Math.log(100) * s / t;
+  Kit.$('#kSo').innerHTML = rho > 0 ? `이용률 <b>${Math.round(rho * 100)}%</b> 이하 <span class="tag calc">계산</span>` : '<span class="bad">일꾼 하나로는 불가능</span> <span class="tag calc">계산</span>';
+  Kit.$('#kSvv').textContent = rho > 0 ? '일꾼 하나 · M/M/1 근사예요. 일꾼이 여럿이거나 일 시간이 고르면 더 높여도 돼요.'
+    : `기다림이 0이어도 p99가 일 시간의 4.6배(${Math.round(Math.log(100) * s)}ms)라서 목표를 못 맞춰요. 일 시간을 줄이거나 일꾼을 늘려야 해요.`;
+};
+const kSv = Kit.knob('#kSv', { onChange: () => upS() }), kT = Kit.knob('#kT', { onChange: () => upS() });
+upS();
+table('#t4', ['ρ', 'M/M/1 평균', 'M/M/1 p99', 'M/D/1 평균', 'M/D/1 p99', 'M/M/2 평균', 'M/M/2 p99', '식 S/(1−ρ)'],
+  M.rho.map((r, i) => [r.toFixed(2), ...['mm1', 'md1', 'mm2'].flatMap((k) => [fmtMs(M[k].mean[i]), fmtMs(M[k].p99[i])]), fmtMs(theo(r))]));
+table('#t4b', ['점', '1회', '2회', '3회'], M.spikes);
+
+// ---------- 5장 · 헤지 ----------
+const hedgeRows = (rows, colors) => rows.map((r, i) => ({ label: r[0], value: r[2], color: colors[i], text: fmtMs(r[2]) + (r[5] ? ` · +${r[5]}%` : ' · 추가 없음') + (rows === M.hedgeB ? ` · ${r[6]}%` : '') }));
+Kit.bars('#hedgeA', hedgeRows(M.hedgeA, ['quiet', 'ok', 'ok', 'c1']), { max: 70 });
+Kit.bars('#hedgeB', hedgeRows(M.hedgeB, ['quiet', 'bad', 'wait', 'bad']).map((r, i) => ({ ...r, hl: i === 1 })), { log: true, min: 10, max: 3000 });
+const q5 = Kit.predict('#p5', { answer: 'worse', note: '#p5n', picked: '좋아요. 아래 그림을 보고 결과를 확인해요.' });
+Kit.whenVisible(Kit.$('svg.loop'), () => setTimeout(() => q5.reveal('#r5', `p50부터 <b>260배</b>가 됐어요. 추가 요청이 96%로 번져 이용률 61%짜리 서버가 98%까지 찼어요. 외부 호출 노트의 재시도 폭주와 같은 모양이에요.`), 900));
+table('#t5', ['', 'p50', 'p99', 'p99.9', '최대', '추가', '이용률'],
+  [['(가) 여유 있음', '', '', '', '', '', ''], ...M.hedgeA.map((r) => [r[0], fmtMs(r[1]), fmtMs(r[2]), fmtMs(r[3]), fmtMs(r[4]), r[5] + '%', r[6] + '%']),
+    ['(나) 바쁨', '', '', '', '', '', ''], ...M.hedgeB.map((r) => [r[0], fmtMs(r[1]), fmtMs(r[2]), fmtMs(r[3]), fmtMs(r[4]), r[5] + '%', r[6] + '%'])]);
+
+// ---------- 6장 · 운영 지표 ----------
+const q6 = Kit.predict('#p6', { answer: '50', note: '#p6n', picked: '좋아요. 바로 아래에서 확인해요.', right: '예측한 “50ms쯤”이 맞았어요. 하지만 실제 전체 p99는 200ms예요.', wrong: (q) => `예측은 “${q.label}”였어요. 평균을 내면 50ms 근처가 나와요. 실제 전체 p99는 200ms예요.` });
+const r6 = () => q6.reveal('#r6', `<b>53.3ms</b>인 요청은 하나도 없어요. 아픈 서버 하나가 건강한 서버 셋에 묻혔어요.`);
+Kit.$('#p6').addEventListener('click', (e) => { if (e.target.closest('button')) setTimeout(r6, 500); });
+Kit.whenVisible(Kit.$('#mBars'), r6);
+Kit.bars('#mBars', [
+  { label: '서버별 p99의 평균', value: M.metrics.avg, color: 'bad', text: fmtMs(M.metrics.avg) + ' ×' },
+  { label: '칸 개수를 더해서 계산', sub: '칸 11개 · 100~250ms 칸 안에서 짐작', value: M.metrics.merged, color: 'wait', text: fmtMs(M.metrics.merged) },
+  { label: '모든 요청으로 정확히', value: M.metrics.exact, color: 'ok', text: fmtMs(M.metrics.exact) + ' ✓', hl: true },
+], { max: 220, ref: { value: 200, label: '정답 200ms' } });
+const actLog = Kit.log('#actLog');
+</script>
+</body>
+</html>

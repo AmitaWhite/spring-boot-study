@@ -147,3 +147,15 @@ tasks.register('netLab', JavaExec) {
 		args project.property('args').toString().split(' ')
 	}
 }
+
+// docs/notes/latency 실습 — 백분위수 · 조정된 누락 · 이용률의 벽 · 헤지 요청
+//   ./gradlew -q latencyLab -Pscenario=percentile
+//   ./gradlew -q latencyLab -Pscenario=omission,queue,hedge
+tasks.register('latencyLab', JavaExec) {
+	group = 'notes'
+	description = 'docs/notes/latency 의 지연 측정 실험을 실행한다 (-Pscenario=...)'
+	classpath = sourceSets.main.runtimeClasspath
+	mainClass = 'com.example.demo.notes.latency.LatencyLab'
+	javaLauncher = javaToolchains.launcherFor(java.toolchain)
+	args "--scenario=${providers.gradleProperty('scenario').getOrElse('percentile')}"
+}
