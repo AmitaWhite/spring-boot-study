@@ -11,6 +11,11 @@
 
 무게는 kit.css + kit.js 합쳐 약 58KB(압축 전)예요. 페이지마다 한 번만 받아요.
 | `example.html` | 모든 부품을 한 번씩 쓴 견본 |
+| `shelf.py` | 폰에서 볼 비공개 artifact용 책장 빌드 → `build/shelf/` (아래 참고) |
+
+**폰에서 보기** — `python3 docs/visual-kit/shelf.py`로 빌드해서 비공개 artifact
+"스프링부트 학습 노트 visual"(slug `99686756-b38d-4d07-a7fd-f9ea33fbde79`)에 다시 올려요.
+새 주제는 `shelf.py`의 `ORDER`에 추가해요. `.md` 링크는 GitHub 원문으로 바뀌어요.
 
 외부 라이브러리 · 웹 폰트 · CDN은 없어요. `file://`로 열어도 그대로 돌아가요.
 
