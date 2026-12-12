@@ -1,0 +1,571 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>쓰기 경로 — PK 하나가 디스크에 남기는 것</title>
+<link rel="stylesheet" href="../../visual-kit/kit.css">
+</head>
+<body>
+<main>
+
+<header class="cover">
+  <h1>쓰기 경로<br>PK 하나가 디스크에 남기는 것</h1>
+  <p class="lede">표를 만들 때 PK는 금방 정해요. <code>AUTO_INCREMENT</code>, 아니면 UUID. 그런데 MySQL(InnoDB)에서는 <b>PK가 곧 행이 디스크에 놓이는 순서</b>예요. 그래서 PK를 고르는 순간 INSERT 하나가 디스크에 얼마나 쓰는지, 표가 메모리를 넘으면 얼마나 느려지는지가 같이 정해져요. 같은 행을 PK만 바꿔 넣으면서 재 봐요.</p>
+  <nav class="chips" data-auto></nav>
+  <p class="readtime" data-readtime></p>
+  <p class="small muted">모든 실험은 MacBook Pro 2018 한 대에서, Docker로 띄운 MySQL 8.0 · PostgreSQL 18로 했어요. 걸린 시간은 이 장치의 값이에요. 특히 디스크가 맥 위의 VM 디스크라서, 읽기 한 번의 시간은 진짜 서버보다 짧게 나왔을 수 있어요. 대신 페이지 수 · 채움 · 쓴 바이트처럼 장치와 상관없는 값을 중심으로 봐요. 6장에서 저장소를 바꿔 이 차이를 직접 재요.</p>
+</header>
+
+<!-- 1장 -->
+<h2 id="fill" data-short="페이지 채움"><span class="step">1장</span>UUID로 바꾸면 페이지는 얼마나 찰까요?</h2>
+<p>InnoDB는 데이터를 <b>16KB 페이지</b>에 담아요. 페이지들은 B+트리로 엮여 있고, 맨 아래 층(리프 페이지)에 행이 <b>PK 순서대로</b> 줄지어 있어요. 표 자체가 PK의 B+트리인 셈이에요(<a href="../basics/05-database.md#5-5-클러스터드-인덱스-innodb">클러스터드 인덱스</a>).</p>
+<p>새 행은 PK 순서상 제자리에 들어가야 해요. 그 페이지가 꽉 차 있으면 페이지를 둘로 나눠요. 이걸 <b>페이지 분할</b>이라고 해요.</p>
+
+<h3><span class="step">질문</span></h3>
+<p>PK가 1, 2, 3처럼 늘어나는 표는 페이지가 92% 차요. 같은 행을 완전히 무작위인 UUIDv4 PK로 100만 개 넣으면, 페이지는 평균 얼마나 찰까요?</p>
+<div class="choices" id="p1">
+  <button data-v="90">90%대 그대로예요</button>
+  <button data-v="65">3분의 2쯤이에요</button>
+  <button data-v="40">절반도 안 돼요</button>
+</div>
+<p class="readout" id="p1n">하나를 골라 두면, 뒤에서 실제 결과와 비교해 드려요.</p>
+
+<h3><span class="step">장면</span>페이지에 하나씩 넣어 봐요</h3>
+<p>칸 하나가 페이지 하나예요. 색이 찬 높이가 그 페이지에 든 행이에요. 위는 늘어나는 PK, 아래는 무작위 PK예요. 페이지 하나에 10행이 들어간다고 하고 360행을 넣어요.</p>
+<figure>
+  <div class="actions"><button class="primary" data-play="split">▶ 재생</button></div>
+  <canvas id="split"></canvas>
+  <div class="readout" id="split-r"></div>
+  <figcaption>모형이라 채움 숫자는 실측과 달라요. 차이의 방향만 봐요. 늘어나는 PK는 꽉 찬 페이지를 그대로 두고 오른쪽에 새 페이지를 열어요. 무작위 PK는 꽉 찬 페이지를 반으로 나눠요. 나뉜 두 페이지는 반만 찬 채로 시작해서 다음 분할까지 천천히 차요. <span class="tag model">모형</span></figcaption>
+</figure>
+
+<div class="reveal" id="r1">
+  <div class="kicker">100만 행, PK 인덱스 페이지의 평균 채움 — 늘어나는 PK → UUIDv4 <span class="tag real">실측 · 시드 2개 같음</span></div>
+  <div class="big"><span class="bad" id="r1v"></span></div>
+  <p data-verdict></p>
+</div>
+
+<h3><span class="step">비교</span>PK 다섯 가지, 100만 행의 PK 인덱스 크기</h3>
+<p>덜 차면 같은 행을 담는 데 페이지가 더 필요해요. ③ UUIDv7은 앞부분이 시각이라 <b>만든 순서대로</b> 정렬되는 UUID예요.</p>
+<figure>
+  <div id="bSize"></div>
+  <figcaption>버퍼 풀 1GB(다 메모리에 들어감), 보조 인덱스 <code>(user_id)</code> 하나. 막대 옆은 크기와 페이지 채움이에요. <span class="tag real">실측 · 시드 29</span></figcaption>
+</figure>
+<p>①과 ③의 차이는 PK 길이(8바이트 대 16바이트)뿐이에요. 채움은 둘 다 92%예요. ③과 ④는 길이가 같고 <b>순서만</b> 달라요. 그 차이가 PK 인덱스 크기 1.6배(④ ÷ ③)로 나와요. ⑤는 UUID를 <code>CHAR(36)</code> 문자열로 둔 거예요. 무작위인 데다 길어서 가장 커요.</p>
+<p>다만 다 메모리에 들어가는 동안은 시간 차이가 작아요. ④가 ①보다 24% 느린 정도였어요. 진짜 차이는 다음 장에서 나와요.</p>
+<details><summary>다섯 가지 전체 표 · 분할 횟수는 왜 안 보나</summary>
+  <table id="t1"></table>
+  <p>분할 횟수는 ①에서도 1만 번이 넘어요. 오른쪽 끝에 새 페이지를 여는 것도 분할로 세거든요. 그래서 분할 횟수 대신 채움과 페이지 수를 봐요. 무작위로 넣을 때 평균 채움이 약 69%(ln 2)로 모인다는 오래된 분석이 있어요(Yao, 1978) <span class="tag lit">문헌</span>. 실측 65%는 그 근처예요.</p>
+  <p>재현은 <a href="runbook.md#3-structure--다-메모리에-들어갈-때">런북 3절</a>, 해석은 <a href="concept.md#3-다-메모리에-들어갈-때--구조의-차이">노트 3절</a>이에요.</p>
+</details>
+
+<!-- 2장 -->
+<h2 id="knee" data-short="버퍼 풀의 벽"><span class="step">2장</span>표가 버퍼 풀보다 커지면 어떻게 될까요?</h2>
+<p><b>버퍼 풀</b>은 InnoDB가 페이지를 담아 두는 메모리예요(<a href="../basics/05-database.md#4-2-버퍼-풀--db의-캐시">기초</a>). 버퍼 풀을 64MB로 줄이고 150만 행을 넣었어요. 표는 30만 행쯤에서 버퍼 풀보다 커져요. 보조 인덱스 없이 PK만 둔 표예요.</p>
+
+<h3><span class="step">질문</span></h3>
+<p>auto_increment는 150만 행까지 초당 4만 행 안팎을 유지했어요. UUIDv4는 처음에 초당 3.4만 행이었어요. 90만 행을 넣을 즈음에는 얼마일까요?</p>
+<div class="choices" id="p2">
+  <button data-v="same">거의 그대로예요</button>
+  <button data-v="half">절반쯤이에요</button>
+  <button data-v="tenth">10분의 1 아래예요</button>
+</div>
+<p class="readout" id="p2n">하나를 골라 두면, 뒤에서 실제 결과와 비교해 드려요.</p>
+
+
+<div class="reveal" id="r2">
+  <div class="kicker">④ UUIDv4, 처음 → 90만 행 즈음의 초당 행 수 <span class="tag real">실측 · 3회 중앙값</span></div>
+  <div class="big"><span class="bad" id="r2v"></span></div>
+  <p data-verdict></p>
+</div>
+
+<figure>
+  <div class="legend">
+    <span class="sw line c1"></span><span><b class="c1">① auto_increment</b></span>
+    <span class="sw line ok"></span><span><b class="ok">③ UUIDv7</b></span>
+    <span class="sw line bad"></span><span><b class="bad">④ UUIDv4</b></span>
+  </div>
+  <div id="kneeLine"></div>
+  <figcaption>15만 행마다 그 구간의 초당 행 수예요. 3회의 중앙값이에요. ④는 360초 상한에 걸려 약 100만 행에서 멈췄어요. <span class="tag real">실측 · 3회 중앙값</span></figcaption>
+</figure>
+
+<h3><span class="step">원리</span>버퍼 풀 밖의 페이지를 만나면</h3>
+<p>늘어나는 PK는 언제나 오른쪽 끝 몇 페이지에만 넣어요. 그 페이지는 늘 버퍼 풀에 있어요. 무작위 PK는 아무 리프에나 넣어요. 그 리프가 버퍼 풀에 없으면 <b>디스크에서 읽어 와야</b> INSERT를 할 수 있어요.</p>
+<p class="sentence">PK 리프 페이지가 버퍼 풀의 <span class="knob" id="kR" data-min="0.5" data-max="5" data-step="0.1" data-label="리프 대 버퍼 풀 배수">3.4</span>배면</p>
+<figure>
+  <canvas id="bp"></canvas>
+  <figcaption>칸 하나가 리프 페이지 하나예요. 채운 칸이 버퍼 풀에 있는 페이지예요. 무작위 INSERT는 아무 칸에나 떨어지니, 빈 칸에 떨어질 확률이 디스크 읽기 확률이에요. <span class="tag calc">계산</span></figcaption>
+</figure>
+<p>계산은 1 − 1/r이에요(r = 리프 ÷ 버퍼 풀 안 PK 페이지). 실측과 맞춰 보면 이래요.</p>
+<table id="t2"></table>
+<p>모양이 맞아요. 꺾이는 시점과 오르는 곡선이 계산을 따라가요. 90만 행에서는 행 100개를 넣는 동안 디스크에서 페이지를 68번 읽어 왔어요.</p>
+<p>그런데 <b>읽기 횟수가 곧 느린 이유는 아니었어요.</b> 읽기 한 번은 24µs라 행 하나에 16µs쯤인데, 90만 행 즈음 행 하나에는 625µs가 걸렸어요. 나머지는 읽어 올 자리를 만들려고 <b>다른 페이지를 내보낼 때의 fsync</b>였어요. 5장에서 이어서 봐요.</p>
+
+<h3><span class="step">비교</span>행 하나가 디스크에 남기는 바이트</h3>
+<p>행 하나는 약 150바이트예요. 넣는 동안부터 고친 페이지를 다 내보낼 때까지, 디스크에 실제로 쓴 바이트를 행 수로 나눴어요.</p>
+<figure>
+  <div class="legend">
+    <span class="sw c1"></span><span>redo 로그</span>
+    <span class="sw wait"></span><span>데이터 페이지</span>
+    <span class="sw c2"></span><span>doublewrite 사본</span>
+    <span class="sw quiet"></span><span>그 밖</span>
+  </div>
+  <div id="bBytes"></div>
+  <figcaption>세 칸은 InnoDB가 센 값, 막대 끝은 이 컨테이너가 디스크에 쓴 바이트(cgroup)예요. <span class="tag real">실측 · 3회 중앙값</span></figcaption>
+</figure>
+<p>④는 행 하나에 데이터 페이지 8.3KB를 써요. 페이지를 고치자마자 버퍼 풀에서 밀려나 16KB가 통째로 나가거든요. 그리고 doublewrite(5장)가 그만큼을 한 번 더 써요. 앱은 150바이트를 넣었는데 디스크는 125배를 쓴 거예요. 이걸 <b>쓰기 증폭</b>이라고 해요.</p>
+<p class="small muted"><b>"21분의 1"은 이 장치의 숫자예요</b> — 이 장치는 fsync가 비싸고(한 행 커밋 1.7ms), MySQL 8.0의 기본 doublewrite 설정은 fsync를 자주 해요. 설정 하나만 8.4 기본값으로 바꿔도 깊이가 4.6분의 1로 얕아졌어요(5장). 읽기 횟수와 쓴 바이트는 설정 · 장치와 거의 상관없는 값이에요.</p>
+<details><summary>보조 인덱스가 있으면 · change buffer를 켜면</summary>
+  <p>무작위 <code>user_id</code> 인덱스를 붙이면 ①도 천천히 느려졌어요(초당 3.5만 → 2.5만). PK는 순서대로여도 보조 인덱스 쪽이 무작위로 쓰이거든요. ④는 보조 인덱스가 버퍼 풀 자리를 나눠 가져서 더 나빠졌어요(75만 행에서 1,733 → 1,070행/초). <code>innodb_change_buffering=all</code>(8.0 기본값)로 켜도 거의 그대로였어요. change buffer는 보조 인덱스 쓰기만 미룰 수 있는데, 비용 대부분이 PK 쪽이었어요. 각 1회예요. <a href="concept.md#4-5-보조-인덱스가-있으면--change-buffer를-켜면">노트 4-5절</a></p>
+</details>
+
+<!-- 3장 -->
+<h2 id="threads" data-short="동시에 넣으면"><span class="step">3장</span>여럿이 동시에 넣어도 UUIDv7은 꽉 찰까요?</h2>
+<p>UUIDv7은 1장에서 auto_increment처럼 92% 찼어요. 그런데 거기까지는 스레드 하나로 넣었어요. 실제 서비스는 여러 요청이, 여러 서버가 동시에 넣어요.</p>
+
+<h3><span class="step">질문</span></h3>
+<p>스레드 8개가 각자 UUIDv7을 만들어 60만 행을 넣으면, 페이지 채움은 어떻게 될까요?</p>
+<div class="choices" id="p3">
+  <button data-v="same">92% 그대로예요 — 시간순이니까요</button>
+  <button data-v="little">조금 떨어져요 (80%대)</button>
+  <button data-v="v4">UUIDv4만큼 떨어져요</button>
+</div>
+<p class="readout" id="p3n">하나를 골라 두면, 뒤에서 실제 결과와 비교해 드려요.</p>
+
+<figure>
+  <div class="actions">
+    <div class="seg" id="tSeg"><button data-v="1" aria-pressed="true">스레드 1</button><button data-v="4">스레드 4</button><button data-v="8">스레드 8</button></div>
+  </div>
+  <div id="bThreads"></div>
+  <figcaption>합계 60만 행, 버퍼 풀 1GB(다 들어감), PK만. PK 인덱스 페이지의 평균 채움이에요. <span class="tag real">실측 · 1회</span></figcaption>
+</figure>
+
+<div class="reveal" id="r3">
+  <div class="kicker">③ UUIDv7, 스레드 1 → 8의 페이지 채움 <span class="tag real">실측 · 1회</span></div>
+  <div class="big"><span class="bad" id="r3v"></span></div>
+  <p data-verdict></p>
+</div>
+<p>UUIDv7은 <b>밀리초 단위로만</b> 순서가 있어요. 같은 밀리초 안에서 여러 스레드가 만든 값은 서로 뒤섞여요. 이 실험은 밀리초마다 100행 넘게 넣었어요. 페이지 하나에 약 100행이 들어가니, 오른쪽 끝에서도 가운데에 끼워 넣는 분할이 계속 일어나요.</p>
+<p>그래도 새 행이 들어가는 곳은 여전히 최근 페이지 몇 장이에요. 그래서 2장 같은 디스크 읽기는 생기지 않을 거라고 봐요. 다만 이 조합(여러 스레드 + 버퍼 풀을 넘는 표)은 재지 않았어요. <span class="tag est" data-conf="중간">추정</span></p>
+<p class="small muted"><b>실무에서는</b> — 밀리초마다 몇 행만 들어오는 표라면 뒤섞일 일이 적어요. 이 숫자는 초당 10만 행대로 몰아넣을 때의 값이에요.</p>
+
+<!-- 4장 -->
+<h2 id="jpa" data-short="JPA"><span class="step">4장</span>JPA로 저장하면 SQL이 몇 번 나갈까요?</h2>
+<p>실무에서는 Spring Data의 <code>save()</code>로 저장해요. 같은 행을 다섯 가지 엔티티로 만들어 10만 개씩 저장했어요. 50개씩 묶어 보내는 배치(<code>batch_size=50</code>)를 켰어요.</p>
+
+<h3><span class="step">질문</span></h3>
+<p>UUIDv7을 생성자에서 직접 넣는 엔티티예요. 그 밖에는 아무것도 안 했어요. 10만 개를 <code>save()</code>하면, DB가 받은 SELECT는 몇 번일까요?</p>
+<pre>@Entity
+class Order {
+    @Id UUID id = UuidV7.next();   // 직접 넣는다
+    ...
+}</pre>
+<div class="choices" id="p4">
+  <button data-v="0">0번 — INSERT만 하니까요</button>
+  <button data-v="2000">2,000번쯤</button>
+  <button data-v="100000">10만 번쯤</button>
+</div>
+<p class="readout" id="p4n">하나를 골라 두면, 뒤에서 실제 결과와 비교해 드려요.</p>
+
+<div class="reveal" id="r4">
+  <div class="kicker">v7 직접 (<code>Persistable</code> 없음), 10만 개 저장 중 서버가 받은 SELECT <span class="tag real">실측 · 1회</span></div>
+  <div class="big"><span class="bad" id="r4v"></span></div>
+  <p data-verdict></p>
+</div>
+
+<figure>
+  <div id="bJpa"></div>
+  <figcaption>10만 개 저장에 걸린 시간이에요. 버퍼 풀 512MB(다 들어감). <span class="tag real">실측 · 1회</span></figcaption>
+</figure>
+<ul>
+  <li><b>IDENTITY</b>는 DB가 번호를 정해요. INSERT를 보내야 id를 아니까 하나씩 보내요. 배치가 안 돼요.</li>
+  <li><b>id를 직접 넣으면</b> <code>save()</code>가 "id가 있으니 있던 행"으로 보고 <code>merge()</code>를 불러요. merge는 먼저 SELECT로 그 행을 찾아요.</li>
+  <li><b><code>Persistable</code></b>로 "새 행이에요"라고 알려 주면 바로 INSERT로 가요. <code>@Version</code> 필드를 둬도 같아요.</li>
+</ul>
+<pre>class Order implements Persistable&lt;UUID&gt; {
+    @Transient boolean isNew = true;
+    public boolean isNew() { return isNew; }
+    @PostPersist @PostLoad void markNotNew() { isNew = false; }
+}</pre>
+<details><summary>배치마다 SELECT가 하나씩 더 있었어요</summary>
+  <p>배치가 되는 방식도 SELECT가 2,000번(배치 50개마다 하나) 찍혔어요. Hibernate가 보낸 게 아니었어요. MySQL 로그를 켜 보니 Connector/J 드라이버가 <code>executeBatch()</code> 앞마다 <code>SELECT @@session.transaction_read_only</code>를 보내고 있었어요. 접속 주소에 <code>useLocalSessionState=true</code>를 주면 사라져요. 대신 SQL로 세션 설정을 직접 바꾸는 코드가 있으면 드라이버의 기억이 틀려지니 확인하고 켜요. <a href="concept.md#6-3-배치마다-끼는-select-하나">노트 6-3절</a></p>
+  <p>Hibernate 6.6의 <code>@UuidGenerator</code>에는 v7 방식이 없어요(<code>RANDOM</code> · <code>TIME</code> · <code>AUTO</code>). 그래서 직접 넣었어요.</p>
+</details>
+
+<!-- 5장 -->
+<h2 id="flush" data-short="내보내는 방법"><span class="step">5장</span>doublewrite를 끄면 얼마나 빨라질까요?</h2>
+<p>InnoDB는 고친 페이지를 디스크에 내보낼 때 <b>doublewrite</b>를 써요. 페이지를 제자리에 쓰기 전에 사본을 먼저 써 두는 거예요. 제자리에 쓰다가 전원이 나가 페이지가 반만 쓰이면(찢어진 쓰기) 사본으로 고쳐요(<a href="../durability/concept.md#8-2-찢어진-페이지를-막는-두-방법">내구성 노트</a>).</p>
+
+<h3><span class="step">질문</span></h3>
+<p>2장의 ④처럼 버퍼 풀 64MB에 UUIDv4 80만 행을 넣어요. 2장에서 디스크 바이트의 5분의 2쯤이 doublewrite 사본이었어요. 끄면 적재 시간은 얼마나 줄까요?</p>
+<div class="choices" id="p5">
+  <button data-v="same">거의 같아요</button>
+  <button data-v="half">절반쯤으로 줄어요</button>
+  <button data-v="fifth">5분의 1쯤으로 줄어요</button>
+</div>
+<p class="readout" id="p5n">하나를 골라 두면, 뒤에서 실제 결과와 비교해 드려요.</p>
+
+<div class="reveal" id="r5">
+  <div class="kicker">④ UUIDv4 80만 행 적재, doublewrite ON → OFF <span class="tag real">실측 · 3회 중앙값</span></div>
+  <div class="big"><span class="ok" id="r5v"></span></div>
+  <p data-verdict></p>
+</div>
+
+<div class="multiples cols-2">
+  <figure>
+    <h3>걸린 시간</h3>
+    <p class="sub">3회 중앙값 · 수염은 범위</p>
+    <div id="bDwTime"></div>
+  </figure>
+  <figure>
+    <h3>fsync 횟수</h3>
+    <p class="sub">1,000행마다, 2 · 3회차 평균</p>
+    <div id="bDwFsync"></div>
+  </figure>
+</div>
+<p>바이트는 절반 아래로 줄었는데 시간은 5분의 1 아래로 줄었어요. 차이는 <b>fsync</b>(디스크에 확실히 내리라는 요청)에서 나왔어요. 버퍼 풀이 꽉 차 있으면 페이지를 읽어 올 때마다 다른 페이지를 내보내야 해요. doublewrite는 내보낼 페이지를 묶음으로 모아 사본을 쓰고 fsync해요.</p>
+
+<h3><span class="step">비교</span>묶음 크기만 바꾸면</h3>
+<p>MySQL 8.0은 그 묶음이 <b>4장</b>이에요(<code>innodb_doublewrite_pages</code>). 8.4에서는 기본값이 <b>128장</b>으로 바뀌었어요. ④ 90만 행을 이 설정만 바꿔 넣어 봤어요.</p>
+<figure>
+  <div id="bDwPages"></div>
+  <figcaption>④ UUIDv4 90만 행, 버퍼 풀 64MB. 막대 옆은 1,000행마다 데이터 파일을 fsync한 횟수예요. 디스크에서 읽은 횟수는 셋 다 행당 0.7번으로 같았어요. <span class="tag real">실측 · 묶음 4장 1회, 나머지 3회 중앙값</span></figcaption>
+</figure>
+<p>묶음이 크면 fsync가 확 줄어요. 켜 둔 채로도 끈 것과 1.35배 차이밖에 안 났어요. 그러니 doublewrite를 끄고 싶어지면 먼저 이 값을 봐요. 8.0이라면 4일 가능성이 커요.</p>
+<p class="verdict">그래도 끄지 않아요. 찢어진 페이지는 redo 로그로도 고칠 수 없어요. 16KB 쓰기가 원자적으로 보장되는 저장소에서만 꺼요.</p>
+<p><code>DETECT_ONLY</code>(사본 대신 확인용 정보만 쓰기)는 디스크 바이트는 줄었지만 시간과 fsync는 <code>ON</code>과 같았어요. 찢어진 걸 <b>알아챌</b> 수는 있지만 고칠 수는 없어요.</p>
+
+<h3><span class="step">비교</span>flush 방식 — 캐시가 둘이면</h3>
+<p><code>innodb_flush_method</code>는 데이터 파일을 OS의 페이지 캐시를 거쳐 쓸지(<code>fsync</code>, 8.0 기본), 건너뛸지(<code>O_DIRECT</code>, 8.4 기본) 정해요.</p>
+<div class="multiples cols-2">
+  <figure>
+    <h3><code>fsync</code> 방식</h3>
+    <p class="sub">페이지 캐시를 거쳐요</p>
+    <div class="result"><div><strong id="fFs"></strong>OS 캐시가 쥔 양 <span class="tag real">실측</span></div></div>
+    <p class="cost">버퍼 풀(64MB)에서 밀려난 페이지를 OS 캐시가 대신 들고 있어요. 읽기 한 번이 메모리 복사라 짧아져요(읽기 횟수는 똑같이 세요).</p>
+  </figure>
+  <figure>
+    <h3><code>O_DIRECT</code></h3>
+    <p class="sub">페이지 캐시를 건너뛰어요</p>
+    <div class="result"><div><strong id="fOd"></strong>OS 캐시가 쥔 양 <span class="tag real">실측</span></div></div>
+    <p class="cost">버퍼 풀만 캐시예요. 그래서 이 노트의 다른 실험은 모두 이 방식으로 했어요.</p>
+  </figure>
+</div>
+<p>한 행씩 자동 커밋하는 비용은 네 방식(<code>fsync</code> · <code>fdatasync</code> · <code>O_DIRECT</code> · <code>O_DIRECT_NO_FSYNC</code>)이 모두 같았어요(p50 1.66 ~ 1.69ms). 커밋이 기다리는 건 redo 로그의 fsync이고, flush 방식은 데이터 파일만 바꾸거든요.</p>
+<details><summary>fsync 방식이 ④에서 오히려 느렸어요</summary>
+  <p>버퍼 풀 64MB에 100만 행을 넣었을 때, <code>fsync</code> 방식은 읽기 한 번이 8µs로 짧았는데(<code>O_DIRECT</code>는 24µs) 360초 안에 다 넣지 못했어요(<code>O_DIRECT</code>는 325초). 쓰기가 캐시를 한 번 더 지나는 비용일 수 있지만 확인하지 못했고, 1회만 쟀어요. <a href="concept.md#7-1-fsync-방식-vs-o_direct--캐시가-둘이면">노트 7-1절</a></p>
+</details>
+
+<!-- 6장 -->
+<h2 id="storage" data-short="저장소"><span class="step">6장</span>저장소를 바꾸면 무엇이 달라질까요?</h2>
+<p>로컬에서 Docker로 DB를 띄울 때 데이터를 어디에 두는지는 보통 깊이 생각하지 않아요. 같은 실험을 세 곳에서 돌려 봤어요.</p>
+<ul>
+  <li><b>named volume</b> — Docker가 관리하는 VM 안 디스크예요. 이 노트의 다른 실험은 모두 여기서 했어요.</li>
+  <li><b>bind mount</b> — 맥의 폴더를 컨테이너에 붙였어요. 파일 요청이 VM 밖 맥으로 건너가요.</li>
+  <li><b>tmpfs</b> — 메모리예요. 디스크에 아무것도 남지 않아요.</li>
+</ul>
+
+<h3><span class="step">질문</span></h3>
+<p>버퍼 풀 64MB에 UUIDv4 80만 행을 넣어요. 저장소만 바꾸면 무엇이 달라질까요?</p>
+<div class="choices" id="p6">
+  <button data-v="all">모두 달라져요 — 페이지 수도 시간도</button>
+  <button data-v="time">시간만 달라져요</button>
+  <button data-v="none">거의 안 달라져요</button>
+</div>
+<p class="readout" id="p6n">하나를 골라 두면, 뒤에서 실제 결과와 비교해 드려요.</p>
+
+
+<div class="reveal" id="r6">
+  <div class="kicker">④ UUIDv4 80만 행 적재, named volume → tmpfs <span class="tag real">실측 · 1회</span></div>
+  <div class="big"><span class="bad" id="r6v"></span></div>
+  <p data-verdict></p>
+</div>
+
+<div class="multiples">
+  <figure>
+    <h3>named volume</h3>
+    <p class="sub">VM 안 디스크</p>
+    <div class="result"><div><strong id="sV"></strong>④ 80만 행 <span class="tag real">실측</span></div></div>
+    <p class="cost" id="sVc"></p>
+  </figure>
+  <figure>
+    <h3>bind mount</h3>
+    <p class="sub">맥의 폴더</p>
+    <div class="result"><div><strong id="sB"></strong>④ 80만 행 <span class="tag real">실측</span></div></div>
+    <p class="cost" id="sBc"></p>
+  </figure>
+  <figure>
+    <h3>tmpfs</h3>
+    <p class="sub">메모리</p>
+    <div class="result"><div><strong id="sT"></strong>④ 80만 행 <span class="tag real">실측</span></div></div>
+    <p class="cost" id="sTc"></p>
+  </figure>
+</div>
+<p><b>그대로인 것</b>은 구조예요. 분할 수 · 파일 크기는 세 곳이 같았어요. 페이지가 어떻게 나뉘고 얼마나 차는지는 InnoDB 안에서 정해지거든요. 1장의 채움과 2장의 읽기 계산은 다른 장치로 옮겨 말해도 돼요. 행당 바이트는 10 ~ 20% 달라졌어요.</p>
+<p><b>달라지는 것</b>은 시간이에요. 5장에서 본 것처럼 ④의 시간은 대부분 fsync인데, 저장소가 바꾸는 게 바로 fsync 한 번의 값이에요. tmpfs에서는 fsync가 메모리 안에서 끝나서 2장의 "무너짐"이 거의 안 보여요. tmpfs로 띄운 테스트 DB에서는 무작위 PK의 문제를 놓쳐요.</p>
+<p>bind mount가 named volume보다 빨랐던 것도 조심해요. bind의 fsync는 맥으로 건너가는 다른 길로 가는데, 그 길이 맥 SSD의 캐시까지 비우는지는 확인하지 못했어요(<a href="../durability/concept.md#11-컨테이너--vm-위의-fsync--flush는-어디서-멈추나">내구성 노트 11절</a>). <b>빠르다고 더 안전한 건 아니에요.</b></p>
+<figure>
+  <table id="t6"></table>
+  <figcaption>옮겨도 되는 값과 안 되는 값이에요. <span class="tag real">실측 · 1회</span></figcaption>
+</figure>
+<p class="small muted"><b>실무에서는</b> — 남이 잰 DB 숫자를 볼 때는 데이터를 어디에 뒀는지, flush 방식이 무엇인지, 표가 버퍼 풀보다 큰지부터 물어요. 로컬에서 PK를 비교한다면 named volume에 <code>O_DIRECT</code>, 버퍼 풀을 작게 줘서 표가 넘치게 하는 편이 서버의 모양에 가까워요.</p>
+
+<!-- 7장 -->
+<h2 id="pg" data-short="PostgreSQL"><span class="step">7장</span>PostgreSQL에서도 무작위 PK가 아플까요?</h2>
+<p>PostgreSQL은 표를 PK 순서로 저장하지 않아요. 행은 <b>힙</b>이라는 파일에 들어온 순서대로 붙고, PK는 그 행을 가리키는 별도의 인덱스예요. 그래서 무작위 PK여도 표 자체는 흩어지지 않고, 무작위인 건 PK 인덱스뿐이에요.</p>
+<div class="multiples cols-2">
+  <figure>
+    <h3>PK 인덱스 채움</h3>
+    <p class="sub">100만 행, <code>pgstatindex</code></p>
+    <div id="bPgDen"></div>
+  </figure>
+  <figure>
+    <h3>행 하나당 WAL</h3>
+    <p class="sub">10만 행마다 체크포인트</p>
+    <div id="bPgWal"></div>
+  </figure>
+</div>
+<p>인덱스는 InnoDB와 같은 모양이에요. v4는 72%로 무작위 채움 근처, 시간순은 90%예요(PostgreSQL은 순서대로 채울 때 10%를 일부러 비워 둬요). 표(힙)는 PK와 상관없이 150 ~ 159MB로 같았어요.</p>
+<p>WAL(PostgreSQL의 redo 로그)은 v4에서 행당 157바이트 더 많았어요. PostgreSQL은 체크포인트 뒤 처음 고치는 페이지를 <b>통째로</b> WAL에 써요. 무작위 PK는 고치는 인덱스 페이지가 많으니 통째로 쓰는 페이지도 많아요. InnoDB의 doublewrite에 해당하는 비용이 WAL 쪽에 나타난 거예요. <span class="tag real">실측 · 1회</span></p>
+<p class="small muted">이 실험은 인덱스(37MB)가 메모리에 들어가는 크기라서 시간 차이는 작았어요(9.5초 대 12.0초). 인덱스가 메모리를 넘치게 하는 실험은 하지 않았어요.</p>
+
+<!-- 정리 -->
+<h2 id="end" data-short="정리"><span class="step">정리</span>세 줄로</h2>
+<ul class="take">
+  <li><b>InnoDB의 PK는 시간순으로 늘어나는 값으로.</b> auto_increment · 시간순 BIGINT · UUIDv7. UUID가 꼭 필요하면 <code>BINARY(16)</code>에 v7을 넣어요. v4와 <code>CHAR(36)</code>은 피해요.</li>
+  <li><b>무작위 PK의 비용은 "표 ÷ 버퍼 풀"이 정해요.</b> 메모리에 들어가는 동안은 PK 인덱스 1.7배 정도지만, 넘치면 페이지를 읽고 내보내는 일이 생겨 쓴 바이트가 20배 넘게 돼요. 얼마나 느려지는지는 fsync 비용과 doublewrite 설정이 정해요(이 장치에서 21분의 1 또는 4.6분의 1).</li>
+  <li><b>숫자는 장치를 함께 봐요.</b> 저장소 · flush 방식 · doublewrite가 시간은 크게 바꾸고 구조는 안 바꿔요. JPA에서 id를 직접 넣으면 <code>Persistable</code>을 잊지 말아요.</li>
+</ul>
+<details><summary>그림이 보여 주는 것과 안 보여 주는 것</summary>
+  <p>결론에 쓰는 숫자는 <span class="tag real">실측</span> 표시가 붙은 것뿐이에요.</p>
+  <ul>
+    <li><b>1장 페이지 그림</b> — 페이지 하나에 10행, 360행으로 줄인 모형이에요. 무작위 쪽은 늘 반으로 나누고, 늘어나는 쪽은 늘 오른쪽에 새 페이지를 열게 단순화했어요. 그래서 모형의 채움은 실측(92% · 65%)과 같지 않아요. 보여 주는 건 "왜 덜 차나"예요.</li>
+    <li><b>2장 칸 그림</b> — 버퍼 풀 안 페이지를 무작위로 흩어 그렸어요. 실제로는 최근에 쓴 페이지가 남기 쉬워요. 계산(1 − 1/r)은 버퍼 풀 안 PK 페이지 수를 실험 끝에 한 번 센 값으로 냈어요.</li>
+    <li><b>2장 곡선</b> — 8.0 기본 doublewrite 설정(묶음 4장)으로 잰 값이에요. 이 장치는 fsync가 비싸고 읽기가 싸서(맥의 캐시일 수 있어요), 다른 장치에서는 깊이가 달라요. 시간순 셋이 그대로라는 건 읽기와 내보내기가 거의 없어서라 장치와 상관없어요.</li>
+    <li><b>반복 횟수</b> — 2장 곡선과 5장 doublewrite · 묶음 128장 · 끔은 3회, 묶음 4장(90만 행)은 1회, 1장은 시드를 바꿔 2회, 3 · 4 · 6 · 7장과 5장의 flush 방식 · 커밋은 1회예요.</li>
+    <li><b>6장</b> — bind mount · tmpfs는 맥 위 Docker의 특성이에요. 리눅스 서버의 Docker는 bind mount도 같은 디스크라 이런 차이가 없을 수 있어요.</li>
+  </ul>
+</details>
+<details><summary>실험 환경 · 출처</summary>
+  <p>MacBook Pro 2018 (Intel i5-8259U, RAM 8GB, macOS 15.8.3) · JDK 21.0.10 · Spring Boot 3.5.15 · Hibernate 6.6.53 · Connector/J 9.7.0 · MySQL 8.0.46 · PostgreSQL 18.4 (Docker · OrbStack). 측정일 2026-12-12. MySQL은 <code>O_DIRECT</code> · change buffer 끔 · binlog 끔 등으로 고정했어요. 이유는 <a href="concept.md#2-6-실험-장치와-고정한-설정">노트 2-5절</a>에 있어요.</p>
+  <p>참고 자료는 <a href="concept.md#12-참고-자료">노트 12절</a>에 있어요.</p>
+</details>
+<div class="links"><a class="chip" href="concept.md">노트 본문 (concept)</a><a class="chip" href="runbook.md">실험 따라 하기 (runbook)</a></div>
+</main>
+<script src="../../visual-kit/kit.js"></script>
+<script>
+'use strict';
+// -- 실측 (concept.md) --
+const M = {
+  structure: [ // 3절 (시드 29): 이름, 넣기 초, PK 리프, PK 채움 %, PK MB, 보조 MB, 파일 MB
+    ['① auto_increment', 24.5, 9435, 92, 148, 37, 196],
+    ['② 시간순 BIGINT', 24.9, 9435, 92, 148, 37, 196],
+    ['③ UUIDv7', 27.5, 10001, 92, 157, 47, 216],
+    ['④ UUIDv4', 30.4, 14114, 65, 254, 47, 312],
+    ['⑤ UUIDv4 문자열', 32.4, 15996, 65, 288, 79, 380],
+  ],
+  knee: { // 4-2절: 15만 행마다 행/초 (3회 중앙값)
+    rows: [15, 30, 45, 60, 75, 90, 105, 120, 135, 150],
+    ai: [47131, 46701, 45096, 45783, 40127, 44484, 45916, 45889, 45810, 45919],
+    v7: [41527, 41199, 41039, 38272, 38903, 40241, 41081, 38359, 41571, 37340],
+    v4: [33854, 14952, 3736, 2088, 1733, 1601],
+    pred: [ // 4-3절: 넣은 행(만), r, 예측, 실측
+      [30, 1.11, 0.10, 0.08], [45, 1.68, 0.41, 0.32], [60, 2.22, 0.55, 0.50], [75, 2.78, 0.64, 0.60], [90, 3.36, 0.70, 0.68],
+    ],
+  },
+  bytes: [ // 4-4절: 이름, redo, 데이터 페이지, doublewrite, 디스크 합계 (3회 중앙값)
+    ['① auto_increment', 198, 178, 176, 751],
+    ['③ UUIDv7', 206, 188, 185, 789],
+    ['④ UUIDv4', 372, 8460, 7803, 18753],
+  ],
+  threads: { // 5절: 채움 % (1회)
+    '1': { ai: 92, v7: 92, v4: 65 },
+    '4': { ai: 86, v7: 70, v4: 65 },
+    '8': { ai: 83, v7: 64, v4: 65 },
+  },
+  jpa: [ // 6-1절: 방식, 초, 서버 SELECT
+    ['① IDENTITY', 53.1, 0],
+    ['④ @UuidGenerator(RANDOM)', 5.2, 2000],
+    ['③ v7 직접', 45.6, 102000],
+    ['③ v7 직접 + Persistable', 4.6, 2000],
+    ['② 시간순 BIGINT + Persistable', 4.1, 2000],
+  ],
+  dw: { // 7-2절: 설정별 [중앙값, 최소, 최대] 초 (3회), fsync/1천 행 (2 · 3회차 평균)
+    ON: { t: [212.6, 197.5, 231.0], f: 182 },
+    DETECT_ONLY: { t: [211.5, 201.1, 220.0], f: 182 },
+    OFF: { t: [40.4, 39.4, 41.9], f: 8.7 },
+  },
+  dwPages: [ // 4-6절: 이름, 90만 행 초 [중앙값, 최소, 최대], 데이터 파일 fsync/1천 행
+    ['묶음 4장 (8.0 기본)', 315.1, 315.1, 315.1, 127],
+    ['묶음 128장 (8.4 기본)', 67.0, 66.6, 67.5, 5],
+    ['doublewrite 끔', 49.5, 49.4, 50.1, 3],
+  ],
+  flushA: { fsync: 266, odirect: 38 }, // 7-1절: ④ 끝의 페이지 캐시 MB
+  storage: { // 8-2절: 커밋 p50 µs, ④ 적재 초, ④ 분할, 파일 MB, redo B/행
+    volume: { commit: 1784, load: 226.0, splits: 11400, file: 216, redo: 363 },
+    bind: { commit: 819, load: 69.3, splits: 11379, file: 216, redo: 347 },
+    tmpfs: { commit: 374, load: 19.5, splits: 11302, file: 216, redo: 327 },
+  },
+  pg: [ // 9절: 이름, 밀도 %, WAL B/행
+    ['① bigserial', 90, 249],
+    ['④ gen_random_uuid()', 72, 406],
+    ['③ uuidv7()', 90, 264],
+  ],
+};
+const C = Kit.C;
+const $ = Kit.$;
+const $$ = Kit.$$;
+
+function table(sel, head, rows) {
+  const t = $(sel);
+  t.innerHTML = '<thead><tr>' + head.map((h, i) => `<th${i ? ' class="r"' : ''}>${h}</th>`).join('') + '</tr></thead><tbody>'
+    + rows.map((r) => '<tr>' + r.map((c, i) => `<td${i ? ' class="r"' : ''}>${typeof c === 'number' ? Kit.num(c, c % 1 ? 1 : 0) : c}</td>`).join('') + '</tr>').join('') + '</tbody>';
+}
+function rng(seed) { // mulberry32 — 모형이 매번 같은 그림을 그리게
+  let a = seed >>> 0;
+  return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+
+// ---------- 1장 · 페이지 분할 모형 ----------
+const CAP = 10, TOTAL = 360, MAXP = 64;
+class Leaves {
+  constructor(seq, seed) { this.seq = seq; this.r = rng(seed); this.pages = [[]]; this.n = 0; }
+  insert() {
+    const k = this.seq ? this.n : this.r();
+    this.n++;
+    let i = this.pages.length - 1;
+    while (i > 0 && this.pages[i][0] > k) i--;
+    const p = this.pages[i];
+    if (p.length < CAP) { p.push(k); p.sort((a, b) => a - b); return; }
+    if (this.seq && i === this.pages.length - 1 && k > p[p.length - 1]) { this.pages.push([k]); return; }
+    const right = p.splice(CAP / 2);
+    (k < right[0] ? p : right).push(k);
+    p.sort((a, b) => a - b); right.sort((a, b) => a - b);
+    this.pages.splice(i + 1, 0, right);
+  }
+  fill() { return this.n / (this.pages.length * CAP); }
+}
+function splitLayout(W) {
+  const lw = 0, cw = W < 420 ? 12 : 15, per = Math.max(10, Math.floor(W / cw));
+  const lines = Math.ceil(MAXP / per);
+  return { lw, cw, per, lines, blockH: 22 + lines * 30 };
+}
+const split = new Kit.Stage('#split', {
+  dt: 0.025, rate: 1,
+  init() { this.a = new Leaves(true, 1); this.b = new Leaves(false, 29); },
+  step() { for (let j = 0; j < 2 && this.a.n < TOTAL; j++) { this.a.insert(); this.b.insert(); } },
+  done() { return this.a.n >= TOTAL; },
+  height(W) { return splitLayout(W).blockH * 2 + 8; },
+  draw(g, W) {
+    const L = splitLayout(W);
+    const block = (s, y0, color, name) => {
+      Kit.text(g, `${name} — 페이지 ${s.pages.length}장 · 평균 채움 ${Math.round(100 * s.fill())}%`, 0, y0 + 13, W, 13, 600);
+      s.pages.forEach((p, i) => {
+        const x = L.lw + (i % L.per) * L.cw, y = y0 + 22 + Math.floor(i / L.per) * 30, w = L.cw - 3, h = 26;
+        g.fillStyle = C.surface2; g.fillRect(x, y, w, h);
+        g.fillStyle = color; const fh = h * p.length / CAP; g.fillRect(x, y + h - fh, w, fh);
+        g.strokeStyle = C.line; g.lineWidth = 1; g.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+      });
+    };
+    block(this.a, 0, C.c1, '늘어나는 PK');
+    block(this.b, L.blockH + 8, C.c2, '무작위 PK');
+    this.say(`${this.a.n} / ${TOTAL}행 넣음`);
+  },
+  onEnd() { q1.reveal('#r1', `①처럼 늘어나는 PK는 92%, UUIDv4는 <b>65%</b>였어요. 같은 행을 담는 데 리프 페이지가 1.5배(④ ÷ ①) 필요해요.`); },
+});
+const q1 = Kit.predict('#p1', { answer: '65', note: '#p1n', picked: '좋아요. 아래 그림을 재생해 봐요.' });
+$('#r1v').textContent = '92% → 65%';
+Kit.bars('#bSize', M.structure.map((r) => ({ label: r[0], value: r[4], color: r[3] < 80 ? 'bad' : 'c1', text: `${r[4]}MB · ${r[3]}%`, hl: r[0].startsWith('④') })), { max: 300 });
+table('#t1', ['PK', '넣기(초)', 'PK 리프', 'PK 채움', 'PK(MB)', '보조(MB)', '파일(MB)'], M.structure.map((r) => [r[0], r[1], r[2], r[3] + '%', r[4], r[5], r[6]]));
+
+// ---------- 2장 · 버퍼 풀의 벽 ----------
+const K = M.knee;
+Kit.line('#kneeLine', [
+  { color: 'c1', points: K.rows.map((x, i) => [x, K.ai[i]]) },
+  { color: 'ok', points: K.rows.map((x, i) => [x, K.v7[i]]) },
+  { color: 'bad', points: K.v4.map((y, i) => [K.rows[i], y]) },
+], { height: 240, xLabel: '넣은 행 (만)', yLabel: '행/초', yMin: 0, yMax: 50000, xTicks: [15, 30, 60, 90, 120, 150], fmtY: (v) => Kit.num(v / 10000, v % 10000 ? 1 : 0) + '만', label: '넣은 행 수에 따른 초당 행 수' });
+const q2 = Kit.predict('#p2', { answer: 'tenth', note: '#p2n', picked: '좋아요. 결과를 열어 볼게요.' });
+$$('#p2 button').forEach((b) => b.addEventListener('click', () => q2.reveal('#r2', `표가 버퍼 풀을 넘자마자 꺾여서, 90만 행 즈음에는 처음의 <b>21분의 1</b>이었어요. 세 번 모두 같은 모양이었어요. 늘어나는 PK 셋(①②③)은 끝까지 디스크 읽기가 0이었어요.`)));
+$('#r2v').textContent = `${Kit.num(K.v4[0])} → ${Kit.num(K.v4[5])}`;
+const kR = Kit.knob('#kR', { digits: 1, onChange: () => bpView.redraw() });
+const bpView = Kit.canvas('#bp', (g, W) => {
+  const r = kR.value, inBp = 24, n = Math.round(inBp * Math.max(r, 1));
+  const cell = W < 420 ? 13 : 16, per = Math.floor(W / cell);
+  const pick = rng(7); const order = [...Array(n).keys()].map((i) => [pick(), i]).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
+  const inside = new Set(order.slice(0, Math.min(n, inBp)));
+  for (let i = 0; i < n; i++) {
+    const x = (i % per) * cell, y = 22 + Math.floor(i / per) * cell;
+    g.fillStyle = inside.has(i) ? C.c1 : C.surface2; g.fillRect(x, y, cell - 3, cell - 3);
+    if (!inside.has(i)) { g.strokeStyle = C.line; g.strokeRect(x + 0.5, y + 0.5, cell - 4, cell - 4); }
+  }
+  const miss = r <= 1 ? 0 : 1 - 1 / r;
+  Kit.text(g, r <= 1 ? '표가 버퍼 풀에 다 들어가요 — 디스크 읽기 확률 0' : `리프 ${n}장 중 ${inBp}장만 버퍼 풀에 — 디스크 읽기 확률 1 − 1/${r.toFixed(1)} = ${miss.toFixed(2)}`, 0, 14, W, 13, 600);
+}, { height: (W) => 22 + Math.ceil(120 / Math.floor(W / (W < 420 ? 13 : 16))) * (W < 420 ? 13 : 16) + 4 });
+table('#t2', ['넣은 행', 'r', '계산 1 − 1/r', '실측 읽기/행'], K.pred.map((p) => [`${p[0]}만`, p[1].toFixed(2), p[2].toFixed(2), p[3].toFixed(2)]));
+Kit.bars('#bBytes', M.bytes.map((r) => ({
+  label: r[0], value: r[4], hl: r[0].startsWith('④'), text: `${Kit.num(r[4])}B`,
+  parts: [{ value: r[1], color: 'c1' }, { value: r[2], color: 'wait' }, { value: r[3], color: 'c2' }, { value: r[4] - r[1] - r[2] - r[3], color: 'quiet' }],
+})), { max: 20000 });
+
+// ---------- 3장 · 동시에 ----------
+const q3 = Kit.predict('#p3', { answer: 'v4', note: '#p3n', picked: '좋아요. 아래 그림에서 스레드 1 · 4도 눌러 봐요.' });
+function threadRows(t) {
+  const d = M.threads[t];
+  return [
+    { label: '① auto_increment', value: d.ai, color: 'c1', text: d.ai + '%' },
+    { label: '③ UUIDv7', value: d.v7, color: d.v7 < 80 ? 'bad' : 'ok', text: d.v7 + '%', hl: true },
+    { label: '④ UUIDv4', value: d.v4, color: 'quiet', text: d.v4 + '%' },
+  ];
+}
+const bT = Kit.bars('#bThreads', threadRows('1'), { max: 100 });
+Kit.seg('#tSeg', {
+  onChange(v) {
+    bT.update(threadRows(v));
+    if (v === '8') q3.reveal('#r3', `스레드 8개면 UUIDv7이 <b>64%</b>로, 처음부터 무작위인 UUIDv4(65%)와 거의 같아졌어요. auto_increment는 83%까지만 떨어졌어요. 1,000행 묶음마다 번호를 한꺼번에 받아서 묶음 안은 순서대로거든요.`);
+  },
+});
+$$('#p3 button').forEach((b) => b.addEventListener('click', () => { $$('#tSeg button')[2].click(); }));
+$('#r3v').textContent = `${M.threads['1'].v7}% → ${M.threads['8'].v7}%`;
+
+// ---------- 4장 · JPA ----------
+const q4 = Kit.predict('#p4', { answer: '100000', note: '#p4n', picked: '좋아요. 결과를 열어 볼게요.' });
+$$('#p4 button').forEach((b) => b.addEventListener('click', () => q4.reveal('#r4', `저장 하나마다 SELECT가 하나씩, 10만 번이 더 나갔어요. 그리고 배치마다 하나씩 2,000번이 따로 있었어요(아래 펼침). 걸린 시간은 45.6초로, <code>Persistable</code>을 붙인 같은 엔티티(4.6초)의 10배였어요.`)));
+$('#r4v').textContent = Kit.num(M.jpa[2][2]);
+Kit.bars('#bJpa', M.jpa.map((r) => ({ label: r[0], value: r[1], color: r[1] > 20 ? 'bad' : 'ok', text: `${r[1]}초`, hl: r[0] === '③ v7 직접' })), { max: 60 });
+
+// ---------- 5장 · doublewrite · flush ----------
+const DW = M.dw, DWK = ['ON', 'DETECT_ONLY', 'OFF'];
+Kit.bars('#bDwPages', M.dwPages.map((r) => ({ label: r[0], value: r[1], lo: r[2], hi: r[3], color: r[1] > 100 ? 'bad' : 'ok', text: `${Kit.num(r[1], 1)}초 · fsync ${r[4]}번` })), { max: 340 });
+const q5 = Kit.predict('#p5', { answer: 'fifth', note: '#p5n', picked: '좋아요. 결과를 열어 볼게요.' });
+$$('#p5 button').forEach((b) => b.addEventListener('click', () => q5.reveal('#r5', `디스크에 쓴 바이트는 절반 아래로 줄었는데, 시간은 <b>5분의 1</b> 아래로 줄었어요. 세 번 모두 그랬어요. 그런데 이건 doublewrite 자체보다 MySQL 8.0의 기본 설정 탓이 컸어요(아래).`)));
+$('#r5v').textContent = `${Kit.num(DW.ON.t[0], 1)}초 → ${Kit.num(DW.OFF.t[0], 1)}초`;
+Kit.bars('#bDwTime', DWK.map((k) => ({ label: k, value: DW[k].t[0], lo: DW[k].t[1], hi: DW[k].t[2], color: k === 'OFF' ? 'ok' : 'c2', text: `${Kit.num(DW[k].t[0], 1)}초` })), { max: 260 });
+Kit.bars('#bDwFsync', DWK.map((k) => ({ label: k, value: DW[k].f, color: k === 'OFF' ? 'ok' : 'c2', text: Kit.num(DW[k].f, 1) })), { max: 200 });
+$('#fFs').textContent = `${M.flushA.fsync}MB`;
+$('#fOd').textContent = `${M.flushA.odirect}MB`;
+
+// ---------- 6장 · 저장소 ----------
+const ST = M.storage;
+const q6 = Kit.predict('#p6', { answer: 'time', note: '#p6n', picked: '좋아요. 결과를 열어 볼게요.' });
+$$('#p6 button').forEach((b) => b.addEventListener('click', () => q6.reveal('#r6', `같은 행, 같은 설정인데 걸린 시간이 <b>11.6배</b> 달랐어요. 그런데 분할 수와 파일 크기는 세 곳이 거의 같았어요.`)));
+$('#r6v').textContent = `${Kit.num(ST.volume.load, 1)}초 → ${Kit.num(ST.tmpfs.load, 1)}초`;
+[['sV', 'volume'], ['sB', 'bind'], ['sT', 'tmpfs']].forEach(([id, k]) => {
+  $('#' + id).textContent = `${Kit.num(ST[k].load, 1)}초`;
+  $('#' + id + 'c').innerHTML = `분할 ${Kit.num(ST[k].splits)}번 · 파일 ${ST[k].file}MB<br>(따로 잰 한 행 커밋 ${Kit.num(ST[k].commit / 1000, 2)}ms)`;
+});
+table('#t6', ['값', 'named volume', 'bind mount', 'tmpfs'], [
+  ['④ 분할 수 (그대로)', ST.volume.splits, ST.bind.splits, ST.tmpfs.splits],
+  ['④ 파일 크기 MB (그대로)', ST.volume.file, ST.bind.file, ST.tmpfs.file],
+  ['④ redo B/행 (10% 안쪽)', ST.volume.redo, ST.bind.redo, ST.tmpfs.redo],
+  ['④ 적재 초 (달라짐)', ST.volume.load, ST.bind.load, ST.tmpfs.load],
+  ['커밋 p50 µs (달라짐)', ST.volume.commit, ST.bind.commit, ST.tmpfs.commit],
+]);
+
+// ---------- 7장 · PostgreSQL ----------
+Kit.bars('#bPgDen', M.pg.map((r) => ({ label: r[0], value: r[1], color: r[1] < 80 ? 'bad' : 'c1', text: r[1] + '%' })), { max: 100 });
+Kit.bars('#bPgWal', M.pg.map((r) => ({ label: r[0], value: r[2], color: r[2] > 300 ? 'bad' : 'c1', text: r[2] + 'B' })), { max: 450 });
+</script>
+</body>
+</html>

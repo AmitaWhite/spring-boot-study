@@ -197,3 +197,19 @@ tasks.register('replicationLab', JavaExec) {
 		args project.property('args').toString().split(' ')
 	}
 }
+
+// docs/notes/write-path 실습 — PK 설계 · 페이지 분할 · 쓰기 증폭 · flush_method
+//   실험마다 MySQL 컨테이너(pk-lab, 3314)를 새로 띄우고 지운다 (docker 필요, 이미 받아 둔 이미지만)
+//   ./gradlew -q writePathLab -Pscenario=structure
+tasks.register('writePathLab', JavaExec) {
+	group = 'notes'
+	description = 'docs/notes/write-path 의 쓰기 경로 실험을 실행한다 (-Pscenario=...)'
+	classpath = sourceSets.main.runtimeClasspath
+	mainClass = 'com.example.demo.notes.writepath.WritePathLab'
+	javaLauncher = javaToolchains.launcherFor(java.toolchain)
+	args "--wp.scenario=${providers.gradleProperty('scenario').getOrElse('structure')}"
+	// 그 밖의 설정: -Pargs='--wp.rows=600000 --wp.kinds=ai,v4'
+	if (project.hasProperty('args')) {
+		args project.property('args').toString().split(' ')
+	}
+}
