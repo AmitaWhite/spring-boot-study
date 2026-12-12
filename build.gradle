@@ -29,6 +29,8 @@ dependencies {
 	runtimeOnly 'com.h2database:h2'
 	// docs/notes/transactions: Spring 실험을 MySQL 로도 돌려 보기 (txmysql 프로필에서만 쓴다)
 	runtimeOnly 'com.mysql:mysql-connector-j'
+	// docs/notes/replication: 커밋 응답에 실린 GTID 를 꺼내려고 Connector/J 클래스를 직접 쓴다 (같은 jar, 새 다운로드 없음)
+	compileOnly 'com.mysql:mysql-connector-j'
 	implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
 
 	// docs/notes/thread-model: MVC와 비교할 WebFlux 앱(ReactiveThreadsApplication)용.
@@ -175,6 +177,22 @@ tasks.register('dualWriteLab', JavaExec) {
 		args "--spring.profiles.include=dw${project.property('db')}"
 	}
 	// 그 밖의 설정: -Pargs='--dw.trials=40'
+	if (project.hasProperty('args')) {
+		args project.property('args').toString().split(' ')
+	}
+}
+
+// docs/notes/replication 실습 — 복제 지연 · readOnly 라우팅 · 완화책의 비용
+//   (cd docs/notes/replication && docker compose up -d)
+//   ./gradlew -q replicationLab -Pscenario=stale
+tasks.register('replicationLab', JavaExec) {
+	group = 'notes'
+	description = 'docs/notes/replication 의 복제 지연 실험을 실행한다 (-Pscenario=...)'
+	classpath = sourceSets.main.runtimeClasspath
+	mainClass = 'com.example.demo.notes.replication.ReplicationLab'
+	javaLauncher = javaToolchains.launcherFor(java.toolchain)
+	args "--rp.scenario=${providers.gradleProperty('scenario').getOrElse('stale')}"
+	// 그 밖의 설정: -Pargs='--rp.reps=5'
 	if (project.hasProperty('args')) {
 		args project.property('args').toString().split(' ')
 	}

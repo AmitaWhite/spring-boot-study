@@ -1,0 +1,44 @@
+# 복제 지연 실습 환경 — docs/notes/replication
+#
+#   docker compose up -d          원본 · 레플리카 띄우기 (처음엔 초기화에 30초~1분)
+#   ./gradlew -q replicationLab -Pscenario=stale   (프로젝트 루트에서)
+#   docker compose down -v        내리고 데이터까지 지우기
+#
+# 원본(source) 한 대와 레플리카(replica) 한 대. GTID 를 켠 비동기 복제다.
+# 레플리카는 init/replica.sql 로 처음 뜰 때 원본에 붙는다.
+services:
+  source:
+    image: mysql:8.0
+    container_name: rp-source
+    environment:
+      # 로컬 실습 전용 비밀번호. 실제 서버에는 절대 이렇게 두지 않는다.
+      MYSQL_ROOT_PASSWORD: rp
+      MYSQL_DATABASE: rp
+      TZ: Asia/Seoul
+    command:
+      - --server-id=1
+      - --gtid-mode=ON
+      - --enforce-gtid-consistency=ON
+    ports:
+      # 3307~3310 은 다른 노트가 쓴다
+      - "3311:3306"
+    volumes:
+      - ./init/source.sql:/docker-entrypoint-initdb.d/source.sql:ro
+    mem_limit: 1g
+  replica:
+    image: mysql:8.0
+    container_name: rp-replica
+    environment:
+      MYSQL_ROOT_PASSWORD: rp
+      TZ: Asia/Seoul
+    command:
+      - --server-id=2
+      - --gtid-mode=ON
+      - --enforce-gtid-consistency=ON
+    ports:
+      - "3312:3306"
+    volumes:
+      - ./init/replica.sql:/docker-entrypoint-initdb.d/replica.sql:ro
+    depends_on:
+      - source
+    mem_limit: 1g

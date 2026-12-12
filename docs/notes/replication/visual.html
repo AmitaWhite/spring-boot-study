@@ -1,0 +1,525 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>복제 지연 — readOnly = true가 약속하지 않는 것</title>
+<link rel="stylesheet" href="../../visual-kit/kit.css">
+<style>
+  .flow { width: 100%; max-width: 560px; display: block; margin: 0 auto; }
+  .flow text { font-size: 13px; }
+  .flow .st { font-weight: 700; }
+  .flow .sm { font-size: 12px; }
+</style>
+</head>
+<body>
+<main>
+
+<header class="cover">
+  <h1>복제 지연<br>readOnly = true가 약속하지 않는 것</h1>
+  <p class="lede">조회가 많아지면 DB를 둘로 나눠요. 쓰기는 <b>원본</b>에, 읽기는 원본을 베끼는 <b>레플리카</b>에 보내요. 그런데 레플리카는 원본을 <b>조금 늦게</b> 따라와요. "방금 저장했는데 안 보여요"가 여기서 나와요. 그 "조금"을 MySQL 두 대로 직접 재 봐요.</p>
+  <nav class="chips" data-auto></nav>
+  <p class="readtime" data-readtime></p>
+  <p class="small muted">모든 실험은 MacBook Pro 2018 한 대에서 했어요. MySQL 8.0 원본과 레플리카를 Docker로 띄웠고, 둘 다 같은 VM 안이라 서버 사이 네트워크 지연은 거의 0이고, 노트북 SSD 하나를 나눠 써요. 그래서 ms 숫자는 이 장치의 값이에요. 운영에서는 네트워크 때문에 더 길 수도, 디스크가 따로라서 더 짧을 수도 있어요. 모든 실험을 3회 반복했어요.</p>
+</header>
+
+<!-- 1장 -->
+<h2 id="routing" data-short="라우팅"><span class="step">1장</span>readOnly 조회는 정말 레플리카로 갈까요?</h2>
+<p>Spring에서 조회를 레플리카로 보내는 흔한 방법은 "트랜잭션이 readOnly면 레플리카, 아니면 원본"이라는 규칙을 DataSource(커넥션을 내주는 창구)에 넣는 거예요. <code>AbstractRoutingDataSource</code>를 상속해서, 커넥션을 달라고 할 때 지금 트랜잭션이 readOnly인지 보고 골라요.</p>
+<pre>protected Object determineCurrentLookupKey() {
+    return TransactionSynchronizationManager
+            .isCurrentTransactionReadOnly() ? "replica" : "source";
+}</pre>
+
+<h3><span class="step">질문</span></h3>
+<p>이렇게 만든 DataSource를 <code>JpaTransactionManager</code>에 그대로 붙였어요. <code>@Transactional(readOnly = true)</code> 메서드를 10번 부르면, 몇 번이 레플리카에서 돌까요?</p>
+<div class="choices" id="p1">
+  <button data-v="10">10번 모두 레플리카예요</button>
+  <button data-v="5">반쯤이에요</button>
+  <button data-v="0">한 번도 안 가요</button>
+</div>
+<p class="readout" id="p1n">하나를 골라 두면, 뒤에서 실제 결과와 비교해 드려요.</p>
+
+<h3><span class="step">장면</span>커넥션은 언제 잡힐까요</h3>
+<p>트랜잭션을 시작하는 순서를 단계로 넘겨 보세요. 위는 라우팅만 붙인 조립, 아래는 그것을 <code>LazyConnectionDataSourceProxy</code>로 한 번 감싼 조립이에요.</p>
+<figure id="f1">
+  <canvas id="cv1"></canvas>
+  <p class="small" id="s1"></p>
+  <figcaption>한 번의 메서드 호출을 순서대로 그렸어요. 보라 마름모가 readOnly 표시가 켜지는 순간이에요. 길이는 실제 비율이 아니에요. <span class="tag fig">그림</span></figcaption>
+</figure>
+
+<div class="reveal" id="r1">
+  <div class="kicker">라우팅만 붙인 조립, readOnly 메서드 10번 중 레플리카에서 돈 횟수 <span class="tag real">실측</span></div>
+  <div class="big"><span class="bad" id="r1v"></span></div>
+  <p data-verdict></p>
+</div>
+
+<h3><span class="step">비교</span>조립 세 가지, 경우 다섯 가지</h3>
+<p>메서드 안에서 <code>SELECT @@server_id</code>를 실행해 어디서 돌았는지 셌어요. 원본은 1, 레플리카는 2예요. 경우마다 10번씩이에요.</p>
+<table id="t1"></table>
+<p>(a)는 오류 없이 <b>원본으로만</b> 가요. 레플리카는 놀고 원본만 바빠요. 아무도 모르고 지나가기 쉬운 버그예요. 바깥이 쓰기 트랜잭션이면(③) 안쪽 readOnly는 바깥 커넥션을 그대로 써서 원본으로 가요. 오히려 안전해요.</p>
+
+<h3><span class="step">원리</span>레플리카에 써 버리면</h3>
+<p>④는 readOnly 안에서 쓰기 메서드를 부른 경우예요. (c)에서 쓰기를 막은 건 레플리카 서버의 <code>super_read_only</code> 설정 <b>하나</b>였어요. 이 설정을 끄고 한 번 더 해 봤어요.</p>
+<p>그 전에 하나만 알아 둬요. 레플리카는 원본이 적은 변경 일지(binlog)를 받아서 <b>같은 순서로 다시 실행</b>해요. 새 행의 번호(자동 증가 값)도 원본이 정한 번호를 그대로 따라 써요. 복제가 어떻게 건너가는지는 2장에서 더 봐요.</p>
+<ol class="rail">
+  <li class="done">레플리카에 INSERT — 성공해요</li>
+  <li class="done">레플리카에만 31번 행이 생겨요</li>
+  <li class="on">원본이 다음 행(31번)을 넣어요</li>
+  <li class="on">복제로 건너온 31번이 부딪혀요</li>
+</ol>
+<pre class="err" id="brk"></pre>
+<p class="small muted">실제 출력 그대로예요. <code>성공@2</code>는 "성공했고, 실행된 서버가 2번(레플리카)"이라는 뜻이에요.</p>
+<p>앱은 저장에 성공한 줄 알아요. 그리고 레플리카는 이 순간에 <b>얼어붙어요.</b> 원본에 쓰는 모든 것이 레플리카에 보이지 않는데, 레플리카는 읽기 요청에 계속 답해요. 조용히 점점 낡은 데이터를 내줘요.</p>
+<p class="small muted"><b>실무에서는</b> — 레플리카에는 <code>super_read_only = ON</code>을 걸어요. <code>read_only</code>는 관리자 권한(<code>SUPER</code> · <code>CONNECTION_ADMIN</code>) 계정을 못 막아요. 그리고 readOnly 트랜잭션 안에서 쓰기 메서드를 부르지 않아요.</p>
+<details><summary>④를 누가 막았나 · 재현</summary>
+  <p>(a) · (b)는 Connector/J 드라이버가 서버로 보내기 <b>전에</b> 막았어요(SQLState S1009, "Connection is read-only"). 트랜잭션 관리자가 커넥션에 <code>setReadOnly(true)</code>를 불렀기 때문이에요. (c)는 그 호출을 "레플리카 풀에서 꺼내라"는 뜻으로만 쓰고, 꺼낸 커넥션의 readOnly 설정은 건드리지 않아요(Spring 문서에도 그렇게 적혀 있어요). 그래서 드라이버는 통과시켰고, 서버가 오류 1290으로 막았어요.</p>
+  <p>재현은 <a href="runbook.md#3-routing--readonly-라우팅">런북 3절</a>이에요.</p>
+</details>
+
+<!-- 2장 -->
+<h2 id="stale" data-short="옛 값"><span class="step">2장</span>쓰고 바로 읽으면 보일까요?</h2>
+<p>MySQL은 기본으로 <b>비동기 복제</b>예요. 원본은 커밋을 binlog(변경 일지)에 적고 앱에 바로 "커밋됨"이라고 답해요. 레플리카는 그 일지를 받아 와서 <b>나중에</b> 자기 표에 반영해요.</p>
+<ol class="rail">
+  <li class="done">원본 커밋</li>
+  <li class="done">앱에 "커밋됨"</li>
+  <li class="rail-cut"><span>여기부터 레플리카</span></li>
+  <li class="on">binlog 받기 → relay log</li>
+  <li class="on">적용 · fsync · 커밋</li>
+  <li class="on">이제야 보여요</li>
+</ol>
+
+<h3><span class="step">질문</span></h3>
+<p>아무 부하도 없는 상태예요. 원본에 한 줄을 고치고, "커밋됨" 응답을 받자마자 레플리카에서 읽어요. 6,000번 하면 몇 번이 옛 값일까요?</p>
+<div class="choices" id="p2">
+  <button data-v="few">거의 없어요 — 쉬는 상태니까요</button>
+  <button data-v="half">절반쯤이에요</button>
+  <button data-v="all">거의 다예요</button>
+</div>
+<p class="readout" id="p2n">하나를 골라 두면, 뒤에서 실제 결과와 비교해 드려요.</p>
+
+<div class="reveal" id="r2">
+  <div class="kicker">쉬는 상태, 커밋 직후 레플리카 읽기에서 옛 값 <span class="tag real">실측 · 3회 합계</span></div>
+  <div class="big"><span class="bad" id="r2v"></span></div>
+  <p data-verdict></p>
+</div>
+
+<h3><span class="step">장면</span>몇 ms를 기다리면 될까요</h3>
+<p>커밋하고 Δ만큼 기다렸다가 레플리카를 <b>딱 한 번</b> 읽어요. Δ마다 1,000번씩, 세 번 했어요. 쓰기 부하는 원본에 초당 150건 INSERT를 함께 넣은 조건이에요.</p>
+<div class="controls">
+  <label for="dL">기다린 시간 Δ</label>
+  <input id="dL" type="range" min="0" max="6" step="1" value="2">
+  <output id="dLo" for="dL"></output>
+</div>
+<div class="multiples cols-2">
+  <figure>
+    <h3>쉬는 상태</h3>
+    <div class="result"><div><strong id="dIdle"></strong>옛 값 <span class="tag real">실측</span></div></div>
+  </figure>
+  <figure>
+    <h3>쓰기 부하 (초당 150건)</h3>
+    <div class="result"><div><strong id="dLoad"></strong>옛 값 <span class="tag real">실측</span></div></div>
+  </figure>
+</div>
+<figure>
+  <div class="legend">
+    <span class="sw line c1"></span><span><b class="c1">쉬는 상태</b></span>
+    <span class="sw line wait"></span><span><b class="wait">쓰기 부하</b></span>
+  </div>
+  <div id="curve"></div>
+  <figcaption>Δ 뒤에 읽었는데 옛 값인 비율(%)이에요. 점 하나가 3,000번이에요. <span class="tag real">실측 · 3회 합계</span></figcaption>
+</figure>
+<p>곡선은 가파르지만 <b>0이 되지 않아요.</b> 30ms를 기다려도 쉬는 상태에서 <span id="tailIdle"></span>, 부하에서 <span id="tailLoad"></span>가 옛 값이었어요. 그리고 부하가 곡선을 오른쪽으로 밀어요. 같은 10ms에서 <span id="tenMs"></span>예요. 지연은 고정값이 아니라 바쁜 정도에 따라 늘어나는 <b>대기</b>예요. (이 장치에서는 배경 쓰기가 두 서버가 함께 쓰는 디스크 · CPU도 바쁘게 해서, 레플리카만 바빠서인지는 가르지 못했어요.)</p>
+<p class="verdict">"N ms 기다렸다 읽기"는 해결책이 아니에요. 몇 ms면 되는지가 부하에 따라 달라지고, 어떤 값을 골라도 꼬리가 남아요.</p>
+<p class="small muted"><b>이 장치라서 더 그래요</b> — 쉬는 상태의 6ms는 대부분 레플리카가 커밋마다 디스크에 fsync하는 시간이었어요. 레플리카만 fsync를 늦추고 다시 재니(1회, 500번) 보이기까지 중앙값이 0.8ms로 줄었어요. 그래도 커밋 직후 첫 읽기는 41%가 옛 값이었어요. 곡선의 <b>위치</b>는 장치마다 다르지만, 바로 읽으면 옛 값일 수 있다는 건 같아요. <a href="concept.md#4-5-6ms는-어디서-오나--레플리카의-fsync">노트 4-5절</a></p>
+<details><summary>보이기까지 걸린 시간 · 풀지 못한 1~2ms</summary>
+  <p>다른 방법으로도 쟀어요. 커밋 응답을 받은 순간부터 레플리카를 쉬지 않고 읽어서, 새 값이 처음 보인 순간까지예요(탐침).</p>
+  <table id="t2"></table>
+  <p>이 분포로 위 곡선을 예측하면 5~10ms 구간에서 크게 어긋나요. 탐침이 1~2ms 늦게 "보였다"고 말해요. 탐침이 레플리카를 바쁘게 한다, 기다리는 방식이 다르다, 커밋 직후 읽기가 적용을 늦춘다 — 세 가설을 확인했는데 셋 다 아니었어요. 검토에서 두 방법의 시계 위치가 다르다는 걸 찾았어요(탐침은 읽기가 <b>끝난</b> 시각, 한 번 읽기는 읽기를 <b>시작한</b> 시각). 그게 0.6 ~ 1ms쯤을 설명하고, 나머지는 아직 몰라요. 결론(바로 읽으면 옛 값, 기다려도 꼬리가 남음)은 두 방법이 같아요. 자세한 것은 <a href="concept.md#4-4-두-측정이-어긋나는-12ms">노트 4-4절</a>이에요.</p>
+</details>
+
+<!-- 3장 -->
+<h2 id="gauge" data-short="계기"><span class="step">3장</span>지연 지표는 지연을 맞게 말해 줄까요?</h2>
+<p>운영에서는 "레플리카가 몇 초 뒤처졌나"를 지표로 봐요. 가장 흔한 것은 MySQL이 보여 주는 <code>Seconds_Behind_Source</code>(SBS)예요. 정답(원본에 20ms마다 쓴 값이 레플리카에 언제 보였나)과 나란히 놓았어요.</p>
+
+<h3><span class="step">장면</span>적용을 5초 멈췄다 다시 돌리면</h3>
+<p>2초 시점에 레플리카의 적용 스레드를 멈추고, 7초 시점에 다시 돌렸어요.</p>
+<figure>
+  <div class="legend">
+    <span class="sw line c1"></span><span><b class="c1">정답</b> — 아직 못 본 가장 오래된 쓰기의 나이</span>
+    <span class="sw line wait"></span><span><b class="wait">하트비트</b> — 원본이 100ms쯤마다 쓴 시각으로 계산</span>
+    <span class="sw line bad"></span><span><b class="bad">SBS</b> — 초 단위. 선이 끊긴 곳은 NULL</span>
+  </div>
+  <div id="gA"></div>
+  <figcaption>0.5초마다 한 점이에요. SBS는 초를 ms로 바꿔 그렸어요. 세 번 잰 것 중 2회차예요. <span class="tag real">실측</span></figcaption>
+</figure>
+<ul>
+  <li><b>멈춘 동안 SBS는 NULL이에요.</b> "모름"이에요. 대시보드가 NULL을 0이나 빈칸으로 그리면, 가장 위험한 순간에 지표가 사라져요.</li>
+  <li><b>다시 돌린 직후 SBS는 <span id="gA0"></span>였어요.</b> 그때 정답은 <span id="gAt"></span>였어요. 세 번 중 두 번 이랬어요.</li>
+  <li><b>하트비트는 정답을 따라갔어요.</b> 마지막으로 쓴 시각이 조금 전이라 늘 조금 커요. 한 번 쓰고 100ms를 쉬어서, 이 장면에서는 많게는 130ms쯤 컸어요.</li>
+</ul>
+
+<h3><span class="step">질문</span></h3>
+<p>이번에는 원본에서 20만 행짜리 <code>UPDATE</code>를 한 트랜잭션으로 돌려요. 원본에서는 1.5초쯤에 끝나요. 이 표와 <b>아무 관계없는</b> 다른 표의 지연은 얼마나 될까요?</p>
+<div class="choices" id="p3">
+  <button data-v="0">거의 0이에요 — 다른 표니까요</button>
+  <button data-v="same">1.7초쯤이에요</button>
+  <button data-v="more">그보다 길어요</button>
+</div>
+<p class="readout" id="p3n">하나를 골라 두면, 뒤에서 실제 결과와 비교해 드려요.</p>
+
+<div class="reveal" id="r3">
+  <div class="kicker">원본 1.5초 UPDATE 동안, 관계없는 표의 최대 지연 <span class="tag real">실측 · 2회차</span></div>
+  <div class="big"><span class="bad" id="r3v"></span></div>
+  <p data-verdict></p>
+</div>
+<figure>
+  <div id="bigBars"></div>
+  <figcaption>관계없는 표의 최대 지연이에요. 옆 글자는 원본에서 걸린 시간이에요. 2회차 값이고, 나눠 커밋한 쪽은 세 번 모두 0.6초였어요. <span class="tag real">실측</span></figcaption>
+</figure>
+<p>레플리카는 원본이 <b>커밋한 뒤에야</b> 큰 트랜잭션을 받아요. 그리고 원본과 같은 순서로 커밋하니까, 그 뒤에 커밋된 다른 표의 쓰기들이 큰 트랜잭션이 다 적용될 때까지 줄을 서요. 1,000행씩 나눠 커밋하면 원본에서는 더 오래 걸리지만 레플리카는 거의 밀리지 않아요. 다만 20만 행에서 잰 값이에요. 조각마다 레플리카가 조금씩 늦으면 행이 많을수록 쌓일 수 있어서, 실무에서는 레플리카 지연을 보며 속도를 조절해요.</p>
+<p class="small muted"><b>실무에서는</b> — 새벽 배치 · 대량 백필은 나눠서 커밋해요. 그리고 지연 지표는 SBS 하나로 두지 말고 하트비트 표 같은 "원본이 쓴 시각" 기준으로 하나 더 봐요.</p>
+<details><summary>원본이 레플리카보다 빨리 쓰면 · 재현</summary>
+  <p>원본에 스레드 4개가 쉬지 않고 INSERT 하자 원본은 초당 약 <span id="cSrc"></span>건, 레플리카는 약 <span id="cRep"></span>건을 처리했어요. 차이만큼 지연이 끝없이 자라서 15초 만에 <span id="cLag"></span>가 쌓였어요. 원본은 여러 커밋을 한 번에 디스크에 쓰지만(그룹 커밋), 레플리카는 원본에서 함께 커밋된 것끼리만 동시에 적용할 수 있어서 더 느릴 수 있어요. 이 장치에서는 두 서버가 디스크 하나를 나눠 쓰는 것도 원인일 수 있어서, 무엇 때문인지는 가르지 못했어요.</p>
+  <p>재현은 <a href="runbook.md#5-gauge--지연-계기-교정">런북 5절</a>이에요.</p>
+</details>
+
+<!-- 4장 -->
+<h2 id="decide" data-short="결정"><span class="step">4장</span>레플리카에서 읽은 값으로 결정하면</h2>
+<p>레플리카 적용을 멈춰서 레플리카가 확실히 옛 값을 보게 했어요. 그리고 흔한 코드 세 가지를 20번씩 돌렸어요. 그래서 아래의 "20번 모두"는 레플리카를 얼려서 나온 크기예요. 이 장에서 볼 건 "얼마나 자주"가 아니라 "옛 값을 읽으면 무엇이 깨지나"예요.</p>
+
+<h3><span class="step">질문</span></h3>
+<p>재고가 100개예요. 주문마다 레플리카에서 재고를 읽고, "읽은 값 − 1"을 원본에 써요. 주문 20건이 끝나면 원본의 재고는 얼마일까요?</p>
+<div class="choices" id="p4">
+  <button data-v="80">80개예요</button>
+  <button data-v="99">99개예요</button>
+  <button data-v="err">오류가 나요</button>
+</div>
+<p class="readout" id="p4n">하나를 골라 두면, 뒤에서 실제 결과와 비교해 드려요.</p>
+
+<div class="reveal" id="r4">
+  <div class="kicker">재고 100에서 주문 20건, 남은 재고 <span class="tag real">실측</span></div>
+  <div class="big">80이어야 하는데 <span class="bad" id="r4v"></span></div>
+  <p data-verdict></p>
+</div>
+
+<h3><span class="step">비교</span>흔한 코드 세 가지</h3>
+<div class="multiples">
+  <figure>
+    <h3>가입 중복 확인</h3>
+    <p class="sub">레플리카에 "이 이메일 있나?" → 없으면 INSERT</p>
+    <div class="result"><div><strong id="k1v"></strong>오류(1062) <span class="tag real">실측</span></div></div>
+    <p class="cost"><b>대가</b> — 사용자는 "이미 가입된 이메일" 대신 500 오류를 봐요. 유니크 제약이 <b>없으면</b> 중복 가입이 <span id="k1dup"></span>건 생겨요.</p>
+  </figure>
+  <figure>
+    <h3>낙관적 잠금 재시도</h3>
+    <p class="sub">버전 충돌 → 레플리카에서 다시 읽고 재시도</p>
+    <div class="result"><div><strong id="k2v"></strong>3번 재시도해도 실패 <span class="tag real">실측</span></div></div>
+    <p class="cost"><b>대가</b> — 레플리카는 계속 같은 옛 버전을 줘요. 원본에서 다시 읽어야 성공해요.</p>
+  </figure>
+  <figure>
+    <h3>재고 계산</h3>
+    <p class="sub">읽은 값 − 1 을 원본에 쓰기</p>
+    <div class="result"><div><strong id="k3v"></strong>남은 재고 <span class="tag real">실측</span></div></div>
+    <p class="cost"><b>대가</b> — 주문 19건이 사라졌어요. <code>stock = stock − 1</code>로 DB에 맡기면 80으로 맞아요.</p>
+  </figure>
+</div>
+
+<h3><span class="step">원리</span>기다렸다가 같은 트랜잭션에서 다시 읽으면</h3>
+<p>"옛 값이면 잠깐 기다렸다 다시 읽자"도 같은 트랜잭션 안이면 안 돼요. 레플리카의 readOnly 트랜잭션에서 옛 값을 읽고, 레플리카가 다 따라잡은 뒤 같은 트랜잭션에서 다시 읽었어요.</p>
+<table id="t4"></table>
+<p>MySQL 기본 격리 수준(REPEATABLE READ)은 첫 읽기 때 찍은 <b>스냅숏</b>을 트랜잭션 끝까지 써요. 레플리카가 새 값을 적용해도 이 트랜잭션에는 안 보여요. 재시도는 트랜잭션 <b>밖에서</b> 해야 해요.</p>
+<p class="verdict">결정에 쓰는 읽기는 원본에서, 그 결정을 쓰는 트랜잭션 안에서 해요. 가능하면 결정을 DB에 맡겨요(유니크 제약 · <code>stock = stock − 1</code> · <code>WHERE version = ?</code>). 원본에서 읽어도 동시에 들어온 두 요청은 둘 다 "없다"를 볼 수 있어서, 마지막에 막아 주는 건 DB예요.</p>
+
+<!-- 5장 -->
+<h2 id="mitigate" data-short="막는 법"><span class="step">5장</span>방금 쓴 걸 보여 주려면</h2>
+<p>사용자 20명이 각자 자기 줄을 고치고, 커밋 뒤 0 · 0.3 · 0.7 · 1.5초에 자기 줄을 읽어요. 방법마다 읽기 800번씩, 세 번 했어요. 두 조건에서 쟀어요. 쉬는 상태, 그리고 레플리카가 <b>약 2초</b> 밀린 상태예요(<code>SOURCE_DELAY = 1</code>. 1초로 걸었는데 재 보니 늘 1초가 더 걸렸어요).</p>
+<ul>
+  <li><b>원본 고정 N초</b> — 내가 쓴 뒤 N초 동안은 원본에서 읽어요. 쓴 시각을 쿠키 · 세션에 들고 다니는 흔한 방식이에요.</li>
+  <li><b>GTID 대기</b> — 커밋 응답에서 내 커밋의 번호(GTID)를 받아 두고, 레플리카에게 "이 번호까지 적용될 때까지 최대 1초 기다려"라고 한 뒤 읽어요. 1초 안에 안 되면 원본에서 읽어요.</li>
+  <li><b>버전 비교</b> — 쓴 버전을 들고 다니다가, 레플리카에서 읽은 게 더 작으면 원본에서 다시 읽어요.</li>
+</ul>
+
+<h3><span class="step">질문</span></h3>
+<p>"원본 고정 0.5초"를 쓰고 있어요. 레플리카가 2초 밀린 날, 읽기 중 옛 값은 몇 %일까요?</p>
+<div class="choices" id="p5">
+  <button data-v="0">0%예요 — 원본 고정을 했으니까요</button>
+  <button data-v="50">절반쯤이에요</button>
+  <button data-v="100">거의 다예요</button>
+</div>
+<p class="readout" id="p5n">하나를 골라 두면, 뒤에서 실제 결과와 비교해 드려요.</p>
+
+<h3><span class="step">비교</span>방법 여섯 가지</h3>
+<figure>
+  <div class="actions">
+    <div class="seg" id="mSeg"><button data-v="idle">쉬는 상태</button><button data-v="delay" aria-pressed="true">레플리카 2초 밀림</button></div>
+  </div>
+  <h3>옛 값을 본 읽기</h3>
+  <div id="mStale"></div>
+  <h3>원본으로 간 읽기</h3>
+  <div id="mSrc"></div>
+  <h3>읽기 시간 p99</h3>
+  <div id="mLat"></div>
+  <figcaption>옛 값 · 원본 비율은 3회 합계(2,400번), p99는 3회 중앙값이에요. GTID 대기의 읽기 시간은 앞 읽기가 1초를 기다리면 다음 읽기가 밀려 나가서, 정해진 시점에 읽은 값이 아니에요. <span class="tag real">실측</span></figcaption>
+</figure>
+
+<div class="reveal" id="r5">
+  <div class="kicker">원본 고정 0.5초, 레플리카 2초 밀림 — 옛 값을 본 읽기 <span class="tag real">실측</span></div>
+  <div class="big"><span class="bad" id="r5v"></span></div>
+  <p data-verdict></p>
+</div>
+<ul>
+  <li><b>원본 고정 N초는 N이 지연보다 짧으면 새요.</b> 0.7초 · 1.5초 읽기가 거의 모두 옛 값이었어요. 2초 고정은 옛 값이 0이었지만, 마지막 읽기가 1.5초라서 2초 지연을 덮는지는 시험하지 못했어요. 지연은 부하에 따라 변하니 N을 얼마로 잡아도 넘는 날이 와요. N이 길수록 원본으로 가는 읽기가 늘어요.</li>
+  <li><b>GTID 대기는 옛 값이 0이에요.</b> 대신 기다린 만큼 읽기가 느려져요. 레플리카가 밀린 날에는 지연이 그대로 사용자 응답 시간이 돼요.</li>
+  <li><b>버전 비교도 0이에요.</b> 원본으로 가는 건 옛 값을 본 읽기뿐이에요. 다만 버전을 들고 다닐 수 있는 화면에서만 돼요. 목록 · 검색에는 못 써요.</li>
+</ul>
+<p class="small muted"><b>실무에서는</b> — 섞어 써요. 방금 쓴 것을 보여 주는 화면(저장 직후 상세 · 내 주문 목록)은 원본이나 GTID 대기, 남의 데이터를 넓게 보는 조회(상품 목록 · 검색)는 레플리카, 결정에 쓰는 읽기는 언제나 원본(4장)이에요.</p>
+<details><summary>내 커밋의 GTID를 받는 법</summary>
+  <p>커밋 직후 전역 <code>gtid_executed</code>를 읽으면 남의 커밋까지 섞여서 필요 이상으로 기다려요. MySQL은 세션 설정 하나로 커밋 응답에 <b>그 커밋의</b> GTID를 실어 보내요. 드라이버 URL에 <code>trackSessionState=true</code>가 있어야 Connector/J가 읽어 둬요. 처음에 이걸 빼먹어서 GTID가 하나도 안 왔어요.</p>
+  <pre>SET SESSION session_track_gtids = OWN_GTID;
+-- 커밋 뒤 드라이버에서 꺼낸 값을 쿠키 · 세션에 담고, 다음 읽기에서
+SELECT WAIT_FOR_EXECUTED_GTID_SET('서버UUID:번호', 1);  -- 0 이면 적용됨</pre>
+  <p>코드는 <a href="concept.md#8-4-내-쓰기의-gtid를-받는-법">노트 8-4절</a>, 재현은 <a href="runbook.md#7-mitigate--막는-방법-비교">런북 7절</a>이에요.</p>
+</details>
+
+<!-- 6장 -->
+<h2 id="semisync" data-short="세미 동기"><span class="step">6장</span>세미 동기 복제를 켜면 해결될까요?</h2>
+<p><b>세미 동기 복제</b>는 원본이 커밋을 끝내기 전에 레플리카 하나가 "<b>받았어요</b>"라고 답할 때까지 기다려요. "레플리카도 받았다"는 말 때문에 레플리카가 최신이 된다고 오해하기 쉬워요.</p>
+<div class="multiples">
+  <figure>
+    <h3>커밋 직후 읽기</h3>
+    <p class="sub">세미 동기 켜고 2,000번 × 3회</p>
+    <div class="result"><div><strong id="s1v"></strong>옛 값 <span class="tag real">실측</span></div></div>
+    <p class="cost">커밋 p99는 <span id="s1p"></span>였어요. 같은 VM 안이라 "받았다" 왕복이 거의 공짜예요. 기다리는 건 "받았다"까지예요. 적용은 그 뒤에 따로 해요.</p>
+  </figure>
+  <figure>
+    <h3>적용 스레드 멈춤</h3>
+    <p class="sub">받기는 하지만 반영은 안 해요</p>
+    <div class="result"><div><strong id="s2v"></strong>옛 값 · 커밋은 정상 <span class="tag real">실측</span></div></div>
+    <p class="cost">레플리카는 매번 "받았어요"라고 답했어요. 보장하는 건 <b>내구성</b>(원본이 죽어도 어딘가 있음)이지 최신성이 아니에요.</p>
+  </figure>
+  <figure>
+    <h3>받는 스레드 멈춤</h3>
+    <p class="sub">아무도 "받았어요"라고 답하지 않아요</p>
+    <div class="result"><div><strong id="s3v"></strong>첫 커밋 <span class="tag real">실측</span></div></div>
+    <p class="cost"><b>대가</b> — 원본 커밋이 제한 시간(기본 10초)만큼 멈춘 뒤, 조용히 비동기로 돌아갔어요.</p>
+  </figure>
+</div>
+
+<!-- 정리 -->
+<h2 id="end" data-short="정리"><span class="step">정리</span>세 줄로</h2>
+<ul class="take">
+  <li><b>readOnly는 힌트일 뿐이에요.</b> 라우팅만 붙이면 원본으로만 가고, <code>LazyConnectionDataSourceProxy</code>로 감싸야 레플리카로 가요. 레플리카에는 <code>super_read_only</code>를 걸어요.</li>
+  <li><b>레플리카는 늘 조금 늦어요.</b> 쓰고 바로 읽으면 쉬는 상태에서도 옛 값이고, 기다리는 시간으로는 꼬리를 못 없애요. 지연은 SBS 하나로 보지 말고 하트비트로 재요.</li>
+  <li><b>방금 쓴 것과 결정에 쓰는 값은 원본에서.</b> 원본이 부담이면 GTID 대기나 버전 비교로, 언제 원본에 갈지를 정확히 골라요.</li>
+</ul>
+<details><summary>그림이 보여 주는 것과 안 보여 주는 것</summary>
+  <p>결론에 쓰는 숫자는 <span class="tag real">실측</span> 표시가 붙은 것뿐이에요.</p>
+  <ul>
+    <li><b>1장 단계 그림</b> — 순서만 보여 줘요. 길이는 실제 비율이 아니에요.</li>
+    <li><b>2장 곡선</b> — 서버 사이 네트워크가 거의 없고, 디스크 하나를 나눠 쓰는 장치의 값이에요. 곡선의 위치는 대부분 레플리카의 fsync가 정했어요. 운영에서는 네트워크 때문에 오른쪽으로, 따로인 디스크 때문에 왼쪽으로 갈 수 있어요. 모양(가파르고, 꼬리가 남고, 부하에 밀림)만 옮겨 말할 수 있어요. 그리고 같은 실험을 이어서 돌리면 5ms 칸이 회차마다 한쪽으로 움직였어요(25 → 31 → 34%).</li>
+    <li><b>3장 그래프</b> — 지연을 일부러 만든 장면이에요(적용 멈춤 · 큰 UPDATE). 세 번 잰 것 중 한 회차를 그렸어요. 큰 UPDATE의 지연은 회차마다 꽤 달랐어요. 원본과 레플리카가 같은 시계를 써서 하트비트를 그대로 뺄 수 있었어요. 운영에서는 서버 시계 차이만큼 틀어져요.</li>
+    <li><b>4장 결과</b> — 레플리카를 멈춰서 일부러 옛 값을 보게 한 시연이에요. "20번 모두" 같은 크기는 그래서 나온 값이에요. 지연이 수 ms라면 대부분은 새 값을 읽어요. 보여 주는 건 "옛 값을 읽으면 무엇이 깨지나"예요.</li>
+    <li><b>5장 막대</b> — "레플리카 2초 밀림"은 <code>SOURCE_DELAY</code>로 만든 고른 지연이에요. 실제 지연은 들쭉날쭉해요. 일부 비율(원본 고정 0.5초의 절반)은 방법보다 읽는 시점표가 정해요.</li>
+  </ul>
+</details>
+<details><summary>실험 환경 · 출처</summary>
+  <p>MacBook Pro 2018 (Intel i5-8259U, RAM 8GB, macOS 15.8.3) · JDK 21.0.10 · Spring Boot 3.5.15 · Spring 6.2.19 · Hibernate 6.6 · Connector/J 9.7.0 · MySQL 8.0.46 두 대(Docker · OrbStack, GTID 비동기 복제, 기본 설정). 측정일 2026-12-12. 모든 실험을 3회 돌렸어요. 결과가 정해진 시연(1장 · 4장)은 세 번 모두 같았어요.</p>
+  <p>참고 문헌은 <a href="concept.md#10-연구-지도">노트 10절 연구 지도</a>에 있어요.</p>
+</details>
+<div class="links"><a class="chip" href="concept.md">노트 본문 (concept)</a><a class="chip" href="runbook.md">실험 따라 하기 (runbook)</a></div>
+</main>
+<script src="../../visual-kit/kit.js"></script>
+<script>
+'use strict';
+// -- 실측 (concept.md) --
+const M = {
+  routing: [ // 3-2절: 경우, (a), (b), (c) — 각 10번
+    ['① readOnly 메서드', '원본 ×10', '레플리카 ×10', '레플리카 ×10'],
+    ['② 쓰기 메서드', '원본 ×10', '원본 ×10', '원본 ×10'],
+    ['③ 쓰기 안에서 readOnly 호출', '원본 ×10', '원본 ×10', '원본 ×10'],
+    ['④ readOnly 안에서 쓰기 호출', '드라이버가 막음 ×10', '드라이버가 막음 ×10', '서버가 막음(1290) ×10'],
+    ['⑤ 클래스 readOnly + 메서드 쓰기', '원본 ×10', '원본 ×10', '원본 ×10'],
+  ],
+  aReplica: 0,
+  brk: [ // 3-5절
+    '④ 결과: 성공@2',
+    'noise 행 수: 원본 30 · 레플리카 31',
+    '원본이 다음 행을 넣은 뒤 레플리카: 적용 스레드 No · 오류 1062',
+    "  Duplicate entry '31' for key 'noise.PRIMARY'",
+  ],
+  stale: { // 4-3절: Δ ms, 쉬는 상태 · 부하의 옛 값 (3회 합계, Δ마다 3,000번)
+    n: 3000,
+    deltas: [0, 3, 5, 7, 10, 15, 30],
+    idle: [3000, 2954, 887, 125, 29, 26, 11],
+    load: [2999, 2998, 2910, 2314, 787, 116, 49],
+    first: { stale: 5997, n: 6000 },
+    probe: [ // 4-2절: 조건, p50, p90, p99, p99.9 (3회 중앙값), 최대 (3회 중 최대) — ms
+      ['쉬는 상태', 6.1, 7.9, 17.4, 33.4, 36.9],
+      ['쓰기 부하 (초당 150건)', 9.8, 14.5, 35.3, 132.7, 203.7],
+    ],
+  },
+  gauge: { // 5-2절 장면 A (2회차): [초, 정답 ms, SBS 초 또는 null, 하트비트 ms]
+    a: [[0.0, 0, 0, 87], [0.5, 0, 0, 50], [1.1, 0, 0, 121], [1.6, 0, 0, 65], [2.1, 10, null, 58], [2.7, 530, null, 579],
+      [3.2, 1050, null, 1100], [3.7, 1578, null, 1627], [4.2, 2100, null, 2148], [4.7, 2616, null, 2665], [5.3, 3136, null, 3185],
+      [5.8, 3657, null, 3706], [6.3, 4178, null, 4226], [6.8, 4703, null, 4752], [7.4, 5252, 0, 5301], [7.9, 3187, 5, 3217],
+      [8.4, 878, 1, 1007], [8.9, 4, 0, 95], [9.4, 0, 0, 54], [10.0, 0, 0, 115]],
+    restart: { sbs: 0, truth: 5252 },
+    big: { one: { src: 1495, max: 1843, range: '1.8 ~ 2.5초' }, chunk: { src: 3773, max: 629 } }, // 5-3절 (2회차, 범위는 3회)
+    flood: { src: 373, rep: 323, lag: 1925 }, // 5-4절 (2회차)
+  },
+  decide: { unique: 20, nouniqDup: 20, optFail: 20, stockAbs: 99, stockRel: 80, n: 20 },
+  snapshot: [ // 6절: 격리 수준, 첫 읽기, 따라잡은 뒤 같은 트랜잭션, 새 트랜잭션 (옛 값 / 10)
+    ['REPEATABLE READ (기본)', '10 / 10', '10 / 10', '0 / 10'],
+    ['READ COMMITTED', '10 / 10', '0 / 10', '0 / 10'],
+  ],
+  mitigate: { // 8-2절: 방법, [옛 값 · 원본 %(3회 합계), p99 ms(3회 중앙값)] 쉬는 상태 / 밀림 — 읽기 2,400번
+    n: 2400,
+    rows: [
+      ['레플리카만', [601, 0, 8], [2360, 0, 7]],
+      ['원본만', [0, 100, 7], [0, 100, 6]],
+      ['원본 고정 0.5초', [0, 50, 7], [1180, 50, 7]],
+      ['원본 고정 2초', [0, 100, 7], [0, 100, 7]],
+      ['GTID 대기', [0, 0, 52], [0, 49, 1008]],
+      ['버전 비교', [0, 25, 7], [0, 99, 11]],
+    ],
+  },
+  semi: { first: '5,998 / 6,000', p99: '17ms 안팎', stopped: '150 / 150', ioFirst: '10.0초' }, // 9절 (3회)
+};
+const C = Kit.C;
+const $ = Kit.$;
+const pct = (k, n) => { const v = 100 * k / n; return (v === 0 || v >= 10 ? Kit.num(v, 0) : Kit.num(v, 1)) + '%'; };
+
+function table(sel, head, rows) {
+  const t = $(sel);
+  t.innerHTML = '<thead><tr>' + head.map((h, i) => `<th${i ? ' class="r"' : ''}>${h}</th>`).join('') + '</tr></thead><tbody>'
+    + rows.map((r) => '<tr>' + r.map((c, i) => `<td${i ? ' class="r"' : ''}>${typeof c === 'number' ? Kit.num(c, c % 1 ? 1 : 0) : c}</td>`).join('') + '</tr>').join('') + '</tbody>';
+}
+
+// ---------- 1장 · 라우팅 ----------
+const q1 = Kit.predict('#p1', { answer: '0', note: '#p1n', picked: '좋아요. 아래 단계를 넘겨 봐요.' });
+const STEPS1 = [
+  { label: '트랜잭션 시작', t: 24, say: '<b>위</b>: 트랜잭션 관리자가 시작하자마자 커넥션을 달라고 해요. 라우팅이 "지금 readOnly야?"라고 묻지만 아직 표시 전이라 <b class="bad">원본</b>을 골라요. <b>아래</b>: 프록시가 <b>가짜 커넥션</b>만 건네요.' },
+  { label: 'readOnly 표시', t: 50, say: '이제야 "이 트랜잭션은 readOnly"라는 표시가 켜져요. 위는 이미 원본 커넥션을 쥐고 있어서 늦었어요.' },
+  { label: '첫 SQL', t: 84, say: '<b>아래</b>: 첫 SQL이 나갈 때 진짜 커넥션을 달라고 해요. 표시가 켜져 있으니 <b class="ok">레플리카</b>를 골라요. 위는 쥐고 있던 원본에서 SQL을 실행해요.' },
+  { label: '끝', t: 100, say: '같은 메서드, 같은 라우팅 규칙인데 커넥션을 <b>언제</b> 잡느냐로 갈려요.' },
+];
+let k1 = 0;
+function lanes1(W) {
+  const now = STEPS1[k1].t;
+  const cut = (segs) => segs.filter((s) => s[0] < now).map((s) => [s[0], Math.min(s[1], now), ...s.slice(2)]);
+  return {
+    tMax: 100, ticks: [], labelW: W < 420 ? 76 : 120,
+    rows: [
+      { label: '라우팅만', sub: '(a)', segs: cut([[2, 22, 'bad', '원본 커넥션'], [62, 96, 'bad', 'SQL @원본']]), marks: now > 44 ? [[44, 'c2']] : [] },
+      { label: 'Lazy로 감쌈', sub: '(b)', segs: cut([[2, 22, 'quiet', '가짜 커넥션', 'hatch'], [62, 96, 'ok', 'SQL @레플리카']]), marks: now > 44 ? [[44, 'c2']] : [] },
+    ],
+  };
+}
+const v1 = Kit.canvas('#cv1', (g, W) => { Kit.lanes(g, { w: W, ...lanes1(W) }); }, { height: (W) => Kit.lanes(null, { w: W, ...lanes1(W) }).h });
+new Kit.Stepper('#f1', {
+  steps: STEPS1.map((s) => s.label), auto: 1800,
+  onStep(i) {
+    k1 = i; v1.redraw(); $('#s1').innerHTML = STEPS1[i].say;
+    if (i >= 2) q1.reveal('#r1', `라우팅만 붙인 조립은 10번 <b>모두 원본</b>에서 돌았어요. <code>LazyConnectionDataSourceProxy</code>로 감싸자 10번 모두 레플리카로 갔어요.`);
+  },
+});
+$('#s1').innerHTML = STEPS1[0].say;
+$('#r1v').textContent = `${M.aReplica} / 10`;
+table('#t1', ['경우', '(a) 라우팅만', '(b) 라우팅 + Lazy', '(c) Lazy + readOnlyDS'], M.routing);
+$('#brk').textContent = M.brk.join('\n');
+
+// ---------- 2장 · 옛 값 ----------
+const S = M.stale;
+const q2 = Kit.predict('#p2', { answer: 'all', note: '#p2n', picked: '좋아요. 결과를 열어 볼게요.' });
+$$('#p2 button').forEach((b) => b.addEventListener('click', () => q2.reveal('#r2', `쉬는 상태, 네트워크 지연이 거의 0인 장치에서도 <b>거의 언제나</b> 옛 값이었어요. (6,000번 중 3번만 새 값이었어요.) 레플리카도 받은 트랜잭션을 적용하고 디스크에 쓴 뒤에야 보여 주거든요. "지연 0초"는 초 단위로 볼 때의 이야기예요.`)));
+$('#r2v').textContent = `${Kit.num(S.first.stale)} / ${Kit.num(S.first.n)}`;
+function $$(sel) { return [...document.querySelectorAll(sel)]; }
+function showDelta() {
+  const i = +$('#dL').value;
+  $('#dLo').textContent = `${S.deltas[i]}ms`;
+  $('#dIdle').textContent = pct(S.idle[i], S.n);
+  $('#dLoad').textContent = pct(S.load[i], S.n);
+}
+$('#dL').addEventListener('input', showDelta);
+showDelta();
+Kit.line('#curve', [
+  { color: 'c1', points: S.deltas.map((d, i) => [d, 100 * S.idle[i] / S.n]) },
+  { color: 'wait', points: S.deltas.map((d, i) => [d, 100 * S.load[i] / S.n]) },
+], { height: 230, xLabel: '기다린 시간 Δ (ms)', yLabel: '옛 값 %', yMin: 0, yMax: 100, xTicks: [0, 5, 10, 15, 20, 25, 30], label: '기다린 시간에 따른 옛 값 비율' });
+const last = S.deltas.length - 1, i10 = S.deltas.indexOf(10);
+$('#tailIdle').textContent = pct(S.idle[last], S.n);
+$('#tailLoad').textContent = pct(S.load[last], S.n);
+$('#tenMs').textContent = `${pct(S.idle[i10], S.n)} → ${pct(S.load[i10], S.n)}`;
+table('#t2', ['조건 (2,000번)', 'p50', 'p90', 'p99', 'p99.9', '최대 (ms)'], S.probe);
+
+// ---------- 3장 · 계기 ----------
+const G = M.gauge;
+const sbsRuns = []; let run = [];
+G.a.forEach((r) => { if (r[2] == null) { if (run.length) sbsRuns.push(run); run = []; } else run.push([r[0], r[2] * 1000]); });
+if (run.length) sbsRuns.push(run);
+Kit.line('#gA', [
+  { color: 'c1', points: G.a.map((r) => [r[0], r[1]]) },
+  { color: 'wait', points: G.a.map((r) => [r[0], r[3]]) },
+  ...sbsRuns.map((p) => ({ color: 'bad', dash: true, points: p })),
+], { height: 240, xLabel: '시각 (초)', yLabel: 'ms', yMin: 0, label: '적용을 멈췄다 다시 돌릴 때의 지연 계기' });
+$('#gA0').textContent = `${G.restart.sbs}초`;
+$('#gAt').textContent = `${Kit.num(G.restart.truth)}ms`;
+const q3 = Kit.predict('#p3', { answer: 'more', note: '#p3n', picked: '좋아요. 결과를 열어 볼게요.' });
+$$('#p3 button').forEach((b) => b.addEventListener('click', () => q3.reveal('#r3', `원본에서 ${Kit.num(G.big.one.src / 1000, 1)}초에 끝난 UPDATE가 관계없는 표까지 <b>${Kit.num(G.big.one.max / 1000, 1)}초</b> 늦췄어요. 세 번 재면 ${G.big.one.range}였고, 개발 중 한 번은 5.1초까지 갔어요.`)));
+$('#r3v').textContent = `${Kit.num(G.big.one.max)}ms`;
+Kit.bars('#bigBars', [
+  { label: '한 트랜잭션', sub: '20만 행', value: G.big.one.max, color: 'bad', text: `${Kit.num(G.big.one.max)}ms · 원본 ${Kit.num(G.big.one.src / 1000, 1)}초` },
+  { label: '1,000행씩 커밋', sub: '200번', value: G.big.chunk.max, color: 'ok', text: `${Kit.num(G.big.chunk.max)}ms · 원본 ${Kit.num(G.big.chunk.src / 1000, 1)}초` },
+], { max: 2000 });
+$('#cSrc').textContent = G.flood.src;
+$('#cRep').textContent = G.flood.rep;
+$('#cLag').textContent = `${Kit.num(G.flood.lag / 1000, 1)}초`;
+
+// ---------- 4장 · 결정 ----------
+const D = M.decide;
+const q4 = Kit.predict('#p4', { answer: '99', note: '#p4n', picked: '좋아요. 결과를 열어 볼게요.' });
+$$('#p4 button').forEach((b) => b.addEventListener('click', () => q4.reveal('#r4', `20건 모두 레플리카에서 100을 읽고 99를 썼어요. 오류는 하나도 없었어요.`)));
+$('#r4v').textContent = D.stockAbs;
+$('#k1v').textContent = `${D.unique} / ${D.n}`;
+$('#k1dup').textContent = D.nouniqDup;
+$('#k2v').textContent = `${D.optFail} / ${D.n}`;
+$('#k3v').textContent = `${D.stockAbs}`;
+table('#t4', ['격리 수준', '첫 읽기', '따라잡은 뒤 같은 트랜잭션', '새 트랜잭션'], M.snapshot);
+
+// ---------- 5장 · 막는 법 ----------
+const MI = M.mitigate;
+const q5 = Kit.predict('#p5', { answer: '50', note: '#p5n', picked: '좋아요. 막대를 보고 결과를 열어 볼게요.' });
+const COL = { '레플리카만': 'quiet', '원본만': 'c1', '원본 고정 0.5초': 'c2', '원본 고정 2초': 'c2', 'GTID 대기': 'ok', '버전 비교': 'ok' };
+function mBars(which) {
+  const k = which === 'idle' ? 1 : 2;
+  const rows = (j, f) => MI.rows.map((r) => ({ label: r[0], value: r[k][j], color: COL[r[0]], text: f(r[k][j]), hl: r[0] === '원본 고정 0.5초' }));
+  return {
+    stale: rows(0, (v) => `${pct(v, MI.n)} (${v})`),
+    src: rows(1, (v) => `${v}%`),
+    lat: rows(2, (v) => `${Kit.num(v)}ms`),
+  };
+}
+const b0 = mBars('delay');
+const bS = Kit.bars('#mStale', b0.stale.map((r) => ({ ...r, color: r.value ? 'bad' : r.color })), { max: MI.n });
+const bR = Kit.bars('#mSrc', b0.src, { max: 100 });
+const bL = Kit.bars('#mLat', b0.lat, { log: true, min: 1, max: 2000 });
+Kit.seg('#mSeg', {
+  onChange(v) {
+    const b = mBars(v);
+    bS.update(b.stale.map((r) => ({ ...r, color: r.value ? 'bad' : r.color })));
+    bR.update(b.src); bL.update(b.lat);
+  },
+}).set('delay', true);
+const fix05 = MI.rows.find((r) => r[0] === '원본 고정 0.5초')[2][0];
+$$('#p5 button').forEach((b) => b.addEventListener('click', () => q5.reveal('#r5', `0 · 0.3초 읽기는 원본으로 가서 맞았지만, 0.5초가 지난 0.7 · 1.5초 읽기는 레플리카로 가서 거의 모두 옛 값이었어요. 네 읽기 중 둘이 0.5초 뒤라서 \"절반\"은 읽는 시점이 정한 숫자예요. 읽기가 더 늦게 몰려 있으면 더 커져요.`)));
+$('#r5v').textContent = `${pct(fix05, MI.n)} (${fix05} / ${MI.n})`;
+
+// ---------- 6장 · 세미 동기 ----------
+$('#s1v').textContent = M.semi.first;
+$('#s1p').textContent = M.semi.p99;
+$('#s2v').textContent = M.semi.stopped;
+$('#s3v').textContent = M.semi.ioFirst;
+</script>
+</body>
+</html>
