@@ -122,6 +122,7 @@ public class IdempotencyLab {
         }
 
         runCrash();
+        runShortLease();
     }
 
     // ---------------------------------------------------------------- 결제 API
@@ -221,6 +222,38 @@ public class IdempotencyLab {
             }
             Integer rows = jdbc.queryForObject("SELECT COUNT(*) FROM payments", Integer.class);
             System.out.printf("  %s %s %7d %10d%n", Text.pad(c.label, 38), Text.pad(format(codes), 12),
+                    pg.charges.get(), rows);
+        }
+    }
+
+    // ---------------------------------------------------------------- (C) 임대가 처리 시간보다 짧으면
+
+    /**
+     * 주인이 살아서 PG 승인(20ms)을 기다리는 중인데, 15ms 뒤 온 재시도가 임대(10ms)가 지났다고 보고 넘겨받는다.
+     * 넘겨받기 자체는 조건부 UPDATE 라 한 명만 성공하지만, 원래 주인은 자기가 밀려난 줄 모르고 계속 진행한다.
+     */
+    private void runShortLease() throws Exception {
+        int n = 20;
+        System.out.printf("%n(C) 처리 중인 요청이 살아 있는데 15ms 뒤 재시도 %d건 (PG 승인 %dms)%n", n, PG_MS);
+        System.out.println("  재시도를 받는 쪽                   응답 (두 요청 합)        PG 승인 결제 기록");
+        record Case(String label, long leaseMs, boolean pgIdem) {
+        }
+        for (Case c : List.of(new Case("임대 시간 1초", 1000, false),
+                new Case("임대 시간 10ms", 10, false),
+                new Case("임대 시간 10ms + PG 에도 같은 키", 10, true))) {
+            Schema.truncate(jdbc, "idempotency_key", "payments");
+            FakePg pg = new FakePg(c.pgIdem);
+            Map<Integer, AtomicInteger> codes = new TreeMap<>();
+            for (int i = 1; i <= n; i++) {
+                String key = "slow-" + i;
+                Thread first = Thread.ofVirtual().start(() -> record(codes, claimAndPay(pg, key, 1000, false,
+                        c.leaseMs)));
+                sleep(15);
+                record(codes, claimAndPay(pg, key, 1000, false, c.leaseMs));
+                first.join();
+            }
+            Integer rows = jdbc.queryForObject("SELECT COUNT(*) FROM payments", Integer.class);
+            System.out.printf("  %s %s %5d %8d%n", Text.pad(c.label, 34), Text.pad(format(codes), 24),
                     pg.charges.get(), rows);
         }
     }

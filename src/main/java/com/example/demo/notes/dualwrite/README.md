@@ -16,6 +16,7 @@ MySQL로 돌리기 (`docs/notes/dual-write`의 Docker MySQL, 포트 3310):
 
 ```bash
 ./gradlew -q dualWriteLab -Pscenario=relay,skipprobe -Pdb=mysql
+./gradlew -q dualWriteLab -Pscenario=deadlock -Pdb=mysql
 ```
 
 | 시나리오    | 클래스               | 무엇을 보나                                                                          | 노트  |
@@ -26,6 +27,7 @@ MySQL로 돌리기 (`docs/notes/dual-write`의 Docker MySQL, 포트 3310):
 | `idem`      | `lab/IdempotencyLab` | 결제 API의 더블 클릭 · 재시도, 처리 중에 죽은 키, 임대 시간, PG까지 키 전달          | 6절   |
 | `version`   | `lab/VersionLab`     | HTTP 요청 두 번 사이의 갱신 유실. 버전 없음 · `@Version` · If-Match · merge · PATCH  | 7절   |
 | `skipprobe` | `lab/SkipProbeLab`   | 앞쪽 행이 잠겨 있을 때 `SKIP LOCKED`가 무엇을 돌려주나. 인덱스 있음 · 없음 (H2 함정) | 4-5절 |
+| `deadlock`  | `lab/DeadlockLab`    | FOR UPDATE 릴레이의 데드락 원인. 행 재사용 · 새 행 · READ COMMITTED · 인덱스 없음    | 4-4절 |
 
 crash 실험은 프로세스를 둘로 나눈다.
 

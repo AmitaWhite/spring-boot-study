@@ -24,7 +24,7 @@ import org.springframework.stereotype.Component;
 public class SkipProbeLab {
 
     private static final String PICK = "SELECT id FROM skip_probe WHERE status = 'NEW'"
-            + " ORDER BY id LIMIT 10 FOR UPDATE SKIP LOCKED";
+            + " ORDER BY id LIMIT %d FOR UPDATE SKIP LOCKED";
 
     private final DataSource dataSource;
 
@@ -36,14 +36,14 @@ public class SkipProbeLab {
         System.out.println();
         System.out.println("== skipprobe — 앞쪽 행이 잠겨 있을 때 SKIP LOCKED 가 돌려주는 것");
         System.out.println("   행 100개(모두 NEW). A 가 앞쪽 10행을 집어 쥔 채로 B 가 같은 SELECT 를 한다");
-        System.out.println("   기대: B 는 11~20");
+        System.out.println("   기대: B 는 11~20. 마지막 줄은 A 가 5행만 쥘 때 (기대: B 는 6~15)");
         System.out.println("  " + Text.pad("(status, id) 인덱스", 22) + Text.pad("A 가 집은 행", 16) + "B 가 집은 행");
-        for (boolean index : new boolean[] {false, true}) {
-            probe(index);
-        }
+        probe(false, 10);
+        probe(true, 10);
+        probe(true, 5);
     }
 
-    private void probe(boolean index) throws SQLException {
+    private void probe(boolean index, int aLimit) throws SQLException {
         try (Connection setup = dataSource.getConnection(); Statement s = setup.createStatement()) {
             s.execute("DROP TABLE IF EXISTS skip_probe");
             s.execute("CREATE TABLE skip_probe (id BIGINT PRIMARY KEY, status VARCHAR(10) NOT NULL)");
@@ -58,8 +58,8 @@ public class SkipProbeLab {
         try (Connection a = dataSource.getConnection(); Connection b = dataSource.getConnection()) {
             a.setAutoCommit(false);
             b.setAutoCommit(false);
-            List<Long> gotA = pick(a);
-            List<Long> gotB = pick(b);
+            List<Long> gotA = pick(a, aLimit);
+            List<Long> gotB = pick(b, 10);
             b.rollback();
             a.rollback();
             System.out.println("  " + Text.pad(index ? "있음" : "없음", 22) + Text.pad(range(gotA), 16) + range(gotB));
@@ -70,9 +70,9 @@ public class SkipProbeLab {
         }
     }
 
-    private static List<Long> pick(Connection c) throws SQLException {
+    private static List<Long> pick(Connection c, int limit) throws SQLException {
         List<Long> ids = new ArrayList<>();
-        try (Statement s = c.createStatement(); ResultSet r = s.executeQuery(PICK)) {
+        try (Statement s = c.createStatement(); ResultSet r = s.executeQuery(PICK.formatted(limit))) {
             while (r.next()) {
                 ids.add(r.getLong(1));
             }

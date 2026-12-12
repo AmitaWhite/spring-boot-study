@@ -18,7 +18,7 @@ import com.example.demo.notes.dualwrite.common.Schema;
 /**
  * 시나리오를 골라 실행하고 결과를 찍은 뒤 앱을 끝낸다.
  *
- *   ./gradlew -q dualWriteLab -Pscenario=crash|relay|consumer|idem|version|skipprobe|all
+ *   ./gradlew -q dualWriteLab -Pscenario=crash|relay|consumer|idem|version|skipprobe|deadlock|all
  */
 @Component
 @Profile("dualwrite")
@@ -34,10 +34,11 @@ public class DualWriteRunner implements CommandLineRunner {
     private final IdempotencyLab idem;
     private final VersionLab version;
     private final SkipProbeLab skipProbe;
+    private final DeadlockLab deadlock;
 
     public DualWriteRunner(ConfigurableApplicationContext ctx, Environment env, DataSource dataSource,
             JdbcTemplate jdbc, CrashLab crash, RelayLab relay, ConsumerLab consumer, IdempotencyLab idem,
-            VersionLab version, SkipProbeLab skipProbe) {
+            VersionLab version, SkipProbeLab skipProbe, DeadlockLab deadlock) {
         this.ctx = ctx;
         this.env = env;
         this.dataSource = dataSource;
@@ -48,6 +49,7 @@ public class DualWriteRunner implements CommandLineRunner {
         this.idem = idem;
         this.version = version;
         this.skipProbe = skipProbe;
+        this.deadlock = deadlock;
     }
 
     @Override
@@ -66,6 +68,7 @@ public class DualWriteRunner implements CommandLineRunner {
                     case "idem" -> idem.run();
                     case "version" -> version.run();
                     case "skipprobe" -> skipProbe.run();
+                    case "deadlock" -> deadlock.run(broker); // all 에는 넣지 않는다 (MySQL 용, 몇 분 걸림)
                     default -> System.out.println("모르는 시나리오: " + s);
                 }
                 System.out.printf("   (%s %.1f초)%n", s.strip(), (System.nanoTime() - t0) / 1e9);

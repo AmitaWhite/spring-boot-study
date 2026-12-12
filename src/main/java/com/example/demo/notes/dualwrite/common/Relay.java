@@ -31,6 +31,9 @@ public final class Relay {
         }
     }
 
+    /** 지금 묶음이 어느 단계인가 — 실패가 "보내기 전"인지 "보낸 뒤"인지 가르는 데 쓴다 (deadlock 실험). */
+    public static final ThreadLocal<String> PHASE = ThreadLocal.withInitial(() -> "");
+
     private final JdbcTemplate jdbc;
     private final TransactionTemplate tx;
     private final BrokerClient broker;
@@ -48,10 +51,12 @@ public final class Relay {
     /** 한 묶음 처리하고 보낸 건수를 돌려준다. 0 이면 집을 게 없었다. */
     public int pollOnce() {
         Integer sent = tx.execute(status -> {
+            PHASE.set("pick");
             List<Map<String, Object>> rows = jdbc.queryForList(
                     "SELECT id, payload FROM outbox WHERE status = 'NEW' ORDER BY id LIMIT " + batch
                             + mode.suffix);
             for (Map<String, Object> row : rows) {
+                PHASE.set("sent"); // 한 건이라도 보내기 시작하면 "보낸 뒤"
                 broker.publish((String) row.get("payload"));
             }
             if (!rows.isEmpty()) {

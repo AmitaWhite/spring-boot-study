@@ -1,6 +1,6 @@
 # 두 번 쓰기 · 중복 실습 환경 — docs/notes/dual-write
 #
-#   docker compose up -d          MySQL 띄우기 (처음엔 초기화에 20~30초)
+#   docker compose up -d          MySQL 띄우기 (처음엔 초기화에 10~30초)
 #   ./gradlew -q dualWriteLab -Pscenario=relay -Pdb=mysql   (프로젝트 루트에서)
 #   docker compose down -v        내리고 데이터까지 지우기
 #

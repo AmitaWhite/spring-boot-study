@@ -20,7 +20,7 @@
   <p class="lede">주문을 DB에 저장하고, "주문됨" 메시지를 보내요. 코드로는 두 줄이지만 <b>서로 다른 두 곳</b>에 쓰는 일이에요. 그 사이에서 서버가 죽으면 무엇이 사라지고 무엇이 두 번 일어나는지, <code>kill -9</code>로 직접 찔러 봐요.</p>
   <nav class="chips" data-auto></nav>
   <p class="readtime" data-readtime></p>
-  <p class="small muted">모든 실험은 MacBook Pro 2018 한 대에서 했어요. 메시지 브로커와 결제 대행사(PG)는 같은 맥 안의 가짜예요. 기본 DB는 H2이고, DB마다 다른 부분은 MySQL 8.0으로 한 번 더 쟀어요. 각 실험은 3회 반복했어요.</p>
+  <p class="small muted">모든 실험은 MacBook Pro 2018 한 대에서 했어요. 메시지 브로커와 결제 대행사(PG)는 같은 맥 안의 가짜예요. 기본 DB는 H2이고, DB마다 다른 부분은 MySQL 8.0으로 한 번 더 쟀어요. 각 실험은 3회 반복했어요(MySQL 쪽 확인 몇 가지는 1 ~ 2회). 숫자는 검토자 셋이 한 번 더 확인했어요.</p>
 </header>
 
 <!-- 1장 -->
@@ -28,7 +28,7 @@
 <p>DB 트랜잭션은 <b>DB 안의 일</b>만 되돌려요. 브로커로 나간 메시지는 롤백되지 않아요. 그래서 개발자들은 흔히 "커밋이 끝난 <b>뒤에</b> 보내자"고 해요. Spring에는 이걸 위한 <code>@TransactionalEventListener(AFTER_COMMIT)</code>가 있어요.</p>
 
 <h3><span class="step">질문</span></h3>
-<p>주문을 쉬지 않고 만드는 서버를 아무 때나 <span class="mark"><code>kill -9</code></span>로 죽여요. <code>finally</code>도 셧다운 훅도 못 도는, 전원이 나간 것 같은 종료예요. 커밋한 뒤에 메시지를 보내는 방식이라면, 메시지를 잃을까요?</p>
+<p>주문을 쉬지 않고 만드는 서버를 아무 때나 <span class="mark"><code>kill -9</code></span>로 죽여요. <code>finally</code>도 셧다운 훅도 못 도는, 앱 입장에서는 전원이 나간 것 같은 종료예요. 커밋한 뒤에 메시지를 보내는 방식이라면, 메시지를 잃을까요?</p>
 <div class="choices" id="p1">
   <button data-v="never">안 잃어요 — 커밋이 끝난 뒤에 보내니까요</button>
   <button data-v="some">가끔 잃어요</button>
@@ -116,7 +116,7 @@
 <p class="readout" id="p2n">하나를 골라 두면, 뒤에서 실제 결과와 비교해 드려요.</p>
 
 <h3><span class="step">장면</span>워커 8개가 outbox 하나를 나눠 보내요</h3>
-<p>칸 하나가 outbox 행 하나예요. 워커는 4행씩 집어요. 잠그는 방식을 바꿔 가며 재생해 보세요.</p>
+<p>칸 하나가 outbox 행 하나예요. 워커는 4행씩 집어요(실제 실험은 10건씩이에요. 보기 쉽게 줄였어요). 잠그는 방식을 바꿔 가며 재생해 보세요.</p>
 <figure>
   <div class="actions">
     <div class="seg" id="lockSeg"><button data-v="none">잠금 없음</button><button data-v="fu" aria-pressed="true">FOR UPDATE</button><button data-v="skip">SKIP LOCKED</button></div>
@@ -144,29 +144,29 @@
 <h3><span class="step">비교</span>워커 8개, 세 가지 집기</h3>
 <figure>
   <div id="relayBars"></div>
-  <figcaption>2,000건을 다 보내는 데 걸린 시간이에요. 옆 글자는 중복으로 더 보낸 횟수예요. <span class="tag real">실측 · H2 · 3회 중앙값</span></figcaption>
+  <figcaption>2,000건을 다 보내는 데 걸린 시간이에요. 옆 글자는 중복으로 더 보낸 횟수예요. 워커 1개의 시간은 방식마다 4.2 ~ 4.4초로 조금 달라서, 기준은 SKIP LOCKED 1개로 잡았어요. <span class="tag real">실측 · H2 · 3회 중앙값</span></figcaption>
 </figure>
-<p>SKIP LOCKED는 워커 8개로 <b id="skipX"></b> 빨라졌어요. 8배가 안 되는 이유는 워커들이 같은 DB · 같은 브로커를 나눠 쓰기 때문이에요. 하나 더 볼 것이 있어요. 워커 여럿이 동시에 보내니 메시지가 <b>만든 순서대로 도착하지 않아요.</b> 2,000건 중 <span id="skipInv"></span>건이 자기보다 늦게 만든 메시지 뒤에 도착했어요. 같은 주문의 "생성 → 취소"가 뒤집혀 도착할 수 있다는 뜻이에요.</p>
+<p>SKIP LOCKED는 워커 8개로 <b id="skipX"></b> 빨라졌어요. 8배가 안 된 데는 H2가 자꾸 빈손으로 돌아온 것(아래 "실측 원본")과 DB · 브로커를 나눠 쓰는 것이 섞여 있을 거예요. 따로 재지는 않았어요. MySQL은 7.3배였어요. 하나 더 볼 것이 있어요. 워커 여럿이 동시에 보내니 메시지가 <b>만든 순서대로 도착하지 않아요.</b> 2,000건 중 <span id="skipInv"></span>건이 자기보다 늦게 만든 메시지 뒤에 도착했어요. 같은 주문의 "생성 → 취소"가 뒤집혀 도착할 수 있다는 뜻이에요.</p>
 
 <h3><span class="step">원리</span>MySQL에서는 FOR UPDATE가 중복까지 만들었어요</h3>
-<p>같은 실험을 MySQL로 돌리자 FOR UPDATE 워커들 사이에 <b>데드락</b>이 났어요. 그리고 그때마다 <span class="bad">한 묶음(10건)이 두 번</span> 보내졌어요. 두 트랜잭션이 잠그는 <b>순서가 반대</b>였거든요. 단계를 넘겨 보세요.</p>
+<p>같은 실험을 MySQL로 돌리자 FOR UPDATE 워커들 사이에 <b>데드락</b>이 났어요. 그리고 그중 일부에서 <span class="bad">한 묶음(10건)이 두 번</span> 보내졌어요. 두 트랜잭션이 같은 행을 <b>반대 순서</b>로 잠갔거든요. 단계를 넘겨 보세요.</p>
 <figure id="f2">
   <canvas id="cv2"></canvas>
   <p class="small" id="s2"></p>
-  <figcaption>InnoDB는 행을 잠글 때 거쳐 간 인덱스 항목도 잠가요. outbox에는 기본 키(PK)와 <code>(status, id)</code> 보조 인덱스가 있어요. <span class="tag fig">그림</span></figcaption>
+  <figcaption>InnoDB는 행을 잠글 때 거쳐 간 인덱스 항목도 잠가요. outbox에는 기본 키(PK)와 <code>(status, id)</code> 보조 인덱스가 있어요. 그림의 A는 concept의 (1), B는 (2)예요. <span class="tag fig">그림</span></figcaption>
 </figure>
 <pre class="err" id="dlk"></pre>
-<p>MySQL은 데드락을 바로 알아채고 한쪽을 롤백해요. 희생자는 <b>이미 브로커로 보낸</b> B였어요. B의 10건은 NEW로 돌아가고, 다음 워커가 또 보내요. 아웃박스가 "최소 한 번"인 이유가 크래시만은 아니에요. 데드락 · 커넥션 끊김 · 타임아웃처럼 <b>보낸 뒤 커밋이 실패하는 모든 경우</b>가 중복이 돼요.</p>
+<p>MySQL은 데드락을 바로 알아채고 한쪽을 롤백해요. 이 기록의 희생자는 <b>이미 브로커로 보낸</b> B였어요. B의 10건은 NEW로 돌아가고, 다음 워커가 또 보내요. 희생자가 아직 안 보낸 A였다면 중복은 없어요. 그래서 데드락 수와 중복 묶음 수가 달라요. 검토 뒤 따로 재 보니 중복은 늘 "10 × 보낸 뒤 롤백된 수"였고, <code>(status, id)</code> 인덱스를 빼자 데드락이 0이 됐어요 <span class="tag real">실측 · MySQL 2회</span>. 아웃박스가 "최소 한 번"인 이유가 크래시만은 아니에요. 데드락 · 커넥션 끊김 · 타임아웃처럼 <b>보낸 뒤 커밋이 실패하는 모든 경우</b>가 중복이 돼요.</p>
 <details><summary>실측 원본 표 · H2의 함정</summary>
   <table id="t2"></table>
-  <p><b>H2의 함정.</b> H2 2.3.232에서 <code>(status, id)</code> 인덱스를 타는 <code>… ORDER BY id LIMIT 10 FOR UPDATE SKIP LOCKED</code>는, 앞쪽 10행이 다른 세션에 잠겨 있으면 <b>빈 결과</b>를 돌려줬어요. 정렬과 LIMIT을 먼저 하고 잠긴 행을 나중에 건너뛰는 것처럼 보여요. 인덱스가 없으면 11~20행을 제대로 줬어요. 그래서 워커가 빈손일 때 "남은 행이 있나"를 한 번 더 보고 다시 시도하게 했어요(표의 "빈손"). MySQL은 거의 빈손이 없었어요.</p>
+  <p><b>H2의 함정.</b> H2 2.3.232에서 <code>(status, id)</code> 인덱스를 타는 <code>… ORDER BY id LIMIT 10 FOR UPDATE SKIP LOCKED</code>는, 앞쪽 10행이 다른 세션에 잠겨 있으면 <b>빈 결과</b>를 돌려줬어요. 인덱스가 없으면 11~20행을 제대로 줬어요. "LIMIT을 먼저 하고 잠긴 행을 나중에 뺀다"고 짐작했는데, A가 5행만 쥐어도 빈 결과라서 그 짐작은 틀렸어요. 원인은 아직 몰라요. 그래서 워커가 빈손일 때 "남은 행이 있나"를 한 번 더 보고 다시 시도하게 했어요(표의 "빈손"). MySQL은 거의 빈손이 없었어요.</p>
   <p>재현은 <a href="runbook.md#4-relay--릴레이-워커-여러-개">런북 4절</a>이에요.</p>
 </details>
 
 <!-- 3장 -->
 <h2 id="consumer" data-short="받는 쪽"><span class="step">3장</span>같은 메시지가 두 번 오면 걸러 낼 수 있을까요?</h2>
 <p>최소 한 번 전달에서는 중복이 <b>정상</b>이에요. 받는 쪽(소비자)이 처리하고 "받았어요(ack)"를 보내기 전에 죽으면 브로커가 다시 줘요. 소비자 두 대가 같은 메시지를 동시에 받기도 해요.</p>
-<p>"사용자에게 포인트 10 적립" 메시지 2,000건을 소비자 스레드 8개가 처리해요. 그중 <b><span id="c3later"></span>건은 나중에 한 번 더</b>, <b><span id="c3conc"></span>건은 거의 동시에 두 번</b> 와요. 중복 배달은 모두 <span id="c3dup"></span>번이에요.</p>
+<p>"사용자에게 포인트 10 적립" 메시지 2,000건을 소비자 스레드 8개가 처리해요(동시에 오는 두 배달은 따로 스레드 둘이 맡아요). 그중 <b><span id="c3later"></span>건은 나중에 한 번 더</b>, <b><span id="c3conc"></span>건은 거의 동시에 두 번</b> 와요. 중복 배달은 모두 <span id="c3dup"></span>번이에요.</p>
 
 <h3><span class="step">질문</span></h3>
 <p>처리하기 전에 "처리한 적 있나?"를 처리 기록 표에서 조회하고, 있으면 건너뛰기로 했어요. 중복 <span id="c3dup2"></span>번 중 몇 번을 걸러 낼까요?</p>
@@ -198,7 +198,7 @@
   <div id="c3Bars"></div>
   <figcaption>정답은 2,000 × 10 = 20,000이에요. <span class="tag real">실측 · 3회 같은 값</span></figcaption>
 </figure>
-<p>"먼저 조회"는 순서대로 온 중복은 모두 걸렀지만, 동시에 온 두 개는 둘 다 "처리한 적 없음"을 봤어요. 확인과 행동 사이에 틈이 있거든요. <b>유니크 키 먼저 INSERT</b>는 판단을 DB의 유니크 인덱스에 맡겨요. 같은 키를 동시에 넣으면 뒤쪽 INSERT가 앞 트랜잭션이 끝날 때까지 <b>기다렸다가</b> 중복 키 오류를 받아요. 처리 기록과 적립이 <b>같은 트랜잭션</b>이라, 오류가 나면 적립도 함께 롤백돼요.</p>
+<p>"먼저 조회"는 순서대로 온 중복은 모두 걸렀지만, 동시에 온 두 개는 둘 다 "처리한 적 없음"을 봤어요. 확인과 행동 사이에 틈이 있거든요. <b>유니크 키 먼저 INSERT</b>는 판단을 DB의 유니크 인덱스에 맡겨요. 같은 키를 동시에 넣으면 뒤쪽 INSERT가 앞 트랜잭션이 끝날 때까지 <b>기다렸다가</b> 중복 키 오류를 받아요(InnoDB 문서의 설명이에요. 결과 359 / 359는 H2 · MySQL이 같았어요). 처리 기록과 적립이 <b>같은 트랜잭션</b>이라, 오류가 나면 적립도 함께 롤백돼요.</p>
 <pre>tx.executeWithoutResult(s -&gt; {
     // 같은 ID 가 있으면 여기서 예외 → 전체 롤백 → 적립도 안 됨
     jdbc.update("INSERT INTO processed_message (message_id) VALUES (?)", id);
@@ -212,7 +212,7 @@
 <p>HTTP 요청도 두 번 와요. 사용자가 버튼을 빠르게 두 번 누르면 거의 <b>동시에</b>, 클라이언트가 타임아웃 뒤 다시 보내면 <b>조금 뒤에</b> 와요. <b>멱등 키</b>는 클라이언트가 결제 한 건마다 고유한 값을 <code>Idempotency-Key</code> 헤더에 싣고, 다시 보낼 때도 <b>같은 값</b>을 보내는 약속이에요.</p>
 
 <h3><span class="step">질문</span></h3>
-<p>서버는 키를 조회해서 있으면 저장된 응답을 돌려주고, 없으면 PG에 결제를 요청한 뒤 키와 응답을 적어요. 결제 한 건에 더블 클릭 2번 + 재시도 1번이 오면, PG 결제는 몇 번 일어날까요?</p>
+<p>서버는 키를 조회해서 있으면 저장된 응답을 돌려주고, 없으면 PG에 승인을 요청한 뒤 키와 응답을 적어요. 결제 한 건에 더블 클릭 2번 + 재시도 1번이 오면, PG 승인은 몇 번 일어날까요?</p>
 <div class="choices" id="p4">
   <button data-v="1">1번이에요 — 키가 있으니까요</button>
   <button data-v="2">2번이에요</button>
@@ -244,7 +244,7 @@
     <text x="150" y="62" text-anchor="end" class="sm f-text">성공</text>
     <text x="410" y="62" class="sm f-text">중복 키</text>
     <rect x="10" y="88" width="220" height="40" rx="10" class="f-surface s-c1"/>
-    <text x="120" y="113" text-anchor="middle" class="st">PG 결제 (같은 키를 넘겨요)</text>
+    <text x="120" y="113" text-anchor="middle" class="st">PG 승인</text>
     <path d="M120 128 L120 160" class="s-muted" stroke-width="1.5" fill="none" marker-end="url(#ah)"/>
     <rect x="10" y="162" width="220" height="40" rx="10" class="f-surface s-ok"/>
     <text x="120" y="187" text-anchor="middle" class="st">COMPLETED · 응답 저장</text>
@@ -267,10 +267,10 @@
   </svg>
   <figcaption>동시에 온 두 번째 요청은 409, 조금 뒤의 재시도는 처음과 같은 응답(200), 같은 키에 금액만 바꾼 요청은 422를 받았어요. <span class="tag real">실측</span></figcaption>
 </figure>
-<p>응답 코드(처리 중이면 409, 같은 키 · 다른 본문이면 422)는 IETF 초안의 앞선 판들이 권했고 MDN 문서도 같은 짝을 적고 있어요 <a class="tag lit" href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Idempotency-Key">문헌 · MDN</a>. 초안은 아직 RFC가 아니라서 널리 쓰는 관례로 봐요.</p>
+<p>응답 코드(처리 중이면 409, 같은 키 · 다른 본문이면 422)는 IETF 초안이 권하고(2.7절, 최신 09판) MDN 문서도 같은 짝을 적고 있어요 <a class="tag lit" href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Idempotency-Key">문헌 · MDN</a>. 초안은 아직 RFC가 아니라서 널리 쓰는 관례로 봐요.</p>
 
 <h3><span class="step">비교</span>찜한 뒤 처리 중에 죽으면</h3>
-<p>키를 찜하고 PG 결제까지 했는데, COMPLETED로 바꾸기 <b>전에</b> 서버가 죽으면요? 결제 20건을 이렇게 죽게 하고, 0.3초 뒤 클라이언트가 다시 보냈어요.</p>
+<p>키를 찜하고 PG 승인까지 했는데, COMPLETED로 바꾸기 <b>전에</b> 서버가 죽으면요? 결제 20건을 이렇게 죽게 하고, 0.3초 뒤 클라이언트가 다시 보냈어요.</p>
 <div class="multiples">
   <figure>
     <h3>그대로 두기</h3>
@@ -283,23 +283,24 @@
     <h3>임대 0.2초</h3>
     <p class="sub">PROCESSING이 0.2초보다 오래면 넘겨받기</p>
     <canvas id="i2"></canvas>
-    <div class="result"><div><strong id="i2v"></strong>PG 결제 <span class="tag real">실측</span></div></div>
+    <div class="result"><div><strong id="i2v"></strong>PG 승인 <span class="tag real">실측</span></div></div>
     <p class="cost"><b>대가</b> — 재시도는 성공했지만, 넘겨받은 쪽이 PG에 <b>또</b> 결제했어요.</p>
   </figure>
   <figure>
     <h3>임대 + PG에도 같은 키</h3>
     <p class="sub">PG도 키로 중복을 걸러요</p>
     <canvas id="i3"></canvas>
-    <div class="result"><div><strong id="i3v"></strong>PG 결제 <span class="tag real">실측</span></div></div>
+    <div class="result"><div><strong id="i3v"></strong>PG 승인 <span class="tag real">실측</span></div></div>
     <p class="cost"><b>대가</b> — 없어요. 단, PG가 멱등 키를 받아야 해요. 안 받으면 넘겨받기 전에 "이 키로 결제된 게 있나"를 조회해요.</p>
   </figure>
 </div>
 <p>멱등 키는 내 서버에서 끝나면 안 돼요. <b>돈이 움직이는 곳까지</b> 같은 키가 가야 해요. 내 DB의 키 표는 내 DB 안의 일만 지켜 주거든요. 1장의 "트랜잭션은 DB 하나까지"와 같은 이야기예요.</p>
+<p>검토 뒤 하나 더 쟀어요. 이번엔 아무도 죽지 않아요. 첫 요청이 PG 승인(20ms)을 기다리는 사이, 15ms 뒤 재시도가 와요. 임대를 1초로 두면 재시도는 409를 받고 물러나요. 임대를 <b>10ms</b>로 줄이면 재시도가 <b>살아 있는</b> 요청을 넘겨받아, <span class="bad">20건에 PG 승인 <span id="slowPg"></span>번</span>이 났어요. PG에도 같은 키를 넘기면 돈은 20번만 빠져나가지만, 우리 DB에는 결제가 <span id="slowRows"></span>건 남았어요. 임대는 처리 시간보다 넉넉히 길어야 해요 <span class="tag real">실측 · MySQL</span>.</p>
 <details><summary>설계 포인트 · 실측 원본</summary>
   <ul>
     <li><b>응답을 저장해요.</b> 재시도한 클라이언트는 결과(결제 번호)를 알아야 해요.</li>
     <li><b>요청 지문을 저장해요.</b> 같은 키에 다른 본문이 오면 클라이언트 버그예요. 조용히 첫 응답을 주면 버그가 숨어요.</li>
-    <li><b>키에는 기한이 있어요.</b> Stripe 문서는 24시간 넘은 키는 지워질 수 있다고 적어 두었어요 <a class="tag lit" href="https://docs.stripe.com/api/idempotent_requests">문헌 · Stripe</a>.</li>
+    <li><b>키에는 기한이 있어요.</b> Stripe 문서(API v1)는 24시간 넘은 키를 자동으로 지운다고 적어 두었어요 <a class="tag lit" href="https://docs.stripe.com/api/idempotent_requests">문헌 · Stripe</a>.</li>
     <li><b>임대 시간은 충분히 길게.</b> 너무 짧으면 아직 살아서 처리 중인 요청을 다른 요청이 넘겨받아요.</li>
   </ul>
   <table id="t4"></table>
@@ -397,14 +398,14 @@ PUT /products/1  If-Match: "0"
 <details><summary>그림이 보여 주는 것과 안 보여 주는 것</summary>
   <p>결론에 쓰는 숫자는 <span class="tag real">실측</span> 표시가 붙은 것뿐이에요.</p>
   <ul>
-    <li><b>1장 시간표</b> — 한 주문의 순서만 보여 줘요. 길이는 실제 비율이 아니에요. 실제로는 나머지 일 5ms가 가장 길어서 ①의 유령 틈이 넓고, ②의 유실 틈(커밋 후 발송 요청이 브로커에 닿기 전)은 좁아요. 그래서 죽인 횟수 대비 유령이 유실보다 훨씬 자주 났어요.</li>
+    <li><b>1장 시간표</b> — 한 주문의 순서만 보여 줘요. 길이는 실제 비율이 아니에요. 실제로는 한 주문에 약 18ms가 걸렸고(빨리 뜨도록 C1 컴파일러만 쓴 JVM이라 설계값보다 길어요), ①의 유령 틈(발송 → 나머지 일 → 커밋)이 그 대부분이에요. ②의 유실 틈(커밋 → 발송 요청이 브로커에 닿기 전)은 그보다 좁아요. 그래서 유령이 유실보다 훨씬 자주 났어요. 비율은 이 장치의 시간 배분에서 나온 값이에요.</li>
     <li><b>1장 점 그림</b> — 회차 순서가 아니라, 문제 난 회차를 앞에 모아 그렸어요.</li>
-    <li><b>2장 워커 그림</b> — 워커 8개가 같은 속도로 일하는 단순한 모형이에요. 실제로는 DB · 브로커를 나눠 써서 8배가 안 나왔어요. MySQL의 데드락도 그리지 않았어요.</li>
+    <li><b>2장 워커 그림</b> — 워커 8개가 같은 속도로 일하는 단순한 모형이에요. 실제로는 8배가 안 나왔어요. 워커 재생 그림에는 데드락이 없어요(데드락은 그 아래 따로 그렸어요).</li>
     <li><b>4장 칸 그림</b> — 결제 20건의 결과를 칸으로 옮겼어요.</li>
   </ul>
 </details>
 <details><summary>실험 환경 · 출처</summary>
-  <p>MacBook Pro 2018 (Intel i5-8259U, RAM 8GB, macOS 15.8.3) · JDK 21.0.10 · Spring Boot 3.5.15 · Hibernate 6.6 · H2 2.3.232 · MySQL 8.0.46(Docker). 측정일 2026-12-12. 각 실험은 3회 반복했어요. 1장은 전략마다 20번씩 3회, 모두 60번 죽였어요.</p>
+  <p>MacBook Pro 2018 (Intel i5-8259U, RAM 8GB, macOS 15.8.3) · JDK 21.0.10 · Spring Boot 3.5.15 · Hibernate 6.6 · H2 2.3.232 · MySQL 8.0.46(Docker). 측정일 2026-12-12. 각 실험은 3회 반복했어요. 1장은 전략마다 20번씩 3회, 모두 60번 죽였어요. MySQL crash · skipprobe는 1회, 데드락 확인 · 임대 10ms는 2회예요.</p>
   <p>참고 문헌은 <a href="concept.md#9-연구-지도">노트 9절 연구 지도</a>에 있어요.</p>
 </details>
 <div class="links"><a class="chip" href="concept.md">노트 본문 (concept)</a><a class="chip" href="runbook.md">실험 따라 하기 (runbook)</a></div>
@@ -464,6 +465,7 @@ const M = {
     pg: [['① 키 없음', 600, '201×600'], ['② 처리 후 키 기록', 400, '200×200 · 201×400'], ['③ 키 먼저 찜', 200, '200×200 · 201×200 · 409×200']],
     reuse: '422×20',
     crash: [['그대로 두기', '409×20', 20, 0], ['임대 0.2초', '201×20', 40, 20], ['임대 + PG에도 같은 키', '201×20', 20, 20]],
+    slow: { pg: '39 ~ 40', rowsSameKey: 40 }, // 6-4절 끝: 임대 10ms, MySQL 2회
   },
   version: [ // 7-2절: 방식, B 응답, 최종 가격, 버전, A의 변경
     ['① 버전 없음 · 폼 전체 덮어쓰기', '200', 10000, '-', '사라짐'],
@@ -533,11 +535,13 @@ new Kit.Stepper('#f1', {
   steps: KILLS.map((k) => k.label), auto: 1800,
   onStep(i) {
     k1 = i; v1.redraw(); say1();
-    if (i >= 1) q1.reveal('#r1', `커밋과 발송 사이는 좁지만 0이 아니에요. ①은 ${M.crash.kills}번 중 <b>${M.crash.inside.trials}번</b>, 유령을 남겼어요.`);
+    if (i >= 1) q1.reveal('#r1', `②는 ${M.crash.kills}번 중 <b>${M.crash.after.trials}번</b>, 다섯 번에 한 번꼴로 잃었어요. 커밋과 발송 사이는 좁지만 0이 아니에요. ①의 유령은 ${M.crash.inside.trials}번으로 더 잦았어요.`);
   },
 });
 say1();
 $('#r1n').textContent = M.crash.kills;
+$('#slowPg').textContent = M.idem.slow.pg;
+$('#slowRows').textContent = M.idem.slow.rowsSameKey;
 $('#r1v').textContent = `${M.crash.after.trials}번`;
 // 회차 점 (문제 난 회차를 앞에)
 function killDots(id, bad, color) {
@@ -649,7 +653,7 @@ $('#skipInv').textContent = Kit.num(M.relay.h2[8][5]);
 // 데드락 시간표 (그림)
 const S2 = [
   { label: 'B가 묶음을 보냄', say: 'B는 id 151~160을 집어(잠가) 브로커로 보냈어요. 이제 SENT로 바꾸려고 해요.', now: 30 },
-  { label: 'A가 집으러 옴', say: 'A는 <code>(status, id)</code> 인덱스로 NEW를 찾아요. 인덱스 항목을 먼저 잠그고, 그 행의 PK를 잠그려다 B를 기다려요.', now: 55 },
+  { label: 'A가 집으러 옴', say: 'B가 보낸 151~160은 아직 SENT로 안 바뀌어서 인덱스에서 NEW로 보여요. A는 <code>(status, id)</code> 인덱스로 NEW를 찾다가 바로 그 항목을 먼저 잠그고, 그 행의 PK를 잠그려다 B를 기다려요.', now: 55 },
   { label: 'B가 SENT로 바꿈', say: 'B의 UPDATE는 PK로 행을 찾아(이미 잠금) status를 바꿔요. 그러려면 인덱스 항목도 잠가야 하는데, 그건 A가 쥐고 있어요.', now: 75 },
   { label: '데드락 → B 롤백', say: '서로가 서로를 기다려요. MySQL은 B를 롤백했어요. B의 10건은 NEW로 돌아가고, 이미 보냈는데 <b>또</b> 보내져요.', now: 92 },
 ];
