@@ -7,6 +7,7 @@
 - **문헌 표기**: 본문의 `[12]` 같은 번호는 6절 참고 문헌 번호예요. 6절에는 실제로 찾아 확인한 것에 **[확인함]**, 확인하지 못한 것에 **[미확인]**을 붙였어요.
 - **측정 환경**: 노트들은 MacBook Pro 2018(Intel i5-8259U, 4코어 8스레드, RAM 8GB) · macOS 15 · OrbStack(Docker) 위에서 쟀어요. 실현성 판단도 이 기계를 기준으로 했어요.
 - [다음 주제 후보](next-topics-draft.md)와 겹치는 내용은 되도록 피했어요. 필요할 때만 링크해요.
+- **덧붙임(2026-12-12)**: 이 문서를 쓴 뒤에 끝낸 dual-write 노트를 3-10절과 4절 Q6으로 더했어요. 문헌은 그 노트 9절의 목록에서 가져왔고, 이번에 다시 열어 보지는 않았어요.
 
 ---
 
@@ -199,6 +200,7 @@ S. Keshav의 "How to Read a Paper"(ACM SIGCOMM CCR, 2007)는 두 쪽짜리 글�
 | durability | 재현 연구 · 새 질문 **중간** | macOS 개발 환경 컨테이너의 flush 의미는 정리된 자료가 거의 없어요 |
 | resilience | 깊이 공부 · 새 질문 낮음~중간 | 장애 연구는 많아요. Java 클라이언트 기본값 조사 정도가 여지예요 |
 | latency | 재현 연구 · 새 질문 **중간** | 이론은 확립됐고, 흔한 도구 · 지표 스택에서의 체계적 측정이 비어 있어요 |
+| dual-write | 깊이 공부 + 작은 경험 연구 · 새 질문 **낮음~중간** | 패턴은 잘 알려졌어요. 흔한 릴레이 구현이 워커를 늘릴 때 어떻게 깨지는지는 정리된 자료가 드물어요 |
 
 공통 함정부터 적어 둘게요. 이 기계는 4코어 노트북이라 **터보 부스트 · 열 때문에 클럭이 내려가고**, 전원(AC · 배터리)과 백그라운드 작업(Spotlight 색인 · 백업)에 따라 숫자가 흔들려요. 부하 생성기와 서버와 DB가 **같은 4코어를 나눠 쓰고**, OrbStack 컨테이너는 VM 위에서 돌아서 CPU · 디스크 동작이 실제 Linux 서버와 달라요. 그래서 이 기계의 결과는 **절대값보다 비율과 경향으로** 말해야 하고, 논문이라면 이 점을 한계 절에 적어야 해요.
 
@@ -305,6 +307,20 @@ S. Keshav의 "How to Read a Paper"(ACM SIGCOMM CCR, 2007)는 두 쪽짜리 글�
 - **새 질문 여지 — 중간**: 이론은 확립됐어요. 비어 있는 곳은 **"현업이 실제로 쓰는 도구와 기본 설정이 얼마나 틀리나"를 반복 · 신뢰 구간과 함께 체계적으로 잰 자료**예요. 2026년에 k6 · Gatling · JMeter · Locust를 같은 시나리오에 돌리고 프로세스를 3초 멈춰 조정된 누락을 보여 준 공개 저장소가 있지만 [76], 대부분 1회 실행이고 피어 리뷰를 거치지 않았어요. 4절 Q1 · Q3.
 - **실현성**: 높음. 다만 부하기와 서버가 같은 기계에 있으면 **부하기 자신이 멈추는 것**(노트 6-5절)도 측정 오차가 돼요. 논문이라면 부하기를 다른 기계에 두거나, 최소한 부하기의 지연을 따로 재서 보고해야 해요.
 
+### 3-10. dual-write — 아웃박스 · 멱등 키 · 낙관적 락 (덧붙임)
+
+- **노트가 보인 것**: 트랜잭션 안에서 보내면 `kill -9` 60번 중 41번에서 유령 메시지가 생겼어요. 커밋 뒤에 보내면 12번에서 메시지를 잃었고, 아웃박스는 유실 0 대신 33번에서 중복을 냈어요. MySQL에서 `FOR UPDATE` 릴레이 8개를 돌리면 데드락이 났고, 보낸 뒤 밀려난 묶음이 다시 나가 중복이 "10 × 밀려난 수"만큼(2회 실행에서 120 · 110건) 생겼어요. `(status, id)` 보조 인덱스를 빼면 데드락이 0이 됐고, READ COMMITTED로는 사라지지 않았어요. 결제 API는 키를 결제 전에 찜해야 하고, 임대를 10ms로 짧게 잡으면 살아 있는 요청을 넘겨받아 20건에 PG 승인이 40 · 39번 났어요.
+- **가까운 문헌**:
+  - Helland, "Life beyond Distributed Transactions", CIDR 2007 [78] · "Idempotence Is Not a Medical Condition", ACM Queue 2012 [79] — 큰 시스템은 분산 트랜잭션 대신 반복될 수 있는 메시지와 멱등으로 간다는 입장 글.
+  - Saltzer · Reed · Clark, "End-to-End Arguments in System Design", TOCS 1984 [80] — 노트 6-4절의 "키를 PG까지 넘기기"의 원리.
+  - Kleppmann, _Designing Data-Intensive Applications_, 2017, 11 · 12장 [81] — 두 번 쓰기, CDC, 요청 ID로 중복 거르기.
+  - Garcia-Molina · Salem, "Sagas", SIGMOD 1987 [82] — 여러 서비스에 걸친 일을 보상으로 되돌리는 모델. 노트 10-4절이 다음 실험으로 남긴 주제예요.
+  - Laigner 외, "Data Management in Microservices", PVLDB 2021 [83] — 마이크로서비스에서 데이터 일관성을 실제로 어떻게 다루는지 조사한 연구.
+  - Bailis 외, Feral [34] · Tang 외, Ad hoc transactions [36] — 앱이 DB 밖에서 직접 짠 동시성 제어의 실태. 아웃박스 릴레이도 이런 "직접 짠 동시성 제어"의 한 종류예요.
+- **더 깊이 가려면**: Helland 2007을 1단계로 읽고, 노트 3절 결과를 그 글의 "불확실성 관리" 언어로 다시 써 보세요. 노트 10-4절의 "틈 길이 바꿔 보기"(유령 · 유실 비율이 틈 길이 ÷ 한 주문 시간을 따르는지)는 이 장치의 결과를 장치 밖으로 옮길 수 있는지 보는 좋은 연습이에요.
+- **새 질문 여지 — 낮음~중간**: 패턴(아웃박스 · 멱등 키)은 잘 알려졌어요. 비어 보이는 곳은 **흔한 폴링 릴레이 구현이 워커를 늘릴 때 데드락 · 중복을 내는지**예요. 4절 Q6.
+- **실현성**: 높음. MySQL 이미지가 이미 있고 노트의 `DeadlockLab`을 그대로 쓸 수 있어요. 다만 노트는 데드락 원인을 MySQL 오류 로그의 문장별 행 잠금 수와 앱의 "보낸 뒤" 횟수로 간접 확인했어요. 논문이라면 `performance_schema.data_locks`로 잠금 순서를 직접 보여야 해요.
+
 ---
 
 ## 4. 새 연구 질문 후보
@@ -351,6 +367,14 @@ S. Keshav의 "How to Read a Paper"(ACM SIGCOMM CCR, 2007)는 두 쪽짜리 글�
 - **어느 쪽이든 흥미로운 결과**: 흔하면 정적 검사 규칙을 제안할 근거가 생기고, 드물면 "Spring의 관례가 이 함정을 막아 준다"는 것도 결과예요.
 - **위험**: 수작업이 많아요. 찾은 버그는 공개 전에 해당 프로젝트에 먼저 알리는 것이 예의예요. 소프트웨어 공학 학회(ICSE · FSE 계열) 쪽 방법론(표본 추출 · 평가자 간 일치도)을 따로 공부해야 해요.
 
+### Q6. 오픈소스 아웃박스 릴레이는 워커를 늘릴 때 데드락 · 중복을 내나 (덧붙임)
+
+- **질문**: 공개된 아웃박스 라이브러리와 예제가 쓰는 잠금 방식(`FOR UPDATE` · `SKIP LOCKED` · 낙관적 갱신 · 리더 하나)과 인덱스 조합에서, 워커를 1 → 8로 늘리면 MySQL · PostgreSQL에서 데드락과 중복 발송이 얼마나 나나.
+- **열려 있는 이유**: 아웃박스는 패턴 문서 [84]와 책 [81] 수준으로 정리돼 있어요. Feral [34] · Ad hoc transactions [36]는 앱이 직접 짠 동시성 제어를 조사했지만, 이번 조사 범위 안에서는 메시지 릴레이를 따로 다룬 자료를 찾지 못했어요. 노트 4-4절에서 `(status, id)` 인덱스 + `FOR UPDATE` 조합이 데드락 → 중복으로 이어지는 것을 봤는데, 같은 조합이 실제 구현에 얼마나 있는지는 아직 몰라요.
+- **최소 실험**: 구현 N개를 골라 잠금 방식 · 인덱스 · "보낸 뒤 커밋" 순서를 표로 정리해요(코드 읽기). 대표 조합 몇 개를 `DeadlockLab` 하네스로 옮겨 워커 수 × DB × 인덱스 유무마다 5회 이상 돌리고, 데드락 수와 중복 수를 신뢰 구간과 함께 보고해요.
+- **어느 쪽이든 흥미로운 결과**: 흔하면 "릴레이는 `SKIP LOCKED`나 리더 하나로, 상태 인덱스는 이렇게"라는 지침과 해당 프로젝트에 보낼 이슈가 나와요. 드물면 "실제 구현은 이미 이 함정을 피한다"는 것이 결과예요.
+- **위험**: Q5처럼 표본 고르기와 코드 읽기 수작업이 많아요. PostgreSQL은 잠금 구현이 달라 같은 데드락이 안 날 수 있어요(노트 10-4절, 아직 안 잼). 라이브러리를 받으려면 다운로드 승인이 필요해요. 작은 경험 보고서 · 기술 블로그가 맞는 자리예요.
+
 ---
 
 ## 5. 추천
@@ -372,6 +396,7 @@ S. Keshav의 "How to Read a Paper"(ACM SIGCOMM CCR, 2007)는 두 쪽짜리 글�
 
 현업 가치가 가장 커요. thread-model · resilience · latency · transactions 노트가 한곳에서 만나요. 다만 잡음이 크고 변수가 많아서 1순위로 측정 습관을 다진 뒤에 하는 것이 좋아요.
 더 작게 몸을 풀고 싶다면 **Q3**가 대안이에요. 부하 없이 노트북에서 깨끗하게 끝낼 수 있어요.
+**Q6**는 Q5의 작은 판이에요. 이미 있는 하네스로 시작할 수 있어서, Q5에 들어가기 전에 "코드를 읽고 표로 정리한 뒤 재현하는" 방법을 익히기 좋아요.
 
 ### 기대치에 대해 솔직하게
 
@@ -464,3 +489,10 @@ S. Keshav의 "How to Read a Paper"(ACM SIGCOMM CCR, 2007)는 두 쪽짜리 글�
 75. M. Mitzenmacher, "The Power of Two Choices in Randomized Load Balancing", IEEE TPDS 12(10):1094–1104, 2001. [확인함]
 76. Kurtis-H, load-tool-showdown (GitHub, 2026). https://github.com/Kurtis-H/load-tool-showdown [확인함] (존재와 개요만, 피어 리뷰 아님)
 77. Prometheus, "Histograms and summaries". https://prometheus.io/docs/practices/histograms/ [미확인] (latency 노트에서 인용, 이번에 다시 열지 않음)
+78. P. Helland, "Life beyond Distributed Transactions: an Apostate's Opinion", CIDR 2007. https://ics.uci.edu/~cs223/papers/cidr07p15.pdf [미확인] (dual-write 노트 9절에서 인용, 이번에 다시 열지 않음)
+79. P. Helland, "Idempotence Is Not a Medical Condition", ACM Queue 10(4), 2012. https://queue.acm.org/detail.cfm?id=2187821 [미확인] (같음)
+80. J. H. Saltzer, D. P. Reed, D. D. Clark, "End-to-End Arguments in System Design", ACM TOCS 2(4), 1984. [미확인] (같음)
+81. M. Kleppmann, Designing Data-Intensive Applications, O'Reilly, 2017. [미확인] (같음)
+82. H. Garcia-Molina, K. Salem, "Sagas", SIGMOD 1987. [미확인]
+83. R. Laigner 외, "Data Management in Microservices: State of the Practice, Challenges, and Research Directions", PVLDB 14(13), 2021. [미확인]
+84. C. Richardson, "Pattern: Transactional outbox". https://microservices.io/patterns/data/transactional-outbox.html [미확인] (dual-write 노트 9절에서 인용)
