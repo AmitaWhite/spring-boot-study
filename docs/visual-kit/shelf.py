@@ -1,4 +1,4 @@
-"""visual 책장 만들기 — 8개 visual.html을 폰에서 보기 좋게 한 폴더로 모아요.
+"""visual 책장 만들기 — 주제별 visual.html을 폰에서 보기 좋게 한 폴더로 모아요.
 
   python3 docs/visual-kit/shelf.py        # 레포 루트에서 실행 → build/shelf/
 
@@ -16,7 +16,8 @@ GH = "https://github.com/AmitaWhite/spring-boot-study/blob/main/"
 
 # 읽는 순서: Spring → 서버 안 → DB → 밖 → JVM 성능
 ORDER = ["spring-fundamentals", "thread-model", "transactions", "jpa",
-         "durability", "mysql-query-tuning", "resilience", "one-billion-rows"]
+         "durability", "mysql-query-tuning", "resilience", "dual-write",
+         "latency", "one-billion-rows"]
 
 
 def md_link(page_dir: pathlib.Path):
