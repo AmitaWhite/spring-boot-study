@@ -21,6 +21,7 @@
 - [두 번 쓰기 · 중복](#두-번-쓰기--중복)
 - [복제 지연](#복제-지연)
 - [쓰기 경로](#쓰기-경로)
+- [배포 생명주기](#배포-생명주기)
 
 ## 컴퓨터 · 운영체제
 
@@ -371,3 +372,24 @@ PK가 행을 디스크 어디에 두는지, 그리고 그 쓰기가 디스크에
 | named volume · bind mount · tmpfs | Docker 컨테이너의 데이터를 두는 곳. Docker가 관리하는 공간 · 호스트의 폴더 · 메모리. 같은 DB도 어디에 두느냐에 따라 속도가 크게 다르다                                                                    | [쓰기 경로 8](../write-path/concept.md#8-저장소를-바꾸면--달라지는-것과-그대로인-것)     |
 | 힙 (PostgreSQL)                   | PostgreSQL이 행을 저장하는 파일. 들어온 순서대로 붙고, PK는 이를 가리키는 별도 인덱스다                                                                                                                   | [쓰기 경로 9](../write-path/concept.md#9-postgresql에서는)                               |
 | full page write (PostgreSQL)      | 체크포인트 뒤 처음 고치는 페이지는 통째로 WAL에 쓰는 것. 찢어진 페이지를 고치기 위한 것으로, InnoDB doublewrite와 같은 역할                                                                               | [쓰기 경로 9](../write-path/concept.md#9-postgresql에서는)                               |
+
+## 배포 생명주기
+
+앱이 신호를 받고 내려가는 동안, 그리고 다시 올라오는 동안의 용어들.
+
+| 용어                          | 뜻                                                                                                                                                                                                | 자세히                                                                                                                                      |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| SIGTERM · 종료 코드 143 · 137 | "정리하고 끝내라"는 신호(15). JVM은 셧다운 훅을 돌린다. 종료 코드는 128 + 신호 번호라서 SIGTERM은 143, SIGKILL은 137                                                                              | [배포 2-2](../deploy/concept.md#2-2-신호--sigterm과-sigkill)                                                                                |
+| 셧다운 훅                     | JVM이 끝나기 직전에 돌리는 코드. Spring Boot는 여기서 컨텍스트를 닫는다. SIGKILL에서는 돌지 않는다                                                                                                | [배포 2-2](../deploy/concept.md#2-2-신호--sigterm과-sigkill)                                                                                |
+| 듣는 소켓 (listening socket)  | 서버가 `listen()`을 걸어 둔 소켓. 새 연결을 받는 입구다. 닫으면 새 연결은 거절되지만 이미 맺은 연결은 산다                                                                                        | [배포 2-4](../deploy/concept.md#2-4-tomcat의-graceful이-하는-일) · [04](04-network.md)                                                      |
+| 연결 거절 · EOF · 리셋        | 클라이언트가 보는 실패. 거절은 연결 자체가 안 됨, EOF는 응답 없이 정상으로 닫힘(FIN), 리셋은 상대가 연결을 버림(RST)                                                                              | [배포 2-4](../deploy/concept.md#2-4-tomcat의-graceful이-하는-일)                                                                            |
+| graceful shutdown             | SIGTERM 뒤 처리 중인 요청이 끝날 때까지 기다리는 종료. 새 연결은 바로 막는다. Boot 3.4부터 기본값                                                                                                 | [배포 2-4](../deploy/concept.md#2-4-tomcat의-graceful이-하는-일) · [3](../deploy/concept.md#3-처리-중-요청--graceful--immediate--단계-제한) |
+| 종료 예산                     | SIGTERM 뒤 SIGKILL까지 플랫폼이 기다려 주는 시간. docker stop 10초, 쿠버네티스 `terminationGracePeriodSeconds` 30초                                                                               | [배포 5](../deploy/concept.md#5-종료-예산--기다려-주는-시간을-넘으면)                                                                       |
+| `timeout-per-shutdown-phase`  | 스프링이 종료 단계(phase) 하나를 기다리는 상한. 기본 30초. 단계가 여럿이면 합이 더 길어진다                                                                                                       | [배포 2-3](../deploy/concept.md#2-3-spring-boot가-내려가는-순서) · [6](../deploy/concept.md#6-뒤에서-도는-일--async-작업은-끝까지-가나)     |
+| readiness · liveness          | readiness는 "요청을 받을 준비가 됐나", liveness는 "살아 있나". LB · 쿠버네티스가 readiness를 보고 요청을 보낼지 정한다                                                                            | [배포 2-3](../deploy/concept.md#2-3-spring-boot가-내려가는-순서) · [2-5](../deploy/concept.md#2-5-올라오는-순서--포트-열림--started--ready) |
+| 롤링 업데이트                 | 서버를 한 대씩 새 버전으로 바꾸는 배포. 새 것을 띄우고, LB에 넣고, 옛 것을 내린다                                                                                                                 | [배포 2-1](../deploy/concept.md#2-1-배포-한-번에-일어나는-일)                                                                               |
+| 드레인 지연 · `preStop`       | SIGTERM 뒤 웹 서버를 잠깐 그대로 두어 LB가 먼저 빼게 하는 시간. 쿠버네티스에서는 `preStop` 훅의 sleep으로 만든다                                                                                  | [배포 4](../deploy/concept.md#4-sigterm-뒤에-오는-요청--lb-흉내와-드레인-지연)                                                              |
+| 데몬 스레드                   | 다른 스레드가 다 끝나 JVM이 스스로 끝날 때 기다려 주지 않는 스레드. 가상 스레드는 모두 데몬이다. SIGTERM · `System.exit`로 끝날 때는 데몬 여부와 상관없이 셧다운 훅이 끝나면 모든 스레드가 멈춘다 | [배포 6-3](../deploy/concept.md#6-3-가상-스레드--소리-없이-0개)                                                                             |
+| AppCDS                        | 앱 클래스를 읽고 검사한 결과를 파일(아카이브)에 저장해 두고 다음 실행에서 바로 올리는 JVM 기능. 시작 시간을 줄인다                                                                                | [배포 8-2](../deploy/concept.md#8-2-appcds--클래스를-미리-읽어-둔-파일)                                                                     |
+| lazy 초기화                   | 빈을 시작할 때가 아니라 처음 쓰일 때 만드는 설정. 아무도 안 쓰는 빈은 영영 안 만들어진다                                                                                                          | [배포 8-3](../deploy/concept.md#8-3-lazy-초기화--줄어든-만큼-무엇이-사라지나)                                                               |
+| C1 · C2 · `TieredStopAtLevel` | JIT 컴파일러 둘. C1은 빨리 대충, C2는 오래 걸려도 잘. `TieredStopAtLevel=1`은 C2를 끈다                                                                                                           | [배포 8-4](../deploy/concept.md#8-4-c1만-쓰기--처음-5초만-빠르다) · [03 3](03-jvm.md#3-인터프리터와-jit--첫-요청이-느린-이유)               |

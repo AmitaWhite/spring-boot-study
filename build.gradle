@@ -213,3 +213,21 @@ tasks.register('writePathLab', JavaExec) {
 		args project.property('args').toString().split(' ')
 	}
 }
+
+// docs/notes/deploy 실습 — 배포 생명주기 (그레이스풀 셧다운 · 시작 시간)
+//   실험 대상 앱을 java 자식 프로세스로 띄우고 SIGTERM · SIGKILL 을 보내거나 시작 시간을 잰다 (빈 포트, 8080 안 씀)
+//   ./gradlew -q deployLab -Pscenario=inflight
+//   ./gradlew -q deployLab -Pscenario=startup      (bootJar 로 만든 jar 를 띄운다)
+tasks.register('deployLab', JavaExec) {
+	group = 'notes'
+	description = 'docs/notes/deploy 의 배포 생명주기 실험을 실행한다 (-Pscenario=...)'
+	dependsOn 'bootJar'
+	classpath = sourceSets.main.runtimeClasspath
+	mainClass = 'com.example.demo.notes.deploy.DeployLab'
+	javaLauncher = javaToolchains.launcherFor(java.toolchain)
+	args "--dl.scenario=${providers.gradleProperty('scenario').getOrElse('inflight')}"
+	// 그 밖의 설정: -Pargs='--dl.reps=5 --dl.drains=0,2,4' (줄바꿈으로 나눠도 됨)
+	if (project.hasProperty('args')) {
+		args project.property('args').toString().trim().split(/\s+/)
+	}
+}

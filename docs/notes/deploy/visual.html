@@ -1,0 +1,536 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>배포 생명주기 — 앱이 내려갈 때와 올라올 때</title>
+<link rel="stylesheet" href="../../visual-kit/kit.css">
+</head>
+<body>
+<main>
+
+<header class="cover">
+  <h1>배포 생명주기<br>앱이 내려갈 때와 올라올 때</h1>
+  <p class="lede">배포는 "새 버전을 띄우고 옛 버전을 끈다"로 끝나는 것 같아요. 그런데 사용자가 보는 오류는 대부분 그 <b>사이 몇 초</b>에서 나와요. Spring Boot 앱에 직접 신호를 보내서, 내려가는 몇 초와 올라오는 몇 초를 재 봐요.</p>
+  <nav class="chips" data-auto></nav>
+  <p class="readtime" data-readtime></p>
+  <p class="small muted">모든 실험은 MacBook Pro 2018 한 대에서 했어요. 실험 코드가 앱을 <code>java</code>로 직접 띄우고 신호를 보냈어요. 쿠버네티스는 없고, 로드 밸런서는 코드로 흉내 냈어요. 반복은 실험마다 3 ~ 10회이고, 장마다 적었어요.</p>
+</header>
+
+<h2 id="basics" data-short="기초"><span class="step">먼저</span>신호 두 개와 내려가는 순서</h2>
+<p>플랫폼(쿠버네티스, <code>docker stop</code>)은 앱을 끌 때 먼저 <b>SIGTERM</b>을 보내요. "정리하고 끝내 주세요"라는 신호예요. 정해진 시간 안에 안 끝나면 <b>SIGKILL</b>을 보내요. 이건 "지금 끝"이라서 앱이 아무것도 못 해요. 이 기다려 주는 시간을 이 글에서는 <b>종료 예산</b>이라고 불러요.</p>
+<p>SIGTERM을 받은 Spring Boot는 아래 순서로 내려가요. 이 순서가 글 전체의 지도예요.</p>
+<ol class="rail">
+  <li class="done">readiness → "안 받아요"</li>
+  <li class="done">웹 서버 graceful</li>
+  <li class="on">@Async 실행기 멈춤</li>
+  <li class="on">빈 파괴 (DB 풀 닫힘)</li>
+  <li class="quiet">JVM 종료</li>
+</ol>
+<p class="small muted"><b>readiness</b>는 "요청을 받을 준비가 됐나"를 알려 주는 주소예요(<code>/actuator/health/readiness</code>). 로드 밸런서가 이걸 보고 요청을 보낼지 정해요. <b>graceful</b>은 처리 중인 요청을 기다려 주는 종료 방식이에요. 단계마다 최대 30초(<code>timeout-per-shutdown-phase</code>)를 기다려요. <a href="concept.md#2-기초--앱-하나가-내려가고-올라오는-동안">노트 2절</a></p>
+
+<!-- 1장 -->
+<h2 id="inflight" data-short="처리 중"><span class="step">1장</span>SIGTERM 순간 처리 중이던 요청은요?</h2>
+<p>10초 걸리는 요청 20개(그중 10개는 DB 트랜잭션)를 보내 두고, 모두 시작된 1초 뒤에 SIGTERM을 보냈어요.</p>
+
+<h3><span class="step">질문</span></h3>
+<p>설정을 하나도 안 바꾼 Spring Boot 3.5예요. 20개 중 몇 개가 끝까지 갈까요?</p>
+<div class="choices" id="p1">
+  <button data-v="all">20개 모두 — 기다려 주니까요</button>
+  <button data-v="half">절반쯤 — 트랜잭션은 롤백돼요</button>
+  <button data-v="none">0개 — 신호를 받으면 끊겨요</button>
+</div>
+<p class="readout" id="p1n">하나를 골라 두면, 뒤에서 실제 결과와 비교해 드려요.</p>
+
+<div class="reveal" id="r1">
+  <div class="kicker">기본 설정, 처리 중이던 요청 중 끝까지 간 것 <span class="tag real">실측 · 3회 모두</span></div>
+  <div class="big"><span class="ok" id="r1v"></span></div>
+  <p data-verdict></p>
+</div>
+
+<h3><span class="step">장면</span>설정 셋을 바꿔 가며</h3>
+<div class="seg" id="seg1">
+  <button data-v="graceful" aria-pressed="true">기본 (graceful)</button>
+  <button data-v="immediate">immediate</button>
+  <button data-v="g2">graceful + 단계 2초</button>
+</div>
+<figure>
+  <canvas id="cv1"></canvas>
+  <p class="small" id="s1"></p>
+  <figcaption>SIGTERM = 0초. 세 번 잰 것 중 한 회차의 시각이에요. 빗금은 새 연결이 거절되는 구간이에요. <span class="tag real">실측 · 3회</span></figcaption>
+</figure>
+
+<p>그림의 두 번째 줄도 보세요. <b>듣는 소켓</b>(새 연결을 받는 입구)은 SIGTERM <span id="sock1"></span> 뒤에 닫혔어요. 이게 무슨 뜻인지는 2장에서 봐요.</p>
+<p class="small muted"><b>실무에서는</b> — graceful은 Spring Boot 3.4부터 기본값이에요. 3.3 이하는 <code>immediate</code>가 기본이에요. 버전을 올리면 종료가 처리 중 요청 길이만큼 길어질 수 있어요.</p>
+<details><summary>세 조건의 숫자 · 트랜잭션은 어떻게 됐나</summary>
+  <table id="t1"></table>
+  <p>끊긴 두 조건에서 트랜잭션 10개는 커밋 전에 롤백돼 DB에 0행이 남았어요. 반쯤 쓴 행은 없어요. 다만 이 실험의 핸들러는 인터럽트를 받으면 바로 예외를 던지게 짜여 있어요. 인터럽트로 깨어나지 않는 일(DB 입출력 등)을 하던 중이면 "응답은 끊겼는데 커밋은 됨"도 생길 수 있어요. 위험한 건 DB 밖으로 이미 나간 일(메시지 · 외부 API)이에요. <a href="../dual-write/visual.html">두 번 쓰기 visual</a></p>
+</details>
+
+<!-- 2장 -->
+<h2 id="lb" data-short="새 요청"><span class="step">2장</span>SIGTERM 뒤에 오는 요청은요?</h2>
+<p>쿠버네티스에서 파드를 지우면 두 가지가 <b>따로따로</b> 일어나요. 컨테이너에 SIGTERM 보내기, 그리고 로드 밸런서(LB) 목록에서 빼기. 신호가 먼저 닿으면 앱은 내려가는데 LB는 아직 요청을 보내요.</p>
+<p>이 틈을 재려고 LB를 코드로 흉내 냈어요. 1초마다 readiness를 보고, <b>2번 연속</b> 실패하면 빼요. 빼기 전까지 다섯 종류의 클라이언트가 초당 20건씩 보내요.</p>
+
+<h3><span class="step">질문</span></h3>
+<p>설정은 기본(graceful)이에요. SIGTERM 뒤 LB가 뺄 때까지 1 ~ 2초 동안, 다섯 종류 클라이언트가 앱에 보낸 요청 중 얼마나 실패할까요?</p>
+<div class="choices" id="p2">
+  <button data-v="ok">거의 0% — 재시도하는 클라이언트도 있으니까요</button>
+  <button data-v="half">절반쯤 — 이미 열린 keep-alive 연결은 살아 있으니까요</button>
+  <button data-v="refused">거의 100% — 하나도 안 통해요</button>
+</div>
+<p class="readout" id="p2n">하나를 골라 두면, 뒤에서 실제 결과와 비교해 드려요.</p>
+
+<div class="reveal" id="r2">
+  <div class="kicker">SIGTERM 뒤 LB가 빼기 전에 보낸 요청 중 실패, 새 연결 GET <span class="tag real">실측 · 5회 합계</span></div>
+  <div class="big"><span class="bad" id="r2v"></span></div>
+  <p data-verdict></p>
+</div>
+
+<h3><span class="step">처방</span>드레인 지연 — 잠깐 그대로 두기</h3>
+<p>SIGTERM을 받은 뒤 D초 동안 웹 서버를 <b>그대로</b> 두는 빈을 넣었어요. readiness는 이미 "안 받아요"라서, 그동안 LB가 알아채고 빼요. 쿠버네티스의 <code>preStop</code> sleep과 같은 일이에요.</p>
+<div class="seg" id="seg2">
+  <button data-v="0" aria-pressed="true">D = 0초</button>
+  <button data-v="2">D = 2초</button>
+  <button data-v="4">D = 4초</button>
+</div>
+<figure>
+  <canvas id="cv2"></canvas>
+  <div class="legend row">
+    <span><i class="sw box c1"></i>LB가 보냄</span>
+    <span><i class="sw box wait"></i>드레인</span>
+    <span><i class="sw box bad"></i>× 실패 구간</span>
+  </div>
+  <p class="small" id="s2"></p>
+  <figcaption>D마다 첫 회차를 그렸어요. 마름모는 한순간 사건(LB가 뺌 · 프로세스 끝)이에요. <span class="tag real">실측</span></figcaption>
+</figure>
+<div class="multiples">
+  <figure>
+    <h3>D = 0초</h3>
+    <p class="sub">5회 · 종류 다섯 합계</p>
+    <div class="result"><div><strong id="d0"></strong>실패 <span class="tag real">실측</span></div></div>
+    <p class="cost">앱은 0.3 ~ 0.4초에 끝났는데, LB가 뺀 시각은 1.6 ~ 1.9초예요.</p>
+  </figure>
+  <figure>
+    <h3>D = 2초</h3>
+    <p class="sub">5회 · 종류 다섯 합계</p>
+    <div class="result"><div><strong id="d2"></strong>실패 <span class="tag real">실측</span></div></div>
+    <p class="cost"><b>대가</b> — 종료가 2.3 ~ 2.4초로 늘어요. 그리고 <b>운이 좋았어요.</b> 이 LB는 최대 2초에 빼서, 가장 아슬아슬한 회차는 0.026초 차이였어요.</p>
+  </figure>
+  <figure>
+    <h3>D = 4초</h3>
+    <p class="sub">5회 · 종류 다섯 합계</p>
+    <div class="result"><div><strong id="d4"></strong>실패 <span class="tag real">실측</span></div></div>
+    <p class="cost"><b>대가</b> — 종료 4.3 ~ 4.4초. 이 시간도 종료 예산 안에 들어가야 해요.</p>
+  </figure>
+</div>
+
+<h3><span class="step">직접 해 보기</span>D를 얼마로 잡을까요</h3>
+<p class="sentence">LB가 <span class="knob" id="kI" data-values="1,2,5,10,30">1</span>초마다 보고 <span class="knob" id="kN" data-min="1" data-max="5" data-step="1">2</span>번 연속 실패하면 뺀다면, D가 <span class="knob" id="kD" data-values="0,1,2,3,4,5,10,15,20,30,45,60">2</span>초일 때</p>
+<p class="formula" id="calc"></p>
+<p class="verdict" id="calcV"></p>
+<p class="small muted">D가 "간격 × 횟수"와 같으면 실패 창은 0이지만 여유도 0이에요. 이 맥의 LB 흉내는 빼는 순간 바로 반영돼요. 실제 LB · 쿠버네티스는 설정이 여러 곳으로 퍼지는 시간이 더해져서, D는 이 계산보다 <b>넉넉히</b> 잡아요. <span class="tag calc">계산</span></p>
+<details><summary>실패 종류 · 재시도는 도왔나</summary>
+  <table id="t2"></table>
+  <p><b>앱은 503을 하나도 보내지 않았어요.</b> 듣는 소켓이 닫혀서 연결 자체가 거절돼요. 앱 로그에도 아무것도 안 남아요. 진짜 LB 뒤의 사용자라면 LB가 이 거절을 502 · 503으로 바꿔 보여 줄 거예요(이 실험에서는 확인하지 않았어요).</p>
+  <p>JDK HttpClient는 연결이 <b>거절되면</b> POST까지 포함해 한 번 더 보내요(풀의 연결이 끊긴 경우는 GET · HEAD만). 하지만 기다리지 않고 바로 다시 보내서, 1 ~ 2초짜리 실패 구간을 넘지 못했어요. 재시도 횟수를 따로 세지는 않았어요. keep-alive 연결은 쉬던 연결이 닫혀 첫 요청에서 EOF를 받았어요.</p>
+  <p>이 LB 흉내는 요청을 <b>중계하지 않아요</b>. 클라이언트가 앱에 바로 붙어요. nginx · Envoy 같은 프록시는 연결 거절을 다른 백엔드로 넘길 수 있어서, 그런 구성에서는 D=0의 실패가 사용자에게 안 보일 수도 있어요.</p>
+  <p>D=0에서 성공한 세 건은 모두 SIGTERM과 같은 밀리초에 보낸 요청이에요. 소켓은 0.011초에 닫혔어요. <a href="concept.md#4-sigterm-뒤에-오는-요청--lb-흉내와-드레인-지연">노트 4절</a></p>
+</details>
+
+<!-- 3장 -->
+<h2 id="budget" data-short="예산"><span class="step">3장</span>종료가 예산보다 길면요?</h2>
+<p>15초짜리 요청 10개와 2초짜리 <code>@Async</code> 작업 80개(스레드 8개라 약 20초)를 걸어 두고 SIGTERM을 보냈어요. 그리고 T초가 지나도 살아 있으면 SIGKILL을 보냈어요.</p>
+<div class="multiples cols-2">
+  <figure>
+    <h3>T = 10초</h3>
+    <p class="sub">docker stop 기본</p>
+    <div class="result"><div><strong id="bTen"></strong>작업 남음 · 요청 <span id="bTenR"></span> <span class="tag real">실측 · 3회 모두</span></div></div>
+    <p class="cost">10.03초에 SIGKILL(종료 코드 137). graceful은 "시작"만 찍히고 "완료"가 없어요. 결국 <code>kill -9</code>와 같아요.</p>
+  </figure>
+  <figure>
+    <h3>T = 30초</h3>
+    <p class="sub">쿠버네티스 기본</p>
+    <div class="result"><div><strong id="bThirty"></strong>작업 남음 · 요청 <span id="bThirtyR"></span> <span class="tag real">실측 · 3회 모두</span></div></div>
+    <p class="cost">19.4초에 스스로 끝났어요(종료 코드 143).</p>
+  </figure>
+</div>
+<p class="verdict">드레인 + 가장 긴 요청 + 뒤에서 도는 일 ≤ 종료 예산. 이 식이 깨지면 graceful은 의미가 없어요.</p>
+<p class="small muted">종료 코드는 128 + 신호 번호예요. 143 = SIGTERM으로 정상 종료, 137 = SIGKILL(컨테이너가 메모리 제한을 넘어 커널이 죽일 때도 137).</p>
+
+<!-- 4장 -->
+<h2 id="async" data-short="@Async"><span class="step">4장</span>202를 받은 @Async 작업은 끝까지 갈까요?</h2>
+<p><code>POST /work</code>는 작업 N개를 <code>@Async</code>로 넘기고 바로 202(받았어요)를 돌려줘요. 작업 하나는 2초 잠든 뒤 DB에 한 행을 써요. 등록 0.3초 뒤 SIGTERM을 보냈어요. 실행기는 스레드 8개라 100개는 약 25초, 200개는 약 50초가 걸려요.</p>
+<p>기본 설정에서 100개는 다 끝났어요(실행기 단계가 30초까지 기다려 줘요). 200개는 30초에서 잘려 <span id="defTwo"></span>개만 남았어요. 대기열에 남은 70여 개는 <b>로그 한 줄 없이</b> 사라졌어요.</p>
+
+<h3><span class="step">질문</span></h3>
+<p>그래서 "끝까지 기다려라" 설정을 켰어요. <code>spring.task.execution.shutdown.await-termination=true</code>, 기다리는 시간 60초. 200개 중 몇 개가 남을까요?</p>
+<div class="choices" id="p4">
+  <button data-v="all">200개 — 60초면 큐를 다 비워요</button>
+  <button data-v="same">110 ~ 120개 — 기본처럼 어딘가에서 잘려요</button>
+  <button data-v="zero">0개 — 하나도 안 남아요</button>
+</div>
+<p class="readout" id="p4n">하나를 골라 두면, 뒤에서 실제 결과와 비교해 드려요.</p>
+
+<div class="reveal" id="r4">
+  <div class="kicker">await-termination 60초, 작업 200개 중 DB에 남은 것 <span class="tag real">실측 · 3회 모두</span></div>
+  <div class="big"><span class="bad" id="r4v"></span></div>
+  <p data-verdict></p>
+</div>
+
+<h3><span class="step">원리</span>기다림이 DB 풀 뒤로 밀려요</h3>
+<div class="seg" id="seg4">
+  <button data-v="def" aria-pressed="true">기본</button>
+  <button data-v="await">await 60초</button>
+  <button data-v="dep">await + DB 의존</button>
+</div>
+<figure>
+  <canvas id="cv4"></canvas>
+  <p class="small" id="s4"></p>
+  <figcaption>작업 200개, SIGTERM = 0초. 길이는 실측 시각에 맞췄어요. <span class="tag real">실측</span></figcaption>
+</figure>
+<pre class="err">CannotGetJdbcConnectionException: Failed to obtain JDBC Connection</pre>
+<p class="small muted">await 조건에서 작업마다 찍힌 예외예요. 실행기는 작업이 끝날 때까지 성실히 기다렸는데, DB 풀은 SIGTERM 0.03초 뒤에 이미 닫혔어요.</p>
+
+<h3><span class="step">비교</span>조건 일곱 개</h3>
+<figure>
+  <div id="bars4"></div>
+  <figcaption>DB에 남은 작업 수. 막대는 3회 중앙값, 수염은 최소 ~ 최대예요. <span class="tag real">실측 · 3회</span></figcaption>
+</figure>
+<p><b>가상 스레드</b>(<code>spring.threads.virtual.enabled=true</code>)는 0.1초 만에 프로세스가 끝나고 0개였어요. 가상 스레드용 실행기(<code>SimpleAsyncTaskExecutor</code>)에는 남은 작업을 기다려 주는 단계가 없어요. 컨텍스트가 닫히고 JVM이 멈추자 작업이 예외도 로그도 없이 사라졌어요. SIGTERM으로 끝날 때는 데몬이든 아니든 모든 스레드가 함께 멈춰요. 가상 스레드에 <code>await-termination</code>을 켜 보니 2.2초를 기다리긴 했지만 100개 모두 실패했어요. 위 await와 같은 이유로 DB 풀이 먼저 닫혔거든요. <span class="tag real">실측 · 3회씩 2번</span></p>
+<p class="small muted"><b>실무에서는</b> — 단계 제한을 일의 양보다 길게(<code>timeout-per-shutdown-phase</code>) 하거나, 실행기가 DB보다 먼저 없어지게 해요. 둘 다 종료 예산 안에서만 통해요. 잃으면 안 되는 일은 DB에 먼저 적고 다시 돌릴 수 있게 해요(아웃박스).</p>
+<details><summary>환경이 결과를 가린 경우 — 이 맥에서만 보인 2초</summary>
+  <p>처음에는 대상 앱을 모든 주소(<code>0.0.0.0</code>)에 묶었어요. 그러자 들어오는 연결이 없을 때 graceful이 처리 중 요청 0개인데도 매번 약 2초 걸렸어요. 그 2초 동안 가상 스레드 작업이 대부분 끝나서 <b>85 ~ 90개</b>가 남았어요. <code>127.0.0.1</code>에 묶자 0.1초에 끝나고 0개였어요. 같은 코드가 환경에 따라 "대부분 괜찮음"과 "전부 잃음" 사이를 오가요. 2초의 원인은 확인하지 못했어요. <a href="concept.md#2-6-실험-장치와-고정한-설정">노트 2-6절</a></p>
+</details>
+
+<!-- 5장 -->
+<h2 id="boot" data-short="시작 내역"><span class="step">5장</span>"Started in 5초"의 5초는 어디에 쓰일까요?</h2>
+<p>이제 올라오는 쪽이에요. 이 레포의 앱(web · JPA · H2 · actuator, 빈 463개)을 단계마다 시간을 기록하며 띄웠어요.</p>
+<figure>
+  <div id="bars5a"></div>
+  <figcaption>JVM만 = <code>main</code>에서 한 줄 찍고 끝나는 프로그램(5회 중앙값). 나머지는 스프링이 기록한 단계 시간이에요. <span class="tag real">실측</span></figcaption>
+</figure>
+<p>빈 JVM이 뜨는 비용은 거의 0이에요. 5초 대부분은 <b>컨텍스트 refresh</b>, 빈을 만들고 JPA를 준비하고 Tomcat을 띄우는 단계예요. 빈 하나로는 JPA가 가장 커요. 다만 앱의 클래스 1만 6천여 개를 읽는 일은 빈을 만드는 동안 일어나서, 이 막대들 안에 섞여 있어요. 6장의 AppCDS가 줄이는 게 그 몫이에요.</p>
+<figure>
+  <div id="bars5b"></div>
+  <figcaption>빈 하나를 만드는 데 든 시간 상위 5개. 그 빈을 만들다 함께 만든 다른 빈의 시간도 들어 있어요. 한 번 기록한 값이고, 4번 재서 ±0.02초 안이었어요. <span class="tag real">실측</span></figcaption>
+</figure>
+
+<h3><span class="step">장면</span>포트가 열렸다 ≠ 준비됐다</h3>
+<ol class="rail">
+  <li class="done">refresh 끝 — 포트 열림</li>
+  <li class="done">Started 로그</li>
+  <li class="on">runner 들</li>
+  <li class="on">ready (readiness 200)</li>
+</ol>
+<p>포트는 ready보다 0.15 ~ 0.4초 먼저 열려요. 그 틈에 runner들이 돌아요. 포트가 열리자마자 요청을 보내 봤더니 응답이 왔고 <span id="tcp"></span>가 걸렸어요. 느려 보이지만 "준비 전이라서"가 아니에요. ready를 기다린 경우에도 앱이 받은 진짜 첫 요청은 <span id="probe"></span>였어요. 첫 요청은 원래 느려요.</p>
+<p>그래도 포트로 판단하면 안 돼요. 이 앱은 runner가 가벼워서 문제가 안 보였을 뿐, runner가 캐시를 채우거나 DB를 준비하는 앱이면 준비 전 요청을 받아요. LB · 쿠버네티스는 포트가 아니라 <b>readiness</b>를 보게 해요.</p>
+
+<!-- 6장 -->
+<h2 id="faster" data-short="시작 줄이기"><span class="step">6장</span>무엇이 시작을 가장 줄일까요?</h2>
+<p>같은 jar를 조건만 바꿔 띄웠어요. 조건 7개를 라운드마다 순서를 섞어 가며 10번씩 쟀어요.</p>
+
+<h3><span class="step">질문</span></h3>
+<p>세 가지 모두 "시작이 빨라진다"고 자주 권해지는 방법이에요. 코드를 고치지 않고 켤 수 있는 것만 골랐어요. 이 앱에서 무엇이 가장 많이 줄일까요?</p>
+<div class="choices" id="p6">
+  <button data-v="lazy">lazy 초기화 — 빈을 나중에 만들어요</button>
+  <button data-v="cds">AppCDS — 클래스를 미리 읽어 둔 파일</button>
+  <button data-v="c1">C1만 — JIT를 가볍게</button>
+</div>
+<p class="small muted"><b>JIT</b>는 자주 도는 코드를 실행 중에 기계어로 바꾸는 JVM의 컴파일러예요. 빨리 대충 하는 C1, 오래 걸려도 잘 하는 C2 두 단계가 있어요. 아래 <b>fat jar</b>는 라이브러리 jar들을 안에 품은 jar 하나, <b>추출한 jar</b>는 그걸 폴더로 풀어 둔 것이에요.</p>
+<p class="readout" id="p6n">하나를 골라 두면, 뒤에서 실제 결과와 비교해 드려요.</p>
+
+<div class="reveal" id="r6">
+  <div class="kicker">ready까지 걸린 시간, 추출한 jar → AppCDS <span class="tag real">실측 · 10회 중앙값</span></div>
+  <div class="big"><span class="ok" id="r6v"></span></div>
+  <p data-verdict></p>
+</div>
+<figure>
+  <div id="bars6"></div>
+  <figcaption>프로세스를 띄운 순간부터 readiness가 200이 될 때까지. 막대는 중앙값, 수염은 최소 ~ 최대예요. <span class="tag real">실측 · 10회</span></figcaption>
+</figure>
+
+<h3><span class="step">비교</span>줄인 만큼 무엇을 내주나</h3>
+<div class="multiples">
+  <figure>
+    <h3>AppCDS</h3>
+    <p class="sub">코드 수정 없음</p>
+    <div class="result"><div><strong id="cmpA"></strong>ready <span class="tag real">실측</span></div></div>
+    <p class="cost"><b>대가</b> — 아카이브 파일 <span id="jsa"></span>, 학습 실행 <span id="train"></span>. jar 경로가 학습 때와 다르면 경고 한 줄만 남기고 안 써요. 실패하지 않아서 놓치기 쉬워요.</p>
+  </figure>
+  <figure>
+    <h3>lazy 초기화</h3>
+    <p class="sub">빈을 처음 쓸 때 만들기</p>
+    <div class="result"><div><strong id="cmpB"></strong>ready <span class="tag real">실측</span></div></div>
+    <p class="cost"><b>대가</b> — <code>@PostConstruct</code>로 넣던 초기 데이터가 <b>안 들어갔어요.</b> 아무도 안 쓰는 빈은 영영 안 만들어져요. 오류도 경고도 없어요. 그리고 첫 요청이 131 → 393ms로 느려졌어요. 시작 때 안 만든 빈을 첫 요청이 만들어요.</p>
+  </figure>
+  <figure>
+    <h3>C1만</h3>
+    <p class="sub"><code>TieredStopAtLevel=1</code></p>
+    <div class="result"><div><strong id="cmpC"></strong>ready <span class="tag real">실측</span></div></div>
+    <p class="cost"><b>대가</b> — 시작은 조금 줄 수도 있지만(10번 중 3번은 더 느렸어요), 정상 상태 처리량이 <b>약 30%</b> 낮아요. 아래 그래프예요.</p>
+  </figure>
+</div>
+<figure>
+  <div id="jit"></div>
+  <figcaption>ready 뒤 60초 동안의 처리량(건/초, 5초 구간, 3회 중앙값). 기본은 C1으로 시작해서 뜨거운 코드를 C2로 다시 컴파일해요. <span class="tag real">실측 · 3회</span></figcaption>
+</figure>
+<p>처음 5초만 보면 C1이 빨라요. 기본은 그동안 C2가 컴파일하느라 CPU를 나눠 쓰거든요. 10초부터 뒤집혀요. 회차마다 순서를 번갈아 3번 쟀는데, 20 ~ 60초 평균은 매번 28 ~ 32% 낮았어요. 짧게 돌고 끝나는 배치라면 다를 수 있어요. 부하를 보낸 클라이언트가 같은 맥에 있었고 요청이 아주 가볍다는 한계도 있어요. <a href="../basics/03-jvm.md#3-인터프리터와-jit--첫-요청이-느린-이유">JIT 기초</a></p>
+<details><summary>시작 시각 전체 표 · AppCDS 만드는 법</summary>
+  <table id="t6"></table>
+  <pre>java -Djarmode=tools -jar demo.jar extract --destination app
+java -XX:ArchiveClassesAtExit=app.jsa -Dspring.context.exit=onRefresh \
+     -jar app/demo-0.0.1-SNAPSHOT.jar
+java -XX:SharedArchiveFile=app.jsa -jar app/demo-0.0.1-SNAPSHOT.jar</pre>
+  <p>fat jar를 그대로 띄우는 것보다 푸는 것만으로 1.5초 줄었어요(같은 라운드끼리 비교). CDS는 jar 안의 jar를 못 써서 먼저 풀어야 해요. <a href="concept.md#8-2-appcds--클래스를-미리-읽어-둔-파일">노트 8-2절</a></p>
+</details>
+
+<!-- 정리 -->
+<h2 id="end" data-short="정리"><span class="step">정리</span>세 줄로</h2>
+<ul class="take">
+  <li><b>graceful은 "처리 중"만 지켜요.</b> 새 요청은 드레인 지연(<code>preStop</code>)이, 뒤에서 도는 일은 단계 제한 · 빈 순서가 지켜요. 셋 다 종료 예산 안에서요.</li>
+  <li><b>"기다려라"가 더 잃을 수 있어요.</b> <code>await-termination</code>은 기다림을 DB 풀이 닫힌 뒤로 밀어요. 가상 스레드 작업은 소리 없이 사라져요.</li>
+  <li><b>포트 열림 ≠ 준비됨.</b> 시작을 줄이는 가장 싼 방법은 AppCDS였어요. lazy와 C1만은 줄인 것보다 내주는 게 커요.</li>
+</ul>
+<details><summary>그림이 보여 주는 것과 안 보여 주는 것</summary>
+  <p>결론에 쓰는 숫자는 <span class="tag real">실측</span> 표시가 붙은 것뿐이에요.</p>
+  <ul>
+    <li><b>1 · 2 · 4장 시간 그림</b> — 한 회차의 실측 시각이에요. 다른 회차도 1장은 몇십 ms, 4장은 1초 안에서 같았어요. 2장 LB가 뺀 시각은 위상에 따라 1.1 ~ 1.8초로 흔들려요.</li>
+    <li><b>2장 LB</b> — 코드로 만든 흉내예요. 이 맥의 루프백은 지연이 거의 0이고, 진짜 LB · 쿠버네티스는 설정이 퍼지는 시간이 더 걸려요. 보여 주는 건 "D가 LB가 빼는 시간보다 짧으면 그 차이만큼 실패한다"는 모양이에요.</li>
+    <li><b>2장 계산</b> — 가장 나쁜 위상을 가정한 식이에요. 실측은 평균적인 위상이라 더 짧았어요.</li>
+    <li><b>6장</b> — 요청이 가벼운 앱이라 첫 요청 지연은 조건마다 거의 같았어요. 무거운 앱에서는 AppCDS 효과가 달라질 수 있어요. 쿠버네티스 · 컨테이너 CPU 제한은 재지 않았어요.</li>
+  </ul>
+</details>
+<details><summary>실험 환경 · 출처</summary>
+  <p>MacBook Pro 2018 (Intel i5-8259U, RAM 8GB, macOS 15.8.3, 전원 연결) · JDK 21.0.10 (Corretto) · Spring Boot 3.5.15 · Spring 6.2.19 · Tomcat 10.1.55 · H2. 측정일 2026-12-12. 반복: 1 · 3 · 4장 3회, 2장 5회, 6장 10회(fat 5회), JIT 3회.</p>
+  <p>소스 근거와 문헌은 <a href="concept.md#11-참고-자료">노트 11절</a>에 있어요. 검토 기록은 <a href="review.md">review.md</a>예요.</p>
+</details>
+<div class="links"><a class="chip" href="concept.md">노트 본문 (concept)</a><a class="chip" href="runbook.md">실험 따라 하기 (runbook)</a></div>
+</main>
+<script src="../../visual-kit/kit.js"></script>
+<script>
+'use strict';
+// -- 실측 (concept.md · runbook.md 원본 출력) --
+const M = {
+  inflight: { // 3절: 회차 #1 시각 (초, SIGTERM = 0)
+    graceful: { done: 20, sock: 0.03, exit: 9.34, ok: true },
+    immediate: { done: 0, sock: 0.08, exit: 0.37, ok: false },
+    g2: { done: 0, sock: 0.02, exit: 2.39, ok: false, cut: 2.0 },
+    table: [ // 3회 범위
+      ['graceful (기본)', '10/10', '10/10', '10', '0.01 ~ 0.03초', '9.34 ~ 9.36초'],
+      ['immediate', '0/10', '0/10', '0', '0.08 ~ 0.09초', '0.37 ~ 0.40초'],
+      ['graceful + 단계 2초', '0/10', '0/10', '0', '0.02 ~ 0.03초', '2.39 ~ 2.40초'],
+    ],
+  },
+  lb: { // 4절 (세 번째 실행): D별 첫 회차 [LB 뺌, 듣는 소켓 닫힘, 종료], 5회 합계 실패/보냄
+    run: { 0: [1.776, 0.011, 0.368], 2: [1.987, 2.016, 2.408], 4: [1.922, 4.019, 4.340] },
+    newConn: [176, 177],
+    sum: { 0: [176 * 3 + 178 + 46, 177 * 3 + 178 + 46], 2: [0, 176 * 4 + 46], 4: [0, 164 * 4 + 42] },
+    types: [ // D=0, 5회 합계: 종류, 보냄, 연결 거절, EOF, 리셋, 503
+      ['새 연결 GET', 177, 176, 0, 0, 0],
+      ['keep-alive GET', 178, 158, 20, 0, 0],
+      ['HttpClient GET', 177, 176, 0, 0, 0],
+      ['HttpClient POST', 177, 176, 0, 0, 0],
+      ['@Async 등록', 46, 46, 0, 0, 0],
+    ],
+    rate: 20,
+  },
+  budget: { 10: { jobs: '40 / 80', req: '0 / 10' }, 30: { jobs: '80 / 80', req: '10 / 10' } },
+  async: { // 6-1: 조건, DB 행 3회, 끝나기(회차 #1)
+    rows: [
+      ['기본 · 100', [100, 100, 100], 100],
+      ['기본 · 200', [117, 120, 114], 200],
+      ['await 60s · 100', [0, 0, 0], 100],
+      ['await 60s · 200', [0, 0, 0], 200],
+      ['가상 스레드 · 100', [0, 0, 0], 100],
+      ['단계 60s · 200', [200, 200, 200], 200],
+      ['await + DB 의존 · 200', [200, 200, 200], 200],
+    ],
+    // 200개 조건 회차 #1, 대상 로그 시각(초, SIGTERM = 0): 실행기 기다림 시작, DB 풀 닫힘 시작, 기다림 끝, 종료
+    tl: { def: [0, 30.05, 30.03, 30.41], await: [0.05, 0.03, 51.2, 51.22], dep: [0.03, 51.5, 51.5, 51.79] },
+  },
+  boot: { // 7절
+    jvm: 62, env: 231, refresh: 4357, started: 58, mainToReady: 5088,
+    beans: [['entityManagerFactory', 'JPA', 1503], ['customerRepository', '리포지토리 하나 (회차마다 바뀜)', 363], ['dataLoader', '@PostConstruct INSERT', 228], ['tomcatServletWebServerFactory', '', 101], ['webMvcObservationFilter', '', 57]],
+    tcpFirst: 95, probe: 131,
+  },
+  start: { // 8-1 (순서를 섞어 다시 잰 실행): 조건, ready 중앙값 (최소, 최대) 초 — tcp 조건은 ready 없음
+    rows: [
+      ['fat jar 그대로', 6.88, 6.30, 7.03, 'quiet'],
+      ['추출한 jar (기준)', 5.30, 4.93, 5.91, 'c1'],
+      ['+ lazy 초기화', 4.85, 4.77, 6.02, 'wait'],
+      ['+ C1만', 4.70, 4.44, 5.87, 'wait'],
+      ['+ AppCDS', 3.27, 3.12, 3.65, 'ok'],
+      ['+ AppCDS + lazy', 3.26, 2.91, 3.49, 'ok'],
+    ],
+    table: [ // 조건, 포트, Started, ready, 첫 탐침(ms), 같은 라운드 기준 대비
+      ['fat jar 그대로', '6.69', '6.68', '6.88', '173', '+28% (10번 모두 느림)'],
+      ['추출한 jar (기준)', '5.15', '5.14', '5.30', '131', '—'],
+      ['+ AppCDS', '3.13', '3.13', '3.27', '128', '−37% (10번 모두 빠름)'],
+      ['+ lazy 초기화', '4.46', '4.67', '4.85', '393', '−8% (8번 빠름)'],
+      ['+ AppCDS + lazy', '2.92', '3.11', '3.26', '314', '−40% (10번 모두 빠름)'],
+      ['+ C1만', '4.55', '4.54', '4.70', '136', '−12% (7번 빠름)'],
+    ],
+    jsa: '91.8MB', train: '10.6초',
+  },
+  jit: { // 8-4: 5초 구간 처리량 (3회 중앙값)
+    base: [5093, 8096, 9772, 10235, 10324, 10377, 10263, 10363, 10406, 10485, 10546, 10666],
+    c1: [7259, 7576, 7478, 7125, 7225, 7032, 7355, 7325, 7300, 7595, 7576, 7698],
+  },
+};
+const $ = Kit.$;
+const $$ = Kit.$$;
+const sec = (v, d = 2) => `${Kit.num(v, d)}초`;
+function table(sel, head, rows) {
+  $(sel).innerHTML = '<thead><tr>' + head.map((h, i) => `<th${i ? ' class="r"' : ''}>${h}</th>`).join('') + '</tr></thead><tbody>'
+    + rows.map((r) => '<tr>' + r.map((c, i) => `<td${i ? ' class="r"' : ''}>${typeof c === 'number' ? Kit.num(c) : c}</td>`).join('') + '</tr>').join('') + '</tbody>';
+}
+const med = (a) => [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)];
+
+// ---------- 1장 ----------
+const I = M.inflight;
+let c1 = 'graceful';
+function lanes1(W) {
+  const r = I[c1];
+  const reqEnd = r.ok ? 9.3 : (r.cut || 0.3);
+  return {
+    w: W, tMax: 10, unit: '초', labelW: W < 420 ? 84 : 130,
+    rows: [
+      { label: '처리 중 20개', segs: [[0, reqEnd, r.ok ? 'c1' : 'bad', r.ok ? '끝까지 처리' : '']], marks: [[reqEnd, r.ok ? 'ok' : 'bad']] },
+      { label: '듣는 소켓', segs: [[0, r.sock, 'ok'], [r.sock, r.exit, 'bad', '새 연결 거절', 'hatch']] },
+      { label: '프로세스', segs: [[0, r.exit, 'quiet', '', 'ghost']], marks: [[r.exit, 'quiet']] },
+    ],
+  };
+}
+const SAY1 = {
+  graceful: () => `20개 모두 200을 받고, 트랜잭션 10개도 커밋됐어요. 프로세스는 남은 9초를 기다린 뒤 <b>${sec(I.graceful.exit)}</b>에 끝났어요.`,
+  immediate: () => `<b>${sec(I.immediate.exit)}</b> 만에 끝났어요. 요청 스레드에 인터럽트가 걸려 20개 모두 응답 없이 끊겼어요(× EOF). 트랜잭션은 롤백됐어요.`,
+  g2: () => `2초까지만 기다리고 다음 단계로 넘어갔어요. 그다음은 immediate와 같아요. graceful은 <b>단계 제한까지만</b> 기다려요.`,
+};
+const v1 = Kit.canvas('#cv1', (g, W) => { Kit.lanes(g, lanes1(W)); }, { height: (W) => Kit.lanes(null, lanes1(W)).h });
+const q1 = Kit.predict('#p1', { answer: 'all', note: '#p1n', picked: '좋아요. 결과를 열어 볼게요.' });
+$$('#p1 button').forEach((b) => b.addEventListener('click', () => q1.reveal('#r1', '처리 중인 요청 20개가 모두 200을 받았고, 트랜잭션 10개도 커밋됐어요. Spring Boot 3.4부터 graceful이 기본값이에요.')));
+$('#r1v').textContent = `${I.graceful.done} / 20`;
+$('#sock1').textContent = `${Kit.num(I.graceful.sock, 2)}초`;
+function show1() { $('#s1').innerHTML = SAY1[c1](); v1.redraw(); }
+Kit.seg('#seg1', { onChange(v) { c1 = v; show1(); } });
+show1();
+table('#t1', ['조건 (3회)', 'GET 성공', 'TX 성공', 'TX 행', '소켓 닫힘', '끝나기'], I.table);
+
+// ---------- 2장 ----------
+const L = M.lb;
+const q2 = Kit.predict('#p2', { answer: 'refused', note: '#p2n', picked: '좋아요. 결과를 열어 볼게요.' });
+$$('#p2 button').forEach((b) => b.addEventListener('click', () => q2.reveal('#r2', '실패는 <b>503 응답이 아니라 연결 거절</b>이었어요. graceful이 시작되면서 0.01초 만에 듣는 소켓을 닫거든요. 다섯 종류 모두 같았고, 재시도하는 HttpClient도 못 피했어요.')));
+$('#r2v').textContent = `${L.newConn[0]} / ${L.newConn[1]}`;
+let d2 = 0;
+function lanes2(W) {
+  const [lbOut, drainEnd, exit] = L.run[d2];
+  const fail = lbOut > drainEnd;
+  return {
+    w: W, tMax: 4.5, unit: '초', labelW: W < 420 ? 74 : 110,
+    rows: [
+      { label: 'LB', segs: [[0, lbOut, 'c1', '요청 보냄']], marks: [[lbOut, 'c1']] },
+      { label: '앱', segs: [...(d2 ? [[0, drainEnd, 'wait', '드레인']] : []), [drainEnd, exit, 'quiet', '', 'ghost']], marks: [[exit, 'quiet']] },
+      { label: '듣는 소켓', segs: [[0, drainEnd, 'ok'], [drainEnd, Math.max(exit, lbOut), 'bad', '거절', 'hatch']] },
+      { label: '결과', segs: fail ? [[drainEnd, lbOut, 'bad', '× 실패']] : [[0, lbOut, 'ok', '✓ 실패 0']] },
+    ],
+  };
+}
+const v2 = Kit.canvas('#cv2', (g, W) => { Kit.lanes(g, lanes2(W)); }, { height: (W) => Kit.lanes(null, lanes2(W)).h });
+function show2() {
+  const [lbOut, drainEnd] = L.run[d2];
+  $('#s2').innerHTML = lbOut > drainEnd
+    ? `소켓은 ${sec(drainEnd)}에 닫혔고 앱은 ${sec(L.run[d2][2])}에 끝났는데, LB는 ${sec(lbOut)}까지 보냈어요. 그 사이가 전부 실패예요.`
+    : `LB가 ${sec(lbOut)}에 뺀 <b>뒤에</b> 소켓이 ${sec(drainEnd)}에 닫혔어요. 실패 0이에요. 차이는 ${sec(drainEnd - lbOut)}예요.`;
+  v2.redraw();
+}
+Kit.seg('#seg2', { onChange(v) { d2 = +v; show2(); } });
+show2();
+for (const d of [0, 2, 4]) $(`#d${d}`).textContent = `${Kit.num(L.sum[d][0])} / ${Kit.num(L.sum[d][1])}`;
+table('#t2', ['종류 (D=0, 5회)', '보냄', '연결 거절', 'EOF', '리셋', '503'], L.types);
+const kI = Kit.knob('#kI', { onChange: calc, format: (v) => `${v}` });
+const kN = Kit.knob('#kN', { onChange: calc });
+const kD = Kit.knob('#kD', { onChange: calc });
+function calc() {
+  const worst = kI.value * kN.value;
+  const gap = Math.max(0, worst - kD.value);
+  $('#calc').innerHTML = `LB가 빼는 데 최대 ${kI.value}초 × ${kN.value}번 = <b>${Kit.num(worst)}초</b> &nbsp;−&nbsp; D ${kD.value}초 = 실패 창 <b class="${gap ? 'bad' : 'ok'}">${Kit.num(gap)}초</b>`;
+  $('#calcV').innerHTML = gap
+    ? `초당 ${L.rate}건이 오면 가장 나쁜 경우 약 ${Kit.num(gap * L.rate)}건이 연결 거절돼요.`
+    : (kD.value + 0.3 > 30 ? '실패는 0이지만, D만으로 쿠버네티스 기본 예산 30초를 다 써요.'
+      : kD.value - worst < 1 ? `계산으로는 실패 0이지만 여유가 ${Kit.num(kD.value - worst)}초뿐이에요. 설정이 퍼지는 시간을 생각하면 더 길게 잡아요.`
+        : '가장 나쁜 위상에서도 실패 0이에요. 남은 예산은 처리 중 요청 · 뒤의 작업 몫이에요.');
+}
+calc();
+
+// ---------- 3장 ----------
+$('#bTen').textContent = M.budget[10].jobs;
+$('#bTenR').textContent = M.budget[10].req;
+$('#bThirty').textContent = M.budget[30].jobs;
+$('#bThirtyR').textContent = M.budget[30].req;
+
+// ---------- 4장 ----------
+const A = M.async;
+$('#defTwo').textContent = A.rows[1][1].join(' · ');
+const q4 = Kit.predict('#p4', { answer: 'zero', note: '#p4n', picked: '좋아요. 결과를 열어 볼게요.' });
+$$('#p4 button').forEach((b) => b.addEventListener('click', () => q4.reveal('#r4', '기다리긴 기다렸어요. 끝나는 데 51초를 다 썼거든요. 그런데 작업 200개가 <b>모두 DB에 쓰지 못하고</b> 실패했어요. 100개 조건도 0개였어요.')));
+$('#r4v').textContent = '0 / 200';
+let c4 = 'def';
+const SAY4 = {
+  def: '실행기 단계가 30초까지 기다리고(그동안 일함), 그 뒤에 DB 풀이 닫혀요. 30초에 잘려서 일부만 남았어요.',
+  await: '실행기 단계를 <b>건너뛰고</b> 기다림을 빈 파괴로 미뤄요. 빈 파괴는 만든 순서의 반대라 DB 풀이 먼저 닫혀요. 그 뒤 60초 동안 작업은 돌지만 DB가 없어요.',
+  dep: '실행기가 DB 풀에 <b>의존</b>하게 하면 스프링이 실행기를 먼저 없애요. 기다림이 DB 풀이 닫히기 전에 끝나서 200개 모두 남았어요.',
+};
+function lanes4(W) {
+  const [waitStart, dbClose, waitEnd, exit] = A.tl[c4];
+  const awaitMode = c4 !== 'def';
+  return {
+    w: W, tMax: 55, unit: '초', labelW: W < 420 ? 74 : 110,
+    rows: [
+      { label: '실행기', segs: [[waitStart, waitEnd, 'c1', awaitMode ? '기다림 (빈 파괴 때)' : '기다림 (단계, 30초)']], marks: [[waitEnd, 'c1']] },
+      { label: 'DB 풀', segs: [[0, dbClose, 'ok', '열림'], [dbClose, exit, 'bad', '닫힘', 'hatch']] },
+      { label: '작업', segs: c4 === 'await' ? [[0, waitEnd, 'bad', '× 쓰기 실패']] : [[0, waitEnd, 'ok', c4 === 'def' ? '✓ 117개까지' : '✓ 200개']] },
+    ],
+  };
+}
+const v4 = Kit.canvas('#cv4', (g, W) => { Kit.lanes(g, lanes4(W)); }, { height: (W) => Kit.lanes(null, lanes4(W)).h });
+function show4() { $('#s4').innerHTML = SAY4[c4]; v4.redraw(); }
+Kit.seg('#seg4', { onChange(v) { c4 = v; show4(); } });
+show4();
+Kit.bars('#bars4', A.rows.map(([label, v, n]) => {
+  const m = med(v);
+  return { label, value: m, lo: Math.min(...v), hi: Math.max(...v), color: m === n ? 'ok' : m === 0 ? 'bad' : 'wait', text: m === 0 ? `× 0 / ${n}` : `${m} / ${n}`, hl: label.startsWith('await 60s · 200') };
+}), { max: 200 });
+
+// ---------- 5장 ----------
+const B = M.boot;
+Kit.bars('#bars5a', [
+  { label: 'JVM만', value: B.jvm, color: 'quiet', text: `${B.jvm}ms` },
+  { label: '환경 준비', value: B.env, color: 'c2', text: `${B.env}ms` },
+  { label: '컨텍스트 refresh', sub: '빈 · JPA · Tomcat', value: B.refresh, color: 'c1', text: `${Kit.num(B.refresh)}ms`, hl: true },
+  { label: 'started 단계', sub: '이벤트 발행', value: B.started, color: 'c2', text: `${B.started}ms` },
+], { max: 5000 });
+Kit.bars('#bars5b', B.beans.map(([n, s, v]) => ({ label: n, sub: s || undefined, value: v, color: v > 1000 ? 'c1' : 'quiet', text: `${Kit.num(v)}ms`, hl: v > 1000 })), { max: 1600 });
+$('#tcp').textContent = `${B.tcpFirst}ms`;
+$('#probe').textContent = `${B.probe}ms`;
+
+// ---------- 6장 ----------
+const S = M.start;
+const q6 = Kit.predict('#p6', { answer: 'cds', note: '#p6n', picked: '좋아요. 결과를 열어 볼게요.' });
+$$('#p6 button').forEach((b) => b.addEventListener('click', () => q6.reveal('#r6', `AppCDS가 <b>37%</b> 줄였어요. 같은 라운드끼리 비교해 10번 모두 빨랐어요. lazy는 8%, C1만은 12%였지만 흔들림이 커서 단정하기 어려워요. 이 앱은 시작 시간의 큰 몫이 클래스 1만 6천여 개를 읽고 검사하는 데 쓰였거든요.`)));
+$('#r6v').textContent = `${Kit.num(S.rows[1][1], 2)} → ${Kit.num(S.rows[4][1], 2)}초`;
+Kit.bars('#bars6', S.rows.map(([label, v, lo, hi, color]) => ({ label, value: v, lo, hi, color, text: sec(v), hl: label === '+ AppCDS' })), { max: 7.5, ref: { value: S.rows[1][1], label: '기준' } });
+$('#cmpA').textContent = sec(S.rows[4][1]);
+$('#cmpB').textContent = sec(S.rows[2][1]);
+$('#cmpC').textContent = sec(S.rows[3][1]);
+$('#jsa').textContent = S.jsa;
+$('#train').textContent = S.train;
+table('#t6', ['조건 (중앙값, 초)', '포트 열림', 'Started', 'ready', '첫 탐침 (ms)', '같은 라운드 기준 대비'], S.table);
+const J = M.jit;
+Kit.line('#jit', [
+  { name: '기본 (C1 → C2)', color: 'c1', points: J.base.map((v, i) => [5 * (i + 1), v]) },
+  { name: 'C1만', color: 'wait', dash: true, points: J.c1.map((v, i) => [5 * (i + 1), v]) },
+], { height: 230, xLabel: 'ready 뒤 (초)', yLabel: '건/초', yMin: 0, yMax: 12000, xTicks: [5, 15, 30, 45, 60], label: 'C1만 쓸 때와 기본 JIT의 처리량' });
+</script>
+</body>
+</html>

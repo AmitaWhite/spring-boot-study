@@ -34,6 +34,7 @@
 | 두 번 쓰기와 중복 — kill -9 · 아웃박스 · SKIP LOCKED · 멱등 처리 · 멱등 키 · `@Version` · If-Match   | [concept](notes/dual-write/concept.md)          | [runbook](notes/dual-write/runbook.md)                                                | [visual](notes/dual-write/visual.html)          | `notes/dualwrite/` · H2 (MySQL은 선택, Docker)                     |
 | 복제 지연 — readOnly 라우팅 · 옛 값 곡선 · 지연 계기 · 레플리카로 결정하기 · GTID 대기 · 세미 동기   | [concept](notes/replication/concept.md)         | [runbook](notes/replication/runbook.md)                                               | [visual](notes/replication/visual.html)         | `notes/replication/` · MySQL 두 대 (Docker)                        |
 | 쓰기 경로 — PK 설계 · 페이지 분할 · 버퍼 풀의 벽 · 쓰기 증폭 · flush_method · doublewrite · 저장소   | [concept](notes/write-path/concept.md)          | [runbook](notes/write-path/runbook.md)                                                | [visual](notes/write-path/visual.html)          | `notes/writepath/` · MySQL / PostgreSQL (Docker)                   |
+| 배포 생명주기 — graceful · 드레인 지연 · 종료 예산 · @Async 유실 · 시작 내역 · AppCDS · lazy · C1    | [concept](notes/deploy/concept.md)              | [runbook](notes/deploy/runbook.md)                                                    | [visual](notes/deploy/visual.html)              | `notes/deploy/` · H2 · 레포 앱 jar                                 |
 
 > `visual.html`은 의존성 없는 단일 HTML이다. GitHub 웹에서는 소스로만 보이니 클론 후 브라우저로 연다.
 
