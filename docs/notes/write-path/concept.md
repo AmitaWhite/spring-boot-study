@@ -178,7 +178,7 @@ COMMIT ─▶ ③ redo 로그를 fsync한다            ← 커밋은 여기까�
 ```
 
 - **더티 페이지**: 버퍼 풀에서 고쳤지만 아직 데이터 파일에 쓰지 않은 페이지. 커밋은 ③만 기다리고, 더티 페이지는 나중에 배경에서 내보낸다(④ · ⑤). 전원이 나가도 redo가 있으니 다시 만들 수 있다.
-- **fsync**: "지금까지 쓴 것을 디스크에 확실히 내려라"라는 요청. 장치에 따라 한 번에 수십 µs에서 수 ms가 든다([내구성 노트 3-2](../durability/concept.md#3-2-동기화-api-한눈에)).
+- **fsync**: "지금까지 쓴 것을 디스크에 확실히 내려라"라는 요청. 장치와 방식에 따라 한 번에 수십 µs에서 수십 ms가 든다. 맥의 `fsync`는 약 30µs, 드라이브 캐시까지 비우는 `F_FULLFSYNC`는 약 20.9ms였고([내구성 노트 5-3](../durability/concept.md#5-3-실측--이-맥에서-세-단계의-비용)), 이 노트가 쓰는 볼륨에서는 약 1.1ms였다([내구성 노트 11절](../durability/concept.md#11-컨테이너--vm-위의-fsync--flush는-어디서-멈추나)). API별 의미는 [내구성 노트 3-2](../durability/concept.md#3-2-동기화-api-한눈에)에 있다.
 - **doublewrite**(④): 페이지 16KB를 제자리에 쓰다가 전원이 나가면 페이지가 반만 쓰일 수 있다. 그때 고칠 수 있게 사본을 먼저 써 둔다(7-2절).
 - **배경이 아니라 INSERT가 직접 내보낼 때가 있다.** 버퍼 풀에 빈 페이지가 없는데 디스크에서 페이지를 읽어 와야 하면, 다른 더티 페이지를 먼저 내보내 자리를 만든다. 그러면 INSERT가 ④ · ⑤를 기다린다. 무작위 PK가 버퍼 풀을 넘었을 때(4절) 이 일이 생긴다.
 
@@ -610,7 +610,7 @@ PK는 "무엇을 쓰나"를 정한다. 이 절의 두 설정은 "어떻게 내�
 
 ### 7-3. 커밋 하나의 비용은 flush 방식과 상관없다
 
-한 행 INSERT를 자동 커밋으로 15초 동안 계속 보냈다. 커밋 하나가 redo를 디스크에 내리는 비용을 본다([내구성 노트 9-3](../durability/concept.md#9-3-실측--mysql)과 같은 부하). 1회다.
+한 행 INSERT를 자동 커밋으로 15초 동안 계속 보냈다. 커밋 하나가 redo를 디스크에 내리는 비용을 본다([내구성 노트 9-3](../durability/concept.md#9-3-실측--mysql)과 비슷한 부하. 다만 9-3은 클라이언트마다 자기 행을 `UPDATE`했고 binlog 끈 tc=1에서 커밋 1회 2.04ms였다. 여기는 한 행 `INSERT`다). 1회다.
 
 | 방식                             | 커밋 수 | p50     | p99     | fsync/커밋 | VM 디스크 FLUSH/커밋 |
 | -------------------------------- | ------- | ------- | ------- | ---------- | -------------------- |
@@ -620,7 +620,7 @@ PK는 "무엇을 쓰나"를 정한다. 이 절의 두 설정은 "어떻게 내�
 | `O_DIRECT_NO_FSYNC`              | 8,228   | 1,692µs | 3,069µs | 1.03       | 2.04                 |
 
 - **네 방식이 같다.** 커밋 하나가 기다리는 것은 **redo 로그의 fsync**다. flush 방식은 데이터 파일을 어떻게 쓰느냐를 바꿀 뿐, redo는 어떤 방식이든 커밋마다 fsync한다. `O_DIRECT_NO_FSYNC`의 "NO_FSYNC"도 데이터 파일 얘기다.
-- **fsync 한 번에 VM 디스크 FLUSH가 2번이다.** btrfs가 fsync 때 FLUSH를 두 번 보내는 것은 [내구성 노트 11절](../durability/concept.md#11-컨테이너--vm-위의-fsync--flush는-어디서-멈추나)에서 이미 봤다. 커밋 시간 1.7ms의 대부분이 그것이다.
+- **fsync 한 번에 VM 디스크 FLUSH가 2번이다.** btrfs가 fsync 때 FLUSH를 두 번 보내는 것은 [내구성 노트 11절](../durability/concept.md#11-컨테이너--vm-위의-fsync--flush는-어디서-멈추나)에서 이미 봤다. 커밋 시간 1.7ms의 대부분이 그것이다. 같은 볼륨에서 fsync만 잰 값은 p50 약 1.1ms였고([내구성 노트 11절](../durability/concept.md#11-컨테이너--vm-위의-fsync--flush는-어디서-멈추나)), 나머지는 클라이언트 왕복과 INSERT 자체의 몫으로 본다.
 - 그래서 flush 방식은 **커밋 지연이 아니라 큰 적재 · 버퍼 풀 밖의 읽기**에서 차이를 만든다(7-1절).
 
 ---
@@ -813,3 +813,4 @@ SHOW GLOBAL STATUS LIKE 'Innodb_buffer_pool_reads';
 - [review.md](review.md) — 기획 · 검토 기록
 - [`notes/writepath` 코드](../../../src/main/java/com/example/demo/notes/writepath/README.md)
 - 이전 노트: [복제 지연](../replication/concept.md) · 관련: [MySQL 튜닝](../mysql-query-tuning/concept.md) · [JPA](../jpa/concept.md) · [내구성](../durability/concept.md)
+- 다음 노트: [배포 생명주기](../deploy/concept.md) — 앱이 내려갈 때와 올라올 때

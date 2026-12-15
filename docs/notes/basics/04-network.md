@@ -3,7 +3,7 @@
 웹 서버는 하루 종일 네트워크로 말을 주고받는다. 브라우저와, DB와, Redis와, 다른 회사 API와.
 이 문서는 "연결이 거부됐다", "타임아웃", "502", "백로그" 같은 말을 이해하는 데 필요한 만큼만 다룬다.
 
-> 이 문서가 받쳐 주는 노트: [스레드 모델](../thread-model/concept.md) (백로그 · nginx · 느린 클라이언트), [트랜잭션](../transactions/concept.md) (DB 커넥션 · 타임아웃).
+> 이 문서가 받쳐 주는 노트: [스레드 모델](../thread-model/concept.md) (백로그 · nginx · 느린 클라이언트), [트랜잭션](../transactions/concept.md) (DB 커넥션 · 타임아웃), [배포 생명주기](../deploy/concept.md) (소켓 · 연결 끊기 · 백로그).
 
 ## 목차
 

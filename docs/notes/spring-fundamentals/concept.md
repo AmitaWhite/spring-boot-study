@@ -130,6 +130,8 @@ public class DemoApplication {
 | 9    | **Runner 실행**                    | `ApplicationRunner` / `CommandLineRunner` 호출                                                           |
 | 10   | **`ApplicationReadyEvent` 발행**   | 완전히 준비됨                                                                                            |
 
+이 단계들이 실제로 몇 초씩 걸리는지는 [배포 생명주기 노트 7절](../deploy/concept.md#7-시작은-어디서-어디까지--5초의-내역)에서 쟀다. 이 앱은 ready까지 약 5초이고, 그중 7번 `refresh()`가 4.4초다.
+
 ### 컴포넌트 스캔 범위가 중요한 이유
 
 `@SpringBootApplication`이 붙은 `DemoApplication`은 `com.example.demo` 패키지에 있다.
@@ -242,7 +244,7 @@ java.lang.IllegalStateException: ready 리스너에서 일부러 던짐
 [LIFECYCLE] LifecycleDemoBean 5. @PreDestroy — 컨테이너 종료 시작
 ```
 
-`Started DemoApplication`이 이미 찍혔는데도 Spring Boot는 `Application run failed`를 남기고 컨텍스트를 닫는다. 웹 서버도 내려가고 프로세스는 종료 코드 1로 끝난다. 즉 세 훅 모두 **예외를 그냥 던지면 앱이 죽는다.** 실패해도 앱은 살아 있어야 하는 부수 작업(알림, 워밍업)이라면 리스너 안에서 직접 `try`/`catch`로 잡아 로그만 남겨야 한다.
+`Started DemoApplication`이 이미 찍혔는데도 Spring Boot는 `Application run failed`를 남기고 컨텍스트를 닫는다. 웹 서버도 내려가고 프로세스는 종료 코드 1로 끝난다. 즉 세 훅 모두 **예외를 그냥 던지면 앱이 죽는다.** 실패해도 앱은 살아 있어야 하는 부수 작업(알림, 워밍업)이라면 리스너 안에서 직접 `try`/`catch`로 잡아 로그만 남겨야 한다. (출력의 `Commencing graceful shutdown`부터가 앱이 내려가는 순서다. 자세한 순서는 [배포 생명주기 노트 2-3절](../deploy/concept.md#2-3-spring-boot가-내려가는-순서)에 있다.)
 
 ### 지금 `DataLoader`는 어떤가
 
@@ -647,3 +649,4 @@ public class ProductRepository { ... }
 
 - 직접 실행하며 확인 → [runbook.md](runbook.md)
 - 그림으로 보기 → [visual.html](visual.html) (브라우저로 열기)
+- 앱이 올라오고 내려가는 시간과 순서 → [배포 생명주기](../deploy/concept.md)

@@ -395,7 +395,7 @@ EV 1797084778177 job-failed 50 CannotGetJdbcConnectionException: ...
 
 ### 6-2. 검토 뒤 추가 — 빈이 만들어진 순서
 
-6-2절의 설명(만든 순서의 반대로 없앤다)이 이 앱에서 맞는지, 빈 생성 로그를 켜고 await 60s · 100을 한 번 돌렸다(약 30초).
+concept 6-2절의 설명(만든 순서의 반대로 없앤다)이 이 앱에서 맞는지, 빈 생성 로그를 켜고 await 60s · 100을 한 번 돌렸다(약 30초).
 
 ```bash
 ./gradlew -q deployLab -Pscenario=async -Pargs='--dl.conds=3 --dl.reps=1

@@ -3,7 +3,7 @@
 Spring 코드에서는 `repository.save(order)` 한 줄이지만, 그 아래에는 JPA → JDBC → 커넥션 풀 → TCP → DB 서버 → 버퍼 풀 → 디스크라는 긴 길이 있다.
 이 문서는 그 길을 위에서 아래로 한 번 훑는다. 튜닝과 트랜잭션 노트는 이 길의 한 구간씩을 깊게 판다.
 
-> 이 문서가 받쳐 주는 노트: [MySQL 튜닝](../mysql-query-tuning/concept.md) (페이지 · 인덱스 · 실행 계획), [트랜잭션](../transactions/concept.md) (ACID · 커넥션 풀 · JPA 변경 감지).
+> 이 문서가 받쳐 주는 노트: [MySQL 튜닝](../mysql-query-tuning/concept.md) (페이지 · 인덱스 · 실행 계획), [트랜잭션](../transactions/concept.md) (ACID · 커넥션 풀 · JPA 변경 감지), [쓰기 경로](../write-path/concept.md) (페이지 · B+Tree · 버퍼 풀), [복제 지연](../replication/concept.md) (트랜잭션).
 
 ## 목차
 

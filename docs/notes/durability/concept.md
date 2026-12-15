@@ -401,6 +401,8 @@ PostgreSQL의 결론은 극단적이지만 옳다. **fsync가 실패하면 PANIC
 
 둘 다 "쓰기를 두 번 하는" 비용을 내고 W(전원 손실)에서의 손상을 막는다. ZFS처럼 부분 쓰기가 생기지 않는 파일시스템 위에서는 끌 수 있다.
 
+> doublewrite의 값은 [쓰기 경로 노트 7-2](../write-path/concept.md#7-2-doublewrite--페이지를-두-번-쓰는-값)에서 쟀다. 8.0 기본(묶음 4장)으로는 끈 것보다 적재가 약 5배 느렸지만, 묶음을 128장으로 올리자 1.35배였다. 끄고 싶어지면 먼저 `innodb_doublewrite_pages`를 보자.
+
 ---
 
 ## 9. DB가 fsync를 쓰는 법 ② — 그룹 커밋
@@ -698,7 +700,7 @@ dtrace: failed to initialize dtrace: DTrace requires additional privileges
 | Java · PostgreSQL이 실제로 부르는 시스템 콜 (5절) | `sudo dtruss -t fcntl`로 `F_FULLFSYNC`(51) 호출 확인                                                | sudo, SIP 일부 해제                 |
 | 맥 SSD가 `F_FULLFSYNC`를 정직하게 처리하나 (W\*)  | 쓰기 → `F_FULLFSYNC` → 바로 전원 차단 → 재부팅 후 확인 (diskchecker.pl 방식)                        | 전원을 끊어도 되는 기기 · 다른 기기 |
 | fsync 실패 시 앱의 행동 (7절)                     | 리눅스 VM에서 dm-flakey로 쓰기 에러 주입 → PostgreSQL이 PANIC 하는지 관찰                           | 특권 컨테이너 · 커널 모듈           |
-| InnoDB `O_DIRECT` · `innodb_use_fdatasync`의 효과 | 9-3절 실험을 `innodb_flush_method`만 바꿔 반복                                                      | 시간                                |
+| ~~InnoDB `O_DIRECT` · `innodb_use_fdatasync`의 효과~~ | 했다 → [쓰기 경로 노트 7-3](../write-path/concept.md#7-3-커밋-하나의-비용은-flush-방식과-상관없다): 네 방식 모두 커밋 p50 약 1.7ms로 같았다 (redo fsync가 정한다) | — |
 | 커밋당 redo fsync가 1이 아니라 1.06 · 1.26인 이유 | `performance_schema`로 fsync를 부른 쓰레드별로 나눠 세기                                            | 시간                                |
 
 전원 차단 실험에는 고전적인 도구가 있다. Brad Fitzpatrick의 `diskchecker.pl`이다. 다른 기기에서 "어디까지 썼다고 응답했는지"를 기록해 두고, 전원을 뽑았다 켠 뒤 디스크와 대조한다. 12절의 FAST'13 연구도 같은 원리를 자동화해 수천 번 반복했다.
@@ -708,6 +710,7 @@ dtrace: failed to initialize dtrace: DTrace requires additional privileges
 - [runbook.md](runbook.md) — 실험을 돌리는 절차와 전체 출력
 - [visual.html](visual.html) — 그림으로
 - [JPA 노트 8-5절](../jpa/concept.md#8-5-mysql에서-sequence가-identity보다-느렸던-이유) — 커밋 200번의 비용
+- [쓰기 경로 노트](../write-path/concept.md) — PK 방식 · flush 방식 · doublewrite가 디스크에 남기는 것
 - [트랜잭션 노트](../transactions/concept.md) — 같은 커밋을 동시성 쪽에서
 - 용어가 헷갈리면 [용어집](../basics/glossary.md)
 - 다음 노트: [외부 호출과 장애 전파](../resilience/concept.md) — 타임아웃 · 커넥션 풀 · 재시도 · 서킷 브레이커
