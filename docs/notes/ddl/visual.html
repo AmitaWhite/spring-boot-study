@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DDL — ALTER TABLE 한 줄이 서비스를 세우는 때</title>
+<link rel="stylesheet" href="../../visual-kit/kit.css">
+</head>
+<body>
+<main>
+
+<header class="cover">
+  <h1>DDL<br><code>ALTER TABLE</code> 한 줄이 서비스를 세우는 때</h1>
+  <p class="lede">열 하나 더하는 마이그레이션은 개발 DB에서 0.06초에 끝나요. 그런데 같은 한 줄이 운영 DB에서는 서비스를 멈추기도 하고, 배포 중인 옛 서버의 매퍼를 깨뜨리기도 해요. MySQL 8.0에서 직접 일으켜서 재 봤어요. 장마다 결과를 먼저 예측해 보세요.</p>
+  <nav class="chips" data-auto></nav>
+  <p class="readtime" data-readtime></p>
+  <p class="small muted">실험 프로그램은 MacBook Pro 2018에서 직접 돌리고, MySQL 8.0.46은 같은 맥의 OrbStack 컨테이너예요(데이터는 메모리). 앱은 흉내 낸 것이에요: 서버 스레드 200 · 커넥션 풀 10 · 쿼리 타임아웃 없음. 조건마다 1번 쟀어요.</p>
+</header>
+
+<h2 id="basics" data-short="기초"><span class="step">먼저</span>테이블 "설계도"에도 락이 있어요</h2>
+<p>행 락 말고 테이블 <b>정의</b>(열 · 인덱스)에 거는 락이 있어요. <b>메타데이터 락</b>(MDL)이에요. <code>SELECT</code> · <code>UPDATE</code>는 공유로, <code>ALTER</code>는 배타로 잡아요. 공유끼리는 함께 잡을 수 있고, 배타는 혼자만 잡아요. 규칙 두 개를 기억해 두세요.</p>
+<ol class="rail">
+  <li class="done">공유 MDL은 <b>트랜잭션이 끝날 때</b> 풀려요. 쿼리가 끝나도 안 풀려요</li>
+  <li class="on"><code>ALTER</code>는 앞의 공유 MDL이 다 풀릴 때까지 기다려요</li>
+</ol>
+<p class="small muted"><code>ALTER</code>를 하는 방법은 셋이에요. <b>INSTANT</b>(정의만 고침), <b>INPLACE</b>(테이블 안에서 고침, 그동안 읽기 · 쓰기 허용. 테이블을 다시 만들 수도 있는데 이걸 <b>재구성</b>이라고 해요), <b>COPY</b>(새 테이블에 복사, 그동안 쓰기 막음). 3장에서 비교해요. <a href="concept.md#2-기초--alter-table이-하는-일">노트 2절</a></p>
+
+<!-- 1장 -->
+<h2 id="mdl" data-short="MDL 대기열"><span class="step">1장</span>0.06초짜리 <code>ALTER</code>가 기다리는 동안</h2>
+<p><code>orders</code> 100만 행에 초당 읽기 100 + 쓰기 20번을 보내요. 5초에 트랜잭션 A가 한 행을 읽고 커밋하지 않은 채 놀아요(30초에 커밋). 그동안 10초에 끝에 열 하나를 더하는 <code>ALTER</code>(INSTANT, 혼자 걸면 0.06초)를 걸어요.</p>
+<h3><span class="step">질문</span></h3>
+<p><code>ALTER</code>가 A를 기다리는 동안, 다른 사용자의 <code>SELECT … WHERE id = 7</code>은요? A와는 다른 행이에요.</p>
+<div class="choices" id="p1">
+  <button data-v="fine">그대로 1ms쯤 — 다른 행이니까요</button>
+  <button data-v="slow">조금 느려져요 — 수십 ms</button>
+  <button data-v="wait">A가 끝날 때까지 기다려요</button>
+</div>
+<p class="readout" id="p1n">하나를 골라 두면, 실제 결과를 보여 드려요.</p>
+<div class="reveal" id="r1">
+  <div class="kicker">긴 트랜잭션 + <code>ALTER</code> <span class="tag real">실측</span></div>
+  <div class="big"><span class="bad">20초 멈춤</span> · p99 19.8초 · 실패 0</div>
+  <p data-verdict></p>
+  <figure>
+    <canvas id="lanes0" aria-label="트랜잭션 A · ALTER · 새 SELECT의 시간 줄"></canvas>
+    <figcaption>규칙 셋째: 기다리는 <code>ALTER</code>가 있으면 <b>새 <code>SELECT</code>도 그 뒤에</b> 줄을 서요 <span class="tag calc">그림</span></figcaption>
+  </figure>
+  <div class="seg" id="seg1"></div>
+  <figure>
+    <div id="line1"></div>
+    <figcaption>2초 창마다 모든 요청의 p99(ms, 로그 눈금) <span class="tag real">실측 · 조건마다 1번</span></figcaption>
+  </figure>
+  <p id="t1text"></p>
+</div>
+<p><b>조건 둘이 겹칠 때만 터져요.</b> 긴 트랜잭션만(1.26ms), <code>ALTER</code>만(0.06초, p99 1.73ms)은 문제가 없었어요. 그래서 개발 DB에서 미리 돌려 보면 "문제없음"으로 보여요. 쿼리 타임아웃이 없으니 오류 로그에도 안 남아요.</p>
+
+<!-- 2장 -->
+<h2 id="fix" data-short="범인 · 막는 법"><span class="step">2장</span>범인을 찾고, 기다림에 상한을</h2>
+<p>줄이 선 지 5초에 진단 쿼리를 돌렸어요. 회사 DB에서 <code>ALTER</code>가 안 끝날 때 그대로 써요.</p>
+<div class="reveal show">
+  <div class="kicker"><code>sys.schema_table_lock_waits</code> · <code>innodb_trx</code> <span class="tag real">실측</span></div>
+  <div class="big"><code>blocking_pid=717</code> · <code>trx_query=null</code></div>
+  <p>MDL을 기다리는 세션 11개(<code>Waiting for table metadata lock</code>)의 앞에 717번이 있었고, 그 트랜잭션은 <b>쿼리 없이 10초째 열려</b> 있었어요. 느린 쿼리 목록에는 안 나와요. 급하면 <code>KILL QUERY</code>로 <code>ALTER</code>를 취소해요. 작은 표로 확인했더니 줄이 바로 풀렸어요.</p>
+</div>
+<p><b>막는 법은 한 줄이에요.</b> <code>ALTER</code>를 거는 세션에서만 기다리는 시간을 줄여요. 기본은 <b>1년</b>이에요.</p>
+<pre><code>SET SESSION lock_wait_timeout = 3;
+ALTER TABLE orders ADD COLUMN note VARCHAR(20) NULL;</code></pre>
+<h3><span class="step">질문</span></h3>
+<p>1장과 같은 장면에서 <code>lock_wait_timeout = 3</code>으로 걸고, 실패하면 5초 쉬었다 다시 걸어요. A는 여전히 30초에 끝나요. 서비스는요?</p>
+<div class="choices" id="p2">
+  <button data-v="once">20초 한 번 — A가 끝나야 풀리니까요</button>
+  <button data-v="many">3초씩 몇 번 멈춰요</button>
+  <button data-v="none">안 멈춰요 — 3초 만에 포기하니까요</button>
+</div>
+<p class="readout" id="p2n">하나를 골라 두면, 실제 결과를 보여 드려요.</p>
+<div class="reveal" id="r2">
+  <div class="kicker">3초에 포기 · 5초마다 다시 <span class="tag real">실측</span></div>
+  <div class="big">3초 멈춤 × 3번 · 4번째에 <span class="ok">0.02초 성공</span></div>
+  <p data-verdict></p>
+  <div class="seg" id="seg2"></div>
+  <figure>
+    <div id="line2"></div>
+    <figcaption>2초 창마다 모든 요청의 p99(ms, 로그 눈금) <span class="tag real">실측 · 조건마다 1번</span></figcaption>
+  </figure>
+  <p id="t2text"></p>
+</div>
+<p><a href="concept.md#3-3-범인-찾기">노트 3-3 · 3-4절</a></p>
+
+<!-- 3장 -->
+<h2 id="algo" data-short="INSTANT · COPY"><span class="step">3장</span><code>ALTER</code>마다 막는 것이 달라요</h2>
+<p>자주 하는 <code>ALTER</code> 12가지를 <code>orders</code> 100만 행에 걸었어요. 앞에 긴 트랜잭션은 없고, 초당 읽기 100 + 쓰기 50번을 보내요. <code>ALGORITHM</code>은 안 적었어요(MySQL이 고르게).</p>
+<h3><span class="step">질문</span></h3>
+<p><code>amount</code>를 <code>INT</code>에서 <code>BIGINT</code>로 바꿔요. 그동안 쓰기는요?</p>
+<div class="choices" id="p3">
+  <button data-v="fine">그대로 — 요즘 MySQL은 온라인으로 하니까요</button>
+  <button data-v="slow">조금 느려져요 — 수십 ms</button>
+  <button data-v="stop">끝날 때까지 멈춰요</button>
+</div>
+<p class="readout" id="p3n">하나를 골라 두면, 실제 결과를 보여 드려요.</p>
+<div class="reveal" id="r3">
+  <div class="kicker"><code>INT</code> → <code>BIGINT</code> · COPY <span class="tag real">실측</span></div>
+  <div class="big"><span class="bad">4.7초 동안 쓰기 멈춤</span> · 읽기도 4.6초</div>
+  <p data-verdict></p>
+  <figure>
+    <div id="bars3"></div>
+    <figcaption><code>ALTER</code> 동안 요청의 최대 지연(ms, 로그 눈금). 줄마다 MySQL이 고른 방법 · 걸린 시간 <span class="tag real">실측 · 각 1번</span></figcaption>
+  </figure>
+  <p id="t3text"></p>
+</div>
+<p><b><code>ALGORITHM</code>을 적어서 걸어요.</b> 적은 방법으로 못 하는 변경은 아무것도 안 바꾸고 바로 오류로 끝나요. 적지 않으면 MySQL이 조용히 COPY를 골라요. <a href="concept.md#4-alter마다-mysql이-고르는-방법">노트 4절</a></p>
+<h3><span class="step">질문</span></h3>
+<p>그럼 안전하게 모든 <code>ALTER</code>에 <code>ALGORITHM=INPLACE</code>를 적기로 해요. 끝에 열 하나 더하기(혼자 걸면 INSTANT로 0.06초)에 적으면요?</p>
+<div class="choices" id="p3b">
+  <button data-v="same">0.06초 그대로 — 더 안전한 쪽을 적었을 뿐이에요</button>
+  <button data-v="rebuild">테이블을 다시 만들어 몇 초 걸려요</button>
+  <button data-v="err">오류가 나요 — INSTANT로 할 수 있는 변경이라서요</button>
+</div>
+<p class="readout" id="p3bn">하나를 골라 두면, 실제 결과를 보여 드려요.</p>
+<div class="reveal" id="r3b">
+  <div class="kicker"><code>ADD COLUMN …, ALGORITHM=INPLACE</code> <span class="tag real">실측</span></div>
+  <div class="big">0.06초 → <span class="bad">3.84초 재구성</span></div>
+  <p data-verdict></p>
+  <p>그리고 재구성은 <b>끝에서 배타 MDL</b>을 잡아요. 같은 <code>ALTER</code>를 5초에 걸고 6초에 트랜잭션 A가 들어오게 했어요. 도중에는 괜찮다가, 재구성이 끝난 8 ~ 9초께부터 A가 끝난 30초까지 멈췄어요.</p>
+  <figure>
+    <div id="line3"></div>
+    <figcaption>온라인 DDL(재구성) 도중 긴 트랜잭션 — 2초 창 p99(ms, 로그 눈금) <span class="tag real">실측 · 1번</span></figcaption>
+  </figure>
+</div>
+<p><b><code>ALGORITHM=INSTANT</code>를 먼저 적어요.</b> 오류가 날 때만 <code>INPLACE, LOCK=NONE</code>으로 바꿔요. <a href="concept.md#3-5-온라인-ddl도-끝에서-선다">노트 3-5절</a></p>
+
+<!-- 4장 -->
+<h2 id="compat" data-short="옛 매퍼"><span class="step">4장</span>배포 중에는 옛 서버가 아직 돌아요</h2>
+<p>롤링 배포 동안 옛 서버와 새 서버가 같은 테이블을 써요. <code>ALTER</code>를 거는 순간 떠 있는 <b>옛 MyBatis 매퍼</b>를 흉내 내서, 매퍼 모양마다 초당 50번씩 불렀어요.</p>
+<h3><span class="step">질문</span></h3>
+<p><code>memo</code> 열의 이름을 <code>note</code>로 바꿨어요. 옛 서버의 <code>SELECT * FROM orders WHERE id = #{id}</code> 매퍼는요?</p>
+<div class="choices" id="p4">
+  <button data-v="err">오류가 나요 — 매퍼가 아는 열이 없어졌으니까요</button>
+  <button data-v="ok">정상이에요 — <code>*</code>라서 있는 열을 다 가져와요</button>
+  <button data-v="null">오류는 없는데 값이 비어 와요</button>
+</div>
+<p class="readout" id="p4n">하나를 골라 두면, 실제 결과를 보여 드려요.</p>
+<div class="reveal" id="r4">
+  <div class="kicker">이름 바꾸기 뒤 <code>SELECT *</code> <span class="tag real">실측</span></div>
+  <div class="big"><span class="bad">249번 모두 <code>memo = null</code></span> · 오류 0</div>
+  <p data-verdict></p>
+  <table id="t4"></table>
+  <p class="small muted">숫자는 <code>ALTER</code> 뒤 약 249번 중의 결과예요. "조용히 틀림"은 예외 없이 <code>memo</code>가 비어 온 것이에요.</p>
+</div>
+<p><b>매퍼는 열을 적어요.</b> <code>SELECT *</code>와 열 목록 없는 <code>INSERT</code>는 스키마가 바뀌는 순간 무엇이 될지 매퍼만 봐서는 몰라요. 열을 적은 매퍼는 <code>NULL</code> 허용 열 추가에 멀쩡했어요. <a href="concept.md#5-배포-중의-스키마-변경--옛-매퍼가-깨지는-alter">노트 5절</a></p>
+
+<!-- 5장 -->
+<h2 id="expand" data-short="expand/contract"><span class="step">5장</span>이름은 배포 세 번에 나눠 바꿔요</h2>
+<p><code>memo</code>를 <code>note</code>로 바꾸는 일을 일곱 단계로 나누고, 배포 중에는 <b>이웃한 두 버전이 함께</b> 돈다고 놓고 돌렸어요.</p>
+<ol class="rail" id="rail5"></ol>
+<div class="reveal show">
+  <div class="kicker">일곱 단계 · 이웃한 버전 함께 <span class="tag real">실측</span></div>
+  <div class="big"><span class="ok">실패 0 · 조용히 틀림 0</span></div>
+  <p>규칙은 하나예요. <b>지금 도는 모든 버전이 지금 스키마에서 돌아야 해요.</b> 읽기를 새 열로 옮기는 건 채우기가 끝난 뒤, 쓰기를 새 열로만 하는 건 새 열을 읽는 버전만 남은 뒤, 열을 빼는 건 그 열을 쓰는 버전이 모두 내려간 뒤예요. <a href="concept.md#5-4-expandcontract--memo를-note로-일곱-단계">노트 5-4절</a></p>
+</div>
+
+<!-- 6장 -->
+<h2 id="backfill" data-short="채우기"><span class="step">6장</span>새 열 채우기, 한 줄이면 될까요</h2>
+<p>새 열을 더한 뒤 옛 행 100만 개를 채워요. 가장 쉬운 방법은 <code>UPDATE orders SET note = memo</code> 한 줄이에요. 그동안 초당 읽기 100 + 쓰기 50번을 보냈어요.</p>
+<h3><span class="step">질문</span></h3>
+<p>그 <code>UPDATE</code>가 14.5초 걸리는 동안, <b>읽기</b>(<code>SELECT … WHERE id = ?</code>)는요?</p>
+<div class="choices" id="p6">
+  <button data-v="fine">그대로예요 — 읽기는 행 락을 안 기다려요</button>
+  <button data-v="slow">조금 느려져요 — 수십 ms</button>
+  <button data-v="wait">읽기도 10초 넘게 기다려요</button>
+</div>
+<p class="readout" id="p6n">하나를 골라 두면, 실제 결과를 보여 드려요.</p>
+<div class="reveal" id="r6">
+  <div class="kicker"><code>UPDATE</code> 한 문장 · 100만 행 <span class="tag real">실측</span></div>
+  <div class="big"><span class="bad">읽기 최대 12.2초</span> · 쓰기 최대 13.9초</div>
+  <p data-verdict></p>
+  <figure>
+    <div id="bars6"></div>
+    <figcaption>채우는 동안 읽기의 최대 지연(ms, 로그 눈금) <span class="tag real">실측 · 각 1번</span></figcaption>
+  </figure>
+  <p id="t6text"></p>
+</div>
+
+<!-- 7장 -->
+<h2 id="limits" data-short="한도 둘"><span class="step">7장</span>조용히 바뀌는 것 두 가지</h2>
+<p>INSTANT 열 추가 · 삭제에는 테이블마다 <b>64번</b> 한도가 있어요. 64번을 채운 테이블에 <code>ALGORITHM</code>을 안 적고 열을 하나 더 더해요.</p>
+<h3><span class="step">질문</span></h3>
+<div class="choices" id="p7">
+  <button data-v="err">오류가 나요 — 한도를 넘었으니까요</button>
+  <button data-v="fast">성공해요 — 평소처럼 0.01초</button>
+  <button data-v="rebuild">성공해요 — 몇 초 걸려서</button>
+</div>
+<p class="readout" id="p7n">하나를 골라 두면, 실제 결과를 보여 드려요.</p>
+<div class="reveal" id="r7">
+  <div class="kicker">INSTANT 64번 뒤 · <code>ALGORITHM</code> 없이 <span class="tag real">실측</span></div>
+  <div class="big">0.008초 → <span class="bad">4.2초</span> · 오류 없음</div>
+  <p data-verdict></p>
+  <p><code>information_schema.innodb_tables</code>의 <code>total_row_versions</code>로 미리 봐요. 이름 바꾸기는 세지 않았어요. <a href="concept.md#7-instant에는-횟수-한도가-있다--64번">노트 7절</a></p>
+</div>
+<div class="reveal show">
+  <div class="kicker">온라인 DDL 도중 쓰기가 많으면 <span class="tag real">실측 · 한도를 낮춰 재현</span></div>
+  <div class="big"><span class="bad">한도를 넘는 순간 실패</span> · 전부 되돌림</div>
+  <p>온라인 DDL은 도중의 쓰기를 로그에 적어 두었다가 끝에 반영해요. 그 로그가 한도(기본 128MB)를 넘는 순간 실패하고, 그때까지 한 일이 모두 버려졌어요. 200만 행(재구성 8.1초)에서도 3.3초에 실패했어요. 끝이 아니라 쓰기 양이 정해요. 이 실험의 쓰기는 모두 성공했지만, 문서에 따르면 커밋 전이던 쓰기는 함께 롤백돼요. <a href="concept.md#8-온라인-ddl이-도중에-실패하는-경우--변경-로그-한도">노트 8절</a></p>
+</div>
+
+<!-- 정리 -->
+<h2 id="end" data-short="정리"><span class="step">정리</span>세 줄로</h2>
+<ul class="take">
+  <li><b><code>ALTER</code>의 위험은 앞에 열린 트랜잭션의 길이예요.</b> <code>ALTER</code> 세션에 <code>SET SESSION lock_wait_timeout = 3</code>을 주고, 실패하면 쉬었다가 다시 해요.</li>
+  <li><b><code>ALGORITHM</code>을 적어서 걸어요.</b> 타입 바꾸기 · 255바이트를 넘어가는 <code>VARCHAR</code> 늘리기(63자 → 64자 이상)는 COPY라서 그동안 테이블이 멈춰요. 채우기는 1,000행씩 나눠요.</li>
+  <li><b>옛 서버도 새 스키마에서 돌아야 해요.</b> 매퍼는 열을 적고, 이름 바꾸기 · 삭제는 expand/contract로 나눠요.</li>
+</ul>
+<details><summary>그림이 보여 주는 것과 안 보여 주는 것</summary>
+  <p>결론에 쓰는 숫자는 <span class="tag real">실측</span> 표시가 붙은 것뿐이에요.</p>
+  <ul>
+    <li><b>모든 장</b> — 데이터가 메모리(tmpfs)에 있고 바이너리 로그를 껐어요. 운영 서버는 디스크라 INPLACE · COPY가 훨씬 길고, 레플리카에서 <code>ALTER</code>가 한 번 더 돌아요. 이 노트는 레플리카를 재지 않았어요.</li>
+    <li><b>1 · 6장</b> — 앱 흉내에 쿼리 타임아웃이 없어요(MyBatis · JDBC 기본). 있으면 "멈춤"이 "실패"로 바뀌어요. 없어도 커넥션 대기가 30초(Hikari 기본)를 넘으면 실패해요. 커넥션 풀이 크면 막히는 데 조금 더 걸릴 뿐 모양은 같아요.</li>
+    <li><b>3장</b> — INSTANT 줄의 최대 지연은 요청이 10개 안팎인 0.06초 창의 값이라 흔들려요.</li>
+    <li><b>7장</b> — 변경 로그 한도는 기본값(128MB)으로 넘기지 못해서 1MB · 64KB로 낮춰 재현했어요.</li>
+  </ul>
+</details>
+<details><summary>실험 환경 · 출처</summary>
+  <p>MacBook Pro 2018 (Intel i5-8259U 4코어 8스레드, RAM 8GB, macOS 15.8.3) · JDK 21.0.10 · HikariCP · MyBatis 3.5.19 · OrbStack 컨테이너의 MySQL 8.0.46(버퍼 풀 512MB, 데이터 tmpfs, 바이너리 로그 끔). 측정일 2026-12-16.</p>
+  <p>근거는 <a href="concept.md#10-참고-자료">노트 10절</a>, 검토 기록은 <a href="review.md">review.md</a>예요.</p>
+</details>
+<div class="links"><a class="chip" href="concept.md">노트 본문 (concept)</a><a class="chip" href="runbook.md">실험 따라 하기 (runbook)</a></div>
+</main>
+<script src="../../visual-kit/kit.js"></script>
+<script>
+'use strict';
+// -- 실측 (concept.md · runbook.md 원본 출력) --
+const M = {
+  mdl: { // 노트 3-2절 · runbook 2절: 2초 창 p99 ms (0~40초). 조건 1 · 6은 다시 돌린 실행
+    c1: [6.26, 1.52, 1.49, 1.33, 1.3, 43.7, 1.47, 4.95, 1.45, 1.48, 1.57, 1.49, 1.35, 1.54, 1.44, 1.36, 1.36, 1.56, 1.58, 1.41],
+    c3: [1.44, 1.18, 1.92, 1.33, 1.27, 20111, 18015, 16048, 14156, 12092, 10118, 8158, 6176, 4209, 2227, 259, 1.48, 1.26, 1.36, 1.36],
+    c4: [1.35, 1.07, 1.17, 1.09, 1.18, 2984, 998, 1.46, 1.37, 1.42, 1.4, 2.04, 1.48, 1.28, 1.15, 1.27, 1.38, 1.37, 1.39, 2.61],
+    c5: [1.41, 1.21, 12.2, 1.24, 1.4, 2982, 995, 1.44, 1.37, 2985, 1007, 2.01, 1.45, 2982, 1041, 1.61, 1.47, 1.58, 1.26, 1.29],
+    c6: [1.66, 1.15, 1.37, 3.78, 21559, 20271, 18048, 16080, 14121, 12159, 10176, 8204, 6267, 4253, 2291, 322, 1.49, 3.09, 1.52, 1.32],
+  },
+  algo: [ // 노트 4-2절: [ALTER, 방법, 시간, 요청 최대 ms(읽기 · 쓰기 중 큰 것)]
+    ['열 추가 (끝에)', 'INSTANT', '0.07초', 53.0], ['열 추가 (중간에)', 'INSTANT', '0.06초', 54.9],
+    ['열 추가 NOT NULL DEFAULT', 'INSTANT', '0.06초', 53.9], ['열 삭제', 'INSTANT', '0.09초', 87.8],
+    ['열 이름 바꾸기', 'INSTANT', '0.06초', 53.6], ['보조 인덱스 추가', 'INPLACE', '2.01초', 4.58],
+    ['보조 인덱스 삭제', 'INPLACE', '0.01초', 4.27], ['VARCHAR(50 → 60)', 'INPLACE', '0.01초', 1.12],
+    ['NOT NULL → NULL 허용', 'INPLACE 재구성', '3.68초', 71.1], ['ENGINE=InnoDB', 'INPLACE 재구성', '3.66초', 75.5],
+    ['VARCHAR(50 → 70)', 'COPY', '4.60초', 4591], ['INT → BIGINT', 'COPY', '4.72초', 4684],
+  ],
+  compat: [ // 노트 5-2절: [ALTER, v1 조회, v1 저장, SELECT *, 열 목록 없는 INSERT]
+    ['열 추가 (NULL 허용)', 'ok', 'ok', 'ok', 'fail'],
+    ['열 추가 (NOT NULL, 기본값 없음)', 'ok', 'fail', 'ok', 'fail'],
+    ['열 이름 바꾸기', 'fail', 'fail', 'silent', 'ok'],
+    ['열 삭제', 'fail', 'fail', 'silent', 'fail'],
+  ],
+  backfill: [ // 노트 6-2절: [방법, 시간, 읽기 최대 ms, 쓰기 최대 ms, 한 트랜잭션이 잠근 행]
+    ['UPDATE 한 문장', '14.5초', 12224, 13911, '1,006,683'], ['1만 행씩', '15.3초', 5.82, 93.7, '10,027'],
+    ['1,000행씩', '16.6초', 14.0, 11.0, '966'], ['1,000행씩 + 20ms 쉼', '41.7초', 36.1, 44.1, '1,007'],
+  ],
+};
+const $ = Kit.$;
+const $$ = Kit.$$;
+const pick = { picked: '좋아요. 아래에서 실제 결과를 보세요.' };
+const ms = (v) => (v >= 1000 ? `${Kit.num(v / 1000, 1)}초` : `${Kit.num(v, v < 10 ? 2 : 1)}ms`);
+
+// ---------- 먼저 ----------
+function lanes0(W) {
+  return {
+    w: W, tMax: 40, unit: '초',
+    bands: [[10, 30, 'bad', '이 테이블의 모든 요청이 멈춤']],
+    rows: [
+      { label: '트랜잭션 A', sub: '한 행 읽고 놂', segs: [[5, 30, 'c2', '공유 MDL 쥔 채']], marks: [[30, 'ok']] },
+      { label: 'ALTER', sub: '0.06초짜리', segs: [[10, 30, 'wait', '배타 MDL 기다림', 'hatch'], [30, 30.6, 'c1']] },
+      { label: '새 SELECT', sub: '다른 행', segs: [[0, 10, 'c1', '', 'ghost'], [10, 30, 'wait', 'ALTER 뒤에 줄', 'hatch'], [30, 40, 'c1', '', 'ghost']] },
+    ],
+  };
+}
+Kit.canvas('#lanes0', (g, W) => Kit.lanes(g, lanes0(W)), { height: (W) => Kit.lanes(null, lanes0(W)).h });
+
+// ---------- 1장 ----------
+const C1 = { c3: '긴 트랜잭션 + ALTER', c1: 'ALTER만' };
+const T1 = {
+  c3: '<b>10초에 보낸 요청은 20초, 28초에 보낸 요청은 2초를 기다려서 모두 30초에 한꺼번에 끝났어요.</b> 커넥션 10개가 MDL을 기다리고, 나머지 190개 요청은 커넥션을 기다렸어요. 서버 스레드 200개가 모두 찼으니 이 테이블을 안 쓰는 API도 들어갈 자리가 없어요.',
+};
+const T2 = {
+  c4: '<code>ALTER</code> 세션만 <code>lock_wait_timeout = 3</code>. 3.09초에 <code>Lock wait timeout exceeded</code>로 실패했고, 서비스는 그 3초만 멈췄어요. 실패한 <code>ALTER</code>는 아무것도 바꾸지 않아요.',
+  c5: '3초 멈춤 → 5초 정상이 세 번 되풀이되고, A가 커밋한 뒤인 34.1초에 4번째 시도가 0.02초 만에 성공했어요.',
+};
+T1.c1 = '앞에 트랜잭션이 없으면 <code>ALTER</code>는 0.06초에 끝나고, 그 2초 창의 p99가 43.7ms로 잠깐 튈 뿐이에요.';
+$('#seg1').innerHTML = Object.entries(C1).map(([k, name], i) => `<button data-v="${k}"${i === 0 ? ' aria-pressed="true"' : ''}>${name}</button>`).join('');
+const pts = (arr) => arr.map((v, i) => [i * 2 + 1, v]);
+const line1 = Kit.line('#line1', [{ name: 'p99', color: 'c1', points: pts(M.mdl.c3) }], { height: 230, xLabel: '초', yLabel: 'p99 ms', ylog: true, yMin: 1, yMax: 30000, xMin: 0, xMax: 40, label: '2초 창마다 p99' });
+function draw1(k) {
+  line1.update([{ name: 'p99', color: k === 'c1' ? 'c1' : 'c2', points: pts(M.mdl[k]) }]);
+  $('#t1text').innerHTML = T1[k];
+}
+Kit.seg('#seg1', { onChange(v) { draw1(v); } });
+draw1('c3');
+const q1 = Kit.predict('#p1', { answer: 'wait', note: '#p1n', ...pick });
+$$('#p1 button').forEach((b) => b.addEventListener('click', () => q1.reveal('#r1', '다른 행이어도 같은 테이블이면 MDL은 같아요. 기다리는 <code>ALTER</code> 뒤에 새 <code>SELECT</code>가 줄을 서요. <code>ALTER</code> 자체는 A가 커밋한 뒤 곧바로(약 0.01초) 끝났어요.')));
+
+// ---------- 2장 ----------
+const C2 = { c4: '3초에 포기', c5: '+ 5초마다 다시' };
+$('#seg2').innerHTML = Object.entries(C2).map(([k, name], i) => `<button data-v="${k}"${i === 0 ? ' aria-pressed="true"' : ''}>${name}</button>`).join('');
+const line2 = Kit.line('#line2', [{ name: 'p99', color: 'c2', points: pts(M.mdl.c4) }], { height: 210, xLabel: '초', yLabel: 'p99 ms', ylog: true, yMin: 1, yMax: 30000, xMin: 0, xMax: 40, label: '2초 창마다 p99' });
+function draw2(k) {
+  line2.update([{ name: 'p99', color: 'c2', points: pts(M.mdl[k]) }]);
+  $('#t2text').innerHTML = T2[k];
+}
+Kit.seg('#seg2', { onChange(v) { draw2(v); } });
+draw2('c4');
+const q2 = Kit.predict('#p2', { answer: 'many', note: '#p2n', ...pick });
+$$('#p2 button').forEach((b) => b.addEventListener('click', () => q2.reveal('#r2', '기다리는 3초 동안은 1장과 똑같이 줄이 서요. 포기하면 줄이 풀리지만, 다시 걸면 또 3초 줄이 서요. A가 끝나기 전까지는 걸 때마다 3초씩 멈춰요. 20초 한 번보다는 훨씬 짧아요.')));
+
+// ---------- 3장 ----------
+const col3 = (m) => (m === 'COPY' ? 'bad' : m.startsWith('INSTANT') ? 'c1' : 'ok');
+Kit.bars('#bars3', M.algo.map(([label, m, t, v]) => ({ label, sub: `${m} · ${t}`, value: v, color: col3(m), text: ms(v), hl: m === 'COPY' })), { log: true, min: 0.5, max: 10000, ref: { value: 10, label: '평소 최대 ≈ 10ms' } });
+const q3 = Kit.predict('#p3', { answer: 'stop', note: '#p3n', ...pick });
+$$('#p3 button').forEach((b) => b.addEventListener('click', () => q3.reveal('#r3', '타입이 바뀌면 저장 모양이 바뀌어서 MySQL은 COPY를 골라요. 그동안 쓰기가 막히고, 막힌 쓰기가 커넥션 10개를 쥐어서 읽기도 커넥션을 못 받았어요.')));
+$('#t3text').innerHTML = '<b>같은 "늘리기"인데 <code>VARCHAR(60)</code>은 0.01초, <code>VARCHAR(70)</code>은 COPY였어요.</b> <code>utf8mb4</code>는 글자당 최대 4바이트라, 최대 255바이트(63자)를 넘으면 값 앞의 길이 칸이 1바이트에서 2바이트로 바뀌어서 모든 행을 다시 써요. INSTANT도 막 만든 100만 행 표의 첫 번째는 50ms쯤 멈췄어요(적응형 해시 인덱스를 지우는 시간으로 보여요. 끄면 8ms). 열 삭제 · 이름 바꾸기는 0.09초짜리지만 <code>memo</code>를 읽던 요청이 그 뒤로 모두 실패했어요(4장).';
+
+Kit.line('#line3', [{ name: 'p99', color: 'c2', points: pts(M.mdl.c6) }], { height: 210, xLabel: '초', yLabel: 'p99 ms', ylog: true, yMin: 1, yMax: 30000, xMin: 0, xMax: 40, label: '2초 창마다 p99' });
+const q3b = Kit.predict('#p3b', { answer: 'rebuild', note: '#p3bn', ...pick });
+$$('#p3b button').forEach((b) => b.addEventListener('click', () => q3b.reveal('#r3b', '<code>INPLACE</code>는 INSTANT보다 "안전한" 방법이 아니라 다른 방법이에요. 적으면 MySQL은 그 방법으로 해요. 열 추가를 INPLACE로 하면 테이블을 다시 만들어요(쓰기 200회/초 중 3.84초).')));
+
+// ---------- 4장 ----------
+const L4 = { ok: '<span class="ok">정상</span>', fail: '<span class="bad">실패</span>', silent: '<span class="bad">조용히 틀림</span>' };
+$('#t4').innerHTML = '<thead><tr><th>ALTER</th><th>v1 조회</th><th>v1 저장</th><th><code>SELECT *</code></th><th>열 목록 없는 <code>INSERT</code></th></tr></thead><tbody>'
+  + M.compat.map(([a, ...c]) => `<tr><td>${a}</td>${c.map((x) => `<td>${L4[x]}</td>`).join('')}</tr>`).join('') + '</tbody>';
+const q4 = Kit.predict('#p4', { answer: 'null', note: '#p4n', ...pick });
+$$('#p4 button').forEach((b) => b.addEventListener('click', () => q4.reveal('#r4', '결과에 <code>note</code> 열만 있고 <code>memo</code> 열이 없으니 <code>Order.memo</code>는 채워지지 않아요. 화면에는 "메모 없음"으로 보일 뿐이에요. 열을 적은 v1 매퍼는 <code>Unknown column \'memo\'</code>로 실패해서 차라리 알아채기 쉬워요.')));
+
+// ---------- 5장 ----------
+const S5 = [
+  ['① expand', '<code>note</code> 열 추가(NULL 허용) — v1이 도는 중'],
+  ['② v2 배포', '두 열에 다 쓰고 <code>memo</code>로 읽기 — v1 · v2 함께'],
+  ['③ 채우기', '옛 행의 <code>note = memo</code>, 1,000행씩 — 다른 행 0'],
+  ['④ v3 배포', '읽기를 <code>note</code>로 — v2 · v3 함께'],
+  ['⑤ <code>memo</code> NULL 허용', 'v4가 <code>memo</code>를 몰라도 저장되게'],
+  ['⑥ v4 배포', '<code>note</code>만 쓰기 — v3 · v4 함께'],
+  ['⑦ contract', '<code>memo</code> 삭제 — v4만 남은 뒤'],
+];
+$('#rail5').innerHTML = S5.map(([a, b], i) => `<li class="${i === 6 ? 'on' : 'done'}"><b>${a}</b> ${b}</li>`).join('');
+
+// ---------- 6장 ----------
+Kit.bars('#bars6', M.backfill.map(([label, t, r, w, locked]) => ({ label, sub: `${t} · 잠근 행 최대 ${locked}`, value: r, color: r > 1000 ? 'bad' : 'ok', text: `${ms(r)} · 쓰기 ${ms(w)}`, hl: r > 1000 })), { log: true, min: 1, max: 20000 });
+const q6 = Kit.predict('#p6', { answer: 'wait', note: '#p6n', ...pick });
+$$('#p6 button').forEach((b) => b.addEventListener('click', () => q6.reveal('#r6', '읽기는 행 락을 기다리지 않아요. 기다린 건 <b>커넥션</b>이에요. 잠긴 행에 걸린 쓰기가 커넥션 10개를 모두 쥐었고(풀 대기 190), 읽기는 DB에 닿지도 못했어요.')));
+$('#t6text').innerHTML = '<b>나누면 시간은 비슷하고 영향은 사라져요.</b> 1,000행씩은 16.6초로 2초 길 뿐인데 읽기 최대 14ms였어요. 배치마다 커밋해서 락이 금방 풀려요. PK 범위(<code>WHERE id &gt;= ? AND id &lt; ? + 1000</code>)로 나눠요. 20ms씩 쉬면 2.5배 길어졌고, 이 부하에서는 산 것이 없었어요. <a href="concept.md#6-새-열-채우기--update-한-번이-읽기까지-세운다">노트 6절</a>';
+
+// ---------- 7장 ----------
+const q7 = Kit.predict('#p7', { answer: 'rebuild', note: '#p7n', ...pick });
+$$('#p7 button').forEach((b) => b.addEventListener('click', () => q7.reveal('#r7', '<code>ALGORITHM</code>을 안 적으면 MySQL이 할 수 있는 방법을 골라요. INSTANT가 막혔으니 재구성(INPLACE)을 골랐고, 그 뒤 행 버전은 0으로 돌아갔어요. <code>ALGORITHM=INSTANT</code>를 적었다면 오류로 알 수 있었어요.')));
+</script>
+</body>
+</html>

@@ -1,0 +1,7 @@
+<configuration>
+  <!-- 실험 출력만 보이게: 라이브러리(Hikari · MyBatis) 로그는 경고 이상만 -->
+  <appender name="OUT" class="ch.qos.logback.core.ConsoleAppender">
+    <encoder><pattern>%-5level %logger{20} - %msg%n</pattern></encoder>
+  </appender>
+  <root level="WARN"><appender-ref ref="OUT"/></root>
+</configuration>

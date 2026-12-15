@@ -39,6 +39,8 @@ book-practice/  책을 따라 직접 쓰는 별도 Gradle 프로젝트
 | 배포 생명주기 — graceful · 드레인 지연 · 종료 예산 · @Async 유실 · AppCDS                        | [concept](docs/notes/deploy/concept.md) · [runbook](docs/notes/deploy/runbook.md) · [visual](docs/notes/deploy/visual.html)                                                                                 |
 | 관측 비용 — 로그 한 줄 · 비동기 큐 · 메트릭 · 카디널리티 · 트레이싱                              | [concept](docs/notes/observability/concept.md) · [runbook](docs/notes/observability/runbook.md) · [visual](docs/notes/observability/visual.html)                                                            |
 | 컨테이너 안의 JVM — 힙 비율 · GC 선택 · 자바 OOM과 137 · 힙 밖 메모리 · CPU 쿼터                 | [concept](docs/notes/container-jvm/concept.md) · [runbook](docs/notes/container-jvm/runbook.md) · [visual](docs/notes/container-jvm/visual.html)                                                            |
+| 캐시 — `@Cacheable` 함정 · 키 · 직렬화 · 지우는 순서 · 스탬피드 · Redis 장애 · 교체 정책         | [concept](docs/notes/cache/concept.md) · [runbook](docs/notes/cache/runbook.md) · [visual](docs/notes/cache/visual.html)                                                                                    |
+| DDL — 메타데이터 락 대기열 · INSTANT · INPLACE · COPY · 배포 중 매퍼 · expand/contract · 채우기  | [concept](docs/notes/ddl/concept.md) · [runbook](docs/notes/ddl/runbook.md) · [visual](docs/notes/ddl/visual.html)                                                                                          |
 
 시각화 페이지는 의존성이 없는 단일 HTML이라 클론 후 바로 열면 된다.
 
@@ -82,6 +84,8 @@ open docs/notes/write-path/visual.html
 open docs/notes/deploy/visual.html
 open docs/notes/observability/visual.html
 open docs/notes/container-jvm/visual.html
+open docs/notes/cache/visual.html
+open docs/notes/ddl/visual.html
 ```
 
 ---
@@ -197,7 +201,7 @@ com.example.demo
     └── basics      기초 개념 데모 — 캐시 · GC · 데드락 (순수 자바 main)
 ```
 
-관측 비용 실험(`notes.obs`)은 별도 소스 세트 `src/obs`에 있다. 트레이싱(brave) · Prometheus 의존성을 `build.gradle`의 `obsImplementation`에만 넣어서 레포 앱 클래스패스에 섞이지 않게 했다. 컨테이너 JVM 실험(`notes.ctr`)도 별도 소스 세트 `src/ctr`에 있다. 컨테이너 안에 넣을 클래스만 따로 모으려고 나눴고, 새 의존성은 없다.
+관측 비용 실험(`notes.obs`)은 별도 소스 세트 `src/obs`에 있다. 트레이싱(brave) · Prometheus 의존성을 `build.gradle`의 `obsImplementation`에만 넣어서 레포 앱 클래스패스에 섞이지 않게 했다. 컨테이너 JVM 실험(`notes.ctr`)도 별도 소스 세트 `src/ctr`에 있다. 컨테이너 안에 넣을 클래스만 따로 모으려고 나눴고, 새 의존성은 없다. 캐시 실험(`notes.cache`)도 별도 소스 세트 `src/cache`에 있다. Redis(`spring-boot-starter-data-redis`) · MyBatis 의존성을 `cacheImplementation`에만 넣었다. DDL 실험(`notes.ddl`)도 별도 소스 세트 `src/ddl`에 있다. MyBatis(`org.mybatis:mybatis`)를 `ddlImplementation`에만 넣었다.
 
 `notes/` 아래 패키지는 각각 독립적이라 하나씩 지워도 나머지는 동작한다.
-패키지별 자세한 내용은 [lifecycle README](src/main/java/com/example/demo/notes/lifecycle/README.md) · [threads README](src/main/java/com/example/demo/notes/threads/README.md) · [obrc README](src/main/java/com/example/demo/notes/obrc/README.md) · [tx README](src/main/java/com/example/demo/notes/tx/README.md) · [jpa README](src/main/java/com/example/demo/notes/jpa/README.md) · [durability README](src/main/java/com/example/demo/notes/durability/README.md) · [resilience README](src/main/java/com/example/demo/notes/resilience/README.md) · [latency README](src/main/java/com/example/demo/notes/latency/README.md) · [dualwrite README](src/main/java/com/example/demo/notes/dualwrite/README.md) · [replication README](src/main/java/com/example/demo/notes/replication/README.md) · [writepath README](src/main/java/com/example/demo/notes/writepath/README.md) · [deploy README](src/main/java/com/example/demo/notes/deploy/README.md) · [obs README](src/obs/java/com/example/demo/notes/obs/README.md) · [ctr README](src/ctr/java/com/example/demo/notes/ctr/README.md) · [basics README](src/main/java/com/example/demo/notes/basics/README.md) 참고.
+패키지별 자세한 내용은 [lifecycle README](src/main/java/com/example/demo/notes/lifecycle/README.md) · [threads README](src/main/java/com/example/demo/notes/threads/README.md) · [obrc README](src/main/java/com/example/demo/notes/obrc/README.md) · [tx README](src/main/java/com/example/demo/notes/tx/README.md) · [jpa README](src/main/java/com/example/demo/notes/jpa/README.md) · [durability README](src/main/java/com/example/demo/notes/durability/README.md) · [resilience README](src/main/java/com/example/demo/notes/resilience/README.md) · [latency README](src/main/java/com/example/demo/notes/latency/README.md) · [dualwrite README](src/main/java/com/example/demo/notes/dualwrite/README.md) · [replication README](src/main/java/com/example/demo/notes/replication/README.md) · [writepath README](src/main/java/com/example/demo/notes/writepath/README.md) · [deploy README](src/main/java/com/example/demo/notes/deploy/README.md) · [obs README](src/obs/java/com/example/demo/notes/obs/README.md) · [ctr README](src/ctr/java/com/example/demo/notes/ctr/README.md) · [cache README](src/cache/java/com/example/demo/notes/cache/README.md) · [ddl README](src/ddl/java/com/example/demo/notes/ddl/README.md) · [basics README](src/main/java/com/example/demo/notes/basics/README.md) 참고.

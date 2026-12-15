@@ -18,6 +18,7 @@ GH = "https://github.com/AmitaWhite/spring-boot-study/blob/main/"
 ORDER = ["spring-fundamentals", "thread-model", "transactions", "jpa",
          "durability", "mysql-query-tuning", "resilience", "dual-write",
          "latency", "replication", "write-path", "deploy", "observability", "container-jvm",
+         "cache", "ddl",
          "one-billion-rows"]
 
 

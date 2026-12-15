@@ -338,3 +338,62 @@ tasks.register('ctrLab', JavaExec) {
 		args project.property('args').toString().trim().split(/\s+/)
 	}
 }
+
+// ---------------------------------------------------------------------------
+// docs/notes/cache: 캐시 — 적중률 · 스탬피드 · 정합성 (Redis · MyBatis · MySQL)
+// data-redis · mybatis 는 이 실험의 소스 세트(src/cache)에만 넣는다.
+// 레포 앱(DemoApplication)의 클래스패스에는 들어가지 않는다.
+// ---------------------------------------------------------------------------
+sourceSets {
+	cache // src/cache/java · src/cache/resources
+}
+
+dependencies {
+	cacheImplementation 'org.springframework.boot:spring-boot-starter-web'
+	cacheImplementation 'org.springframework.boot:spring-boot-starter-data-redis'
+	cacheImplementation 'org.mybatis.spring.boot:mybatis-spring-boot-starter:3.0.5'
+	cacheRuntimeOnly 'com.mysql:mysql-connector-j'
+}
+
+//   ./gradlew -q cacheLab -Pscenario=hit   (hit · proxy · key · nulls · serial · evict · stampede · policy · cost · outage)
+tasks.register('cacheLab', JavaExec) {
+	group = 'notes'
+	description = 'docs/notes/cache 의 캐시 실험을 실행한다 (-Pscenario=...)'
+	classpath = sourceSets.cache.runtimeClasspath
+	mainClass = 'com.example.demo.notes.cache.CacheLab'
+	javaLauncher = javaToolchains.launcherFor(java.toolchain)
+	args "--ca.scenario=${providers.gradleProperty('scenario').getOrElse('hit')}"
+	// 그 밖의 설정: -Pargs='--ca.part=timeline' (공백으로 여럿)
+	if (project.hasProperty('args')) {
+		args project.property('args').toString().trim().split(/\s+/)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// docs/notes/ddl: DDL 한 줄이 서비스를 세운다 — 온라인 DDL · 메타데이터 락 대기열 (MySQL)
+// 받아 둔 mysql:8.0 이미지로 ddl-lab-mysql(127.0.0.1:18307)을 띄운다 (docker 필요).
+// mybatis 는 이 실험의 소스 세트(src/ddl)에만 넣는다.
+// ---------------------------------------------------------------------------
+sourceSets {
+	ddl // src/ddl/java
+}
+
+dependencies {
+	ddlImplementation 'org.springframework.boot:spring-boot-starter-jdbc'
+	ddlImplementation 'org.mybatis:mybatis:3.5.19'
+	ddlRuntimeOnly 'com.mysql:mysql-connector-j'
+}
+
+//   ./gradlew -q ddlLab -Pscenario=mdl   (mdl · algo · instant · onlinelog · compat · backfill)
+tasks.register('ddlLab', JavaExec) {
+	group = 'notes'
+	description = 'docs/notes/ddl 의 DDL 실험을 실행한다 (-Pscenario=...)'
+	classpath = sourceSets.ddl.runtimeClasspath
+	mainClass = 'com.example.demo.notes.ddl.DdlLab'
+	javaLauncher = javaToolchains.launcherFor(java.toolchain)
+	args "--dd.scenario=${providers.gradleProperty('scenario').getOrElse('mdl')}"
+	// 그 밖의 설정: -Pargs='--dd.only=2' (공백으로 여럿)
+	if (project.hasProperty('args')) {
+		args project.property('args').toString().trim().split(/\s+/)
+	}
+}
