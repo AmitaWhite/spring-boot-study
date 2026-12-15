@@ -7,7 +7,7 @@ import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 import org.apache.ibatis.annotations.Update;
 
-/** 회사 코드처럼 MyBatis 매퍼로 조회 · 저장한다(실험이라 XML 대신 애너테이션). */
+/** 흔한 서비스 코드처럼 MyBatis 매퍼로 조회 · 저장한다(실험이라 XML 대신 애너테이션). */
 @Mapper
 public interface ProductMapper {
 

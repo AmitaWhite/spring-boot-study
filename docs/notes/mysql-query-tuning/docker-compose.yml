@@ -7,7 +7,7 @@
 #
 # MariaDB 가 아니라 MySQL 8.0 을 쓰는 이유: LATERAL(8.0.14+),
 # EXPLAIN FORMAT=TREE(8.0.16+), EXPLAIN ANALYZE(8.0.18+) 의 동작이
-# 회사 MySQL 과 같아야 하기 때문. MariaDB 는 실행 계획 형식부터 다르다.
+# 운영에서 쓰는 MySQL 과 같아야 하기 때문. MariaDB 는 실행 계획 형식부터 다르다.
 services:
   mysql:
     image: mysql:8.0

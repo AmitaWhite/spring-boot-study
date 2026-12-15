@@ -261,7 +261,7 @@ EXPLAIN SELECT /*+ SET_VAR(optimizer_switch =
 - MySQL은 히스토그램이 **자동이 아니다.** Oracle·PG에서 당연하던 컬럼 분포 통계가 기본으로 없다는 뜻이다. 그래서 인덱스 없는 컬럼 조건의 추정이 자주 틀린다(01의 `filtered 10.00`).
 - **Impala**는 `COMPUTE STATS`를 하지 않으면 행 수를 모른다(-1). 그러면 조인 순서와 **브로드캐스트/셔플 선택**이 엉망이 된다. 분산 엔진에서는 작은 테이블을 모든 노드에 복사(broadcast)할지, 양쪽을 키로 재분배(shuffle)할지가 통계로 정해진다. Impala에서 "통계 먼저"가 MySQL보다 훨씬 중요한 이유다. 힌트는 `/* +BROADCAST */`, `/* +SHUFFLE */`, `STRAIGHT_JOIN`.
 
-## 회사에서 쓸 때
+## 실제로 쓸 때
 
 - [ ] EXPLAIN의 `rows × filtered`(추정)와 실제 건수가 **10배 이상** 다르면 통계 문제를 의심한다
 - [ ] 인덱스 없는 컬럼 조건(`filtered 10.00`, `33.33` 같은 딱 떨어지는 값)은 "근거 없음" 신호다

@@ -90,7 +90,7 @@
 <h2 id="evict" data-short="지우는 순서"><span class="step">4장</span>가격을 고쳤는데 옛 가격이 남아요</h2>
 <p>고칠 때 캐시를 지우는 방법 10가지를 비교했어요. 리더 8개가 인기 상품 20개를 계속 읽는 동안, 라이터가 300번 고쳐요. 고칠 때마다 100ms 뒤 "캐시 version &lt; DB version"이면 <b>낡음</b>으로 셌어요. 리더는 DB를 읽은 뒤 20ms 쉬고 캐시에 넣어요(GC 멈춤 · 느린 네트워크 흉내).</p>
 <h3><span class="step">질문</span></h3>
-<p>회사 코드에 흔한 모양이에요. 서비스 메서드의 <code>@Transactional</code> 안에서 DB를 고치고, 다른 빈의 <code>@CacheEvict</code>로 지우고, 그 뒤에 20ms 일을 더 하고 끝나요. 300번 고치면 낡은 값은요?</p>
+<p>실제 코드에 흔한 모양이에요. 서비스 메서드의 <code>@Transactional</code> 안에서 DB를 고치고, 다른 빈의 <code>@CacheEvict</code>로 지우고, 그 뒤에 20ms 일을 더 하고 끝나요. 300번 고치면 낡은 값은요?</p>
 <div class="choices" id="p4">
   <button data-v="zero">0번 — DB를 먼저 고치고 지우니까요</button>
   <button data-v="some">몇십 번</button>
@@ -211,7 +211,7 @@
 <!-- 정리 -->
 <h2 id="end" data-short="정리"><span class="step">정리</span>세 줄로</h2>
 <ul class="take">
-  <li><b>캐시 사고는 대부분 조용해요.</b> 안 걸리는 호출, 사용자가 빠진 키, 영원히 남는 "없음"에는 오류가 없어요. 회사 코드에서 <code>@Cacheable</code>을 보면 "누가 부르나 · 키에 무엇이 있나 · TTL이 있나"부터 봐요.</li>
+  <li><b>캐시 사고는 대부분 조용해요.</b> 안 걸리는 호출, 사용자가 빠진 키, 영원히 남는 "없음"에는 오류가 없어요. 실제 코드에서 <code>@Cacheable</code>을 보면 "누가 부르나 · 키에 무엇이 있나 · TTL이 있나"부터 봐요.</li>
   <li><b>지우기는 커밋 뒤에.</b> 바깥 <code>@Transactional</code> 안에서 지우면 커밋 전이에요. <code>transactionAware()</code>나 <code>AFTER_COMMIT</code> 이벤트로 미뤄요.</li>
   <li><b>캐시는 "없어도 되는 것"이어야 해요.</b> 짧은 타임아웃과 오류 처리기가 없으면, Redis가 멈출 때 DB는 멀쩡한데 서비스가 멈춰요.</li>
 </ul>
@@ -221,7 +221,7 @@
     <li><b>모든 장</b> — Redis 왕복이 약 0.3ms인 같은 맥이에요. 진짜 서버는 네트워크 왕복이 더해져요. 클러스터 · 복제 · 장애 조치는 재지 않았어요.</li>
     <li><b>4장</b> — 낡은 값의 수는 장치 값(리더 수 · 키 수 · 지연 20ms)에 달려 있어요. "어느 방법이 0인가"를 보는 그림이에요.</li>
     <li><b>5장</b> — 다시 만드는 시간을 <code>SLEEP</code>으로 만들었어요. 로컬 캐시는 <code>ConcurrentHashMap</code>(<code>simple</code>)이에요.</li>
-    <li><b>7장</b> — Zipf 분포는 가정이에요. 회사 데이터의 적중률은 운영 지표로 봐요.</li>
+    <li><b>7장</b> — Zipf 분포는 가정이에요. 실제 데이터의 적중률은 운영 지표로 봐요.</li>
   </ul>
 </details>
 <details><summary>실험 환경 · 출처</summary>
@@ -353,7 +353,7 @@ const D5 = {
 };
 Kit.bars('#bars5', M.defense.map(([label, q, p99]) => ({ label, sub: D5[label], value: q, color: q > 50 ? 'bad' : 'ok', text: `${Kit.num(q, 1)}번 · p99 ${p99 >= 100 ? Kit.num(p99, 0) : Kit.num(p99, 2)}ms`, hl: label === 'sync=true, Redis' })), { max: 110 });
 const q5 = Kit.predict('#p5', { answer: '100', note: '#p5n', ...pick });
-$$('#p5 button').forEach((b) => b.addEventListener('click', () => q5.reveal('#r5', 'Spring Data Redis 3.4부터 Redis 캐시는 <code>sync = true</code>에서도 잠그지 않고 "없으면 부른다"만 해요. 3.3까지는 JVM 하나 안에서 캐시 객체를 통째로 잠갔어요(소스 기준). 회사 버전을 먼저 봐요.')));
+$$('#p5 button').forEach((b) => b.addEventListener('click', () => q5.reveal('#r5', 'Spring Data Redis 3.4부터 Redis 캐시는 <code>sync = true</code>에서도 잠그지 않고 "없으면 부른다"만 해요. 3.3까지는 JVM 하나 안에서 캐시 객체를 통째로 잠갔어요(소스 기준). 쓰는 버전을 먼저 봐요.')));
 $('#t5text').innerHTML = '<b>같은 애너테이션이 캐시 구현 · 버전마다 달라요.</b> 로컬 캐시에서는 1번으로 막혔어요. <code>lockingRedisCacheWriter</code>는 막지만 <b>캐시 이름 전체</b>를 잠가서, 잘 들어 있던 다른 키의 조회까지 217ms를 기다렸어요. 논리적 만료는 기다림이 없는 대신 만료 한 번에 약 100번 옛 값을 돌려줬어요(5번 합 505).';
 table('#t5', ['조건', '조회/만료', 'p99', '옆 요청 p99', '옛 값'], M.defense.map(([l, q, p, o, s]) => [l, Kit.num(q, 1), `${p}ms`, o === null ? '-' : `${o}ms`, s === null ? '-' : s]));
 $('#t5note').innerHTML = '같이 채운 키 1,000개는 TTL이 같으면 1초 안에 954개가 같이 비었어요. TTL에 ±20% 무작위 폭을 주자 최대가 265로 줄었어요. <code>lockingRedisCacheWriter</code>의 잠금 키에는 TTL이 없어서, 잠근 앱이 죽으면 그 캐시의 조회가 모두 멈춰요. <a href="concept.md#8-스탬피드--인기-키가-비는-순간">노트 8절</a>';

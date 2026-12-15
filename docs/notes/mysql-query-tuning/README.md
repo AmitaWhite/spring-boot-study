@@ -25,15 +25,15 @@
 | 3    | **01** 실행 계획 읽기                                       | [labs/01-explain.md](labs/01-explain.md)                 | 30분 |
 | 4    | **02** InnoDB 인덱스 구조                                   | [labs/02-innodb-index.md](labs/02-innodb-index.md)       | 30분 |
 | 5    | **03** 인덱스를 못 타는 패턴과 고쳐 쓰기                    | [labs/03-index-killers.md](labs/03-index-killers.md)     | 40분 |
-| 6    | **04** LATERAL과 건수 비례 지연 — 현장 증상 재현            | [labs/04-lateral.md](labs/04-lateral.md)                 | 40분 |
+| 6    | **04** LATERAL과 건수 비례 지연 — 실제 증상 재현            | [labs/04-lateral.md](labs/04-lateral.md)                 | 40분 |
 | 7    | **05** CTE 병합과 구체화                                    | [labs/05-cte.md](labs/05-cte.md)                         | 30분 |
 | 8    | **06** 처음 보는 테이블 파악, 1:N 조인 사고                 | [labs/06-know-your-table.md](labs/06-know-your-table.md) | 20분 |
 | 9    | **07** 데이터 타입 — 글자 수·바이트·key_len·문자셋          | [labs/07-datatypes.md](labs/07-datatypes.md)             | 30분 |
 | 10   | **08** 통계와 힌트 (보충)                                   | [labs/08-stats-hints.md](labs/08-stats-hints.md)         | 30분 |
 | 11   | 배경 6~8절: 조인 알고리즘, 옵티마이저, **Impala·하둡 지도** | [concept.md](concept.md)                                 | 20분 |
-| 12   | 회사 체크리스트 — 인쇄해서 옆에                             | [checklist.md](checklist.md)                             | 10분 |
+| 12   | 실무 체크리스트 — 인쇄해서 옆에                             | [checklist.md](checklist.md)                             | 10분 |
 
-시간이 없다면 **01 → 04 → 06 → checklist** 순서로 보면 된다. 현장 증상(04)과 결과가 틀리는 사고(06)가 핵심이다.
+시간이 없다면 **01 → 04 → 06 → checklist** 순서로 보면 된다. 실제 증상(04)과 결과가 틀리는 사고(06)가 핵심이다.
 
 ### 실습 문서 읽는 법
 
@@ -43,7 +43,7 @@
 2. 실행 → 결과와 해석 (실행 계획은 필요한 칸만 잘라서 실음)
 3. **예측 채점** — 질문별 답
 4. **다른 엔진에서는** — Oracle · PostgreSQL · Impala 비교
-5. **회사에서 쓸 때** — 체크 항목
+5. **실제로 쓸 때** — 체크 항목
 
 SQL 파일(`sql/NN_*.sql`) 머리 주석에도 같은 질문이 있다. 파일만 열어 놓고 해도 된다.
 
@@ -123,11 +123,11 @@ docker compose down -v     # 데이터까지 지우기
 
 ### 왜 MySQL 8.0이고 MariaDB가 아닌가
 
-`LATERAL`(8.0.14+), `EXPLAIN FORMAT=TREE`(8.0.16+), `EXPLAIN ANALYZE`·해시 조인(8.0.18+)의 동작이 회사 MySQL과 같아야 하기 때문이다.
+`LATERAL`(8.0.14+), `EXPLAIN FORMAT=TREE`(8.0.16+), `EXPLAIN ANALYZE`·해시 조인(8.0.18+)의 동작이 운영에서 쓰는 MySQL과 같아야 하기 때문이다.
 MariaDB는 MySQL에서 갈라졌지만 옵티마이저와 실행 계획 형식이 다르다.
 
 > MySQL 8.0은 2026년 4월에 지원이 끝났다(EOL). 다음 장기 지원판은 8.4 LTS다.
-> 회사 서버 버전을 먼저 확인하자(`SELECT VERSION();`). 실습 내용은 8.4에서도 대부분 같다.
+> 쓰는 서버 버전을 먼저 확인하자(`SELECT VERSION();`). 실습 내용은 8.4에서도 대부분 같다.
 
 ### 저메모리 설정 — [`my.cnf`](my.cnf)
 
@@ -195,7 +195,7 @@ OrbStack을 평소에 꺼 두는 편이라면 실습 전에 켜고, 끝나면 `o
 mysql-query-tuning/
 ├── README.md              ← 지금 이 문서 (시작점)
 ├── concept.md             배경 개념 · 엔진 비교 · 하둡 지도 · 용어집
-├── checklist.md           회사 체크리스트 (인쇄용)
+├── checklist.md           실무 체크리스트 (인쇄용)
 ├── visual.html            그림으로 보기 (탭 6개)
 ├── docker-compose.yml     MySQL 8.0 컨테이너 (포트 3307)
 ├── my.cnf                 저메모리 설정 (값마다 주석)
@@ -226,7 +226,7 @@ orders          500,000   주문 2023-01 ~ 2025-12
                                 CANCEL 4% · REFUND 1%)
 ```
 
-인덱스는 "회사에 이미 있을 법한 것"(PK, 코드 UNIQUE, FK 성격 컬럼, 날짜)만 있다. FK 제약은 일부러 없다.
+인덱스는 "운영 테이블에 이미 있을 법한 것"(PK, 코드 UNIQUE, FK 성격 컬럼, 날짜)만 있다. FK 제약은 일부러 없다.
 실습에서 필요한 인덱스는 각 파일이 **"제안 인덱스"로 만들어 보고 끝에서 지운다.** 그래서 어느 실습부터 다시 돌려도 상태가 같다.
 
 ## 원래 요청과 달라진 점
@@ -236,5 +236,5 @@ orders          500,000   주문 2023-01 ~ 2025-12
 | CachyOS, RAM 4GB            | Mac + OrbStack에서 측정. 저메모리 설정은 그대로, CachyOS 절차는 위에 |
 | 실습 01~07                  | 01~07 + **08 통계·힌트**(보충), `concept.md`, `visual.html` 추가     |
 | 예측 질문                   | 질문을 먼저 두고, 실측 결과 뒤에 "예측 채점"으로 답                  |
-| 회사 체크리스트             | 실습마다 끝에 + [checklist.md](checklist.md)에 모음                  |
+| 실무 체크리스트             | 실습마다 끝에 + [checklist.md](checklist.md)에 모음                  |
 | 인쇄 (코드 80칸, 짧은 그림) | 코드 블록·ASCII 그림 80칸 이내, 실행 계획은 필요한 칸만              |

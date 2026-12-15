@@ -200,7 +200,7 @@ WHERE order_date &gt;= '2025-01-01' AND order_date &lt; '2025-07-01';</pre>
     <p class="sub">질문 자체를 좁혀요. 한 달이면 옵티마이저도 range를 골라요.</p>
     <canvas id="m2b" role="img" aria-label="좁은 범위"></canvas>
     <div class="result"><div><strong>range</strong>한 달 <span class="tag real">실측 · 계획</span></div></div>
-    <p class="cost"><b>대가</b> — 화면 · 요구사항을 협의해야 해요. 그래도 현장에서 가장 먼저 할 일이에요.</p>
+    <p class="cost"><b>대가</b> — 화면 · 요구사항을 협의해야 해요. 그래도 실제로 가장 먼저 할 일이에요.</p>
   </figure>
   <figure>
     <h3>③ 풀 스캔 그대로</h3>
@@ -227,7 +227,7 @@ WHERE order_date &gt;= '2025-01-01' AND order_date &lt; '2025-07-01';</pre>
 
 <!-- ═════════════ 3장 ═════════════ -->
 <h2 id="loop" data-short="③ 여러 번 읽기"><span class="step">3장</span>목록이 70건에서 1,700건이 되면?</h2>
-<p>현장에서 실제로 있었던 일이에요. 상품 목록 쿼리에 "상품마다 최근 주문 3건"을 붙였더니, <b>목록 70건에 0.8초</b>가 걸렸어요. <a class="tag lit" href="labs/04-lateral.md">문헌 · 현장 보고</a></p>
+<p>실제로 흔히 생기는 일이에요. 상품 목록 쿼리에 "상품마다 최근 주문 3건"을 붙였더니, <b>목록 70건에 0.8초</b>가 걸렸어요. <a class="tag lit" href="labs/04-lateral.md">문헌 · 사례 보고</a></p>
 <pre>SELECT p.*, r.* FROM product p
 JOIN <mark>LATERAL</mark> (SELECT … FROM orders o
               WHERE o.product_id = p.product_id
@@ -518,7 +518,7 @@ WHERE o.order_date &gt;= '2025-12-01' AND o.order_date &lt; '2026-01-01';</pre>
     <li>3장 루프 모형은 실측 전체 시간에 비례하게 움직이되, 화면에서는 최대 6초쯤으로 줄였어요. 안쪽 띠의 칸 수(약 6천 · 250 · 3항목)는 실측 1회 행 수를 200으로 나눈 값이에요.</li>
     <li>2장 비용 그래프의 직선은 트레이스의 두 점으로 만든 계산이에요. 가로축은 짐작 행 수이고, 실제 행 수와 2배쯤 차이 나요.</li>
     <li>EXPLAIN의 rows는 모두 짐작이에요. 실제 건수는 <code>Handler_read_*</code> 카운터나 <code>EXPLAIN ANALYZE</code>로 봐요.</li>
-    <li>"0.8초 / 20초"는 현장 보고 수치예요. 이 환경에서 재현한 값이 0.98초 / 24.29초예요.</li>
+    <li>"0.8초 / 20초"는 실제 사례에서 보고된 수치예요. 이 환경에서 재현한 값이 0.98초 / 24.29초예요.</li>
   </ul>
 </details>
 <details>
@@ -532,7 +532,7 @@ WHERE o.order_date &gt;= '2025-12-01' AND o.order_date &lt; '2026-01-01';</pre>
   <a class="chip" href="concept.md">배경 개념</a>
   <a class="chip" href="labs/04-lateral.md">04 LATERAL</a>
   <a class="chip" href="labs/06-know-your-table.md">06 테이블 파악</a>
-  <a class="chip" href="checklist.md">회사 체크리스트</a>
+  <a class="chip" href="checklist.md">실무 체크리스트</a>
 </div>
 
 </main>
@@ -815,7 +815,7 @@ const q3 = Kit.predict('#p3', { answer: '20', note: '#p3n', picked: '좋아요. 
 let lpN = 70;
 const lp = loopStage('#cvLoop', () => ({ n: lpN, m: 'A1' }));
 lp.onEnd = (st) => {
-  if (st.p.n === 1700) q3.reveal('#r3', `안쪽 쿼리가 1,700번 돌았고, 한 번에 약 6천 항목씩 읽었어요. 현장의 1,700건 20초 <a class="tag lit" href="labs/04-lateral.md">문헌</a>와 같은 모양이에요. 시간이 건수에 거의 정비례해요. 70건 ${M.lat.A1[0]}초 → 500건 ${M.lat.A1[1]}초 → 1,700건 ${M.lat.A1[2]}초. <span class="tag real">실측</span>`);
+  if (st.p.n === 1700) q3.reveal('#r3', `안쪽 쿼리가 1,700번 돌았고, 한 번에 약 6천 항목씩 읽었어요. 사례의 1,700건 20초 <a class="tag lit" href="labs/04-lateral.md">문헌</a>와 같은 모양이에요. 시간이 건수에 거의 정비례해요. 70건 ${M.lat.A1[0]}초 → 500건 ${M.lat.A1[1]}초 → 1,700건 ${M.lat.A1[2]}초. <span class="tag real">실측</span>`);
 };
 Kit.$('#lp70').addEventListener('click', () => { lpN = 70; lp.play(); });
 Kit.$('#lp1700').addEventListener('click', () => { lpN = 1700; lp.play(); });

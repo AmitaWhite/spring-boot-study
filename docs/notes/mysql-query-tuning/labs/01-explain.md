@@ -307,7 +307,7 @@ trx_rows_modified                  0         0
 - Impala는 단일 서버 DB와 달리 계획이 **여러 노드에 나뉜 조각(fragment)** 으로 나온다.
   그래서 "어느 노드에서 데이터가 얼마나 오갔나(exchange)"가 중요하다. 자세한 비교는 [concept.md §8](../concept.md#8-엔진-지도--oltp-dbms와-하둡-계열은-무엇이-다른가)에 있다.
 
-## 회사에서 쓸 때
+## 실제로 쓸 때
 
 - [ ] 느린 쿼리를 받으면 **EXPLAIN부터**. `type` · `key` · `rows` · `Extra`를 먼저 본다
 - [ ] `ALL`, `index`, `Using filesort`, `Using temporary`가 나오면 그 테이블의 `rows`부터 확인한다

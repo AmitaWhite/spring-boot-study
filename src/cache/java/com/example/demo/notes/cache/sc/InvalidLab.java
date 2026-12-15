@@ -109,7 +109,7 @@ public final class InvalidLab {
             work();
         }
 
-        /** 바깥 서비스의 @Transactional 이 다른 빈의 @CacheEvict 메서드를 부른다(회사 코드에서 흔한 모양). */
+        /** 바깥 서비스의 @Transactional 이 다른 빈의 @CacheEvict 메서드를 부른다(실제 코드에서 흔한 모양). */
         @Transactional
         public void updateThenCallEvictor(long id, int price) {
             mapper.updatePrice(id, price);
