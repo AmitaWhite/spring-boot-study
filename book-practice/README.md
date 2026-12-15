@@ -1,0 +1,23 @@
+# book-practice — 책을 따라 직접 쓰는 곳
+
+「처음부터 제대로 배우는 스프링부트」를 따라가며 **학습자가 직접 치는** 프로젝트다. 바깥 `demo` 프로젝트와는 따로 빌드되는 별도 Gradle 프로젝트다.
+
+- 처음 상태는 start.spring.io가 만들어 주는 것과 같은 빈 앱이다(Spring Web만). 의존성은 책 진도에 맞춰 `build.gradle`에 직접 더한다.
+- 패키지는 `com.example.book`이다. 책과 같은 이름을 쓰고 싶으면 바꿔도 된다.
+- 바깥 `demo`의 `coffee` · `product` 패키지는 노트(특히 Spring 기초 노트)가 기대고 있어서 **고치지 않고 그대로 둔다.** 책을 따라 바꾸는 코드는 여기에 새로 쓴다.
+
+## 실행
+
+이 폴더에서 실행한다.
+
+```bash
+cd book-practice
+env JAVA_HOME=$HOME/.sdkman/candidates/java/17.0.18-amzn ./gradlew bootRun
+```
+
+- 기본 포트는 8080이다. 바깥 `demo` 앱과 동시에 띄우려면 한쪽 포트를 바꾼다(`--args='--server.port=8081'`).
+- IntelliJ에서는 이 폴더의 `build.gradle`을 Gradle 프로젝트로 따로 연결해야 인식한다(Gradle 창 → `+` → `book-practice/build.gradle`).
+
+## 장별 기록
+
+책 진도 정리는 [docs/book/](../docs/book/README.md)에 장마다 남긴다.

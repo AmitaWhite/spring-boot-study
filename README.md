@@ -18,6 +18,7 @@
 docs/
 ├── book/     책 진도 (장 순서)
 └── notes/    주제별 노트 — 주제마다 concept.md · runbook.md · visual.html
+book-practice/  책을 따라 직접 쓰는 별도 Gradle 프로젝트
 ```
 
 | 주제                                                                                             | 문서                                                                                                                                                                                                        |
@@ -178,7 +179,7 @@ JAVA_HOME=$(/usr/libexec/java_home -v 17) ./gradlew bootRun
 
 ```text
 com.example.demo
-├── coffee          책 실습 — JPA + Spring Data 리포지토리
+├── coffee          책 실습 — JPA + Spring Data 리포지토리 (노트가 기대므로 그대로 둔다)
 ├── product         책 실습 — 인메모리 3계층 (@Repository / @Service / @RestController)
 └── notes           주제별 노트의 예제 코드
     ├── lifecycle   생명주기·스코프 실습 (삭제해도 나머지는 동작)
