@@ -4,7 +4,7 @@
 "혼자 돌리면 맞는데 사람이 몰리면 틀리는" 버그는 거의 다 이 문서의 주제에서 나온다.
 여기서 익힌 개념(경쟁 조건, 원자성, 락, 낙관 · 비관, 데드락)은 [트랜잭션 노트](../transactions/concept.md)에서 **DB 위에서 똑같은 모양으로** 다시 나온다.
 
-> 이 문서가 받쳐 주는 노트: [트랜잭션](../transactions/concept.md) (거의 전부), [스레드 모델](../thread-model/concept.md) (`synchronized`, 가상 스레드 pinning).
+> 이 문서가 받쳐 주는 노트: [트랜잭션](../transactions/concept.md) (거의 전부), [스레드 모델](../thread-model/concept.md) (`synchronized`, 가상 스레드 pinning), [지연 측정](../latency/concept.md) (스레드 풀 · 대기열).
 
 ## 목차
 
@@ -327,7 +327,7 @@ if (!stop) {
 | 낙관적 (CAS)   | `AtomicInteger.compareAndSet`   | `@Version` → `WHERE version = ?`                          | `WATCH` / Lua 스크립트로 비교 후 쓰기    |
 | 원자적 한 동작 | `incrementAndGet()`             | `UPDATE t SET q = q - 1 WHERE q > 0`                      | `DECR`, `INCR`                           |
 | 데드락         | 감지만 함 (`jstack`), 안 풀림   | **감지해서 한쪽을 롤백** → 재시도 필요                    | 락에 만료 시간(TTL)을 둬서 언젠가 풀림   |
-| 가시성         | `volatile`, happens-before      | 격리 수준 (커밋 안 된 걸 보나? 남이 커밋한 걸 언제 보나?) | 복제 지연 (방금 쓴 걸 다른 노드가 못 봄) |
+| 가시성         | `volatile`, happens-before      | 격리 수준 (커밋 안 된 걸 보나? 남이 커밋한 걸 언제 보나?) | [복제 지연](../replication/concept.md#4-방금-쓴-걸-못-읽는다) (방금 쓴 걸 다른 노드가 못 봄) |
 | 기다리는 한도  | `tryLock(timeout)`              | `innodb_lock_wait_timeout`, `NOWAIT`, `SKIP LOCKED`       | 락 획득 재시도 횟수 · 시간               |
 
 한 무대에서 익힌 감각이 다른 무대에서 그대로 통한다. 다만 **무대가 커질수록 "실패"가 정상적인 결과**가 된다(DB는 데드락 피해자를 롤백하고, 분산 락은 만료되고, 네트워크는 끊긴다). 그래서 바깥으로 갈수록 **재시도와 멱등성**이 중요해진다.

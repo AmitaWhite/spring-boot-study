@@ -124,7 +124,7 @@ void placeOrder() {
 메시지 브로커(Kafka · RabbitMQ), 메일 서버, 결제 대행사(PG), 다른 팀의 API, Redis 캐시는 모두 **DB 밖**이다.
 "주문 저장"과 "메시지 보내기"는 서로 다른 두 시스템에 쓰는 일, 곧 **두 번 쓰기(dual write)** 다. 두 쓰기 사이에는 언제나 틈이 있고, 프로세스는 그 틈에서 죽을 수 있다.
 
-> **`kill -9`란?** 프로세스에 SIGKILL 신호를 보내 **즉시** 끝낸다. 자바의 `finally` 블록도, 셧다운 훅도, Spring의 정리 코드도 돌지 않는다. **앱 프로세스 입장에서는** 서버 전원이 나가거나, 컨테이너가 메모리 초과로 죽거나(OOMKilled), 배포 중에 강제 종료되는 상황과 같다. 다만 전원이 나가면 DB와 OS도 함께 영향을 받는다. 이 실험은 앱만 죽고 DB는 살아 있는 경우다. 일부러 하지 않아도 운영에서는 일어난다.
+> **`kill -9`란?** 프로세스에 SIGKILL 신호를 보내 **즉시** 끝낸다. 자바의 `finally` 블록도, 셧다운 훅도, Spring의 정리 코드도 돌지 않는다. **앱 프로세스 입장에서는** 서버 전원이 나가거나, 컨테이너가 메모리 초과로 죽거나(OOMKilled), 배포 중에 강제 종료되는 상황과 같다. 다만 전원이 나가면 DB와 OS도 함께 영향을 받는다. 이 실험은 앱만 죽고 DB는 살아 있는 경우다. 일부러 하지 않아도 운영에서는 일어난다. 배포 때 보내는 SIGTERM(정리하고 끝내기)과의 차이는 [배포 생명주기 노트 2-2](../deploy/concept.md#2-2-신호--sigterm과-sigkill)에 있다.
 
 ### 2-2. 순서를 바꿔도 틈은 남는다
 
@@ -345,7 +345,7 @@ CREATE INDEX outbox_status_id ON outbox (status, id);
 | 폴링 (polling publisher)          | 이 노트처럼 주기적으로 `SELECT … WHERE status = 'NEW'`                           | 만들기 쉽다. DB에 조회 부하가 계속 있고, 지연이 폴링 간격만큼 생긴다       |
 | 로그 따라 읽기 (CDC, log tailing) | DB의 변경 로그(MySQL binlog · PostgreSQL WAL)를 읽어 outbox에 들어온 행을 보낸다 | 지연이 짧고 DB 조회 부하가 없다. Debezium 같은 별도 시스템을 운영해야 한다 |
 
-CDC(Change Data Capture)의 대표 도구가 Debezium이고, outbox 표를 Kafka 토픽으로 옮겨 주는 기능(Outbox Event Router)이 따로 있다. Spring 쪽에는 Spring Modulith의 **이벤트 발행 기록(Event Publication Registry)** 이 비슷한 일을 한다. `@TransactionalEventListener`로 보낼 이벤트를 같은 트랜잭션에서 표에 적어 두고, 리스너가 끝나면 완료로 표시한다. 설정(`spring.modulith.events.republish-outstanding-events-on-restart`)을 켜면 재시작할 때 미완료를 다시 보낸다.
+CDC가 읽는 binlog는 MySQL 복제가 레플리카로 보내는 바로 그 일지다([복제 지연 노트 2-2](../replication/concept.md#2-2-한-줄이-건너가는-길)). CDC(Change Data Capture)의 대표 도구가 Debezium이고, outbox 표를 Kafka 토픽으로 옮겨 주는 기능(Outbox Event Router)이 따로 있다. Spring 쪽에는 Spring Modulith의 **이벤트 발행 기록(Event Publication Registry)** 이 비슷한 일을 한다. `@TransactionalEventListener`로 보낼 이벤트를 같은 트랜잭션에서 표에 적어 두고, 리스너가 끝나면 완료로 표시한다. 설정(`spring.modulith.events.republish-outstanding-events-on-restart`)을 켜면 재시작할 때 미완료를 다시 보낸다.
 
 ### 4-3. 실험 — 릴레이 워커 여러 개
 
@@ -557,7 +557,7 @@ INSERT processed_log
 
 ②가 쓰는 `processed_log`는 일부러 **유니크 제약이 없는** 표이고, ③이 쓰는 `processed_message`는 메시지 ID가 기본 키(유니크)인 표다. 두 표를 나눠야 같은 실행에서 둘을 비교할 수 있다. 그렇다면 ②의 표에 유니크만 걸면 될까? 동시에 온 두 번째 요청의 INSERT는 실패하겠지만, 그때는 **이미 적립을 한 뒤**다. 그래서 5-4는 순서를 뒤집는다.
 
-[트랜잭션 노트 3-4절의 갱신 분실](../transactions/concept.md#3-4-갱신-분실-lost-update--내가-쓴-게-덮어써진다)과 같은 모양이다(이 노트에서는 같은 lost update를 7절에서 "갱신 유실"이라고 부른다). 확인(check)과 행동(act) 사이에 틈이 있고, 그 틈은 **기본 격리 수준의 트랜잭션으로는** 막히지 않는다. 다른 트랜잭션이 아직 커밋하지 않은 행은 기본 설정(H2 · PostgreSQL의 READ COMMITTED, MySQL의 REPEATABLE READ)에서 보이지 않기 때문이다([트랜잭션 노트 4절](../transactions/concept.md)). 격리 수준을 SERIALIZABLE로 올리면 MySQL에서는 두 조회가 잠금을 쥐고 서로의 INSERT를 막아 한쪽이 데드락으로 롤백된다고 알려져 있다(재지는 않았다). 막히기는 하지만, 유니크 제약 하나가 훨씬 싸고 확실하다. Redis에 "처리함" 표시를 따로 두고 먼저 확인하는 방식도 같은 틈이 있다.
+[트랜잭션 노트 3-5절의 쓰기 왜곡](../transactions/concept.md#3-5-쓰기-왜곡-write-skew--각자는-맞는데-합치면-틀린다)과 같은 모양이다. 둘이 같은 행을 다투는 게 아니라, 각자 "없음"을 확인하고 **서로 다른 행**을 넣는다. 확인(check)과 행동(act) 사이에 틈이 있고, 그 틈은 **기본 격리 수준의 트랜잭션으로는** 막히지 않는다. 다른 트랜잭션이 아직 커밋하지 않은 행은 기본 설정(H2 · PostgreSQL의 READ COMMITTED, MySQL의 REPEATABLE READ)에서 보이지 않기 때문이다([트랜잭션 노트 4절](../transactions/concept.md#4-격리-수준--얼마나-떼어-놓을-것인가)). 격리 수준을 SERIALIZABLE로 올리면 MySQL은 조회에 공유 잠금을 걸어 한쪽을 데드락으로 롤백한다. 트랜잭션 노트의 쓰기 왜곡 실험에서 실제로 `1213 Deadlock`이 났다([6-5절](../transactions/concept.md#6-5-쓰기-왜곡--rr로는-둘-다-못-막는다)). 다만 이 노트의 INSERT 경우로는 재지 않았다. 막히기는 하지만, 유니크 제약 하나가 훨씬 싸고 확실하다. Redis에 "처리함" 표시를 따로 두고 먼저 확인하는 방식도 같은 틈이 있다.
 
 ### 5-4. 유니크 키를 먼저 넣고, 같은 트랜잭션에서 처리
 
@@ -644,7 +644,7 @@ tx.executeWithoutResult(s -> {
 
 - **응답을 저장한다.** 재시도한 클라이언트는 결과(결제 번호)를 알아야 한다. "이미 처리함"만 돌려주면 클라이언트는 결제가 됐는지 모른다.
 - **요청 지문(hash)을 저장한다.** 같은 키에 다른 본문이 오면 클라이언트가 키를 잘못 재사용한 것이다. 조용히 첫 응답을 돌려주면 버그가 숨는다.
-- **키는 기한이 있다.** 영원히 보관하지 않는다. Stripe 문서는 API v1 기준으로 24시간 이상 지난 키는 자동으로 지우고, 지워진 뒤 같은 키가 오면 새 요청으로 본다고 적어 두었다. 보관 기간은 클라이언트가 재시도할 수 있는 시간보다 길어야 한다.
+- **키는 기한이 있다.** 영원히 보관하지 않는다. Stripe 문서는 API v1 기준으로 24시간 이상 지난 키는 자동으로 지우고, 지워진 뒤 같은 키가 오면 새 요청으로 본다고 적어 두었다. 보관 기간은 클라이언트가 재시도할 수 있는 시간보다 길어야 한다. 기한은 표 크기도 묶어 둔다. 클라이언트가 만든 UUIDv4 문자열을 키 표의 PK로 그대로 쓰면, 표가 버퍼 풀보다 커지는 순간 INSERT가 크게 느려진다([쓰기 경로 노트 4절](../write-path/concept.md#4-버퍼-풀을-넘으면--uuidv4만-무너진다)).
 
 ### 6-4. 처리 중에 죽으면 — 멈춘 키와 임대 시간
 
@@ -781,7 +781,7 @@ UPDATE product SET name = ?, price = ?, version = v + 1
 
 - **멱등 키 저장소.** `SET idem:{key} PROCESSING NX EX 86400`은 "없을 때만 넣고, 하루 뒤 지운다"를 한 번에 한다. 6-3절의 유니크 INSERT와 같은 "찜"이고, 기한(6-3절)도 공짜로 따라온다. 빠르다.
 - **그런데 다시 두 번 쓰기다.** 찜은 Redis에, 결제 기록은 DB에 있다. 둘 사이에서 죽으면 6-4절의 멈춘 키가 그대로 생긴다. 임대 시간 = Redis의 만료 시간(EX)이 되고, "끝까지 키 넘기기"도 똑같이 필요하다.
-- **Redis가 잊어버리면.** Redis는 기본 설정에서 AOF가 꺼져 있고 주기적인 스냅숏(RDB)만 남긴다. AOF를 켜도 흔히 쓰는 `appendfsync everysec`은 장애 때 마지막 1초쯤의 쓰기를 잃을 수 있다([내구성 노트 9-4 · 10절](../durability/concept.md#9-4-실측--redis-그리고-세-db의-수렴)). 그 사이의 키가 사라지면 같은 요청이 다시 처리된다. 돈이 걸린 멱등성은 DB의 유니크 제약에 최종 판단을 맡기고, Redis는 앞단의 빠른 거름망으로 쓰는 구성이 흔하다.
+- **Redis가 잊어버리면.** Redis는 기본 설정에서 AOF가 꺼져 있고 주기적인 스냅숏(RDB)만 남긴다. AOF를 켜도 흔히 쓰는 `appendfsync everysec`은 Redis 프로세스만 죽을 때는 잃지 않지만, OS가 죽거나 전원이 나가면 마지막 1~2초쯤의 쓰기를 잃을 수 있다([내구성 노트 9-4](../durability/concept.md#9-4-실측--redis-그리고-세-db의-수렴) · [10절](../durability/concept.md#10-손실을-허용하는-설정--정확히-무엇을-잃나)). 그 사이의 키가 사라지면 같은 요청이 다시 처리된다. 돈이 걸린 멱등성은 DB의 유니크 제약에 최종 판단을 맡기고, Redis는 앞단의 빠른 거름망으로 쓰는 구성이 흔하다.
 
 Kafka와 Redis는 둘 다 다운로드(이미지 · 의존성)가 필요해서 이 노트에서는 실험하지 않았다. [10-4절](#10-4-이-노트가-확인하지-못한-것--다음-실험)의 다음 실험 목록에 있다.
 
@@ -855,3 +855,4 @@ Kafka와 Redis는 둘 다 다운로드(이미지 · 의존성)가 필요해서 �
 - [visual.html](visual.html) — 그림으로 보기
 - [`notes/dualwrite` 코드](../../../src/main/java/com/example/demo/notes/dualwrite/README.md)
 - 이전 노트: [측정을 믿을 수 있나](../latency/concept.md) · 관련: [트랜잭션 · 동시성](../transactions/concept.md) · [외부 호출과 장애 전파](../resilience/concept.md) · [JPA 성능](../jpa/concept.md)
+- 다음 노트: [복제 지연](../replication/concept.md) — `readOnly = true`가 약속하지 않는 것

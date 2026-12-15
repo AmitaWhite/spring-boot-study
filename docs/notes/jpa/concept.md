@@ -215,7 +215,7 @@ Spring에서는 보통 **트랜잭션 하나 = 영속성 컨텍스트 하나**�
 
 - 그래서 영속 상태의 엔티티는 **필드만 바꾸면 끝**이다. `repository.save(customer)`를 또 부를 필요가 없다(불러도 결과는 같다).
 - UPDATE가 `name`만이 아니라 **`grade=?,name=?` 모든 컬럼**을 SET한다. Hibernate는 기본으로 엔티티마다 UPDATE 문장 하나를 미리 만들어 재사용하기 때문이다. 바뀐 컬럼만 쓰고 싶으면 `@DynamicUpdate`를 붙인다(컬럼이 아주 많은 테이블에서만 고려할 일).
-- 비교 비용은 메모장에 올라 있는 엔티티 수에 비례한다. 엔티티를 수만 개 읽기만 하는 트랜잭션이라면 `@Transactional(readOnly = true)`가 도움이 된다. Spring이 Hibernate 세션을 읽기 전용으로 바꿔서 스냅숏을 안 두고 변경 감지도 건너뛴다([트랜잭션 노트 11절](../transactions/concept.md#11-readonly--무엇을-해-주고-무엇을-안-해-주나)).
+- 비교 비용은 메모장에 올라 있는 엔티티 수에 비례한다. 엔티티를 수만 개 읽기만 하는 트랜잭션이라면 `@Transactional(readOnly = true)`가 도움이 된다. Spring이 Hibernate 세션을 읽기 전용으로 바꿔서 스냅숏을 안 두고 변경 감지도 건너뛴다([트랜잭션 노트 11절](../transactions/concept.md#11-readonly--무엇을-해-주고-무엇을-안-해-주나)). 레플리카로 보내 주는 것과는 별개다([복제 노트 3절](../replication/concept.md#3-readonly--true는-정말-레플리카로-가나)).
 
 ### 4-4. 쓰기 지연 — INSERT는 모아 뒀다가 나간다
 
@@ -609,6 +609,8 @@ rewriteBatchedStatements = false
 서버Q = MySQL 이 받은 문장 수 (Questions 증가분, 시퀀스 · commit 포함)
 ```
 
+④ · ⑤의 서버Q가 배치 없는 ③ · ①보다 200 많은 것은 Connector/J가 `executeBatch()` 앞마다 `SELECT @@session.transaction_read_only`를 한 번씩 보내기 때문이다(배치 200번, [쓰기 경로 노트 6-3절](../write-path/concept.md#6-3-배치마다-끼는-select-하나)).
+
 같은 실험에 JDBC URL 끝에 `?rewriteBatchedStatements=true` 하나만 붙였다.
 
 ```text
@@ -641,7 +643,7 @@ Hibernate에서는 `hibernate.jdbc.batch_size=50`(실험은 `Session#setJdbcBatc
 
 ②는 배치를 켰는데도 호출이 10,000번이다. 4-4절의 이유 그대로다. IDENTITY는 id를 알려고 **persist마다 INSERT를 즉시 실행**해야 하니 모아 둘 대기열 자체가 없다. Hibernate는 IDENTITY 엔티티의 INSERT 배치를 조용히 꺼 버린다(경고도 없다).
 
-대량 INSERT가 중요한 테이블이라면 선택지는 셋이다. SEQUENCE(pooled)를 쓰거나, id를 앱에서 만들거나(UUID 등. 이때는 4-6절의 `Persistable`), JPA를 거치지 않고 ⑤처럼 JdbcTemplate으로 넣는다.
+대량 INSERT가 중요한 테이블이라면 선택지는 셋이다. SEQUENCE(pooled)를 쓰거나, id를 앱에서 만들거나(UUID 등. 이때는 4-6절의 `Persistable`. UUID는 버전이 중요하다. 무작위인 v4는 표가 버퍼 풀을 넘으면 무너지고, 시간순인 v7 · TSID는 괜찮았다. [쓰기 경로 노트 4절](../write-path/concept.md#4-버퍼-풀을-넘으면--uuidv4만-무너진다) · [6절](../write-path/concept.md#6-jpa에서--pk-방식이-배치와-select를-정한다)), JPA를 거치지 않고 ⑤처럼 JdbcTemplate으로 넣는다.
 
 ### 8-4. rewriteBatchedStatements — 드라이버가 문장을 합친다
 
@@ -839,11 +841,11 @@ OSIV 켜짐 (기본값)
 - [ ] `@ManyToOne`, `@OneToOne`에 `fetch = FetchType.LAZY`를 적었다 (기본값 EAGER, 5-4)
 - [ ] 연관관계의 주인(외래 키를 가진 쪽)에 값을 넣는다. `mappedBy` 쪽만 고치면 DB가 안 바뀐다 (3)
 - [ ] `hibernate.default_batch_fetch_size`(100 전후)를 전역으로 켰다 (6-3)
-- [ ] 대량 INSERT가 있는 테이블은 IDENTITY가 배치를 막는다는 걸 안다 (8-3)
+- [ ] 대량 INSERT가 있는 테이블은 IDENTITY가 배치를 막는다는 걸 안다 (8-3). PK를 무엇으로 할지는 [쓰기 경로 노트 10절](../write-path/concept.md#10-그래서-무엇을-고르나)
 
 **조회**
 
-- [ ] 목록 화면은 SQL 수를 센다. 개발 중에 `spring.jpa.show-sql`이나 `org.hibernate.SQL=DEBUG` 로그를 켜고 목록 한 번에 몇 줄 찍히는지 본다. `spring.jpa.properties.hibernate.generate_statistics=true`를 켜면 세션이 끝날 때 `Session Metrics { … N JDBC statements … }`로 개수를 알려 준다
+- [ ] 목록 화면은 SQL 수를 센다. 개발 중에 `spring.jpa.show-sql`이나 `org.hibernate.SQL=DEBUG` 로그를 켜고 목록 한 번에 몇 줄 찍히는지 본다(운영 프로필에는 남기지 않는다. [관측 비용 노트 11-1절](../observability/concept.md#11-1-로그-설정을-볼-때)). `spring.jpa.properties.hibernate.generate_statistics=true`를 켜면 세션이 끝날 때 `Session Metrics { … N JDBC statements … }`로 개수를 알려 준다
 - [ ] 연관을 쓰는 화면은 join fetch / `@EntityGraph` / 배치 페치 중 하나로 가져온다 (6)
 - [ ] 컬렉션 join fetch는 쿼리 하나에 **하나만**. `List`를 `Set`으로 바꿔 예외를 없애도 행 곱셈은 남는다 (7-2)
 - [ ] 컬렉션 join fetch에 페이징을 걸지 않는다. `fail_on_pagination_over_collection_fetch=true`로 실수를 예외로 만든다 (7-1)
@@ -883,6 +885,7 @@ OSIV 켜짐 (기본값)
 - [트랜잭션 · 동시성 노트](../transactions/concept.md) — 영속성 컨텍스트가 묶여 있는 트랜잭션과 커넥션 풀
 - [다음 노트: 내구성과 fsync](../durability/concept.md) — 8-5절의 "커밋 200번"이 디스크에서 무슨 일을 하는지
 - [MySQL 쿼리 튜닝 노트](../mysql-query-tuning/README.md) — 줄인 SQL 하나하나를 빠르게 만드는 법
+- [쓰기 경로 노트](../write-path/concept.md) — PK 방식(IDENTITY · UUID · TSID)이 배치 · SELECT · 디스크에 남기는 것
 - [Hibernate 6.6 User Guide](https://docs.hibernate.org/orm/6.6/userguide/html_single/Hibernate_User_Guide.html) — 영속성 컨텍스트(Persistence Context), Fetching, Batching 장
 - [Hibernate 6.6 Javadoc — PhysicalConnectionHandlingMode](https://docs.hibernate.org/orm/6.6/javadocs/org/hibernate/resource/jdbc/spi/PhysicalConnectionHandlingMode.html) — `DELAYED_ACQUISITION_AND_HOLD` 등 커넥션 확보 · 반환 시점 모드
 - 용어가 헷갈리면 [용어집](../basics/glossary.md)

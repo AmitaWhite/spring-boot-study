@@ -680,7 +680,7 @@ native-image -O3 -march=native -cp build/classes/java/main \
 | 이름 길이별 빠른 길                 | 대부분의 이름이 16바이트 이하 → 그 경우만 따로 분기 없는 코드                                            |
 | Vector API (`jdk.incubator.vector`) | SWAR 대신 진짜 SIMD 레지스터(256비트)로 `;` 찾기                                                         |
 | 조각을 더 잘게, 마지막엔 더 잘게    | 끝물에 한 스레드만 일하는 꼬리 시간을 줄임                                                               |
-| AppCDS                              | 클래스 로딩 결과를 파일로 저장해 JVM 시작을 줄임                                                         |
+| AppCDS                              | 클래스 로딩 결과를 파일로 저장해 JVM 시작을 줄임 (Spring Boot 시작에서는 [배포 노트 8-2](../deploy/concept.md#8-2-appcds--클래스를-미리-읽어-둔-파일)에서 쟀다, 5.30 → 3.27초) |
 | Linux · RAM 디스크                  | 원 대회 환경. mmap이 진가를 발휘한다                                                                     |
 
 ---

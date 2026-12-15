@@ -33,6 +33,10 @@ docs/
 | 외부 호출과 장애 전파 — 타임아웃 · 커넥션 풀 · 재시도 · 서킷 브레이커                            | [concept](docs/notes/resilience/concept.md) · [runbook](docs/notes/resilience/runbook.md) · [visual](docs/notes/resilience/visual.html)                                                                     |
 | 측정을 믿을 수 있나 — 백분위수 · 조정된 누락 · 이용률의 벽 · 헤지 요청                           | [concept](docs/notes/latency/concept.md) · [runbook](docs/notes/latency/runbook.md) · [visual](docs/notes/latency/visual.html)                                                                              |
 | 두 번 쓰기와 중복 — 아웃박스 · 멱등 키 · 낙관적 락                                               | [concept](docs/notes/dual-write/concept.md) · [runbook](docs/notes/dual-write/runbook.md) · [visual](docs/notes/dual-write/visual.html)                                                                     |
+| 복제 지연 — readOnly 라우팅 · 옛 값 곡선 · GTID 대기 · 세미 동기 | [concept](docs/notes/replication/concept.md) · [runbook](docs/notes/replication/runbook.md) · [visual](docs/notes/replication/visual.html) |
+| 쓰기 경로 — PK 설계 · 페이지 분할 · 버퍼 풀의 벽 · doublewrite · 저장소 | [concept](docs/notes/write-path/concept.md) · [runbook](docs/notes/write-path/runbook.md) · [visual](docs/notes/write-path/visual.html) |
+| 배포 생명주기 — graceful · 드레인 지연 · 종료 예산 · @Async 유실 · AppCDS | [concept](docs/notes/deploy/concept.md) · [runbook](docs/notes/deploy/runbook.md) · [visual](docs/notes/deploy/visual.html) |
+| 관측 비용 — 로그 한 줄 · 비동기 큐 · 메트릭 · 카디널리티 · 트레이싱 | [concept](docs/notes/observability/concept.md) · [runbook](docs/notes/observability/runbook.md) · [visual](docs/notes/observability/visual.html) |
 
 시각화 페이지는 의존성이 없는 단일 HTML이라 클론 후 바로 열면 된다.
 
@@ -71,6 +75,10 @@ open docs/notes/resilience/visual.html
 ```bash
 open docs/notes/latency/visual.html
 open docs/notes/dual-write/visual.html
+open docs/notes/replication/visual.html
+open docs/notes/write-path/visual.html
+open docs/notes/deploy/visual.html
+open docs/notes/observability/visual.html
 ```
 
 ---
@@ -178,8 +186,15 @@ com.example.demo
     ├── jpa         JPA 성능 실험 — 별도 main(JpaLabApplication), H2/MySQL, jpa 프로필
     ├── durability  fsync 비용 측정 — FsyncBench (순수 자바 main)
     ├── resilience  외부 호출 · 장애 전파 실험 — 별도 main(NetLab), 가짜 외부 서버
+    ├── latency     지연 측정 실험 — 백분위수 · 조정된 누락 · 이용률의 벽, 가짜 서버
+    ├── dualwrite   두 번 쓰기 · 중복 실험 — 아웃박스 · 멱등 처리, 가짜 브로커 · PG, H2/MySQL
+    ├── replication 복제 지연 실험 — MySQL 원본 · 레플리카 두 대 (Docker)
+    ├── writepath   쓰기 경로 실험 — PK · 페이지 분할 · 쓰기 증폭 · flush_method (Docker)
+    ├── deploy      배포 생명주기 실험 — graceful · 드레인 지연 · @Async · 시작 시간
     └── basics      기초 개념 데모 — 캐시 · GC · 데드락 (순수 자바 main)
 ```
 
+관측 비용 실험(`notes.obs`)만 별도 소스 세트 `src/obs`에 있다. 트레이싱(brave) · Prometheus 의존성을 `build.gradle`의 `obsImplementation`에만 넣어서 레포 앱 클래스패스에 섞이지 않게 했다.
+
 `notes/` 아래 패키지는 각각 독립적이라 하나씩 지워도 나머지는 동작한다.
-패키지별 자세한 내용은 [lifecycle README](src/main/java/com/example/demo/notes/lifecycle/README.md) · [threads README](src/main/java/com/example/demo/notes/threads/README.md) · [obrc README](src/main/java/com/example/demo/notes/obrc/README.md) · [tx README](src/main/java/com/example/demo/notes/tx/README.md) · [jpa README](src/main/java/com/example/demo/notes/jpa/README.md) · [durability README](src/main/java/com/example/demo/notes/durability/README.md) · [resilience README](src/main/java/com/example/demo/notes/resilience/README.md) · [basics README](src/main/java/com/example/demo/notes/basics/README.md) 참고.
+패키지별 자세한 내용은 [lifecycle README](src/main/java/com/example/demo/notes/lifecycle/README.md) · [threads README](src/main/java/com/example/demo/notes/threads/README.md) · [obrc README](src/main/java/com/example/demo/notes/obrc/README.md) · [tx README](src/main/java/com/example/demo/notes/tx/README.md) · [jpa README](src/main/java/com/example/demo/notes/jpa/README.md) · [durability README](src/main/java/com/example/demo/notes/durability/README.md) · [resilience README](src/main/java/com/example/demo/notes/resilience/README.md) · [latency README](src/main/java/com/example/demo/notes/latency/README.md) · [dualwrite README](src/main/java/com/example/demo/notes/dualwrite/README.md) · [replication README](src/main/java/com/example/demo/notes/replication/README.md) · [writepath README](src/main/java/com/example/demo/notes/writepath/README.md) · [deploy README](src/main/java/com/example/demo/notes/deploy/README.md) · [obs README](src/obs/java/com/example/demo/notes/obs/README.md) · [basics README](src/main/java/com/example/demo/notes/basics/README.md) 참고.
