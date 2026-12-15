@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>컨테이너 안의 JVM — 메모리 · GC · CPU 제한</title>
+<link rel="stylesheet" href="../../visual-kit/kit.css">
+</head>
+<body>
+<main>
+
+<header class="cover">
+  <h1>컨테이너 안의 JVM<br>메모리 · GC · CPU 제한</h1>
+  <p class="lede">컨테이너에 <code>-m 512m --cpus=2</code>를 주면, 그 안의 JVM은 "메모리 512MB, CPU 2개짜리 기계"라고 믿고 힙 · GC · 스레드 수를 정해요. 그리고 제한을 넘으면 두 가지로 죽어요. 자바가 <code>OutOfMemoryError</code>를 던지거나, 커널이 말없이 죽이거나(137)요. 그 값들을 직접 재 봐요.</p>
+  <nav class="chips" data-auto></nav>
+  <p class="readtime" data-readtime></p>
+  <p class="small muted">모든 실험은 MacBook Pro 2018 한 대의 OrbStack(리눅스 VM, CPU 8개 · 메모리 3.9GB)에서 했어요. 이미지는 <code>eclipse-temurin:21-jdk</code>(JDK 21.0.13) 하나예요. 반복은 장마다 적었어요(2 ~ 6회).</p>
+</header>
+
+<h2 id="basics" data-short="기초"><span class="step">먼저</span>컨테이너 제한은 커널이 적어 둔 숫자예요</h2>
+<p>컨테이너는 작은 가상 머신이 아니에요. 커널 하나를 같이 쓰고, 커널이 프로세스 묶음(<b>cgroup</b>)마다 몫을 적어 둬요. JVM은 시작할 때 이 숫자를 읽어요.</p>
+<ol class="rail">
+  <li class="done"><code>memory.max</code> — 메모리 상한</li>
+  <li class="done"><code>cpu.max</code> — "100ms마다 CPU 시간 200ms까지"</li>
+  <li class="on">JVM: 힙 = 25%, GC · 스레드 수 정하기</li>
+  <li class="on">넘으면: 자바 OOM 또는 커널 OOM kill</li>
+</ol>
+<p class="small muted"><b>쿼터</b>(<code>--cpus</code>)는 시간 예산이에요. 여러 CPU에서 동시에 써도 되지만, 주기 안에 다 쓰면 <b>주기가 끝날 때까지 모두 멈춰요</b>(스로틀링). <b>cpuset</b>(<code>--cpuset-cpus</code>)은 "이 CPU들에서만"이에요. <a href="../basics/01-computer.md#3-2-코어와-하이퍼스레딩">기초 01 · 3-2절(코어 · 하이퍼스레딩)</a> · <a href="concept.md#2-1-컨테이너는-작은-기계가-아니다">노트 2-1절</a> · <a href="concept.md#2-2-jvm은-시작할-때-몫을-읽고-크기를-정한다">노트 2-2절</a></p>
+
+<!-- 1장 -->
+<h2 id="see" data-short="JVM이 보는 것"><span class="step">1장</span>메모리 1GB 컨테이너, GC는 무엇일까요?</h2>
+<p>CPU는 2개로 주고 메모리만 바꿔 가며 띄웠어요. JVM이 힙을 얼마로 잡고 GC로 무엇을 고르는지 찍었어요.</p>
+<h3><span class="step">질문</span></h3>
+<p><code>-m 1g --cpus=2</code>인 컨테이너에서 JVM이 고르는 GC는요?</p>
+<div class="choices" id="p1">
+  <button data-v="g1">G1 — JDK 9부터 기본이니까요</button>
+  <button data-v="serial">Serial — 기계가 작다고 보니까요</button>
+  <button data-v="parallel">Parallel — CPU가 2개니까요</button>
+</div>
+<p class="readout" id="p1n">하나를 골라 두면, 뒤에서 실제 결과와 비교해 드려요.</p>
+<div class="seg" id="seg1">
+  <button data-v="256m">256m</button>
+  <button data-v="512m">512m</button>
+  <button data-v="1g" aria-pressed="true">1g</button>
+  <button data-v="1700m">1700m</button>
+  <button data-v="1800m">1800m</button>
+  <button data-v="2g">2g</button>
+</div>
+<div class="reveal" id="r1">
+  <div class="kicker">선택한 메모리 제한에서 JVM이 정한 것 <span class="tag real">실측 · 2회 같음</span></div>
+  <div class="big"><span id="r1v"></span></div>
+  <p data-verdict></p>
+</div>
+<p>G1은 <b>CPU 2개 이상 그리고 메모리 1792MB 이상</b>일 때만 골라져요. 그래서 1700MB는 Serial, 1800MB는 G1이었어요. 흔한 <code>limits.memory: 1Gi</code> 파드는 GC를 정하지 않으면 Serial로 돌아요. 힙은 메모리의 25%예요(250 ~ 500MB는 약 125MB로 고정, 그보다 작으면 50%).</p>
+<details><summary>CPU를 바꾸면 · JVM 옵션으로 덮으면</summary>
+  <table id="t1"></table>
+  <p class="small muted">JDK 21 소스에는 "하이퍼스레드면 CPU가 더 있어야 G1"이라는 조건도 있어요. 그런데 GC를 고르는 순간에는 아직 CPU 정보를 안 읽어서, 그 조건은 쓰이지 않아요. CPU 3개로 덮어도 G1이었어요. <a href="concept.md#3-2-하이퍼스레드-조건은-쓰이지-않는다">노트 3-2절</a></p>
+</details>
+<p class="small muted"><b>실무에서는</b> — 쿠버네티스에서 CPU <code>requests</code>만 주면 JVM은 노드 전체 CPU 수로 GC · 공용 풀을 잡아요(<code>--cpu-shares</code> 줄). 실행 중에 제한을 바꾸면 <code>availableProcessors()</code>는 수십 ms 안에 바뀌지만, 이미 만든 풀 크기는 그대로예요. <a href="concept.md#3-jvm이-보는-것">노트 3절</a></p>
+
+<!-- 2장 -->
+<h2 id="oom" data-short="두 가지 죽음"><span class="step">2장</span>누수가 나면 어떻게 죽을까요?</h2>
+<p>작은 Spring Boot 앱을 <code>-m 512m</code>로 띄우고, 요청마다 8MB씩 붙잡게 했어요(누수 흉내). 힙 비율(<code>MaxRAMPercentage</code>)만 바꿨어요.</p>
+<h3><span class="step">질문</span></h3>
+<p>기본값(힙 25% = 128MB)에서 힙이 다 차면, 그 다음은요?</p>
+<div class="choices" id="p2">
+  <button data-v="kill">컨테이너가 137로 죽어요</button>
+  <button data-v="zombie">자바 OOM이 나고, 앱은 계속 살아 있어요</button>
+  <button data-v="exit">자바 OOM이 나고, 앱이 종료돼요</button>
+</div>
+<p class="readout" id="p2n">하나를 골라 두면, 뒤에서 실제 결과와 비교해 드려요.</p>
+<figure>
+  <div id="bars2"></div>
+  <figcaption>멈출 때의 컨테이너 메모리(<code>memory.current</code>, MB). 세로선이 상한 512MB예요. <span class="tag real">실측 · 3라운드 중앙값</span></figcaption>
+</figure>
+<div class="reveal" id="r2">
+  <div class="kicker">25% · 50% · 75%의 결말 <span class="tag real">실측 · 3회 모두 같음</span></div>
+  <div class="big"><span class="bad">자바 OOM, health 200</span></div>
+  <p data-verdict></p>
+</div>
+<p><b>힙이 꽉 찬 채로 살아 있는 게 더 곤란해요.</b> 큰 요청은 실패하는데 작은 헬스 체크는 통과하니, 쿠버네티스는 이 파드를 정상으로 보고 계속 요청을 보내요. <code>-XX:+ExitOnOutOfMemoryError</code>를 주면 첫 OOM에서 종료 코드 3으로 끝나고, 쿠버네티스(또는 재시작 정책)가 다시 띄워요.</p>
+<p><b>90%는 힙이 다 차기 전에 죽었어요.</b> 힙에 약 80MB가 남았는데 상자가 먼저 찼어요. 로그는 한 줄도 없고 <code>OOMKilled=true</code>만 남아요. 더 재 보니 80%는 2번 중 1번, 85%는 2번 모두 137이었어요. 이 앱의 경계는 80% 근처예요.</p>
+<p><b>G1으로 바꾸면 좀비가 더 나빠져요.</b> 같은 75%를 G1으로 돌리니 Tomcat이 연결을 받는 스레드까지 OOM으로 죽어서, <code>/ping</code>도 health도 30초 넘게 답하지 않았어요. 그런데 컨테이너는 <code>running</code>이었어요. <span class="tag real">실측 · 2회 + 지켜보기 1회</span></p>
+<p class="small muted"><b>함정</b> — Docker는 <code>--memory-swap</code>을 안 주면 제한만큼 스왑을 더 열어 줘요. 맥의 VM에는 스왑이 있고 운영 노드는 대개 없어요. 스왑을 열어 두면 같은 90%가 137 대신 자바 OOM으로 끝났어요(스왑 35 ~ 40MB). 경계를 잴 때는 스왑을 꺼요. <a href="concept.md#4-두-가지-죽음--자바-oom과-137">노트 4절</a></p>
+
+<!-- 3장 -->
+<h2 id="native" data-short="힙 밖"><span class="step">3장</span>힙 말고는 무엇이 메모리를 쓸까요?</h2>
+<p>같은 앱을 <code>-m 768m</code>로 띄우고 JVM의 메모리 장부(NMT)를 열었어요. 요청 3,000번 뒤에요.</p>
+<div class="seg" id="seg3">
+  <button data-v="s" aria-pressed="true">Serial (기본)</button>
+  <button data-v="g">G1</button>
+</div>
+<figure>
+  <div id="bars3"></div>
+  <figcaption>NMT 커밋량(MB). 힙 최대는 192MB인데 지금 쓰는 건 35MB예요. <span class="tag real">실측 · 3회 중앙값</span></figcaption>
+</figure>
+<p><b>힙 밖이 힙보다 커요.</b> 클래스 정보(38MB)와 JIT가 번역한 코드(20MB)가 가장 커요. G1은 GC 자료 구조에 <b>37MB</b>를 더 써요(Serial 0.1MB). 그래서 "몇 %가 안전한가"는 앱마다 재야 해요. 이 앱은 75%가 살았지만, 클래스가 많은 앱이면 달라요.</p>
+<p class="small muted"><b>파일을 쓰면</b> — 컨테이너 안에 1GB 파일을 쓰자 <code>memory.current</code>가 768MB 중 765MB가 됐어요. 그래도 죽지 않았어요. 페이지 캐시는 제한에 잡히지만 필요하면 버려지거든요. 경보는 앱이 쓴 메모리(<code>anon</code>)에 걸어요. <a href="concept.md#5-힙-밖-메모리는-어디로-가나">노트 5절</a></p>
+
+<!-- 4장 -->
+<h2 id="touch" data-short="예약과 사용"><span class="step">4장</span><code>-Xms=-Xmx</code>면 시작부터 다 차지할까요?</h2>
+<p>아무 일도 안 하는 작은 프로그램을 <code>-m 512m</code>로 띄워, 2초 뒤 컨테이너 메모리를 쟀어요.</p>
+<figure>
+  <div id="bars4"></div>
+  <figcaption>2초 뒤 <code>memory.current</code>(MB). 세로선이 상한 512MB예요. <span class="tag real">실측 · 3회, 범위 1MB 안</span></figcaption>
+</figure>
+<p><b>약속(커밋)만으로는 메모리를 안 써요.</b> 힙 400MB를 커밋해도 손대지 않은 페이지는 물리 메모리가 아니라서 18MB였어요. <code>AlwaysPreTouch</code>를 켜면 시작할 때 다 써 보니, 500MB 힙은 <b>시작 중에 137</b>로 끝났어요. 끄고 두면 할당이 힙을 다 손대는 순간 터져요. 할당이 많은 일로 재 보니 2초도 안 걸렸어요.</p>
+<p class="small muted"><b>같은 이야기 둘</b> — 스레드 2,000개는 스택을 2GB 예약하지만 실제로는 59MB만 썼어요. 반대로 direct 버퍼 상한을 1GB로 열면, 힙은 1MB만 쓰는데 컨테이너가 137로 죽었어요. 힙 그래프에는 아무것도 안 보여요. <a href="concept.md#6-힙은-멀쩡한데-죽는다">노트 6 · 7절</a></p>
+
+<!-- 5장 -->
+<h2 id="burst" data-short="쿼터 절벽"><span class="step">5장</span><code>--cpus=2</code>와 "CPU 2개"는 같을까요?</h2>
+<p>스레드 8개가 각자 CPU 20ms씩 계산하는 짧은 폭주(합 160ms)를 되풀이했어요. 세 가지 "CPU 2개"에서요.</p>
+<h3><span class="step">질문</span></h3>
+<p>폭주 하나가 끝나기까지, 쿼터(<code>--cpus=2</code>)와 CPU 두 개 고정(<code>--cpuset-cpus=0,2</code>) 중 어느 쪽이 빠를까요?</p>
+<div class="choices" id="p5">
+  <button data-v="same">같아요 — 둘 다 CPU 2개니까요</button>
+  <button data-v="quota">쿼터가 빨라요</button>
+  <button data-v="cpuset">cpuset(CPU 고정)이 빨라요</button>
+</div>
+<p class="readout" id="p5n">하나를 골라 두면, 뒤에서 실제 결과와 비교해 드려요.</p>
+<div class="seg" id="seg5">
+  <button data-v="160" aria-pressed="true">일 160ms (8 × 20)</button>
+  <button data-v="240">일 240ms (8 × 30)</button>
+</div>
+<figure>
+  <div id="bars5"></div>
+  <figcaption>폭주 하나의 벽시계(ms). 막대는 중앙값, 옅은 막대는 p90이에요. 폭주 100번 × 3라운드(그 앞 10번은 데우기로 버림). <span class="tag real">실측 · 3라운드 중앙값</span></figcaption>
+</figure>
+<div class="reveal" id="r5">
+  <div class="kicker">일 160ms: 쿼터 · cpuset <span class="tag real">실측</span></div>
+  <div class="big"><span class="ok">33ms</span> · 82ms</div>
+  <p data-verdict></p>
+</div>
+<p><b>쿼터는 "CPU 2개"가 아니라 "100ms마다 200ms"예요.</b> 스레드 8개가 CPU 8개에 흩어져 동시에 돌았어요. 그런데 일을 240ms로 늘리면 예산을 약 25ms 만에 다 쓰고 <b>주기가 끝날 때까지 모두 멈춰요</b>. 일은 1.5배인데 p90은 38 → 110ms로 2.9배가 됐어요. 주기를 10ms로 줄이면 절벽은 사라지지만, 몰아 쓰는 이점도 사라져서 CPU 고정과 비슷해져요.</p>
+<p><b>같은 계산량으로 주면 이점이 줄어요.</b> 위 일은 "CPU를 20ms 쓸 때까지"였어요. 계산 횟수를 고정해 다시 재니 쿼터의 중앙값은 50 ~ 65ms(cpuset 87ms)로 여전히 빨랐지만, p90은 101ms로 cpuset(88ms)보다 나빴어요. 여러 CPU에 흩어지면 같은 계산에 CPU 시간이 더 들어서 예산이 빨리 닳아요. <span class="tag real">실측 · 2회</span></p>
+<p class="small muted"><b>조심</b> — 쿼터가 빨랐던 건 VM의 다른 CPU가 놀고 있어서예요. 다른 파드로 바쁜 노드에서는 재지 않았어요. 스로틀링은 평균 CPU 그래프에 안 보여요. <code>cpu.stat</code>의 <code>nr_throttled</code>를 봐요. <a href="concept.md#8-쿼터의-절벽">노트 8절</a></p>
+
+<!-- 6장 -->
+<h2 id="cpu1" data-short="CPU 1개"><span class="step">6장</span>CPU 1개 컨테이너, GC와 시작은요?</h2>
+<p>정해진 양(16GB)을 할당하는 일을 <code>--cpus=1</code>에서 GC만 바꿔 돌렸어요. GC가 대부분인 일이에요.</p>
+<figure>
+  <div id="bars6"></div>
+  <figcaption>같은 일이 끝나기까지(초). 힙 256MB. <span class="tag real">실측 · 5회 중앙값</span></figcaption>
+</figure>
+<p><b>이 일에서는 Serial이 G1보다 두 배 빨랐어요.</b> 힙의 40%가 살아 있는 데이터인, G1에 불리한 일이에요. 살아 있는 데이터를 10MB로 줄이면 거꾸로 G1이 빨랐어요(1.9초 대 2.3초). 어느 GC가 나은지는 일에 달려 있어요.</p>
+<p><b>쿼터에 GC 스레드 8개는 가장 나빠요.</b> "CPU를 더 잡아 주자"며 <code>ActiveProcessorCount=8</code>을 주면 Serial의 약 3배가 걸렸어요. 같은 8개를 쿼터 없이 CPU 하나에 묶으면 보통 G1과 같았으니, 원인은 쿼터 아래서 여러 CPU에 흩어져 도는 병렬 GC 스레드예요.</p>
+<figure>
+  <div id="bars6b"></div>
+  <figcaption>레포의 Spring Boot 앱(JPA · H2)이 뜨기까지(<code>Started</code>, 초). <code>-m 1g</code>. <span class="tag real">실측 · 5라운드 중앙값</span></figcaption>
+</figure>
+<p><b>CPU 0.5개면 44초예요.</b> 맥에서 제한 없이 띄우면 약 5초인 앱이에요. startupProbe가 이보다 짧으면 파드는 뜨다가 죽기를 되풀이해요. 예산이 작으면 CPU 일 자체도 25% 늘었는데, 대부분 JIT 쪽이었어요. C1만 쓰게 하면(<code>-XX:TieredStopAtLevel=1</code>) 0.5개에서 19초였어요(다 뜬 뒤 최고 속도와 맞바꿈). <a href="concept.md#9-cpu-1개에서의-gc">노트 9 · 10절</a></p>
+
+<!-- 정리 -->
+<h2 id="end" data-short="정리"><span class="step">정리</span>세 줄로</h2>
+<ul class="take">
+  <li><b>JVM은 시작할 때 본 숫자로 다 정해요.</b> 힙 25%, 1792MB 아래는 Serial, CPU 수만큼의 스레드요. 컨테이너 안에서 <code>-XshowSettings:system</code>으로 한 번 확인해요.</li>
+  <li><b>죽는 길은 둘이고, 조용한 쪽이 더 위험해요.</b> 이 작은 앱 · Serial · 512MB에서는 80% 근처부터 137, 그 아래는 살아 있는 좀비였어요. <code>ExitOnOutOfMemoryError</code>를 넣고, 몇 %까지 올릴지는 힙 밖을 재고 정해요.</li>
+  <li><b>쿼터는 시간 예산이에요.</b> 예산 안에서는 빠르고, 넘으면 주기 끝까지 멈춰요. JVM이 보는 CPU 수(<code>ActiveProcessorCount</code>)를 쿼터보다 크게 덮지 않아요.</li>
+</ul>
+<details><summary>그림이 보여 주는 것과 안 보여 주는 것</summary>
+  <p>결론에 쓰는 숫자는 <span class="tag real">실측</span> 표시가 붙은 것뿐이에요.</p>
+  <ul>
+    <li><b>모든 장</b> — 맥 위의 리눅스 VM(OrbStack)이에요. VM의 CPU 8개는 맥의 4코어 × 하이퍼스레드이고 macOS와 나눠 써요. 진짜 서버 · 쿠버네티스 노드와는 값이 달라요. 이 VM은 커널 메모리를 상자에 매기지 않아서 137 경계가 운영 노드보다 너그러워요.</li>
+    <li><b>2 · 3장</b> — web + actuator만 있는 작은 앱이에요. 실제 앱은 힙 밖이 더 커요.</li>
+    <li><b>5장</b> — 다른 컨테이너가 없는 VM에서 잰 값이에요. 막대의 일은 CPU 시간으로 정한 거라 쿼터에 유리해요. HTTP 요청의 꼬리 지연은 재지 않았어요.</li>
+    <li><b>6장</b> — JDK 21 값이고, GC 그래프는 G1에 불리한 일 하나예요. JDK 27부터는 G1이 어디서나 기본이에요.</li>
+  </ul>
+</details>
+<details><summary>실험 환경 · 출처</summary>
+  <p>MacBook Pro 2018 (Intel i5-8259U 4코어 8스레드, RAM 8GB, macOS 15.8.3, 전원 연결) · OrbStack VM (CPU 8 · 메모리 3.9GB · 커널 7.0 · cgroup v2) · eclipse-temurin:21-jdk (21.0.13.1) · Spring Boot 3.5.15. 측정일 2026-12-15. 반복: 1장 2회, 2 · 3 · 4장 3회, 5장 3라운드, 6장 GC 5회 · 시작 5라운드. 검토 뒤 확인 실험은 2 ~ 3회예요(노트 4-3 · 8-3 · 9 · 10절).</p>
+  <p>규칙은 jdk21u 소스에서 확인했어요. 근거는 <a href="concept.md#12-참고-자료">노트 12절</a>, 검토 기록은 <a href="review.md">review.md</a>예요.</p>
+</details>
+<div class="links"><a class="chip" href="concept.md">노트 본문 (concept)</a><a class="chip" href="runbook.md">실험 따라 하기 (runbook)</a></div>
+</main>
+<script src="../../visual-kit/kit.js"></script>
+<script>
+'use strict';
+// -- 실측 (concept.md · runbook.md 원본 출력) --
+const M = {
+  see: { // 노트 3-1절: --cpus=2, [힙MB, GC]
+    '256m': [126, 'Serial'], '512m': [128, 'Serial'], '1g': [256, 'Serial'],
+    '1700m': [426, 'Serial'], '1800m': [450, 'G1'], '2g': [512, 'G1'],
+  },
+  seeCpu: [ // 노트 3-1절: [조건, JVM 옵션, CPU, GC, 병렬 GC, 공용 풀]
+    ['--cpus=0.5', '', 1, 'Serial', '—', 1],
+    ['--cpus=1.5', '', 2, 'G1', 2, 1],
+    ['--cpus=4 --cpuset-cpus=0', '', 1, 'Serial', '—', 1],
+    ['--cpu-shares=512', '', 8, 'G1', 8, 7],
+    ['--cpus=1', 'ActiveProcessorCount=8', 8, 'G1', 8, 7],
+    ['(CPU 제한 없음)', 'ActiveProcessorCount=3', 3, 'G1', 3, 2],
+  ],
+  oom: [ // 노트 4-1절: [조건, 멈출 때 memory.current 중앙값 MB, 결말]
+    ['25% (기본)', 233, 'zombie'], ['50%', 353, 'zombie'], ['75%', 470, 'zombie'],
+    ['90%', 505, 'kill'], ['90%, 스왑 기본값', 512, 'zombie'], ['50% + ExitOnOOM', 353, 'exit'],
+  ],
+  nmt: { // 노트 5-1절: 커밋 MB 중앙값
+    s: [['Java Heap', 35.2], ['클래스 (Metaspace + Class)', 38.0], ['JIT 코드', 20.4], ['Symbol', 12.2], ['CDS 등', 12.8], ['GC', 0.1], ['스레드', 2.7], ['그 밖', 4.0]],
+    g: [['Java Heap', 34.0], ['클래스 (Metaspace + Class)', 37.9], ['JIT 코드', 19.6], ['Symbol', 12.2], ['CDS 등', 12.8], ['GC', 37.3], ['스레드', 2.8], ['그 밖', 4.1]],
+  },
+  touch: [ // 노트 7절: [조건, memory.current MB] (null = 시작 중 137)
+    ['기본', 17], ['-Xms=-Xmx 400m', 18], ['400m + PreTouch', 424], ['480m + PreTouch', 504], ['500m + PreTouch', null],
+  ],
+  burst: { // 노트 8-1절: [조건, p50, p90] 3라운드 중앙값
+    160: [['쿼터 2 (주기 100ms)', 33.0, 38.3], ['cpuset 0,2 (CPU 고정)', 82.3, 84.7], ['쿼터 2 (주기 10ms)', 79.5, 82.8]],
+    240: [['쿼터 2 (주기 100ms)', 80.2, 110.3], ['cpuset 0,2 (CPU 고정)', 121.6, 124.5], ['쿼터 2 (주기 10ms)', 119.0, 123.3]],
+  },
+  gc: [ // 노트 9절: [조건, 벽시계 s 중앙값, 최소, 최대]
+    ['Serial (기본)', 2.85, 2.82, 2.87], ['G1', 5.40, 5.32, 5.45], ['G1 + GC 스레드 8개', 8.35, 8.06, 8.87],
+  ],
+  start: [ // 노트 10절: 레포 앱 [쿼터, Started s 중앙값, 최소, 최대]
+    ['CPU 4', 6.38, 6.21, 6.48], ['CPU 2', 7.47, 7.21, 7.69], ['CPU 1', 17.18, 16.21, 17.40], ['CPU 0.5', 43.80, 43.50, 44.30],
+  ],
+};
+const $ = Kit.$;
+const $$ = Kit.$$;
+function table(sel, head, rows) {
+  $(sel).innerHTML = '<thead><tr>' + head.map((h, i) => `<th${i > 1 ? ' class="r"' : ''}>${h}</th>`).join('') + '</tr></thead><tbody>'
+    + rows.map((r) => '<tr>' + r.map((c, i) => `<td${i > 1 ? ' class="r"' : ''}>${c}</td>`).join('') + '</tr>').join('') + '</tbody>';
+}
+
+// ---------- 1장 ----------
+let mem1 = '1g';
+function show1() {
+  const [heap, gc] = M.see[mem1];
+  $('#r1v').innerHTML = `-m ${mem1} → 힙 ${heap}MB · <span class="${gc === 'Serial' ? 'bad' : 'ok'}">${gc}</span>`;
+}
+const q1 = Kit.predict('#p1', { answer: 'serial', note: '#p1n', picked: '좋아요. 결과를 열어 볼게요.' });
+$$('#p1 button').forEach((b) => b.addEventListener('click', () => q1.reveal('#r1', '메모리 1792MB 아래는 CPU가 몇 개든 Serial이에요. 위의 버튼으로 다른 제한도 눌러 보세요.')));
+Kit.seg('#seg1', { onChange(v) { mem1 = v; show1(); } });
+show1();
+table('#t1', ['조건 (-m 2g)', 'JVM 옵션', 'CPU', 'GC', '병렬 GC', '공용 풀'], M.seeCpu.map((r) => [`<code>${r[0]}</code>`, r[1] ? `<code>-XX:${r[1]}</code>` : '', r[2], r[3], r[4], r[5]]));
+
+// ---------- 2장 ----------
+const q2 = Kit.predict('#p2', { answer: 'zombie', note: '#p2n', picked: '좋아요. 결과를 열어 볼게요.' });
+$$('#p2 button').forEach((b) => b.addEventListener('click', () => q2.reveal('#r2', '힙이 다 찼을 때 컨테이너는 233MB였어요. 상자에는 여유가 많아서 커널이 나설 일이 없었고, 프로세스는 살아서 <code>/actuator/health</code>에 200을 답했어요.')));
+const end2 = { zombie: ['wait', '자바 OOM · 살아 있음'], kill: ['bad', '137'], exit: ['ok', '종료 코드 3'] };
+Kit.bars('#bars2', M.oom.map(([label, cur, e]) => ({ label, sub: end2[e][1], value: cur, color: end2[e][0], text: `${cur}MB`, hl: e === 'kill' })), { max: 560, ref: { value: 512, label: '상한 512MB' } });
+
+// ---------- 3장 ----------
+const colors3 = ['c1', 'c2', 'c2', 'quiet', 'quiet', 'bad', 'quiet', 'quiet'];
+function rows3(k) {
+  return M.nmt[k].map(([label, v], i) => ({ label, value: v, color: colors3[i], text: `${Kit.num(v, 1)}MB`, hl: label === 'GC' && v > 1 }));
+}
+const bars3 = Kit.bars('#bars3', rows3('s'), { max: 40 });
+Kit.seg('#seg3', { onChange(v) { bars3.update(rows3(v)); } });
+
+// ---------- 4장 ----------
+Kit.bars('#bars4', M.touch.map(([label, cur]) => (cur === null
+  ? { label, fail: true, text: '시작 중 137' }
+  : { label, value: cur, color: cur > 400 ? 'wait' : 'ok', text: `${cur}MB` })), { max: 560, ref: { value: 512, label: '상한 512MB' } });
+
+// ---------- 5장 ----------
+let load5 = '160';
+function rows5() {
+  return M.burst[load5].map(([label, p50, p90], i) => ({ label, value: p50, ghost: p90, color: i === 0 ? (load5 === '240' ? 'bad' : 'ok') : 'c1', text: `${Kit.num(p50, 0)} · p90 ${Kit.num(p90, 0)}ms`, hl: i === 0 }));
+}
+const bars5 = Kit.bars('#bars5', rows5(), { max: 130 });
+Kit.seg('#seg5', { onChange(v) { load5 = v; bars5.update(rows5()); } });
+const q5 = Kit.predict('#p5', { answer: 'quota', note: '#p5n', picked: '좋아요. 결과를 열어 볼게요.' });
+$$('#p5 button').forEach((b) => b.addEventListener('click', () => q5.reveal('#r5', '쿼터는 CPU 8개에 흩어져 동시에 돌 수 있어요. 예산(200ms) 안에 들어가는 동안은요. 위에서 "일 240ms"를 눌러 절벽을 보세요.')));
+
+// ---------- 6장 ----------
+Kit.bars('#bars6', M.gc.map(([label, v, lo, hi], i) => ({ label, value: v, lo, hi, color: ['ok', 'wait', 'bad'][i], text: `${Kit.num(v, 2)}초`, hl: i === 2 })), { max: 10 });
+Kit.bars('#bars6b', M.start.map(([label, v, lo, hi], i) => ({ label, value: v, lo, hi, color: v > 30 ? 'bad' : v > 10 ? 'wait' : 'ok', text: `${Kit.num(v, 1)}초`, hl: i === 3 })), { max: 50 });
+</script>
+</body>
+</html>

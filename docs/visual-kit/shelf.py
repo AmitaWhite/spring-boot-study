@@ -17,7 +17,7 @@ GH = "https://github.com/AmitaWhite/spring-boot-study/blob/main/"
 # 읽는 순서: Spring → 서버 안 → DB → 밖 → JVM 성능
 ORDER = ["spring-fundamentals", "thread-model", "transactions", "jpa",
          "durability", "mysql-query-tuning", "resilience", "dual-write",
-         "latency", "replication", "write-path", "deploy", "observability",
+         "latency", "replication", "write-path", "deploy", "observability", "container-jvm",
          "one-billion-rows"]
 
 

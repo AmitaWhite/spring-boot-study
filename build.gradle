@@ -302,3 +302,39 @@ tasks.register('practiceTest', Test) {
 		showStandardStreams = true
 	}
 }
+
+// ---------------------------------------------------------------------------
+// docs/notes/container-jvm: 컨테이너 안의 JVM (메모리 · GC · CPU 제한)
+// 받아 둔 eclipse-temurin:21-jdk 에 이 소스 세트(build/ctr/app)와 레포 앱 jar 를 docker cp 로 넣어 띄운다.
+// 컨테이너 이름은 ctr-lab-*, 호스트 포트는 127.0.0.1:18190 만 쓴다 (docker 필요)
+// ---------------------------------------------------------------------------
+sourceSets {
+	ctr // src/ctr/java
+}
+
+dependencies {
+	ctrImplementation 'org.springframework.boot:spring-boot-starter-web'
+	ctrImplementation 'org.springframework.boot:spring-boot-starter-actuator'
+}
+
+// 컨테이너에 넣을 클래스 · 라이브러리 묶음 (build/ctr/app/classes · lib)
+tasks.register('ctrDist', Sync) {
+	from(sourceSets.ctr.output) { into 'classes' }
+	from(sourceSets.ctr.runtimeClasspath.filter { it.name.endsWith('.jar') }) { into 'lib' }
+	into layout.buildDirectory.dir('ctr/app')
+}
+
+//   ./gradlew -q ctrLab -Pscenario=see   (see · watch · oom · native · offheap · touch · burst · gc · startup)
+tasks.register('ctrLab', JavaExec) {
+	group = 'notes'
+	description = 'docs/notes/container-jvm 의 컨테이너 JVM 실험을 실행한다 (-Pscenario=...)'
+	dependsOn 'ctrDist', 'bootJar'
+	classpath = sourceSets.ctr.runtimeClasspath
+	mainClass = 'com.example.demo.notes.ctr.CtrLab'
+	javaLauncher = javaToolchains.launcherFor(java.toolchain)
+	args "--ct.scenario=${providers.gradleProperty('scenario').getOrElse('see')}"
+	// 그 밖의 설정: -Pargs='--ct.reps=3 --ct.arms=25%,90%' (줄바꿈으로 나눠도 됨)
+	if (project.hasProperty('args')) {
+		args project.property('args').toString().trim().split(/\s+/)
+	}
+}

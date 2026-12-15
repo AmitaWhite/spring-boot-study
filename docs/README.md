@@ -36,6 +36,7 @@
 | 쓰기 경로 — PK 설계 · 페이지 분할 · 버퍼 풀의 벽 · 쓰기 증폭 · flush_method · doublewrite · 저장소         | [concept](notes/write-path/concept.md)          | [runbook](notes/write-path/runbook.md)                                                | [visual](notes/write-path/visual.html)          | `notes/writepath/` · MySQL / PostgreSQL (Docker)                   |
 | 배포 생명주기 — graceful · 드레인 지연 · 종료 예산 · @Async 유실 · 시작 내역 · AppCDS · lazy · C1          | [concept](notes/deploy/concept.md)              | [runbook](notes/deploy/runbook.md)                                                    | [visual](notes/deploy/visual.html)              | `notes/deploy/` · H2 · 레포 앱 jar                                 |
 | 관측 비용 — 로그 한 줄 · 비동기 큐의 버림 · 예외 로그 · 메트릭 찾기 · 카디널리티 · 스팬 · 샘플링 · 실제 앱 | [concept](notes/observability/concept.md)       | [runbook](notes/observability/runbook.md)                                             | [visual](notes/observability/visual.html)       | `src/obs/` · 실험 전용 소스 세트 (brave · prometheus 내려받음)     |
+| 컨테이너 안의 JVM — 힙 비율 · GC 선택 · 자바 OOM과 137 · NMT · 페이지 캐시 · CPU 쿼터 절벽 · 시작 시간     | [concept](notes/container-jvm/concept.md)       | [runbook](notes/container-jvm/runbook.md)                                             | [visual](notes/container-jvm/visual.html)       | `src/ctr/` · Docker (eclipse-temurin:21-jdk)                       |
 
 > `visual.html`은 의존성 없는 단일 HTML이다. GitHub 웹에서는 소스로만 보이니 클론 후 브라우저로 연다.
 

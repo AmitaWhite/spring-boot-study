@@ -580,7 +580,7 @@ logback 1.5.34 소스(`AsyncAppenderBase` · `AsyncAppender`)에서 확인한 �
 - **어펜더 잠금 대기** — 동기 로그 2줄이 포화를 절반으로 깎은 이유로 잠금을 의심했지만 대기 시간을 재지 않았다. JFR의 `jdk.JavaMonitorEnter` · `jdk.ThreadPark` 이벤트나 연결 수(4 · 8 · 16)를 바꾼 포화 측정으로 확인할 수 있다.
 - **Boot 기본 관측 9µs의 내역** — 롱태스크 타이머 · 관측 규약 · 태그 계산의 몫을 가르지 못했다(롱태스크 타이머만 따로 잰 9절 확인 실험 1은 워밍업이 짧아 쓰지 않는다). 같은 맥에서 부하기를 떼어 내고 라운드를 늘리거나, 프로파일러(JFR · async-profiler)로 봐야 한다. 마이크로를 Boot의 관측 규약(태그 5개 + 요청 주소)으로 다시 짜는 방법도 있다.
 - **JSON 구조화 로그** — Spring Boot 3.4+의 `logging.structured.format`(ECS 등)은 재지 않았다. 패턴보다 비싸거나 쌀 수 있다.
-- **느린 수집기** — 이 노트의 파이프 읽는 쪽과 가짜 Zipkin은 빨랐다. 컨테이너 로그 드라이버가 밀리면 stdout `write`가 막힌다. 리눅스에서 재야 한다(주제 9 컨테이너 JVM).
+- **느린 수집기** — 이 노트의 파이프 읽는 쪽과 가짜 Zipkin은 빨랐다. 컨테이너 로그 드라이버가 밀리면 stdout `write`가 막힌다. 리눅스에서 재야 한다([컨테이너 JVM 노트](../container-jvm/concept.md)도 재지 않았다).
 - **가상 스레드와 MDC** — 가상 스레드에서는 MDC · 트레이스 컨텍스트의 `ThreadLocal`이 어떻게 되나.
 - **OpenTelemetry** — Brave 대신 OTel 브리지를 쓰면 값이 어떻게 다른가.
 
@@ -602,3 +602,4 @@ logback 1.5.34 소스(`AsyncAppenderBase` · `AsyncAppender`)에서 확인한 �
 - 검토 기록(무엇이 틀렸고 어떻게 고쳤나): [review.md](review.md)
 - 실험 코드: [`src/obs/java/com/example/demo/notes/obs/`](../../../src/obs/java/com/example/demo/notes/obs/README.md)
 - 이전 노트: [배포 생명주기](../deploy/concept.md) — 앱이 내려갈 때와 올라올 때
+- 다음 노트: [컨테이너 안의 JVM](../container-jvm/concept.md) — 메모리 · GC · CPU 제한
