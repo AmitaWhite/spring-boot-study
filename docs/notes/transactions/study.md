@@ -1,0 +1,425 @@
+# 트랜잭션 — 1년 차 학습판 (시범)
+
+[concept.md](concept.md)는 1,200줄짜리 참고서다. 이 문서는 그중 **1년 차가 반년 안에 실무에서 만날 것 여섯 가지만** 골라, 읽는 대신 **맞혀 보고 → 돌려 보고 → 답을 펼치는** 순서로 다시 짰다.
+
+| 단계                       | 하는 일                            | 시간 |
+| -------------------------- | ---------------------------------- | ---- |
+| 0. 자가 진단               | 지금 아는 것 확인                  | 5분  |
+| 1. 장면 여섯 개            | 예측 → 실행 → 답 펼치기            | 40분 |
+| 2. 코드 리뷰 연습          | 버그 숨은 서비스 코드에서 찾기     | 15분 |
+| 3. 내 말로 설명하기        | 면접식 질문 5개, AI에게 채점 받기  | 20분 |
+| 4. 다 했다면               | 체크리스트 · 지금은 건너뛸 것      | 5분  |
+
+**규칙은 하나다. 답을 펼치기 전에 내 예측을 먼저 적는다.** 종이든 메모장이든 상관없다. 틀린 예측이 이 문서에서 가장 값진 부분이다. 맞혔다면 그 장면은 빨리 넘어가도 된다.
+
+> 실행 준비: 프로젝트 루트에서 `./gradlew -q txLab -Pscenario=...`. Docker는 필요 없다(H2 인메모리). `Unable to locate a Java Runtime`이 나오면 [runbook ④](runbook.md#-spring-transactional--프록시-롤백-전파-readonly-이벤트) 참고.
+> 결과 숫자는 2026-12-15에 다시 돌려 확인한 값이다. 장면 1 · 2의 숫자는 돌릴 때마다 조금 달라지지만 **모양**은 같다.
+
+---
+
+## 0. 자가 진단 — 먼저 5개만
+
+O / X로 답해 보자. 답은 맨 아래에 있지만, **장면을 다 본 뒤에** 다시 풀어 보는 게 목적이다.
+
+1. `@Transactional`을 붙이면 동시에 여러 요청이 와도 데이터가 안전하다.
+2. `@Transactional` 메서드 안에서 예외가 나면 항상 롤백된다.
+3. 같은 클래스 안에서 다른 `@Transactional` 메서드를 불러도 트랜잭션은 똑같이 걸린다.
+4. 안쪽 메서드의 예외를 바깥에서 `catch`하면 바깥 작업은 커밋된다.
+5. DB CPU가 한가하면 커넥션 풀이 모자랄 일은 없다.
+
+---
+
+## 1. 장면 여섯 개
+
+### 장면 1. 재고 100개에 주문 100건이 동시에
+
+```java
+@Transactional
+public boolean naive(long id) {
+    Stock stock = stocks.findById(id).orElseThrow();   // 재고 읽기
+    return stock.decrease();                            // 1 빼기 (변경 감지로 UPDATE)
+}
+```
+
+스레드 32개가 이 메서드를 동시에 100번 부른다. 100건 모두 "판매 성공"을 받았다.
+
+**예측**: 끝난 뒤 DB의 재고는? (a) 0 (b) 0보다 크다 (c) 음수
+
+```bash
+./gradlew -q txLab -Pscenario=stock
+```
+
+결과 표에서 **① 잠금 없음** 줄만 보면 된다(나머지 줄은 장면 2와 연습에서 쓴다).
+
+<details>
+<summary>답 펼치기</summary>
+
+**(b)**. 100건을 팔았는데 재고가 **87 ~ 89개 남았다**. 재고가 50개일 때는 **100건이 다 팔렸다**(초과 판매).
+
+```text
+  전략                        판매  남음  실패     ms
+  ① 잠금 없음                  100    89     0     47  ← 안 맞음
+```
+
+**왜**: 여러 스레드가 동시에 100을 읽고, 각자 99를 계산해서 `UPDATE ... SET quantity = 99`를 보낸다. 99를 쓴 사람이 열 명이어도 결과는 99다. 이것이 **갱신 분실(lost update)** 이다. JPA 변경 감지는 "읽고 → 자바에서 계산하고 → 결과값을 쓰는" 모양이라 이 버그가 기본으로 들어 있다.
+
+**실무 규칙**: 단순 증감은 읽지 말고 DB에게 시킨다.
+
+```java
+@Modifying(clearAutomatically = true)
+@Query("update Stock s set s.quantity = s.quantity - 1 where s.id = :id and s.quantity > 0")
+int decreaseIfAvailable(@Param("id") Long id);   // 1이면 성공, 0이면 품절
+```
+
+같은 실험의 ⑥ 원자적 UPDATE 줄이 정확하고 가장 빠르다. 로직이 복잡하면 ④ `FOR UPDATE`, 충돌이 드물면 ⑤ `@Version`.
+
+**더 깊이**: [concept 13절](concept.md#13-재고-100개-주문-100건--여섯-가지-전략) — 여섯 전략을 고르는 흐름도.
+
+</details>
+
+---
+
+### 장면 2. 그럼 `synchronized`를 붙이면?
+
+```java
+@Transactional
+public synchronized boolean synchronizedInsideTx(long id) {
+    Stock stock = stocks.findById(id).orElseThrow();
+    return stock.decrease();
+}
+```
+
+한 번에 한 스레드만 들어온다. 재고 **50개**에 주문 100건.
+
+**예측**: 팔린 건수는? (a) 정확히 50 (b) 50보다 조금 많다 (c) 100
+
+같은 실행 결과의 아래쪽 표(재고 50개)에서 **② synchronized (tx 안)** 줄을 본다.
+
+<details>
+<summary>답 펼치기</summary>
+
+**(c)에 가까운 (b)**. **98 ~ 99건**이 팔렸다. 거의 다 뚫린다.
+
+```text
+  ② synchronized (tx 안)        99     0     0     49  ← 안 맞음
+```
+
+**왜**: 커밋은 메서드 안이 아니라 **메서드가 끝난 뒤** 바깥에서 일어난다(장면 3의 프록시가 한다).
+
+```text
+스레드 1: [BEGIN][synchronized: 50 읽고 49로][COMMIT]
+스레드 2:                                  ↑ 락이 풀린 순간, 스레드 1은 아직 커밋 전
+                                            → 옛 값 50을 읽는다
+```
+
+락이 풀리는 시점과 커밋 시점 사이에 틈이 있다. 게다가 `synchronized`는 서버 한 대 안에서만 통하는 락이다.
+
+**실무 규칙**: `@Transactional`과 `synchronized`는 같이 쓰지 않는다. 동시성은 DB 쪽(원자적 UPDATE · `FOR UPDATE` · `@Version` · 유니크 제약)에서 막는다.
+
+**더 깊이**: [concept 13-3](concept.md#13-3--synchronized를-transactional-메서드에--함정)
+
+</details>
+
+---
+
+### 장면 3. 같은 클래스 안에서 부르면
+
+```java
+public void outer(String message) {
+    inner(message);                 // this.inner(...)
+}
+
+@Transactional
+public void inner(String message) {
+    logs.save(new AuditLog(message));
+    throw new IllegalStateException("inner 실패");
+}
+```
+
+밖에서 `outer()`를 부른다. `inner()`는 로그를 저장하고 예외를 던진다.
+
+**예측**: 저장한 로그는 DB에 남을까?
+
+```bash
+./gradlew -q txLab -Pscenario=proxy
+```
+
+<details>
+<summary>답 펼치기</summary>
+
+**남는다.** 예외가 났는데 롤백이 안 됐다. 트랜잭션 자체가 없었다.
+
+```text
+  ① 바깥에서 프록시를 거쳐 inner() 호출
+    inner 안: 트랜잭션 활성=true
+    남은 로그 = []
+  ② outer() 안에서 this.inner() 호출 (자기 호출)
+    inner 안: 트랜잭션 활성=false
+    남은 로그 = [자기 호출]
+```
+
+**왜**: 주입받은 객체는 진짜 클래스가 아니라 `StockService$$SpringCGLIB$$0` 같은 **대리 객체(프록시)** 다. 트랜잭션을 시작하고 커밋 · 롤백하는 건 이 프록시다. `this.inner()`는 프록시를 거치지 않고 진짜 객체를 바로 부르니, `@Transactional`은 **없는 것과 같다.**
+
+```text
+컨트롤러 → [프록시: BEGIN] → 진짜 객체.outer() → this.inner()   ← 프록시를 안 거침
+```
+
+**실무 규칙**: `@Transactional`은 **다른 빈에서 들어오는 호출**에만 걸린다. 같은 클래스 안에서 트랜잭션 경계를 나누고 싶으면 메서드를 다른 빈으로 옮긴다. `private` 메서드에 붙여도 마찬가지로 안 걸린다.
+
+**더 깊이**: [concept 8절](concept.md#8-spring-transactional은-어떻게-동작하나--프록시) · 프록시 자체는 [Spring 기초 노트](../spring-fundamentals/concept.md)
+
+</details>
+
+---
+
+### 장면 4. 예외가 났는데 커밋된다?
+
+```java
+@Transactional
+public void checkedException() throws IOException {
+    logs.save(new AuditLog("IOException(체크 예외)"));
+    throw new IOException("체크 예외");
+}
+```
+
+**예측**: 저장한 로그는 남을까? 그리고 예외를 `try-catch`로 잡아서 삼키면?
+
+```bash
+./gradlew -q txLab -Pscenario=rollback
+```
+
+<details>
+<summary>답 펼치기</summary>
+
+**남는다(커밋).** 삼켜도 남는다.
+
+```text
+  메서드                 던진 예외              저장한 행
+  uncheckedException     IllegalStateException  없음 (롤백)
+  checkedException       IOException            남음 (커밋)
+  checked + rollbackFor  IOException            없음 (롤백)
+  exceptionSwallowed     (없음)                 남음 (커밋)
+```
+
+**왜**: Spring은 기본으로 **언체크 예외(`RuntimeException` 계열)에서만** 롤백한다. 체크 예외는 "예상한 결과일 수도 있다"고 보고 커밋한다. 예외를 삼키면 프록시는 예외를 본 적이 없으니 당연히 커밋한다.
+
+**실무 규칙**: 비즈니스 예외는 `RuntimeException`을 상속해 만든다. 체크 예외를 던져야 한다면 `@Transactional(rollbackFor = Exception.class)`. 트랜잭션 안에서 `catch`할 때는 "여기까지 한 변경이 커밋돼도 되나?"를 묻는다.
+
+**더 깊이**: [concept 9절](concept.md#9-롤백-규칙--체크-예외는-커밋된다)
+
+</details>
+
+---
+
+### 장면 5. 안쪽 실패를 바깥에서 잡으면
+
+```java
+@Transactional
+public void placeOrder() {
+    logs.save(new AuditLog("바깥: 주문 저장"));
+    try {
+        pointService.earn("안쪽: 포인트 적립");   // 다른 빈, @Transactional(기본값), 예외를 던짐
+    } catch (IllegalStateException e) {
+        // 포인트 적립은 실패해도 주문은 살리자
+    }
+}
+```
+
+**예측**: "주문 저장" 로그는 남을까? `placeOrder()`를 부른 쪽은 정상 반환을 받을까?
+
+```bash
+./gradlew -q txLab -Pscenario=propagation
+```
+
+①번 결과를 본다.
+
+<details>
+<summary>답 펼치기</summary>
+
+**둘 다 아니다.** 주문까지 롤백됐고, 부른 쪽은 `UnexpectedRollbackException`을 받았다.
+
+```text
+  ① REQUIRED 안쪽 실패, 바깥이 catch
+    현재 트랜잭션 rollback-only = true
+    바깥 메서드 정상 종료 → 프록시가 커밋 시도
+    호출자가 받은 예외: UnexpectedRollbackException
+        Transaction silently rolled back because it has been marked as rollback-only
+    남은 로그 = []
+```
+
+**왜**: 기본 전파(`REQUIRED`)에서 안쪽은 바깥 트랜잭션에 **참여**한다. 둘은 같은 트랜잭션이다. 안쪽 프록시가 예외를 보고 "이 트랜잭션은 롤백해야 함" 표시를 붙였고, 바깥이 예외를 잡아도 표시는 지워지지 않는다. **같은 트랜잭션은 같이 산다.**
+
+**실무 규칙**: 안쪽 실패를 정말 독립시키려면 안쪽을 `REQUIRES_NEW`로(②번 결과: 주문이 남는다). 다만 `REQUIRES_NEW`는 **커넥션을 하나 더** 쓴다(③번의 "사용 중 커넥션=2"). 장면 6과 이어진다.
+
+**더 깊이**: [concept 10절](concept.md#10-전파--트랜잭션-안에서-트랜잭션을-부르면)
+
+</details>
+
+---
+
+### 장면 6. 트랜잭션 안에서 외부 API를 부르면
+
+결제 API가 0.5초 걸린다. 커넥션 풀은 10개. 요청 60개가 동시에 온다. 외부 호출을 트랜잭션 **안**에서 하는 버전과 **밖**에서 하는 버전을 비교한다. DB 작업 자체는 몇 ms다.
+
+**예측**: 60개를 다 처리하는 데 걸리는 시간은? 안: ___초, 밖: ___초.
+요청을 80개로 늘리면 어떻게 될까?
+
+```bash
+./gradlew -q txLab -Pscenario=longtx
+./gradlew -q txLab -Pscenario=longtx -Pthreads=80
+```
+
+<details>
+<summary>답 펼치기</summary>
+
+**안 3.0초, 밖 0.5초.** 80개면 안쪽 버전은 **20건이 실패**한다.
+
+```text
+  외부 호출 위치   성공  실패     ms  최대 사용  최대 대기
+  트랜잭션 안       60     0   3066         10         50     (60개)
+  트랜잭션 밖       60     0    521          0          0
+
+  트랜잭션 안       60    20   3188         10         70     (80개)
+      SQLTransientConnectionException: HikariPool-1 - Connection is
+      not available, request timed out after 3008ms
+  트랜잭션 밖       80     0    524          6         13
+```
+
+**왜**: `@Transactional`이 시작되면 **커넥션을 잡고, 커밋할 때까지 놓지 않는다.** 외부 호출 0.5초 동안 커넥션은 아무 일도 안 하면서 묶여 있다. 10개씩 6번 → 3초. 80개면 기다리다 타임아웃(3초)에 걸린다.
+운영에서 **"DB CPU는 10%인데 커넥션 풀 타임아웃이 난다"** 의 전형적인 원인이다.
+
+**실무 규칙**: 트랜잭션 안에는 **DB 작업만** 둔다. 외부 API · 파일 · 메일은 트랜잭션 앞이나 뒤로 뺀다. 메일처럼 "커밋된 뒤에만" 해야 하는 일은 `@TransactionalEventListener(phase = AFTER_COMMIT)`.
+
+**더 해 보기 (선택)**: `-Pscenario=pool` — 장면 5의 `REQUIRES_NEW`를 동시에 10개 부르면 풀 10개가 전부 바깥 트랜잭션에 묶여 **전원이 3초 기다렸다 전원 실패**한다(9개면 0.3초에 전원 성공). 
+
+**더 깊이**: [concept 14절](concept.md#14-커넥션-풀과-트랜잭션)
+
+</details>
+
+---
+
+## 2. 코드 리뷰 연습 — 버그를 찾아보자
+
+동료가 올린 PR이다. 장면 1 ~ 6에서 본 문제가 **여섯 개 이상** 숨어 있다. 줄 번호와 이유를 적어 보자.
+
+```java
+ 1  @Service
+ 2  @RequiredArgsConstructor
+ 3  public class OrderService {
+ 4
+ 5      private final ProductRepository products;
+ 6      private final PaymentClient paymentClient;   // 외부 결제 API, 0.3 ~ 1초
+ 7      private final MailSender mailSender;
+ 8      private final OrderHistoryRepository histories;
+ 9
+10      @Transactional
+11      public synchronized void order(Long productId, int qty) throws PaymentException {
+12          Product p = products.findById(productId).orElseThrow();
+13          if (p.getStock() < qty) {
+14              throw new IllegalStateException("품절");
+15          }
+16          p.setStock(p.getStock() - qty);
+17
+18          paymentClient.pay(productId, qty);        // 실패하면 PaymentException (extends Exception)
+19          saveHistory(productId, qty);
+20          mailSender.send("주문 완료");
+21      }
+22
+23      @Transactional(propagation = Propagation.REQUIRES_NEW)
+24      public void saveHistory(Long productId, int qty) {
+25          histories.save(new OrderHistory(productId, qty));
+26      }
+27  }
+```
+
+<details>
+<summary>답 펼치기</summary>
+
+| 줄      | 문제                                                                                                              | 장면 | 고치는 법                                                                       |
+| ------- | ----------------------------------------------------------------------------------------------------------------- | ---- | ------------------------------------------------------------------------------- |
+| 12 ~ 16 | 읽고 → 계산하고 → 쓰기. 동시 주문에서 **갱신 분실 · 초과 판매**                                                  | 1    | `update ... set stock = stock - :qty where id = :id and stock >= :qty`, 또는 `FOR UPDATE` |
+| 11      | `synchronized` + `@Transactional`. 락이 커밋 전에 풀리고, 서버 두 대면 의미 없다. 게다가 **모든 주문이 한 줄**로 선다 | 2    | 지운다. 동시성은 DB에서 막는다                                                  |
+| 18      | `PaymentException`은 **체크 예외** → 결제가 실패해도 재고 차감이 **커밋된다**                                     | 4    | `rollbackFor = Exception.class` 또는 `RuntimeException`으로                     |
+| 18      | 외부 호출을 트랜잭션 안에서 → 결제 1초 동안 커넥션을 쥔다. 몰리면 풀 고갈                                         | 6    | 결제를 트랜잭션 밖으로 (결제 → 짧은 트랜잭션으로 차감 · 기록, 실패 시 보상)     |
+| 19, 23  | `saveHistory`는 **자기 호출**이라 `REQUIRES_NEW`가 무시된다. 바깥 트랜잭션에 그냥 섞인다                          | 3    | 의도가 "주문이 실패해도 이력은 남기기"라면 다른 빈으로 옮긴다                   |
+| 20      | 메일이 커밋 **전**에 나간다. 이후 커밋이 실패하면 "주문 완료" 메일만 간다                                         | 6    | `@TransactionalEventListener(phase = AFTER_COMMIT)`                             |
+
+**덤**: 23줄을 다른 빈으로 옮겨 `REQUIRES_NEW`가 진짜로 걸리면, 이번엔 요청 하나가 커넥션 **2개**를 쥔다. 풀 크기보다 동시 요청이 많아지면 장면 6의 "더 해 보기"처럼 풀 데드락이 날 수 있다. 고친 코드가 새 문제를 만들지 않는지도 리뷰 대상이다.
+
+몇 개 찾았나? 4개 이상이면 장면들을 제대로 본 것이다. 덤까지 찾았다면 충분하다.
+
+</details>
+
+---
+
+## 3. 내 말로 설명하기 — 면접식 질문 5개
+
+**코드나 문서를 보지 않고** 각 질문에 3 ~ 5문장으로 답을 적는다. 설명이 막히는 지점이 아직 모르는 지점이다.
+
+1. `@Transactional`은 내부적으로 어떻게 동작하나요? 같은 클래스 안에서 호출하면 왜 안 걸리나요?
+2. 재고 차감에서 동시성 문제가 왜 생기고, 어떤 방법들로 막을 수 있나요? 각각 언제 고르나요?
+3. `@Transactional` 메서드에서 예외가 났는데 데이터가 저장되는 경우는 어떤 경우인가요?
+4. 안쪽 서비스의 실패가 바깥 트랜잭션에 영향을 주지 않게 하려면 어떻게 하나요? 그 방법의 비용은 무엇인가요?
+5. DB는 한가한데 커넥션 풀 타임아웃이 난다면 무엇부터 의심하나요?
+
+**AI에게 채점 받기** — 적은 답을 아래 문장과 함께 Claude에게 보낸다.
+
+```text
+아래는 docs/notes/transactions/study.md 3절 질문에 대한 내 답이다.
+docs/notes/transactions/concept.md를 기준으로 채점해 줘.
+- 질문마다 "맞음 / 부분 / 틀림"과 빠진 핵심 한 가지만.
+- 정답을 바로 알려 주지 말고, 빠진 부분은 되묻는 질문으로 짚어 줘.
+- 내가 다시 답하면 그때 정리해 줘.
+
+(내 답)
+```
+
+검토 받을 대상은 문서가 아니라 **내 이해**다.
+
+---
+
+## 4. 다 했다면
+
+### 이제 할 수 있어야 하는 것
+
+- [ ] 코드에서 "읽고 → 계산하고 → 쓰는" 곳을 보면 동시성 문제를 의심하고, 원자적 UPDATE · `FOR UPDATE` · `@Version` 중 하나를 고를 수 있다.
+- [ ] `@Transactional`이 안 걸리는 세 경우(자기 호출 · `private` · 다른 스레드)를 말할 수 있다.
+- [ ] 체크 예외 · 삼킨 예외가 커밋된다는 걸 알고, PR에서 지적할 수 있다.
+- [ ] `UnexpectedRollbackException`을 보면 원인을 짐작할 수 있다.
+- [ ] 트랜잭션 안의 외부 호출을 보면 커넥션 점유를 떠올린다.
+
+### 기억할 숫자 셋
+
+| 숫자                     | 뜻                                                              |
+| ------------------------ | --------------------------------------------------------------- |
+| 100건 팔고 **87개** 남음 | 잠금 없는 "읽고 · 계산하고 · 쓰기"는 대부분의 갱신을 잃는다     |
+| 50개에 **98건**          | `synchronized` + `@Transactional`은 거의 막지 못한다            |
+| **3.0초 → 0.5초**        | 외부 호출 0.5초를 트랜잭션 밖으로 빼기만 해도 6배 빨라진다      |
+
+### 지금은 건너뛰어도 되는 것
+
+concept.md에는 있지만 1년 차에게 급하지 않은 것들이다. **이런 일이 생기면** 그때 펼친다.
+
+| 내용                                       | 펼칠 때                                         | 어디                                                       |
+| ------------------------------------------ | ----------------------------------------------- | ---------------------------------------------------------- |
+| 이상 현상 다섯 가지 · 격리 수준 표         | 면접 준비, 격리 수준을 바꾸자는 논의가 나올 때  | [3 · 4절](concept.md#3-동시에-돌면-생기는-이상-현상-다섯-가지) |
+| MVCC · 스냅숏 읽기 vs 현재 읽기            | "분명 RR인데 왜 값이 바뀌지?"                   | [5절](concept.md#5-db는-어떻게-떼어-놓나--mvcc와-락)       |
+| MySQL vs PostgreSQL 차이                   | DB를 바꾸거나 둘 다 쓸 때                       | [6절](concept.md#6-mysql과-postgresql--같은-이름-다른-동작) |
+| 갭 락 · 데드락 · 1205                      | 운영 로그에 `Deadlock found`, `Lock wait timeout` | [7절](concept.md#7-락-깊게-보기--for-update-갭-락-타임아웃-데드락) |
+| 커넥션 획득 지연 · MySQL 숨은 세 번째 커넥션 | 풀 크기를 정해야 할 때                         | [14-1 · 14-2절](concept.md#14-커넥션-풀과-트랜잭션)        |
+| Redis 분산 락                              | 서버 여러 대에서 DB 밖 자원을 잠가야 할 때      | [15절](concept.md#15-서버가-여러-대일-때--redis-분산-락)   |
+
+---
+
+<details>
+<summary>0절 자가 진단 답</summary>
+
+1. **X** — 장면 1 · 2. 트랜잭션은 동시 요청 사이의 갱신 분실을 막아 주지 않는다.
+2. **X** — 장면 4. 체크 예외 · 삼킨 예외는 커밋된다.
+3. **X** — 장면 3. 자기 호출은 프록시를 거치지 않는다.
+4. **X** — 장면 5. 기본 전파(REQUIRED)면 전부 롤백되고 `UnexpectedRollbackException`.
+5. **X** — 장면 6. 커넥션을 쥔 채 다른 일을 기다리면 DB가 한가해도 풀이 바닥난다.
+
+</details>
+
+[← 트랜잭션 개념 노트](concept.md) · [목차](../../README.md)
