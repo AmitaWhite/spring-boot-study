@@ -1,16 +1,40 @@
 # 트랜잭션 — 1년 차 학습판 (시범)
 
-[concept.md](concept.md)는 1,200줄짜리 참고서다. 이 문서는 그중 **1년 차가 반년 안에 실무에서 만날 것 여섯 가지만** 골라, 읽는 대신 **맞혀 보고 → 돌려 보고 → 답을 펼치는** 순서로 다시 짰다.
+[concept.md](concept.md)는 1,200줄짜리 참고서다. 이 문서는 그중 **1년 차가 반년 안에 실무에서 만날 것 여섯 가지만** 골라, 읽는 대신 **맞혀 보고 → 돌려 보고 → 답을 펼치고 → 직접 짜 보는** 순서로 다시 짰다.
 
-| 단계                       | 하는 일                            | 시간 |
-| -------------------------- | ---------------------------------- | ---- |
-| 0. 자가 진단               | 지금 아는 것 확인                  | 5분  |
-| 1. 장면 여섯 개            | 예측 → 실행 → 답 펼치기            | 40분 |
-| 2. 코드 리뷰 연습          | 버그 숨은 서비스 코드에서 찾기     | 15분 |
-| 3. 내 말로 설명하기        | 면접식 질문 5개, AI에게 채점 받기  | 20분 |
-| 4. 다 했다면               | 체크리스트 · 지금은 건너뛸 것      | 5분  |
+| 단계                | 하는 일                                         | 시간      |
+| ------------------- | ----------------------------------------------- | --------- |
+| 0. 자가 진단        | 지금 아는 것 확인                               | 5분       |
+| 1. 장면 여섯 개     | 예측 → 실행 → 답 펼치기                         | 40분      |
+|   └ 직접 해 보기  | 1 ~ 5단계: 동시성 테스트, 잠금 셋, 규칙 예측    | 1.5시간   |
+| 2. 코드 리뷰 연습   | 버그 숨은 서비스 코드에서 찾기                  | 15분      |
+|   └ 직접 해 보기  | 6단계: 그 코드를 테스트가 통과하게 고치기       | 40 ~ 60분 |
+| 3. 내 말로 설명하기 | 면접식 질문 5개, AI에게 채점 받기               | 20분      |
+| 4. 다 했다면        | 체크리스트 · 지금은 건너뛸 것                   | 5분       |
+
+한 번에 다 하지 말고 나눠서 하자. 예: **1일** 0절 · 장면 1 ~ 2 · 1 ~ 4단계 → **2일** 장면 3 ~ 6 · 5단계 → **3일** 코드 리뷰 · 6단계 → **며칠 뒤** 3절, 그리고 Claude와 점검.
 
 **규칙은 하나다. 답을 펼치기 전에 내 예측을 먼저 적는다.** 종이든 메모장이든 상관없다. 틀린 예측이 이 문서에서 가장 값진 부분이다. 맞혔다면 그 장면은 빨리 넘어가도 된다.
+
+### 연습 공간 쓰는 법
+
+"직접 해 보기"는 빈칸(TODO)을 채우면 빨간 테스트가 초록이 되는 연습이다.
+
+- **위치**: `src/practice/java/com/example/demo/practice/tx/`. 파일마다 맨 위에 **(주어진 것)** 인지 **TODO** 인지 적혀 있다. 주어진 것은 고치지 않는다.
+- **실행**: 프로젝트 루트에서 단계 하나씩.
+
+  ```bash
+  ./gradlew practiceTest --tests '*tx.Step1*'
+  ```
+
+  `Step1`을 `Step2` ~ `Step6`으로 바꿔 가며 돌린다. 처음 상태는 19개 중 16개가 빨갛다. 일부러 실패하는 테스트라서 평소의 `./gradlew test` · `build`에는 들어가지 않는다.
+- **내 풀이 보관**: 풀기 전에 브랜치를 만들고 거기에 커밋한다. main의 빈칸은 그대로 남으니, 일주일 뒤 새 브랜치에서 처음부터 다시 풀 수 있다.
+
+  ```bash
+  git switch -c practice/tx-1
+  ```
+
+- **막히면**: 정답지는 노트의 실험 코드 `src/main/java/com/example/demo/notes/tx/`다. 10분 넘게 막혔을 때만 연다. 열었다면 닫고 **안 보고** 다시 쳐 본다.
 
 > 실행 준비: 프로젝트 루트에서 `./gradlew -q txLab -Pscenario=...`. Docker는 필요 없다(H2 인메모리). `Unable to locate a Java Runtime`이 나오면 [runbook ④](runbook.md#-spring-transactional--프록시-롤백-전파-readonly-이벤트) 참고.
 > 결과 숫자는 2026-12-15에 다시 돌려 확인한 값이다. 장면 1 · 2의 숫자는 돌릴 때마다 조금 달라지지만 **모양**은 같다.
@@ -77,6 +101,23 @@ int decreaseIfAvailable(@Param("id") Long id);   // 1이면 성공, 0이면 품�
 
 </details>
 
+#### 직접 해 보기 — 1단계: 이 버그를 내 테스트로 재현하기 (30분)
+
+방금 본 결과는 남이 짠 실험이었다. 이번에는 **동시 요청 테스트를 직접 짠다.** 실무에서 "이거 동시에 오면 괜찮아?"에 답하는 도구다.
+
+| 할 일    | 파일                                     | 내용                                                                 |
+| -------- | ---------------------------------------- | -------------------------------------------------------------------- |
+| TODO 1-1 | `Concurrent.java`                        | 스레드 N개로 작업을 동시에 출발시키는 도구 (`ExecutorService` + `CountDownLatch`) |
+| TODO 1-2 | `Step1_ConcurrencyTest.java` 두 번째 테스트 | 그 도구로 `naive`를 100번 동시에 → 초과 판매를 assert              |
+
+```bash
+./gradlew practiceTest --tests '*tx.Step1*'
+```
+
+**통과 조건**: 두 테스트 모두 초록. 첫 번째(한 명씩 100번)는 처음부터 초록이다. 같은 코드인데 하나는 맞고 하나는 틀린다. **요청 1건짜리 테스트는 동시성에 대해 아무것도 증명하지 않는다**는 걸 직접 본 것이다.
+
+여기서 만든 `Concurrent`를 2 ~ 6단계가 계속 쓴다.
+
 ---
 
 ### 장면 2. 그럼 `synchronized`를 붙이면?
@@ -119,6 +160,20 @@ public synchronized boolean synchronizedInsideTx(long id) {
 **더 깊이**: [concept 13-3](concept.md#13-3--synchronized를-transactional-메서드에--함정)
 
 </details>
+
+#### 직접 해 보기 — 2 ~ 4단계: DB에서 막는 세 가지 방법 (50분)
+
+장면 1의 "실무 규칙"에 나온 세 방법을 직접 친다. 테스트는 이미 있고 모두 같은 걸 요구한다. **재고 50개에 동시 주문 100건 → 정확히 50건 판매, 재고 0.**
+
+| 단계 | 방법            | 할 일                                                                        | 실행                   |
+| ---- | --------------- | ---------------------------------------------------------------------------- | ---------------------- |
+| 2    | 원자적 UPDATE   | `StockRepository.decreaseIfAvailable`에 `@Modifying` · `@Query`, `StockService.atomic` | `--tests '*tx.Step2*'` |
+| 3    | `FOR UPDATE`    | `StockRepository.findByIdForUpdate`에 `@Lock` · `@Query`, `StockService.pessimistic`   | `--tests '*tx.Step3*'` |
+| 4    | `@Version` + 재시도 | `OptimisticStock`에 버전 필드, `OptimisticRetry.sell`에 재시도 루프       | `--tests '*tx.Step4*'` |
+
+4단계는 `Step4_OptimisticLockTest` 맨 위에 적힌 순서(재시도 없이 → 버전 추가 → 재시도 추가)대로 세 번 돌려 보자. 버전만 있고 재시도가 없으면 **50건보다 훨씬 적게 팔리는데도 판매 + 남은 재고는 50으로 맞는다.** 낙관적 잠금이 무엇을 막고 무엇을 앱에게 떠넘기는지 거기서 보인다.
+
+다 끝나면 세 테스트가 찍은 줄을 나란히 놓고 보자. 셋 다 맞는데 무엇이 다른가? 재시도 횟수는 왜 저만큼 나오나? 답은 [concept 13-8](concept.md#13-8-무엇을-고르나)의 흐름도와 비교한다.
 
 ---
 
@@ -255,6 +310,18 @@ public void placeOrder() {
 
 </details>
 
+#### 직접 해 보기 — 5단계: 장면 3 ~ 5를 코드로 다시 예측하기 (15분)
+
+`Step5_TxRulesTest.java`에는 테스트 8개에 빈칸 9개가 있다(`-1L`, `예측_필요.class`, `"?"`). 대상 코드는 `TxRules` · `PointService` · `OrderLab`이고 장면 3 ~ 5와 같은 모양이다. 예외 클래스를 적을 때는 **import도 직접** 한다.
+
+```bash
+./gradlew practiceTest --tests '*tx.Step5*'
+```
+
+**주의 — 빈칸 9개를 전부 적은 다음에 돌린다.** 빈칸인 채로 돌리면 실패 메시지에 실제 값(`but was: 1L`)이 찍혀서 답을 보게 된다. 틀린 것이 나오면 그 메시지가 곧 해설이다. 왜 그 값인지 한 줄로 설명할 수 있을 때 고친다.
+
+장면에서 이미 본 것과 조금 다른 문제도 섞여 있다(바깥에서 `inner()`를 직접 부르면? `rollbackFor`를 주면?). 장면의 답을 외웠는지, 원리를 이해했는지가 거기서 갈린다.
+
 ---
 
 ### 장면 6. 트랜잭션 안에서 외부 API를 부르면
@@ -301,54 +368,80 @@ public void placeOrder() {
 ## 2. 코드 리뷰 연습 — 버그를 찾아보자
 
 동료가 올린 PR이다. 장면 1 ~ 6에서 본 문제가 **여섯 개 이상** 숨어 있다. 줄 번호와 이유를 적어 보자.
+(이 코드는 6단계에서 고칠 `src/practice/.../OrderService.java`와 같다. 지금은 **찾기만** 한다.)
 
 ```java
  1  @Service
- 2  @RequiredArgsConstructor
- 3  public class OrderService {
- 4
- 5      private final ProductRepository products;
- 6      private final PaymentClient paymentClient;   // 외부 결제 API, 0.3 ~ 1초
- 7      private final MailSender mailSender;
- 8      private final OrderHistoryRepository histories;
- 9
-10      @Transactional
-11      public synchronized void order(Long productId, int qty) throws PaymentException {
-12          Product p = products.findById(productId).orElseThrow();
-13          if (p.getStock() < qty) {
-14              throw new IllegalStateException("품절");
-15          }
-16          p.setStock(p.getStock() - qty);
-17
-18          paymentClient.pay(productId, qty);        // 실패하면 PaymentException (extends Exception)
-19          saveHistory(productId, qty);
-20          mailSender.send("주문 완료");
-21      }
-22
-23      @Transactional(propagation = Propagation.REQUIRES_NEW)
-24      public void saveHistory(Long productId, int qty) {
-25          histories.save(new OrderHistory(productId, qty));
-26      }
-27  }
+ 2  public class OrderService {
+ 3
+ 4      private final StockRepository stocks;
+ 5      private final PaymentClient paymentClient;     // 외부 결제 API, 0.3 ~ 1초
+ 6      private final MailSender mailSender;
+ 7      private final OrderHistoryRepository histories;
+ 8
+ 9      // (생성자 생략)
+10
+11      @Transactional
+12      public synchronized void order(Long productId, int quantity) throws PaymentException {
+13          saveHistory(productId, quantity);             // 실패해도 남아야 하는 "주문 시도" 기록
+14
+15          Stock stock = stocks.findById(productId).orElseThrow();
+16          if (stock.getQuantity() < quantity) {
+17              throw new SoldOutException(productId);
+18          }
+19          stock.setQuantity(stock.getQuantity() - quantity);
+20
+21          paymentClient.pay(productId, quantity);       // 실패하면 PaymentException (extends Exception)
+22          mailSender.send(productId, "주문 완료");
+23      }
+24
+25      @Transactional(propagation = Propagation.REQUIRES_NEW)
+26      public void saveHistory(Long productId, int quantity) {
+27          histories.save(new OrderHistory(productId, quantity));
+28      }
+29  }
 ```
 
 <details>
 <summary>답 펼치기</summary>
 
-| 줄      | 문제                                                                                                              | 장면 | 고치는 법                                                                       |
-| ------- | ----------------------------------------------------------------------------------------------------------------- | ---- | ------------------------------------------------------------------------------- |
-| 12 ~ 16 | 읽고 → 계산하고 → 쓰기. 동시 주문에서 **갱신 분실 · 초과 판매**                                                  | 1    | `update ... set stock = stock - :qty where id = :id and stock >= :qty`, 또는 `FOR UPDATE` |
-| 11      | `synchronized` + `@Transactional`. 락이 커밋 전에 풀리고, 서버 두 대면 의미 없다. 게다가 **모든 주문이 한 줄**로 선다 | 2    | 지운다. 동시성은 DB에서 막는다                                                  |
-| 18      | `PaymentException`은 **체크 예외** → 결제가 실패해도 재고 차감이 **커밋된다**                                     | 4    | `rollbackFor = Exception.class` 또는 `RuntimeException`으로                     |
-| 18      | 외부 호출을 트랜잭션 안에서 → 결제 1초 동안 커넥션을 쥔다. 몰리면 풀 고갈                                         | 6    | 결제를 트랜잭션 밖으로 (결제 → 짧은 트랜잭션으로 차감 · 기록, 실패 시 보상)     |
-| 19, 23  | `saveHistory`는 **자기 호출**이라 `REQUIRES_NEW`가 무시된다. 바깥 트랜잭션에 그냥 섞인다                          | 3    | 의도가 "주문이 실패해도 이력은 남기기"라면 다른 빈으로 옮긴다                   |
-| 20      | 메일이 커밋 **전**에 나간다. 이후 커밋이 실패하면 "주문 완료" 메일만 간다                                         | 6    | `@TransactionalEventListener(phase = AFTER_COMMIT)`                             |
+| 줄      | 문제                                                                                                                         | 장면 |
+| ------- | ---------------------------------------------------------------------------------------------------------------------------- | ---- |
+| 15 ~ 19 | 읽고 → 계산하고 → 쓰기. 동시 주문에서 **갱신 분실 · 초과 판매**                                                              | 1    |
+| 12      | `synchronized` + `@Transactional`. 락이 커밋 전에 풀린다. 서버 두 대면 의미도 없고, 모든 상품의 주문이 **한 줄**로 선다       | 2    |
+| 13 · 25 | `saveHistory`는 **자기 호출**이라 `REQUIRES_NEW`가 무시된다. 기록이 바깥 트랜잭션에 섞여서, 주문이 롤백되면 기록도 사라진다 | 3    |
+| 21      | `PaymentException`은 **체크 예외**라서 결제가 실패해도 재고 차감이 **커밋된다**                                              | 4    |
+| 21      | 외부 호출을 트랜잭션 안에서 한다. 결제 1초 동안 커넥션을 쥐고 있어서, 몰리면 풀이 바닥난다                                    | 6    |
+| 22      | 메일이 커밋 **전**에 나간다. 그 뒤 커밋이 실패하면 "주문 완료" 메일만 간다                                                    | 6    |
 
-**덤**: 23줄을 다른 빈으로 옮겨 `REQUIRES_NEW`가 진짜로 걸리면, 이번엔 요청 하나가 커넥션 **2개**를 쥔다. 풀 크기보다 동시 요청이 많아지면 장면 6의 "더 해 보기"처럼 풀 데드락이 날 수 있다. 고친 코드가 새 문제를 만들지 않는지도 리뷰 대상이다.
+**덤**: 13줄 문제를 고치려고 `saveHistory`를 다른 빈으로 옮기면 `REQUIRES_NEW`가 진짜로 걸린다. 그러면 이번에는 요청 하나가 커넥션을 **2개** 쥔다. 동시 요청이 풀 크기에 닿으면 장면 6 "더 해 보기"의 풀 데드락이 난다. 고친 코드가 새 문제를 만들지 않는지도 리뷰 대상이다.
 
 몇 개 찾았나? 4개 이상이면 장면들을 제대로 본 것이다. 덤까지 찾았다면 충분하다.
 
 </details>
+
+### 직접 해 보기 — 6단계: 이 코드를 고치기 (40 ~ 60분)
+
+찾은 것을 이제 고친다. `Step6_OrderServiceTest`의 테스트 6개가 고칠 목표를 하나씩 말해 준다.
+
+```bash
+./gradlew practiceTest --tests '*tx.Step6*'
+```
+
+| 테스트                                             | 무엇을 확인하나                                     |
+| -------------------------------------------------- | --------------------------------------------------- |
+| 동시에 100건이 와도 재고 50개면 정확히 50건만 팔린다 | 갱신 분실 · 초과 판매                               |
+| 결제가 실패하면 재고는 그대로다                    | 체크 예외 커밋                                      |
+| 결제가 실패해도 주문 시도 기록은 남는다            | 자기 호출로 무시된 `REQUIRES_NEW`                   |
+| 결제하는 동안에는 DB 트랜잭션 밖이다               | 트랜잭션 안의 외부 호출 (커넥션 점유)               |
+| 메일은 재고 차감이 커밋된 뒤에 나간다              | 커밋 전 메일 (메일이 나가는 순간 DB의 재고를 본다)  |
+| 결제가 실패하면 메일은 나가지 않는다               | 고치다가 이게 깨지지 않게                           |
+
+- **처음 상태**(1단계를 끝낸 뒤): 4개가 빨갛고 2개는 **우연히** 초록이다.
+- **하나씩** 고치고 매번 돌린다. 고쳤더니 초록이던 게 빨개질 수 있다. 예를 들어 `rollbackFor`만 붙이면 "결제가 실패하면 재고는 그대로다"는 초록이 되지만 "주문 시도 기록은 남는다"가 빨개진다. 왜 그런지 설명할 수 있으면 이 노트의 핵심을 잡은 것이다.
+- `order()`의 시그니처(`throws PaymentException` 포함)와 `PaymentClient` · `MailSender` · 엔티티는 고치지 않는다. 새 클래스와 `StockRepository` 메서드는 더해도 된다.
+- 막히면 `OrderService.java` 맨 위 주석의 힌트 4개를 **하나씩** 읽는다.
+- 정답은 하나가 아니다. 6개가 다 초록이 되면, 내 설계를 Claude에게 보여 주고 "이 설계에서 생길 수 있는 문제"를 물어보자. 결제는 됐는데 재고 되돌리기가 실패하면 어떻게 되나?
 
 ---
 
@@ -382,6 +475,8 @@ docs/notes/transactions/concept.md를 기준으로 채점해 줘.
 
 ### 이제 할 수 있어야 하는 것
 
+- [ ] `ExecutorService` + `CountDownLatch`로 동시 요청 테스트를 안 보고 짤 수 있다.
+- [ ] 원자적 UPDATE(`@Modifying` · `@Query`), `@Lock(PESSIMISTIC_WRITE)`, `@Version` + 재시도를 안 보고 쓸 수 있다.
 - [ ] 코드에서 "읽고 → 계산하고 → 쓰는" 곳을 보면 동시성 문제를 의심하고, 원자적 UPDATE · `FOR UPDATE` · `@Version` 중 하나를 고를 수 있다.
 - [ ] `@Transactional`이 안 걸리는 세 경우(자기 호출 · `private` · 다른 스레드)를 말할 수 있다.
 - [ ] 체크 예외 · 삼킨 예외가 커밋된다는 걸 알고, PR에서 지적할 수 있다.

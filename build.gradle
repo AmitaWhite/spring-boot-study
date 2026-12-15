@@ -263,3 +263,42 @@ tasks.register('obsLab', JavaExec) {
 		args project.property('args').toString().trim().split(/\s+/)
 	}
 }
+
+// ---------------------------------------------------------------------------
+// 직접 쳐 보는 연습 — docs/notes/<주제>/study.md 의 "직접 해 보기"
+//   ./gradlew practiceTest --tests '*tx.Step1*'
+// 빈칸(TODO)을 채우면 빨간 테스트가 초록이 된다. 일부러 실패하는 테스트라
+// 기본 test · build 에는 넣지 않는다. 앱(DemoApplication) 클래스패스와도 분리.
+// ---------------------------------------------------------------------------
+sourceSets {
+	practice // src/practice/java · src/practice/resources
+}
+
+configurations {
+	mockitoAgent // spring-boot-starter-test 의 Mockito 가 실행 중에 스스로 붙으며 내는 경고를 없앤다
+}
+
+dependencies {
+	mockitoAgent('org.mockito:mockito-core') { transitive = false }
+	practiceImplementation 'org.springframework.boot:spring-boot-starter-data-jpa'
+	practiceImplementation 'org.springframework.boot:spring-boot-starter-test'
+	practiceRuntimeOnly 'com.h2database:h2'
+	practiceRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+tasks.register('practiceTest', Test) {
+	group = 'notes'
+	description = '연습 문제 테스트를 돌린다 (--tests 로 단계를 고른다)'
+	testClassesDirs = sourceSets.practice.output.classesDirs
+	classpath = sourceSets.practice.runtimeClasspath
+	javaLauncher = javaToolchains.launcherFor(java.toolchain)
+	useJUnitPlatform()
+	jvmArgs "-javaagent:${configurations.mockitoAgent.asPath}", '-Xshare:off'
+	outputs.upToDateWhen { false } // 매번 다시 돌린다
+	testLogging {
+		events 'passed', 'failed', 'skipped'
+		exceptionFormat 'full'    // 실패 메시지(무엇이 틀렸나)를 보여 준다
+		showStackTraces = false   // 스택은 길기만 하다. 필요하면 build/reports/tests/practiceTest
+		showStandardStreams = true
+	}
+}
