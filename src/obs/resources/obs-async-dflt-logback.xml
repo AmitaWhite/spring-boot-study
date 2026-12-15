@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  docs/notes/observability 9절 확인 실험의 log2-async-dflt 조건: Boot 기본 콘솔 어펜더를 AsyncAppender 로 감싸되
+  logback 기본값 그대로 둔다 (queueSize 256, discardingThreshold 는 지정하지 않음 = 큐의 1/5).
+-->
+<configuration>
+	<include resource="org/springframework/boot/logging/logback/defaults.xml"/>
+	<include resource="org/springframework/boot/logging/logback/console-appender.xml"/>
+	<appender name="ASYNC" class="ch.qos.logback.classic.AsyncAppender">
+		<appender-ref ref="CONSOLE"/>
+	</appender>
+	<root level="INFO">
+		<appender-ref ref="ASYNC"/>
+	</root>
+</configuration>

@@ -231,3 +231,35 @@ tasks.register('deployLab', JavaExec) {
 		args project.property('args').toString().trim().split(/\s+/)
 	}
 }
+
+// ---------------------------------------------------------------------------
+// docs/notes/observability: 관측 비용 실험 (로그 · 메트릭 · 트레이싱)
+// 트레이싱(brave) · prometheus 는 이 실험의 소스 세트(src/obs)에만 넣는다.
+// 레포 앱(DemoApplication)의 클래스패스에는 들어가지 않는다.
+// ---------------------------------------------------------------------------
+sourceSets {
+	obs // src/obs/java · src/obs/resources (기본 위치)
+}
+
+dependencies {
+	// main 의존성(JPA · H2 · MySQL · webflux)은 물려받지 않는다: 요청마다 EntityManager 를 여는 등 기준선이 바뀐다
+	obsImplementation 'org.springframework.boot:spring-boot-starter-web'
+	obsImplementation 'org.springframework.boot:spring-boot-starter-actuator'
+	obsImplementation 'io.micrometer:micrometer-tracing-bridge-brave'
+	obsImplementation 'io.zipkin.reporter2:zipkin-reporter-brave'
+	obsImplementation 'io.micrometer:micrometer-registry-prometheus'
+}
+
+//   ./gradlew -q obsLab -Pscenario=log      (log · err · metric · card · trace · queue · http · stall)
+tasks.register('obsLab', JavaExec) {
+	group = 'notes'
+	description = 'docs/notes/observability 의 관측 비용 실험을 실행한다 (-Pscenario=...)'
+	classpath = sourceSets.obs.runtimeClasspath
+	mainClass = 'com.example.demo.notes.obs.ObsLab'
+	javaLauncher = javaToolchains.launcherFor(java.toolchain)
+	args "--ob.scenario=${providers.gradleProperty('scenario').getOrElse('log')}"
+	// 그 밖의 설정: -Pargs='--ob.reps=5 --ob.conds=none,file-sync' (줄바꿈으로 나눠도 됨)
+	if (project.hasProperty('args')) {
+		args project.property('args').toString().trim().split(/\s+/)
+	}
+}

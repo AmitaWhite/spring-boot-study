@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  docs/notes/observability E7 의 log2-async 조건: Boot 기본 콘솔 어펜더를 AsyncAppender 로 감싼다.
+  discardingThreshold=0: INFO 를 버리지 않게 (기본값은 큐가 80% 차면 INFO 이하를 조용히 버린다).
+-->
+<configuration>
+	<include resource="org/springframework/boot/logging/logback/defaults.xml"/>
+	<include resource="org/springframework/boot/logging/logback/console-appender.xml"/>
+	<appender name="ASYNC" class="ch.qos.logback.classic.AsyncAppender">
+		<queueSize>256</queueSize>
+		<discardingThreshold>0</discardingThreshold>
+		<appender-ref ref="CONSOLE"/>
+	</appender>
+	<root level="INFO">
+		<appender-ref ref="ASYNC"/>
+	</root>
+</configuration>

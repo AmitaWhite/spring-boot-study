@@ -1,0 +1,540 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>관측 비용 — 로그 · 메트릭 · 트레이싱이 요청 하나에 얹는 것</title>
+<link rel="stylesheet" href="../../visual-kit/kit.css">
+</head>
+<body>
+<main>
+
+<header class="cover">
+  <h1>관측 비용<br>로그 · 메트릭 · 트레이싱이 요청 하나에 얹는 것</h1>
+  <p class="lede">운영 중인 서비스는 로그 · 메트릭 · 트레이싱으로 자기 상태를 알려요. 셋 다 요청 스레드의 시간을 쓰고 메모리를 할당해요. 보통은 작아서 신경 쓰지 않는데, <b>기본값 하나</b> 때문에 로그가 조용히 사라지거나 메모리가 100MB 넘게 늘기도 해요. 한 줄 · 한 번 · 한 스팬의 값을 직접 재 봐요.</p>
+  <nav class="chips" data-auto></nav>
+  <p class="readtime" data-readtime></p>
+  <p class="small muted">모든 실험은 MacBook Pro 2018 한 대에서 했어요. 1 ~ 6장은 조건마다 JVM을 새로 띄워 반복문으로 재고, 7장은 실제 Spring Boot 앱에 부하를 걸었어요. 반복은 장마다 적었어요(3 ~ 5라운드).</p>
+</header>
+
+<h2 id="basics" data-short="기초"><span class="step">먼저</span>세 가지는 비용이 생기는 때가 달라요</h2>
+<p><b>로그</b>는 줄을 찍을 때마다 글자를 만들고 파일에 써요. <b>메트릭</b>은 기록 한 번이 아주 싸지만, "이름 + 태그" 조합마다 메모리를 늘 차지해요. <b>트레이싱</b>은 요청마다 구간(스팬) 객체를 만들고, 일부를 수집기로 내보내요.</p>
+<p>로그 한 줄은 이런 길을 지나가요. 이 순서가 1 · 2장의 지도예요.</p>
+<ol class="rail">
+  <li class="done">레벨 검사 (꺼져 있으면 끝)</li>
+  <li class="done">이벤트 만들기</li>
+  <li class="on">글자 · 바이트 만들기</li>
+  <li class="on">파일에 쓰기 (<code>write</code>)</li>
+</ol>
+<p class="small muted"><b>어펜더</b>는 마지막 칸, 즉 바이트를 어디에 쓸지 정하는 부분이에요. <b>동기</b> 어펜더는 요청 스레드가 직접 쓰고, <b>비동기</b> 어펜더는 큐에 넣어 두면 일꾼 스레드 하나가 대신 써요. <code>write</code>는 커널에 부탁하는 시스템 콜이에요. <a href="../basics/02-os.md#2-2-시스템-콜--커널에게-부탁하는-창구">기초 02 · 2절</a> · <a href="concept.md#2-기초--관측-세-가지와-재는-법">노트 2절</a></p>
+
+<!-- 1장 -->
+<h2 id="line" data-short="로그 한 줄"><span class="step">1장</span>로그 한 줄은 얼마일까요?</h2>
+<p>Spring Boot 기본 패턴 그대로, INFO 한 줄(133바이트)을 파일에 써요. 레벨 검사 · 글자 만들기 · <code>write</code>까지 전부요.</p>
+
+<h3><span class="step">질문</span></h3>
+<p>켜진 INFO 한 줄을 동기 어펜더로 파일에 쓰면 얼마나 걸릴까요?</p>
+<div class="choices" id="p1">
+  <button data-v="100ns">약 100ns — 문자열 몇 개 만드는 일이니까요</button>
+  <button data-v="us">몇 µs — 시스템 콜이 끼니까요</button>
+  <button data-v="100us">약 100µs — 디스크에 쓰니까요</button>
+</div>
+<p class="readout" id="p1n">하나를 골라 두면, 뒤에서 실제 결과와 비교해 드려요.</p>
+
+<div class="reveal" id="r1">
+  <div class="kicker">INFO 한 줄, 동기 파일 어펜더 (logback 기본) <span class="tag real">실측 · 5라운드 중앙값</span></div>
+  <div class="big"><span id="r1v"></span></div>
+  <p data-verdict></p>
+</div>
+
+<h3><span class="step">장면</span>같은 한 줄, 설정만 바꿔서</h3>
+<figure>
+  <div id="bars1"></div>
+  <figcaption>op 하나 = 기본 일(약 2ns) + 로그 한 줄. 눈금은 로그 눈금이에요. 수염은 5라운드의 최소 ~ 최대예요. <span class="tag real">실측 · 5라운드</span></figcaption>
+</figure>
+<p><b>꺼진 로그는 거의 0이에요. 문자열 <code>+</code>만 빼면요.</b> <code>log.debug("order {}", o)</code>는 레벨 검사 하나로 끝나요. <code>log.debug("order " + o)</code>는 로그가 꺼져 있어도 <code>toString</code>과 이어 붙이기를 먼저 해요.</p>
+<p><b>켜진 한 줄의 대부분은 <code>write</code>예요.</b> 8KB 버퍼를 켜면(<code>immediateFlush=false</code>) 줄마다 커널에 가지 않아서 <span id="buf1"></span>가 돼요. 대신 프로세스가 갑자기 죽으면 버퍼에 남은 줄(최대 약 61줄)을 잃어요. 이 실험에서도 실행마다 13 ~ 51줄을 잃었어요.</p>
+
+<h3><span class="step">함정</span>호출자 정보 <code>%L</code></h3>
+<p>패턴에 줄 번호 <code>%L</code>을 넣으면 줄마다 스택을 떠서 부른 위치를 찾아요. 한 줄이 <span id="callerX"></span>가 돼요. 그런데 비동기 어펜더와 같이 쓰면 더 이상해져요.</p>
+<pre class="warn" id="qmark"></pre>
+<p>비동기 어펜더는 기본으로 요청 스레드에서 스택을 뜨지 않아요(<code>includeCallerData=false</code>). 그래서 일꾼 스레드가 자기 스택을 뜨는데, 거기엔 로그를 부른 코드가 없어요. <b>비용(+<span id="callerAsync"></span>)은 그대로 내고 "?"를 얻어요.</b></p>
+<p class="small muted"><b>실무에서는</b> — 운영 패턴에서 <code>%L %M %C %F</code>를 빼요. 위치가 필요하면 로거 이름(클래스 이름)으로 충분해요.</p>
+<details><summary>숫자 표 · 4스레드 · 할당</summary>
+  <table id="t1"></table>
+  <p>4스레드가 동시에 동기로 쓰면 스레드 하나가 줄 하나에 <span id="sync4"></span>를 써요. 합쳐도 줄당 약 6.9µs라 스레드 1개일 때보다 처리량이 늘지 않아요. <b>어펜더 하나는 한 번에 한 스레드만 써요(잠금).</b> 7장의 실제 앱에서 다시 만나요.</p>
+  <p><b>동기 파일의 수염이 긴 이유</b> — 한 실행 안에서 빠른 묶음(약 4µs)과 느린 묶음(약 6µs)이 섞여 있었어요. 묶음을 40개로 늘려 8번 다시 재니, 묶음 평균은 약 5.4µs였어요. 막대의 6.0µs는 느린 쪽에 떨어진 중앙값이에요. 왜 두 속도를 오가는지는 가르지 못했어요.</p>
+  <p>파이프(stdout)가 파일보다 빨랐어요. 이 맥(APFS)에서 파일 <code>write</code>가 더 비쌌어요. 다만 파이프는 읽는 쪽이 느리면 꽉 차서 막혀요(이 실험의 읽는 쪽은 빨랐어요). <a href="concept.md#3-로그-한-줄--꺼진-로그부터-호출자-정보까지">노트 3절</a></p>
+</details>
+
+<!-- 2장 -->
+<h2 id="async" data-short="비동기 큐"><span class="step">2장</span>비동기 로그는 다 남고, 요청도 안 막힐까요?</h2>
+<p>비동기 어펜더는 이벤트를 <b>큐</b>(기본 256칸)에 넣고 바로 돌아가요. 일꾼 스레드 하나가 큐에서 꺼내 파일에 써요.</p>
+<p>일꾼이 따라갈 수 있는 것보다 빠르게 찍으면 어떻게 될지 재 봤어요. 일꾼은 한 줄에 20µs를 써서 초당 5만 줄이 한계예요. 그 앞에서 <b>초당 10만 줄을 1초 동안</b> 찍었어요(10줄에 1줄은 WARN).</p>
+
+<h3><span class="step">질문</span></h3>
+<p>logback 기본 설정이에요. 보낸 INFO 9만 줄 중 몇 줄이 파일에 남을까요?</p>
+<div class="choices" id="p2">
+  <button data-v="all">9만 줄 모두 — 요청이 조금 기다리더라도요</button>
+  <button data-v="half">절반쯤 — 넘친 만큼 버리고, 경고를 남겨요</button>
+  <button data-v="silent">절반쯤 — 넘친 만큼 버리고, 아무 말도 안 해요</button>
+</div>
+<p class="readout" id="p2n">하나를 골라 두면, 뒤에서 실제 결과와 비교해 드려요.</p>
+
+<div class="reveal" id="r2">
+  <div class="kicker">기본 설정, 1초 몰아치기에서 파일에 남은 INFO <span class="tag real">실측 · 3회 중앙값</span></div>
+  <div class="big"><span class="bad" id="r2v"></span></div>
+  <p data-verdict></p>
+</div>
+
+<h3><span class="step">장면</span>설정 셋, 고르는 것도 셋</h3>
+<div class="multiples">
+  <figure>
+    <h3>기본값</h3>
+    <p class="sub">큐가 80% 차면 INFO 이하는 버림</p>
+    <div class="result"><div><strong id="m2a"></strong>INFO 남음 <span class="tag real">실측</span></div></div>
+    <p class="cost"><b>대가</b> — 경고도, 센 수도 없어요. WARN은 버리지 않고, 큐가 꽉 차면 기다려요.</p>
+  </figure>
+  <figure>
+    <h3>버리지 않게</h3>
+    <p class="sub"><code>discardingThreshold=0</code></p>
+    <div class="result"><div><strong id="m2b"></strong>모두 남음 <span class="tag real">실측</span></div></div>
+    <p class="cost"><b>대가</b> — 1초에 찍을 10만 줄이 <span id="m2bSec"></span> 걸렸어요. 요청이 막혀요.</p>
+  </figure>
+  <figure>
+    <h3>절대 안 막히게</h3>
+    <p class="sub"><code>neverBlock=true</code></p>
+    <div class="result"><div><strong id="m2c"></strong>INFO 남음 <span class="tag real">실측</span></div></div>
+    <p class="cost"><b>대가</b> — 큐가 꽉 차면 WARN도 버려요(3회에 13 ~ 957줄).</p>
+  </figure>
+</div>
+
+<h3><span class="step">원리</span>막힐 때는 한꺼번에 막혀요</h3>
+<p>"버리지 않게"의 호출 시간을 줄 세워 보면 이상한 모양이 나와요. p99는 기본값과 비슷한 3µs대인데, p99.9가 5ms예요.</p>
+<figure>
+  <div id="bars2"></div>
+  <figcaption>로그 호출 하나에 걸린 시간, 10만 번 중. 로그 눈금이에요. <span class="tag real">실측 · 3회 중앙값</span></figcaption>
+</figure>
+<p>일꾼은 큐를 한 칸씩 비우지 않아요. <b>한꺼번에</b> 비운 다음(<code>drainTo</code>) 그 묶음(최대 256줄)을 다 쓰고서야 다시 와요. 그사이 큐가 다시 꽉 차면 요청 스레드는 묶음 하나가 끝날 때까지 기다려요.</p>
+<p class="formula">256줄 × 20µs ≈ <b>5.1ms</b> 를, 약 256번에 한 번 <span class="tag calc">계산</span></p>
+<p>그래서 평균이나 p99만 보는 대시보드에는 이 막힘이 안 보여요.</p>
+<h3><span class="step">반전</span>호출 시간은 멀쩡해도 일정은 밀려요</h3>
+<p>이번에는 시계를 바꿔서, 그 줄을 <b>찍으려던 시각</b>부터 재 봤어요. 앞 호출이 막혀 늦게 시작한 몫까지 세는 거예요.</p>
+<div class="result"><div><strong class="bad" id="m2late"></strong>절반의 줄이 이만큼 넘게 늦었어요 <span class="tag real">실측 · 3회 중앙값</span></div><div><strong id="m2lateMax"></strong>가장 늦은 줄</div></div>
+<p>막힐 때마다 일정이 밀리고, 밀린 줄은 다시 앞당겨지지 않아요. 일꾼이 1초에 5만 줄밖에 못 쓰니까요. 늦게 시작한 호출은 "빨리 끝난 호출"로 기록돼서, 호출 시간 그래프에는 이게 안 보여요. <a href="../latency/visual.html">지연 측정 visual</a></p>
+<details><summary>큐 8192 · 종료 때 사라지는 줄</summary>
+  <table id="t2"></table>
+  <p><b>큐를 키우면</b> 짧은 몰림은 흡수해요. 1초 몰아치기에서는 약 8천 줄 더 남을 뿐이었어요. 남는 줄 수는 <b>산수가 정해요</b> — 일꾼이 1초에 쓸 수 있는 줄(5만) + 큐 크기예요. 기본값에서 남은 줄도 INFO 3.9만 + WARN 1만 ≈ 4.9만 줄이었어요.</p>
+  <p><b>종료 때</b>: 큐 8192칸을 채우고 바로 끝내 봤어요(일꾼은 한 줄에 500µs). Spring Boot처럼 로그 시스템을 멈추면(<code>stop()</code>) 일꾼을 1초(<code>maxFlushTime</code>)만 기다려 주고 돌아와요. 곧이어 JVM이 끝나서 <span id="stopKept"></span>줄만 남았어요. 멈추지 않고 그냥 끝내면 <span id="exitKept"></span>줄이었어요. 장애 직전 마지막 로그가 이렇게 사라져요. <a href="../deploy/visual.html">배포 생명주기 visual</a> · <a href="concept.md#4-비동기-큐가-찰-때--버리거나-막거나">노트 4절</a></p>
+</details>
+
+<!-- 3장 -->
+<h2 id="error" data-short="예외 로그"><span class="step">3장</span>스택 트레이스를 찍으면 몇 배일까요?</h2>
+<p>100단계 깊이에서 예외를 새로 만들고 로그를 찍었어요. 세 가지를 비교해요. 예외만 만들기, 메시지만 찍기(<code>e.getMessage()</code>), 스택까지 찍기(<code>log.error(msg, e)</code>)예요.</p>
+<figure>
+  <div id="bars3"></div>
+  <figcaption>op 하나의 시간. 막대 옆은 op 하나의 할당이에요. <span class="tag real">실측 · 5라운드</span></figcaption>
+</figure>
+<div class="reveal" id="r3">
+  <div class="kicker">스택까지 찍으면 메시지만 찍을 때보다 <span class="tag real">실측 · 5라운드 모두 같은 방향</span></div>
+  <div class="big"><span class="bad" id="r3v"></span></div>
+  <p data-verdict></p>
+</div>
+<p>문제는 곱셈이에요. 하류 서비스가 죽으면 에러가 몰리고, <b>그때</b> 요청마다 스택이 찍혀요. 재시도 루프 안에서 매번 찍으면 시도 횟수만큼 또 곱해져요. 평소에 없던 CPU와 할당이 장애가 난 바로 그 순간에 생겨요.</p>
+<p class="small muted"><b>실무에서는</b> — 같은 예외는 첫 번째만 스택을 찍고 나머지는 메시지만 찍어요. 이 값은 스택 깊이에 비례해요(100단계는 이 실험이 고른 값이에요). <a href="concept.md#5-예외-로그--스택-트레이스-한-번">노트 5절</a></p>
+
+<!-- 4장 -->
+<h2 id="metric" data-short="메트릭"><span class="step">4장</span>메트릭 기록, 무엇이 비쌀까요?</h2>
+<p>Prometheus 레지스트리에 Timer를 기록해요. 태그는 Spring MVC 모양(<code>method · uri · status · outcome · exception</code>)이에요.</p>
+<h3><span class="step">질문</span></h3>
+<p>스레드 하나가 기록할 때, 아래 중 가장 비싼 건 어느 걸까요?</p>
+<div class="choices" id="p4">
+  <button data-v="hist">히스토그램 칸을 켠 Timer — 칸이 수십 개니까요</button>
+  <button data-v="pct">서버 안 백분위수를 켠 Timer — 계산을 하니까요</button>
+  <button data-v="lookup">매번 이름 + 태그로 찾아서 기록 — 찾기니까요</button>
+</div>
+<p class="readout" id="p4n">하나를 골라 두면, 뒤에서 실제 결과와 비교해 드려요.</p>
+<div class="seg" id="seg4">
+  <button data-v="1" aria-pressed="true">스레드 1개</button>
+  <button data-v="4">스레드 4개</button>
+</div>
+<figure>
+  <div id="bars4"></div>
+  <figcaption>기록 한 번(ns). 스레드 4개는 4개가 쉬지 않고 같은 Timer에 기록할 때 스레드 하나가 쓴 시간이에요(실제 서버보다 훨씬 많이 부딪치는 극단이에요). "매번 찾기"의 4스레드 값은 확인 실험에서 따로 쟀어요. <span class="tag real">실측 · 5라운드</span></figcaption>
+</figure>
+<div class="reveal" id="r4">
+  <div class="kicker">스레드 1개에서 가장 비싼 것 · 스레드 4개에서 가장 비싼 것 <span class="tag real">실측</span></div>
+  <div class="big"><span id="r4v"></span></div>
+  <p data-verdict></p>
+</div>
+<p><b>기록 자체는 싸요.</b> 미리 만들어 둔 Timer에 값을 넣는 건 <span id="timer1"></span>, 할당 0이에요. 비싼 건 <b>찾기</b>(태그 객체를 만들고 정렬해서 찾기)와 <b>서버 안 백분위수</b>예요. 백분위수는 스레드가 늘면 같은 버퍼를 두고 다퉈서 크게 뛰어요.</p>
+<p>카디널리티 상한 필터(<code>maximumAllowableTags</code>)를 걸어 두고 <b>막힌 값</b>으로 찾으면, 스레드 4개에서 허용된 값으로 찾을 때의 약 2배(<span id="deny4"></span>)가 들었어요. 막힌 미터는 기억해 두지 않아서 매번 처음부터 찾거든요.</p>
+<p class="small muted"><b>실무에서는</b> — 미터는 필드에 한 번 만들어 두고 써요. 서버 안 백분위수 대신 히스토그램 칸을 써요(서버끼리 합칠 수도 있어요). <a href="../latency/visual.html">지연 측정 visual</a> · <a href="concept.md#6-메트릭-기록--찾는-값과-기록하는-값">노트 6절</a></p>
+
+<!-- 5장 -->
+<h2 id="card" data-short="카디널리티"><span class="step">5장</span>태그에 사용자 id를 넣으면요?</h2>
+<p><b>이름 + 태그 값 조합 하나가 시계열 하나</b>예요. <code>status</code> 태그는 값이 수십 가지지만, <code>user</code> 태그는 사용자 수만큼이에요. 한 태그가 가질 수 있는 값의 가짓수를 <b>카디널리티</b>라고 해요.</p>
+<h3><span class="step">질문</span></h3>
+<p>Timer에 <code>user</code> 태그를 붙이고 히스토그램 칸도 켰어요. 사용자 1만 명이면 힙이 얼마나 늘까요?</p>
+<div class="choices" id="p5">
+  <button data-v="1">약 1MB — 숫자 몇 개씩이니까요</button>
+  <button data-v="10">약 10MB</button>
+  <button data-v="100">100MB 넘게</button>
+</div>
+<p class="readout" id="p5n">하나를 골라 두면, 뒤에서 실제 결과와 비교해 드려요.</p>
+<div class="reveal" id="r5">
+  <div class="kicker">사용자 1만 명 + 히스토그램, 힙 증가 · Prometheus 긁기 한 번 <span class="tag real">실측 · 3회</span></div>
+  <div class="big"><span class="bad" id="r5v"></span></div>
+  <p data-verdict></p>
+</div>
+<figure>
+  <div id="bars5"></div>
+  <figcaption>Prometheus가 <code>/actuator/prometheus</code>를 한 번 긁을 때 걸린 시간(10번 중앙값). 로그 눈금이에요. <span class="tag real">실측 · 3회</span></figcaption>
+</figure>
+<p>요청 하나의 기록 비용은 거의 그대로예요. 문제는 <b>늘 붙어 있는 메모리</b>와 <b>긁을 때의 몰림</b>이에요. 그래서 부하 테스트에서는 잘 안 보이고, 사용자가 쌓이는 운영에서 천천히 커져요.</p>
+
+<h3><span class="step">직접 해 보기</span>사용자 수와 히스토그램</h3>
+<p class="sentence">사용자 <span class="knob" id="kU" data-values="100,1000,5000,10000,50000,100000">10000</span>명, 히스토그램 <span class="knob" id="kH" data-values="0,1">1</span>이면</p>
+<p class="formula" id="calc5"></p>
+<p class="verdict" id="calc5V"></p>
+<p class="small muted">시계열 하나에 히스토그램 없이 약 1.3KB · 있으면 약 13KB(사용자 1만 명 실측에서 기준 2.8MB를 빼고 나눈 값), 긁기 응답은 시계열 하나에 3줄 · 72줄이에요. 줄 수와 응답 크기는 산수라 어떤 기계에서도 같아요. 힙은 이 맥의 값이에요. <span class="tag calc">계산</span></p>
+<details><summary>숫자 표 · 막는 법</summary>
+  <table id="t5"></table>
+  <p>Spring MVC의 <code>uri</code> 태그는 <b>템플릿</b>(<code>/orders/{id}</code>)이라 안전해요. 위험한 건 사람이 직접 붙인 태그예요. 사용자 id · 원래 경로 · 예외 메시지 · 요청 id 같은 거요.</p>
+  <p><code>MeterFilter.maximumAllowableTags</code>로 상한을 걸 수 있어요. 표의 마지막 줄은 1만 명을 시도했지만 100개에서 멈췄어요. 넘친 값의 기록은 버려지니, 상한은 울타리로 두고 설계에서 먼저 줄여요. <a href="concept.md#7-카디널리티--태그-하나가-메모리를-정한다">노트 7절</a></p>
+</details>
+
+<!-- 6장 -->
+<h2 id="trace" data-short="트레이싱"><span class="step">6장</span>샘플링 10%면 비용도 10%일까요?</h2>
+<p><b>스팬</b>은 요청 안의 한 구간(시작 · 끝 · 부모)이에요. 모든 요청을 기록하면 비싸서 일부만 기록하는데, 이걸 <b>샘플링</b>이라고 해요. Spring Boot의 기본은 10%예요.</p>
+<h3><span class="step">질문</span></h3>
+<p>샘플링되지 <b>않은</b> 요청 90%는 트레이싱 비용을 얼마나 낼까요?</p>
+<div class="choices" id="p6">
+  <button data-v="zero">0 — 기록을 안 하니까요</button>
+  <button data-v="some">조금 — 그래도 trace id는 만들어요</button>
+  <button data-v="same">샘플링된 요청과 똑같이요</button>
+</div>
+<p class="readout" id="p6n">하나를 골라 두면, 뒤에서 실제 결과와 비교해 드려요.</p>
+<div class="reveal" id="r6">
+  <div class="kicker">샘플링하지 않은 요청이 메트릭만 쓸 때보다 더 내는 시간 <span class="tag real">실측 · 5라운드 모두 같은 방향</span></div>
+  <div class="big"><span id="r6v"></span></div>
+  <p data-verdict></p>
+</div>
+<figure>
+  <div id="bars6"></div>
+  <figcaption>요청 하나 = Observation 하나에 쓴 CPU. 진한 부분은 요청 스레드, 옅은 부분은 다른 스레드(스팬을 JSON으로 만들어 보내는 리포터)예요. 수집기가 꺼지면 리포터가 보낼 때마다 실패를 처리하느라 더 써요. <span class="tag real">실측 · 5라운드 중앙값</span></figcaption>
+</figure>
+<p>샘플링과 상관없이 trace id 만들기 · 컨텍스트 열고 닫기 · MDC에 traceId 넣기를 해요. 그래서 10% 샘플링의 비용은 10%가 아니에요.</p>
+<p class="formula" id="calc6"></p>
+
+<h3><span class="step">비교</span>수집기가 죽으면요?</h3>
+<div class="multiples cols-2">
+  <figure>
+    <h3>수집기 정상</h3>
+    <p class="sub">샘플링 100%</p>
+    <div class="result"><div><strong id="m6a"></strong>요청 하나 <span class="tag real">실측</span></div></div>
+    <p class="cost">스팬은 리포터가 1초마다 모아 보내요.</p>
+  </figure>
+  <figure>
+    <h3>수집기 꺼짐</h3>
+    <p class="sub">보낼 때마다 연결 거부</p>
+    <div class="result"><div><strong id="m6b"></strong>요청 하나 <span class="tag real">실측</span></div></div>
+    <p class="cost"><b>대가</b> — 요청 쪽 시간은 차이를 구분할 수 없었어요(−67ns). 대신 스팬은 <b>전부</b> 버려졌고, 경고는 처음 한 번뿐이었어요.</p>
+  </figure>
+</div>
+<p class="small muted"><b>실무에서는</b> — 수집기 주소를 꼭 명시해요. Boot의 기본 주소 <code>localhost:9411</code>에 아무것도 없으면 스팬이 전부 버려져요. 경고는 처음 한 번만 남고, 앱은 아무 일 없다는 듯 돌아가요. <a href="concept.md#8-트레이싱--스팬-하나와-샘플링">노트 8절</a></p>
+
+<!-- 7장 -->
+<h2 id="app" data-short="실제 앱"><span class="step">7장</span>실제 앱에 로그 두 줄을 넣으면요?</h2>
+<p>작은 Spring Boot 앱의 <code>GET /orders/{id}</code>는 약 50µs짜리 계산을 해요. 여기에 요청마다 INFO 두 줄(Boot 기본 콘솔 어펜더, 동기)을 넣었어요. 앱의 stdout은 파일로 받았어요.</p>
+<h3><span class="step">질문</span></h3>
+<p>1장에서 한 줄이 약 5 ~ 6µs였어요. 두 줄이면 11 ~ 12µs예요. 연결 16개로 최대한 몰아붙이면 초당 처리량은 얼마나 줄까요?</p>
+<div class="choices" id="p7">
+  <button data-v="little">10%쯤 — 12µs는 작으니까요</button>
+  <button data-v="quarter">25%쯤</button>
+  <button data-v="half">절반 넘게</button>
+</div>
+<p class="readout" id="p7n">하나를 골라 두면, 뒤에서 실제 결과와 비교해 드려요.</p>
+<div class="reveal" id="r7">
+  <div class="kicker">포화 처리량, 로그 없음 → 동기 로그 2줄 (건/초) <span class="tag real">실측 · 3라운드 중앙값</span></div>
+  <div class="big"><span class="bad" id="r7v"></span></div>
+  <p data-verdict></p>
+</div>
+<figure>
+  <div id="bars7"></div>
+  <figcaption>닫힌 루프(연결 16개, 6초)로 잰 포화 처리량. 부하기도 같은 맥에서 돌아서 절대값보다 차이를 봐요. <span class="tag real">실측 · 3라운드</span></figcaption>
+</figure>
+<p>처음엔 어펜더 <b>잠금</b> 때문이라고 봤는데, 확인 실험에서 앱의 stdout을 버려 보니(<code>/dev/null</code>) 처리량이 <b>3.5만 건/초</b>로 올라왔어요. 깎인 몫의 대부분은 <b>파일에 쓰는 길</b>이었어요. 비동기 기본값으로 바꾸면 4.05만으로 거의 돌아오지만, 드문드문 올 때는 CPU를 오히려 더 썼어요(일꾼을 깨우고 재우는 비용으로 보여요 <span class="tag guess">추정</span>).</p>
+
+<h3><span class="step">원리</span>가끔 오는 20ms</h3>
+<p>초당 5,000건으로 고정해 보내면 로그를 쓰는 조건에서만 p99.9가 가끔 6 ~ 19ms로 튀었어요. 그래서 파일 쓰기 하나하나를 따로 재 봤어요. 초당 1만 줄을 30초 동안이요.</p>
+<div class="multiples cols-2">
+  <figure>
+    <h3>파일</h3>
+    <p class="sub">30만 줄 · 4라운드</p>
+    <div class="result"><div><strong id="m7a"></strong>4라운드 중 가장 오래 막힌 한 줄 <span class="tag real">실측</span></div></div>
+    <p class="cost">p50은 <span id="m7aP50"></span>인데, 30초마다 10ms 넘게 막힌 줄이 2 ~ 6번 있었어요.</p>
+  </figure>
+  <figure>
+    <h3><code>/dev/null</code></h3>
+    <p class="sub">같은 설정, 디스크만 뺌</p>
+    <div class="result"><div><strong id="m7b"></strong>4라운드 중 가장 오래 막힌 한 줄 <span class="tag real">실측</span></div></div>
+    <p class="cost">10ms 넘은 줄은 없었어요.</p>
+  </figure>
+</div>
+<p>동기 어펜더는 잠금을 쥔 채 <code>write</code>를 해요. 막힌 동안 다른 요청들도 줄을 서요. 다만 막힘의 <b>빈도</b>는 믿기 어려워요. 처음 쟀을 때는 90초에 2번이었는데, 수 GB를 쓰고 지운 직후에 다시 재니 120초에 18번이었어요.</p>
+<p class="formula">L ms 막힘 한 번에 걸리는 요청 = 초당 5,000건 × L ms, 그 지연은 <b>L ms부터 0ms까지</b> 고르게 퍼짐 <span class="tag calc">계산</span></p>
+<p>20초면 10만 건이고, p99.9는 그중 100번째로 느린 값이에요. 막힘 동안 1ms마다 5건씩 들어오니, 100번째는 막힘이 끝나기 20ms 전에 들어온 요청이에요. 그래서 막힘 한 번이면 <b>p99.9 ≈ L − 20ms</b>예요. 20ms 막힘 한 번으로는 p99.9가 거의 안 움직여요. p99.9가 10ms를 넘으려면 30ms 넘는 막힘이나 여러 번의 막힘이 있어야 해요. 확인 실험에서 5ms 넘은 요청을 세 보니, 동기 로그에서만 4라운드 중 3라운드에 142 · 145 · 153건이 나왔고 stdout을 버리거나 비동기로 바꾸면 사라졌어요.</p>
+
+<h3><span class="step">비교</span>요청 하나에 드는 CPU</h3>
+<figure>
+  <div id="bars7b"></div>
+  <figcaption>초당 5,000건으로 20초 보낼 때, 요청 하나에 앱의 자바 스레드들이 쓴 CPU(µs). 요청의 일 자체가 약 50µs예요. 처음 실행(워밍업 20초)의 값이라, 관측 몫이 실제보다 커 보여요(아래). <span class="tag real">실측 · 3라운드</span></figcaption>
+</figure>
+<p>처음엔 <b>Boot가 기본으로 켜 두는 요청 관측</b>이 약 26µs로 나왔어요. 그런데 워밍업을 60초로 늘려 다시 재니 <b>약 9µs</b>였어요. 처음 값의 대부분은 JIT 컴파일이 덜 끝난 몫이었어요. 그래도 4장의 반복문 값(0.9µs)의 약 10배예요. 로그 2줄은 +34µs였는데, stdout을 버리면 +12µs로 반복문 값(5.4µs × 2)과 거의 같았어요. 반복문은 Boot가 하는 일의 일부만 했어요. Boot는 태그 5개와 요청 주소를 꺼내고, 필터를 거치고, 요청마다 새 객체를 만들어요. 반복문 안에서는 같은 데이터가 캐시에 남아 있기도 하고요. 그래서 <b>반복문 값은 하한</b>이에요. 관측과 로그 2줄을 합친 약 44µs는, 일이 50µs인 요청이면 일만큼이고 5ms인 요청이면 1% 남짓이에요. 그래서 비율보다 <b>요청당 µs</b>로 말해요.</p>
+<details><summary>조건 · 지연 표 · 확인 실험</summary>
+  <table id="t7"></table>
+  <p id="noltt"></p>
+  <p>Boot 기본 관측을 끈 조건(관측 꺼짐)은 프로퍼티 <code>management.observations.enable.http.server.requests=false</code>로 만들었어요. 트레이싱은 로그 줄을 요청당 104바이트 늘렸어요(줄마다 traceId · spanId). 10%에서도 똑같이 늘어요. 모든 요청에 trace id가 있으니까요. <a href="concept.md#9-실제-앱에서--spring-boot에-부하를-걸면">노트 9절</a></p>
+</details>
+
+<!-- 정리 -->
+<h2 id="end" data-short="정리"><span class="step">정리</span>세 줄로</h2>
+<ul class="take">
+  <li><b>비용은 기본값이 정해요.</b> 비동기 로그는 기본으로 INFO를 조용히 버리고, 버리지 않게 하면 한꺼번에 막혀요. 버릴지 막을지는 팀이 정할 일이에요.</li>
+  <li><b>요청당보다 "늘 붙어 있는 것"이 커요.</b> 태그 하나의 카디널리티가 힙과 긁기 시간을 정하고, 동기 로그의 잠금이 처리량을 정해요.</li>
+  <li><b>반복문 값은 하한이에요.</b> 실제 앱의 관측은 약 10배, 동기 로그는 약 3배였어요. 비율 말고 요청당 µs로 재요.</li>
+</ul>
+<details><summary>그림이 보여 주는 것과 안 보여 주는 것</summary>
+  <p>결론에 쓰는 숫자는 <span class="tag real">실측</span> 표시가 붙은 것뿐이에요.</p>
+  <ul>
+    <li><b>1 · 3 · 4 · 6장</b> — 반복문으로 잰 값이에요. 같은 코드가 실제 요청 안에서는 더 비싸요(7장).</li>
+    <li><b>2장</b> — 일꾼을 일부러 느리게(한 줄 20µs) 만든 실험이에요. 남는 줄 수 · 막히는 시간은 속도와 큐 크기로 정해지는 산수이고, 실측은 그 산수가 맞는지 확인한 거예요.</li>
+    <li><b>5장 계산</b> — 시계열 하나의 힙은 이 맥 · 이 버전의 값이에요. 줄 수 · 응답 크기는 어디서나 같아요.</li>
+    <li><b>7장</b> — 부하기가 같은 맥에서 돌아요. 20ms 막힘은 macOS(APFS)에서 본 거예요. 리눅스 · 컨테이너 로그 드라이버에서는 빈도와 길이가 다를 거예요.</li>
+  </ul>
+</details>
+<details><summary>실험 환경 · 출처</summary>
+  <p>MacBook Pro 2018 (Intel i5-8259U 4코어 8스레드, RAM 8GB, macOS 15.8.3, 전원 연결) · JDK 21.0.10 (Corretto) · Spring Boot 3.5.15 · Tomcat 10.1.55 · logback 1.5.34 · Micrometer 1.15.12 · Micrometer Tracing 1.5.12 · Brave 6.1.0 · Zipkin Reporter 3.5.3. 측정일 2026-12-15. 반복: 1 · 3 · 4 · 6장 5라운드, 2 · 5장 3회, 7장 3라운드(확인 실험 4라운드).</p>
+  <p>기본값은 모두 라이브러리 소스에서 확인했어요. 소스 근거와 문헌은 <a href="concept.md#12-참고-자료">노트 12절</a>에 있어요. 검토 기록은 <a href="review.md">review.md</a>예요.</p>
+</details>
+<div class="links"><a class="chip" href="concept.md">노트 본문 (concept)</a><a class="chip" href="runbook.md">실험 따라 하기 (runbook)</a></div>
+</main>
+<script src="../../visual-kit/kit.js"></script>
+<script>
+'use strict';
+// -- 실측 (concept.md · runbook.md 원본 출력) --
+const M = {
+  line: { // 노트 3절: ns/op [중앙, 최소, 최대]
+    rows: [
+      ['꺼진 DEBUG, {}', 3.9, 3.9, 4.3, 'ok'],
+      ['꺼진 DEBUG, 문자열 +', 59, 58, 62, 'wait'],
+      ['INFO, 8KB 버퍼', 711, 691, 717, 'c2'],
+      ['INFO, stdout 파이프', 1756, 1722, 1787, 'c2'],
+      ['INFO, 동기 파일 (기본)', 6041, 4418, 6179, 'c1'],
+      ['INFO, 동기 + %L', 13591, 13465, 13861, 'bad'],
+    ],
+    table: [ // 조건, ns/op, 할당 B (부른 / 전체), CPU ns (부른 / 전체)
+      ['꺼진 DEBUG, {}', '3.9', '0 / 0', '4 / 4'],
+      ['꺼진 DEBUG, 문자열 +', '59', '160 / 160', '59 / 61'],
+      ['INFO, 동기 파일', '6,041', '1,290 / 1,290', '5,410 / 5,496'],
+      ['INFO, 8KB 버퍼', '711', '1,288 / 1,288', '707 / 731'],
+      ['INFO, stdout 파이프', '1,756', '1,288 / 1,288', '1,739 / 1,791'],
+      ['INFO, 동기 + %L', '13,591', '3,557 / 3,557', '13,786 / 13,915'],
+      ['INFO, 비동기 (버리지 않게)', '3,995', '688 / 1,331', '410 / 4,890'],
+      ['INFO, 비동기 + %L', '10,358', '688 / 3,003', '434 / 11,322'],
+      ['INFO, 동기 파일 · 4스레드', '27,464', '— / 1,296', '— / 10,668'],
+    ],
+    callerDelta: 7729, callerAsyncDelta: 6507, sync4: 27464,
+  },
+  queue: { // 노트 4절: 3회 범위
+    dflt: { info: [38729, 38969], med: 38755 },
+    thr0: { info: 90000, sec: 2.04, lateP50s: 0.52, lateMaxS: 1.04 },
+    never: { info: [33952, 38895], med: 38760 },
+    p: { // 호출 시간 (µs) 3회 중앙값: p50, p99, p99.9
+      dflt: [0.24, 2.83, 14.6], thr0: [0.26, 3.41, 5124],
+    },
+    table: [ // 조건, 남은 INFO, 남은 WARN, 걸린 시간, 호출 p99.9, 지각 최대
+      ['기본 (큐 256)', '38,729 ~ 38,969', '10,000', '1.00초', '14 ~ 15µs', '3.5 ~ 3.7ms'],
+      ['neverBlock', '33,952 ~ 38,895', '9,043 ~ 9,987', '1.00초', '15 ~ 16µs', '3.6 ~ 56ms'],
+      ['큐 8192', '46,220 ~ 48,963', '10,000', '1.00초', '6 ~ 12µs', '4.2 ~ 5.4ms'],
+      ['버리지 않게', '90,000', '10,000', '2.04 ~ 2.05초', '5.1ms', '1.04초'],
+    ],
+    stop: [2088, 2100], exit: [74, 85],
+  },
+  err: [ // 노트 5절: 조건, ns, 할당 B
+    ['예외만 만들기', 4494, 2792],
+    ['+ 메시지만 찍기', 9760, 3900],
+    ['+ 스택까지 찍기', 48602, 95355],
+  ],
+  errDelta: 38842,
+  metric: { // 노트 6절: 조건, 1스레드 ns, 4스레드 ns (없으면 null)
+    rows: [
+      ['Counter', 10.2, null],
+      ['Timer (만들어 둔 것)', 51, 58.5],
+      ['+ 시계 두 번 읽기', 113, null],
+      ['+ 히스토그램 칸', 104, 257],
+      ['+ 서버 안 백분위수', 196, 1319],
+      ['매번 찾아서 기록', 243, 269], // 4스레드 값은 확인 실험(runbook 10-4)
+    ],
+  },
+  card: { // 노트 7절: 조건, 시계열, 응답, 긁기 ms, 긁기 할당 MB, 힙 MB (3회 중앙값)
+    rows: [
+      ['사용자 10', 10, '4KB', 1.59, 0.09, 2.77],
+      ['사용자 1,000', 1000, '394KB', 15.5, 7.31, 4.07],
+      ['사용자 10,000', 10000, '4.0MB', 120.4, 66.6, 16.06],
+      ['사용자 10 + 히스토그램', 10, '105KB', 2.99, 0.65, 2.93],
+      ['사용자 1,000 + 히스토그램', 1000, '10.6MB', 121.2, 70.4, 16.68],
+      ['사용자 10,000 + 히스토그램', 10000, '107MB', 1051, 635.5, 132.64],
+      ['1만 시도, 100명까지만', 100, '39KB', 3.67, 0.79, 2.90],
+    ],
+    base: 2.8, perSeries: 1.33, perSeriesHist: 12.98, // KB (계산)
+    linesPer: 3, linesPerHist: 72, bytesPerLine: 132, bytesPerLineHist: 148,
+  },
+  trace: { // 노트 8절: 조건, ns/op, CPU ns 부른 스레드, CPU ns 전체
+    rows: [
+      ['NOOP', 19.2, 19.5, 20.3],
+      ['메트릭만', 915, 907, 960],
+      ['+ 트레이싱, 샘플링 안 함', 1567, 1557, 1634],
+      ['+ 트레이싱, 샘플링 함', 2364, 2134, 4783],
+      ['샘플링 함, 수집기 꺼짐', 2370, 2187, 6206],
+    ],
+    neverDelta: 652, alwaysCpu: 2.6,
+  },
+  app: { // 노트 9절: 조건, 앱 CPU µs, 포화 건/초 (3라운드 중앙값)
+    rows: [
+      ['관측 0', 126.1, 45717],
+      ['Boot 기본 (base)', 153.9, 42204],
+      ['+ 로그 2줄, 동기', 164.5, 19666],
+      ['+ 로그 2줄, 비동기', 191.3, 30569],
+      ['+ 로그 2줄 + 트레이싱 10%', 173.9, 18657],
+      ['+ 로그 2줄 + 트레이싱 100%', 198.9, 18422],
+    ],
+    table: [ // 조건, 앱 CPU, p50, p99, p99.9 라운드별, 포화
+      ['관측 0', '126.1', '0.121', '0.242', '0.32 · 1.13 · 0.34', '45,717'],
+      ['Boot 기본', '153.9', '0.127', '0.301', '0.35 ~ 0.47 (6번)', '42,204'],
+      ['로그 2줄, 동기', '164.5', '0.153', '0.288', '0.41 · 6.62 · 0.55', '19,666'],
+      ['로그 2줄, 비동기', '191.3', '0.141', '0.299', '0.39 · 0.37 · 9.84', '30,569'],
+      ['+ 트레이싱 10%', '173.9', '0.159', '0.321', '1.79 · 10.11 · 18.61', '18,657'],
+      ['+ 트레이싱 100%', '198.9', '0.163', '0.340', '15.33 · 0.51 · 18.20', '18,422'],
+      ['기본 + 1초마다 긁기', '163.8', '0.128', '0.344', '0.95 · 1.58 · 0.50', '41,346'],
+    ],
+    stall: { file: { maxMs: 54.3, p50: 4.3 }, nul: { maxMs: 2.8 } }, // 확인 실험 다시 돌린 것(4라운드)
+    noltt: '<b>확인 실험</b> — 워밍업 20초 그대로 관측 끔 조건을 4라운드 다시 재면 −26.4µs로 같았어요. 워밍업을 60초로 늘리자 −9.3µs가 됐어요(4라운드 모두 같은 방향). 처음의 26µs는 기준 조건의 JIT가 덜 끝난 몫이 컸던 거예요. stdout을 버린 로그 2줄은 +11.7µs, 비동기 기본값은 +42.1µs였어요. <span class="tag real">실측 · 4라운드</span>',
+  },
+};
+const $ = Kit.$;
+const $$ = Kit.$$;
+function table(sel, head, rows) {
+  $(sel).innerHTML = '<thead><tr>' + head.map((h, i) => `<th${i ? ' class="r"' : ''}>${h}</th>`).join('') + '</tr></thead><tbody>'
+    + rows.map((r) => '<tr>' + r.map((c, i) => `<td${i ? ' class="r"' : ''}>${c}</td>`).join('') + '</tr>').join('') + '</tbody>';
+}
+const ns = (v) => (v >= 1000 ? `${Kit.num(v / 1000, 1)}µs` : `${Kit.num(v, v < 10 ? 1 : 0)}ns`);
+
+// ---------- 1장 ----------
+const L = M.line;
+const q1 = Kit.predict('#p1', { answer: 'us', note: '#p1n', picked: '좋아요. 결과를 열어 볼게요.' });
+$$('#p1 button').forEach((b) => b.addEventListener('click', () => q1.reveal('#r1', '몇 µs예요. 글자를 만드는 일은 0.7µs뿐이고, 나머지는 줄마다 하는 <code>write</code> 시스템 콜이에요. 디스크까지 보내는 <code>fsync</code>는 하지 않아요.')));
+$('#r1v').textContent = ns(L.rows[4][1]);
+Kit.bars('#bars1', L.rows.map(([label, v, lo, hi, color]) => ({ label, value: v, lo, hi, color, text: ns(v), hl: color === 'c1' })), { log: true, min: 1, max: 20000 });
+$('#buf1').textContent = ns(L.rows[2][1]);
+$('#callerX').textContent = `${ns(L.rows[5][1])} (+${ns(L.callerDelta)})`;
+$('#callerAsync').textContent = ns(L.callerAsyncDelta);
+$('#qmark').textContent = '... INFO 12345 --- [main] c.e.shop.order.OrderService : order 100007 paid ... ?.?:?';
+$('#sync4').textContent = ns(L.sync4);
+table('#t1', ['조건 (5라운드 중앙값)', 'ns/op', '할당 B 부른 / 전체', 'CPU ns 부른 / 전체'], L.table);
+
+// ---------- 2장 ----------
+const Q = M.queue;
+const q2 = Kit.predict('#p2', { answer: 'silent', note: '#p2n', picked: '좋아요. 결과를 열어 볼게요.' });
+$$('#p2 button').forEach((b) => b.addEventListener('click', () => q2.reveal('#r2', '57%를 <b>경고 없이</b> 버렸어요. 큐가 80% 넘게 차 있는 동안 INFO는 큐에 들어가지도 않아요. 버린 수를 세는 곳도 없어요. 남은 수는 일꾼이 1초에 쓸 수 있는 만큼이에요.')));
+$('#r2v').textContent = `${Kit.num(Q.dflt.med)} / 90,000`;
+$('#m2a').textContent = `${Kit.num(Q.dflt.med)} / 9만`;
+$('#m2b').textContent = '9만 / 9만';
+$('#m2bSec').textContent = `${Q.thr0.sec}초`;
+$('#m2c').textContent = `${Kit.num(Q.never.med)} / 9만`;
+const us = (v) => (v >= 1000 ? `${Kit.num(v / 1000, 1)}ms` : `${Kit.num(v, v < 1 ? 2 : 1)}µs`);
+Kit.bars('#bars2', [
+  { label: '기본값 · p50', value: Q.p.dflt[0], color: 'quiet', text: us(Q.p.dflt[0]) },
+  { label: '기본값 · p99', value: Q.p.dflt[1], color: 'quiet', text: us(Q.p.dflt[1]) },
+  { label: '기본값 · p99.9', value: Q.p.dflt[2], color: 'quiet', text: us(Q.p.dflt[2]) },
+  { label: '버리지 않게 · p50', value: Q.p.thr0[0], color: 'wait', text: us(Q.p.thr0[0]) },
+  { label: '버리지 않게 · p99', value: Q.p.thr0[1], color: 'wait', text: us(Q.p.thr0[1]) },
+  { label: '버리지 않게 · p99.9', value: Q.p.thr0[2], color: 'bad', text: us(Q.p.thr0[2]), hl: true },
+], { log: true, min: 0.1, max: 10000 });
+table('#t2', ['조건 (3회)', '남은 INFO', '남은 WARN', '걸린 시간', '호출 p99.9', '지각 최대'], Q.table);
+$('#m2late').textContent = `${Q.thr0.lateP50s}초`;
+$('#m2lateMax').textContent = `${Q.thr0.lateMaxS}초`;
+$('#stopKept').textContent = `${Kit.num(Q.stop[0])} ~ ${Kit.num(Q.stop[1])}`;
+$('#exitKept').textContent = `${Q.exit[0]} ~ ${Q.exit[1]}`;
+
+// ---------- 3장 ----------
+Kit.bars('#bars3', M.err.map(([label, v, b], i) => ({ label, value: v, color: i === 2 ? 'bad' : i ? 'c1' : 'quiet', text: `${ns(v)} · ${Kit.num(b / 1000, 1)}KB`, hl: i === 2 })), { max: 50000 });
+$('#r3v').textContent = `+${ns(M.errDelta)}`;
+$('#r3 [data-verdict]').innerHTML = '로그가 한 줄에서 100줄 넘게 늘고, op 하나에 95KB를 할당해요. 그 할당 때문에 Young GC가 op 백만 번에 288번 났어요.';
+Kit.reveal('#r3');
+
+// ---------- 4장 ----------
+const MT = M.metric;
+$('#deny4').textContent = '356ns → 696ns';
+let thr4 = '1';
+const bars4 = Kit.bars('#bars4', rows4(), { log: true, min: 1, max: 2000 });
+function rows4() {
+  return MT.rows.filter((r) => thr4 === '1' || r[2] != null).map(([label, a, b]) => {
+    const v = thr4 === '1' ? a : b;
+    return { label, value: v, color: v > 500 ? 'bad' : v > 150 ? 'wait' : 'c1', text: ns(v), hl: v > 200 };
+  });
+}
+Kit.seg('#seg4', { onChange(v) { thr4 = v; bars4.update(rows4()); } });
+const q4 = Kit.predict('#p4', { answer: 'lookup', note: '#p4n', picked: '좋아요. 결과를 열어 볼게요.' });
+$$('#p4 button').forEach((b) => b.addEventListener('click', () => q4.reveal('#r4', '스레드 1개에서는 <b>매번 찾기</b>(243ns)가, 스레드 4개에서는 <b>서버 안 백분위수</b>(1.3µs)가 가장 비쌌어요. 둘 다 "찾기 · 다투기"지, 숫자를 더하는 일이 아니에요.')));
+$('#r4v').textContent = `${ns(MT.rows[5][1])} · ${ns(MT.rows[4][2])}`;
+$('#timer1').textContent = ns(MT.rows[1][1]);
+
+// ---------- 5장 ----------
+const CD = M.card;
+const q5 = Kit.predict('#p5', { answer: '100', note: '#p5n', picked: '좋아요. 결과를 열어 볼게요.' });
+$$('#p5 button').forEach((b) => b.addEventListener('click', () => q5.reveal('#r5', '힙이 133MB 늘었어요. 그리고 Prometheus가 한 번 긁을 때마다 <b>1초</b>가 걸리고 107MB짜리 응답을 만들어요. 그 한 번에 636MB를 할당해요(이 실험의 힙 512MB보다 커요).')));
+$('#r5v').textContent = '+133MB · 1.05초';
+Kit.bars('#bars5', CD.rows.map(([label, , resp, ms]) => ({ label, sub: `응답 ${resp}`, value: ms, color: ms > 500 ? 'bad' : ms > 50 ? 'wait' : 'c1', text: ms >= 1000 ? `${Kit.num(ms / 1000, 2)}초` : `${Kit.num(ms, ms < 10 ? 1 : 0)}ms`, hl: ms > 500 })), { log: true, min: 1, max: 2000 });
+table('#t5', ['조건 (3회 중앙값)', '시계열', '긁기 응답', '긁기 ms', '긁기 할당 MB', '힙 증가 MB'], CD.rows.map((r) => [r[0], Kit.num(r[1]), r[2], Kit.num(r[3], 1), Kit.num(r[4], 1), Kit.num(r[5], 1)]));
+const kU = Kit.knob('#kU', { onChange: calc5, format: (v) => Kit.num(v) });
+const kH = Kit.knob('#kH', { onChange: calc5, format: (v) => (v ? '켬' : '끔') });
+function calc5() {
+  const n = kU.value;
+  const h = kH.value === 1;
+  const heap = CD.base + n * (h ? CD.perSeriesHist : CD.perSeries) / 1000;
+  const lines = n * (h ? CD.linesPerHist : CD.linesPer);
+  const mb = lines * (h ? CD.bytesPerLineHist : CD.bytesPerLine) / 1e6;
+  $('#calc5').innerHTML = `시계열 <b>${Kit.num(n)}</b>개 · 힙 약 <b class="${heap > 100 ? 'bad' : ''}">${Kit.num(heap, 0)}MB</b> · 긁기 응답 ${Kit.num(lines)}줄, 약 <b class="${mb > 50 ? 'bad' : ''}">${Kit.num(mb, mb < 1 ? 2 : 0)}MB</b>`;
+  $('#calc5V').innerHTML = mb > 50
+    ? 'Prometheus가 15초마다 이만큼을 받아 가요. 긁을 때마다 CPU 하나를 1초 가까이 쓰고 GC를 몰아서 일으켜요.'
+    : mb > 5 ? '긁기 한 번이 100ms를 넘기 시작하는 크기예요(실측 4MB에서 120ms).' : '이 정도면 긁기 부담은 작아요.';
+}
+calc5();
+
+// ---------- 6장 ----------
+const T = M.trace;
+const q6 = Kit.predict('#p6', { answer: 'some', note: '#p6n', picked: '좋아요. 결과를 열어 볼게요.' });
+$$('#p6 button').forEach((b) => b.addEventListener('click', () => q6.reveal('#r6', '0이 아니에요. trace id 만들기 · 컨텍스트 열고 닫기 · MDC 넣고 빼기는 샘플링과 상관없이 해요. Boot 기본(10%)에서는 요청의 90%가 이 비용만 내요.')));
+$('#r6v').textContent = `+${ns(T.neverDelta)}`;
+Kit.bars('#bars6', T.rows.map(([label, , thr, cpu], i) => ({ label, parts: [{ value: thr, color: i === 4 ? 'bad' : 'c1' }, { value: Math.max(0, cpu - thr), color: 'quiet' }], text: cpu - thr > 500 ? `${ns(thr)} + ${ns(cpu - thr)}` : ns(thr), hl: i === 2 })), { max: 6500 });
+$('#calc6').innerHTML = `0.9 × ${ns(T.rows[2][1])} + 0.1 × (${ns(T.rows[3][1])} + 내보내기 ${T.alwaysCpu}µs) ≈ <b>1.9µs</b> (메트릭 0.9µs 포함) <span class="tag calc">계산</span>`;
+$('#m6a').textContent = ns(T.rows[3][1]);
+$('#m6b').textContent = ns(T.rows[4][1]);
+
+// ---------- 7장 ----------
+const A = M.app;
+const q7 = Kit.predict('#p7', { answer: 'half', note: '#p7n', picked: '좋아요. 결과를 열어 볼게요.' });
+$$('#p7 button').forEach((b) => b.addEventListener('click', () => q7.reveal('#r7', '절반 아래로 떨어졌어요. 3라운드 모두 같았고, 확인 실험 4라운드에서도 같았어요(4.35만 → 1.98만).')));
+$('#r7v').textContent = `${Kit.num(A.rows[1][2])} → ${Kit.num(A.rows[2][2])}`;
+Kit.bars('#bars7', A.rows.map(([label, , sat], i) => ({ label, value: sat, color: i < 2 ? 'ok' : sat < 25000 ? 'bad' : 'wait', text: Kit.num(sat), hl: i === 2 })), { max: 50000 });
+Kit.bars('#bars7b', A.rows.map(([label, cpu], i) => ({ label, value: cpu, color: i === 0 ? 'quiet' : i === 1 ? 'c1' : 'c2', text: `${Kit.num(cpu, 1)}µs`, hl: i === 1 })), { max: 220, ref: { value: 50, label: '일 50µs' } });
+$('#m7a').textContent = `${A.stall.file.maxMs}ms`;
+$('#m7aP50').textContent = `${A.stall.file.p50}µs`;
+$('#m7b').textContent = `${A.stall.nul.maxMs}ms`;
+table('#t7', ['조건 (3라운드)', '앱 CPU µs', 'p50 ms', 'p99 ms', 'p99.9 ms', '포화 건/초'], A.table);
+$('#noltt').innerHTML = A.noltt || '';
+</script>
+</body>
+</html>
