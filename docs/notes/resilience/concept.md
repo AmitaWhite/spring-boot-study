@@ -766,5 +766,5 @@ CLOSED ──(최근 20건 중 실패 ≥ 50%, 최소 10건)──▶ OPEN
 - [runbook.md](runbook.md) — 실험을 따라 하는 순서와 전체 출력
 - [visual.html](visual.html) — 그림으로 보기
 - [`notes/resilience` 코드](../../../src/main/java/com/example/demo/notes/resilience/README.md)
-- 이전 노트: [내구성과 fsync](../durability/concept.md) · 다음 노트: [측정을 믿을 수 있나](../latency/concept.md) — 꼬리 지연 · 조정된 누락 · 이용률의 벽 · 헤지 요청
+- 이전 노트: [스레드 모델](../thread-model/concept.md) · 다음 노트: [측정을 믿을 수 있나](../latency/concept.md) — 꼬리 지연 · 조정된 누락 · 이용률의 벽 · 헤지 요청
 - 관련: [스레드 모델](../thread-model/concept.md) · [트랜잭션](../transactions/concept.md)

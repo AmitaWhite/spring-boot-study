@@ -1,5 +1,7 @@
 # 쓰기 경로 — PK 하나가 디스크에 남기는 것
 
+> **심화 노트** — [MySQL 튜닝 노트 4 · 5절](../mysql-query-tuning/concept.md#4-페이지와-버퍼-풀)(페이지 · 버퍼 풀 · 클러스터드 인덱스)의 **쓰기 쪽**을 판다. 튜닝 노트가 읽기를 다뤘다면 이 노트는 같은 구조에 넣을 때 무슨 일이 생기는지 잰다. 튜닝 노트를 끝내기 전이라면 전체를 건너뛰어도 된다.
+
 표를 만들 때 PK를 무엇으로 할지는 금방 정한다. `BIGINT AUTO_INCREMENT`, 아니면 요즘 많이 쓰는 UUID. 그런데 InnoDB에서는 **PK가 곧 행이 디스크에 놓이는 순서**다. 그래서 PK를 고르는 순간 INSERT 하나가 디스크에 무엇을 얼마나 쓰는지, 표가 메모리를 넘었을 때 얼마나 느려지는지가 같이 정해진다.
 
 이 노트는 같은 행을 PK만 바꿔 넣으면서 그 차이를 잰다. 그리고 PK 밖에서 쓰기 경로를 바꾸는 설정 셋(`innodb_flush_method` · doublewrite · 데이터를 두는 저장소)이 결과를 얼마나 흔드는지도 잰다.
@@ -812,5 +814,4 @@ SHOW GLOBAL STATUS LIKE 'Innodb_buffer_pool_reads';
 - [visual.html](visual.html) — 그림으로 보기
 - [review.md](review.md) — 기획 · 검토 기록
 - [`notes/writepath` 코드](../../../src/main/java/com/example/demo/notes/writepath/README.md)
-- 이전 노트: [복제 지연](../replication/concept.md) · 관련: [MySQL 튜닝](../mysql-query-tuning/concept.md) · [JPA](../jpa/concept.md) · [내구성](../durability/concept.md)
-- 다음 노트: [배포 생명주기](../deploy/concept.md) — 앱이 내려갈 때와 올라올 때
+- 부모 노트: [MySQL 쿼리 튜닝 4 · 5절](../mysql-query-tuning/concept.md#4-페이지와-버퍼-풀) · 관련: [JPA](../jpa/concept.md) · [내구성](../durability/concept.md) · [복제 지연](../replication/concept.md)

@@ -1,5 +1,7 @@
 # 내구성과 fsync — 커밋 한 번이 디스크에 닿기까지
 
+> **심화 노트** — [트랜잭션 노트 2-2절 "ACID"](../transactions/concept.md#2-2-acid--트랜잭션이-약속하는-네-가지)의 D(지속성) 칸에서 갈라졌다(임시 부모). 실제 출발점은 [JPA 노트 8-5절](../jpa/concept.md#8-5-mysql에서-sequence가-identity보다-느렸던-이유)의 커밋 200번이 왜 비쌌는지다. 1년 차 범위 밖이니 트랜잭션 노트와 JPA 노트 8절을 끝내기 전이라면 전체를 건너뛰어도 된다. 기대는 기초는 [basics 02 7절](../basics/02-os.md#7-페이지-캐시--두-번째-실행이-빠른-이유) · [05 4절](../basics/05-database.md#4-페이지와-버퍼-풀--데이터가-실제로-놓이는-곳)에 모아 두었다.
+
 `COMMIT`에 `OK`가 돌아왔다. 그 순간 데이터는 정확히 어디에 있나?
 자바 힙, 커널의 페이지 캐시, SSD 컨트롤러의 DRAM, NAND 셀 — 이 중 어디까지 내려갔는지에 따라 **어떤 장애에서 살아남는지**가 정해진다.
 이 노트는 그 경로를 한 층씩 내려가며, 이 맥(macOS + OrbStack)에서 각 층의 비용을 직접 잰다.
@@ -713,4 +715,4 @@ dtrace: failed to initialize dtrace: DTrace requires additional privileges
 - [쓰기 경로 노트](../write-path/concept.md) — PK 방식 · flush 방식 · doublewrite가 디스크에 남기는 것
 - [트랜잭션 노트](../transactions/concept.md) — 같은 커밋을 동시성 쪽에서
 - 용어가 헷갈리면 [용어집](../basics/glossary.md)
-- 다음 노트: [외부 호출과 장애 전파](../resilience/concept.md) — 타임아웃 · 커넥션 풀 · 재시도 · 서킷 브레이커
+- 부모 노트: [트랜잭션 2-2절](../transactions/concept.md#2-2-acid--트랜잭션이-약속하는-네-가지)(임시) · 출발점: [JPA 8-5절](../jpa/concept.md#8-5-mysql에서-sequence가-identity보다-느렸던-이유) · 함께 보는 심화: [쓰기 경로](../write-path/concept.md)

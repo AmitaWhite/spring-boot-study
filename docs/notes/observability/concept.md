@@ -601,5 +601,5 @@ logback 1.5.34 소스(`AsyncAppenderBase` · `AsyncAppender`)에서 확인한 �
 - 그림으로 보기: [visual.html](visual.html)
 - 검토 기록(무엇이 틀렸고 어떻게 고쳤나): [review.md](review.md)
 - 실험 코드: [`src/obs/java/com/example/demo/notes/obs/`](../../../src/obs/java/com/example/demo/notes/obs/README.md)
-- 이전 노트: [배포 생명주기](../deploy/concept.md) — 앱이 내려갈 때와 올라올 때
-- 다음 노트: [컨테이너 안의 JVM](../container-jvm/concept.md) — 메모리 · GC · CPU 제한
+- 이전 노트: [측정을 믿을 수 있나](../latency/concept.md) · 관련: [배포 생명주기](../deploy/concept.md) — 앱이 내려갈 때와 올라올 때
+- 요청 처리 줄기의 끝이다. 다른 줄기는 [목차](../../README.md)에서 고른다. 관련: [컨테이너 안의 JVM](../container-jvm/concept.md) — 메모리 · GC · CPU 제한

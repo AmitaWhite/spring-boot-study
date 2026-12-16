@@ -167,6 +167,58 @@ JVM은 처음엔 바이트코드를 **한 줄씩 해석(인터프리트)** 해�
 처음에는 인터프리터로 돌아서 호출 하나가 스택을 많이 먹고(프레임이 크다), 재귀가 수천 번 돌아 뜨거워지면 JIT가 번역한 코드로 바뀌는데 이쪽은 프레임이 훨씬 작다.
 같은 메서드라도 **지금 어떤 모드로 도느냐에 따라 비용이 다르다**는 걸 보여 주는 숫자다.
 
+### 3-3. 직접 해 보기 — 계층 컴파일과 OSR
+
+아무 폴더에 `Hot.java`를 만든다.
+
+```java
+public class Hot {
+    static int square(int x) { return x * x; }
+
+    public static void main(String[] args) {
+        long sum = 0;
+        for (int i = 0; i < 100_000_000; i++) {
+            sum += square(i);
+        }
+        System.out.println(sum);
+    }
+}
+```
+
+**먼저 맞혀 보자.** ① `main`은 딱 한 번 불린다. "많이 불려야 번역한다"면 `main`의 루프는 끝까지 인터프리터로 돌까? ② JIT을 끄면(`-Xint`) 몇 배 느려질까?
+
+```bash
+javac Hot.java
+java -XX:+PrintCompilation Hot | grep 'Hot::'
+time java Hot
+time java -Xint Hot
+```
+
+<details><summary>결과와 읽는 법</summary>
+
+```text
+34    6       3       Hot::square (4 bytes)
+35    7       4       Hot::square (4 bytes)
+35    6       3       Hot::square (4 bytes)   made not entrant
+36    8 %     3       Hot::main @ 4 (32 bytes)
+36    9       3       Hot::main (32 bytes)
+36   10 %     4       Hot::main @ 4 (32 bytes)
+39    8 %     3       Hot::main @ 4 (32 bytes)   made not entrant
+75   10 %     4       Hot::main @ 4 (32 bytes)   made not entrant
+```
+
+열은 시각(ms) · 컴파일 번호 · 표시 · **레벨** · 메서드다. 레벨 0은 인터프리터(호출 · 반복 횟수를 센다), 1 ~ 3은 C1(3은 분기 방향 · 타입 기록, 곧 프로파일을 넣는다), 4는 C2(프로파일을 근거로 공격적 최적화)다.
+
+- `square`: 34ms에 레벨 3, 35ms에 레벨 4. C2 버전이 생기자 C1 버전은 **made not entrant**(새 호출은 받지 않음)가 됐다. 보통 경로는 0 → 3 → 4다. (돌릴 때마다 조금 다르다. 한 번은 `square`가 레벨 2로 먼저 갔다.)
+- ① `%`가 **OSR**(On-Stack Replacement)이다. 메서드가 끝나길 기다리지 않고 **도는 중인 루프**를 번역된 코드로 갈아 끼운다. `@ 4`는 바이트코드 4번(루프 시작, `javap -c Hot`으로 확인)에서 갈아탔다는 뜻이다. 한 번 불린 `main`도 36ms에 C2로 넘어갔다.
+- 75ms의 마지막 줄은 **deopt**다. C2는 루프가 한 번도 끝난 적이 없는 걸 보고 "탈출 경로는 안 쓴다"고 가정해 번역했다. 1억 번째에 루프가 끝나자 가정이 깨져 인터프리터로 돌아갔다. `java -Xlog:deoptimization=debug Hot`으로 보면 이유는 `unstable_if`(드물다던 분기가 실행됨), 위치는 바이트코드 7번(`if_icmpge`, 루프 탈출 비교)이다.
+- ② 기본 0.09 ~ 0.10초, `-Xint` 2.28 ~ 2.46초(각 3번, JVM 시작 포함). **약 25배**다.
+- 덧붙여, JIT은 `System.arraycopy` · `Math.sqrt` · `Unsafe.getLong` 같은 일부 메서드를 호출하지 않고 미리 준비한 기계어 몇 줄로 바꿔 넣는다. 이걸 **인트린식**(intrinsic)이라 한다.
+
+</details>
+
+이 개념은 [1BRC 8-1 ~ 8-3절](../one-billion-rows/concept.md#8-1-계층형-컴파일-tiered-compilation)(계층 · OSR · deopt) · [7-1절](../one-billion-rows/concept.md#7-1-unsafegetlong주소--범위-검사-없는-메모리-읽기)(인트린식)에서 쓴다.
+
 ---
 
 ## 4. JVM 메모리 구조 — 힙 · 스택 · 그 밖
@@ -208,6 +260,64 @@ void order() {
 
 **스택은 각자, 힙은 공유** — 이게 동시성 문제의 출발점이다. 지역 변수는 다른 스레드가 볼 수 없어서 안전하고, 힙의 객체(특히 싱글톤 빈의 필드)는 여러 스레드가 동시에 만질 수 있어서 위험하다. Spring 빈에 상태(필드)를 두면 안 되는 이유가 이것이다.
 
+### 4-1. 힙 밖 메모리 — 다이렉트 버퍼 · Unsafe · MemorySegment
+
+**먼저 맞혀 보자.** 힙을 64MB로 잡고 32MB 버퍼를 두 번 만든다. `ByteBuffer.allocate`와 `ByteBuffer.allocateDirect`는 힙 사용량을 각각 얼마나 늘릴까? 16바이트짜리 메모리의 12번 바이트부터 8바이트를 읽으면?
+
+```java
+import java.lang.foreign.*;
+import java.nio.ByteBuffer;
+
+public class OffHeap {
+    static long heapMB() { System.gc(); var r = Runtime.getRuntime(); return (r.totalMemory() - r.freeMemory()) >> 20; }
+
+    public static void main(String[] args) {
+        System.out.println("시작:           힙 " + heapMB() + " MB");
+        var heap = ByteBuffer.allocate(32 << 20);            // 32MB
+        System.out.println("allocate:       힙 " + heapMB() + " MB");
+        var direct = ByteBuffer.allocateDirect(32 << 20);    // 32MB
+        System.out.println("allocateDirect: 힙 " + heapMB() + " MB");
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment seg = arena.allocate(16);          // 힙 밖 16바이트
+            seg.set(ValueLayout.JAVA_LONG, 8, 42L);          // 8..15번 바이트에 쓰기
+            System.out.println("8번부터: " + seg.get(ValueLayout.JAVA_LONG, 8));
+            System.out.println("12번부터: " + seg.get(ValueLayout.JAVA_LONG, 12));
+        } catch (IndexOutOfBoundsException e) {
+            System.out.println("→ " + e.getClass().getSimpleName());
+        }
+    }
+}
+```
+
+```bash
+# JDK 21에서 MemorySegment(FFM API)는 미리보기라 --enable-preview 가 필요하다 (JDK 22부터 정식)
+java --enable-preview --source 21 -Xmx64m OffHeap.java
+```
+
+<details><summary>결과와 읽는 법</summary>
+
+```text
+시작:           힙 6 MB
+allocate:       힙 36 MB
+allocateDirect: 힙 36 MB
+8번부터: 42
+→ IndexOutOfBoundsException
+```
+
+- `allocateDirect`는 힙 밖(운영체제에서 직접 받은 메모리)에 잡혀서 힙 사용량이 그대로다. GC가 옮기지 않으니 **주소가 고정**된다. 그래서 파일 · 소켓 I/O 때 복사를 한 번 덜 하고, 주소로 바로 읽을 수도 있다.
+- 힙 밖이라고 한도가 없지는 않다. 같은 `-Xmx64m`에서 `allocateDirect(100MB)`는 `OutOfMemoryError: Cannot reserve 104857600 bytes of direct buffer memory (allocated: 8192, limit: 67108864)`로 죽었다. 따로 정하지 않으면 한도가 대략 `-Xmx`와 같고(정확히는 `Runtime.maxMemory()`. 이 G1 실행에서는 64MB 그대로였다), `-XX:MaxDirectMemorySize=200m`을 주자 통과했다.
+- 힙 밖 메모리를 읽는 길은 셋이다. 차이는 **범위 검사**다.
+
+| 방법                                   | 범위 검사                                          | 비고                                                                    |
+| -------------------------------------- | -------------------------------------------------- | ----------------------------------------------------------------------- |
+| `ByteBuffer.allocateDirect` + `get(i)` | 있음 (`IndexOutOfBoundsException`)                 | 오래된 표준 API. 인덱스가 `int`라 한 버퍼에 2GB까지                     |
+| `sun.misc.Unsafe.getLong(주소)`        | **없음.** 주소를 잘못 계산하면 JVM이 통째로 죽는다 | JDK 내부용. 메모리 접근 메서드는 JDK 23에서 제거 예정으로 지정(JEP 471) |
+| `MemorySegment` (FFM API)              | 있음 (위 결과). JIT이 루프에서 대부분 지운다       | `Unsafe`를 대신할 정식 API                                              |
+
+</details>
+
+이 개념은 [1BRC 7-1절](../one-billion-rows/concept.md#7-1-unsafegetlong주소--범위-검사-없는-메모리-읽기)(Unsafe · MemorySegment) · [9-3절](../one-billion-rows/concept.md#9-3-v6--둘의-장점만)(`allocateDirect`)에서 쓴다.
+
 ---
 
 ## 5. 객체와 참조 — `==` 와 `equals`
@@ -239,6 +349,68 @@ $11 ==> true
 **참조형 비교는 항상 `equals`.** JPA 엔티티의 `Long id`를 `==`로 비교하는 버그가 실무에서 흔하다.
 
 `int` 대신 `Integer`를 쓰면 객체가 하나씩 생긴다(박싱). 수천만 번 반복하는 코드에서는 이게 큰 비용이 된다 → [1BRC 3절](../one-billion-rows/concept.md#3-v0--v1-객체-하나의-값--할당--문자열--double).
+
+### 5-1. HashMap이 한 번 찾을 때 — 칸 · 해시 · 충돌
+
+`HashMap`은 속에 배열 하나(칸, bucket)를 두고 이렇게 찾는다.
+
+```text
+key.hashCode() → 섞기 h ^ (h >>> 16) → & (칸 수 - 1) = 칸 번호
+ → 그 칸의 Node 를 따라가며 key.equals(...) 로 맞는 것을 찾는다
+```
+
+**먼저 맞혀 보자.** ① 칸이 16개일 때 `"Seoul"`과 `"Busan"`은 몇 번 칸에 들어갈까? ② 필드가 하나도 없는 `new Object()`는 몇 바이트일까?
+
+```java
+public class MapLookup {
+    static long allocated() {   // 이 스레드가 지금까지 힙에 할당한 바이트 수
+        return ((com.sun.management.ThreadMXBean) java.lang.management.ManagementFactory.getThreadMXBean())
+                .getThreadAllocatedBytes(Thread.currentThread().threadId());
+    }
+
+    public static void main(String[] args) {
+        for (String k : java.util.List.of("Seoul", "Busan", "Aa", "BB")) {
+            int h = k.hashCode();
+            System.out.printf("%-6s hashCode=%9d  칸(16칸 기준)=%2d%n", k, h, (h ^ (h >>> 16)) & 15);
+        }
+        int n = 1_000_000;
+        Object[] keep = new Object[n];
+        long a0 = allocated();
+        for (int i = 0; i < n; i++) keep[i] = new Object();
+        System.out.printf("new Object(): %d 바이트%n", (allocated() - a0) / n);
+
+        var m = new java.util.HashMap<Object, Object>(2 * n);
+        m.put(keep[0], keep[0]);                                // 첫 put 때 칸 배열이 생긴다
+        long b0 = allocated();
+        for (int i = 1; i < n; i++) m.put(keep[i], keep[i]);    // 키 · 값은 이미 있는 객체
+        System.out.printf("put 한 번마다 새로 생기는 것: %d 바이트%n", (allocated() - b0) / (n - 1));
+    }
+}
+```
+
+```bash
+java MapLookup.java
+```
+
+<details><summary>결과와 읽는 법</summary>
+
+```text
+Seoul  hashCode= 79771540  칸(16칸 기준)= 5
+Busan  hashCode= 64551565  칸(16칸 기준)= 5
+Aa     hashCode=     2112  칸(16칸 기준)= 0
+BB     hashCode=     2112  칸(16칸 기준)= 0
+new Object(): 16 바이트
+put 한 번마다 새로 생기는 것: 32 바이트
+```
+
+- ① `Seoul`과 `Busan`은 해시값이 다른데 둘 다 5번 칸이다. 칸이 16개면 아래 4비트만 보기 때문이다. `Aa`와 `BB`는 해시값부터 같다. 한 칸에 여럿이 모이는 게 **충돌**이고, 충돌하면 그 칸의 Node를 차례로 따라가며 `equals`로 하나씩 비교한다. `equals`와 `hashCode`를 늘 같이 재정의하는 이유다. 충돌을 줄이려고 HashMap은 원소 수가 칸 수의 75%를 넘으면 칸을 두 배로 늘린다(load factor 0.75).
+- ② 필드가 없어도 **16바이트**다. 모든 객체 앞에 **객체 헤더**(12바이트: 해시 · 락 · GC 나이 + 클래스 주소)가 붙고, 크기를 8바이트 단위로 맞춘다.
+- `put` 한 번마다 **Node 객체 32바이트**(헤더 + hash · key · value · next)가 새로 생긴다. 키 · 값 객체와 칸 배열(칸 하나에 참조 4바이트, 힙 32GB 미만일 때)은 또 따로다.
+- 그래서 키 하나 찾는 데 칸 배열 → Node → 키 객체 → 값 객체로 **주소를 여러 번 건너뛴다**. 객체가 힙 여기저기 흩어져 있으면 그때마다 캐시 미스가 날 수 있다.
+
+</details>
+
+이 개념은 [1BRC 5-1절](../one-billion-rows/concept.md#5-1-hashmapstring-agg가-한-번-찾을-때) · [5-2절](../one-billion-rows/concept.md#5-2-v3의-테이블) · [7-3절](../one-billion-rows/concept.md#7-3-해시도-8바이트씩)에서 쓴다.
 
 ---
 
@@ -330,14 +502,65 @@ Exception in thread "main" java.lang.OutOfMemoryError: Java heap space
 
 ### 6-5. GC 종류
 
-| GC       | 특징                                                        | 언제                           |
-| -------- | ----------------------------------------------------------- | ------------------------------ |
-| Serial   | 스레드 하나로 치움                                          | 아주 작은 힙, 컨테이너 CPU 1개 |
-| Parallel | 여러 스레드로 몰아서 치움. 총처리량 최고, 멈춤은 길 수 있음 | 배치 작업                      |
-| **G1**   | 힙을 조각(region)으로 나눠 조금씩. 멈춤 목표(기본 200ms)    | **JDK 9+ 기본**. 대부분의 서버 |
-| ZGC      | 거의 모든 일을 앱과 동시에. 멈춤이 1ms 안팎                 | 큰 힙 + 응답 시간이 중요할 때  |
+| GC       | 특징                                                                                                                          | 언제                           |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
+| Serial   | 스레드 하나로 치움                                                                                                            | 아주 작은 힙, 컨테이너 CPU 1개 |
+| Parallel | 여러 스레드로 몰아서 치움. 총처리량 최고, 멈춤은 길 수 있음                                                                   | 배치 작업                      |
+| **G1**   | 힙을 조각(region)으로 나눠 조금씩. 멈춤 목표(기본 200ms)                                                                      | **JDK 9+ 기본**. 대부분의 서버 |
+| ZGC      | 거의 모든 일을 앱과 동시에. 멈춤이 1ms 안팎                                                                                   | 큰 힙 + 응답 시간이 중요할 때  |
+| Epsilon  | 아무것도 치우지 않는다. 힙이 차면 OOM으로 죽는다. 실험용 옵션이라 `-XX:+UnlockExperimentalVMOptions -XX:+UseEpsilonGC`로 켠다 | GC 비용 재기, 아주 짧은 작업   |
 
 비교 실측은 [1BRC 10절](../one-billion-rows/concept.md#10-gc-비교--serial--parallel--g1--zgc--epsilon).
+
+### 6-6. 할당 경로 — TLAB과 Eden
+
+`new`로 만든 객체는 Young 안의 **Eden**에 생긴다. 스레드 여럿이 Eden 한 곳을 두고 다투지 않도록, JVM은 스레드마다 Eden의 한 토막을 미리 떼어 준다. 이게 **TLAB**(Thread-Local Allocation Buffer)이다. 자기 토막 안에서는 "다음 빈 자리" 포인터를 객체 크기만큼 밀기만 하면 끝이다(bump-the-pointer). 토막이 차면 새 토막을 받고, Eden이 다 차면 Young GC가 돈다.
+
+```text
+ Eden  [ 스레드1의 TLAB ■■■■▷      ][ 스레드2의 TLAB ■■▷        ][ ... ]
+                            ↑ 다음 빈 자리 — new 는 이 포인터를 밀 뿐
+```
+
+**먼저 맞혀 보자.** `new byte[16]` 1억 번은 몇 ms 걸릴까? TLAB을 끄면(`-XX:-UseTLAB`) 몇 배가 될까?
+
+```java
+public class Alloc {
+    static Object sink;   // 밖으로 내보내 JIT이 할당을 지우지 못하게 한다
+
+    public static void main(String[] args) {
+        int n = 100_000_000;
+        for (int round = 0; round < 3; round++) {
+            long t0 = System.nanoTime();
+            for (int i = 0; i < n; i++) sink = new byte[16];
+            long ns = System.nanoTime() - t0;
+            System.out.printf("1억 번 new byte[16]: %,d ms (한 번에 %.1f ns)%n", ns / 1_000_000, ns / (double) n);
+        }
+    }
+}
+```
+
+```bash
+java -Xms256m -Xmx256m Alloc.java
+java -Xms256m -Xmx256m -XX:-UseTLAB Alloc.java
+java -Xms256m -Xmx256m -Xlog:gc Alloc.java | grep -c 'Pause Young'
+```
+
+<details><summary>결과 (이 맥, 여러 번 돌린 범위)</summary>
+
+| 설정           | 1억 번           | 한 번에        |
+| -------------- | ---------------- | -------------- |
+| 기본(TLAB 켬)  | 557 ~ 1,053 ms   | 5.6 ~ 10.5 ns  |
+| `-XX:-UseTLAB` | 6,046 ~ 8,372 ms | 60.5 ~ 83.7 ns |
+
+(기본에서 가끔 한 바퀴가 2.9초 · 29ns로 튀었다.)
+
+- TLAB을 끄면 **약 8 ~ 10배** 느려진다. 매번 공용 Eden에서 자리를 받아야 해서 JVM 안쪽의 느린 길로 들어가기 때문이다.
+- 3바퀴(3억 개, 약 9.6GB) 동안 Young GC는 **62회**, 멈춘 시간 합은 65 ~ 153ms였다. 만든 객체는 바로 버려져서, GC는 살아 있는 몇 개만 옮기고 나머지는 통째로 비운다. **죽은 객체를 치우는 비용은 거의 0이다.**
+- 그럼 할당이 공짜인가? 아니다. 헤더 쓰기와 0으로 채우기가 매번 일어나고, 새 메모리라 CPU 캐시에 없다. Eden이 빨리 차는 만큼 GC(멈춤) 횟수도 늘어난다. 그리고 6-4의 누수처럼 **살아남는 객체가 많으면** 옮길 게 많아져 GC가 비싸진다.
+
+</details>
+
+이 개념은 [1BRC 3-3절](../one-billion-rows/concept.md#3-3-할당은-왜-비싼가--tlab과-영-세대) · [4-2절](../one-billion-rows/concept.md#4-2-gc-로그를-읽어-보면)에서 쓴다.
 
 ---
 

@@ -883,7 +883,8 @@ OSIV 켜짐 (기본값)
 - [runbook.md](runbook.md) — 직접 돌리는 절차와 전체 출력
 - [visual.html](visual.html) — 그림으로
 - [트랜잭션 · 동시성 노트](../transactions/concept.md) — 영속성 컨텍스트가 묶여 있는 트랜잭션과 커넥션 풀
-- [다음 노트: 내구성과 fsync](../durability/concept.md) — 8-5절의 "커밋 200번"이 디스크에서 무슨 일을 하는지
+- 이전 노트: [트랜잭션 · 동시성](../transactions/concept.md) · 다음 노트: [두 번 쓰기와 중복](../dual-write/concept.md) — 저장과 발송 사이에서 죽으면
+- 심화 노트: [내구성과 fsync](../durability/concept.md) — 8-5절의 "커밋 200번"이 디스크에서 무슨 일을 하는지
 - [MySQL 쿼리 튜닝 노트](../mysql-query-tuning/README.md) — 줄인 SQL 하나하나를 빠르게 만드는 법
 - [쓰기 경로 노트](../write-path/concept.md) — PK 방식(IDENTITY · UUID · TSID)이 배치 · SELECT · 디스크에 남기는 것
 - [Hibernate 6.6 User Guide](https://docs.hibernate.org/orm/6.6/userguide/html_single/Hibernate_User_Guide.html) — 영속성 컨텍스트(Persistence Context), Fetching, Batching 장

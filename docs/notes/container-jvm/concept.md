@@ -20,7 +20,7 @@
 > - [02. 운영체제 6 · 7절](../basics/02-os.md#6-가상-메모리--vsz-37gb-rss-34mb) — 가상 메모리 · RSS · 스왑 · 페이지 캐시. 5 · 7절이 이 위에 서 있다 (**가장 중요**)
 > - [03. JVM 4 · 6절](../basics/03-jvm.md#4-jvm-메모리-구조--힙--스택--그-밖) — 힙 · 스택 · 메타스페이스와 GC 종류
 > - [배포 생명주기 노트 2-2 · 2-5절](../deploy/concept.md#2-2-신호--sigterm과-sigkill) — 종료 코드 137(SIGKILL)과 시작 시간. 4 · 10절에서 다시 만난다
-> - [1BRC 노트](../one-billion-rows/concept.md) — JIT · GC · 스레드 수에 따른 확장. 9 · 10절의 배경
+> - (심화, 선택) [1BRC 노트](../one-billion-rows/concept.md) — JIT · GC · 스레드 수에 따른 확장. 9 · 10절의 배경. 안 읽어도 [basics 03 JVM](../basics/03-jvm.md)이면 따라올 수 있다
 > - [스레드 모델 노트](../thread-model/concept.md) — Tomcat 스레드 풀과 가상 스레드. 3절의 "스레드 수가 CPU 수에서 나온다"와 이어진다
 > - 용어가 막히면 [용어집](../basics/glossary.md#컨테이너-jvm)
 
@@ -580,5 +580,5 @@ Terminating due to java.lang.OutOfMemoryError: Java heap space
 - [visual](visual.html) — 그림으로 보는 요약
 - [검토 기록](review.md) — 3인 검토와 확인 실험
 - 실험 코드: [`src/ctr/java/com/example/demo/notes/ctr/`](../../../src/ctr/java/com/example/demo/notes/ctr/README.md)
-- 이전 노트: [관측 비용](../observability/concept.md) — 로그 · 메트릭 · 트레이싱이 요청 하나에 얹는 것
+- 이전 노트: [배포 생명주기](../deploy/concept.md) · 관련: [관측 비용](../observability/concept.md) — 로그 · 메트릭 · 트레이싱이 요청 하나에 얹는 것
 - 다음 노트 후보는 [다음 주제 초안](../../next-topics-draft.md)에 있다
