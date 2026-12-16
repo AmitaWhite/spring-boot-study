@@ -16,14 +16,20 @@ OUT = ROOT / "build" / "shelf"
 GH = "https://github.com/AmitaWhite/spring-boot-study/blob/main/"
 
 # 읽는 순서: Spring → 서버 안 → DB → 밖 → JVM 성능
-ORDER = ["spring-fundamentals", "thread-model", "transactions", "jpa",
-         "durability", "mysql-query-tuning", "resilience", "dual-write",
-         "latency", "replication", "write-path", "deploy", "observability", "container-jvm",
-         "cache", "ddl",
-         "one-billion-rows"]
+# 줄기 → 기본 노트(번호를 매겨요). 줄기 제목은 책장에 소제목으로 나와요.
+GROUPS = [
+    ("요청 처리", ["spring-fundamentals", "thread-model", "resilience", "latency", "observability"]),
+    ("데이터 정합성", ["transactions", "jpa", "dual-write", "replication", "cache"]),
+    ("DB 운영", ["mysql-query-tuning", "ddl"]),
+    ("배포 · 운영", ["deploy", "container-jvm"]),
+]
+ORDER = [t for _, ts in GROUPS for t in ts]
 
 # 심화 노트: 부모 → [폴더]. 번호를 매기지 않고 부모 카드 바로 아래에 들여 써요.
-CHILDREN = {"cache": ["sieve"]}
+CHILDREN = {"transactions": ["durability"], "cache": ["sieve"], "mysql-query-tuning": ["write-path"]}
+
+# 부모가 될 기본 노트가 아직 없는 심화 노트. 맨 끝 "부모 없는 심화"에 들여 써요.
+ORPHANS = ["one-billion-rows"]
 
 
 def md_link(page_dir: pathlib.Path):
@@ -44,10 +50,18 @@ def build():
 
     cards = []
     pages = []
-    for i, topic in enumerate(ORDER, 1):
-        pages.append((topic, str(i)))
-        pages += [(child, "└") for child in CHILDREN.get(topic, [])]
+    i = 0
+    for group, topics in GROUPS + [("부모 없는 심화", [])]:
+        pages.append((group, None))
+        for topic in topics:
+            i += 1
+            pages.append((topic, str(i)))
+            pages += [(child, "└") for child in CHILDREN.get(topic, [])]
+    pages += [(t, "└") for t in ORPHANS]
     for topic, no in pages:
+        if no is None:
+            cards.append(f'  <h2 class="group">{html.escape(topic)}</h2>')
+            continue
         src = DOCS / "notes" / topic / "visual.html"
         h = src.read_text()
         h = re.sub(r'href="((?!https?:|#)[^"]*\.md(?:#[^"]*)?)"', md_link(src.parent), h)
@@ -70,7 +84,7 @@ def build():
       <span class="sum">{lede}</span></span>
   </a>""")
 
-    n_sub = len(pages) - len(ORDER)
+    n_sub = sum(1 for _, no in pages if no == "└")
     n = f"{len(ORDER)}개(심화 {n_sub}개 더)" if n_sub else f"{len(ORDER)}개"
     (OUT / "index.html").write_text(INDEX.replace("{cards}", "\n".join(cards))
                                     .replace("{n}", n))
@@ -102,6 +116,7 @@ INDEX = """<!DOCTYPE html>
   .sum { font-size: 15px; line-height: 1.65; margin-top: 6px; }
   .note.sub { margin-left: 2.2em; margin-top: calc(var(--gap) * -0.5); }
   .note.sub .no { color: var(--muted); font-weight: 400; }
+  .group { font-size: 15px; color: var(--muted); margin: 18px 0 0; font-weight: 700; }
 </style>
 </head>
 <body>

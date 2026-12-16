@@ -35,6 +35,105 @@
 
 문제가 되는 건 둘 다다. 코어가 하나여도 스레드가 **아무 때나** 바뀔 수 있으니, "읽고 → 계산하고 → 쓰는" 사이에 다른 스레드가 끼어들 수 있다.
 
+### 1-1. 스레드를 늘려도 안 빨라지는 이유
+
+> 이 개념은 [1BRC 노트 4-1절](../one-billion-rows/concept.md#4-1-파일-나누기) · [4-3절](../one-billion-rows/concept.md#4-3-스레드-수를-늘리면-v5-기준-나중-버전이지만-그림이-깔끔해서)과 [스레드 모델 노트 8절](../thread-model/concept.md#가상-스레드가-해결하지-않는-것)에서 쓴다.
+
+**예측해 보기.** 물리 코어 4개 · 논리 코어 8개인 맥에서 세 가지 일을 스레드 1 · 2 · 4 · 8개로 나눠 돌린다. 각각 8개일 때 1개보다 몇 배 빠를까?
+
+| 일          | 하는 것                                                     |
+| ----------- | ----------------------------------------------------------- |
+| ① 계산만    | 숫자를 비트 연산으로 섞어 더한다. 메모리를 거의 안 건드린다 |
+| ② 큰 배열   | `long[1억]`(800MB)을 조각내 더한다                          |
+| ③ 공유 변수 | 모든 스레드가 `AtomicLong` 하나에 `addAndGet` 한다          |
+
+<details>
+<summary>코드 — <code>Scale.java</code>로 저장하고 <code>java -Xmx2g Scale.java</code></summary>
+
+```java
+import java.util.concurrent.atomic.AtomicLong;
+
+public class Scale {
+    static final long[] DATA = new long[100_000_000];   // 800MB — 캐시보다 훨씬 크다
+    static final AtomicLong SHARED = new AtomicLong();
+    interface Work { long run(int from, int to); }
+
+    static long compute(int from, int to) {             // ① 계산만 — 메모리를 거의 안 건드린다
+        long s = 0;
+        for (int r = 0; r < 10; r++)
+            for (int i = from; i < to; i++) { long x = i + r; x ^= x << 13; x ^= x >>> 7; x ^= x << 17; s += x; }
+        return s;
+    }
+    static long array(int from, int to) {               // ② 큰 배열 더하기 — 덧셈보다 가져오는 시간이 길다
+        long s = 0;
+        for (int i = from; i < to; i++) s += DATA[i];
+        return s;
+    }
+    static long shared(int from, int to) {              // ③ 변수 하나에 다 같이 더한다
+        for (int i = from; i < to; i++) SHARED.addAndGet(i);
+        return 0;
+    }
+
+    static long ms(Work w, int threads, int n) throws Exception {
+        long best = Long.MAX_VALUE;
+        for (int rep = 0; rep < 5; rep++) {             // 5번 재서 가장 빠른 값
+            Thread[] ts = new Thread[threads];
+            long t0 = System.nanoTime();
+            for (int t = 0; t < threads; t++) {
+                int from = (int) ((long) n * t / threads), to = (int) ((long) n * (t + 1) / threads);
+                (ts[t] = new Thread(() -> w.run(from, to))).start();
+            }
+            for (Thread th : ts) th.join();
+            best = Math.min(best, (System.nanoTime() - t0) / 1_000_000);
+        }
+        return best;
+    }
+
+    public static void main(String[] args) throws Exception {
+        for (int i = 0; i < DATA.length; i++) DATA[i] = i;
+        Work[] works = {Scale::compute, Scale::array, Scale::shared};
+        int[] sizes = {DATA.length, DATA.length, DATA.length / 5};
+        String[] names = {"① 계산만   ", "② 큰 배열  ", "③ 공유 변수"};
+        for (int k = 0; k < 3; k++) {
+            long one = ms(works[k], 1, sizes[k]);
+            StringBuilder line = new StringBuilder(names[k]);
+            for (int th : new int[]{1, 2, 4, 8}) {
+                long t = th == 1 ? one : ms(works[k], th, sizes[k]);
+                line.append(String.format("  %d개 %4dms(%.1f배)", th, t, (double) one / t));
+            }
+            System.out.println(line);
+        }
+    }
+}
+```
+
+</details>
+
+<details>
+<summary>답 — 이 맥(i5-8259U, JDK 21)에서 돌린 값</summary>
+
+```text
+$ sysctl -n hw.ncpu hw.physicalcpu
+8
+4
+$ java -Xmx2g Scale.java
+① 계산만     1개  854ms(1.0배)  2개  431ms(2.0배)  4개  225ms(3.8배)  8개  225ms(3.8배)
+② 큰 배열    1개   60ms(1.0배)  2개   39ms(1.5배)  4개   35ms(1.7배)  8개   34ms(1.8배)
+③ 공유 변수  1개  101ms(1.0배)  2개  349ms(0.3배)  4개  402ms(0.3배)  8개  423ms(0.2배)
+```
+
+세 번 돌리면 ①의 4개는 3.0 ~ 3.8배, ②의 8개는 1.8 ~ 2.2배 사이에서 흔들렸다. 모양은 매번 같았다.
+
+1. **코어 수.** ①은 4개까지 거의 정비례하고, 4 → 8은 그대로다. 논리 코어 8개는 물리 코어 4개를 둘씩 나눠 쓰는 것이다([01. 3-2](01-computer.md#3-2-코어와-하이퍼스레딩)). 이 계산은 코어를 이미 꽉 채워서 하이퍼스레딩이 끼워 넣을 빈틈이 없다. 메모리를 기다리는 틈이 있던 1BRC는 4 → 8에서 1.3배를 얻었다.
+2. **메모리 대역폭.** ②는 2개부터 막힌다. 1개로 이미 초당 약 13GB(800MB ÷ 60ms)를 끌어오고, 8개로도 약 24GB에서 멈춘다. 메모리로 가는 길은 모든 코어가 같이 쓰는 하나다.
+3. **공유 데이터.** ③은 오히려 3 ~ 4배 **느려진다.** 같은 변수(같은 캐시 라인)를 코어들이 서로 뺏어 가며 고친다([01. 6절](01-computer.md#6-코어가-여러-개일-때-생기는-문제-예고)). 1BRC가 스레드마다 자기 HashMap을 두고 끝에서 한 번 합친 이유다.
+
+**암달의 법칙**: 일 가운데 나눌 수 있는 비율이 p이면, 스레드 N개로 얻는 최대 배수는 `1 / ((1 − p) + p / N)`이다. p = 0.9라면 4개 3.1배, 8개 4.7배, 무한히 늘려도 10배다. 혼자 해야 하는 10%(파일 나누기, 결과 합치기)가 상한을 정한다. ② · ③은 코드로는 전부 나눌 수 있는데도, 메모리 · 캐시 라인이라는 **나눌 수 없는 자원**을 같이 써서 공식보다 더 낮다.
+
+실무 규칙: CPU를 쓰는 일의 스레드 수는 물리 코어 수 근처에서 멈춘다. Tomcat 스레드가 200개인 건 대부분이 **기다리는 일**(DB · 외부 호출)이라서다.
+
+</details>
+
 ---
 
 ## 2. 경쟁 조건 — 400만 번 더했는데 111만
@@ -320,17 +419,72 @@ if (!stop) {
 
 이 레포의 트랜잭션 노트는 이 표의 가운데 · 오른쪽 열을 실험한다.
 
-| 개념           | JVM 안 (스레드끼리)             | DB (트랜잭션끼리)                                         | 서버 여러 대 (Redis 등)                  |
-| -------------- | ------------------------------- | --------------------------------------------------------- | ---------------------------------------- |
-| 경쟁 조건      | `count++`                       | 갱신 분실(lost update), write skew                        | 두 서버가 같은 쿠폰을 동시에 발급        |
-| 비관적 락      | `synchronized`, `ReentrantLock` | `SELECT ... FOR UPDATE`                                   | 분산 락 (`SET key token NX PX 3000`)     |
-| 낙관적 (CAS)   | `AtomicInteger.compareAndSet`   | `@Version` → `WHERE version = ?`                          | `WATCH` / Lua 스크립트로 비교 후 쓰기    |
-| 원자적 한 동작 | `incrementAndGet()`             | `UPDATE t SET q = q - 1 WHERE q > 0`                      | `DECR`, `INCR`                           |
-| 데드락         | 감지만 함 (`jstack`), 안 풀림   | **감지해서 한쪽을 롤백** → 재시도 필요                    | 락에 만료 시간(TTL)을 둬서 언젠가 풀림   |
+| 개념           | JVM 안 (스레드끼리)             | DB (트랜잭션끼리)                                         | 서버 여러 대 (Redis 등)                                                                      |
+| -------------- | ------------------------------- | --------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| 경쟁 조건      | `count++`                       | 갱신 분실(lost update), write skew                        | 두 서버가 같은 쿠폰을 동시에 발급                                                            |
+| 비관적 락      | `synchronized`, `ReentrantLock` | `SELECT ... FOR UPDATE`                                   | 분산 락 (`SET key token NX PX 3000`)                                                         |
+| 낙관적 (CAS)   | `AtomicInteger.compareAndSet`   | `@Version` → `WHERE version = ?`                          | `WATCH` / Lua 스크립트로 비교 후 쓰기                                                        |
+| 원자적 한 동작 | `incrementAndGet()`             | `UPDATE t SET q = q - 1 WHERE q > 0`                      | `DECR`, `INCR`                                                                               |
+| 데드락         | 감지만 함 (`jstack`), 안 풀림   | **감지해서 한쪽을 롤백** → 재시도 필요                    | 락에 만료 시간(TTL)을 둬서 언젠가 풀림                                                       |
 | 가시성         | `volatile`, happens-before      | 격리 수준 (커밋 안 된 걸 보나? 남이 커밋한 걸 언제 보나?) | [복제 지연](../replication/concept.md#4-방금-쓴-걸-못-읽는다) (방금 쓴 걸 다른 노드가 못 봄) |
-| 기다리는 한도  | `tryLock(timeout)`              | `innodb_lock_wait_timeout`, `NOWAIT`, `SKIP LOCKED`       | 락 획득 재시도 횟수 · 시간               |
+| 기다리는 한도  | `tryLock(timeout)`              | `innodb_lock_wait_timeout`, `NOWAIT`, `SKIP LOCKED`       | 락 획득 재시도 횟수 · 시간                                                                   |
 
 한 무대에서 익힌 감각이 다른 무대에서 그대로 통한다. 다만 **무대가 커질수록 "실패"가 정상적인 결과**가 된다(DB는 데드락 피해자를 롤백하고, 분산 락은 만료되고, 네트워크는 끊긴다). 그래서 바깥으로 갈수록 **재시도와 멱등성**이 중요해진다.
+
+### 10-1. 동시에 넣으면 id 순서가 섞인다
+
+> 이 개념은 [쓰기 경로 노트 5절](../write-path/concept.md#5-여럿이-동시에-넣으면--uuidv7도-흩어진다)에서 쓴다.
+
+**예측해 보기.** 스레드 4개가 주문 12건을 저장한다. 요청마다 INSERT 순간 auto_increment처럼 번호를 받고, 남은 일을 0 ~ 19ms 한 뒤 커밋한다. 커밋된 순서대로 id를 늘어놓으면 1, 2, 3, …, 12일까?
+
+<details>
+<summary>코드 — <code>CommitOrder.java</code>로 저장하고 <code>java CommitOrder.java</code></summary>
+
+```java
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicLong;
+
+public class CommitOrder {
+    public static void main(String[] args) throws Exception {
+        AtomicLong autoIncrement = new AtomicLong();             // DB의 auto_increment 카운터라고 치자
+        List<Long> table = Collections.synchronizedList(new ArrayList<>()); // 커밋된 순서
+        ExecutorService pool = Executors.newFixedThreadPool(4);
+        for (int i = 0; i < 12; i++) {
+            pool.submit(() -> {
+                long id = autoIncrement.incrementAndGet();       // ① INSERT 순간 번호를 받는다
+                sleep(ThreadLocalRandom.current().nextInt(0, 20)); // ② 트랜잭션의 나머지 일 (0~19ms)
+                table.add(id);                                   // ③ 커밋
+            });
+        }
+        pool.shutdown();
+        pool.awaitTermination(10, TimeUnit.SECONDS);
+        System.out.println("번호 받은 순서: 1 2 3 4 5 6 7 8 9 10 11 12");
+        System.out.println("커밋된 순서:   " + table.toString().replaceAll("[\\[\\],]", ""));
+    }
+    static void sleep(int ms) { try { Thread.sleep(ms); } catch (InterruptedException e) { throw new RuntimeException(e); } }
+}
+```
+
+</details>
+
+<details>
+<summary>답 — 세 번 돌린 값</summary>
+
+```text
+커밋된 순서:   3 2 6 1 4 7 8 5 9 12 10 11
+커밋된 순서:   1 2 4 7 3 9 5 6 10 11 12 8
+커밋된 순서:   3 5 2 7 4 8 1 9 6 11 10 12
+```
+
+번호는 **받은** 순서이고, 커밋은 그 뒤에 따로 일어난다. DB에서도 같다.
+
+- **auto_increment**: MySQL은 INSERT하는 순간 번호를 나눠 주고, 커밋까지 기다리지 않는다. 롤백해도 번호를 돌려받지 않아 빈 번호도 생긴다. 번호를 나눠 주는 방식은 `innodb_autoinc_lock_mode`로 정하는데, 8.0 기본값 2는 표 전체를 잠그지 않는 대신 동시에 돈 INSERT끼리 번호가 엇갈려 나갈 수 있다. 쓰기 경로 노트에서 8스레드로 넣자 묶음끼리 끝 페이지에서 엇갈려 PK 페이지 채움이 92% → 83%로 떨어졌다.
+- **시각으로 만드는 id(UUIDv7 등)**: 순서는 **밀리초까지만** 있고, 같은 밀리초 안에서는 뒤가 무작위라 섞인다. 쓰기 경로 실험은 밀리초마다 100행 넘게 넣어서, 8스레드에서 UUIDv7 PK의 채움이 64%까지 떨어졌다.
+
+실무 규칙: "id가 크면 나중에 커밋됐다"고 믿지 않는다. `WHERE id > 마지막으로 읽은 id`로 새 행을 퍼 가는 배치는, 첫 실행처럼 3을 읽고 기억한 뒤에 커밋된 1 · 2를 영영 놓친다. 처리 여부는 상태 컬럼으로 표시하거나([두 번 쓰기 노트 4-2](../dual-write/concept.md#4-2-릴레이를-만드는-두-가지-방법)), 커밋 순서대로 남는 binlog를 읽는다(CDC).
+
+</details>
 
 ---
 
