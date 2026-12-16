@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SIEVE — LRU보다 단순한데 덜 놓치는 교체 알고리즘</title>
+<link rel="stylesheet" href="../../visual-kit/kit.css">
+<style>
+  .pg { display: grid; gap: 14px; }
+  .pgname { margin: 0 0 6px; font-weight: 700; }
+  .lane { display: flex; gap: 6px; align-items: flex-start; flex-wrap: wrap; min-height: 64px; }
+  .lane .end { font-size: 12px; color: var(--muted); align-self: center; }
+  .cellbox { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+  .cell { width: 42px; height: 42px; border: 2px solid var(--line); border-radius: 8px; background: var(--surface-2);
+    display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 17px; position: relative; }
+  .cell.v { border-color: var(--c1); }
+  .cell.v::after { content: '✓'; position: absolute; top: -9px; right: -7px; font-size: 12px; color: var(--on-accent);
+    background: var(--c1); border-radius: 50%; width: 17px; height: 17px; display: flex; align-items: center; justify-content: center; }
+  .cell.fresh { border-style: dashed; }
+  .handmark { font-size: 12px; color: var(--wait); font-weight: 700; height: 16px; }
+  .keys { display: flex; flex-wrap: wrap; gap: 6px; }
+  .pglog { font-size: 14px; min-height: 22px; }
+</style>
+</head>
+<body>
+<main>
+
+<header class="cover">
+  <h1>SIEVE<br>LRU보다 단순한데 덜 놓쳐요</h1>
+  <p class="lede">큐 하나, 포인터 하나, 객체마다 1비트. 2024년에 나온 캐시 교체 알고리즘이에요. 직접 눌러 보고, LRU · CLOCK · S3-FIFO · Caffeine과 같은 요청으로 견줘 봐요. SIEVE가 <b>지는 곳</b>도 찾아요.</p>
+  <nav class="chips" data-auto></nav>
+  <p class="readtime" data-readtime></p>
+  <p class="small muted"><b>심화 노트</b>예요. <a href="../cache/visual.html">캐시 visual</a> 7장(얼마나 담아야 하나)에서 갈라졌어요. 캐시 노트를 먼저 끝내요. 숫자는 MacBook Pro 2018(4코어)에서 자바로 돌린 시뮬레이션이에요. Caffeine 3.2.3은 진짜 라이브러리를 불렀어요.</p>
+</header>
+
+<h2 id="basics" data-short="재료"><span class="step">먼저</span>재료는 셋뿐이에요</h2>
+<p>새것이 들어오는 쪽을 <b>head</b>, 가장 오래된 쪽을 <b>tail</b>이라고 불러요.</p>
+<ol class="rail">
+  <li class="done"><b>큐 하나</b> — 넣은 순서대로 줄을 세워요</li>
+  <li class="done"><b>객체마다 1비트(visited)</b> — 한 번이라도 다시 불렸나</li>
+  <li class="on"><b>포인터 하나(hand)</b> — 다음에 쫓아낼 후보. tail에서 head 쪽으로만 움직이고, head를 지나면 tail로 돌아가요</li>
+</ol>
+<p><b>적중</b>이면 비트만 켜요. 객체를 옮기지 않아요. <b>꽉 찼는데 새것이 오면</b> hand 자리부터 head 쪽으로 가며, 비트가 켜진 객체는 비트를 끄고 <span class="mark">그 자리에 둔 채</span> 지나가요. 비트가 꺼진 첫 객체를 버려요. 새것은 언제나 head에 들어가요.</p>
+
+<!-- 1장 -->
+<h2 id="play" data-short="눌러 보기"><span class="step">1장</span>직접 눌러 봐요 — SIEVE와 LRU 나란히</h2>
+<p>크기 4짜리 캐시 두 개에 같은 키를 차례로 넣어요. 왼쪽이 tail(오래된 쪽), 오른쪽이 head(새 쪽)예요. <b>✓</b>는 visited, <b class="wait">▲</b>는 hand예요. LRU는 적중한 키를 head로 옮겨요.</p>
+<figure>
+  <div class="actions">
+    <button class="primary" id="pgStep">예시 한 단계 ▶</button>
+    <button id="pgReset">처음으로</button>
+  </div>
+  <div class="keys" id="pgKeys"></div>
+  <div class="pg">
+    <div><p class="pgname"><span class="c1">SIEVE</span> <span class="small muted" id="pgSc"></span></p><div class="lane" id="pgS"></div><p class="pglog" id="pgSl"></p></div>
+    <div><p class="pgname"><span class="c2">LRU</span> <span class="small muted" id="pgLc"></span></p><div class="lane" id="pgL"></div><p class="pglog" id="pgLl"></p></div>
+  </div>
+  <div class="readout" id="pgSeq"></div>
+  <figcaption>예시 순서는 <code>A B C D A C E F</code>예요. 글자 단추로 아무 키나 넣어도 돼요. 점선 칸은 방금 들어온 키예요. <span class="tag model">모형 · 노트의 SieveCache와 같은 동작</span></figcaption>
+</figure>
+<h3><span class="step">질문</span></h3>
+<p><b>놀이터를 누르기 전에</b> 종이에 따라가 봐요. 예시 <code>A B C D A C E F</code>를 넣으면 두 캐시 모두 <code>A C E F</code>가 돼요. 이제 <b>G</b>가 들어오면 SIEVE는 무엇을 버릴까요? 규칙은 위 "재료" 셋과 "hand는 버린 자리의 한 칸 head 쪽에 남는다"뿐이에요.</p>
+<div class="choices" id="p1">
+  <button data-v="A">A</button>
+  <button data-v="C">C</button>
+  <button data-v="E">E</button>
+  <button data-v="F">F</button>
+</div>
+<p class="readout" id="p1n">하나를 골라 두면, 실제로 넣어 보여 드려요.</p>
+<div class="reveal" id="r1">
+  <div class="kicker">G를 넣으면 <span class="tag model">모형</span></div>
+  <div class="big">SIEVE는 <span class="c1">E</span>, LRU는 <span class="c2">A</span>를 버려요</div>
+  <p data-verdict></p>
+</div>
+
+<!-- 2장 -->
+<h2 id="zipf" data-short="Zipf"><span class="step">2장</span>몰린 요청에서 얼마나 덜 놓치나</h2>
+<p>키 100만 개를 Zipf(s)로 1천만 번 요청했어요(앞 100만 번은 데우기). 이번에는 <b>미스 비율</b>로 봐요. 미스가 곧 DB로 가는 요청이에요. <b>OPT</b>는 "앞으로 가장 늦게 다시 불릴 키"를 버리는, 미래를 아는 바닥선이에요.</p>
+<h3><span class="step">질문</span></h3>
+<p><b>CLOCK</b>은 SIEVE와 한 군데 달라요. 살린 객체를 제자리에 두지 않고 head로 <b>다시 넣어요</b>. s = 1.0, 크기 1%에서 CLOCK은 LRU보다 미스를 몇 % 줄일까요? (SIEVE는 18%)</p>
+<div class="choices" id="p2">
+  <button data-v="2">약 2% — 제자리에 두는 게 거의 전부예요</button>
+  <button data-v="10">약 10% — 절반쯤</button>
+  <button data-v="18">약 18% — 거의 같아요</button>
+</div>
+<p class="readout" id="p2n">하나를 골라 두면, 실제 결과를 보여 드려요.</p>
+<div class="reveal" id="r2">
+  <div class="kicker">LRU 대비 미스 감소, s = 1.0 · 크기 1% <span class="tag real">실측 · seed 3개 중앙값</span></div>
+  <div class="big">CLOCK <span class="wait">2.3%</span> · SIEVE <span class="ok">18.0%</span></div>
+  <p data-verdict></p>
+</div>
+<figure>
+  <div class="seg" id="seg2s"><button data-v="0.6">s = 0.6</button><button data-v="0.8">0.8</button><button data-v="1.0" aria-pressed="true">1.0</button><button data-v="1.2">1.2</button></div>
+  <div class="seg" id="seg2z"><button data-v="0.1%">크기 0.1%</button><button data-v="1%" aria-pressed="true">1%</button><button data-v="10%">10%</button></div>
+  <div id="bars2"></div>
+  <figcaption>미스 비율(낮을수록 좋아요) <span class="tag real">실측 · 시뮬레이션 · seed 3개 중앙값</span></figcaption>
+</figure>
+<p id="t2text"></p>
+
+<!-- 3장 -->
+<h2 id="hand" data-short="hand"><span class="step">3장</span>hand는 거의 언제나 head 바로 앞에 있어요</h2>
+<p>크기 1만 개, Zipf(1.0) 2천만 요청에서 hand의 위치를 20만 요청마다 찍었어요. 처음 140만 요청 동안 tail에서 head 쪽으로 천천히 올라가고, 그 뒤로는 표본이 모두 <b>head 바로 앞</b>이었어요. hand 앞에 남은 객체는 평균 <b>21개</b>예요.</p>
+<ul>
+  <li><b>새 객체는 미스 스무 번 남짓 안에 한 번 불려야 살아요.</b> 아니면 hand가 바로 버려요. 한 번 쓰이고 끝나는 키를 빨리 내보내는 거예요(<b>빨리 내보내기</b>).</li>
+  <li><b>살아남은 객체는 tail 쪽에 모여요.</b> hand는 약 190만 요청에 한 번 tail로 돌아가 그들을 한꺼번에 다시 봐요. 적중 때 옮기지 않고 그때 가서 살릴지 정해요(<b>승격 미루기</b>).</li>
+</ul>
+<figure>
+  <div class="seg" id="seg3"><button data-v="1%" aria-pressed="true">크기 1%</button><button data-v="10%">10%</button></div>
+  <div id="bars3"></div>
+  <figcaption>끝난 순간 캐시 안에 "가장 인기 있는 C개"가 몇 % 있나(C = 캐시 크기, s = 1.0) <span class="tag real">실측 · 시뮬레이션 · seed 1</span></figcaption>
+</figure>
+<p class="small muted">LRU의 캐시는 1/3 ~ 1/2만 진짜 인기 객체예요. 나머지는 인기 순위 밖인데 마침 최근에 불린 객체예요. 논문은 이 모습을 체(sieve)에 빗대요.</p>
+
+<!-- 4장 -->
+<h2 id="weak" data-short="요청 모양"><span class="step">4장</span>요청 모양을 바꾸면 — 강한 곳과 약한 곳</h2>
+<p>Zipf(1.0)에 세 가지 모양을 섞었어요. <b>처음 보는 키</b>(요청의 40%), <b>한 번 훑기</b>(가끔 처음 보는 키 2 × 크기 개를 차례로), <b>되풀이 고리</b>(요청의 30%가 키 1.5 × 크기 개를 끝없이 돌아요).</p>
+<h3><span class="step">질문</span></h3>
+<p>캐시보다 1.5배 큰 고리를 계속 돌면, SIEVE는 고리 요청을 몇 % 놓칠까요? (크기 10%)</p>
+<div class="choices" id="p4">
+  <button data-v="50">절반쯤 — 고리 키도 다시 불리니까요</button>
+  <button data-v="100">100% — 하나도 못 잡아요</button>
+  <button data-v="lru">LRU보다는 덜 놓쳐요</button>
+</div>
+<p class="readout" id="p4n">하나를 골라 두면, 실제 결과를 보여 드려요.</p>
+<div class="reveal" id="r4">
+  <div class="kicker">고리 요청의 미스 비율, 크기 10% <span class="tag real">실측 · seed 3개 중앙값</span></div>
+  <div class="big">SIEVE <span class="bad">100%</span> · Caffeine <span class="ok">50.3%</span></div>
+  <p data-verdict></p>
+</div>
+<figure>
+  <div class="seg" id="seg4"><button data-v="fresh" aria-pressed="true">처음 보는 키 40%</button><button data-v="scan">한 번 훑기</button><button data-v="loop">되풀이 고리</button></div>
+  <div class="seg" id="seg4z"><button data-v="1%">크기 1%</button><button data-v="10%" aria-pressed="true">10%</button></div>
+  <div id="bars4"></div>
+  <figcaption id="cap4"></figcaption>
+</figure>
+<p id="t4text"></p>
+<h3><span class="step">질문</span></h3>
+<p>이번에는 <b>캐시가 다 찬 뒤에</b> 작은 고리가 시작돼요. 키 500개(크기 1%의 5%)를 요청의 30%가 차례로 돌아요. 캐시에 넉넉히 들어가는 크기예요. SIEVE는 고리 요청을 몇 % 놓칠까요?</p>
+<div class="choices" id="p4b">
+  <button data-v="0">다 잡아요 — 캐시에 넉넉히 들어가니까요</button>
+  <button data-v="50">절반쯤 잡아요</button>
+  <button data-v="100">하나도 못 잡아요</button>
+</div>
+<p class="readout" id="p4bn">하나를 골라 두면, 실제 결과를 보여 드려요.</p>
+<div class="reveal" id="r4b">
+  <div class="kicker">200만 번째 요청부터 섞인 고리, 크기 1% <span class="tag real">실측 · seed 1</span></div>
+  <div class="big">SIEVE <span class="bad">100%</span> · LRU <span class="ok">0.0%</span></div>
+  <p data-verdict></p>
+</div>
+
+<!-- 5장 -->
+<h2 id="shift" data-short="인기 이동"><span class="step">5장</span>인기가 통째로 바뀌면</h2>
+<p>200만 번째 요청에서 인기 키 10만 개가 <b>겹치지 않는</b> 다른 10만 개로 한순간에 바뀌어요. 2만 요청을 한 창으로 잘라 창마다 미스 비율을 그렸어요. 가운데 세로 위치(0)가 바뀐 순간이에요.</p>
+<h3><span class="step">질문</span></h3>
+<p>크기 10%에서 인기가 통째로 바뀌면, SIEVE는 LRU보다 빨리 제자리로 돌아올까요?</p>
+<div class="choices" id="p5">
+  <button data-v="fast">더 빨리 — 새 키를 빨리 내보내니까요</button>
+  <button data-v="same">비슷하게</button>
+  <button data-v="slow">더 늦게</button>
+</div>
+<p class="readout" id="p5n">하나를 골라 두면, 실제 결과를 보여 드려요.</p>
+<div class="reveal" id="r5">
+  <div class="kicker">제자리로 돌아오기까지 창 수, 크기 10% <span class="tag real">실측 · 실행 12번</span></div>
+  <div class="big">LRU <span class="ok">2창</span> · SIEVE <span class="bad">8 ~ 52창</span></div>
+  <p data-verdict></p>
+</div>
+<figure>
+  <div class="seg" id="seg5"><button data-v="10%" aria-pressed="true">크기 10%</button><button data-v="1%">크기 1%</button></div>
+  <div id="line5"></div>
+  <figcaption>창마다의 미스 비율 % (x = 바뀐 순간부터 몇 번째 창, 창 하나 = 2만 요청) <span class="tag real">실측 · 시뮬레이션 · seed 1</span></figcaption>
+</figure>
+<p id="t5text"></p>
+
+<!-- 6장 -->
+<h2 id="speed" data-short="여러 스레드"><span class="step">6장</span>여러 스레드가 함께 쓰면</h2>
+<p>SIEVE의 적중은 비트 하나를 켤 뿐이라, 적중에는 잠금이 필요 없어요. LRU는 적중마다 리스트를 고치니 잠가야 해요. 크기 10만 개, Zipf(1.0), 스레드마다 요청 200만 번이에요.</p>
+<h3><span class="step">질문</span></h3>
+<p><code>synchronized</code> 하나로 감싼 LRU가 1스레드에서 초당 2,640만 요청을 처리했어요. <b>2스레드</b>면요?</p>
+<div class="choices" id="p6">
+  <button data-v="up">5,000만 가까이 — 두 배</button>
+  <button data-v="same">2,600만쯤 — 그대로</button>
+  <button data-v="down">600만쯤 — 4분의 1</button>
+</div>
+<p class="readout" id="p6n">하나를 골라 두면, 실제 결과를 보여 드려요.</p>
+<div class="reveal" id="r6">
+  <div class="kicker">LRU(잠금), 1스레드 → 2스레드 <span class="tag real">실측 · 5번 중앙값</span></div>
+  <div class="big">26.4 → <span class="bad">5.8</span>백만 요청/초</div>
+  <p data-verdict></p>
+</div>
+<figure>
+  <div id="line6"></div>
+  <figcaption>처리량(백만 요청/초, 5번 중앙값). 4코어 8스레드 맥, JMH가 아닌 손 측정 <span class="tag real">실측</span></figcaption>
+</figure>
+<ul>
+  <li><b>1스레드에서 SIEVE는 LRU보다 빨라요.</b> 다만 재는 순서에 따라 17 ~ 38%로 달랐어요. 모두 적중일 때도 19% 빨라서, 적중에 포인터를 안 고치는 몫은 남아요. 논문은 16%라고 했어요.</li>
+  <li><b>적중에 잠금을 안 건 SIEVE</b>는 8스레드에서 같은 구조로 모든 요청을 잠근 판의 2.1배예요. 1스레드보다 빨라지지 않은 건 미스 18%가 여전히 잠금을 지나서예요. 모두 적중하면 8스레드에서 163.6으로, 잠그는 구현들의 16배가 넘었어요.</li>
+  <li><b>Caffeine</b>은 스레드가 늘 때 빨라졌어요. 혼자 쓸 땐 가장 느려요.</li>
+</ul>
+
+<!-- 7장 -->
+<h2 id="real" data-short="실무"><span class="step">7장</span>실무에서는 고를 수 있나요</h2>
+<div class="multiples cols-2">
+  <figure><h3>Redis</h3><p class="sub">SIEVE를 고를 수 없어요</p>
+    <p>정책은 <code>noeviction</code> · <code>allkeys-lru</code> · <code>allkeys-lfu</code> · <code>allkeys-random</code> · <code>volatile-*</code>뿐이에요. 캐시 노트에서 크기 5%일 때 <code>allkeys-lfu</code> 71.2%, <code>allkeys-lru</code> 62.7%로 LFU가 높았어요. <span class="tag real">실측 · 캐시 노트</span></p>
+    <p class="cost"><b>할 일</b> — 캐시 전용 Redis면 <code>allkeys-lfu</code>를 먼저 재 봐요.</p></figure>
+  <figure><h3>Spring 로컬 캐시</h3><p class="sub">대개 Caffeine (W-TinyLFU)</p>
+    <p>작은 LRU 창(1%) + 큰 본 구역(99%). 본 구역에 들어가려면 쫓겨날 후보보다 <b>최근에 더 자주</b> 불렸어야 해요. 횟수는 캐시 밖 키까지 작은 표에 세요. 그래서 고리를 잡았어요.</p>
+    <p class="cost"><b>할 일</b> — Caffeine을 그대로 써요. 이 노트에서 SIEVE로 바꿀 이유는 찾지 못했어요.</p></figure>
+</div>
+<p class="small muted">SIEVE를 직접 고르는 때는 캐시를 직접 짤 때예요. 그때도 같은 목록을 일정한 간격으로 되풀이해 읽는 패턴, 특히 캐시가 찬 뒤 시작되는 주기 작업이 있는지 먼저 봐요. 있으면 유령 큐가 있는 S3-FIFO가 나아요.</p>
+
+<ul class="take">
+  <li><b>SIEVE는 CLOCK과 한 군데 달라요.</b> 살린 객체를 head로 옮기지 않고 제자리에 둬요. 그 차이가 LRU 대비 2%와 18%를 갈라요.</li>
+  <li><b>몰린 요청 · 처음 보는 키 · 이 노트의 훑기에는 강해요.</b> LRU보다 미스가 3.5 ~ 23% 적고, S3-FIFO · Caffeine과 비슷해요. 오래 돌릴수록 SIEVE는 조금 더 좋아져요.</li>
+  <li><b>새 키에 주는 시험 기간이 짧아요.</b> 그래서 캐시가 찬 뒤 나타난 되풀이, 큰 캐시에서 인기가 통째로 바뀐 직후에는 LRU보다 나빠요. "it depends" — 자기 요청으로 재 보고 골라요.</li>
+</ul>
+<details><summary>그림이 보여 주는 것과 안 보여 주는 것</summary>
+  <p>결론에 쓰는 숫자는 <span class="tag real">실측</span> 표시가 붙은 것뿐이에요.</p>
+  <ul>
+    <li><b>2 ~ 5장</b> — 모두 합성 요청(Zipf와 그 변형)이에요. 논문은 운영 기록 1,559개를 썼어요. 객체 크기는 모두 같다고 쳤어요.</li>
+    <li><b>Caffeine</b> — 실행마다 조금 달라요(무작위 입장 · 창 크기 조정). 같은 요청 줄을 다섯 번 돌리면 최대 0.68%p 차이가 났어요.</li>
+    <li><b>2장</b> — 1천만 요청이에요. 크기 10%에서는 SIEVE · S3-FIFO · Caffeine이 덜 데워져서, 오래 돌리면 셋 다 더 내려가요(노트 4-4절).</li>
+    <li><b>5장</b> — 인기가 한순간에 통째로 바뀌는 극단적인 경우예요. 그림은 seed 1의 한 번이고, 회복 창 수는 12번 실행의 범위예요.</li>
+    <li><b>6장</b> — 손으로 짠 측정이고 4코어 맥 한 대예요. 1스레드 값은 5번 사이에 중앙값의 −15 ~ +12% 흔들렸고, 재는 순서로도 달라졌어요.</li>
+  </ul>
+</details>
+<details><summary>실험 환경 · 출처</summary>
+  <p>MacBook Pro 2018 (Intel i5-8259U 4코어 8스레드, RAM 8GB, macOS 15.8.3) · JDK 21.0.10 · Caffeine 3.2.3. 알고리즘은 Zhang 외 「SIEVE is Simpler than LRU」(NSDI 2024), S3-FIFO는 Yang 외(SOSP 2023)를 따랐어요. <a class="tag lit" href="https://www.usenix.org/conference/nsdi24/presentation/zhang-yazhuo">문헌</a></p>
+  <p>근거는 <a href="concept.md#10-참고-자료">노트 10절</a>, 검토 기록은 <a href="review.md">review.md</a>예요.</p>
+</details>
+<div class="links"><a class="chip" href="concept.md">노트 본문 (concept)</a><a class="chip" href="runbook.md">실험 따라 하기 (runbook)</a><a class="chip" href="../cache/visual.html">부모: 캐시 visual</a></div>
+</main>
+<script src="../../visual-kit/kit.js"></script>
+<script>
+'use strict';
+// -- 실측 (concept.md · runbook.md 원본 출력) --
+const POLS = ['OPT', 'FIFO', 'LRU', 'CLOCK', 'SIEVE', 'S3-FIFO', 'Caffeine'];
+const M = {
+  zipf: { // 노트 4-2절: s → 크기 → 정책별 미스 비율 %
+    '0.6': { '0.1%': [89.88, 99.02, 98.92, 98.84, 95.41, 94.60, 95.18], '1%': [75.52, 94.79, 94.18, 93.84, 88.09, 86.34, 86.70], '10%': [45.01, 76.72, 74.40, 73.41, 67.22, 65.53, 64.73] },
+    '0.8': { '0.1%': [74.77, 91.36, 89.98, 89.40, 80.72, 80.46, 81.92], '1%': [56.71, 79.24, 76.78, 75.84, 67.00, 65.88, 66.21], '10%': [29.84, 55.16, 51.26, 50.07, 44.03, 43.05, 42.38] },
+    '1.0': { '0.1%': [44.06, 63.28, 59.66, 58.58, 49.21, 49.45, 50.39], '1%': [28.03, 44.95, 41.46, 40.50, 34.01, 33.59, 33.88], '10%': [12.38, 25.09, 22.04, 21.33, 18.45, 18.17, 18.00] },
+    '1.2': { '0.1%': [15.81, 27.34, 24.01, 23.28, 18.47, 18.81, 19.37], '1%': [7.74, 14.43, 12.44, 12.02, 9.75, 9.69, 9.89], '10%': [3.21, 6.08, 5.02, 4.85, 4.49, 4.54, 4.51] },
+  },
+  popular: { // 노트 3-4절 · 런북 6절: s = 1.0, [FIFO, LRU, CLOCK, SIEVE, S3-FIFO, Caffeine]
+    '1%': [31.2, 35.1, 37.5, 71.7, 74.1, 68.5], '10%': [42.3, 47.1, 49.6, 69.3, 71.1, 74.8],
+  },
+  mix: { // 노트 5절: 정책별 미스 비율 % (OPT … Caffeine)
+    fresh: { // 다시 오는 키 요청의 미스: [새 키 0%, 40%]
+      '1%': [[28.03, 44.95, 41.46, 40.50, 34.01, 33.59, 34.72], [28.04, 51.66, 47.84, 46.65, 34.49, 33.45, 34.95]],
+      '10%': [[12.38, 25.09, 22.04, 21.33, 18.45, 18.17, 17.97], [12.77, 34.65, 30.86, 29.70, 22.11, 21.47, 21.61]],
+    },
+    scan: { // Zipf 요청의 미스: [훑기 없음, 있음]
+      '1%': [[28.03, 44.95, 41.46, 40.50, 34.01, 33.59, 34.00], [28.03, 45.35, 42.18, 41.37, 34.03, 33.55, 34.62]],
+      '10%': [[12.38, 25.09, 22.04, 21.33, 18.45, 18.17, 18.00], [12.41, 25.80, 23.19, 22.67, 18.52, 18.19, 18.55]],
+    },
+    loop: { // [고리 요청, 전체]
+      '1%': [[49.56, 100, 100, 100, 100, 100, 47.38], [41.33, 64.99, 62.35, 61.54, 53.98, 53.39, 45.26]],
+      '10%': [[49.38, 100, 100, 100, 100, 100, 50.30], [30.18, 52.83, 50.22, 49.44, 44.66, 44.08, 34.17]],
+    },
+  },
+  shift: { // 노트 6절 · 런북 5절: 바뀌기 10창 전부터 40창
+    '10%': {
+      LRU: [26.2, 26.0, 26.5, 26.3, 26.3, 26.6, 25.8, 26.9, 26.2, 25.9, 37.6, 27.1, 26.4, 26.0, 26.7, 26.1, 26.3, 26.2, 26.0, 26.5, 26.2, 26.3, 26.5, 26.5, 25.8, 26.6, 26.2, 26.2, 26.5, 26.2, 26.4, 26.2, 26.3, 25.8, 26.5, 26.2, 26.1, 26.3, 26.1, 26.1],
+      SIEVE: [21.5, 21.5, 21.5, 21.5, 21.7, 21.5, 21.2, 21.7, 21.0, 21.1, 50.4, 41.9, 41.1, 40.6, 39.9, 39.4, 39.4, 39.5, 39.8, 39.8, 31.0, 26.0, 25.2, 24.7, 23.5, 24.0, 23.2, 23.3, 23.0, 22.5, 22.9, 22.6, 22.3, 21.8, 22.4, 21.8, 21.9, 21.7, 21.7, 21.6],
+      'S3-FIFO': [21.3, 21.0, 21.5, 21.4, 21.3, 21.3, 21.1, 21.6, 20.7, 21.0, 43.7, 34.1, 30.6, 28.8, 28.2, 26.2, 25.5, 24.7, 24.2, 23.5, 22.9, 22.8, 22.1, 22.0, 21.5, 21.9, 21.5, 21.9, 21.6, 21.3, 21.5, 21.4, 21.3, 21.2, 21.8, 21.0, 21.4, 21.3, 21.1, 21.1],
+      Caffeine: [21.5, 21.2, 21.6, 21.6, 21.6, 21.6, 21.4, 22.0, 21.1, 21.4, 43.2, 35.7, 32.8, 31.1, 30.3, 28.8, 28.5, 27.9, 27.0, 26.1, 25.8, 25.6, 25.2, 24.6, 23.8, 24.1, 23.6, 23.6, 23.2, 22.6, 22.7, 22.5, 22.2, 21.7, 22.2, 21.2, 21.7, 21.5, 21.5, 20.9],
+    },
+    '1%': {
+      LRU: [49.5, 49.1, 49.5, 49.6, 48.9, 49.7, 48.8, 49.2, 49.2, 49.7, 49.9, 49.3, 49.4, 49.3, 49.1, 48.6, 49.0, 48.9, 49.3, 49.8, 49.4, 49.5, 49.3, 50.2, 49.1, 50.3, 49.6, 49.7, 49.3, 49.1, 49.8, 48.9, 49.1, 48.9, 50.2, 49.3, 49.2, 49.1, 49.4, 49.0],
+      SIEVE: [40.5, 40.3, 40.2, 40.0, 39.6, 39.9, 39.1, 39.7, 39.6, 39.5, 47.3, 42.4, 41.7, 41.3, 40.6, 40.1, 40.4, 40.4, 40.5, 40.9, 40.4, 40.5, 40.7, 41.0, 40.2, 41.2, 40.5, 40.5, 40.2, 40.2, 40.7, 40.2, 40.0, 39.9, 40.9, 40.1, 40.0, 39.7, 40.2, 40.0],
+      'S3-FIFO': [40.0, 40.1, 40.3, 40.2, 39.8, 40.3, 39.4, 40.0, 40.1, 40.0, 49.3, 41.5, 40.5, 40.3, 40.0, 39.5, 39.7, 39.6, 40.1, 40.4, 39.8, 40.3, 40.1, 40.5, 40.0, 40.8, 40.2, 39.9, 40.0, 39.9, 40.1, 39.6, 39.8, 39.5, 40.8, 40.1, 39.4, 39.6, 40.0, 39.7],
+      Caffeine: [39.9, 40.0, 40.3, 40.3, 39.9, 40.0, 39.2, 40.1, 40.1, 40.1, 53.5, 44.6, 42.1, 42.2, 42.2, 41.6, 42.4, 42.7, 43.4, 43.6, 43.5, 43.6, 43.4, 43.4, 42.7, 44.0, 43.9, 43.8, 43.7, 43.8, 44.3, 43.6, 44.0, 43.9, 45.1, 44.2, 43.9, 43.8, 44.1, 43.7],
+    },
+  },
+  speed: { // 노트 7-2절: 백만 요청/초, 스레드 1 · 2 · 4 · 8
+    '흔한 LRU': [12.9, 5.8, 6.1, 5.7], 'LRU(잠금)': [26.4, 5.8, 6.5, 6.4], 'SIEVE(잠금)': [32.6, 11.8, 10.2, 8.6],
+    'SIEVE(적중 무잠금)': [18.4, 17.2, 14.3, 13.3], Caffeine: [9.9, 13.2, 13.3, 14.6],
+  },
+};
+const $ = Kit.$;
+const $$ = Kit.$$;
+const pick = { picked: '좋아요. 아래에서 실제 결과를 보세요.' };
+const COLOR = { OPT: 'quiet', FIFO: 'quiet', LRU: 'c2', CLOCK: 'wait', SIEVE: 'c1', 'S3-FIFO': 'quiet', Caffeine: 'ok' };
+
+// ---------- 1장: 놀이터 ----------
+class PSieve {
+  constructor(cap) { this.cap = cap; this.q = []; this.hand = -1; }
+  access(k) {
+    const i = this.q.findIndex((o) => o.k === k);
+    if (i >= 0) { this.q[i].v = true; return { hit: true }; }
+    const spared = [];
+    let gone = null;
+    if (this.q.length === this.cap) {
+      let o = this.hand < 0 ? 0 : this.hand;
+      while (this.q[o].v) {
+        this.q[o].v = false; spared.push(this.q[o].k);
+        o = o + 1 === this.q.length ? 0 : o + 1;
+      }
+      gone = this.q[o].k;
+      this.q.splice(o, 1);
+      this.hand = o === this.q.length ? -1 : o;
+    }
+    this.q.push({ k, v: false });
+    return { hit: false, gone, spared };
+  }
+}
+class PLru {
+  constructor(cap) { this.cap = cap; this.q = []; }
+  access(k) {
+    const i = this.q.indexOf(k);
+    if (i >= 0) { this.q.splice(i, 1); this.q.push(k); return { hit: true }; }
+    let gone = null;
+    if (this.q.length === this.cap) gone = this.q.shift();
+    this.q.push(k);
+    return { hit: false, gone };
+  }
+}
+const SEQ = 'ABCDACEF'.split('');
+const pg = {};
+function pgReset() {
+  pg.s = new PSieve(4); pg.l = new PLru(4); pg.i = 0; pg.hit = [0, 0]; pg.n = 0; pg.seq = [];
+  $('#pgSl').textContent = ''; $('#pgLl').textContent = '';
+  pgDraw(null);
+}
+function cellHtml(k, v, hand, fresh) {
+  return `<div class="cellbox"><div class="cell${v ? ' v' : ''}${fresh ? ' fresh' : ''}">${k}</div><div class="handmark">${hand ? '▲' : ''}</div></div>`;
+}
+function pgDraw(last) {
+  const hs = pg.s.q.length === 0 ? -2 : (pg.s.hand < 0 ? 0 : pg.s.hand);
+  const tailNote = '<span class="end">tail</span>';
+  const headNote = '<span class="end">head</span>';
+  $('#pgS').innerHTML = tailNote + pg.s.q.map((o, i) => cellHtml(o.k, o.v, pg.s.q.length === 4 && i === hs, o.k === last)).join('') + headNote;
+  $('#pgL').innerHTML = tailNote + pg.l.q.map((k) => cellHtml(k, false, false, k === last)).join('') + headNote;
+  $('#pgSc').textContent = `적중 ${pg.hit[0]} / 요청 ${pg.n}`;
+  $('#pgLc').textContent = `적중 ${pg.hit[1]} / 요청 ${pg.n}`;
+  $('#pgSeq').textContent = pg.seq.length ? `넣은 순서: ${pg.seq.join(' ')}` : '아직 아무것도 안 넣었어요.';
+  $('#pgStep').disabled = pg.i >= SEQ.length;
+}
+function pgPut(k) {
+  const a = pg.s.access(k);
+  const b = pg.l.access(k);
+  pg.n++; pg.seq.push(k);
+  if (a.hit) pg.hit[0]++;
+  if (b.hit) pg.hit[1]++;
+  $('#pgSl').innerHTML = a.hit ? `<b>${k}</b> 적중 — 비트만 켜요. 자리는 그대로예요.`
+    : (a.gone ? `<b>${k}</b> 미스 — ${a.spared.length ? `${a.spared.join(' · ')}의 비트를 끄고 살렸고, ` : ''}<b class="bad">${a.gone}</b>를 버렸어요.` : `<b>${k}</b> 미스 — 빈자리에 넣어요.`);
+  $('#pgLl').innerHTML = b.hit ? `<b>${k}</b> 적중 — head로 옮겨요.`
+    : (b.gone ? `<b>${k}</b> 미스 — 가장 오래 안 쓴 <b class="bad">${b.gone}</b>를 버렸어요.` : `<b>${k}</b> 미스 — 빈자리에 넣어요.`);
+  pgDraw(a.hit ? null : k);
+}
+$('#pgKeys').innerHTML = 'ABCDEFGH'.split('').map((k) => `<button data-k="${k}" aria-label="키 ${k} 요청">${k}</button>`).join('');
+$$('#pgKeys button').forEach((b) => b.addEventListener('click', () => pgPut(b.dataset.k)));
+$('#pgStep').addEventListener('click', () => { if (pg.i < SEQ.length) pgPut(SEQ[pg.i++]); });
+$('#pgReset').addEventListener('click', pgReset);
+pgReset();
+const q1 = Kit.predict('#p1', { answer: 'E', note: '#p1n', ...pick });
+$$('#p1 button').forEach((b) => b.addEventListener('click', () => {
+  pgReset();
+  SEQ.forEach((k) => pgPut(k));
+  pg.i = SEQ.length;
+  pgPut('G');
+  q1.reveal('#r1', 'F를 넣을 때 D를 버렸으니 hand는 그 한 칸 head 쪽인 E에 있어요. E는 <b>두 걸음 전에 들어와 한 번도 불리지 않았어요</b>. 그래서 바로 나가요. E · F 때까지는 SIEVE와 LRU가 똑같이 B · D를 버렸고, G에서 처음 갈려요. LRU는 한 번 다시 불렸던 A를 버려요. 실제 요청에는 한 번 불리고 끝나는 키가 많아서, SIEVE처럼 새것을 빨리 내보내는 쪽이 대체로 덜 놓쳐요. 위 놀이터에 결과를 넣어 두었어요.');
+}));
+
+// ---------- 2장 ----------
+let s2 = '1.0';
+let z2 = '1%';
+function rows2() {
+  const v = M.zipf[s2][z2];
+  const lru = v[2];
+  return POLS.map((p, i) => ({
+    label: p, sub: p === 'LRU' ? '기준' : `LRU 대비 ${lru - v[i] >= 0 ? '−' : '+'}${Kit.num(Math.abs(100 * (lru - v[i]) / lru), 1)}%`,
+    value: v[i], color: COLOR[p], text: `${Kit.num(v[i], 2)}%`, hl: p === 'SIEVE',
+  }));
+}
+const bars2 = Kit.bars('#bars2', rows2(), { max: 100 });
+function draw2() {
+  bars2.update(rows2());
+  const v = M.zipf[s2][z2];
+  $('#t2text').innerHTML = `s = ${s2}, 크기 ${z2}: SIEVE ${Kit.num(v[4], 2)}% · S3-FIFO ${Kit.num(v[5], 2)}% · Caffeine ${Kit.num(v[6], 2)}%. <b>셋은 어디서나 2.5%p 안</b>이고, 늘 이기는 것은 없어요. s를 0.6으로 내리면 어떤 정책도(OPT 말고) 크게 못 줄여요 — 정책보다 <b>얼마나 몰렸나</b>가 먼저예요.`;
+}
+Kit.seg('#seg2s', { onChange(v) { s2 = v; draw2(); } });
+Kit.seg('#seg2z', { onChange(v) { z2 = v; draw2(); } });
+draw2();
+const q2 = Kit.predict('#p2', { answer: '2', note: '#p2n', ...pick });
+$$('#p2 button').forEach((b) => b.addEventListener('click', () => q2.reveal('#r2', 'CLOCK은 살린 객체를 head로 다시 넣어서, 살아남은 옛 객체와 새 객체가 섞여요. 새 객체도 큐를 한 바퀴 다 돌아야 hand를 만나요. 그래서 LRU와 거의 같아요. <b>"제자리에 두기"가 개선의 대부분</b>이에요.')));
+
+// ---------- 3장 ----------
+const P3 = ['FIFO', 'LRU', 'CLOCK', 'SIEVE', 'S3-FIFO', 'Caffeine'];
+const rows3 = (z) => P3.map((p, i) => ({ label: p, value: M.popular[z][i], color: COLOR[p], text: `${Kit.num(M.popular[z][i], 1)}%`, hl: p === 'SIEVE' }));
+const bars3 = Kit.bars('#bars3', rows3('1%'), { max: 100 });
+Kit.seg('#seg3', { onChange(v) { bars3.update(rows3(v)); } });
+
+// ---------- 4장 ----------
+let m4 = 'fresh';
+let z4 = '10%';
+const CAP4 = {
+  fresh: ['새 키 0%', '새 키 40%', '다시 오는 키 요청의 미스 비율. 옅은 막대 = 새 키가 없을 때'],
+  scan: ['훑기 없음', '훑기 있음', 'Zipf 요청의 미스 비율. 옅은 막대 = 훑기가 없을 때'],
+  loop: ['고리 요청', '전체', '고리 요청의 미스 비율. 옅은 막대 = 전체 요청의 미스 비율'],
+};
+const T4 = {
+  fresh: '새 키가 들어올 때마다 LRU는 맨 앞에 앉혀 한 바퀴를 버티게 해요. 크기 10%에서 LRU의 미스는 22.0 → 30.9%로 늘었고, SIEVE는 18.5 → 22.1%였어요. 크기 1%에서 SIEVE는 거의 그대로였어요(34.0 → 34.5%).',
+  scan: '훑기가 드물어 평균에는 작게 보이지만, LRU는 0.7 ~ 1.2%p 늘고 SIEVE는 0.0 ~ 0.1%p였어요. 훑기의 키는 다시 안 불리니 hand가 들어오는 족족 내보내요. 훑기를 요청의 2/3로 늘리거나 기존 키를 훑게 해도 SIEVE는 1.7%p 넘게 늘지 않았어요. 논문 7.2절은 블록 기록에서 SIEVE가 훑기에 약했다고 했지만, 이 노트의 합성 훑기로는 재현하지 못했어요.',
+  loop: '고리 키는 (5 × 캐시 크기)번의 요청이 지나야 다시 와요. "최근에 불렸나"만 보는 정책(LRU · CLOCK · SIEVE · S3-FIFO)은 늘 다시 오기 직전에 버려요. <b>Caffeine은 캐시 밖 키의 횟수까지 세서</b> 고리 키가 자주 온다는 걸 알아보고 절반을 붙잡아요. 그 대신 Zipf 쪽에서 조금 더 놓치지만, 전체로는 SIEVE보다 미스가 8.7 ~ 10.5%p 낮아요. 이 고리는 요청 0번부터 섞여 있어요. 아래 질문은 고리가 늦게 나타날 때예요.',
+};
+function rows4() {
+  const [base, now] = M.mix[m4][z4];
+  const main = m4 === 'loop' ? base : now;
+  const ghost = m4 === 'loop' ? now : base;
+  return POLS.map((p, i) => ({ label: p, value: main[i], ghost: ghost[i], color: COLOR[p], text: `${Kit.num(main[i], 1)}%`, hl: p === 'SIEVE' }));
+}
+const bars4 = Kit.bars('#bars4', rows4(), { max: 100 });
+function draw4() {
+  bars4.update(rows4());
+  $('#cap4').innerHTML = `${CAP4[m4][2]} <span class="tag real">실측 · seed 3개 중앙값</span>`;
+  $('#t4text').innerHTML = T4[m4];
+}
+const seg4 = Kit.seg('#seg4', { onChange(v) { m4 = v; draw4(); } });
+Kit.seg('#seg4z', { onChange(v) { z4 = v; draw4(); } });
+draw4();
+const q4 = Kit.predict('#p4', { answer: '100', note: '#p4n', ...pick });
+$$('#p4 button').forEach((b) => {
+  b.addEventListener('click', () => {
+    seg4.set('loop');
+    m4 = 'loop';
+    draw4();
+    q4.reveal('#r4', 'SIEVE는 지나간 키를 기억하지 않아요. 여기서는 LRU · CLOCK · FIFO · S3-FIFO도 100%라, 고리 요청에서 SIEVE가 LRU보다 나쁘지는 않아요. 위 그림을 "되풀이 고리"로 바꿔 두었어요.');
+  });
+});
+
+const q4b = Kit.predict('#p4b', { answer: '100', note: '#p4bn', ...pick });
+$$('#p4b button').forEach((b) => b.addEventListener('click', () => q4b.reveal('#r4b', '새 키는 <b>hand가 자기 자리에 닿기 전에 한 번 더 불려야</b> 살아요. 캐시가 찬 뒤의 hand는 head에서 미스 스무 번 남짓 거리에 있어요. 고리 키는 약 1,700 요청마다 와서, 그 사이에 매번 나가요. LRU · S3-FIFO · Caffeine은 거의 다 잡았고, 전체 미스는 SIEVE 51.7% 대 LRU 30.7%였어요. <b>SIEVE가 LRU보다 크게 나빠지는 장면</b>이에요. 같은 고리라도 요청 0번부터 섞이면 SIEVE도 잡았어요. 캐시가 차기 전에 자리를 잡았기 때문이에요.')));
+
+// ---------- 5장 ----------
+const S5 = ['LRU', 'SIEVE', 'S3-FIFO', 'Caffeine'];
+const series5 = (z) => S5.map((p) => ({ name: p, color: COLOR[p] === 'quiet' ? 'wait' : COLOR[p], dash: p === 'S3-FIFO', points: M.shift[z][p].map((v, i) => [i - 10, v]) }));
+const line5 = Kit.line('#line5', series5('10%'), { height: 240, xLabel: '바뀐 뒤 창', yLabel: '미스 %', yMin: 0, yMax: 60, xMin: -10, xMax: 29, xTicks: [-10, 0, 10, 20], dots: false, label: '인기 이동 전후 창마다 미스 비율' });
+const T5 = {
+  '10%': '<b>이 실행에서 SIEVE는 바뀐 뒤 10창 동안 40% 언저리에 머물다가, 11번째 창에서 떨어져요.</b> 바뀐 순간 옛 인기 키들이 hand 뒤(tail 쪽)에 "살아남은 객체"로 앉아 있고, hand가 head를 지나 tail로 돌아가서야 버려요. 그 순간이 언제냐는 우연이라 실행마다 8 ~ 52창으로 달랐어요. LRU는 늘 2창이에요. 그래도 뒤 절반 평균은 12번 모두 SIEVE가 낮았어요(이 실행은 23.9% 대 26.4%).',
+  '1%': '작은 캐시에서는 튐이 작아요. SIEVE는 첫 창에 47%로 튀었다가 4창 만에 돌아왔어요(LRU는 원래 49%). Caffeine은 이 크기에서 바뀐 뒤 200만 요청 안에 다 돌아오지 않는 일이 잦았어요(seed 다섯 모두 1 ~ 3%p 높게 끝남). 1천만 요청을 주면 돌아왔어요.',
+};
+Kit.seg('#seg5', { onChange(v) { line5.update(series5(v)); $('#t5text').innerHTML = T5[v]; } });
+$('#t5text').innerHTML = T5['10%'];
+
+const q5 = Kit.predict('#p5', { answer: 'slow', note: '#p5n', ...pick });
+$$('#p5 button').forEach((b) => b.addEventListener('click', () => q5.reveal('#r5', '새 키를 빨리 내보내는 성질이 여기서는 독이에요. 새 인기 키도 처음에는 "새 키"라서 자리를 잡기 어렵고, 옛 인기 키는 hand가 tail로 돌아갈 때까지 검사받지 않아요. 바뀐 뒤 30창 동안 더 낸 미스가 LRU의 5 ~ 27배였어요. 평소의 이점으로 갚는 데 30만 ~ 160만 요청이 걸려요.')));
+
+// ---------- 6장 ----------
+const S6 = { '흔한 LRU': ['quiet', true], 'LRU(잠금)': ['c2', false], 'SIEVE(잠금)': ['c1', true], 'SIEVE(적중 무잠금)': ['c1', false], Caffeine: ['ok', false] };
+const TH = [1, 2, 4, 8];
+Kit.line('#line6', Object.entries(M.speed).map(([name, v]) => ({ name, color: S6[name][0], dash: S6[name][1], points: v.map((y, i) => [TH[i], y]) })),
+  { height: 250, xLabel: '스레드', yLabel: '백만 요청/초', xlog: true, xTicks: TH, yMin: 0, yMax: 35, label: '스레드 수에 따른 처리량' });
+const q6 = Kit.predict('#p6', { answer: 'down', note: '#p6n', ...pick });
+$$('#p6 button').forEach((b) => b.addEventListener('click', () => q6.reveal('#r6', '두 스레드가 잠금 하나를 두고 다투면, 잠금을 넘겨주는 비용이 일 자체보다 커요. 그래서 스레드를 늘렸는데 4분의 1이 됐어요. SIEVE(잠금)도 무너지지만 덜해요(32.6 → 11.8). 잠금 안에서 하는 일이 짧기 때문이에요.')));
+</script>
+</body>
+</html>

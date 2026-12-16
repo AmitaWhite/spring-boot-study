@@ -2,10 +2,10 @@
 
 이 레포의 문서는 두 갈래로 나뉜다.
 
-| 폴더               | 기준       | 내용                                            |
-| ------------------ | ---------- | ----------------------------------------------- |
-| [`book/`](book/)   | 책 장 순서 | 「처음부터 제대로 배우는 스프링부트」 진도 기록 |
-| [`notes/`](notes/) | 주제 단위  | 책과 별개로 파고든 개념, 실무에서 생길 법한 고민     |
+| 폴더               | 기준       | 내용                                             |
+| ------------------ | ---------- | ------------------------------------------------ |
+| [`book/`](book/)   | 책 장 순서 | 「처음부터 제대로 배우는 스프링부트」 진도 기록  |
+| [`notes/`](notes/) | 주제 단위  | 책과 별개로 파고든 개념, 실무에서 생길 법한 고민 |
 
 ---
 
@@ -40,6 +40,7 @@
 | 관측 비용 — 로그 한 줄 · 비동기 큐의 버림 · 예외 로그 · 메트릭 찾기 · 카디널리티 · 스팬 · 샘플링 · 실제 앱                   | [concept](notes/observability/concept.md)                                           | [runbook](notes/observability/runbook.md)                                             | [visual](notes/observability/visual.html)       | `src/obs/` · 실험 전용 소스 세트 (brave · prometheus 내려받음)          |
 | 컨테이너 안의 JVM — 힙 비율 · GC 선택 · 자바 OOM과 137 · NMT · 페이지 캐시 · CPU 쿼터 절벽 · 시작 시간                       | [concept](notes/container-jvm/concept.md)                                           | [runbook](notes/container-jvm/runbook.md)                                             | [visual](notes/container-jvm/visual.html)       | `src/ctr/` · Docker (eclipse-temurin:21-jdk)                            |
 | 캐시 — `@Cacheable` 함정 · 키 · null · 직렬화 · 지우는 순서 · 스탬피드 · Redis 장애 · 교체 정책 · 명령 비용                  | [concept](notes/cache/concept.md)                                                   | [runbook](notes/cache/runbook.md)                                                     | [visual](notes/cache/visual.html)               | `src/cache/` · Docker (redis:7-alpine · mysql:8.0)                      |
+| └ 심화: SIEVE — 큐 하나 · hand · 1비트, CLOCK과 한 군데 차이 · Zipf · 새 키 · 고리 · 인기 이동 · 여러 스레드 · Caffeine      | [concept](notes/sieve/concept.md)                                             | [runbook](notes/sieve/runbook.md)                                               | [visual](notes/sieve/visual.html)         | `src/sieve/` · 시뮬레이션 (Caffeine은 로컬 Maven 저장소)                |
 | DDL — 메타데이터 락 대기열 · `lock_wait_timeout` · INSTANT · INPLACE · COPY · 배포 중 매퍼 · expand/contract · 채우기 · 한도 | [concept](notes/ddl/concept.md)                                                     | [runbook](notes/ddl/runbook.md)                                                       | [visual](notes/ddl/visual.html)                 | `src/ddl/` · Docker (mysql:8.0)                                         |
 
 > `visual.html`은 의존성 없는 단일 HTML이다. GitHub 웹에서는 소스로만 보이니 클론 후 브라우저로 연다.

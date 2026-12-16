@@ -17,6 +17,11 @@ java {
 }
 
 repositories {
+	// docs/notes/sieve: Caffeine 은 이 맥의 로컬 메이븐 저장소에 이미 있어서 먼저 본다(이 그룹만).
+	// 없으면 mavenCentral 에서 받는다.
+	mavenLocal {
+		content { includeGroup 'com.github.ben-manes.caffeine' }
+	}
 	mavenCentral()
 }
 
@@ -393,6 +398,33 @@ tasks.register('ddlLab', JavaExec) {
 	javaLauncher = javaToolchains.launcherFor(java.toolchain)
 	args "--dd.scenario=${providers.gradleProperty('scenario').getOrElse('mdl')}"
 	// 그 밖의 설정: -Pargs='--dd.only=2' (공백으로 여럿)
+	if (project.hasProperty('args')) {
+		args project.property('args').toString().trim().split(/\s+/)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// docs/notes/sieve: SIEVE — LRU보다 단순한 교체 알고리즘 (캐시 노트 10절의 심화)
+// 순수 자바 시뮬레이션 + 처리량 측정. 비교용 Caffeine(W-TinyLFU)은 이 소스 세트에만 넣는다.
+// Caffeine 의 의존성 둘(jspecify · error_prone 어노테이션)은 실행에 필요 없어서 받지 않는다.
+// ---------------------------------------------------------------------------
+sourceSets {
+	sieve // src/sieve/java
+}
+
+dependencies {
+	sieveImplementation('com.github.ben-manes.caffeine:caffeine:3.2.3') { transitive = false }
+}
+
+//   ./gradlew -q sieveLab -Pscenario=zipf   (check · zipf · mix · shift · hand · speed)
+tasks.register('sieveLab', JavaExec) {
+	group = 'notes'
+	description = 'docs/notes/sieve 의 실험을 실행한다 (-Pscenario=...)'
+	classpath = sourceSets.sieve.runtimeClasspath
+	mainClass = 'com.example.demo.notes.sieve.SieveLab'
+	javaLauncher = javaToolchains.launcherFor(java.toolchain)
+	jvmArgs '-Xmx3g'
+	args "--sv.scenario=${providers.gradleProperty('scenario').getOrElse('zipf')}"
 	if (project.hasProperty('args')) {
 		args project.property('args').toString().trim().split(/\s+/)
 	}

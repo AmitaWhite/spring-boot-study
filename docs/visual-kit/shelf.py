@@ -5,6 +5,7 @@
 - 폴더 구조는 docs/ 그대로라서 ../../visual-kit/ 상대 경로가 그대로 돌아요.
 - .md 링크는 GitHub 원문(main 브랜치)으로 바꿔요. artifact 안에는 .md가 없어서요.
 - 각 페이지 맨 위에 '← 전체 노트' 링크를 하나 넣어요.
+- 심화 노트는 폴더는 나란히(docs/notes/<심화>/) 두지만, 책장에서는 부모 카드 아래에 '└ 심화'로 들여 써요.
 - build/는 .gitignore에 들어 있어요. 결과물은 비공개 artifact로 올립니다.
 """
 import html, pathlib, re, shutil
@@ -20,6 +21,9 @@ ORDER = ["spring-fundamentals", "thread-model", "transactions", "jpa",
          "latency", "replication", "write-path", "deploy", "observability", "container-jvm",
          "cache", "ddl",
          "one-billion-rows"]
+
+# 심화 노트: 부모 → [폴더]. 번호를 매기지 않고 부모 카드 바로 아래에 들여 써요.
+CHILDREN = {"cache": ["sieve"]}
 
 
 def md_link(page_dir: pathlib.Path):
@@ -39,28 +43,37 @@ def build():
         shutil.copy(DOCS / "visual-kit" / f, OUT / "visual-kit" / f)
 
     cards = []
+    pages = []
     for i, topic in enumerate(ORDER, 1):
+        pages.append((topic, str(i)))
+        pages += [(child, "└") for child in CHILDREN.get(topic, [])]
+    for topic, no in pages:
         src = DOCS / "notes" / topic / "visual.html"
         h = src.read_text()
         h = re.sub(r'href="((?!https?:|#)[^"]*\.md(?:#[^"]*)?)"', md_link(src.parent), h)
-        h = h.replace("<main>", '<main>\n<p class="small"><a href="../../index.html">← 전체 노트</a></p>', 1)
+        up = "../" * (topic.count("/") + 2)
+        h = h.replace("<main>", f'<main>\n<p class="small"><a href="{up}index.html">← 전체 노트</a></p>', 1)
         dst = OUT / "notes" / topic / "visual.html"
-        dst.parent.mkdir(parents=True)
+        dst.parent.mkdir(parents=True, exist_ok=True)
         dst.write_text(h)
 
         title = re.search(r"<title>([^<]*)</title>", h).group(1)
         name, _, sub = title.partition(" — ")
         lede = re.search(r'<p class="lede">(.*?)</p>', h, re.S).group(1)
         lede = html.escape(re.sub(r"<[^>]+>", "", lede))
-        cards.append(f"""  <a class="note" href="notes/{topic}/visual.html">
-    <span class="no">{i}</span>
-    <span class="body"><strong>{html.escape(name)}</strong>
+        sub_note = no == "└"
+        label = f"심화: {html.escape(name)}" if sub_note else html.escape(name)
+        cards.append(f"""  <a class="note{' sub' if sub_note else ''}" href="notes/{topic}/visual.html">
+    <span class="no">{no}</span>
+    <span class="body"><strong>{label}</strong>
       <em>{html.escape(sub)}</em>
       <span class="sum">{lede}</span></span>
   </a>""")
 
+    n_sub = len(pages) - len(ORDER)
+    n = f"{len(ORDER)}개(심화 {n_sub}개 더)" if n_sub else f"{len(ORDER)}개"
     (OUT / "index.html").write_text(INDEX.replace("{cards}", "\n".join(cards))
-                                    .replace("{n}", str(len(ORDER))))
+                                    .replace("{n}", n))
     print(OUT)
 
 
@@ -87,13 +100,15 @@ INDEX = """<!DOCTYPE html>
   .body strong { font-size: 18px; line-height: 1.5; }
   .body em { font-style: normal; color: var(--muted); font-size: 15px; line-height: 1.5; }
   .sum { font-size: 15px; line-height: 1.65; margin-top: 6px; }
+  .note.sub { margin-left: 2.2em; margin-top: calc(var(--gap) * -0.5); }
+  .note.sub .no { color: var(--muted); font-weight: 400; }
 </style>
 </head>
 <body>
 <main>
   <header class="cover">
     <h1>스프링부트 학습 노트</h1>
-    <p class="lede">주제별 visual {n}개를 한곳에 모았어요. 글로 된 노트(concept · runbook)로 가는 링크는 GitHub 원문으로 열려요.</p>
+    <p class="lede">주제별 visual {n}를 한곳에 모았어요. 글로 된 노트(concept · runbook)로 가는 링크는 GitHub 원문으로 열려요.</p>
   </header>
   <nav class="shelf">
 {cards}

@@ -669,6 +669,8 @@ s    크기   정적 상위 k   LRU   표본 LRU(5)  표본+1초 시계  FIFO
 
 덤으로, LRU 캐시(5,000개)에 인기 없는 키 2만 개를 한 번씩 훑으면(배치 · 크롤러 · 관리자 전체 조회) 다음 1만 요청의 적중률이 66% → 57%로 떨어졌다가, 그다음 1만 요청에서 바로 돌아왔다. 인기 키는 곧 다시 불려서 금방 돌아온다.
 
+> **더 깊이** — LRU보다 덜 놓치는데 더 단순한 알고리즘이 있다. [SIEVE 심화 노트](../sieve/concept.md)가 LRU · CLOCK · S3-FIFO · Caffeine(W-TinyLFU) · 최선(OPT)을 같은 Zipf 요청으로 견주고, SIEVE가 지는 요청 모양도 찾는다. 이 노트를 끝낸 뒤, 로컬 캐시의 크기 · 정책을 정하거나 캐시를 직접 짜야 할 때 읽는다.
+
 ### 10-2. 진짜 Redis — `maxmemory`와 정책
 
 진짜 Redis에 같은 일을 시킨다. 값 1KB짜리 키 10만 개를 Zipf(s = 1.0)로 cache-aside한다(GET → 없으면 SET, DB 대신 값을 만들어 넣음). `maxmemory`는 키 약 5,000개(5%)가 들어가게 잡았다. 키 하나의 `MEMORY USAGE`가 1,072바이트라 빈 Redis(1,069KB)에 5,000 × 1,072바이트를 더해 6,304KB다. 20만 번 데운 뒤 30만 번을 센다. 1번 돌렸다.
@@ -775,7 +777,7 @@ UNLINK 원소 100만 개 set                       0.94ms        1.08ms
 
 - **진짜 네트워크.** Redis 왕복이 0.3ms인 같은 맥이다. 왕복이 1ms를 넘는 환경에서는 6 · 11절의 비율(직렬화 대 왕복, GET 100번 대 MGET)이 더 벌어진다.
 - **Redis 클러스터 · 센티널 · 복제.** 장애 조치(failover) 동안의 동작은 9절의 stop과 다를 수 있다.
-- **로컬 캐시 라이브러리(Caffeine).** `simple`(`ConcurrentHashMap`)만 썼다. 크기 제한 · TTL · 비동기 갱신이 있는 Caffeine에서는 8 · 10절의 결과가 다를 수 있다.
+- **로컬 캐시 라이브러리(Caffeine).** `simple`(`ConcurrentHashMap`)만 썼다. 크기 제한 · TTL · 비동기 갱신이 있는 Caffeine에서는 8 · 10절의 결과가 다를 수 있다. 교체 정책(W-TinyLFU)의 적중률만은 [SIEVE 심화 노트](../sieve/concept.md) 4 · 5절에서 Caffeine 라이브러리를 직접 불러 쟀다.
 - **2단 캐시(로컬 + Redis)와 서버 여러 대의 로컬 캐시 무효화.** pub/sub로 지우는 방법은 재지 않았다.
 - **실제 데이터의 분포.** 10절의 Zipf s는 가정이다. 실제 적중률은 운영 지표(`cache.gets`의 hit · miss)로 본다. Redis 캐시는 `spring.cache.redis.enable-statistics=true`를 켜야 이 지표가 나온다.
 
@@ -785,7 +787,7 @@ UNLINK 원소 100만 개 set                       0.94ms        1.08ms
 
 - 7-2절의 T2 lease · T4 버전 비교(Lua 스크립트) — 서버 여러 대에서 낡은 값을 직접 막아야 할 때
 - 8-4절의 논리적 만료 · XFetch — 인기 키 하나가 DB를 흔들 때
-- 10-1절의 시뮬레이션 표와 10-2절의 LRU 시계 이야기 — 캐시 크기 · 정책을 정할 때
+- 10-1절의 시뮬레이션 표와 10-2절의 LRU 시계 이야기 — 캐시 크기 · 정책을 정할 때. 교체 정책을 더 파고 싶으면 [SIEVE 심화 노트](../sieve/concept.md)
 - 11절의 `SCAN` · `UNLINK` — 운영 스크립트를 짜거나 큰 키를 지울 때
 
 ## 13. 참고 자료
@@ -808,3 +810,4 @@ UNLINK 원소 100만 개 set                       0.94ms        1.08ms
 - 실험 코드: [`src/cache/java/com/example/demo/notes/cache/`](../../../src/cache/java/com/example/demo/notes/cache/README.md)
 - 이전 노트: [컨테이너 안의 JVM](../container-jvm/concept.md) — 메모리 · GC · CPU 제한
 - 다음 노트: [DDL](../ddl/concept.md) — `ALTER TABLE` 한 줄이 서비스를 세우는 때
+- 심화 노트: [SIEVE](../sieve/concept.md) — 10절에서 갈라짐. LRU보다 단순한데 덜 놓치는 교체 알고리즘과 그 약한 곳

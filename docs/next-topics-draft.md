@@ -19,6 +19,8 @@
 | 5   | ✅ [DDL 한 줄이 서비스를 세운다 — 온라인 DDL · 메타데이터 락 대기열](notes/ddl/concept.md) (12월 16일)            | 긴 트랜잭션 하나 뒤에 ALTER가 서면 모든 쿼리가 줄을 서요. 이걸 재현하고, expand/contract와 INSTANT · INPLACE를 비교해요                     | mysql-query-tuning · transactions | 없음 (Flyway는 선택)                                        |
 | 6   | ✅ [캐시 — 적중률 · 스탬피드 · 정합성](notes/cache/concept.md) (12월 15일)                                        | 만료 순간에 DB로 몰리는 요청을 재현하고 막아요(single-flight · 조기 갱신). 갱신 경쟁으로 낡은 값이 남는 경우도 재현해요                     | resilience · jpa                  | **필요** (data-redis · mybatis starter, 실험 소스 세트에만) |
 
+6에서 갈라진 심화 노트: [SIEVE — LRU보다 단순한 교체 알고리즘](notes/sieve/concept.md) (12월 16일). 학습자가 요청해서 만들었어요(LEARNING-DESIGN "깊이 두 단계").
+
 ### 차점에서 올린 것 (5 · 6보다 먼저)
 
 2026-12-12에 차점 셋을 목록에 올리고, 5 · 6보다 먼저 하기로 했어요.
