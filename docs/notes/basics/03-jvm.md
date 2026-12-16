@@ -305,7 +305,7 @@ allocateDirect: 힙 36 MB
 ```
 
 - `allocateDirect`는 힙 밖(운영체제에서 직접 받은 메모리)에 잡혀서 힙 사용량이 그대로다. GC가 옮기지 않으니 **주소가 고정**된다. 그래서 파일 · 소켓 I/O 때 복사를 한 번 덜 하고, 주소로 바로 읽을 수도 있다.
-- 힙 밖이라고 한도가 없지는 않다. 같은 `-Xmx64m`에서 `allocateDirect(100MB)`는 `OutOfMemoryError: Cannot reserve 104857600 bytes of direct buffer memory (allocated: 8192, limit: 67108864)`로 죽었다. 따로 정하지 않으면 한도가 `-Xmx`와 같고, `-XX:MaxDirectMemorySize=200m`을 주자 통과했다.
+- 힙 밖이라고 한도가 없지는 않다. 같은 `-Xmx64m`에서 `allocateDirect(100MB)`는 `OutOfMemoryError: Cannot reserve 104857600 bytes of direct buffer memory (allocated: 8192, limit: 67108864)`로 죽었다. 따로 정하지 않으면 한도가 대략 `-Xmx`와 같고(정확히는 `Runtime.maxMemory()`. 이 G1 실행에서는 64MB 그대로였다), `-XX:MaxDirectMemorySize=200m`을 주자 통과했다.
 - 힙 밖 메모리를 읽는 길은 셋이다. 차이는 **범위 검사**다.
 
 | 방법                                   | 범위 검사                                          | 비고                                                                    |

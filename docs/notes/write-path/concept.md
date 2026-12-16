@@ -814,5 +814,4 @@ SHOW GLOBAL STATUS LIKE 'Innodb_buffer_pool_reads';
 - [visual.html](visual.html) — 그림으로 보기
 - [review.md](review.md) — 기획 · 검토 기록
 - [`notes/writepath` 코드](../../../src/main/java/com/example/demo/notes/writepath/README.md)
-- 이전 노트: [복제 지연](../replication/concept.md) · 관련: [MySQL 튜닝](../mysql-query-tuning/concept.md) · [JPA](../jpa/concept.md) · [내구성](../durability/concept.md)
-- 다음 노트: [배포 생명주기](../deploy/concept.md) — 앱이 내려갈 때와 올라올 때
+- 부모 노트: [MySQL 쿼리 튜닝 4 · 5절](../mysql-query-tuning/concept.md#4-페이지와-버퍼-풀) · 관련: [JPA](../jpa/concept.md) · [내구성](../durability/concept.md) · [복제 지연](../replication/concept.md)

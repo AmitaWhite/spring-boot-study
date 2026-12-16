@@ -808,6 +808,6 @@ UNLINK 원소 100만 개 set                       0.94ms        1.08ms
 - [visual](visual.html) — 그림으로 보는 요약
 - [검토 기록](review.md) — 3인 검토와 확인 실험
 - 실험 코드: [`src/cache/java/com/example/demo/notes/cache/`](../../../src/cache/java/com/example/demo/notes/cache/README.md)
-- 이전 노트: [컨테이너 안의 JVM](../container-jvm/concept.md) — 메모리 · GC · CPU 제한
-- 다음 노트: [DDL](../ddl/concept.md) — `ALTER TABLE` 한 줄이 서비스를 세우는 때
+- 이전 노트: [복제 지연](../replication/concept.md) — `readOnly = true`가 약속하지 않는 것
+- 데이터 정합성 줄기의 끝이다. 다른 줄기는 [목차](../../README.md)에서 고른다. 관련: [DDL](../ddl/concept.md) — `ALTER TABLE` 한 줄이 서비스를 세우는 때
 - 심화 노트: [SIEVE](../sieve/concept.md) — 10절에서 갈라짐. LRU보다 단순한데 덜 놓치는 교체 알고리즘과 그 약한 곳

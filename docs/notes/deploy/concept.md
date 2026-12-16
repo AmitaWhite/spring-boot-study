@@ -718,5 +718,4 @@ C1 만     7259  7576  7478  7125  7225  7032  7355  7325  7300  7595  7576  769
 - [런북](runbook.md) — 실험 재현 절차와 실제 출력
 - [visual.html](visual.html) — 그림으로 보기
 - [review.md](review.md) — 3인 검토 기록
-- 이전 노트: [쓰기 경로](../write-path/concept.md) — PK 하나가 디스크에 남기는 것
-- 다음 노트: [관측 비용](../observability/concept.md) — 로그 · 메트릭 · 트레이싱이 요청 하나에 얹는 것
+- 다음 노트: [컨테이너 안의 JVM](../container-jvm/concept.md) — 메모리 · GC · CPU 제한

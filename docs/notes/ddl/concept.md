@@ -782,5 +782,5 @@ Please try again.
 - [visual](visual.html) — 그림으로 보는 요약
 - [검토 기록](review.md) — 3인 검토와 확인 실험
 - 실험 코드: [`src/ddl/java/com/example/demo/notes/ddl/`](../../../src/ddl/java/com/example/demo/notes/ddl/README.md)
-- 이전 노트: [캐시](../cache/concept.md) — `@Cacheable` · Redis · MyBatis
+- 이전 노트: [MySQL 쿼리 튜닝](../mysql-query-tuning/concept.md) · 관련: [캐시](../cache/concept.md) — `@Cacheable` · Redis · MyBatis
 - 목록의 주제는 이 노트로 모두 끝났다. 처음 목록은 [다음 주제 초안](../../next-topics-draft.md)에 있다

@@ -19,7 +19,7 @@
 >
 > - [05. 데이터베이스](../basics/05-database.md) — 9절 트랜잭션
 > - [트랜잭션 노트](../transactions/concept.md) — 특히 [5절 MVCC](../transactions/concept.md#5-db는-어떻게-떼어-놓나--mvcc와-락), [11절 readOnly](../transactions/concept.md#11-readonly--무엇을-해-주고-무엇을-안-해-주나), [14-1 트랜잭션을 시작하면 바로 커넥션을 잡는다](../transactions/concept.md#14-1-트랜잭션을-시작하면-바로-커넥션을-잡는다)
-> - [내구성 노트 9-3](../durability/concept.md#9-3-실측--mysql) — binlog와 커밋마다의 fsync
+> - (심화, 선택) [내구성 노트 9-3](../durability/concept.md#9-3-실측--mysql) — binlog와 커밋마다의 fsync. 짧게는 [basics 05 9절의 binlog 상자](../basics/05-database.md#9-트랜잭션-맛보기)로 충분하다
 > - [측정 노트 6절](../latency/concept.md#6-이용률의-벽--바쁠수록-기다림은-곡선으로-는다) — 이용률의 벽. 5-4절에서 다시 만난다
 > - 용어가 막히면 [용어집](../basics/glossary.md)
 
@@ -752,4 +752,4 @@ String writeWithGtid(Connection con, String sql, long v, long id)
 - [visual.html](visual.html) — 그림으로 보기
 - [`notes/replication` 코드](../../../src/main/java/com/example/demo/notes/replication/README.md)
 - 이전 노트: [두 번 쓰기와 중복](../dual-write/concept.md) · 관련: [트랜잭션 · 동시성](../transactions/concept.md) · [내구성](../durability/concept.md) · [측정을 믿을 수 있나](../latency/concept.md)
-- 다음 노트: [쓰기 경로](../write-path/concept.md) — PK 하나가 디스크에 남기는 것
+- 다음 노트: [캐시](../cache/concept.md) — `@Cacheable` 한 줄 뒤에 숨은 기본값들

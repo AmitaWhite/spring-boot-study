@@ -854,5 +854,5 @@ Kafka와 Redis는 둘 다 다운로드(이미지 · 의존성)가 필요해서 �
 - [runbook.md](runbook.md) — 실험을 따라 하는 순서와 전체 출력
 - [visual.html](visual.html) — 그림으로 보기
 - [`notes/dualwrite` 코드](../../../src/main/java/com/example/demo/notes/dualwrite/README.md)
-- 이전 노트: [측정을 믿을 수 있나](../latency/concept.md) · 관련: [트랜잭션 · 동시성](../transactions/concept.md) · [외부 호출과 장애 전파](../resilience/concept.md) · [JPA 성능](../jpa/concept.md)
+- 이전 노트: [JPA 성능](../jpa/concept.md) · 관련: [트랜잭션 · 동시성](../transactions/concept.md) · [외부 호출과 장애 전파](../resilience/concept.md) · [측정을 믿을 수 있나](../latency/concept.md)
 - 다음 노트: [복제 지연](../replication/concept.md) — `readOnly = true`가 약속하지 않는 것
