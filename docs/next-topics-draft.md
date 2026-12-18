@@ -33,6 +33,10 @@
 | 8   | ✅ [관측 비용 — 로그 · 메트릭 · 트레이싱](notes/observability/concept.md) (12월 15일)       | 로그 한 줄 · 메트릭 · 트레이싱 스팬이 요청 하나에 얹는 시간과 할당을 재요                                                                           | latency · thread-model                        | 없음 (micrometer · brave는 캐시에 있어요. 쓰기 전에 확인) |
 | 9   | ✅ [컨테이너 안의 JVM — 메모리 · GC · CPU 제한](notes/container-jvm/concept.md) (12월 15일) | MaxRAMPercentage · OOMKilled · GC 선택 · CPU 제한이 JVM에 어떻게 보이는지 재요                                                                      | one-billion-rows · thread-model               | **필요** (JDK가 든 Docker 이미지)                         |
 
+### 학습 중에 나온 후보 (아직 쓰지 않음)
+
+- **테스트 없는 코드 바꾸기 — 이음매 · 동작 고정 테스트** (2026-12-18): 단위 테스트가 하나도 없는 코드에서, 참조가 수백 곳인 유틸을 고쳐야 할 때 어디서부터 테스트를 쌓나. Feathers의 이음매(seam)와 고치기 전 동작을 고정하는 테스트(characterization test)가 중심이에요. 맛보기는 [기초 07. 웹 8절](notes/basics/07-web.md#8-직접-해-보기--세션-값-덮어쓰기)의 연습이에요. LEARNING-DESIGN 원칙 1(소화가 병목)에 따라 학습자가 이 줄기를 시작할 때 만들어요.
+
 ### 후순위 (이유)
 
 - **Java 메모리 모델 · happens-before**: x86에서는 재배치가 거의 안 보여요. 그래서 결과 대부분이 "안 터짐"이고 시각 자료도 빈약해요. JCStress 다운로드도 필요해요.

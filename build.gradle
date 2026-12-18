@@ -272,6 +272,7 @@ tasks.register('obsLab', JavaExec) {
 // ---------------------------------------------------------------------------
 // 직접 쳐 보는 연습 — docs/notes/<주제>/study.md 의 "직접 해 보기"
 //   ./gradlew practiceTest --tests '*tx.Step1*'
+//   ./gradlew practiceTest --tests '*session.Step1*'   (기초 06 9절 · 07)
 // 빈칸(TODO)을 채우면 빨간 테스트가 초록이 된다. 일부러 실패하는 테스트라
 // 기본 test · build 에는 넣지 않는다. 앱(DemoApplication) 클래스패스와도 분리.
 // ---------------------------------------------------------------------------
@@ -287,6 +288,7 @@ dependencies {
 	mockitoAgent('org.mockito:mockito-core') { transitive = false }
 	practiceImplementation 'org.springframework.boot:spring-boot-starter-data-jpa'
 	practiceImplementation 'org.springframework.boot:spring-boot-starter-test'
+	practiceImplementation 'org.springframework.boot:spring-boot-starter-web' // session: HttpSession · RequestContextHolder
 	practiceRuntimeOnly 'com.h2database:h2'
 	practiceRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }

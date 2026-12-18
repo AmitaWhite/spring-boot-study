@@ -411,6 +411,11 @@ if (!stop) {
 3. **Spring 싱글톤 빈에 상태(필드)를 두지 않는다.** 빈 하나를 모든 요청 스레드가 공유한다. 주입받는 의존성(`final` 필드)만 둔다.
 4. **스레드 안전한 도구를 쓴다.** `HashMap` 대신 `ConcurrentHashMap`, `int` 카운터 대신 `AtomicLong`/`LongAdder`.
 5. **스레드마다 따로 가질 것은 `ThreadLocal`에.** 스레드별 보관함이다. Spring은 `@Transactional`이 연 **DB 커넥션을 `ThreadLocal`에 묶어 둔다.** 그래서 같은 스레드에서 부른 리포지토리들이 같은 커넥션(같은 트랜잭션)을 쓴다. 반대로, 트랜잭션 안에서 **새 스레드를 만들면 그 스레드는 트랜잭션 밖**이다.
+   `ThreadLocal`을 직접 쓸 때 함정이 둘 있다.
+   - **다 쓰면 `finally`에서 `remove()`한다.** Tomcat은 스레드를 풀에서 돌려 쓴다. 값을 남겨 두면 그 스레드가 받는 **다음 요청**이 앞 요청의 값을 본다.
+   - **다른 스레드로 넘어가면 안 보인다.** `@Async`, `CompletableFuture` 안에서는 비어 있다. `parallelStream()`은 부른 스레드도 일부 원소를 처리해서, 될 때도 있고 안 될 때도 있다.
+
+   Spring이 지금 요청을 넣어 두는 `RequestContextHolder`도 `ThreadLocal`이다. 실제로 돌려 보는 실험과, 세션 유틸 안에 `ThreadLocal`을 넣어 보는 연습은 [07. 웹 7 · 8절](07-web.md#7-requestcontextholder--인자-없이-요청을-꺼내는-법)에 있다.
 6. **공유해야 한다면 저장소에게 맡긴다.** 여러 서버가 공유하는 상태(재고, 잔액)는 애초에 JVM 메모리가 아니라 DB에 있다. 그러면 동시성 제어도 DB의 도구(트랜잭션, 락, 원자적 UPDATE)로 한다.
 
 ---

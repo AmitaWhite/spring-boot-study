@@ -290,6 +290,8 @@ public class DataLoader implements ApplicationRunner {
 
 기억하던 "Dispatcher 뭐시기"가 이것이다. Spring MVC의 **프론트 컨트롤러**로, 모든 HTTP 요청이 여기를 거친다.
 
+> 아래 흐름도의 ① · ②(Tomcat · 필터)를 Spring 없이 직접 띄워 보는 실험은 [기초 07. 웹](../basics/07-web.md)에 있다. 세션 · `RequestContextHolder`도 거기서 다룬다.
+
 ### `GET /api/coffees` 하나가 지나가는 길
 
 ```text
