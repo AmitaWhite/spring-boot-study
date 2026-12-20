@@ -38,6 +38,10 @@ out/
 ### VS Code ###
 .vscode/
 
+### OpenIDEA · Zed ###
+.openidea/
+.zed/
+
 ### Claude Code ###
 .claude/
 CLAUDE.local.md

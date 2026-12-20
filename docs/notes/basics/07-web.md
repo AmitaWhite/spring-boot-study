@@ -51,6 +51,48 @@ Spring MVC                     표준 위에 올린 프레임워크
 
 요청이 **두 겹**(`ServletRequest` → `HttpServletRequest`)인 이유는 역사다. 서블릿은 처음에 HTTP가 아닌 프로토콜도 받을 수 있게 설계됐다. 그래서 공통 부분과 HTTP 부분을 나눴다. 지금은 거의 HTTP만 쓰지만 그 흔적이 남았다.
 
+### 상속과 구현 — 세 갈래
+
+위 이름들은 따로 노는 게 아니라 족보가 있다. 크게 세 갈래다. `└`는 상속(`extends`, 인터페이스끼리도 `extends`), `··▷`는 구현(`implements`)이다.
+
+```text
+① 서블릿 — 내가(또는 Spring이) 만드는 쪽. 위가 부모
+
+Servlet                  interface  init · service · destroy
+ └ GenericServlet        abstract   service만 빼고 다 채워 둠
+    └ HttpServlet        abstract   service → doGet · doPost 로 나눔
+       ├ LabServlet                 이 문서의 데모 (2절)
+       └ HttpServletBean            ── 여기부터 Spring ──
+          └ FrameworkServlet        요청 앞뒤 정리 (7절)
+             └ DispatcherServlet    컨트롤러로 보낸다
+
+② 요청 · 응답 — 컨테이너(Tomcat)가 만드는 쪽
+
+ServletRequest           interface  파라미터 · 입력 스트림
+ └ HttpServletRequest    interface  + 메서드 · URL · 헤더 · 세션
+    ··▷ RequestFacade    Tomcat     내 코드가 받는 객체 (2절)
+    ··▷ Request          Tomcat     진짜 내용. Facade가 감싼다
+
+ServletResponse          interface
+ └ HttpServletResponse   interface
+    ··▷ ResponseFacade   Tomcat
+
+③ 세션
+
+HttpSession              interface
+ ··▷ StandardSessionFacade  Tomcat  내 코드가 받는 객체
+ ··▷ StandardSession        Tomcat  진짜 내용. 세션 맵에 들어 있다
+```
+
+읽는 법은 하나다. **①은 내가 상속해서 만들고, ②③은 컨테이너가 구현해서 건네준다.**
+
+- ①에서 내가 고르는 건 `HttpServlet`이다. `GenericServlet`의 `service(ServletRequest, ServletResponse)`는 추상 메서드라 직접 상속하면 HTTP 형변환부터 해야 한다. `HttpServlet`이 그 일을 해 두고 `doGet` · `doPost`만 남겨 준다. `doGet`을 안 만들면 기본 구현이 405(허용 안 된 메서드)로 답한다. 3절 호출 스택에서 `HttpServlet.service`가 두 번 보이는 게 이 계단이다.
+- `DispatcherServlet`도 같은 계단 끝에 있다. Spring MVC가 "결국 서블릿 하나"라는 말이 이 뜻이다.
+- ②③에서 내 코드는 인터페이스 이름(`HttpServletRequest`, `HttpSession`)만 쓴다. 실제 객체는 Tomcat의 `…Facade`다. Facade는 Tomcat 내부 객체(`Request`, `StandardSession`) 앞에 세운 얇은 껍데기다. 내 코드가 Tomcat 내부용 메서드까지 건드리지 못하게 막는다.
+- 그래서 같은 코드가 Jetty에서도 돈다. 구현 클래스 이름은 바뀌어도 인터페이스는 표준이니까.
+
+> **직접 확인하기**: 에디터에서 `ServletDemo.java`의 `extends HttpServlet`에 있는 `HttpServlet`을 정의로 이동(Go to Definition)해 본다. 클래스 선언 줄에 `extends GenericServlet`이 보인다. 한 번 더 들어가면 `implements Servlet, ServletConfig, Serializable`이다. 위 그림 ①을 두 번 클릭으로 거슬러 올라가는 것이다.
+
 > **`javax.servlet`을 본 적이 있다면** 같은 것이다. 표준이 Oracle에서 Eclipse 재단으로 넘어가며 Jakarta EE 9(2020)에서 패키지 이름이 `javax.*` → `jakarta.*`로 바뀌었다. Spring Boot 2 · Tomcat 9까지는 `javax`, Spring Boot 3 · Tomcat 10부터는 `jakarta`다. 오래된 프로젝트에서 `javax.servlet.http.HttpSession`을 보면 이 문서의 `HttpSession`과 같은 것으로 읽으면 된다.
 
 ---
@@ -524,6 +566,7 @@ git switch -c practice/session-1
 ### 할 수 있다
 
 - [ ] `ServletRequest` · `HttpServletRequest` · `HttpSession`이 각각 무엇이고, 실제 객체는 누가 만드는지 말할 수 있다
+- [ ] 1절 그림 ①(`Servlet` → `GenericServlet` → `HttpServlet` → `DispatcherServlet`)을 보지 않고 그릴 수 있다
 - [ ] 서블릿(또는 Spring 싱글톤 빈) 필드에 요청 값을 두면 왜 섞이는지 2절 결과로 설명할 수 있다
 - [ ] curl로 `JSESSIONID`를 받아 같은 세션을 이어 쓰고, 쿠키를 빼서 새 세션을 만들 수 있다
 - [ ] 같은 사용자의 동시 요청에서 세션 값이 사라지는 이유를 06의 경쟁 조건과 이어서 설명할 수 있다
