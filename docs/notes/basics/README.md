@@ -59,7 +59,7 @@
 | `RaceConditionDemo.java` | 400만 번 더했는데 값이 모자라는 경쟁 조건 (`notes/threads/basics/`에 있다) | `-Pmain=com.example.demo.notes.threads.basics.RaceConditionDemo` (06 문서 2절)                      |
 | `DeadlockDemo.java`      | 락 순서가 엇갈리면 데드락, 고정하면 해결                                   | `-Pmain=com.example.demo.notes.basics.DeadlockDemo [-Pargs=ordered]` (06 문서 7절)                  |
 | `VisibilityDemo.java`    | `volatile` 없는 플래그는 영원히 안 보인다                                  | `-Pmain=com.example.demo.notes.basics.VisibilityDemo` (06 문서 8절)                                 |
-| `ServletDemo.java`       | Spring 없이 서블릿 하나 — 스레드 · 세션 · 서버 두 대 (포트 8093 · 8094)    | `-Pmain=com.example.demo.notes.basics.ServletDemo [-Pargs=serve]` (07 문서 2 ~ 7절)                 |
+| `ServletDemo.java`       | Spring 없이 서블릿 하나 — 스레드 · 세션 · 서버 두 대 (포트 8093 · 8094)    | `-Pmain=com.example.demo.notes.basics.ServletDemo -Pargs=2` (2 ~ 7 그 절만 · 빼면 전부 · `serve`)   |
 
 `Unable to locate a Java Runtime`이 나오면 Gradle을 띄울 JDK를 지정한다(fish · zsh 공통).
 

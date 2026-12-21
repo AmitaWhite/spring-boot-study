@@ -130,7 +130,7 @@ cd spring-boot-study
 > **Windows에서 돌린다면** — 노트의 명령은 맥 · 리눅스 셸(fish · zsh · bash) 기준이다. PowerShell에서는 `./gradlew` 대신 `.\gradlew`를 쓰고, `-P` 인자는 따옴표로 감싼다. 감싸지 않으면 `-Pmain=com`과 `.example…`로 잘려 `Task '.example…' not found` 에러가 난다.
 >
 > ```powershell
-> .\gradlew -q runMain "-Pmain=com.example.demo.notes.basics.ServletDemo"
+> .\gradlew -q runMain "-Pmain=com.example.demo.notes.basics.ServletDemo" "-Pargs=2"
 > ```
 >
 > `env JAVA_HOME=… ./gradlew` 같은 형태도 맥 · 리눅스용이다. Windows에서는 JDK 17을 `JAVA_HOME`에 잡아 두고 `.\gradlew`만 쓴다.

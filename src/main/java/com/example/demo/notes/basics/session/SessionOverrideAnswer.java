@@ -4,7 +4,8 @@ import java.util.List;
 import java.util.function.Supplier;
 
 /**
- * 정답지 — src/practice/.../practice/session 의 TODO. 10분 넘게 막혔을 때만 연다.
+ * 정답지 — src/practice/.../practice/session 의 TODO.
+ * 1 · 2단계가 다 초록이 된 뒤에, 또는 10분 넘게 막혔을 때 연다. 볼 곳은 07-web.md 8절 "답지와 비교하기".
  * (세션에서 꺼내는 부분은 연습 파일과 같아서 줄였다. readSession() 자리에 원래 한 줄이 있다.)
  */
 public final class SessionOverrideAnswer {

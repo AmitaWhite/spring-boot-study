@@ -33,10 +33,12 @@ import org.springframework.web.context.request.ServletRequestAttributes;
 /**
  * 기초 07 — Spring 없이 서블릿 하나를 내장 Tomcat 에 올려 본다.
  *
+ *   ./gradlew -q runMain -Pmain=com.example.demo.notes.basics.ServletDemo -Pargs=2
  *   ./gradlew -q runMain -Pmain=com.example.demo.notes.basics.ServletDemo
  *   ./gradlew -q runMain -Pmain=com.example.demo.notes.basics.ServletDemo -Pargs=serve
  *
- * 기본: 서버를 띄우고, 스스로 요청을 보내 결과를 찍고, 끝낸다.
+ * 2 ~ 7: 문서의 그 절 실험만 한다. 출력 머리말 "## N절" 이 문서 절 번호다.
+ * 인자 없음: 2 ~ 7절 실험을 차례로 다 한다.
  * serve: 서버만 띄우고 5분 기다린다(Ctrl-C 로 끝낸다). 그동안 curl 로 두드려 본다.
  * 포트 8093 (두 번째 서버 8094). 8080 은 건드리지 않는다.
  */
@@ -166,14 +168,15 @@ public class ServletDemo {
     }
 
     public static void main(String[] args) throws Exception {
-        boolean serve = args.length > 0 && args[0].equals("serve");
+        String arg = args.length > 0 ? args[0] : "all";
+        boolean serve = arg.equals("serve");
         Tomcat tomcat = start(PORT);
         System.out.println("Tomcat 시작 — http://127.0.0.1:" + PORT);
         if (serve) {
             System.out.println("5분 동안 기다린다. 다른 터미널에서 curl 로 두드려 본다. 끝내려면 Ctrl-C");
             Thread.sleep(300_000);
         } else {
-            experiments();
+            experiments(arg);
         }
         tomcat.stop();
         tomcat.destroy();
@@ -193,8 +196,23 @@ public class ServletDemo {
                 .map(v -> v.split(";")[0]).orElse(null);
     }
 
-    static void experiments() throws Exception {
-        System.out.println("\n## 1. 서블릿 객체와 스레드 — /who 세 번");
+    /** 손님 쪽. 절 번호를 받으면 그 절만, "all" 이면 2 ~ 7절을 차례로 */
+    static void experiments(String which) throws Exception {
+        boolean all = which.equals("all");
+        if (!all && !List.of("2", "3", "4", "5", "6", "7").contains(which)) {
+            System.out.println("인자는 2 ~ 7 (그 절만), serve, 또는 없음(전부)이다: " + which);
+            return;
+        }
+        if (all || which.equals("2")) section2();
+        if (all || which.equals("3")) section3();
+        if (all || which.equals("4")) section4();
+        if (all || which.equals("5")) section5();
+        if (all || which.equals("6")) section6();
+        if (all || which.equals("7")) section7();
+    }
+
+    static void section2() throws Exception {
+        System.out.println("\n## 2절 · 서블릿 객체와 스레드 — /who 세 번");
         String requestClass = null;
         for (int i = 0; i < 3; i++) {
             String[] parts = get(PORT, "/who", null).body().split(" request=");
@@ -209,15 +227,19 @@ public class ServletDemo {
         System.out.println("  순차로 20번 더 → 쓰인 스레드 " + reused.size() + "개, exec-1 다시 나옴="
                 + reused.contains("http-nio-8093-exec-1"));
         System.out.println("  init() 불린 횟수 = " + LabServlet.INITS.get());
+    }
 
-        System.out.println("\n## 2. 요청이 서블릿에 닿기까지 — /stack (위가 먼저)");
+    static void section3() throws Exception {
+        System.out.println("\n## 3절 · 요청이 서블릿에 닿기까지 — /stack (위가 먼저)");
         String[] lines = get(PORT, "/stack", null).body().split("\n");
         List<String> frames = new ArrayList<>(List.of(lines));
         java.util.Collections.reverse(frames);              // 스택은 거꾸로 쌓여 있다
         frames.forEach(f -> System.out.println("  " + f));
         System.out.println("  필터를 지나간 요청 수 = " + CountFilter.PASSED.get());
+    }
 
-        System.out.println("\n## 3. 세션 — 쿠키 JSESSIONID");
+    static void section4() throws Exception {
+        System.out.println("\n## 4절 · 세션 — 쿠키 JSESSIONID");
         HttpResponse<String> first = get(PORT, "/count", null);
         String cookie = jsessionid(first);
         System.out.println("  쿠키 없이      → " + first.body());
@@ -228,15 +250,19 @@ public class ServletDemo {
         HttpResponse<String> other = get(PORT, "/count", null);
         System.out.println("  쿠키 없이 다시 → " + other.body());
         System.out.println("                   Set-Cookie: " + jsessionid(other));
+    }
 
-        System.out.println("\n## 4. 같은 쿠키로 100개를 동시에");
+    static void section5() throws Exception {
+        System.out.println("\n## 5절 · 같은 쿠키로 100개를 동시에");
         burst("/count", true);
         System.out.println("  대조군 ① 같은 100개를 하나씩 차례로");
         burst("/count", false);
         System.out.println("  대조군 ② 동시에, 단 세션으로 잠그고 (/count-sync)");
         burst("/count-sync", true);
+    }
 
-        System.out.println("\n## 5. 8093 의 쿠키를 8094 에 보낸다");
+    static void section6() throws Exception {
+        System.out.println("\n## 6절 · 8093 의 쿠키를 8094 에 보낸다");
         Tomcat second2 = start(PORT2);
         try {
             HttpResponse<String> fresh = get(PORT, "/count", null);
@@ -254,8 +280,10 @@ public class ServletDemo {
             second2.stop();
             second2.destroy();
         }
+    }
 
-        System.out.println("\n## 6. RequestContextHolder — 요청을 ThreadLocal 에");
+    static void section7() throws Exception {
+        System.out.println("\n## 7절 · RequestContextHolder — 요청을 ThreadLocal 에");
         System.out.println("  " + get(PORT, "/ctx", null).body());
     }
 

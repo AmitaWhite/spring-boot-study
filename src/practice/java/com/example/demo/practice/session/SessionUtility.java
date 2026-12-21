@@ -12,12 +12,8 @@ import org.springframework.web.context.request.ServletRequestAttributes;
  * TODO 1-1: 덮어쓴 값이 있으면 그것을 먼저 돌려준다.
  * TODO 1-2: runAs — work 를 실행하는 동안만 사용자 id 를 덮어쓴다.
  *
- * 힌트
- *  - 덮어쓴 값은 "지금 이 스레드(= 지금 이 요청)"만 봐야 한다. static 필드 하나면 모든 요청이 본다.
- *  - work 안에서 예외가 나도 원래대로 돌아와야 한다.
- *  - runAs 안에서 runAs 를 또 부를 수 있다. 안쪽이 끝나면 바깥 값으로 돌아와야 한다.
- *  - 스레드는 풀에서 돌려 쓴다. 값을 남겨 두면 다음 요청이 받는다.
- *  - 요청이 없는 스레드(배치 · @Async)에서 runAs 를 부를 수도 있다. 덮어쓴 값이 있으면 세션을 보지 않는다.
+ * 순서와 힌트는 docs/notes/basics/07-web.md 8절 "1단계 — 한 걸음씩"에 있다.
+ * 다섯 걸음마다 테스트를 돌려, 초록 · 빨강 개수가 문서의 표와 같은지 본다.
  */
 public final class SessionUtility {
 
