@@ -1,1 +1,6 @@
+plugins {
+	// toolchain(Corretto 21)이 그 컴퓨터에 없으면 Gradle이 받아 온다 — 다른 컴퓨터 · Windows에서 클론해도 빌드되게
+	id 'org.gradle.toolchains.foojay-resolver-convention' version '1.0.0'
+}
+
 rootProject.name = 'demo'

@@ -590,7 +590,7 @@ git switch -c practice/session-1
 | Filter와 Interceptor의 차이                       | 공통 처리를 어디에 둘지 고를 때                                 | [Spring 기초 5절](../spring-fundamentals/concept.md#filter와-interceptor의-차이)            |
 | 서블릿 비동기 · WebFlux                           | 요청 하나가 스레드 하나를 오래 붙잡아 스레드가 모자랄 때         | [스레드 모델](../thread-model/concept.md)                                                   |
 | 가상 스레드와 `ThreadLocal`                       | 가상 스레드를 켰는데 MDC · 요청 정보가 이상할 때                 | [관측 비용 노트](../observability/concept.md)                                               |
-| `ScopedValue`                                     | "범위 안에서만 바꾸는 값"을 `ThreadLocal` 없이 쓰고 싶을 때. Java 21에서는 미리보기 기능이다 | JDK 문서                                                                                     |
+| `ScopedValue`                                     | "범위 안에서만 바꾸는 값"을 `ThreadLocal` 없이 쓰고 싶을 때. Java 21에서는 미리보기 기능이고, Java 25에서 정식이 됐다 | [JEP 506](https://openjdk.org/jeps/506)                                                                                     |
 | Spring Session (Redis)                            | 서버를 여러 대로 늘리는데 세션을 써야 할 때                      | Spring Session 문서                                                                          |
 | `synchronizeOnSession`                            | 같은 세션의 요청을 한 줄로 세워야 할 때 (Spring MVC 설정)        | `RequestMappingHandlerAdapter`                                                               |
 | 세션 고정 공격 · 쿠키 속성(`Secure` · `SameSite`) | 로그인 · 보안 설정을 만질 때                                    | Spring Security 문서                                                                         |
