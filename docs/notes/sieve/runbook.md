@@ -38,7 +38,7 @@
 - Caffeine 3.2.3. `src/sieve` 소스 세트에만 들어간다(레포 앱 `src/main`에는 안 들어간다). `build.gradle`은 로컬 Maven 저장소(`~/.m2`)를 먼저 보고, 없으면 Maven Central에서 처음 한 번 받는다. 이 맥은 `~/.m2`에 이미 있었다.
 - 다른 무거운 프로그램을 끈다. 시뮬레이션은 결과가 시간과 상관없지만 CPU를 오래 쓴다. speed는 시간을 잰다.
 
-명령은 프로젝트 루트(`demo/`)에서 실행한다. fish · zsh 모두에서 도는 `env` 형태를 쓴다.
+명령은 레포 루트(클론한 폴더, `build.gradle`이 있는 곳)에서 실행한다. fish · zsh 모두에서 도는 `env` 형태를 쓴다.
 
 ```bash
 env JAVA_HOME=$HOME/.sdkman/candidates/java/17.0.18-amzn \

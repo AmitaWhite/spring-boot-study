@@ -34,7 +34,7 @@
 - **Docker도, 추가 다운로드도 필요 없다.** 가짜 외부 서버는 JDK에 들어 있는 `com.sun.net.httpserver`와 소켓으로 만들고, TLS 인증서는 JDK의 `keytool`로 실험 중에 만든다.
 - 외부 네트워크로는 아무것도 나가지 않는다. 모든 서버는 `127.0.0.1`의 **빈 포트**(운영체제가 골라 주는 번호)에 뜬다. 그래서 8080 같은 포트를 쓰고 있어도 겹치지 않는다.
 
-이 문서의 명령은 프로젝트 루트(`demo/`)에서 실행한다. 매번 `JAVA_HOME`을 붙이기 번거로우면 fish · zsh 모두에서 도는 `env` 형태를 쓴다.
+이 문서의 명령은 레포 루트(클론한 폴더, `build.gradle`이 있는 곳)에서 실행한다. 매번 `JAVA_HOME`을 붙이기 번거로우면 fish · zsh 모두에서 도는 `env` 형태를 쓴다.
 
 ```bash
 env JAVA_HOME=$HOME/.sdkman/candidates/java/17.0.18-amzn ./gradlew -q netLab

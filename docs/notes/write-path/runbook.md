@@ -43,7 +43,7 @@
 - 포트 **3314**(MySQL)를 쓴다. PostgreSQL은 포트를 열지 않고 컨테이너 안의 `psql`로 다룬다. 다른 노트의 3307 ~ 3312, 그리고 8080과 겹치지 않는다.
 - 디스크 여유 약 2GB. 실험마다 컨테이너와 볼륨을 새로 만들고 끝나면 지운다.
 
-이 문서의 명령은 프로젝트 루트(`demo/`)에서 실행한다. 매번 `JAVA_HOME`을 붙이기 번거로우면 fish · zsh 모두에서 도는 `env` 형태를 쓴다.
+이 문서의 명령은 레포 루트(클론한 폴더, `build.gradle`이 있는 곳)에서 실행한다. 매번 `JAVA_HOME`을 붙이기 번거로우면 fish · zsh 모두에서 도는 `env` 형태를 쓴다.
 
 ```bash
 env JAVA_HOME=$HOME/.sdkman/candidates/java/17.0.18-amzn \

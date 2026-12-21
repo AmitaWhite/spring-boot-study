@@ -120,8 +120,20 @@ open docs/notes/ddl/visual.html
 ## 실행
 
 ```bash
+git clone <이 레포 주소>      # 폴더 이름은 레포 이름으로 생긴다
+cd spring-boot-study
 ./gradlew bootRun
 ```
+
+클론한 폴더가 레포 루트다(`build.gradle`이 있는 곳). 노트의 명령은 모두 여기서 실행한다. Gradle 프로젝트 이름이 `demo`라서 jar는 `build/libs/demo-0.0.1-SNAPSHOT.jar`로 나오지만, 폴더 이름은 무엇이든 상관없다.
+
+> **Windows에서 돌린다면** — 노트의 명령은 맥 · 리눅스 셸(fish · zsh · bash) 기준이다. PowerShell에서는 `./gradlew` 대신 `.\gradlew`를 쓰고, `-P` 인자는 따옴표로 감싼다. 감싸지 않으면 `-Pmain=com`과 `.example…`로 잘려 `Task '.example…' not found` 에러가 난다.
+>
+> ```powershell
+> .\gradlew -q runMain "-Pmain=com.example.demo.notes.basics.ServletDemo"
+> ```
+>
+> `env JAVA_HOME=… ./gradlew` 같은 형태도 맥 · 리눅스용이다. Windows에서는 JDK 17을 `JAVA_HOME`에 잡아 두고 `.\gradlew`만 쓴다.
 
 `Unable to locate a Java Runtime`이 나오면 Gradle을 띄울 JDK를 지정한다(컴파일 · 실행용 21은 toolchain이 SDKMAN에서 찾는다).
 

@@ -48,7 +48,7 @@
 - 호스트 포트는 `127.0.0.1:18190`만 쓴다(oom · native). 8080은 쓰지 않는다.
 - 다른 무거운 프로그램을 끈다. 특히 8 · 9 · 10절(burst · gc · startup)은 CPU 시간을 재서, 같은 맥에서 브라우저 등이 돌면 흔들린다.
 
-이 문서의 명령은 프로젝트 루트(`demo/`)에서 실행한다. fish · zsh 모두에서 도는 `env` 형태를 쓴다.
+이 문서의 명령은 레포 루트(클론한 폴더, `build.gradle`이 있는 곳)에서 실행한다. fish · zsh 모두에서 도는 `env` 형태를 쓴다.
 
 ```bash
 env JAVA_HOME=$HOME/.sdkman/candidates/java/17.0.18-amzn \

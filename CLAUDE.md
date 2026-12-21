@@ -16,7 +16,7 @@
 ## 책 실습 코드
 
 - 책을 따라 쓰는 코드는 별도 프로젝트 `book-practice/`에 있다. **학습자가 직접 치는 곳이다.** 요청이 없으면 Claude가 코드를 대신 쓰지 않는다. 막힌 곳을 같이 보거나 설명하는 건 괜찮다.
-- 바깥 `demo`의 `coffee` · `product` 패키지는 노트(Spring 기초 노트의 런북 출력, `notes/lifecycle`, 배포 노트의 `StartupLab`)가 기대고 있다. 책 진도에 맞춰 바꾸지 않는다.
+- 레포 루트 프로젝트(Gradle 이름 `demo`)의 `coffee` · `product` 패키지는 노트(Spring 기초 노트의 런북 출력, `notes/lifecycle`, 배포 노트의 `StartupLab`)가 기대고 있다. 책 진도에 맞춰 바꾸지 않는다.
 
 ## 빌드
 

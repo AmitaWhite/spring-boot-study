@@ -44,7 +44,7 @@
 - 디스크 여유 약 300MB. 대부분 AppCDS 아카이브(약 92MB)와 jar를 푼 폴더다.
 - **다른 무거운 프로그램을 끄고, 전원을 연결한다.** 8 · 9절은 CPU를 오래 쓰는 측정이라 배터리 절전 · 발열에 흔들린다.
 
-이 문서의 명령은 프로젝트 루트(`demo/`)에서 실행한다. fish · zsh 모두에서 도는 `env` 형태를 쓴다.
+이 문서의 명령은 레포 루트(클론한 폴더, `build.gradle`이 있는 곳)에서 실행한다. fish · zsh 모두에서 도는 `env` 형태를 쓴다.
 
 ```bash
 env JAVA_HOME=$HOME/.sdkman/candidates/java/17.0.18-amzn \
