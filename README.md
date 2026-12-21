@@ -135,7 +135,7 @@ cd spring-boot-study
 >
 > `env JAVA_HOME=… ./gradlew` 같은 형태도 맥 · 리눅스용이다. Windows에서는 JDK 17을 `JAVA_HOME`에 잡아 두고 `.\gradlew`만 쓴다.
 
-`Unable to locate a Java Runtime`이 나오면 Gradle을 띄울 JDK를 지정한다(컴파일 · 실행용 21은 toolchain이 SDKMAN에서 찾는다).
+`Unable to locate a Java Runtime`이 나오면 Gradle을 띄울 JDK를 지정한다(컴파일 · 실행용 Corretto 21은 toolchain이 찾고, 그 컴퓨터에 없으면 처음 빌드할 때 Gradle이 받아 온다).
 
 ```bash
 JAVA_HOME=$(/usr/libexec/java_home -v 17) ./gradlew bootRun
