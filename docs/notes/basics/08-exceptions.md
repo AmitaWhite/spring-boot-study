@@ -486,6 +486,6 @@ MyBatis(mybatis-spring)도 Spring의 예외 번역을 쓴다. 번역기 종류�
 | 미리 만들어 둔 예외 재사용                 | 스택 트레이스가 던진 줄이 아니라 엉뚱한 줄을 가리킬 때. 트레이스는 `new` 한 줄을 가리킨다                                                                 | `Throwable.fillInStackTrace`    |
 | 체크 예외에도 전역 롤백                    | 체크 예외를 많이 쓰는 코드라 `rollbackFor`를 매번 달기 번거로울 때. Spring 6.2부터 `@EnableTransactionManagement(rollbackOn = RollbackOn.ALL_EXCEPTIONS)` | Spring 문서                     |
 
-다음: [실패 신호 노트](../failure-signals/concept.md)에서 이 문서의 3 · 6 · 7절이 실제 통합 저장 코드에서 어떻게 엮이는지 본다. 트랜잭션이 처음이면 [트랜잭션 학습판](../transactions/study.md)의 장면 3 ~ 5를 먼저 본다.
+다음: [실패 신호 노트](../failure-signals/concept.md)에서 이 문서의 3 · 6 · 7절이 실제 통합 저장 코드에서 어떻게 엮이는지 본다. 트랜잭션이 처음이면 [트랜잭션 학습판](../transactions/study.md)의 장면 3 ~ 5를 먼저 본다. 기초의 다음 장은 [09. 파일과 디스크](09-files-disk.md)다(4절 `Too many open files`가 이 문서의 try-with-resources로 끝난다).
 
 [기초 목차](README.md)
