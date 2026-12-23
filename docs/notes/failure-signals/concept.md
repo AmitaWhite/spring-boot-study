@@ -20,6 +20,12 @@
 > - [기초 08. 자바 예외](../basics/08-exceptions.md) — 체크 · 언체크, cause, 삼키기, 예외 번역 (**가장 중요**)
 > - [트랜잭션 학습판](../transactions/study.md) 장면 3 ~ 5 또는 [트랜잭션 8 ~ 10절](../transactions/concept.md#8-spring-transactional은-어떻게-동작하나--프록시) — 프록시, 롤백 규칙, 전파. 그쪽은 JPA로 쟀고, 이 노트는 MyBatis로 잰다. 겹치는 결론은 다시 풀지 않고 링크한다
 > - 용어가 막히면 [용어집](../basics/glossary.md)
+>
+> 이 노트에 자주 나오는 말 셋:
+>
+> - **경계**(트랜잭션 경계) — 트랜잭션을 시작하고 끝내는 자리. `@Transactional`이 붙은 메서드의 프록시, `TransactionTemplate`이 경계다.
+> - **참여** — 안쪽 메서드가 트랜잭션을 새로 시작하지 않고, 바깥이 시작한 트랜잭션에 들어가 함께 커밋 · 롤백되는 것(4절).
+> - **rollback-only** — 트랜잭션에 붙는 "끝에 롤백하라" 표시. 이 표시가 있으면 커밋을 요청해도 롤백된다(5절).
 
 <!-- 인용 블록 구분 -->
 
@@ -33,18 +39,19 @@
 | 순서 | 무엇을                                        | 어디서                                  | 시간 |
 | ---- | --------------------------------------------- | --------------------------------------- | ---- |
 | 0    | 예외 기초가 불안하면 기초 08부터              | [basics/08](../basics/08-exceptions.md) | 30분 |
-| 1    | 1절 한 장 요약                                | 이 문서                                 | 5분  |
+| 1    | 1절 먼저 찍어 보기 (답은 적기만)              | 이 문서                                 | 5분  |
 | 2    | 2 ~ 3절: 상황, 실패 신호 지도                 | 이 문서 + runbook ①                     | 20분 |
 | 3    | 4 ~ 5절: 참여, 바깥 catch                     | 이 문서 + runbook ② ③                   | 15분 |
 | 4    | 6 ~ 7절: 반복문 중간 실패, PostgreSQL, 반환값 | 이 문서 + runbook ④ ⑤ ⑥ ⑨               | 30분 |
 | 5    | 8 ~ 9절: 로그로 위치 찾기, 고치기             | 이 문서 + runbook ⑦ ⑧                   | 20분 |
-| 6    | 10절 실무 점검표                              | 이 문서                                 | 5분  |
+| 6    | 10절 할 수 있다 · PR에서 물어볼 것            | 이 문서                                 | 10분 |
+| 7    | 11절 핵심 정리 — 1절 답 맞춰 보기             | 이 문서                                 | 5분  |
 
-시간이 없으면 **1절 → 3절 → 9절 → 10절**만 봐도 뼈대는 잡힌다.
+시간이 없으면 **1절(답 적기) → 3절 → 9절 → 10절 → 11절(답 맞춰 보기)**만 봐도 뼈대는 잡힌다.
 
 ## 목차
 
-1. [한 장 요약](#1-한-장-요약)
+1. [먼저 찍어 보기](#1-먼저-찍어-보기)
 2. [상황 — 통합 저장 하나, 서비스 다섯, 실패 처리 일곱 가지](#2-상황--통합-저장-하나-서비스-다섯-실패-처리-일곱-가지)
 3. [실패 신호 지도 — 무엇이 남나](#3-실패-신호-지도--무엇이-남나)
 4. [참여 — `@Transactional`이 없는 서비스도 같은 트랜잭션인가](#4-참여--transactional이-없는-서비스도-같은-트랜잭션인가)
@@ -53,34 +60,23 @@
 7. [mapper 반환값을 믿을 수 있나](#7-mapper-반환값을-믿을-수-있나)
 8. [어디서 무엇이 — 로그로 실패 위치 찾기](#8-어디서-무엇이--로그로-실패-위치-찾기)
 9. [고치기 — 통합 메서드에서 실패 신호를 하나로](#9-고치기--통합-메서드에서-실패-신호를-하나로)
-10. [실무 점검표](#10-실무-점검표)
-11. [핵심 정리](#11-핵심-정리)
+10. [할 수 있다 · PR에서 물어볼 것](#10-할-수-있다--pr에서-물어볼-것)
+11. [핵심 정리 (복습용)](#11-핵심-정리-복습용)
 
 ---
 
-## 1. 한 장 요약
+## 1. 먼저 찍어 보기
 
-| 질문                                            | 확인한 것                                                                                                                                                                                                       | 절  |
-| ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --- |
-| 서비스 하나가 실패하면 전부 롤백되나?           | 일곱 방식 중 **둘만** 전부 롤백됐다. 나머지 다섯은 실패한 몫만 빠진 채 커밋됐다(③은 실패 앞까지만)                                                                                                              | 3   |
-| `throws Exception`이면 커밋되나?                | 선언은 상관없다. **실제로 던진 게** `DuplicateKeyException`이면 롤백, `new Exception(…)`이면 커밋                                                                                                               | 3   |
-| `false` · 0행은?                                | 트랜잭션에게는 성공이다. 바깥이 확인하지 않으면 커밋된다                                                                                                                                                        | 3   |
-| `rollbackFor = Exception.class`면 다 고쳐지나?  | 체크 예외만 고쳐진다. `false`는 그대로 커밋                                                                                                                                                                     | 3   |
-| `@Transactional` 없는 서비스는 트랜잭션 밖인가? | 아니다. 바깥 트랜잭션에 그대로 참여한다                                                                                                                                                                         | 4   |
-| 바깥이 `catch`하면?                             | 안쪽에 `@Transactional`이 **없으면** 커밋(실패 전 행이 남음), **있으면** `UnexpectedRollbackException`(전부 롤백). 단 안쪽이 **체크 예외**를 던지면 있어도 커밋                                                 | 5   |
-| mapper 예외가 rollback-only를 찍나?             | 안 찍는다. 찍는 건 참여 중인 트랜잭션 경계(`@Transactional` 프록시 · `TransactionTemplate`)를 롤백 규칙에 맞는 예외가 빠져나갈 때다                                                                             | 5   |
-| 바깥이 직접 `setRollbackOnly()`하고 끝나면?     | 호출자는 **정상 반환**을 받고 DB에는 아무것도 없다. 예외도 안 난다                                                                                                                                              | 5   |
-| List 5건 중 3번째가 실패하면?                   | 반복문 **안에서** 잡으면 4행, **밖에서** 잡으면 2행이 커밋된다. 안 잡으면 0행                                                                                                                                   | 6   |
-| 실패 뒤에 계속 넣어도 되나?                     | MySQL · H2는 된다(실패한 문장만 취소). PostgreSQL은 기본 설정에서 안 된다. 다음 문장이 전부 거부되고 `COMMIT`이 `ROLLBACK`이 된다                                                                               | 6-2 |
-| PostgreSQL에서 SQL 오류를 삼키면?               | **다음 단계의 SQL이** 실패해서 엉뚱한 mapper를 가리킨다. 다음 단계가 없으면 커밋이 예외 없이 롤백된다(호출자는 정상 반환). 드라이버 설정 `autosave=always`면 MySQL과 같아진다                                   | 6-3 |
-| insert 반환값 `== 0`으로 실패를 잡을 수 있나?   | 못 잡는다. 평범한 insert의 실패는 0이 아니라 예외다. 0은 조건에 맞는 행이 없는 UPDATE · `WHERE NOT EXISTS` INSERT에서 나온다                                                                                    | 7   |
-| 같은 값으로 UPDATE하면?                         | MySQL 기본 설정은 1, `useAffectedRows=true`면 0. **드라이버 설정이 숫자를 바꾼다**                                                                                                                              | 7   |
-| BATCH 실행기에서는?                             | 반환값이 `-2147482646`이고, 실패는 insert 줄이 아니라 **다음 flush 때**(커밋 · `flushStatements()` · 같은 세션의 SELECT) 터진다                                                                                 | 7   |
-| 실패 위치가 로그에 남나?                        | 삼키면 아무것도 안 남는다. MyBatis 예외 메시지에는 mapper 이름 · SQL이 공짜로 붙는다. 몇 번째 항목인지는 감쌀 때 직접 붙여야 한다                                                                               | 8   |
-| 트랜잭션 DEBUG 로그는?                          | `org.springframework.transaction=DEBUG`로는 **한 줄도 안 나온다**. 로거 이름이 `JdbcTransactionManager`다                                                                                                       | 8   |
-| 통합 메서드만 고쳐서 될까?                      | "전부 아니면 전무"가 요구라면 일곱 중 여섯이 롤백으로 바뀌었다. 하지만 `false`가 일부러 넣은 선택 단계였다면 업무 동작이 바뀐다. 그리고 **서비스 안에서 삼키고 `true`를 돌려주는 것**은 바깥에서 알 방법이 없다 | 9   |
+읽기 전에 아래 여덟 질문에 답을 적는다. "롤백 · 커밋 · 반쪽" 한 단어여도 된다. 맞혀야 하는 게 아니라, 틀린 곳이 이 노트에서 가장 오래 남는 곳이다. 답은 각 절의 결과에서 하나씩 나오고, [11절](#11-핵심-정리-복습용)에서 한 번에 맞춰 본다.
 
-한 문장으로: **코드가 롤백을 일으키는 길은 둘뿐이다.** 트랜잭션 경계까지 나온 "롤백 규칙에 맞는 예외"(기본은 언체크), 그리고 rollback-only 표시. `false`, 0, `null`, 기본 설정의 체크 예외, 로그 한 줄은 트랜잭션에게 전부 "성공"이다. 그 밖에 커밋 자체가 실패하는 경우(7-1 BATCH)와 DB가 트랜잭션을 깨는 경우(6-2 PostgreSQL)가 있다.
+1. `@Transactional` 메서드가 서비스 다섯을 부른다. 하나가 실패하면 전부 롤백될까? (3절)
+2. 서비스가 `throws Exception`이면 커밋될까, 롤백될까? (3절)
+3. 서비스가 실패를 잡고 `false`를 돌려주면? mapper가 0행을 돌려주면? (3절)
+4. `@Transactional`이 없는 서비스는 트랜잭션 밖에서 돌까? (4절)
+5. 바깥이 안쪽 서비스의 예외를 `catch`하고 계속하면 커밋될까? (5절)
+6. List 5건을 for 문으로 저장하다 3번째가 실패하면 몇 행이 남을까? (6절)
+7. `if (insert(...) == 0) return false;`로 insert 실패를 잡을 수 있을까? (7절)
+8. 서비스는 그대로 두고 통합 메서드만 고쳐서 실패를 다 잡을 수 있을까? (9절)
 
 ---
 
@@ -156,6 +152,8 @@ return true;
 ```bash
 ./gradlew -q failLab -Pscenario=signals
 ```
+
+`./gradlew` 명령은 모두 레포 루트(`build.gradle`이 있는 곳)에서 돌린다. `--fl.db=…`를 주지 않으면 H2(메모리 안의 DB)로 돌아서 Docker가 필요 없다. MySQL · PostgreSQL이 필요한 명령은 그 앞에 준비를 적었다.
 
 <details>
 <summary>결과 펼치기</summary>
@@ -339,12 +337,12 @@ public void tx(Order o) {
 (b)의 메시지는 한 줄인데 접었다.
 
 - **(a)** 예외가 mapper에서 나와 `ItemService`를 지나 바깥 `catch`까지 왔다. 그 길에 `@Transactional` 프록시가 하나도 없다. 그래서 아무도 rollback-only를 찍지 않았고, 바깥이 정상으로 끝나자 커밋됐다. **주문 1행과 상품 A · B 2행이 남았다.** "주문은 살리자"는 의도대로지만, 상품이 반쪽만 들어간 주문이다.
-- **(b)** 안쪽에 `@Transactional`이 있다. 예외가 그 프록시를 지나가면서 "참여 중인 트랜잭션이 실패했다"고 rollback-only를 찍었다. 바깥이 잡아도 표시는 남고, 커밋하려는 순간 롤백 + `UnexpectedRollbackException`. [트랜잭션 10-1](../transactions/concept.md#10-1-required-안쪽이-실패했는데-바깥이-catch하면--unexpectedrollbackexception)과 같은 결과를 MyBatis에서 다시 본 것이다. 트랜잭션 노트(JPA)의 메시지는 "silently rolled back"이었다. 두 문구는 같은 클래스(`AbstractPlatformTransactionManager`) 안의 다른 길에 있다. 이 노트에서는 `commit()`이 시작할 때 표시를 보고 롤백했다. JPA 쪽이 왜 다른 길을 탔는지는 확인하지 않았다.
+- **(b)** 안쪽에 `@Transactional`이 있다. 예외가 그 프록시를 지나가면서 "참여 중인 트랜잭션이 실패했다"고 rollback-only를 찍었다. 바깥이 잡아도 표시는 남고, 커밋하려는 순간 롤백 + `UnexpectedRollbackException`. [트랜잭션 10-1](../transactions/concept.md#10-1-required-안쪽이-실패했는데-바깥이-catch하면--unexpectedrollbackexception)과 같은 결과를 MyBatis에서 다시 본 것이다.
 - **(c)** 호출은 안쪽 프록시를 지났지만(TRACE 로그에 `Getting · Completing transaction for [TxItemService.saveAllQuietly]`가 찍힌다), 예외가 **프록시 밖으로 나가지 않았다.** 표시가 안 찍히고 (a)와 같은 결과다.
 - **(d)** 예외가 안쪽 프록시를 빠져나갔는데도 표시가 안 찍혔다. 체크 예외는 기본 롤백 규칙(언체크 · `Error`)에 안 걸려서, 프록시가 "이 메서드는 정상 커밋"으로 처리한다. 참여 중이니 커밋은 바깥이 하고, 바깥은 잡고 끝났으니 커밋. 3-2의 ③과 같은 규칙이다.
 - **(e)** 호출자는 **정상 반환**을 받았는데 DB에는 아무것도 없다. 가장 바깥 트랜잭션에서 직접 찍은 표시는 `UnexpectedRollbackException` 없이 조용히 롤백된다(`AbstractPlatformTransactionManager.commit`이 표시를 보고 롤백한 뒤 그냥 돌아온다). API는 "주문 완료"를 응답하고 DB에는 주문이 없는, 찾기 아주 어려운 버그가 된다. 실패를 알리려면 직접 예외를 던진다.
 
-정리하면 rollback-only는 **롤백 규칙에 맞는 예외가 참여 중인 트랜잭션 경계(`@Transactional` 프록시, `TransactionTemplate`)를 빠져나갈 때** 찍힌다(`processRollback`의 참여 분기, 기본 설정 `globalRollbackOnParticipationFailure=true`). 코드가 `setRollbackOnly()`로 직접 찍을 수도 있다. MyBatis mapper(`SqlSessionTemplate`)는 경계가 아니라서 예외를 바꿔 올려 줄 뿐 표시하지 않는다.
+정리하면 rollback-only는 **롤백 규칙에 맞는 예외가 참여 중인 트랜잭션 경계(`@Transactional` 프록시, `TransactionTemplate`)를 빠져나갈 때** 찍힌다(기본 설정에서). 코드가 `setRollbackOnly()`로 직접 찍을 수도 있다. MyBatis mapper(`SqlSessionTemplate`)는 경계가 아니라서 예외를 바꿔 올려 줄 뿐 표시하지 않는다.
 
 ```text
      예외가 지나간 길                       rollback-only  결과
@@ -403,10 +401,16 @@ H2와 MySQL은 결과가 같았다. 둘 다 중복 키 오류에서 **실패한 
 
 같은 순서를 SQL로 두 DB에 보낸다. 1을 넣고, 1을 또 넣고(중복), 2를 넣고, `COMMIT`.
 
+Docker가 필요하다. compose 파일과 스크립트가 노트 폴더에 있어서, 레포 루트에서 노트 폴더로 옮겨 가서 MySQL(3309) · PostgreSQL(5434)을 띄우고 스크립트를 돌린 뒤 돌아온다([runbook 0](runbook.md#0-준비)).
+
 ```bash
+cd docs/notes/failure-signals
 docker compose up -d --wait
 ./sql/after-error.sh
+cd -
 ```
+
+다 쓴 뒤 내리는 법은 [runbook 9](runbook.md#9-정리)에 있다. 7 · 8절에서 MySQL을 또 쓰니 그때까지 띄워 둬도 된다.
 
 ```text
 === MySQL 8.0 — 1 넣고, 1 다시(중복), 2 넣고, COMMIT
@@ -475,6 +479,8 @@ Spring에서는 `Propagation.NESTED`가 이 저장점을 쓴다. JPA에서는 �
 
 6-2는 `psql`로 SQL만 봤다. 같은 Java 코드를 PostgreSQL JDBC 드라이버(pgjdbc 42.7.11)로 돌린다. 이 실험을 위해 드라이버를 새로 받았다(`build.gradle`의 `failRuntimeOnly 'org.postgresql:postgresql'`).
 
+PostgreSQL이 떠 있어야 한다. 6-2에서 띄우지 않았다면 레포 루트에서 먼저 `cd docs/notes/failure-signals && docker compose up -d --wait && cd -`.
+
 ```bash
 ./gradlew -q failLab -Pscenario=where -Pargs='--fl.db=postgres'
 ```
@@ -541,6 +547,8 @@ Spring에서는 `Propagation.NESTED`가 이 저장점을 쓴다. JPA에서는 �
 
 `CouponService`처럼 mapper가 돌려준 숫자로 성공을 판단하는 코드가 많다. 같은 mapper를 여러 상황에서 불러 숫자를 찍는다. 처음에 쿠폰 `WELCOME`(used=0) 하나가 있다.
 
+MySQL이 떠 있어야 한다. 6-2에서 띄우지 않았다면 레포 루트에서 먼저 `cd docs/notes/failure-signals && docker compose up -d --wait && cd -`. 인자 없이(H2로) 돌리면 아래 (2)만 빠진다.
+
 ```bash
 ./gradlew -q failLab -Pscenario=zero -Pargs='--fl.db=mysql'
 ```
@@ -605,7 +613,9 @@ MyBatis에는 SQL을 모았다가 한 번에 보내는 BATCH 실행기가 있다
 
 ### 8-1. 같은 실패, 네 가지 처리
 
-상품 5건 중 3번째가 중복인 실패 하나를 네 가지로 다룬다. 서비스 안에서 찍는 로그와, 예외가 경계(통합 메서드 바깥, 컨트롤러 등)까지 왔을 때 남기는 로그를 본다.
+상품 5건 중 3번째가 중복인 실패 하나를 네 가지로 다룬다. 서비스 안에서 찍는 로그와, 예외가 맨 바깥(통합 메서드를 부른 쪽, 컨트롤러 등)까지 왔을 때 남기는 로그를 본다. 출력에서는 이 맨 바깥 로그를 "경계 로그"라고 부른다.
+
+MySQL이 떠 있어야 한다. 6-2에서 띄우지 않았다면 레포 루트에서 먼저 `cd docs/notes/failure-signals && docker compose up -d --wait && cd -`. 인자 없이(H2로) 돌려도 되는데, DB 오류 문구만 다르다.
 
 ```bash
 ./gradlew -q failLab -Pscenario=trace -Pargs='--fl.db=mysql'
@@ -885,9 +895,17 @@ public class OrderSaveException extends RuntimeException {   // 언체크
 
 ---
 
-## 10. 실무 점검표
+## 10. 할 수 있다 · PR에서 물어볼 것
 
-통합 저장 메서드가 부르는 서비스마다 네 가지를 순서대로 따진다.
+**할 수 있다** — 이 노트를 끝내면 손으로 할 수 있는 것. 명령은 runbook에 있다.
+
+- [ ] `./gradlew -q failLab -Pscenario=signals`를 돌리고, "새 행" 다섯 숫자로 일곱 경우를 "전부 롤백"과 "반쪽 커밋"으로 가른다(3절 · runbook ①).
+- [ ] `-Pscenario=catch`의 (a) · (b) 출력을 나란히 놓고, 결과를 가른 것이 안쪽 서비스의 `@Transactional` 하나라는 걸 `rollback-only` 줄로 짚는다(5절 · runbook ③).
+- [ ] Docker로 두 DB를 띄워 `./sql/after-error.sh`를 돌리고, PostgreSQL 쪽에서 `COMMIT;` 아래 태그가 `ROLLBACK`인 줄을 찾는다(6-2 · runbook ④).
+- [ ] `-Pscenario=trace -Pargs='--fl.db=mysql'` 출력의 ⓒ · ⓓ에서 마지막 `Caused by:`와 실험 패키지의 첫 `at` 줄을 찾고, "몇 번째 항목"이 ⓓ에만 남은 걸 보인다(8-1 · runbook ⑦).
+- [ ] `-Pscenario=fix` 출력에서 ⑧의 V1 · V2 호출자 줄을 비교하고, V1에 단계 이름이 없는 이유를 "인자는 메서드를 부르기 전에 계산된다"로 설명한다(9절 · runbook ⑧).
+
+**PR에서 물어볼 것** — 통합 저장 메서드를 리뷰할 때, 그 메서드가 부르는 서비스마다 네 가지를 순서대로 묻는다.
 
 | 질문                                                 | 위험한 답                                               | 어느 경우                                                                 |
 | ---------------------------------------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------- |
@@ -898,7 +916,7 @@ public class OrderSaveException extends RuntimeException {   // 언체크
 | 3. 통합 메서드는 그걸 어떻게 받나?                   | 반환값을 안 봄, `catch`하고 계속                        | ④ ⑤ ⑦, 5절 (a)                                                            |
 | 4. List 반복문 안에 `try-catch`가 있나?              | 있음 (몇 건 빠진 채 `true`)                             | ⑥                                                                         |
 
-그 밖에 볼 것.
+그 밖에 물어볼 것.
 
 - [ ] 바꾸려는 `false` · `catch`가 일부러 넣은 선택 단계인지 먼저 확인한다(9절)
 - [ ] 삼키는 `catch`는 `e`를 통째로 남긴다. 메시지만 찍지 않는다(9절 · 8-1)
@@ -943,33 +961,42 @@ int saveLogs(long id, List<String> lines) {      // (다)
 
 ---
 
-## 11. 핵심 정리
+## 11. 핵심 정리 (복습용)
 
-1. **코드가 롤백을 일으키는 길은 둘뿐이다.** 경계까지 나온 롤백 규칙에 맞는 예외(기본은 언체크), rollback-only 표시. `false` · 0 · `null` · 기본 설정의 체크 예외 · 로그는 전부 "성공"이다.
+<details>
+<summary>1절 답 맞춰 보기 — 질문마다 확인한 것</summary>
+
+| 질문 (절)                                  | 확인한 것                                                                           |
+| ------------------------------------------ | ----------------------------------------------------------------------------------- |
+| 서비스 하나가 실패하면 전부 롤백되나? (3)  | 일곱 중 **둘만**. 다섯은 실패한 몫만 빠진 채 커밋(③은 실패 앞까지만)                |
+| `throws Exception`이면 커밋되나? (3-2)     | 선언은 상관없다. 던진 게 `DuplicateKeyException`이면 롤백, `new Exception`이면 커밋 |
+| `false` · 0행이면? (3-3)                   | 트랜잭션에게는 성공이다. 바깥이 안 보면 커밋                                        |
+| `rollbackFor = Exception.class`면? (3-4)   | 체크 예외만 고쳐진다. `false`는 그대로 커밋                                         |
+| `@Transactional` 없는 서비스는 밖인가? (4) | 아니다. 바깥 트랜잭션에 참여한다                                                    |
+| 바깥이 `catch`하고 계속하면? (5)           | 안쪽에 `@Transactional`이 **없으면** 커밋(반쪽)                                     |
+|                                            | **있으면** `UnexpectedRollbackException`(전부 롤백)                                 |
+|                                            | 있어도 안쪽이 **체크 예외**를 던지면 커밋                                           |
+| mapper 예외가 rollback-only를 찍나? (5)    | 안 찍는다. 롤백 규칙에 맞는 예외가 경계를 빠져나갈 때 찍힌다                        |
+| 바깥이 `setRollbackOnly()`하고 끝나면? (5) | 호출자는 **정상 반환**, DB에는 아무것도 없다                                        |
+| List 5건 중 3번째가 실패하면? (6-1)        | 반복문 **안**에서 잡으면 4행, **밖**에서 잡으면 2행, 안 잡으면 0행                  |
+| 실패 뒤에 계속 넣어도 되나? (6-2)          | MySQL · H2는 된다. PostgreSQL은 기본 설정에서 `COMMIT`이 `ROLLBACK`이 된다          |
+| PostgreSQL에서 SQL 오류를 삼키면? (6-3)    | 다음 단계가 실패해 엉뚱한 mapper를 가리킨다. 다음 단계가 없으면 조용히 롤백         |
+| insert 반환값 `== 0`으로 실패를 잡나? (7)  | 못 잡는다. 실패는 예외로 온다. 0은 "조건에 맞는 행 없음"                            |
+| 같은 값으로 UPDATE하면? (7)                | MySQL 기본 설정은 1, `useAffectedRows=true`면 0                                     |
+| BATCH 실행기에서는? (7-1)                  | 반환값 `-2147482646`. 실패는 다음 flush(커밋 등) 때 터진다                          |
+| 실패 위치가 로그에 남나? (8-1)             | 삼키면 없다. mapper · SQL은 MyBatis가 붙인다. 몇 번째인지는 감쌀 때 직접            |
+| 트랜잭션 DEBUG 로그는? (8-2)               | `org.springframework.transaction=DEBUG`로는 안 나온다. 로거는 매니저 클래스 이름    |
+| 통합 메서드만 고쳐서 될까? (9)             | 일곱 중 여섯이 롤백으로. 서비스가 삼키고 `true`를 돌려주면 바깥에서 못 고친다       |
+
+</details>
+
+1. **코드가 롤백을 일으키는 길은 둘뿐이다.** 경계까지 나온 롤백 규칙에 맞는 예외(기본은 언체크), rollback-only 표시. `false` · 0 · `null` · 기본 설정의 체크 예외 · 로그는 전부 "성공"이다. 그 밖에 커밋 자체가 실패하는 경우(7-1 BATCH)와 DB가 트랜잭션을 깨는 경우(6-2 PostgreSQL)가 있다.
 2. **`catch`는 SQL을 되돌리지 않는다.** 실패 앞까지 실행된 저장은 롤백만이 되돌린다.
 3. **`@Transactional`이 없어도 참여한다.** 트랜잭션은 스레드에 붙는다. 안쪽에 `@Transactional`이 있느냐는 "바깥이 잡았을 때" 결과를 뒤집는다.
 4. **DB가 실패 뒤의 동작을 정한다.** MySQL · H2는 실패한 문장만 취소한다. PostgreSQL은 기본 설정에서 트랜잭션 전체를 망가뜨린다. 삼킨 실패는 다음 단계에서 엉뚱한 mapper로 터지거나, 커밋이 조용히 롤백된다.
 5. **mapper 반환값은 실패 신호가 아니다.** 실패는 예외로 오고, 0은 "조건에 맞는 행 없음"이며, 숫자는 드라이버 설정 · 실행기에 따라 바뀐다.
 6. **위치는 감싸는 사람이 남긴다.** MyBatis가 mapper와 SQL을 붙여 주지만, "몇 번째 무엇"은 반복문을 도는 코드만 안다.
 7. **삼킨 실패는 바깥에서 못 고친다.** 통합 메서드에서 신호를 번역하면 여섯이 롤백으로 바뀌지만, 하나는 서비스를 고쳐야 한다. 그리고 `false`가 일부러 넣은 선택 단계라면 번역은 업무 동작을 바꾼다.
-
-## 지금은 건너뛰어도 되는 것
-
-| 주제                                                                           | 이런 일이 생기면 펼친다                                                                                                                                                                                    | 어디서                                                                                                                 |
-| ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `Propagation.NESTED`로 한 건씩 저장점                                          | PostgreSQL에서 "되는 것만 저장"이 꼭 필요할 때                                                                                                                                                             | Spring `DataSourceTransactionManager` 문서, [트랜잭션 10-3](../transactions/concept.md#10-3-nested--jpa에서는-안-된다) |
-| `INSERT IGNORE` · `ON DUPLICATE KEY UPDATE` · `ON CONFLICT DO NOTHING`         | 중복이 예외가 아니라 숫자로 와야 할 때. mysql 클라이언트(`ROW_COUNT()`)로 잰 값: `INSERT IGNORE` 중복 0, ODKU 새로 1 · 바뀜 2 · 같은 값 0. JDBC 기본 설정(found rows)에서는 숫자가 다를 수 있다(재지 않음) | MySQL · PostgreSQL 문서                                                                                                |
-| pgjdbc `autosave=conservative` · 저장점 비용                                   | `autosave`를 운영에 켤지 정할 때(6-3은 `always`만 쟀다)                                                                                                                                                    | pgjdbc 문서                                                                                                            |
-| 요청 ID(MDC)로 서비스 로그와 경계 로그 묶기                                    | 삼킨 로그 한 줄이 어느 요청의 것인지 찾아야 할 때                                                                                                                                                          | SLF4J · Logback 문서                                                                                                   |
-| `@Async` · `@Scheduled` · 배치의 예외                                          | 경계 핸들러가 없는 곳에서 예외가 사라질 때                                                                                                                                                                 | Spring 문서                                                                                                            |
-| `REQUIRES_NEW` + 외래 키 잠금 대기                                             | 안쪽 새 트랜잭션이 바깥이 쥔 행을 기다리며 멈출 때                                                                                                                                                         | [트랜잭션 10-2](../transactions/concept.md#10-2-requires_new--새-트랜잭션-그리고-새-커넥션)                            |
-| 같은 트랜잭션에서 SIMPLE · BATCH 실행기 섞기                                   | "Cannot change the ExecutorType" 예외를 만날 때                                                                                                                                                            | mybatis-spring `SqlSessionUtils`                                                                                       |
-| `<foreach>` 여러 행 INSERT                                                     | 반복문 대신 한 문장으로 넣을 때. 한 행이 실패하면 문장 전체가 실패한다                                                                                                                                     | MyBatis 문서                                                                                                           |
-| `BatchExecutorException.getSuccessfulBatchResults()`                           | BATCH에서 어디까지 성공했는지 알아야 할 때                                                                                                                                                                 | MyBatis 소스                                                                                                           |
-| `TransactionSynchronization.afterCompletion` · `TransactionExecutionListener`  | 롤백됐다는 **사실**을 코드로 받아야 할 때(알림 · 지표). 원인 예외는 못 받는다                                                                                                                              | Spring 문서                                                                                                            |
-| 전역 `rollbackOn = ALL_EXCEPTIONS` (Spring 6.2)                                | 체크 예외를 많이 쓰는 코드에서 `rollbackFor`를 매번 달기 싫을 때                                                                                                                                           | [기초 08 8절](../basics/08-exceptions.md#지금은-건너뛰어도-되는-것)                                                    |
-| `@ControllerAdvice`로 실패를 HTTP 응답에 · 업무 실패와 시스템 실패 예외 나누기 | API 오류 응답 형식을 정할 때(9절 끝). 기초 08의 "내 예외 계층 설계"와 함께                                                                                                                                 | Spring MVC 문서                                                                                                        |
-| 커밋 예외가 원래 예외를 덮는 경우                                              | 로그에 "Application exception overridden by commit exception"이 보일 때                                                                                                                                    | `TransactionAspectSupport`                                                                                             |
 
 ## 더 보기
 
@@ -979,3 +1006,21 @@ int saveLogs(long id, List<String> lines) {      // (다)
 - [두 번 쓰기](../dual-write/concept.md) — 커밋은 됐는데 그 뒤 일이 실패하는 경우
 - [외부 호출 · 장애 전파](../resilience/concept.md) — 실패가 서비스 경계를 넘어 퍼질 때
 - MyBatis-Spring 문서 — `SqlSessionTemplate`, 예외 번역
+
+## 지금은 건너뛰어도 되는 것
+
+| 지금은 건너뛰어도 되는 것                                     | 언제 볼까                                                                                                                                        |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `Propagation.NESTED`로 한 건씩 저장점                         | PostgreSQL에서 "되는 것만 저장"이 꼭 필요할 때 → [트랜잭션 10-3](../transactions/concept.md#10-3-nested--jpa에서는-안-된다)                      |
+| `INSERT IGNORE` · `ON DUPLICATE KEY UPDATE` · `ON CONFLICT`   | 중복을 예외 대신 숫자로 받고 싶을 때. 잰 값은 [review 1절](review.md#1-확인-실험--결론이-바뀐-것과-그대로인-것)                                  |
+| pgjdbc `autosave=conservative` · 저장점 비용                  | `autosave`를 운영에 켤지 정할 때(6-3은 `always`만 쟀다)                                                                                          |
+| 요청 ID(MDC)로 서비스 로그와 경계 로그 묶기                   | 삼킨 로그 한 줄이 어느 요청의 것인지 찾아야 할 때                                                                                                |
+| `@Async` · `@Scheduled` · 배치의 예외                         | 경계 핸들러가 없는 곳에서 예외가 사라질 때                                                                                                       |
+| `REQUIRES_NEW` + 외래 키 잠금 대기                            | 안쪽 새 트랜잭션이 바깥이 쥔 행을 기다리며 멈출 때 → [트랜잭션 10-2](../transactions/concept.md#10-2-requires_new--새-트랜잭션-그리고-새-커넥션) |
+| 같은 트랜잭션에서 SIMPLE · BATCH 실행기 섞기                  | "Cannot change the ExecutorType" 예외를 만날 때                                                                                                  |
+| `<foreach>` 여러 행 INSERT                                    | 반복문 대신 한 문장으로 넣을 때. 한 행이 실패하면 문장 전체가 실패한다                                                                           |
+| `BatchExecutorException`의 성공 결과                          | BATCH에서 어디까지 성공했는지 알아야 할 때(`getSuccessfulBatchResults()`)                                                                        |
+| `TransactionSynchronization` · `TransactionExecutionListener` | 롤백됐다는 **사실**을 코드로 받아야 할 때(알림 · 지표). 원인 예외는 못 받는다                                                                    |
+| 전역 `rollbackOn = ALL_EXCEPTIONS` (Spring 6.2)               | `rollbackFor`를 매번 달기 싫을 때 → [기초 08 8절](../basics/08-exceptions.md#지금은-건너뛰어도-되는-것)                                          |
+| `@ControllerAdvice` · 업무 / 시스템 예외 나누기               | API 오류 응답 형식을 정할 때(9절 끝). 기초 08의 "내 예외 계층 설계"와 함께                                                                       |
+| 커밋 예외가 원래 예외를 덮는 경우                             | 로그에 "Application exception overridden by commit exception"이 보일 때                                                                          |

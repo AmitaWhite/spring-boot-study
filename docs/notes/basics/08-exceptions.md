@@ -97,7 +97,7 @@ java.lang.IllegalStateException: 금액이 음수다: -500
 Throwable
 ├─ Error                  JVM이 더는 못 버틸 때. 보통 잡지 않는다
 │    OutOfMemoryError, StackOverflowError
-└─ Exception              ← 이 아래에서 RuntimeException 쪽이 아니면 "체크 예외"
+└─ Exception              ← 이 아래 RuntimeException 쪽이 아니면 "체크 예외"
    ├─ IOException
    ├─ SQLException
    └─ RuntimeException    ← 이 아래는 전부 "언체크 예외"
@@ -112,6 +112,25 @@ Throwable
 - **체크 예외** = 나머지 `Exception` 자식 전부. `IOException`, `SQLException`, 그리고 `new Exception("…")`처럼 `Exception`을 그대로 쓴 것.
 
 이름이 "Runtime"이라 헷갈리지만, 둘 다 **실행 중에** 던져진다. 차이는 컴파일할 때 나온다. 다음 절이다.
+
+**직접 판정해 보기.** 아래 다섯은 체크일까, 언체크일까? 위 그림만 보고 먼저 적는다. 그다음 IDE에서 클래스 이름을 Go to Definition으로 열어 `extends`를 따라 올라가며 맞춰 본다.
+
+1. `java.io.FileNotFoundException`
+2. `java.lang.NumberFormatException` — `Integer.parseInt("abc")`가 던진다
+3. `java.lang.InterruptedException` — `Thread.sleep`이 던진다
+4. `org.springframework.dao.DuplicateKeyException`
+5. `class PaymentException extends Exception { }` — 직접 만든 결제 실패 예외
+
+<details>
+<summary>답 펼치기</summary>
+
+1. **체크.** `FileNotFoundException` → `IOException` → `Exception`. `RuntimeException`을 지나지 않는다.
+2. **언체크.** `NumberFormatException` → `IllegalArgumentException` → `RuntimeException`.
+3. **체크.** `InterruptedException` → `Exception`. 그래서 `Thread.sleep`은 `try-catch`나 `throws` 없이 부를 수 없다.
+4. **언체크.** 7절 출력의 부모 줄에 `RuntimeException`이 있다.
+5. **체크.** `Exception`을 바로 상속했고 `RuntimeException` 쪽이 아니다. `@Transactional` 기본 설정에서는 이 예외로 실패해도 커밋된다 → [트랜잭션 학습판 장면 4](../transactions/study.md#장면-4-예외가-났는데-커밋된다).
+
+</details>
 
 ---
 
@@ -176,6 +195,51 @@ void top() {
 Spring이 자기 예외(`DataAccessException` 등)를 전부 언체크로 만든 이유가 이것이다. 대부분의 DB 오류는 그 자리에서 할 수 있는 게 없는데, 체크 예외면 모든 층이 선언하거나 잡아야 한다.
 
 **트랜잭션과 이어지는 곳.** Spring의 `@Transactional`은 이 분류를 그대로 빌려 쓴다. 기본으로 **언체크 예외에서만 롤백**하고, 체크 예외는 커밋한다. [트랜잭션 9절](../transactions/concept.md#9-롤백-규칙--체크-예외는-커밋된다)이 그 실험이다.
+
+</details>
+
+**직접 해 보기 — 조각 E: try-with-resources에는 무엇을 넣을 수 있나.** `try (Res r = new Res()) { … }`처럼 `try` 뒤 괄호에 자원을 만들어 두면, 블록이 끝날 때 `close()`가 저절로 불린다(4절 (d)에서 다시 나온다). 그럼 `close()` 메서드만 있으면 아무 클래스나 넣을 수 있을까? 이번에는 직접 `javac`에게 묻는다.
+
+아래를 `E.java`로 저장한다(레포 밖의 빈 폴더가 좋다). 그 폴더에서 컴파일한다.
+
+```java
+// E — close() 는 있지만 AutoCloseable 은 구현하지 않았다
+class Conn {
+    public void close() { System.out.println("close"); }
+}
+
+class E {
+    void use() {
+        try (Conn c = new Conn()) {
+            System.out.println("use");
+        }
+    }
+}
+```
+
+```bash
+javac E.java
+```
+
+**예측**: 컴파일될까? 안 된다면 컴파일러는 `Conn`에 무엇이 없다고 할까?
+
+<details>
+<summary>답 펼치기</summary>
+
+```text
+E.java:8: error: incompatible types: try-with-resources not applicable
+          to variable type
+        try (Conn c = new Conn()) {
+                  ^
+    (Conn cannot be converted to AutoCloseable)
+1 error
+```
+
+(JDK 17 · 21의 `javac`로 확인했다. 첫 줄은 한 줄인데 지면 때문에 접었다.)
+
+- **안 된다.** `close()`라는 이름의 메서드가 있는 것으로는 모자란다. 괄호 안에는 **`AutoCloseable`을 구현한 클래스**만 들어간다. 컴파일러는 메서드 이름이 아니라 타입을 본다.
+- `class Conn implements AutoCloseable {`로 고치고 다시 `javac E.java`를 돌리면 아무것도 안 찍히고 끝난다. 성공이다. 4절의 `Res`도 `implements AutoCloseable`이다. `InputStream` · JDBC `Connection`이 try-with-resources에 들어가는 것도 이 인터페이스를 구현해서다(`java.io.Closeable`은 `AutoCloseable`의 자식이다).
+- 한 걸음 더: 고친 `Conn`의 `close()`를 `public void close() throws Exception {`으로 바꿔 다시 컴파일한다. 이번에는 A ~ C와 같은 `unreported exception Exception; must be caught or declared to be thrown`이 8번 줄에 나온다. 블록 끝에서 저절로 불리는 `close()`도 체크 예외 규칙을 따른다.
 
 </details>
 
@@ -336,6 +400,18 @@ Caused by: java.io.IOException: app.yml 이 없다
 
 </details>
 
+**직접 고쳐 보기.** `src/main/java/com/example/demo/notes/basics/ExceptionDemo.java`를 열어 `startApp`의 `case 0` 줄을 cause를 넘기도록 고친다. 위 코드를 보지 않고 쳐 본다. 저장하고 같은 명령을 다시 돌린다.
+
+```bash
+./gradlew -q runMain -Pmain=com.example.demo.notes.basics.ExceptionDemo -Pargs=5
+```
+
+(a)의 트레이스 아래에도 `Caused by: java.io.IOException: app.yml 이 없다`가 붙으면 맞게 고친 것이다. 다 봤으면 원래대로 되돌린다.
+
+```bash
+git restore src/main/java/com/example/demo/notes/basics/ExceptionDemo.java
+```
+
 ---
 
 ## 6. 삼키면 엉뚱한 곳에서 터진다
@@ -446,7 +522,7 @@ try {
 
 1. **언체크라서** 모든 층이 `throws SQLException`을 달지 않아도 된다(3절).
 2. **DB를 바꿔도 같은 이름이다.** H2의 23505도, MySQL의 1062도 `DuplicateKeyException`이 된다. MySQL로도 같은 결과가 나오는 걸 [실패 신호 노트](../failure-signals/concept.md)에서 확인한다.
-3. **언체크라서 `@Transactional`이 롤백한다.** 서비스가 DB 오류를 잡지 않고 두기만 하면 롤백된다. 반대로 잡아서 삼키면 기본적으로 롤백되지 않는다. (예외가 안쪽 `@Transactional` 프록시를 지난 뒤에 삼키면 그래도 롤백된다. [실패 신호 5절](../failure-signals/concept.md#5-바깥에서-catch하면--안쪽의-transactional이-가른다)의 함정이다.)
+3. **언체크라서 `@Transactional`이 롤백한다.** 서비스가 DB 오류를 잡지 않고 두기만 하면 롤백된다. 반대로 잡아서 삼키면 롤백되지 않는다. 예외가 하나 있다 → [실패 신호 5절](../failure-signals/concept.md#5-바깥에서-catch하면--안쪽의-transactional이-가른다).
 
 MyBatis(mybatis-spring)도 Spring의 예외 번역을 쓴다. 번역기 종류는 다르지만(`JdbcTemplate`은 SQLState · 예외 클래스로, MyBatis는 DB 오류 코드로 가른다) 중복 키는 똑같이 `DuplicateKeyException`이 된다. mapper 호출이 실패하면 `SQLException`이 아니라 `DataAccessException` 자식이 올라온다.
 
@@ -461,6 +537,7 @@ MyBatis(mybatis-spring)도 Spring의 예외 번역을 쓴다. 번역기 종류�
 - [ ] 스택 트레이스에서 "무엇이"(첫 줄)와 "어디서"(첫 `at` · 내 패키지 첫 줄), 뿌리 원인(맨 아래 `Caused by`)을 찾을 수 있다
 - [ ] 예외 이름을 보고 체크인지 언체크인지 2절 그림으로 가를 수 있다
 - [ ] 체크 예외를 던지는 메서드를 부를 때 컴파일러가 무엇을 요구하는지, `throws`가 왜 위로 번지는지 3절 B · C로 설명할 수 있다
+- [ ] try-with-resources 괄호에 무엇을 넣을 수 있는지(`AutoCloseable`) 말하고, 아닌 클래스를 넣었을 때 나는 컴파일 오류를 알아볼 수 있다(3절 조각 E)
 - [ ] `finally` 안의 `return`이 왜 위험한지 말할 수 있다
 - [ ] 예외를 바꿔 던질 때 cause를 넘기는 코드를 안 보고 쓸 수 있고, 안 넘기면 무엇이 사라지는지 5절 출력으로 보여 줄 수 있다
 - [ ] 코드 리뷰에서 `catch (Exception e) { log.error(e.getMessage()); return null; }`을 보면 무엇이 문제인지 세 가지(위치 · 예외 종류가 사라짐, 엉뚱한 곳에서 터짐, 트랜잭션은 성공으로 앎)로 짚을 수 있다
@@ -468,11 +545,9 @@ MyBatis(mybatis-spring)도 Spring의 예외 번역을 쓴다. 번역기 종류�
 
 ### 기억할 것 셋
 
-| 무엇             | 한 줄                                                                                                                                                                                                    |
-| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 체크 · 언체크    | 언어 차원에서는 컴파일러가 처리를 강제하느냐뿐이다. 둘 다 똑같이 올라간다. 다만 Spring 트랜잭션은 둘을 다르게 다룬다(아래 줄)                                                                            |
-| cause            | 바꿔 던질 때 두 번째 인자로 넘긴다. 안 넘기면 원인과 위치가 사라진다                                                                                                                                     |
-| `@Transactional` | 기본으로 언체크 예외에서만 롤백한다. 체크 예외 · `false`는 커밋되고, 삼킨 예외는 대개 커밋된다(예외: [실패 신호 5절](../failure-signals/concept.md#5-바깥에서-catch하면--안쪽의-transactional이-가른다)) |
+- **체크 · 언체크** — 언어 차원에서는 컴파일러가 처리를 강제하느냐뿐이다. 둘 다 똑같이 올라간다. 다만 Spring 트랜잭션은 둘을 다르게 다룬다(아래 줄).
+- **cause** — 바꿔 던질 때 두 번째 인자로 넘긴다. 안 넘기면 원인과 위치가 사라진다.
+- **`@Transactional`** — 기본으로 언체크 예외에서만 롤백한다. 체크 예외 · `false` · 삼킨 예외는 커밋된다. 예외가 하나 있다 → [실패 신호 5절](../failure-signals/concept.md#5-바깥에서-catch하면--안쪽의-transactional이-가른다).
 
 ### 지금은 건너뛰어도 되는 것
 

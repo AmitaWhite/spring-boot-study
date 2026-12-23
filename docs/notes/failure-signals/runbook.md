@@ -40,18 +40,15 @@
 
 시나리오는 `signals` · `fix` · `join` · `catch` · `loop` · `trace` · `zero` · `where`. MySQL로 돌리려면 `-Pargs='--fl.db=mysql'`, PostgreSQL은 `-Pargs='--fl.db=postgres'`를 붙인다(`zero`는 MySQL · H2 전용).
 
-**MySQL · PostgreSQL**은 노트 폴더의 compose 파일로 띄운다. 이미지는 `mysql:8.0` · `postgres:16-alpine`(트랜잭션 노트와 같은 것), 포트는 `127.0.0.1:3309` · `5434`다.
+**MySQL · PostgreSQL**은 노트 폴더의 compose 파일로 띄운다. 이미지는 `mysql:8.0` · `postgres:16-alpine`(트랜잭션 노트와 같은 것), 포트는 `127.0.0.1:3309` · `5434`다. 레포 루트에서 노트 폴더로 옮겨 가 띄우고, `./gradlew`를 돌릴 수 있게 루트로 돌아온다.
 
 ```bash
 cd docs/notes/failure-signals
 docker compose up -d --wait
+cd -
 ```
 
-다 쓰면 내린다. `-v`로 데이터까지 지운다.
-
-```bash
-docker compose down -v
-```
+다 쓰면 내린다([9. 정리](#9-정리)). `-v`로 데이터까지 지운다.
 
 코드 위치는 `src/fail/java/com/example/demo/notes/fail/`다. 이 실험 전용 소스 세트라 MyBatis는 레포 앱(`DemoApplication`)의 클래스패스에 들어가지 않는다.
 
@@ -114,10 +111,12 @@ docker compose down -v
 
 ## ④ MySQL vs PostgreSQL — 실패한 문장 뒤에 계속하면
 
-Docker로 두 DB를 띄운 뒤, 노트 폴더에서 돌린다.
+Docker로 두 DB를 띄운 뒤(0. 준비), 스크립트가 있는 노트 폴더로 옮겨 가서 돌린다. 레포 루트에서:
 
 ```bash
+cd docs/notes/failure-signals
 ./sql/after-error.sh
+cd -
 ```
 
 같은 SQL 순서(1 넣고 → 1 다시 → 2 넣고 → `COMMIT` → 행 수)를 MySQL과 PostgreSQL에 보내고, PostgreSQL에는 저장점 버전을 하나 더 보낸다. 결과는 몇 번을 돌려도 같다.
@@ -327,9 +326,12 @@ MySQL · H2로 돌리면 3 · 9절과 같아서 찍을 예외가 거의 없다.
 
 ## 9. 정리
 
+레포 루트에서:
+
 ```bash
 cd docs/notes/failure-signals
 docker compose down -v
+cd -
 ```
 
 H2는 인메모리라 JVM이 끝나면 사라진다. 남는 파일은 Gradle 빌드 결과(`build/`)뿐이다.
