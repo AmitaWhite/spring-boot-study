@@ -26,10 +26,10 @@ GROUPS = [
 ORDER = [t for _, ts in GROUPS for t in ts]
 
 # 심화 노트: 부모 → [폴더]. 번호를 매기지 않고 부모 카드 바로 아래에 들여 써요.
-CHILDREN = {"transactions": ["failure-signals", "durability"], "cache": ["sieve"], "mysql-query-tuning": ["write-path"]}
+CHILDREN = {"transactions": ["failure-signals", "commit", "durability"], "cache": ["sieve"], "mysql-query-tuning": ["write-path"]}
 
 # 더 깊이 가는 게 아니라 부모 주제를 실무 코드에 적용한 노트. 들여 쓰는 건 같고 이름표만 "실무"예요.
-APPLIED = {"failure-signals"}
+APPLIED = {"failure-signals", "commit"}
 
 # 부모가 될 기본 노트가 아직 없는 심화 노트. 맨 끝 "부모 없는 심화"에 들여 써요.
 ORPHANS = ["one-billion-rows"]

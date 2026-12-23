@@ -48,6 +48,7 @@
 | [└ 심화: SIEVE](../sieve/concept.md)                      | 캐시 노트 10절(적중률 · Zipf · LRU · Redis 교체 정책) → 스레드 모델 노트(잠금 경쟁, 7절)                                                                                                           |
 | [DDL](../ddl/concept.md)                                  | 05 (커넥션 풀) → 트랜잭션 노트(트랜잭션 · 행 락 · MVCC) → 외부 호출 노트(스레드 고갈) → 배포 생명주기 노트(롤링 배포)                                                                              |
 | [└ 실무: 실패 신호](../failure-signals/concept.md)        | 08 (체크 · 언체크 · cause · 삼키기 · 예외 번역) → 05 (트랜잭션 맛보기) → [트랜잭션 학습판](../transactions/study.md) 장면 3 ~ 5 → 07 7절(ThreadLocal)                                              |
+| [└ 실무: 커밋은 무엇을 기다리나](../commit/concept.md)    | 02 7-2절 (fsync) → 05 (트랜잭션 맛보기 · 커넥션 풀) → [트랜잭션 학습판](../transactions/study.md) 장면 3 ~ 5 → 트랜잭션 노트 8 · 12절                                                              |
 
 ## 직접 해 보기 — 코드 위치
 

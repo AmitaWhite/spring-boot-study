@@ -463,3 +463,31 @@ tasks.register('failLab', JavaExec) {
 		args project.property('args').toString().trim().split(/\s+/)
 	}
 }
+
+// ---------------------------------------------------------------------------
+// docs/notes/commit: 커밋은 무엇을 기다리나 — 커밋 횟수 · 큰 트랜잭션 · 동시 커밋 · 커밋 뒤에 할 일
+// JdbcTemplate 만 쓴다(starter-jdbc, 이미 받아 둔 jar — 새 다운로드 없음).
+// DB 는 commit-lab-mysql(127.0.0.1:3311, docs/notes/commit/docker-compose.yml, 이미지 mysql:8.0).
+// ---------------------------------------------------------------------------
+sourceSets {
+	commit // src/commit/java · src/commit/resources
+}
+
+dependencies {
+	commitImplementation 'org.springframework.boot:spring-boot-starter-jdbc'
+	commitRuntimeOnly 'com.mysql:mysql-connector-j'
+}
+
+//   ./gradlew -q commitLab -Pscenario=loop   (loop · big · threads · order)
+tasks.register('commitLab', JavaExec) {
+	group = 'notes'
+	description = 'docs/notes/commit 의 실험을 실행한다 (-Pscenario=...)'
+	classpath = sourceSets.commit.runtimeClasspath
+	mainClass = 'com.example.demo.notes.commit.CommitLab'
+	javaLauncher = javaToolchains.launcherFor(java.toolchain)
+	args "--cm.scenario=${providers.gradleProperty('scenario').getOrElse('loop')}"
+	// 그 밖의 설정: -Pargs='--cm.rows=1000' (공백으로 여럿)
+	if (project.hasProperty('args')) {
+		args project.property('args').toString().trim().split(/\s+/)
+	}
+}
