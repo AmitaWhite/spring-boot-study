@@ -9,13 +9,13 @@
 ## 목차
 
 1. [동시성과 병렬성](#1-동시성과-병렬성)
-2. [경쟁 조건 — 400만 번 더했는데 111만](#2-경쟁-조건--400만-번-더했는데-111만)
+2. [경쟁 조건 — 400만 번 더하면 몇이 나올까](#2-경쟁-조건--400만-번-더하면-몇이-나올까)
 3. [원자성 — 쪼개지지 않는 한 덩어리](#3-원자성--쪼개지지-않는-한-덩어리)
 4. [락 — 한 번에 한 스레드만](#4-락--한-번에-한-스레드만)
 5. [CAS와 Atomic — 잠그지 않고 맞추기](#5-cas와-atomic--잠그지-않고-맞추기)
 6. [비관적 vs 낙관적](#6-비관적-vs-낙관적)
 7. [데드락 — 서로를 영원히 기다리기](#7-데드락--서로를-영원히-기다리기)
-8. [가시성 — 바꿨는데 안 보인다](#8-가시성--바꿨는데-안-보인다)
+8. [가시성 — 바꾼 값이 다른 스레드에 보일까](#8-가시성--바꾼-값이-다른-스레드에-보일까)
 9. [스레드 안전하게 짜는 습관](#9-스레드-안전하게-짜는-습관)
 10. [같은 문제, 세 개의 무대 — JVM · DB · 서버 여러 대](#10-같은-문제-세-개의-무대--jvm--db--서버-여러-대)
 11. [정리](#11-정리)
@@ -54,22 +54,30 @@
 import java.util.concurrent.atomic.AtomicLong;
 
 public class Scale {
-    static final long[] DATA = new long[100_000_000];   // 800MB — 캐시보다 훨씬 크다
+    // 800MB — 캐시보다 훨씬 크다
+    static final long[] DATA = new long[100_000_000];
     static final AtomicLong SHARED = new AtomicLong();
     interface Work { long run(int from, int to); }
 
-    static long compute(int from, int to) {             // ① 계산만 — 메모리를 거의 안 건드린다
+    // ① 계산만 — 메모리를 거의 안 건드린다
+    static long compute(int from, int to) {
         long s = 0;
         for (int r = 0; r < 10; r++)
-            for (int i = from; i < to; i++) { long x = i + r; x ^= x << 13; x ^= x >>> 7; x ^= x << 17; s += x; }
+            for (int i = from; i < to; i++) {
+                long x = i + r;
+                x ^= x << 13; x ^= x >>> 7; x ^= x << 17;
+                s += x;
+            }
         return s;
     }
-    static long array(int from, int to) {               // ② 큰 배열 더하기 — 덧셈보다 가져오는 시간이 길다
+    // ② 큰 배열 더하기 — 덧셈보다 가져오는 시간이 길다
+    static long array(int from, int to) {
         long s = 0;
         for (int i = from; i < to; i++) s += DATA[i];
         return s;
     }
-    static long shared(int from, int to) {              // ③ 변수 하나에 다 같이 더한다
+    // ③ 변수 하나에 다 같이 더한다
+    static long shared(int from, int to) {
         for (int i = from; i < to; i++) SHARED.addAndGet(i);
         return 0;
     }
@@ -80,7 +88,8 @@ public class Scale {
             Thread[] ts = new Thread[threads];
             long t0 = System.nanoTime();
             for (int t = 0; t < threads; t++) {
-                int from = (int) ((long) n * t / threads), to = (int) ((long) n * (t + 1) / threads);
+                int from = (int) ((long) n * t / threads);
+                int to = (int) ((long) n * (t + 1) / threads);
                 (ts[t] = new Thread(() -> w.run(from, to))).start();
             }
             for (Thread th : ts) th.join();
@@ -99,7 +108,8 @@ public class Scale {
             StringBuilder line = new StringBuilder(names[k]);
             for (int th : new int[]{1, 2, 4, 8}) {
                 long t = th == 1 ? one : ms(works[k], th, sizes[k]);
-                line.append(String.format("  %d개 %4dms(%.1f배)", th, t, (double) one / t));
+                line.append(String.format("  %d개 %4dms(%.1f배)",
+                        th, t, (double) one / t));
             }
             System.out.println(line);
         }
@@ -117,10 +127,15 @@ $ sysctl -n hw.ncpu hw.physicalcpu
 8
 4
 $ java -Xmx2g Scale.java
-① 계산만     1개  854ms(1.0배)  2개  431ms(2.0배)  4개  225ms(3.8배)  8개  225ms(3.8배)
-② 큰 배열    1개   60ms(1.0배)  2개   39ms(1.5배)  4개   35ms(1.7배)  8개   34ms(1.8배)
-③ 공유 변수  1개  101ms(1.0배)  2개  349ms(0.3배)  4개  402ms(0.3배)  8개  423ms(0.2배)
+① 계산만     1개  854ms(1.0배)  2개  431ms(2.0배)  4개  225ms(3.8배)
+             8개  225ms(3.8배)
+② 큰 배열    1개   60ms(1.0배)  2개   39ms(1.5배)  4개   35ms(1.7배)
+             8개   34ms(1.8배)
+③ 공유 변수  1개  101ms(1.0배)  2개  349ms(0.3배)  4개  402ms(0.3배)
+             8개  423ms(0.2배)
 ```
+
+(한 줄로 나오는 출력을 `8개` 앞에서 끊었다.)
 
 세 번 돌리면 ①의 4개는 3.0 ~ 3.8배, ②의 8개는 1.8 ~ 2.2배 사이에서 흔들렸다. 모양은 매번 같았다.
 
@@ -136,7 +151,7 @@ $ java -Xmx2g Scale.java
 
 ---
 
-## 2. 경쟁 조건 — 400만 번 더했는데 111만
+## 2. 경쟁 조건 — 400만 번 더하면 몇이 나올까
 
 **경쟁 조건(race condition)**: 결과가 스레드들이 실행된 **순서 · 타이밍에 따라** 달라지는 상황.
 
@@ -353,7 +368,7 @@ DB도 행 잠금으로 똑같은 데드락이 생긴다. 차이는 **DB는 데�
 
 ---
 
-## 8. 가시성 — 바꿨는데 안 보인다
+## 8. 가시성 — 바꾼 값이 다른 스레드에 보일까
 
 ### 8-1. 직접 해 보기
 
@@ -452,22 +467,30 @@ import java.util.concurrent.atomic.AtomicLong;
 
 public class CommitOrder {
     public static void main(String[] args) throws Exception {
-        AtomicLong autoIncrement = new AtomicLong();             // DB의 auto_increment 카운터라고 치자
-        List<Long> table = Collections.synchronizedList(new ArrayList<>()); // 커밋된 순서
+        // DB의 auto_increment 카운터라고 치자
+        AtomicLong autoIncrement = new AtomicLong();
+        // 커밋된 순서
+        List<Long> table = Collections.synchronizedList(new ArrayList<>());
         ExecutorService pool = Executors.newFixedThreadPool(4);
         for (int i = 0; i < 12; i++) {
             pool.submit(() -> {
-                long id = autoIncrement.incrementAndGet();       // ① INSERT 순간 번호를 받는다
-                sleep(ThreadLocalRandom.current().nextInt(0, 20)); // ② 트랜잭션의 나머지 일 (0~19ms)
-                table.add(id);                                   // ③ 커밋
+                // ① INSERT 순간 번호를 받는다
+                long id = autoIncrement.incrementAndGet();
+                // ② 트랜잭션의 나머지 일 (0~19ms)
+                sleep(ThreadLocalRandom.current().nextInt(0, 20));
+                table.add(id);  // ③ 커밋
             });
         }
         pool.shutdown();
         pool.awaitTermination(10, TimeUnit.SECONDS);
         System.out.println("번호 받은 순서: 1 2 3 4 5 6 7 8 9 10 11 12");
-        System.out.println("커밋된 순서:   " + table.toString().replaceAll("[\\[\\],]", ""));
+        System.out.println("커밋된 순서:   "
+                + table.toString().replaceAll("[\\[\\],]", ""));
     }
-    static void sleep(int ms) { try { Thread.sleep(ms); } catch (InterruptedException e) { throw new RuntimeException(e); } }
+    static void sleep(int ms) {
+        try { Thread.sleep(ms); }
+        catch (InterruptedException e) { throw new RuntimeException(e); }
+    }
 }
 ```
 
@@ -507,5 +530,13 @@ public class CommitOrder {
 | 데드락            | 서로 쥔 걸 기다림. 순서 고정 · 타임아웃으로 예방. DB는 감지해서 롤백 |
 | 가시성            | 바꾼 값이 안 보일 수 있다. `volatile` · 락 · Atomic                  |
 | `ThreadLocal`     | 스레드별 보관함. Spring 트랜잭션이 커넥션을 여기에 묶는다            |
+
+### 할 수 있다
+
+- [ ] `RaceConditionDemo`를 돌리기 전에 보호 없음 · `synchronized` · `AtomicInteger`의 결과와 빠르기 순서를 맞히고, 보호 없음이 매번 다른 값을 내는 이유를 말할 수 있다
+- [ ] `Scale.java`를 돌려 계산만 · 큰 배열 · 공유 변수가 스레드를 늘릴 때 왜 다르게 움직이는지 코어 수 · 메모리 대역폭 · 캐시 라인으로 설명할 수 있다
+- [ ] `DeadlockDemo`를 기본과 `ordered`로 돌려 데드락이 생기고 사라지는 것을 보이고, 네 조건 중 무엇을 깼는지 말할 수 있다
+- [ ] `VisibilityDemo`의 일반 필드 판이 왜 안 멈추는지 JIT 최적화로 설명하고, `volatile`이 무엇은 보장하고 무엇은 보장하지 않는지 말할 수 있다
+- [ ] `CommitOrder.java`를 돌려 id 순서와 커밋 순서가 어긋나는 것을 보이고, `WHERE id > 마지막 id`로 퍼 가는 배치가 무엇을 놓치는지 말할 수 있다
 
 다음: [트랜잭션 · 동시성 노트](../transactions/concept.md)에서 이 모든 것을 DB 위에서 실측한다.
