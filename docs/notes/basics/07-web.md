@@ -851,6 +851,6 @@ return fromSession;
 | 세션 고정 공격 · 쿠키 속성(`Secure` · `SameSite`) | 로그인 · 보안 설정을 만질 때                                                                                          | Spring Security 문서                                                             |
 | `web.xml` · WAR 배포                              | 내장 Tomcat이 아닌 외부 Tomcat에 올리는 옛 프로젝트를 만날 때                                                         | Tomcat 문서                                                                      |
 
-다음: [Spring 기초 5절](../spring-fundamentals/concept.md#5-요청-처리-흐름--dispatcherservlet)에서 `DispatcherServlet` 뒤의 길(핸들러 매핑 → 컨트롤러 → JSON 변환)을 이어서 본다.
+다음: [Spring 기초 5절](../spring-fundamentals/concept.md#5-요청-처리-흐름--dispatcherservlet)에서 `DispatcherServlet` 뒤의 길(핸들러 매핑 → 컨트롤러 → JSON 변환)을 이어서 본다. 요청 하나가 실패할 때 예외가 어떻게 올라오는지는 [기초 08 · 예외](08-exceptions.md)에서 본다.
 
 [기초 목차](README.md)
