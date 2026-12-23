@@ -1,0 +1,725 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spring Security 필터 체인 — 요청 하나가 컨트롤러에 닿기까지</title>
+<link rel="stylesheet" href="../../visual-kit/kit.css">
+<style>
+  /* 이 페이지 고유: 필터 목록 · 두 바퀴 · 스레드 칸 (SVG) */
+  .sc-svg { display: block; width: 100%; height: auto; }
+  .sc-svg text { font-size: 13px; }
+  .sc-svg .sc-s { font-size: 11px; }
+  .sc-svg .sc-b { font-weight: 700; }
+  .sc-svg .sc-row { cursor: pointer; }
+</style>
+</head>
+<body>
+<main>
+
+<header class="cover">
+  <h1>Spring Security 필터 체인</h1>
+  <p class="lede">의존성 한 줄을 넣었더니 모든 API가 401이에요. 로그인한 사용자의 POST만 401이고, 내 필터는 두 번 돌고, 비동기 코드에선 남의 이름이 나와요. 다섯 장면 모두 한 가지 사실에서 나와요. Spring Security는 <b>서블릿 필터 하나</b>이고, 그 안에서 <b>필터 목록을 차례로</b> 돌아요.</p>
+  <nav class="chips" data-auto></nav>
+  <p class="readtime" data-readtime></p>
+  <p class="small muted" id="envNote"></p>
+</header>
+
+<!-- 무대 -->
+<h2 id="stage" data-short="무대"><span class="step">무대</span>보안은 서블릿 필터 하나예요</h2>
+<p>요청은 Tomcat → 필터들 → <code>DispatcherServlet</code> → 컨트롤러 순으로 지나가요(<a href="../basics/07-web.md#3-요청이-서블릿에-닿기까지">기초 07 3절</a>). Spring Security는 이 "필터들" 자리에 <b>필터 하나</b>를 끼워요. 그 필터가 안에 필터 목록을 들고 있어요.</p>
+<ol class="rail">
+  <li class="done">Tomcat</li>
+  <li class="done">서블릿 필터들</li>
+  <li class="on">springSecurityFilterChain</li>
+  <li class="quiet">DispatcherServlet</li>
+  <li class="quiet">컨트롤러</li>
+</ol>
+<table>
+  <thead><tr><th>이름</th><th>하는 일</th></tr></thead>
+  <tbody>
+    <tr><td><code>DelegatingFilterProxy</code></td><td>서블릿 컨테이너에 등록된 진짜 필터예요. 일은 Spring 빈에게 넘겨요</td></tr>
+    <tr><td><code>FilterChainProxy</code></td><td>그 빈이에요. 체인이 여럿이면 요청 주소로 하나를 골라요</td></tr>
+    <tr><td><code>SecurityFilterChain</code></td><td>필터 목록이에요. <code>HttpSecurity</code>로 만드는 것이 이것이에요</td></tr>
+  </tbody>
+</table>
+<p>목록 안의 필터는 각자 하나씩만 해요. 어느 필터가 <b>몇 번째</b>에 있는지가 이 페이지의 답을 정해요. 그림에서 <b class="c1">파랑</b>은 지금 요청이 있는 자리, <b class="bad">빨강 ×</b>는 거절, 회색 점선은 돌지 않았거나 일하지 않은 필터예요.</p>
+
+<!-- 1장 -->
+<h2 id="chain" data-short="필터 16개"><span class="step">1장</span>필터 하나 안의 필터 16개</h2>
+<p>보안 설정 클래스 없이 <code>spring-boot-starter-security</code>만 넣고 띄운 뒤, 체인의 필터를 순서대로 찍었어요. 요청을 한 칸씩 지나가게 해 봐요. 진한 글자 여섯이 이 노트에서 쓰는 필터예요. 줄을 누르면 그 필터로 가요.</p>
+<figure id="chainFig">
+  <div id="chainSvg"></div>
+  <p class="readout" id="chainNote"></p>
+  <figcaption><span class="tag real">실측</span> <code>FilterChainProxy</code> 빈에서 꺼낸 목록 그대로예요(설정 없이, 필터 16개).</figcaption>
+</figure>
+<p><span class="mark">인증은 앞에서, 판정은 맨 끝에서</span> 해요. 앞쪽 필터들(7 · 11번)은 "누구인지"를 알아내 칸에 넣기만 하고, 들여보낼지는 마지막 16번 <code>AuthorizationFilter</code>가 정해요.</p>
+<p class="small muted">실무에서는 — 운영 로그에 <code>Using generated security password</code>가 보이면 보안 설정이 빠진 채로 떴다는 신호예요. 그 비밀번호로 로그인하라는 뜻이 아니에요. <a href="concept.md#2-2-필터-16개">노트 2-2절</a></p>
+
+<!-- 2장 -->
+<h2 id="accept" data-short="같은 주소"><span class="step">2장</span>같은 주소, 같은 답일까요?</h2>
+<p>설정은 그대로(기본값)예요. 로그인 없이 <code>GET /hello</code>를 두 번 보내요. 한 번은 그냥, 한 번은 브라우저처럼 <code>Accept: text/html</code> 헤더를 붙여서요.</p>
+<h3><span class="step">질문</span></h3>
+<p>두 응답 코드가 같을까요?</p>
+<div class="choices" id="p2">
+  <button data-v="same">같아요 — 같은 주소, 같은 거절이니까요</button>
+  <button data-v="diff">달라요</button>
+</div>
+<p class="readout" id="p2n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="acceptShow">두 번 보내 보기</button></p>
+<div class="reveal" id="r2">
+  <div class="kicker">같은 거절, 다른 응답 <span class="tag real">실측</span></div>
+  <div class="big">401 · 302</div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">직접 해 보기</span>Accept 헤더만 바꿔 봐요</h3>
+<figure>
+  <div class="seg" id="accSeg">
+    <button data-v="none" aria-pressed="true">없음</button>
+    <button data-v="any">*/*</button>
+    <button data-v="json">JSON</button>
+    <button data-v="ajax">ajax</button>
+    <button data-v="html">text/html</button>
+    <button data-v="text">text/plain</button>
+    <button data-v="pdf">pdf</button>
+    <button data-v="browser">text/html,*/*</button>
+  </div>
+  <ol class="log" id="accLog"></ol>
+  <figcaption><span class="tag real">실측</span> 로그인 없이 보낸 <code>GET /hello</code>에서 <code>Accept</code>만 바꿨어요. "ajax"는 <code>X-Requested-With: XMLHttpRequest</code>를 붙인 요청이에요.</figcaption>
+</figure>
+<p>거절을 받은 15번 <code>ExceptionTranslationFilter</code>는 <b>진입점(entry point)</b>을 부를 뿐이에요. 기본 설정은 폼 로그인과 HTTP Basic의 진입점을 둘 다 등록해 두고, 진입점이 <code>Accept</code>를 보고 골라요. 없거나 <code>*/*</code>(curl · Java HttpClient), JSON, ajax 표시면 Basic 401이고, HTML · 텍스트를 원하면 로그인 페이지(302)예요. 어느 쪽에도 딱 맞지 않으면(<code>application/pdf</code>) 기본값인 302예요. <span class="mark">브라우저는 302, API 도구는 401</span>로 기억하면 대체로 맞아요.</p>
+<p><code>/public</code>처럼 누구나여야 할 주소도 401이었어요. 기본값은 <b>모든 주소에 로그인</b>이에요. 열 주소는 직접 열어야 해요.</p>
+<h3><span class="step">덤</span>아무것도 안 했는데 붙은 헤더</h3>
+<p>200이든 401이든 응답마다 보안 헤더가 여섯 붙었어요(HTTPS가 아니어서 HSTS는 빠졌어요). 4번 <code>HeaderWriterFilter</code>가 붙여요. 컨트롤러가 <code>Cache-Control</code>을 직접 정하면 어떻게 되는지 바꿔 봐요.</p>
+<figure>
+  <div class="seg" id="hdr">
+    <button data-v="hello" aria-pressed="true">GET /hello</button>
+    <button data-v="cached">GET /cached</button>
+  </div>
+  <ol class="log" id="hdrLog"></ol>
+  <figcaption><span class="tag real">실측</span> 둘 다 <code>user:pw</code>로 보낸 200 응답이에요. <code>/cached</code>는 컨트롤러가 <code>Cache-Control: max-age=60</code>을 정해요. 갈색 줄이 캐시에 관한 셋이에요.</figcaption>
+</figure>
+<p><code>x-frame-options</code> · <code>x-content-type-options</code>는 다른 사이트가 이 페이지를 <code>&lt;iframe&gt;</code>에 넣거나, 브라우저가 파일 종류를 추측하지 못하게 해요. 실무에서 자주 걸리는 건 캐시 셋(<code>cache-control</code> · <code>pragma</code> · <code>expires</code>)이에요. 모든 응답에 "캐시하지 마라"가 붙어서, 보안을 넣은 뒤 공개 API 응답이 브라우저 · CDN에 캐시되지 않을 수 있어요. 컨트롤러가 <code>Cache-Control</code>을 정하면 보안 쪽은 <b>셋 다</b> 붙이지 않아요.</p>
+<p class="small muted"><a href="concept.md#2-3-같은-주소-다른-답">노트 2-3절</a> · <a href="concept.md#2-4-아무것도-안-했는데-붙은-헤더">2-4절</a></p>
+
+<!-- 3장 -->
+<h2 id="deny" data-short="401 · 403"><span class="step">3장</span>401일까요, 403일까요?</h2>
+<p>이번엔 흔한 API 설정을 직접 썼어요. <code>/public</code>은 누구나, <code>/admin</code>은 ADMIN만, 나머지는 로그인한 사람이에요. 사용자는 <code>user</code>(ROLE_USER)와 <code>admin</code>(ROLE_USER · ROLE_ADMIN), 비밀번호는 둘 다 <code>pw</code>예요.</p>
+<pre>http.authorizeHttpRequests(a -&gt; a
+        .requestMatchers("/public").permitAll()
+        .requestMatchers("/admin").hasRole("ADMIN")
+        .anyRequest().authenticated())
+    .httpBasic(Customizer.withDefaults())
+    .csrf(c -&gt; c.disable());   // CSRF는 4장에서 따로</pre>
+<table>
+  <thead><tr><th>응답</th><th>뜻</th><th>다시 보내면</th></tr></thead>
+  <tbody>
+    <tr><td><b>401</b></td><td>인증 실패 — 누구인지 몰라요</td><td>제대로 된 인증 정보로 다시</td></tr>
+    <tr><td><b>403</b></td><td>인가 실패 — 아는데 권한이 없어요</td><td>같은 사람으로는 몇 번 해도 403</td></tr>
+  </tbody>
+</table>
+<h3><span class="step">질문</span></h3>
+<p><code>user</code>가 비밀번호를 <b>틀리게</b> 보내 <code>/admin</code>을 부르면 401일까요, 403일까요?</p>
+<div class="choices" id="p3">
+  <button data-v="401">401</button>
+  <button data-v="403">403 — /admin은 ADMIN만이니까요</button>
+</div>
+<p class="readout" id="p3n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="denyShow">결과 보기</button></p>
+<div class="reveal" id="r3">
+  <div class="kicker">비밀번호가 틀리면 <span class="tag real">실측</span></div>
+  <div class="big">401</div>
+  <p data-verdict></p>
+</div>
+<ol class="log">
+  <li data-k="bad">GET /admin (로그인 없이) → 401</li>
+  <li data-k="bad">GET /admin (user — ROLE_USER) → 403</li>
+  <li data-k="ok">GET /admin (admin — ROLE_ADMIN) → 200</li>
+  <li data-k="bad" class="hl">GET /admin (user, 비밀번호 틀림) → 401</li>
+  <li data-k="ok">GET /public (로그인 없이) → 200 · 본문: public (anonymousUser)</li>
+  <li data-k="bad" class="hl">GET /public (user, 비밀번호 틀림) → 401</li>
+</ol>
+<p><code>/public</code>의 본문에 <code>anonymousUser</code>가 찍혔어요. 로그인하지 않은 요청에도 14번 <code>AnonymousAuthenticationFilter</code>가 <b>익명 사용자</b>를 칸에 넣어요. 401과 403을 가르는 것도 이거예요. 판정에서 거절당한 사람이 익명이면 "로그인부터 하라"(401), 익명이 아니면 "권한이 없다"(403).</p>
+<p>401 응답에는 <code>set-cookie: JSESSIONID</code>가 붙어 있어요. 로그인 뒤 원래 주소로 돌려보내려고 거절된 요청을 세션에 저장(<code>RequestCache</code>)하느라 세션을 만든 거예요. 세션을 쓰지 않는 API는 <code>STATELESS</code>로 끄면 401에 <code>set-cookie</code>가 붙지 않아요 <span class="tag real">실측</span>.</p>
+<details><summary>어느 필터를 지났나 — TRACE 로그 (user → /admin)</summary>
+  <ol class="log">
+    <li data-k="quiet">Securing GET /admin</li>
+    <li data-k="quiet">Invoking … (1/11 ~ 5/11)</li>
+    <li data-k="c1">Invoking BasicAuthenticationFilter (6/11)</li>
+    <li data-k="c1">Set SecurityContextHolder to UsernamePassword… [Username=user, …]</li>
+    <li data-k="quiet">Invoking … (7/11 ~ 10/11)</li>
+    <li data-k="bad" class="hl">Invoking AuthorizationFilter (11/11)</li>
+    <li data-k="bad">Sending UsernamePassword… to access denied handler</li>
+    <li data-k="wait">Securing GET /error … Did not set SecurityContextHolder since already authenticated</li>
+    <li data-k="wait">Secured GET /error</li>
+  </ol>
+  <p>필터가 16개에서 11개로 줄었어요. 폼 로그인을 안 켰으니 로그인 페이지 필터들이 빠졌고, 이 설정은 CSRF도 껐어요. 6번째에서 <code>user</code>로 인증하고 11번째에서 거절했어요. 익명이 아니니 "access denied handler", 403이에요. 익명이면 "authentication entry point"로 보내요. 401(브라우저면 302)을 만드는 쪽이에요. 아래 <code>/error</code> 두 줄은 403 오류 페이지를 그리러 요청이 한 번 더 들어온 바퀴예요(4장). 인증이 이미 끝나 있어서 통과했어요.</p>
+</details>
+<h3><span class="step">질문</span><code>/admin</code> 하나만 막으면</h3>
+<p>위 설정 그대로예요. 나중에 <code>/admin/users</code>라는 주소를 더 만들었어요. <code>user</code>(ROLE_USER)가 부르면요?</p>
+<div class="choices" id="p32">
+  <button data-v="403">403 — /admin 아래니까요</button>
+  <button data-v="200">200</button>
+  <button data-v="401">401</button>
+</div>
+<p class="readout" id="p32n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="subShow">불러 보기</button></p>
+<div class="reveal" id="r32">
+  <div class="kicker">GET /admin/users (user — ROLE_USER) <span class="tag real">실측</span></div>
+  <div class="big"><span class="bad">200</span></div>
+  <p data-verdict></p>
+</div>
+<p class="small muted">실무에서는 — 401 · 403이 이유를 모르게 나오면 <b>비밀번호보다 TRACE 로그를 먼저</b> 봐요. 만료된 토큰을 붙인 채 공개 API를 부르는 프런트엔드가 "공개 주소인데 401"을 만나요. <a href="concept.md#3-401과-403--누구냐-들어가도-되냐">노트 3절</a> · <a href="concept.md#3-2-admin-하나만-막으면">3-2절</a></p>
+
+<!-- 4장 -->
+<h2 id="csrf" data-short="CSRF"><span class="step">4장</span>로그인했는데 POST가 거절되면</h2>
+<p>CSRF(사이트 간 요청 위조)는 <b>브라우저가 인증 정보를 알아서 붙이는 것</b>을 노려요. 다른 사이트의 페이지가 몰래 요청을 보내게 하면, 브라우저가 내 인증 정보를 붙여 줘요. 그래서 5번 <code>CsrfFilter</code>는 POST처럼 무언가를 바꾸는 요청에 토큰이 없으면 거절해요. 이번 설정은 CSRF 보호를 <b>기본대로 켜 둬요.</b> <code>user:pw</code>를 붙여 <code>POST /orders</code>를 보내요. CSRF 토큰은 안 붙였어요.</p>
+<h3><span class="step">질문</span></h3>
+<p>응답은 몇일까요?</p>
+<div class="choices" id="p4">
+  <button data-v="200">200 — 로그인했으니까요</button>
+  <button data-v="403">403 — CSRF 토큰이 없으니까요</button>
+  <button data-v="401">401</button>
+</div>
+<p class="readout" id="p4n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="csrfShow">보내 보기</button></p>
+<div class="reveal" id="r4">
+  <div class="kicker">POST /orders (user:pw, CSRF 켬) <span class="tag real">실측</span></div>
+  <div class="big">401</div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>403이 401로 바뀌는 두 바퀴</h3>
+<p>TRACE 로그를 켜고 같은 요청을 보내면 요청이 체인을 <b>두 번</b> 지나가요. 이 설정의 체인은 필터 12개예요. 단계를 넘겨 봐요. 위 줄이 1바퀴, 아래 줄이 2바퀴예요.</p>
+<figure id="roundFig">
+  <div class="seg" id="errMode">
+    <button data-v="closed" aria-pressed="true">기본</button>
+    <button data-v="open">오류 디스패치만 열기 (dispatcherTypeMatchers(ERROR))</button>
+  </div>
+  <div id="roundSvg"></div>
+  <p class="readout" id="roundNote"></p>
+  <figcaption><span class="tag real">실측</span> <code>-Pscenario=trace -Pargs=--sec.of=csrf</code>의 로그를 그렸어요. 칸 안 숫자가 "몇 번째 필터"예요. 오른쪽 단추는 <code>a.dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()</code>을 더한 설정이에요.</figcaption>
+</figure>
+<div class="legend row">
+  <span><i class="sw box c1"></i>지금 자리</span>
+  <span><i class="sw cell ok"></i>지남</span>
+  <span><i class="sw box bad"></i>거절(×)</span>
+  <span><i class="sw cell quiet"></i>안 돎 · 건너뜀(점선)</span>
+</div>
+<p>3장의 <code>user → /admin</code> 403이 401로 안 바뀐 건 그때는 인증이 <b>먼저</b> 끝나 있었기 때문이에요. 인증 결과가 요청 속성에 남아 오류 디스패치에서도 보여요.</p>
+<h3><span class="step">덤</span>알아 둘 셋</h3>
+<p><b>하나, <code>/error</code> 주소를 통째로 열지 않아요.</b> <code>requestMatchers("/error").permitAll()</code>도 403을 보여 주지만, 그러면 아무나 <code>/error</code>를 직접 불러 500을 받아요. 스캐너가 두드릴 때마다 5xx 지표가 올라요.</p>
+<ol class="log">
+  <li data-k="bad">GET /error (로그인 없이, /error 는 누구나) → 500</li>
+  <li data-k="ok">GET /error (로그인 없이, 오류 디스패치만 누구나) → 401</li>
+</ol>
+<p><b>둘, CSRF만의 일이 아니에요.</b> 인증 필터보다 앞에서 거절되는 건 모두 이렇게 덮여요. URL에 <code>//</code>나 <code>;</code>가 있으면 방화벽(<code>StrictHttpFirewall</code>)이 체인에 들어가기도 전에 거절하는데, 이것도 401로 보여요.</p>
+<ol class="log">
+  <li data-k="bad">GET //hello (user:pw) — 슬래시 두 개 → 401</li>
+  <li data-k="bad">GET /hello;x=1 (user:pw) — 세미콜론 → 401</li>
+</ol>
+<p><b>셋, 세션 쿠키로 로그인했다면 403이 그대로 보여요.</b> 오류 디스패치 바퀴에서도 세션으로 인증되거든요. 그래서 증상은 둘이에요. 헤더로 인증하는 API면 "POST만 401", 쿠키로 로그인하는 화면이면 "POST만 403". 둘 다 CSRF예요.</p>
+<ol class="log">
+  <li data-k="quiet">POST /login (user/pw + 로그인 화면의 _csrf) → 302</li>
+  <li data-k="ok">GET /hello (세션 쿠키) → 200</li>
+  <li data-k="bad" class="hl">POST /orders (세션 쿠키, CSRF 토큰 없이) → 403</li>
+</ol>
+<h3><span class="step">덤</span>토큰과 세션 쿠키</h3>
+<p>CSRF 토큰은 <b>세션</b>에 저장돼요. 토큰을 받은 세션의 쿠키(JSESSIONID)와 토큰을 함께 보내야 맞아요.</p>
+<ol class="log">
+  <li data-k="quiet">GET /csrf (user:pw, 쿠키 저장) → 200 · 본문: X-CSRF-TOKEN=…</li>
+  <li data-k="ok">POST /orders (user:pw + 쿠키 + X-CSRF-TOKEN) → 200</li>
+  <li data-k="bad">POST /orders (user:pw + X-CSRF-TOKEN, 쿠키 없이) → 401</li>
+  <li data-k="ok">POST /orders (user:pw, CSRF 끔) → 200</li>
+</ol>
+<p>쿠키 없이 토큰만 보내면, 서버는 새 세션에서 토큰을 찾으니 없어요. 그래서 다시 거절이고, 위의 두 바퀴를 거쳐 401이에요 <span class="tag real">실측</span>.</p>
+<h3><span class="step">정리</span>CSRF 보호는 언제 필요한가요</h3>
+<table>
+  <thead><tr><th>인증 정보</th><th>브라우저가 알아서 붙이나</th><th>CSRF 보호</th></tr></thead>
+  <tbody>
+    <tr><td>세션 쿠키(폼 로그인), 쿠키에 담은 토큰</td><td>붙여요</td><td>켜요(기본)</td></tr>
+    <tr><td>HTTP Basic (브라우저 로그인 창)</td><td><b>붙여요</b> — 한 번 넣으면 기억해요</td><td>켜요</td></tr>
+    <tr><td>코드가 헤더에 넣는 <code>Bearer</code> 토큰</td><td>안 붙여요</td><td>브라우저가 아닌 클라이언트만 쓰면 끌 수 있어요</td></tr>
+  </tbody>
+</table>
+<p>Basic은 헤더라서 안전해 보이지만, 브라우저는 401과 함께 온 <code>WWW-Authenticate: Basic</code>을 보면 로그인 창을 띄우고, 한 번 넣은 비밀번호를 같은 사이트로 가는 요청에 알아서 붙여요. 기준은 "일반 사용자의 브라우저가 처리할 수 있는 요청이면 CSRF 보호"예요.</p>
+<p class="small muted">실무에서는 — "POST가 막혀서 <code>csrf(c -&gt; c.disable())</code>"는 흔한 해결책이지만, 브라우저로 쓰는 화면이 있으면 보호를 끄는 거예요. 끄기 전에 "브라우저가 알아서 붙이는 인증 정보(쿠키 · Basic)가 하나라도 있나?"를 물어요. <a href="concept.md#4-1-403이-401로-바뀌는-길">노트 4-1절</a> · <a href="concept.md#4-3-csrf는-언제-필요한가">4-3절</a></p>
+
+<!-- 5장 -->
+<h2 id="myfilter" data-short="내 필터"><span class="step">5장</span>내 필터는 몇 번 돌까요?</h2>
+<p>요청 로그 필터를 보안 체인에 넣는 일은 흔해요. 먼저 알아 둘 사실 하나. <b><code>Filter</code> 타입을 <code>@Bean</code>으로 만들면 Spring Boot가 서블릿 컨테이너에도 자동으로 등록해요.</b> 보안 체인 <b>뒤</b> 자리예요. 네 가지 모양을 한 앱에 넣었어요. 필터는 불릴 때마다 자기 이름과 <b>그때 보인 사용자</b>를 적어요.</p>
+<table>
+  <thead><tr><th>필터</th><th>클래스</th><th>보안 체인에 넣음</th></tr></thead>
+  <tbody>
+    <tr><td><code>plain</code></td><td><code>GenericFilterBean</code> · @Bean</td><td>Basic 앞</td></tr>
+    <tr><td><code>once</code></td><td><code>OncePerRequestFilter</code> · @Bean</td><td>Basic 앞</td></tr>
+    <tr><td><code>chainOnly</code></td><td><code>GenericFilterBean</code> · @Bean + 서블릿 등록 끔</td><td>Basic 뒤</td></tr>
+    <tr><td><code>outside</code></td><td><code>GenericFilterBean</code> · @Bean</td><td>안 넣음</td></tr>
+  </tbody>
+</table>
+<h3><span class="step">질문</span></h3>
+<p><code>user:pw</code>로 <code>GET /hello</code>를 한 번 보내요. 네 필터가 각각 몇 번 불릴까요?</p>
+<div class="choices" id="p5">
+  <button data-v="all1">모두 1번</button>
+  <button data-v="plain2">plain만 2번</button>
+  <button data-v="two2">plain과 once가 2번</button>
+</div>
+<p class="readout" id="p5n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="filterShow">보내 보기</button></p>
+<div class="reveal" id="r5">
+  <div class="kicker">한 요청에 <span class="tag real">실측</span></div>
+  <div class="big">plain <span class="bad">2번</span> · 나머지 1번</div>
+  <p data-verdict></p>
+</div>
+<figure>
+  <div class="seg" id="login">
+    <button data-v="in" aria-pressed="true">로그인 O (user:pw)</button>
+    <button data-v="out">로그인 X</button>
+    <button data-v="first">로그인 X · outside를 체인 앞으로</button>
+  </div>
+  <pre id="filterRaw"></pre>
+  <ol class="log" id="filterLog"></ol>
+  <figcaption><span class="tag real">실측</span> 위는 런북 ④의 출력 그대로, 아래는 그 순서를 한 줄씩 풀어 쓴 거예요. 세 번째는 <code>outside</code>를 보안 필터보다 앞에 등록한 설정(<code>sec.outside=first</code>)이에요.</figcaption>
+</figure>
+<div class="legend row">
+  <span><i class="sw box c2"></i>체인 앞 서블릿 필터</span>
+  <span><i class="sw box c1"></i>보안 체인 안</span>
+  <span><i class="sw box wait"></i>오류 디스패치(/error) 바퀴</span>
+  <span><i class="sw box quiet"></i>체인 뒤 서블릿 필터</span>
+</div>
+<p>로그인 없이 보내면 거절된 요청은 체인 뒤의 <code>plain</code> · <code>outside</code>에 <b>닿지 않아요.</b> 뒤의 <code>plain</code> · <code>chainOnly</code>는 오류 디스패치 바퀴이고, <code>once</code>는 그 바퀴를 건너뛰었어요. 서블릿 쪽 필터가 그 바퀴에 없는 건 Boot가 평범한 필터를 보통 요청(REQUEST)에만 등록하기 때문이에요.</p>
+<p>두 곳에서 돌면 요청 로그가 두 줄 찍혀요. 고치는 법은 순서대로 둘이에요.</p>
+<ol>
+  <li><b>한 곳에만 등록해요</b>(먼저 고를 것). 보안 체인에 넣을 필터는 빈으로 만들지 않거나(<code>new</code>로 넣어요), 빈이면 <code>FilterRegistrationBean</code>으로 서블릿 등록을 꺼요(<code>chainOnly</code>).</li>
+  <li><b><code>OncePerRequestFilter</code>를 상속해요</b>(<code>once</code>). 두 번 등록된 걸 가려 줄 뿐이고, 도는 자리는 처음 불린 곳이에요(여기서는 인증 전이라 사용자가 없어요).</li>
+</ol>
+<p class="small muted">실무에서는 — 거절된 요청도 로그에 남기려면 보안 체인 <b>앞</b>에 둬요. <code>FilterRegistrationBean</code>의 순서를 보안 필터(-100)보다 앞으로 당기면 돼요(<code>setOrder(Ordered.HIGHEST_PRECEDENCE)</code>). 위 세 번째 단추처럼 <code>outside</code>가 거절된 요청도 봐요. <a href="concept.md#5-내-필터--몇-번-어디서-도나">노트 5절</a></p>
+
+<!-- 6장 -->
+<h2 id="thread" data-short="스레드"><span class="step">6장</span>다른 스레드에서 "지금 사용자"는?</h2>
+<p>컨트롤러 어디서든 <code>SecurityContextHolder.getContext().getAuthentication()</code>으로 지금 사용자를 꺼낼 수 있어요. 인자로 넘기지 않았는데 아는 이유는 <b>ThreadLocal</b>(스레드마다 따로 있는 칸)에 넣어 두었기 때문이에요. 3번 <code>SecurityContextHolderFilter</code>가 칸을 준비하고, 요청이 끝나면 비워요(<a href="../basics/07-web.md#7-requestcontextholder--인자-없이-요청을-꺼내는-법">기초 07 7절</a>과 같은 방식).</p>
+<h3><span class="step">질문</span></h3>
+<p>컨트롤러가 일을 다른 스레드에 맡기고, 그 스레드에서 "지금 사용자"를 꺼내요. ① <code>CompletableFuture.supplyAsync</code> ② 직접 만든 스레드 풀 ③ <code>DelegatingSecurityContextExecutorService</code>로 감싼 풀. 누가 보일까요?</p>
+<div class="choices" id="p6">
+  <button data-v="all">셋 다 요청한 사용자가 보여요</button>
+  <button data-v="wrapOnly">①②는 비고, ③만 보여요</button>
+  <button data-v="none">셋 다 비어요</button>
+</div>
+<p class="readout" id="p6n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="threadShow">결과 보기</button></p>
+<div class="reveal" id="r6">
+  <div class="kicker">다른 스레드에서 본 사용자 <span class="tag real">실측</span></div>
+  <div class="big">①② <span class="quiet">(없음)</span> · ③ <span class="c1">보여요</span></div>
+  <p data-verdict></p>
+</div>
+<ol class="log">
+  <li data-k="quiet">① 요청 exec-1=user · 다른 스레드 worker-1=(없음)</li>
+  <li data-k="quiet">② 요청 exec-2=admin · 다른 스레드 work-1=(없음)</li>
+  <li data-k="ok">③ 요청 exec-3=admin · 다른 스레드 work-wrapped=admin</li>
+  <li data-k="ok">③ 요청 exec-4=user · 다른 스레드 work-wrapped=user</li>
+</ol>
+<h3><span class="step">장면</span>물려받기 모드 — 남의 이름이 보여요</h3>
+<p>"다른 스레드에서도 보이게" 하려고 검색하면 <code>MODE_INHERITABLETHREADLOCAL</code>이 나와요. 자식 스레드가 <b>만들어질 때</b> 부모 스레드의 칸을 복사해 받는 모드예요. 이 모드로 ② 직접 만든 풀에 두 요청을 차례로 보내요.</p>
+<figure id="inhFig">
+  <div id="inhSvg"></div>
+  <figcaption><span class="tag real">실측</span> <code>-Pscenario=inherit</code>의 두 요청이에요. 칸 안이 그 스레드에서 꺼낸 "지금 사용자"예요. <b class="c1">user</b>와 <b class="c2">admin</b>은 이름으로도 적었어요.</figcaption>
+</figure>
+<p>스레드 풀은 스레드를 처음 한 번 만들고 계속 써요. <code>work-1</code>은 admin 요청 중에 만들어지며 admin을 물려받았고, 그 뒤로는 누구의 일을 하든 admin이에요. 권한 판정에 이 값을 쓰면 <span class="mark">user가 admin으로 일해요.</span></p>
+<p>직접 만든 풀만이 아니에요. 가장 흔히 쓰는 <code>supplyAsync</code>의 공용 풀도 똑같아요. 공용 풀은 JVM 전체가 함께 써서, 이 모드를 켜면 앱 전체의 비동기 코드가 영향을 받아요.</p>
+<ol class="log">
+  <li data-k="c2">GET /me/async?mode=common (admin) — 공용 풀 · 다른 스레드 worker-1=admin</li>
+  <li data-k="bad" class="hl">GET /me/async?mode=common (user) · 다른 스레드 worker-1=admin</li>
+</ol>
+<table>
+  <thead><tr><th>방법</th><th>다른 스레드에서</th><th>스레드 풀에서</th></tr></thead>
+  <tbody>
+    <tr><td>기본 (ThreadLocal)</td><td>안 보여요</td><td>안 보여요 — 안전하지만 비어 있어요</td></tr>
+    <tr><td><code>MODE_INHERITABLETHREADLOCAL</code></td><td>만들 때 복사</td><td><b>처음 만든 요청의 사용자가 계속 남아요</b></td></tr>
+    <tr><td><code>DelegatingSecurityContextExecutorService</code></td><td>맡길 때마다 넘김</td><td>맡길 때마다 넘기고 끝나면 되돌려요</td></tr>
+    <tr><td>사용자를 인자로 넘기기</td><td>코드에 보여요</td><td>가장 확실해요</td></tr>
+  </tbody>
+</table>
+<p class="small muted">실무에서는 — 비동기 · 스레드 풀 코드에서 <code>SecurityContextHolder</code>를 읽는다면 감싼 실행기를 쓰거나 사용자를 인자로 넘겨요. <code>@Async</code>도 같은 문제, 같은 해결이에요. <a href="concept.md#6-1-물려받기-모드--남의-이름이-보인다">노트 6-1절</a></p>
+
+<!-- 7장 -->
+<h2 id="bcrypt" data-short="bcrypt"><span class="step">7장</span>비밀번호 대조는 얼마나 비쌀까요?</h2>
+<p>비밀번호는 <code>BCryptPasswordEncoder</code>로 해시해 저장해요. bcrypt는 <b>비용(cost)</b>이라는 숫자만큼 일부러 느리게 계산해요. DB가 털려도 비밀번호를 하나하나 맞혀 보는 데 오래 걸리게 하려는 거예요. 비용이 1 오르면 두 배 느려져요.</p>
+<figure>
+  <div id="costBars"></div>
+  <figcaption><span class="tag real">실측 · 다섯 번 범위</span> <code>matches</code>(비밀번호 한 번 대조)를 비용마다 예열 5번 뒤 20번 잰 중앙값이에요. 로그 눈금이라 한 칸이 10배예요. 비용이 2 오를 때마다 약 4배예요.</figcaption>
+</figure>
+<h3><span class="step">질문</span></h3>
+<p>3장의 설정(HTTP Basic)으로 <code>user:pw</code>를 붙여 <code>GET /hello</code>를 50번 보내요. 비밀번호 대조는 몇 번 일어날까요?</p>
+<div class="choices" id="p7">
+  <button data-v="1">1번 — 처음에만요</button>
+  <button data-v="50">50번</button>
+  <button data-v="0">0번 — 이미 로그인한 사용자니까요</button>
+</div>
+<p class="readout" id="p7n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="hashShow">50번 보내 보기</button></p>
+<div class="reveal" id="r7">
+  <div class="kicker">비밀번호 대조 횟수 <span class="tag real">실측</span></div>
+  <div class="big">50번</div>
+  <p data-verdict></p>
+</div>
+<p>틀린 비밀번호, <b>없는 사용자</b>도 대조를 한 번씩 해요. 없는 사용자라고 바로 돌려보내면 응답 시간으로 "이 사용자가 있다"가 새기 때문에, 일부러 가짜 대조를 해요.</p>
+<ol class="log">
+  <li data-k="bad">비용 10: nobody:pw × 20 → 401, 대조 20번</li>
+  <li data-k="bad">비용 10: user:wrong × 20 → 401, 대조 20번</li>
+</ol>
+<p>아무 Basic 헤더나 보내도 서버 CPU를 66ms씩 쓰게 할 수 있다는 뜻이에요 <span class="tag real">실측</span>.</p>
+<h3><span class="step">질문</span>천장은 어디일까요?</h3>
+<p>동시에 16개씩 400번을 보내면 비용 10에서 초당 <b data-m="tput.c10"></b>건이었어요 <span class="tag real">실측</span>. HTTP 없이 bcrypt 대조만 스레드 수를 바꿔 돌려 봤어요. 스레드 4개일 때 초당 약 60번이었어요. 이 맥은 논리 코어가 8개예요. 스레드를 8개로 늘리면요?</p>
+<div class="choices" id="p8">
+  <button data-v="double">두 배쯤 — 논리 코어가 8개니까요</button>
+  <button data-v="some">조금 늘고 멈춰요</button>
+  <button data-v="same">그대로예요</button>
+</div>
+<p class="readout" id="p8n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="threadsShow">스레드 수별로 돌려 보기</button></p>
+<figure>
+  <div id="thrBars"></div>
+  <figcaption><span class="tag real">실측 · 두 번 범위</span> 위 다섯 줄은 HTTP 없이 bcrypt(비용 10) 대조만 5초씩 돌린 초당 횟수, 맨 아래는 HTTP까지 한 동시 16 · 400번의 초당 건수예요.</figcaption>
+</figure>
+<div class="reveal" id="r8">
+  <div class="kicker">스레드 4개 → 8개 <span class="tag real">실측</span></div>
+  <div class="big" id="r8big"></div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">처방</span>로그인할 때 한 번</h3>
+<p>같은 비용 10으로 폼 로그인을 켜고, 로그인한 뒤 세션 쿠키로 50번을 보냈어요. 로그인할 때 대조 1번, 그 뒤 50번은 <b>대조 0번</b>이었어요.</p>
+<figure>
+  <div id="loginBars"></div>
+  <figcaption><span class="tag real">실측</span> 요청 하나의 평균이에요. Basic은 다섯 번, 폼 로그인 뒤 세션은 두 번 돌린 범위예요.</figcaption>
+</figure>
+<div class="reveal show" id="r9">
+  <div class="kicker">요청 하나 <span class="tag real">실측</span></div>
+  <div class="big"><span class="bad">68ms</span> → <span class="ok">2ms</span></div>
+  <p>비밀번호는 로그인할 때 한 번만 대조하고, 그 뒤는 세션으로 확인해요.</p>
+</div>
+<ul>
+  <li>고치는 법은 비용을 낮추는 게 아니에요. 비용을 낮추면 털렸을 때 맞혀 보기가 그만큼 빨라져요.</li>
+  <li>사람이 쓰는 API는 <b>로그인할 때 한 번</b> 대조하고, 그 뒤 요청은 세션이나 토큰으로 확인해요.</li>
+  <li>로그인 · Basic 주소에는 시도 횟수 제한을 둬요. 없는 사용자도 bcrypt를 한 번 돌려요.</li>
+</ul>
+<p class="small muted">실무에서는 — 서버끼리 부르는 API의 자격(긴 무작위 키)은 bcrypt로 느리게 할 이유가 없어요. 사람이 고른 짧은 비밀번호를 지키려고 느리게 하는 거예요. "로그인 API만 느리다 · CPU가 높다"면 <a href="../profiling/visual.html">배치가 느릴 때</a>의 질문 "CPU를 쓰나, 기다리나"로 봐요. <a href="concept.md#7-1-http-basic은-요청마다-대조한다">노트 7-1절</a> · <a href="concept.md#7-2-로그인할-때-한-번">7-2절</a></p>
+
+<!-- 8장 -->
+<h2 id="order" data-short="보는 순서"><span class="step">8장</span>401 · 403이 나오면 — 보는 순서</h2>
+<p>지금 보이는 것을 골라 봐요. 어디를 볼지 알려 드려요.</p>
+<figure>
+  <div class="seg" id="flow">
+    <button data-v="both" aria-pressed="true">브라우저는 302, curl은 401</button>
+    <button data-v="f403post">403 · POST만</button>
+    <button data-v="f403">403 · 그 밖</button>
+    <button data-v="pw">401 · 비밀번호 · 토큰?</button>
+    <button data-v="post">401 · GET은 되고 POST만</button>
+    <button data-v="slash">401 · URL에 // · ;</button>
+    <button data-v="other">401 · 그래도 모르겠으면</button>
+  </div>
+  <div id="flowNote"></div>
+  <figcaption><span class="tag fig">그림</span> 노트 8절의 순서도를 고르는 식으로 바꿨어요.</figcaption>
+</figure>
+<p class="small muted"><a href="concept.md#8-401--403이-나오면--보는-순서">노트 8절</a></p>
+
+<!-- 정리 -->
+<h2 id="wrap" data-short="정리"><span class="step">정리</span>일곱 줄로</h2>
+<ul class="take">
+  <li><b>Spring Security는 서블릿 필터 하나예요.</b> 안에서 필터 목록을 차례로 돌고, 인증은 앞에서, 판정은 맨 끝(<code>AuthorizationFilter</code>)에서 해요. 그래서 틀린 비밀번호는 공개 주소에서도 401이에요.</li>
+  <li><b>401은 "누구인지 모른다", 403은 "아는데 안 된다"예요.</b> 같은 거절도 브라우저(<code>Accept: text/html</code>)면 302 <code>/login</code>이에요.</li>
+  <li><b>인증보다 앞에서 거절되면(CSRF · URL 방화벽), 오류 디스패치에서 익명이 되어 403이 401로 덮여요.</b> 오류 디스패치만 열면 진짜 이유가 보여요. 이유 모를 401은 TRACE 로그로 몇 번째 필터인지 봐요.</li>
+  <li><b>CSRF는 브라우저가 알아서 붙이는 인증 정보(쿠키 · Basic)를 노려요.</b> "POST만 401 · 403"이면 CSRF부터 봐요.</li>
+  <li><b><code>Filter</code>를 <code>@Bean</code>으로 만들고 체인에도 넣으면 두 번 돌아요.</b> 체인 뒤의 필터는 거절된 요청을 못 봐요.</li>
+  <li><b>"지금 사용자"는 ThreadLocal에 살아요.</b> 다른 스레드에선 비고, 물려받기 모드는 스레드 풀 · 공용 풀에서 남의 사용자를 남겨요.</li>
+  <li><b>bcrypt는 일부러 느려요(기본 비용 10 ≈ 66ms).</b> HTTP Basic은 요청마다 대조해서 처리량의 천장(이 맥 초당 약 90건)이 돼요. 로그인할 때 한 번만 대조하면 요청 하나가 2ms예요.</li>
+</ul>
+<details><summary>실측 원본 표</summary>
+  <div id="rawTables"></div>
+</details>
+<details><summary>그림이 보여 주는 것과 안 보여 주는 것</summary>
+  <ul>
+    <li>필터 목록 · 두 바퀴 그림은 TRACE 로그와 <code>FilterChainProxy</code>에서 꺼낸 순서를 그대로 옮겼어요. 2바퀴의 CSRF · Basic 필터는 로그에 "Invoking"으로 찍히지만 오류 디스패치라 건너뛰어서 점선으로 그렸어요.</li>
+    <li>응답 코드 · 필터 순서는 시나리오마다 두 번 돌려 같았어요. 토큰 · 시각 · 세션 값만 달라요.</li>
+    <li>시간은 이 맥(Intel i5-8259U, 물리 4코어 · 논리 8)의 값이에요. 절대값보다 비용이 오를 때의 배수와, 스레드를 늘려도 멈추는 자리를 봐요.</li>
+    <li>5장 "로그인 O"의 순서는 런북 ④ 출력을 그대로 따랐어요.</li>
+  </ul>
+</details>
+<div class="links"><a class="chip" href="concept.md">노트 본문</a><a class="chip" href="runbook.md">런북 · 원본 출력</a><a class="chip" href="../basics/07-web.md">기초 07 웹</a></div>
+
+</main>
+<script src="../../visual-kit/kit.js"></script>
+<script>
+'use strict';
+/* 실측 숫자는 여기 한곳에 — concept.md · runbook.md 와 같은 값 (SPEC 6절) */
+const M = {
+ "env": "JDK 21 · Spring Boot 3.5.15 · Spring Security 6.5.11 · macOS · Intel i5-8259U(물리 코어 4개, 논리 8개) · 응답 코드와 필터 순서는 시나리오마다 두 번 돌려 같았어요",
+ "filters": ["DisableEncodeUrlFilter", "WebAsyncManagerIntegrationFilter", "SecurityContextHolderFilter", "HeaderWriterFilter", "CsrfFilter",
+  "LogoutFilter", "UsernamePasswordAuthenticationFilter", "DefaultResourcesFilter", "DefaultLoginPageGeneratingFilter", "DefaultLogoutPageGeneratingFilter",
+  "BasicAuthenticationFilter", "RequestCacheAwareFilter", "SecurityContextHolderAwareRequestFilter", "AnonymousAuthenticationFilter", "ExceptionTranslationFilter", "AuthorizationFilter"],
+ "roles": {
+  "3": "\"지금 사용자\"를 담을 칸(ThreadLocal)을 준비하고, 요청이 끝나면 비워요 (6장)",
+  "5": "POST 같은 바꾸는 요청에 CSRF 토큰이 맞는지 봐요 (4장)",
+  "7": "로그인 폼(POST /login)을 처리해요",
+  "11": "Authorization: Basic … 헤더로 인증해요 (7장)",
+  "15": "뒤에서 난 \"거절\"을 응답으로 바꿔요. 401 · 302는 진입점(entry point)이, 403은 거절 처리기가 만들어요 (2 · 3장)",
+  "16": "마지막 관문이에요. 이 사용자가 이 주소에 들어가도 되나 봐요"
+ },
+ /* concept 2-3: 로그인 없이 GET /hello — Accept 만 바꿔서 */
+ "accept": {
+  "none": ["Accept (없음)", 401, "www-authenticate: Basic realm=\"Realm\""],
+  "any": ["Accept */*", 401, ""],
+  "json": ["Accept application/json", 401, ""],
+  "ajax": ["X-Requested-With: XMLHttpRequest", 401, "www-authenticate 없음"],
+  "html": ["Accept text/html", 302, "location: http://127.0.0.1:8096/login"],
+  "text": ["Accept text/plain", 302, "/login"],
+  "pdf": ["Accept application/pdf", 302, "/login"],
+  "browser": ["Accept text/html,*/*;q=0.8", 302, "/login"]
+ },
+ "headers": {
+  "hello": [["x-frame-options: DENY", 0], ["x-content-type-options: nosniff", 0], ["x-xss-protection: 0", 0],
+   ["cache-control: no-cache, no-store, max-age=0, must-revalidate", 1], ["pragma: no-cache", 1], ["expires: 0", 1]],
+  "cached": [["x-frame-options: DENY", 0], ["x-content-type-options: nosniff", 0], ["x-xss-protection: 0", 0], ["cache-control: max-age=60", 2]]
+ },
+ /* runbook ④ 출력 그대로 */
+ "filterRuns": {
+  "in": { "raw": "GET /hello (user:pw) → 200\n  필터가 불린 순서(그때 보인 사용자):\n    plain((없음)) once((없음)) chainOnly(user) outside(user) plain(user)",
+   "calls": [["plain", "(없음)", "c1"], ["once", "(없음)", "c1"], ["chainOnly", "user", "c1"], ["outside", "user", "quiet"], ["plain", "user", "quiet"]] },
+  "out": { "raw": "GET /hello (로그인 없이) → 401\n  필터가 불린 순서(그때 보인 사용자):\n    plain((없음)) once((없음))\n    chainOnly((없음)) plain((없음)) chainOnly((없음))",
+   "calls": [["plain", "(없음)", "c1"], ["once", "(없음)", "c1"], ["chainOnly", "(없음)", "c1"], ["plain", "(없음)", "wait"], ["chainOnly", "(없음)", "wait"]] },
+  "first": { "raw": "outside 를 보안 체인 앞에(sec.outside=first) · GET /hello (로그인 없이) → 401\n  필터가 불린 순서:\n    outside((없음)) plain((없음)) once((없음))\n    chainOnly((없음)) plain((없음)) chainOnly((없음))",
+   "calls": [["outside", "(없음)", "c2"], ["plain", "(없음)", "c1"], ["once", "(없음)", "c1"], ["chainOnly", "(없음)", "c1"], ["plain", "(없음)", "wait"], ["chainOnly", "(없음)", "wait"]] }
+ },
+ "bcrypt": [[4, 1.20, 1.25], [8, 16.4, 16.7], [10, 65.2, 66.7], [12, 261, 263]],   /* 비용, 다섯 번 범위 ms */
+ "bcryptRun1": [1.23, 16.48, 65.22, 261.01],                                         /* runbook ⑥ 지금 코드의 첫 번째 */
+ "basic50": { "c10": [68, 70], "c4": [1.9, 2.7] },        /* Basic 50번 평균 ms, 다섯 번 범위 */
+ "session50": [2.09, 2.15],                                /* 폼 로그인 뒤 세션 50번 평균 ms, 두 번 범위 */
+ "tput": { "c10": [87, 92], "c4": [2708, 3349] },         /* 동시 16 · 400번 초당 건수, 다섯 번 범위 */
+ "threads": [[1, 15.4, 15.4], [2, 30.4, 30.8], [4, 59.8, 60.0], [8, 92.8, 95.8], [16, 93.2, 96.8]],   /* bcrypt만, 초당 횟수, 두 번 범위 */
+ "perCall8": [84, 86]                                      /* 스레드 8개일 때 한 번 ms */
+};
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const mid = (a, b) => (a + b) / 2;
+const rng = (a, b, unit = '', d) => (a === b ? fmtN(a, d) : fmtN(a, d) + ' ~ ' + fmtN(b, d)) + unit;
+const fmtN = (v, d) => d != null ? v.toFixed(d) : Kit.num(v);
+$('envNote').textContent = M.env;
+const logInto = (id, rows) => { $(id).innerHTML = rows.map(([k, t]) => `<li data-k="${k}">${esc(t)}</li>`).join(''); };
+document.querySelectorAll('[data-m]').forEach((el) => {
+  const v = el.dataset.m.split('.').reduce((o, k) => o[k], M);
+  el.textContent = Array.isArray(v) ? rng(v[0], v[1]) : String(v);
+});
+
+/* 1장 — 필터 16개 */
+function chainSvg(at) {
+  const rh = 24;
+  let s = `<svg class="sc-svg" viewBox="0 0 360 ${M.filters.length * rh + 4}" role="img" aria-label="보안 필터 16개의 순서. 지금 ${at + 1}번째">`;
+  M.filters.forEach((name, i) => {
+    const y = i * rh + 2, key = M.roles[i + 1], past = i < at, now = i === at;
+    s += `<g class="sc-row" data-i="${i}">`;
+    s += `<rect x="0" y="${y}" width="360" height="${rh - 2}" rx="4" class="${now ? 'f-c1' : 'f-surface'}" fill-opacity="${now ? 0.16 : 0}"/>`;
+    if (now) s += `<rect x="0" y="${y}" width="4" height="${rh - 2}" rx="2" class="f-c1"/>`;
+    s += `<circle cx="16" cy="${y + 11}" r="4.5" class="${key ? 'f-c1 s-c1' : 's-quiet'}" ${key ? '' : 'fill="none"'} stroke-width="1.5"/>`;
+    s += `<text x="44" y="${y + 16}" text-anchor="end" class="sc-s ${past || now ? '' : 'f-muted'}">${i + 1}</text>`;
+    s += `<text x="52" y="${y + 16}" class="${key ? 'sc-b' : ''} ${past || now || key ? '' : 'f-muted'}">${name}</text>`;
+    s += '</g>';
+  });
+  return s + '</svg>';
+}
+const chainView = (i) => {
+  $('chainSvg').innerHTML = chainSvg(i);
+  const role = M.roles[i + 1];
+  $('chainNote').innerHTML = role ? `<b>${i + 1}. ${M.filters[i]}</b> — ${esc(role)}` : `${i + 1}. ${M.filters[i]} — 이 노트에서는 지나가기만 해요.`;
+};
+const chainSp = new Kit.Stepper('#chainFig', { steps: M.filters.map((n, i) => `${i + 1} / 16`), auto: 500, onStep: chainView });
+$('chainSvg').addEventListener('click', (e) => {
+  const g = e.target.closest('.sc-row');
+  if (g) { chainSp.stop(); chainSp.go(+g.dataset.i); }
+});
+
+/* 2장 */
+const q2 = Kit.predict('#p2', { answer: 'diff', note: '#p2n', picked: '좋아요. 두 번 보내 봐요.' });
+$('acceptShow').addEventListener('click', () => q2.reveal('#r2',
+  '그냥 보내면 401(www-authenticate: Basic), 브라우저처럼 보내면 302로 <code>/login</code>에 가요. 누가 고르는지는 아래에서 <code>Accept</code>를 바꿔 가며 봐요.'));
+const accView = (v) => {
+  const [h, code, extra] = M.accept[v];
+  logInto('accLog', [[code === 401 ? 'bad' : 'wait', `${h} → ${code}${code === 302 ? ' /login' : ''}`]].concat(extra && extra !== '/login' ? [['quiet', extra]] : []));
+};
+Kit.seg('#accSeg', { onChange: accView }).set('none', true);
+accView('none');
+const hdrView = (v) => logInto('hdrLog', M.headers[v].map(([h, k]) => [k === 1 ? 'wait' : k === 2 ? 'c1' : 'quiet', h])
+  .concat(v === 'cached' ? [['quiet', '(pragma · expires 없음)']] : []));
+Kit.seg('#hdr', { onChange: hdrView }).set('hello', true);
+hdrView('hello');
+
+/* 3장 */
+const q3 = Kit.predict('#p3', { answer: '401', note: '#p3n', picked: '좋아요. 결과를 봐요.' });
+$('denyShow').addEventListener('click', () => q3.reveal('#r3',
+  '비밀번호가 틀리면 <b>누구인지 모르는</b> 거예요. 이 요청은 맨 끝 판정까지 가지도 않아요. Basic 인증 필터가 인증에 실패하는 즉시 401을 돌려보내요. 그래서 누구나 들어오는 <code>/public</code>도 틀린 비밀번호를 붙이면 401이에요(아래 마지막 줄).'));
+const q32 = Kit.predict('#p32', { answer: '200', note: '#p32n', picked: '좋아요. 불러 봐요.' });
+$('subShow').addEventListener('click', () => q32.reveal('#r32',
+  '본문은 "admin users for user"였어요. <code>requestMatchers("/admin")</code>은 <code>/admin</code> <b>한 주소</b>만 맞아요. <code>/admin/users</code>는 그 줄에 안 맞고, 아래 <code>anyRequest().authenticated()</code>에 걸려 로그인만 하면 들어가요. 하위 주소까지 막으려면 <code>requestMatchers("/admin/**")</code>예요. 규칙은 <b>위에서부터 처음 맞는 줄</b>이 이겨요.'));
+
+/* 4장 */
+const q4 = Kit.predict('#p4', { answer: '401', note: '#p4n', picked: '좋아요. 보내 봐요.' });
+$('csrfShow').addEventListener('click', () => q4.reveal('#r4',
+  '비밀번호는 맞아요. 같은 <code>user:pw</code>로 GET은 200이에요. 그런데 POST가 <b>401</b>이라 "비밀번호가 틀렸나?"부터 의심하게 돼요. CSRF가 낸 403은 어디로 갔을까요? 아래 두 바퀴에서 봐요.'));
+const R_STEPS = [
+  '1바퀴: POST /orders가 1 ~ 4번을 지나 5번 CsrfFilter에 닿아요',
+  '5번 CsrfFilter가 토큰이 없다며 403으로 거절해요. 인증 필터(7번)는 아직 돌지 않았어요',
+  '403을 보여 줄 오류 페이지로, 서블릿 컨테이너가 요청을 /error로 한 번 더 보내요(오류 디스패치)',
+  '2바퀴: /error도 체인을 지나요. 5번 CSRF와 7번 Basic은 불리지만 일하지 않아요(OncePerRequestFilter는 오류 디스패치를 건너뛰어요). 첫 바퀴에서도 인증 전에 막혔으니, 10번이 익명을 칸에 넣어요',
+  '12번 AuthorizationFilter가 판정해요',
+];
+let rStep = 0, errOpen = false;
+function roundSvg(step, open) {
+  const cw = 22, gap = 3, X = (i) => i * (cw + gap);
+  const r1 = [], r2 = [];
+  for (let n = 1; n <= 12; n++) {
+    r1.push(n < 5 ? 'pass' : n === 5 ? (step === 0 ? 'cur' : 'bad') : (step === 0 ? 'idle' : 'skip'));
+    const skipped = n === 5 || n === 7;
+    let st = 'idle';
+    if (step === 2) st = n === 1 ? 'cur' : 'idle';
+    if (step === 3) st = skipped ? 'skip' : n < 10 ? 'pass' : n === 10 ? 'cur' : 'idle';
+    if (step === 4) st = skipped ? 'skip' : n < 12 ? 'pass' : (open ? 'okend' : 'bad');
+    r2.push(st);
+  }
+  const look = {
+    pass: ['s-ok', 'fill="none"'], cur: ['f-c1 s-c1', ''], bad: ['f-bad s-bad', ''], okend: ['f-ok s-ok', ''],
+    skip: ['s-quiet', 'fill="none" stroke-dasharray="3 3"'], idle: ['s-line', 'fill="none"'],
+  };
+  const cell = (x, y, st, n) => {
+    const filled = st === 'cur' || st === 'bad' || st === 'okend';
+    return `<rect x="${x}" y="${y}" width="${cw}" height="22" rx="4" class="${look[st][0]}" ${look[st][1]} stroke-width="1.5"/>` +
+      `<text x="${x + cw / 2}" y="${y + 15}" text-anchor="middle" class="sc-s ${filled ? 'sc-b f-surface' : st === 'pass' ? '' : 'f-muted'}">${st === 'bad' ? '×' : n}</text>`;
+  };
+  const lab = (n, y, t) => `<text x="${X(n - 1) + cw / 2}" y="${y}" text-anchor="middle" class="sc-s f-muted">${t}</text>`;
+  let s = `<svg class="sc-svg" viewBox="0 0 360 148" role="img" aria-label="CSRF로 거절된 요청이 체인을 두 바퀴 도는 그림, ${step + 1}단계">`;
+  s += `<text x="0" y="13" class="sc-s sc-b">1바퀴 · POST /orders (user:pw)</text>`;
+  r1.forEach((st, i) => { s += cell(X(i), 20, st, i + 1); });
+  s += lab(5, 56, 'CSRF') + lab(7, 56, 'Basic');
+  if (step >= 1) s += `<text x="304" y="35" class="sc-b f-bad">→ 403</text>`;
+  if (step >= 2) s += `<text x="0" y="80" class="sc-s f-muted">↓ 오류 디스패치 — 같은 요청이 /error로</text>`;
+  s += `<text x="0" y="99" class="sc-s sc-b ${step >= 2 ? '' : 'f-muted'}">2바퀴 · POST /error</text>`;
+  r2.forEach((st, i) => { s += cell(X(i), 106, st, i + 1); });
+  s += lab(5, 142, 'CSRF') + lab(7, 142, 'Basic') + lab(10, 142, '익명') + lab(12, 142, '판정');
+  if (step === 4) s += `<text x="304" y="121" class="sc-b f-bad">→ ${open ? '403' : '401'}</text>`;
+  return s + '</svg>';
+}
+function roundView() {
+  $('roundSvg').innerHTML = roundSvg(rStep, errOpen);
+  let note = R_STEPS[rStep];
+  if (rStep === 4) note += errOpen
+    ? ' — 오류 디스패치는 누구나 통과라서 통과해요. 진짜 이유인 <b class="bad">403</b>이 그대로 나가요(본문 "status":403, "error":"Forbidden").'
+    : ' — 익명이 거절됐으니 "로그인부터 하라", <b class="bad">401</b>이에요. 처음의 403은 덮였어요.';
+  $('roundNote').innerHTML = note;
+}
+new Kit.Stepper('#roundFig', { steps: R_STEPS.length, auto: 2200, onStep(i) { rStep = i; roundView(); } });
+Kit.seg('#errMode', { onChange: (v) => { errOpen = v === 'open'; roundView(); } }).set('closed', true);
+
+/* 5장 */
+const q5 = Kit.predict('#p5', { answer: 'plain2', note: '#p5n', picked: '좋아요. 보내 봐요.' });
+$('filterShow').addEventListener('click', () => q5.reveal('#r5',
+  '<code>plain</code>은 보안 체인 안에서 한 번, Boot가 서블릿 필터로도 등록해서 체인 <b>뒤</b>에서 또 한 번 돌아요. <code>once</code>도 두 곳에 있지만 두 번째로 불렸을 때 건너뛰었어요. <code>chainOnly</code>는 서블릿 등록을 껐고, <code>outside</code>는 체인이 끝난 뒤에 돌아서 사용자가 보여요.'));
+const where = { c2: '체인 앞 서블릿 필터', c1: '보안 체인 안', wait: '오류 디스패치(/error) 바퀴', quiet: '체인 뒤 서블릿 필터' };
+const filterView = (v) => {
+  const r = M.filterRuns[v];
+  $('filterRaw').textContent = r.raw;
+  logInto('filterLog', r.calls.map(([n, u, k], i) => [k, `${i + 1}. ${n} — 사용자 ${u} · ${where[k]}`]));
+};
+Kit.seg('#login', { onChange: filterView }).set('in', true);
+filterView('in');
+
+/* 6장 */
+const q6 = Kit.predict('#p6', { answer: 'wrapOnly', note: '#p6n', picked: '좋아요. 결과를 봐요.' });
+$('threadShow').addEventListener('click', () => q6.reveal('#r6',
+  'ThreadLocal은 스레드마다 따로라서, 요청 스레드의 칸이 다른 스레드로 넘어가지 않아요. ③은 일을 맡길 때 지금 칸의 내용을 함께 싸서 넘기고, 일이 끝나면 그 스레드의 칸을 원래대로 되돌려요.'));
+const INH = [
+  { label: '물려받기 모드를 켰어요. 풀에는 아직 스레드가 없어요', ex1: null, ex2: null, w: null, wShow: false },
+  { label: 'admin 요청(exec-1). 풀 스레드 work-1이 이때 만들어지며 admin을 복사해 받아요', ex1: 'admin', ex2: null, w: 'admin', wShow: true, out: '요청 exec-1=admin · 다른 스레드 work-1=admin' },
+  { label: 'user 요청(exec-2). 일은 다시 work-1이 해요. 칸에는 아직 admin이 있어요', ex1: null, ex2: 'user', w: 'admin', wShow: true, bad: true, out: '요청 exec-2=user · 다른 스레드 work-1=admin' },
+];
+function inhSvg(st) {
+  const box = (x, title, sub, v, on, warn) => {
+    const cls = v === 'admin' ? 'c2' : v === 'user' ? 'c1' : null;
+    return `<rect x="${x}" y="6" width="108" height="96" rx="8" class="f-surface ${warn ? 's-bad' : 's-line'}" stroke-width="${warn ? 2 : 1}"/>` +
+      `<text x="${x + 54}" y="26" text-anchor="middle" class="sc-b ${on ? '' : 'f-muted'}">${title}</text>` +
+      `<text x="${x + 54}" y="42" text-anchor="middle" class="sc-s f-muted">${sub}</text>` +
+      `<rect x="${x + 12}" y="54" width="84" height="34" rx="6" class="${cls ? 'f-' + cls + ' s-' + cls : 's-quiet'}" ${cls ? 'fill-opacity="0.15"' : 'fill="none" stroke-dasharray="3 3"'} stroke-width="1.5"/>` +
+      `<text x="${x + 54}" y="76" text-anchor="middle" class="${cls ? 'sc-b f-' + cls : 'sc-s f-muted'}">${v || '(비어 있음)'}</text>`;
+  };
+  return `<svg class="sc-svg" viewBox="0 0 360 108" role="img" aria-label="${esc(st.label)}">` +
+    box(0, 'exec-1', '요청 스레드', st.ex1, !!st.ex1) +
+    box(126, 'exec-2', '요청 스레드', st.ex2, !!st.ex2) +
+    (st.wShow ? box(252, 'work-1', '풀 스레드', st.w, true, st.bad) : `<text x="306" y="58" text-anchor="middle" class="sc-s f-muted">(풀 스레드 없음)</text>`) +
+    '</svg>';
+}
+const inhNote = document.createElement('p');
+inhNote.className = 'readout';
+new Kit.Stepper('#inhFig', {
+  steps: INH.map((x) => x.label),
+  auto: 2400,
+  onStep(i) {
+    $('inhSvg').innerHTML = inhSvg(INH[i]);
+    inhNote.innerHTML = INH[i].out ? `본문: ${INH[i].out}` + (INH[i].bad ? ' — <b class="bad">user 요청인데 admin이에요</b>' : '') : '';
+  },
+});
+$('inhSvg').after(inhNote);
+
+/* 7장 */
+Kit.bars('#costBars', M.bcrypt.map(([c, lo, hi]) => ({
+  label: '비용 ' + c, sub: c === 10 ? '기본값' : '', value: mid(lo, hi), lo, hi,
+  color: c === 10 ? 'c1' : 'quiet', hl: c === 10, text: (lo < 10 ? lo.toFixed(2) + ' ~ ' + hi.toFixed(2) : lo + ' ~ ' + hi) + 'ms',
+})), { log: true, min: 0.5, max: 500 });
+const q7 = Kit.predict('#p7', { answer: '50', note: '#p7n', picked: '좋아요. 50번 보내 봐요.' });
+$('hashShow').addEventListener('click', () => q7.reveal('#r7',
+  'HTTP Basic은 요청마다 <code>Authorization</code> 헤더의 비밀번호를 다시 대조해요. 인증 결과를 세션에 두지 않거든요(Spring Security 6의 기본). 그래서 성공한 200 응답에는 <code>set-cookie</code>가 없어요. 요청 하나의 평균은 비용 10에서 ' +
+  rng(...M.basic50.c10, 'ms') + '였고, 그중 66ms가 bcrypt예요(비용 4에서는 ' + rng(M.basic50.c4[0], M.basic50.c4[1], 'ms', 1) + ', 다섯 번 범위).'));
+const thrRows = (shown) => M.threads.map(([t, lo, hi]) => ({
+  label: '스레드 ' + t, sub: t === 4 ? '물리 코어 수' : t === 8 ? '논리 코어 수' : '', value: shown || t <= 4 ? mid(lo, hi) : 0,
+  lo: shown || t <= 4 ? lo : undefined, hi: shown || t <= 4 ? hi : undefined,
+  color: t <= 4 ? 'c1' : 'wait', text: shown || t <= 4 ? rng(lo, hi, '번', 1) : '?',
+})).concat([{ label: 'HTTP까지', sub: 'Basic · 동시 16', value: shown ? mid(...M.tput.c10) : 0, lo: shown ? M.tput.c10[0] : undefined, hi: shown ? M.tput.c10[1] : undefined, color: 'bad', text: shown ? rng(...M.tput.c10, '건') : '?' }]);
+const thrBars = Kit.bars('#thrBars', thrRows(false), { max: 110 });
+const q8 = Kit.predict('#p8', { answer: 'some', note: '#p8n', picked: '좋아요. 돌려 봐요.' });
+$('threadsShow').addEventListener('click', () => {
+  thrBars.update(thrRows(true));
+  const t4 = M.threads[2], t8 = M.threads[3];
+  $('r8big').innerHTML = '<span class="c1">' + rng(t4[1], t4[2], '', 1) + '</span> → <span class="wait">' + rng(t8[1], t8[2], '번', 1) + '</span>';
+  q8.reveal('#r8', '이 맥은 <b>물리 코어 4개</b>예요(하이퍼스레딩으로 논리 8개). 4개까지는 스레드만큼 늘고, 8개에서는 한 번이 66ms → ' + M.perCall8[0] + ' ~ ' + M.perCall8[1] + 'ms로 느려지며 초당 92.8 ~ 96.8번에서 멈췄어요. 16개로 늘려도 같아요. HTTP까지 한 결과 90건 언저리는 <b>거의 그대로 bcrypt의 천장</b>이에요. 컨트롤러는 <code>"hello " + 이름</code>을 돌려줄 뿐인데, 이 API의 처리량을 정한 건 비밀번호 해시였어요.');
+});
+Kit.bars('#loginBars', [
+  { label: 'HTTP Basic', sub: '요청마다 대조 · 50번', value: mid(...M.basic50.c10), lo: M.basic50.c10[0], hi: M.basic50.c10[1], color: 'bad', text: rng(...M.basic50.c10, 'ms') },
+  { label: '폼 로그인 뒤 세션', sub: '대조 0번 · 50번', value: mid(...M.session50), lo: M.session50[0], hi: M.session50[1], color: 'ok', text: rng(M.session50[0], M.session50[1], 'ms', 2) },
+], { max: 75 });
+
+/* 8장 */
+const FLOW = {
+  both: ['같은 거절이에요.', '진입점이 <code>Accept</code>를 보고 HTML을 원하면 로그인 페이지로(302), 아니면 401을 줘요. 고칠 것은 응답이 아니라 "왜 거절됐나"예요. 열 주소라면 <code>permitAll</code>로 직접 열어요(기본은 모두 닫힘). → 2장'],
+  f403post: ['CSRF 토큰이에요(쿠키 로그인).', 'GET은 되고 POST · PUT · DELETE만 403이면, 세션 쿠키로 로그인한 화면에서 CSRF 토큰이 빠졌을 가능성이 커요. → 4장'],
+  f403: ['누구인지는 알아요.', '권한 설정(<code>hasRole</code>)과 그 사용자의 권한을 봐요. <code>hasRole("ADMIN")</code>은 <code>ROLE_ADMIN</code>을 찾아요. 같은 사람으로는 몇 번 다시 보내도 403이에요. → 3장'],
+  pw: ['비밀번호 · 토큰이 틀렸나 봐요.', '틀린 인증 정보는 Basic 필터가 곧바로 401로 돌려보내요. 그래서 <b>공개 주소도</b> 401이에요. 만료된 토큰을 붙인 채 공개 API를 부르는 경우예요. → 3장'],
+  post: ['CSRF 403이 /error에서 401로 덮였어요.', '헤더로 인증하는 API에서 GET은 되고 POST만 401이면, TRACE 로그에서 <code>CsrfFilter</code> 줄과 <code>Securing POST /error</code>를 찾아요. 오류 디스패치만 열면(<code>dispatcherTypeMatchers(ERROR)</code>) 진짜 403이 보여요. → 4장'],
+  slash: ['방화벽 거절이 401로 덮였어요.', 'URL에 <code>//</code>나 <code>;</code>가 있으면 <code>StrictHttpFirewall</code>이 체인에 들어가기도 전에 거절해요. 주소를 이어 붙이다 <code>/</code>가 하나 더 붙는 일이 흔해요. → 4장'],
+  other: ['TRACE 로그로 몇 번째 필터에서 거절했나 봐요.', '<code>logging.level.org.springframework.security=TRACE</code>를 켜고 "Invoking … (n/N)"과 "Sending … to access denied handler / authentication entry point" 줄을 찾아요. 인증 필터보다 앞에서 막혔는지가 갈림길이에요. → 3장 TRACE 로그'],
+};
+const flowView = (v) => { $('flowNote').innerHTML = `<p><b>${FLOW[v][0]}</b></p><p>${FLOW[v][1]}</p>`; };
+Kit.seg('#flow', { onChange: flowView }).set('both', true);
+flowView('both');
+
+/* 원본 표 */
+const table = (head, rows, right = []) => '<table><thead><tr>' + head.map((h, i) => '<th' + (right.includes(i) ? ' class="r"' : '') + '>' + h + '</th>').join('') +
+  '</tr></thead><tbody>' + rows.map((r) => '<tr>' + r.map((c, i) => '<td' + (right.includes(i) ? ' class="r"' : '') + '>' + c + '</td>').join('') + '</tr>').join('') + '</tbody></table>';
+$('rawTables').innerHTML =
+  '<p class="small">bcrypt 한 번 대조 ms — 다섯 번 범위 · 런북 ⑥ 첫 번째</p>' +
+  table(['비용', '다섯 번 범위', '첫 번째'], M.bcrypt.map(([c, lo, hi], i) => [c, lo + ' ~ ' + hi, M.bcryptRun1[i]]), [0, 1, 2]) +
+  '<p class="small">요청 하나 평균 ms · 동시 16 · 400번 초당 건수</p>' +
+  table(['', '50번 평균', '초당 건수'], [
+    ['Basic · 비용 10', rng(...M.basic50.c10), rng(...M.tput.c10)],
+    ['Basic · 비용 4', rng(M.basic50.c4[0], M.basic50.c4[1], '', 1), rng(...M.tput.c4)],
+    ['폼 로그인 뒤 세션 · 비용 10', rng(M.session50[0], M.session50[1], '', 2), '—'],
+  ], [1, 2]) +
+  '<p class="small">bcrypt(비용 10)만, 스레드 수별 초당 횟수 — 두 번 범위</p>' +
+  table(['스레드', '초당'], M.threads.map(([t, lo, hi]) => [t, rng(lo, hi, '', 1)]), [0, 1]);
+</script>
+</body>
+</html>

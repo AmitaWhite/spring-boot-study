@@ -591,3 +591,31 @@ tasks.register('legacyLab', JavaExec) {
 	javaLauncher = javaToolchains.launcherFor(java.toolchain)
 	args providers.gradleProperty('args').getOrElse('diff v0').trim().split(/\s+/)
 }
+
+// ---------------------------------------------------------------------------
+// Spring Security 필터 체인 노트 (docs/notes/security-chain)
+// 2026-12-24에 이 실험 때문에 spring-boot-starter-security(버전은 Spring Boot가 관리)를 새로 받았다.
+// 이 소스 세트(src/sec)에만 넣는다 — 레포 앱(DemoApplication)에는 보안이 켜지지 않는다.
+// 실험 서버는 127.0.0.1:8096 (8080은 쓰지 않는다).
+//   ./gradlew -q secLab -Pscenario=chain     (chain · deny · csrf · filter · thread · hash)
+// ---------------------------------------------------------------------------
+sourceSets {
+	sec // src/sec/java · src/sec/resources
+}
+
+dependencies {
+	secImplementation 'org.springframework.boot:spring-boot-starter-web'
+	secImplementation 'org.springframework.boot:spring-boot-starter-security'
+}
+
+tasks.register('secLab', JavaExec) {
+	group = 'notes'
+	description = 'docs/notes/security-chain 의 실험을 실행한다 (-Pscenario=...)'
+	classpath = sourceSets.sec.runtimeClasspath
+	mainClass = 'com.example.demo.notes.sec.SecLab'
+	javaLauncher = javaToolchains.launcherFor(java.toolchain)
+	args "--sec.scenario=${providers.gradleProperty('scenario').getOrElse('chain')}"
+	if (project.hasProperty('args')) {
+		args project.property('args').toString().trim().split(/\s+/)
+	}
+}
