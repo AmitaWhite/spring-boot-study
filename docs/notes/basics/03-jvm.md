@@ -595,12 +595,12 @@ java -Xms256m -Xmx256m -Xlog:gc Alloc.java | grep -c 'Pause Young'
 | `-XX:+HeapDumpOnOutOfMemoryError` | OOM 순간의 힙을 파일로 남김. 누수 원인 찾기에 필수 |
 | `-XX:+UseZGC` 등                  | GC 고르기                                          |
 
-| 도구           | 하는 일                                                                                   |
-| -------------- | ----------------------------------------------------------------------------------------- |
-| `jps`          | 돌고 있는 자바 프로세스와 PID 목록                                                        |
-| `jcmd <pid>`   | 만능. `Thread.print`(스레드 덤프), `GC.heap_info`, `VM.flags` ...                         |
-| `jstack <pid>` | 스레드 덤프. "서버가 멈췄다"면 제일 먼저                                                  |
-| JFR            | 실행 중 기록(할당, 락, GC, 메서드 샘플). → [1BRC runbook](../one-billion-rows/runbook.md) |
+| 도구           | 하는 일                                                                                                                               |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `jps`          | 돌고 있는 자바 프로세스와 PID 목록                                                                                                    |
+| `jcmd <pid>`   | 만능. `Thread.print`(스레드 덤프), `GC.heap_info`, `VM.flags` ...                                                                     |
+| `jstack <pid>` | 스레드 덤프. "서버가 멈췄다"면 제일 먼저                                                                                              |
+| JFR            | 실행 중 기록(할당, 락, GC, 메서드 샘플). → [배치가 느릴 때](../profiling/concept.md) · [1BRC runbook](../one-billion-rows/runbook.md) |
 
 ---
 

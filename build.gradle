@@ -491,3 +491,45 @@ tasks.register('commitLab', JavaExec) {
 		args project.property('args').toString().trim().split(/\s+/)
 	}
 }
+
+// ---------------------------------------------------------------------------
+// 프로파일링 노트 (docs/notes/profiling) — "배치가 느리다"를 받았을 때 무엇부터 재나.
+// Spring 없이 순수 Java 로 짰다(프로파일 결과에 프레임워크 잡음이 섞이지 않게).
+// DB 는 prof-lab-mysql(127.0.0.1:3313, docs/notes/profiling/docker-compose.yml, 이미지 mysql:8.0).
+// ---------------------------------------------------------------------------
+sourceSets {
+	prof // src/prof/java
+}
+
+dependencies {
+	profRuntimeOnly 'com.mysql:mysql-connector-j'
+}
+
+//   ./gradlew -q profLab -Pscenario=cpu   (cpu · db · lock), -Pvariant=slow|fast|both
+tasks.register('profLab', JavaExec) {
+	group = 'notes'
+	description = 'docs/notes/profiling 의 실험을 실행한다 (-Pscenario=...)'
+	classpath = sourceSets.prof.runtimeClasspath
+	mainClass = 'com.example.demo.notes.prof.ProfLab'
+	javaLauncher = javaToolchains.launcherFor(java.toolchain)
+	args providers.gradleProperty('scenario').getOrElse('cpu'),
+		providers.gradleProperty('variant').getOrElse('both')
+	// 프로파일은 JVM 시작부터가 아니라 예열 라운드가 끝난 뒤부터만 기록한다 (Recorder.java)
+	//   -Pjfr=build/prof/x.jfr                JFR settings=profile (-Psock0 · -Pmon0 이면 SocketRead · JavaMonitorEnter 문턱 0)
+	//   -Pap=cpu|wall -Pout=build/prof/x.html  async-profiler (.collapsed 면 텍스트).
+	//                                         build/tools/ 에 받아 둔 asprof 로 자기 프로세스에 붙는다
+	if (project.hasProperty('jfr')) {
+		systemProperty 'prof.rec', 'jfr'
+		systemProperty 'prof.out', file(project.property('jfr')).path
+		if (project.hasProperty('sock0')) systemProperty 'prof.sock0', 'true'
+		if (project.hasProperty('mon0')) systemProperty 'prof.mon0', 'true'
+	}
+	if (project.hasProperty('ap')) {
+		systemProperty 'prof.rec', "ap-${project.property('ap')}"
+		systemProperty 'prof.out', file(providers.gradleProperty('out').getOrElse('build/prof/profile.html')).path
+	}
+	doFirst { file('build/prof').mkdirs() }
+	if (project.hasProperty('jvm')) {
+		jvmArgs project.property('jvm').toString().trim().split(/\s+/)
+	}
+}

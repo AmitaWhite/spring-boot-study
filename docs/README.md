@@ -61,20 +61,16 @@
 | └ 심화: 쓰기 경로 — PK 설계 · 페이지 분할 · 버퍼 풀의 벽 · 쓰기 증폭 · flush_method · doublewrite · 저장소                   | [concept](notes/write-path/concept.md)         | [runbook](notes/write-path/runbook.md)                                                | [visual](notes/write-path/visual.html)         | `notes/writepath/` · MySQL / PostgreSQL (Docker) |
 | DDL — 메타데이터 락 대기열 · `lock_wait_timeout` · INSTANT · INPLACE · COPY · 배포 중 매퍼 · expand/contract · 채우기 · 한도 | [concept](notes/ddl/concept.md)                | [runbook](notes/ddl/runbook.md)                                                       | [visual](notes/ddl/visual.html)                | `src/ddl/` · Docker (mysql:8.0)                  |
 
-**배포 · 운영** — 프로세스가 뜨고 지고, 컨테이너 안에서 돌 때
+**배포 · 운영** — 프로세스가 뜨고 지고, 컨테이너 안에서 돌고, 느려졌을 때
 
-| 주제                                                                                                   | 개념                                      | 실습                                      | 시각화                                    | 코드                                         |
-| ------------------------------------------------------------------------------------------------------ | ----------------------------------------- | ----------------------------------------- | ----------------------------------------- | -------------------------------------------- |
-| 배포 생명주기 — graceful · 드레인 지연 · 종료 예산 · @Async 유실 · 시작 내역 · AppCDS · lazy · C1      | [concept](notes/deploy/concept.md)        | [runbook](notes/deploy/runbook.md)        | [visual](notes/deploy/visual.html)        | `notes/deploy/` · H2 · 레포 앱 jar           |
-| 컨테이너 안의 JVM — 힙 비율 · GC 선택 · 자바 OOM과 137 · NMT · 페이지 캐시 · CPU 쿼터 절벽 · 시작 시간 | [concept](notes/container-jvm/concept.md) | [runbook](notes/container-jvm/runbook.md) | [visual](notes/container-jvm/visual.html) | `src/ctr/` · Docker (eclipse-temurin:21-jdk) |
+| 주제                                                                                                                           | 개념                                         | 실습                                         | 시각화                                       | 코드                                                               |
+| ------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------- | -------------------------------------------- | -------------------------------------------- | ------------------------------------------------------------------ |
+| 배포 생명주기 — graceful · 드레인 지연 · 종료 예산 · @Async 유실 · 시작 내역 · AppCDS · lazy · C1                              | [concept](notes/deploy/concept.md)           | [runbook](notes/deploy/runbook.md)           | [visual](notes/deploy/visual.html)           | `notes/deploy/` · H2 · 레포 앱 jar                                 |
+| 컨테이너 안의 JVM — 힙 비율 · GC 선택 · 자바 OOM과 137 · NMT · 페이지 캐시 · CPU 쿼터 절벽 · 시작 시간                         | [concept](notes/container-jvm/concept.md)    | [runbook](notes/container-jvm/runbook.md)    | [visual](notes/container-jvm/visual.html)    | `src/ctr/` · Docker (eclipse-temurin:21-jdk)                       |
+| 배치가 느릴 때 — CPU냐 기다림이냐 · self와 포함 · 불꽃 그래프 · wall 모드 · 스레드 덤프의 RUNNABLE · 잠금 · 떠 있는 JVM에 붙기 | [concept](notes/profiling/concept.md)        | [runbook](notes/profiling/runbook.md)        | [visual](notes/profiling/visual.html)        | `src/prof/` · JFR · Docker (mysql:8.0) · async-profiler(새로 받음) |
+| └ 심화: 10억 행 집계(1BRC) — JVM 최적화 · JIT · GC · mmap · SWAR · GraalVM                                                     | [concept](notes/one-billion-rows/concept.md) | [runbook](notes/one-billion-rows/runbook.md) | [visual](notes/one-billion-rows/visual.html) | `notes/obrc/`                                                      |
 
-**부모 없는 심화** — 부모가 될 기본 노트가 아직 없다. basics 03(JVM) 다음에 읽는다
-
-| 주제                                                                       | 개념                                         | 실습                                         | 시각화                                       | 코드          |
-| -------------------------------------------------------------------------- | -------------------------------------------- | -------------------------------------------- | -------------------------------------------- | ------------- |
-| └ 심화: 10억 행 집계(1BRC) — JVM 최적화 · JIT · GC · mmap · SWAR · GraalVM | [concept](notes/one-billion-rows/concept.md) | [runbook](notes/one-billion-rows/runbook.md) | [visual](notes/one-billion-rows/visual.html) | `notes/obrc/` |
-
-부모가 임시인 심화도 있다. **내구성**은 지금 트랜잭션 노트 2-2절(커밋의 D) 아래에 두었지만, 실제 출발점은 JPA 8-5절 "커밋 200번이 왜 비쌌나"다. 부모로 더 맞는 기본 노트(가칭 「커밋은 무엇을 기다리나」)는 학습자가 그 줄기를 시작할 때 만든다. **1BRC**도 부모(가칭 「JVM 배치가 느릴 때 — 측정 · 프로파일링」)가 아직 없다. 두 노트가 기대는 기초는 basics 01 · 02 · 03 · 05에 보강해 두었다.
+부모가 임시인 심화도 있다. **내구성**은 지금 트랜잭션 노트 2-2절(커밋의 D) 아래에 두었지만, 실제 출발점은 JPA 8-5절 "커밋 200번이 왜 비쌌나"다. 그 질문을 앱 쪽에서 잰 [커밋 노트](notes/commit/concept.md)가 생겼으니, 내구성은 커밋 노트 3 · 4절에서 "fsync가 정말 대부분인가"가 궁금할 때 연다. **1BRC**는 2026-12-23에 부모(배치가 느릴 때)가 생겨 그 아래로 옮겼다.
 
 > `visual.html`은 의존성 없는 단일 HTML이다. GitHub 웹에서는 소스로만 보이니 클론 후 브라우저로 연다.
 
