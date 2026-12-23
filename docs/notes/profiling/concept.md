@@ -484,3 +484,8 @@ $J21/jcmd
 - JPA의 지연 로딩으로 생긴 N+1은 반복문에 쿼리가 안 보인다. [JPA 노트](../jpa/concept.md#5-2-n1--목록-1번--하나씩-n번)의 예제를 돌리며 덤프를 찍으면 `read0` 아래에 어떤 Hibernate 프레임이 보일까?
 - Spring Boot 서버라면 actuator의 `/actuator/threaddump`와 `process.cpu.usage` 메트릭으로 이 노트의 두 숫자를 볼 수 있다. 무엇을 켜면 되는지는 [관측 비용 노트](../observability/concept.md)가 다룬다.
 
+
+**이전 · 다음**
+
+- 이전 노트: [컨테이너 JVM](../container-jvm/concept.md) — 같은 JVM이 컨테이너 안에서 무엇을 보나
+- 심화: [1BRC](../one-billion-rows/concept.md) — CPU 몫을 JIT · GC 수준에서 줄이기

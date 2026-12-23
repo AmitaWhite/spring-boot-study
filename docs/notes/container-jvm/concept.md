@@ -581,4 +581,4 @@ Terminating due to java.lang.OutOfMemoryError: Java heap space
 - [검토 기록](review.md) — 3인 검토와 확인 실험
 - 실험 코드: [`src/ctr/java/com/example/demo/notes/ctr/`](../../../src/ctr/java/com/example/demo/notes/ctr/README.md)
 - 이전 노트: [배포 생명주기](../deploy/concept.md) · 관련: [관측 비용](../observability/concept.md) — 로그 · 메트릭 · 트레이싱이 요청 하나에 얹는 것
-- 다음 노트 후보는 [다음 주제 초안](../../next-topics-draft.md)에 있다
+- 다음 노트: [배치가 느릴 때](../profiling/concept.md) — 느린 것이 CPU를 쓰는 건지, 기다리는 건지부터 가른다
