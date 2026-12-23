@@ -68,7 +68,8 @@ public DataLoader() { }                       // 컴파일은 통과
 
 ```text
 java.lang.NullPointerException:
-  Cannot invoke "CoffeeRepository.saveAll(Iterable)" because "this.coffeeRepository" is null
+  Cannot invoke "CoffeeRepository.saveAll(Iterable)"
+  because "this.coffeeRepository" is null
 ```
 
 ### 그러면 직접 `new` 하면 되지 않나
@@ -130,7 +131,7 @@ public class DemoApplication {
 | 9    | **Runner 실행**                    | `ApplicationRunner` / `CommandLineRunner` 호출                                                           |
 | 10   | **`ApplicationReadyEvent` 발행**   | 완전히 준비됨                                                                                            |
 
-이 단계들이 실제로 몇 초씩 걸리는지는 [배포 생명주기 노트 7절](../deploy/concept.md#7-시작은-어디서-어디까지--5초의-내역)에서 쟀다. 이 앱은 ready까지 약 5초이고, 그중 7번 `refresh()`가 4.4초다.
+이 단계들이 실제로 몇 초씩 걸리는지는 [배포 생명주기 노트 7절](../deploy/concept.md#7-시작은-어디서-어디까지--5초의-내역)에서 쟀다. 이 앱은 ready까지 약 5초이고, 그중 7번 `refresh()`가 4.4초다(4회 기록).
 
 ### 컴포넌트 스캔 범위가 중요한 이유
 
@@ -277,7 +278,9 @@ public class DataLoader implements ApplicationRunner {
     @Override
     public void run(ApplicationArguments args) {
         coffeeRepository.saveAll(List.of(
-                new Coffee("Espresso"), new Coffee("Latte"), new Coffee("Cappuccino")));
+                new Coffee("Espresso"),
+                new Coffee("Latte"),
+                new Coffee("Cappuccino")));
     }
 }
 ```
@@ -319,7 +322,7 @@ public class DataLoader implements ApplicationRunner {
 ⑨ 반환값 처리 — 여기서 갈린다
   │
   ├─ @Controller      → ViewResolver → 템플릿 렌더링 → HTML
-  └─ @RestController  → HttpMessageConverter(Jackson) → JSON   ← 이 프로젝트
+  └─ @RestController  → HttpMessageConverter(Jackson) → JSON ← 이 프로젝트
   ▼
 ⑩ postHandle / afterCompletion
   ▼
@@ -528,14 +531,14 @@ public class A {
 }
 ```
 
-|                    | 생성자                                          | 필드                      | 세터            |
-| ------------------ | ----------------------------------------------- | ------------------------- | --------------- |
-| `final` 사용       | ✅                                              | ❌                        | ❌              |
-| 불변 보장          | ✅                                              | ❌                        | ❌              |
-| 순수 Java로 테스트 | ✅ `new A(mockB)`                               | ❌ 리플렉션 필요          | △               |
-| 순환참조 발견 시점 | **기동 시 즉시 실패**                           | 기동 시 실패 (Boot 2.6+)  | 필드와 같음     |
-| 의존성 과다 감지   | ✅ 생성자가 길어져 눈에 띔                      | ❌ 무한정 늘려도 티 안 남 | ❌              |
-| 코드 길이          | 길다 (Lombok `@RequiredArgsConstructor`로 해결) | 짧다                      | 중간            |
+|                    | 생성자                                          | 필드                      | 세터        |
+| ------------------ | ----------------------------------------------- | ------------------------- | ----------- |
+| `final` 사용       | ✅                                              | ❌                        | ❌          |
+| 불변 보장          | ✅                                              | ❌                        | ❌          |
+| 순수 Java로 테스트 | ✅ `new A(mockB)`                               | ❌ 리플렉션 필요          | △           |
+| 순환참조 발견 시점 | **기동 시 즉시 실패**                           | 기동 시 실패 (Boot 2.6+)  | 필드와 같음 |
+| 의존성 과다 감지   | ✅ 생성자가 길어져 눈에 띔                      | ❌ 무한정 늘려도 티 안 남 | ❌          |
+| 코드 길이          | 길다 (Lombok `@RequiredArgsConstructor`로 해결) | 짧다                      | 중간        |
 
 **생성자 주입을 쓰는 이유는 `final`을 쓸 수 있어서**다. `final`이면 객체가 만들어진 순간 의존성이 확정되고 이후 바뀌지 않는다.
 
@@ -605,7 +608,8 @@ public class ProductService {
 public class ProductService {
     private final ProductRepository productRepository;   // final 추가
 
-    ProductService(ProductRepository productRepository) {  // @Autowired 생략 (생성자 1개)
+    // @Autowired 생략 (생성자 1개)
+    ProductService(ProductRepository productRepository) {
         this.productRepository = productRepository;
     }
 }
@@ -647,8 +651,25 @@ public class ProductRepository { ... }
 
 ---
 
+## 할 수 있다
+
+이 노트를 끝내면 손으로 할 수 있는 것. 명령은 [runbook.md](runbook.md)에 있다.
+
+- [ ] `./gradlew bootRun | grep -E "LIFECYCLE|STARTUP"` 출력에서 빈 하나의 생명주기 순서(생성자 → Aware → `@PostConstruct` → `afterPropertiesSet`)를 짚고, 생성자 줄에 이미 `coffeeRepository` 값이 찍힌 이유를 설명한다(3 · runbook 실습 2).
+- [ ] `./gradlew bootRun | grep -E "STARTUP|Tomcat started|Started DemoApplication"` 출력에서 초기화 훅 세 개가 웹 서버 기동 앞뒤 어디에 찍히는지 짚는다(4 · runbook 실습 3).
+- [ ] `curl -s localhost:8080/actuator/beans`에서 `productRepository` · `productService`의 `type`을 뽑아, `@Repository` 쪽에만 `$$SpringCGLIB$$` 프록시가 붙은 것을 확인한다(6 · runbook 실습 4).
+- [ ] `/actuator/mappings`로 우리 컨트롤러의 URL 표를 뽑고, DEBUG 로그에서 `/nope`이 컨트롤러가 아니라 정적 파일 처리기까지 가서 404가 되는 길을 짚는다(5 · runbook 실습 5 · 6).
+- [ ] `CycleDemo.java`로 생성자 주입끼리의 순환참조를 만들어 기동 실패를 재현하고, `--args='--spring.main.allow-circular-references=true'`를 줘도 생성자 주입은 실패하는 것을 확인한다(8 · runbook 실습 9).
+
+---
+
 ## 다음
 
 - 직접 실행하며 확인 → [runbook.md](runbook.md)
 - 그림으로 보기 → [visual.html](visual.html) (브라우저로 열기)
-- 앱이 올라오고 내려가는 시간과 순서 → [배포 생명주기](../deploy/concept.md)
+
+아래는 **지금은 건너뛰어도 되는 것**이다. 이런 일이 생기면 그때 펼친다.
+
+| 지금은 건너뛰어도 되는 것                                                  | 언제 볼까                                         |
+| -------------------------------------------------------------------------- | ------------------------------------------------- |
+| [배포 생명주기](../deploy/concept.md) — 앱이 올라오고 내려가는 시간과 순서 | 기동이 느릴 때, 배포 · 재시작 중에 요청이 끊길 때 |

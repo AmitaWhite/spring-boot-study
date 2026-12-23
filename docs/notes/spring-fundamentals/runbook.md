@@ -57,8 +57,11 @@ public DataLoader() {          // ← 인자 제거
 **기대 출력**
 
 ```text
-DataLoader.java:15: error: variable coffeeRepository might not have been initialized
+DataLoader.java:15: error:
+    variable coffeeRepository might not have been initialized
 ```
+
+(실제로는 한 줄이다. 폭에 맞춰 나눴다.)
 
 **왜** — `final` 필드는 생성자가 끝나기 전에 반드시 초기화돼야 한다는 **Java 언어 규칙**이다. Spring이 관여하기 전에 컴파일러가 막는다.
 
@@ -111,13 +114,17 @@ java.lang.NullPointerException: Cannot invoke
 
 ```text
 [LIFECYCLE] LifecycleDemoBean 1. 생성자 실행 — coffeeRepository = $Proxy146
-[LIFECYCLE] LifecycleDemoBean 2. BeanNameAware.setBeanName() — 컨테이너가 부여한 이름 = lifecycleDemoBean
+[LIFECYCLE] LifecycleDemoBean 2. BeanNameAware.setBeanName()
+    — 컨테이너가 부여한 이름 = lifecycleDemoBean
 [LIFECYCLE] LifecycleDemoBean 3. @PostConstruct — 의존성 주입 완료 직후
-[LIFECYCLE] LifecycleDemoBean 4. InitializingBean.afterPropertiesSet() — @PostConstruct 다음
+[LIFECYCLE] LifecycleDemoBean 4. InitializingBean.afterPropertiesSet()
+    — @PostConstruct 다음
 [STARTUP] (A) @PostConstruct — 컨텍스트 준비 중, 웹 서버 아직 없음
 [LIFECYCLE] LifecycleConfig @Bean 메서드 호출 — 객체 생성
 [LIFECYCLE] InitMethodDemoBean @Bean(initMethod="setUp") 실행
 ```
+
+(2번 · 4번 줄은 실제로는 한 줄이다. 폭에 맞춰 `—` 앞에서 나눴다.)
 
 **읽는 법**
 
@@ -162,10 +169,13 @@ java.lang.NullPointerException: Cannot invoke
 [STARTUP] (A) @PostConstruct — 컨텍스트 준비 중, 웹 서버 아직 없음
 ... Tomcat started on port 8080 (http) with context path '/'
 ... Started DemoApplication in 4.652 seconds
-[STARTUP] (B) ApplicationRunner — 웹 서버 기동 완료. DataLoader가 넣은 커피 = 3건
+[STARTUP] (B) ApplicationRunner — 웹 서버 기동 완료.
+    DataLoader가 넣은 커피 = 3건
 [STARTUP]     전달된 실행 인자 = 0개
 [STARTUP] (C) ApplicationReadyEvent — 모든 준비 완료, 요청 받을 수 있음
 ```
+
+((B) 첫 줄은 실제로는 한 줄이다. 폭에 맞춰 나눴다.)
 
 **읽는 법**
 
@@ -190,7 +200,11 @@ java.lang.NullPointerException: Cannot invoke
 > **주의** — 응답 JSON의 경로는 `.contexts.demo.*`다. 대부분의 튜토리얼은 `.contexts.application.*`이라고 쓰는데, 이 키는 **`application.properties`의 `spring.application.name` 값**을 따른다. 이 프로젝트는 `demo`로 설정돼 있다.
 
 ```bash
-curl -s localhost:8080/actuator/beans | python3 -c "import sys,json;print(json.dumps(json.load(sys.stdin)['contexts']['demo']['beans']['dataLoader'],indent=2))"
+curl -s localhost:8080/actuator/beans | python3 -c "
+import sys,json
+b=json.load(sys.stdin)['contexts']['demo']['beans']
+print(json.dumps(b['dataLoader'],indent=2))
+"
 ```
 
 **실제 출력**
@@ -322,11 +336,16 @@ curl -s localhost:8080/api/coffees
 **실제 출력 (앱 콘솔)**
 
 ```text
-TRACE o.s.web.servlet.DispatcherServlet : GET "/api/coffees", parameters={}, headers={masked} in DispatcherServlet 'dispatcherServlet'
+TRACE o.s.web.servlet.DispatcherServlet :
+    GET "/api/coffees", parameters={}, headers={masked}
+    in DispatcherServlet 'dispatcherServlet'
 Hibernate: select c1_0.id,c1_0.name from coffee c1_0
-TRACE o.s.web.servlet.DispatcherServlet : No view rendering, null ModelAndView returned.
+TRACE o.s.web.servlet.DispatcherServlet :
+    No view rendering, null ModelAndView returned.
 DEBUG o.s.web.servlet.DispatcherServlet : Completed 200 OK
 ```
+
+(`TRACE` 두 줄은 실제로는 한 줄씩이다. 폭에 맞춰 나눴다.)
 
 **★ `No view rendering, null ModelAndView returned`** — 이 한 줄이 개념 5장의 **분기 지점**을 증명한다.
 
@@ -397,7 +416,9 @@ curl -s localhost:8080/lifecycle/scope
 
 ```json
 {
-  "singleton": { "instanceId": 1, "identityHashCode": 1280821776, "hitCount": 1 },
+  "singleton": {
+    "instanceId": 1, "identityHashCode": 1280821776, "hitCount": 1
+  },
   "prototype": {
     "첫번째_instanceId": 1, "첫번째_identityHashCode": 431715421,
     "두번째_instanceId": 2, "두번째_identityHashCode": 784164377,
@@ -411,7 +432,9 @@ curl -s localhost:8080/lifecycle/scope
 
 ```json
 {
-  "singleton": { "instanceId": 1, "identityHashCode": 1280821776, "hitCount": 2 },
+  "singleton": {
+    "instanceId": 1, "identityHashCode": 1280821776, "hitCount": 2
+  },
   "prototype": {
     "첫번째_instanceId": 3, "첫번째_identityHashCode": 149556878,
     "두번째_instanceId": 4, "두번째_identityHashCode": 215325515,
@@ -544,7 +567,8 @@ curl -s localhost:8080/actuator/env/greeting-name | python3 -m json.tool
 ```json
 {
   "property": {
-    "source": "Config resource 'class path resource [application.properties]' via location 'optional:classpath:/'",
+    "source": "Config resource 'class path resource
+      [application.properties]' via location 'optional:classpath:/'",
     "value": "amita"
   },
   "propertySources": [
@@ -555,6 +579,8 @@ curl -s localhost:8080/actuator/env/greeting-name | python3 -m json.tool
   ]
 }
 ```
+
+(`source` 값은 실제로는 한 줄이다. 폭에 맞춰 나눴다.)
 
 `source`가 **이 값이 어느 파일에서 왔는지** 알려준다. `propertySources` 배열의 **순서가 곧 우선순위**로, 위에 있을수록 강하다. `commandLineArgs`가 `application.properties`보다 위에 있는 것이 CLI 인자가 이기는 이유다.
 
@@ -757,13 +783,9 @@ SELECT * FROM COFFEE;
 
 ## 정리 — 학습용 코드 제거
 
-실습이 끝나면 아래를 지워도 기존 기능은 그대로 동작한다.
+`src/main/java/com/example/demo/notes/lifecycle`은 지우지 않는다. 다른 노트(배포 생명주기 노트의 기동 실험 등)도 이 코드의 출력에 기댄다.
 
-```bash
-rm -rf src/main/java/com/example/demo/notes/lifecycle
-```
-
-`application.properties`의 `# 학습용 설정` 아래 블록도 함께 지운다.
+자기 앱에 같은 실습을 따라 했다면, `application.properties`의 `# 학습용 설정` 아래 블록은 지운다.
 특히 `management.endpoints.web.exposure.include`와 `management.endpoint.env.show-values=ALWAYS`는 **내부 구조와 설정값을 그대로 노출**하므로 운영 환경에 남겨두면 안 된다.
 
 ---
