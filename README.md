@@ -60,12 +60,13 @@ book-practice/  책을 따라 직접 쓰는 별도 Gradle 프로젝트
 
 **배포 · 운영** — 프로세스가 뜨고 지고, 컨테이너 안에서 돌고, 느려졌을 때
 
-| 주제                                                                                                  | 문서                                                                                                                                                      |
-| ----------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 배포 생명주기 — graceful · 드레인 지연 · 종료 예산 · @Async 유실 · AppCDS                             | [concept](docs/notes/deploy/concept.md) · [runbook](docs/notes/deploy/runbook.md) · [visual](docs/notes/deploy/visual.html)                               |
-| 컨테이너 안의 JVM — 힙 비율 · GC 선택 · 자바 OOM과 137 · 힙 밖 메모리 · CPU 쿼터                      | [concept](docs/notes/container-jvm/concept.md) · [runbook](docs/notes/container-jvm/runbook.md) · [visual](docs/notes/container-jvm/visual.html)          |
-| 배치가 느릴 때 — CPU냐 기다림이냐 · self와 포함 · 불꽃 그래프 · wall 모드 · 잠금 · 떠 있는 JVM에 붙기 | [concept](docs/notes/profiling/concept.md) · [runbook](docs/notes/profiling/runbook.md) · [visual](docs/notes/profiling/visual.html)                      |
-| └ 심화: 10억 행 집계(1BRC) — JVM 최적화 · JIT · GC · mmap · SWAR · GraalVM                            | [concept](docs/notes/one-billion-rows/concept.md) · [runbook](docs/notes/one-billion-rows/runbook.md) · [visual](docs/notes/one-billion-rows/visual.html) |
+| 주제                                                                                                                                  | 문서                                                                                                                                                      |
+| ------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 배포 생명주기 — graceful · 드레인 지연 · 종료 예산 · @Async 유실 · AppCDS                                                             | [concept](docs/notes/deploy/concept.md) · [runbook](docs/notes/deploy/runbook.md) · [visual](docs/notes/deploy/visual.html)                               |
+| 컨테이너 안의 JVM — 힙 비율 · GC 선택 · 자바 OOM과 137 · 힙 밖 메모리 · CPU 쿼터                                                      | [concept](docs/notes/container-jvm/concept.md) · [runbook](docs/notes/container-jvm/runbook.md) · [visual](docs/notes/container-jvm/visual.html)          |
+| 배치가 느릴 때 — CPU냐 기다림이냐 · self와 포함 · 불꽃 그래프 · wall 모드 · 잠금 · 떠 있는 JVM에 붙기                                 | [concept](docs/notes/profiling/concept.md) · [runbook](docs/notes/profiling/runbook.md) · [visual](docs/notes/profiling/visual.html)                      |
+| └ 심화: 10억 행 집계(1BRC) — JVM 최적화 · JIT · GC · mmap · SWAR · GraalVM                                                            | [concept](docs/notes/one-billion-rows/concept.md) · [runbook](docs/notes/one-billion-rows/runbook.md) · [visual](docs/notes/one-billion-rows/visual.html) |
+| └ 심화: 거짓 공유 · 카운터 · JMH — 자기 칸만 썼는데 느려진다 · AtomicLong vs LongAdder · @Contended가 조용히 무시될 때 · nanoTime 0ns | [concept](docs/notes/false-sharing/concept.md) · [runbook](docs/notes/false-sharing/runbook.md) · [visual](docs/notes/false-sharing/visual.html)          |
 
 **코드 · 테스트** — 테스트 없는 코드를 안전하게 고칠 때
 
@@ -250,6 +251,8 @@ com.example.demo
     ├── deploy      배포 생명주기 실험 — graceful · 드레인 지연 · @Async · 시작 시간
     └── basics      기초 개념 데모 — 캐시 · GC · 데드락 · 서블릿 · 예외 · 파일 · 컨테이너 (순수 자바 main)
 ```
+
+거짓 공유 실험(`notes.fs`)은 소스 세트 `src/fs`에 있고, JMH · JOL을 `fsImplementation`에만 넣었다(`./gradlew fsLab`).
 
 관측 비용 실험(`notes.obs`)은 별도 소스 세트 `src/obs`에 있다. 트레이싱(brave) · Prometheus 의존성을 `build.gradle`의 `obsImplementation`에만 넣어서 레포 앱 클래스패스에 섞이지 않게 했다. 컨테이너 JVM 실험(`notes.ctr`)도 별도 소스 세트 `src/ctr`에 있다. 컨테이너 안에 넣을 클래스만 따로 모으려고 나눴고, 새 의존성은 없다. 캐시 실험(`notes.cache`)도 별도 소스 세트 `src/cache`에 있다. Redis(`spring-boot-starter-data-redis`) · MyBatis 의존성을 `cacheImplementation`에만 넣었다. DDL 실험(`notes.ddl`)도 별도 소스 세트 `src/ddl`에 있다. MyBatis(`org.mybatis:mybatis`)를 `ddlImplementation`에만 넣었다. SIEVE 실험(`notes.sieve`)도 별도 소스 세트 `src/sieve`에 있다. 비교 대상 Caffeine을 `sieveImplementation`에만 넣었고, 로컬 Maven 저장소에 있으면 그것을 쓴다. 실패 신호 실험(`notes.fail`)도 별도 소스 세트 `src/fail`에 있다. MyBatis(`mybatis-spring-boot-starter`)를 `failImplementation`에만 넣었다. 커밋 실험(`notes.commit`)도 별도 소스 세트 `src/commit`에 있다. 이미 받아 둔 JDBC 스타터 · MySQL 드라이버만 쓰고 새로 받은 것은 없다. 프로파일링 실험(`notes.prof`)도 별도 소스 세트 `src/prof`에 있다. Spring 없이 순수 Java로 짜서 프로파일에 프레임워크가 섞이지 않게 했고, 의존성은 MySQL 드라이버(`profRuntimeOnly`)뿐이다. 불꽃 그래프에 쓰는 async-profiler는 `build/tools/`에 따로 받는다(커밋하지 않는다). 테스트 없는 코드 실험(`notes.legacy`)은 별도 소스 세트 `src/legacy` · `src/legacyTest`에 있다. 순수 Java + JUnit이고 새 의존성은 없다. Spring Security 실험(`notes.sec`)은 별도 소스 세트 `src/sec`에 있다. `spring-boot-starter-security`를 `secImplementation`에만 넣어서 레포 앱에는 보안이 켜지지 않는다.
 
