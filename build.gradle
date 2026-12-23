@@ -431,3 +431,35 @@ tasks.register('sieveLab', JavaExec) {
 		args project.property('args').toString().trim().split(/\s+/)
 	}
 }
+
+// ---------------------------------------------------------------------------
+// docs/notes/failure-signals: 실패는 어떻게 위로 올라가나 — 예외 · 실패 신호 · 트랜잭션 경계 (MyBatis)
+// mybatis 는 이 실험의 소스 세트(src/fail)에만 넣는다. 기본 DB 는 H2(인메모리),
+// -Pargs='--fl.db=mysql' 이면 fail-lab-mysql(127.0.0.1:3309, docs/notes/failure-signals/docker-compose.yml).
+// ---------------------------------------------------------------------------
+sourceSets {
+	fail // src/fail/java · src/fail/resources
+}
+
+dependencies {
+	failImplementation 'org.mybatis.spring.boot:mybatis-spring-boot-starter:3.0.5'
+	failRuntimeOnly 'com.h2database:h2'
+	failRuntimeOnly 'com.mysql:mysql-connector-j'
+	// PostgreSQL JDBC 드라이버(버전은 Spring Boot가 관리). 2026-12-23에 이 실험 때문에 새로 받았다.
+	// 쓰는 곳: 6-3절 "PostgreSQL에서 삼키면 다음 단계가 실패한다" (-Pargs='--fl.db=postgres', 127.0.0.1:5434)
+	failRuntimeOnly 'org.postgresql:postgresql'
+}
+
+//   ./gradlew -q failLab -Pscenario=signals   (signals · join · catch · loop · trace · fix · zero · where)
+tasks.register('failLab', JavaExec) {
+	group = 'notes'
+	description = 'docs/notes/failure-signals 의 실험을 실행한다 (-Pscenario=...)'
+	classpath = sourceSets.fail.runtimeClasspath
+	mainClass = 'com.example.demo.notes.fail.FailLab'
+	javaLauncher = javaToolchains.launcherFor(java.toolchain)
+	args "--fl.scenario=${providers.gradleProperty('scenario').getOrElse('signals')}"
+	// 그 밖의 설정: -Pargs='--fl.db=mysql' (h2 · mysql · postgres, 공백으로 여럿)
+	if (project.hasProperty('args')) {
+		args project.property('args').toString().trim().split(/\s+/)
+	}
+}

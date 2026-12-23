@@ -33,9 +33,10 @@
 | 8   | ✅ [관측 비용 — 로그 · 메트릭 · 트레이싱](notes/observability/concept.md) (12월 15일)       | 로그 한 줄 · 메트릭 · 트레이싱 스팬이 요청 하나에 얹는 시간과 할당을 재요                                                                           | latency · thread-model                        | 없음 (micrometer · brave는 캐시에 있어요. 쓰기 전에 확인) |
 | 9   | ✅ [컨테이너 안의 JVM — 메모리 · GC · CPU 제한](notes/container-jvm/concept.md) (12월 15일) | MaxRAMPercentage · OOMKilled · GC 선택 · CPU 제한이 JVM에 어떻게 보이는지 재요                                                                      | one-billion-rows · thread-model               | **필요** (JDK가 든 Docker 이미지)                         |
 
-### 학습 중에 나온 후보 (아직 쓰지 않음)
+### 학습 중에 나온 후보
 
-- **테스트 없는 코드 바꾸기 — 이음매 · 동작 고정 테스트** (2026-12-18): 단위 테스트가 하나도 없는 코드에서, 참조가 수백 곳인 유틸을 고쳐야 할 때 어디서부터 테스트를 쌓나. Feathers의 이음매(seam)와 고치기 전 동작을 고정하는 테스트(characterization test)가 중심이에요. 맛보기는 [기초 07. 웹 8절](notes/basics/07-web.md#8-직접-해-보기--세션-값-덮어쓰기)의 연습이에요. LEARNING-DESIGN 원칙 1(소화가 병목)에 따라 학습자가 이 줄기를 시작할 때 만들어요.
+- ✅ **[실패 신호 — 통합 저장에서 실패는 어떻게 위로 올라가나](notes/failure-signals/concept.md)** (2026-12-23): 실무 코드에서 나온 질문이에요. 서비스 여러 개를 부르는 `@Transactional` 통합 저장 메서드에서, 서비스마다 실패를 `throws Exception` · `false` · 행 수 0 · try-catch로 다르게 알리면 무엇이 롤백되고 무엇이 반쪽 커밋되나. MyBatis · H2 · MySQL · PostgreSQL로 재요. 기초 쪽 바탕으로 [기초 08. 예외](notes/basics/08-exceptions.md)를 같이 만들었어요.
+- (아직 쓰지 않음) **테스트 없는 코드 바꾸기 — 이음매 · 동작 고정 테스트** (2026-12-18): 단위 테스트가 하나도 없는 코드에서, 참조가 수백 곳인 유틸을 고쳐야 할 때 어디서부터 테스트를 쌓나. Feathers의 이음매(seam)와 고치기 전 동작을 고정하는 테스트(characterization test)가 중심이에요. 맛보기는 [기초 07. 웹 8절](notes/basics/07-web.md#8-직접-해-보기--세션-값-덮어쓰기)의 연습이에요. LEARNING-DESIGN 원칙 1(소화가 병목)에 따라 학습자가 이 줄기를 시작할 때 만들어요.
 
 ### 후순위 (이유)
 
