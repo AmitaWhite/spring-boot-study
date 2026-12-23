@@ -530,7 +530,7 @@ const chainView = (i) => {
   const role = M.roles[i + 1];
   $('chainNote').innerHTML = role ? `<b>${i + 1}. ${M.filters[i]}</b> — ${esc(role)}` : `${i + 1}. ${M.filters[i]} — 이 노트에서는 지나가기만 해요.`;
 };
-const chainSp = new Kit.Stepper('#chainFig', { steps: M.filters.map((n, i) => `${i + 1} / 16`), auto: 500, onStep: chainView });
+const chainSp = new Kit.Stepper('#chainFig', { steps: M.filters.length, auto: 500, onStep: chainView });
 $('chainSvg').addEventListener('click', (e) => {
   const g = e.target.closest('.sc-row');
   if (g) { chainSp.stop(); chainSp.go(+g.dataset.i); }
