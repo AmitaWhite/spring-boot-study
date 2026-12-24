@@ -1,0 +1,846 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>스케줄 작업이 겹칠 때 — 스케줄러 스레드 · fixedRate와 fixedDelay · 서버 둘 · 배포 중</title>
+<link rel="stylesheet" href="../../visual-kit/kit.css">
+<style>
+  /* 이 페이지 고유: 시간 줄 그림 (SVG, viewBox 폭 320 — 폰 그림 칸에 거의 1:1, 글자 12px, SPEC 8-2) */
+  .sc-svg { display: block; width: 100%; height: auto; }
+  .sc-svg text { font-size: 12px; fill: var(--text); }
+  .sc-svg .sc-b { font-weight: 700; }
+  .sc-svg .sc-m { fill: var(--muted); }
+  .sc-svg .sc-on { fill: var(--on-accent); font-weight: 700; }
+  .sc-svg .sc-x { fill: var(--bad); font-weight: 700; font-size: 15px; }
+  .sc-svg .sc-ok { fill: var(--ok); font-weight: 700; font-size: 14px; }
+  .sc-svg .sc-badtx { fill: var(--bad); font-weight: 700; }
+  .sc-svg .sc-oktx { fill: var(--ok); font-weight: 700; }
+  .sc-track { stroke: var(--line); stroke-width: 1; }
+  .sc-axis { stroke: var(--muted); stroke-width: 1; }
+  .sc-ghost { opacity: .3; }
+  .sc-hatch { stroke: var(--wait); stroke-width: 1.5; } /* 빗금 = 쥔 채 기다림 (SPEC 7-1) */
+  .sc-hl { stroke: var(--wait); stroke-width: 2; }
+  .sc-hol { fill: none; stroke: var(--quiet); stroke-width: 1.5; stroke-dasharray: 3 2; } /* 점선 빈 칸 = 아무것도 차지하지 않음 · 건너뜀 (SPEC 7-1) */
+  .sc-bound { stroke: var(--text); stroke-width: 1.2; stroke-dasharray: 4 3; } /* 선의 점선 = 경계 (SPEC 7-1) */
+  .sc-bg { fill: var(--surface); }
+</style>
+</head>
+<body>
+<main>
+
+<header class="cover">
+  <h1>스케줄 작업이<br>겹칠 때</h1>
+  <p class="lede"><code>@Scheduled</code> 한 줄이면 "매일 새벽 정산"이 돌아요. 그런데 한 작업이 다른 작업을 몇 초씩 막고, 서버를 둘로 늘린 날부터 정산이 <b>두 번</b> 되고, 배포 중에는 반쯤에서 끊기기도 해요. 실험 앱을 띄워 작업마다 시각과 스레드 이름을 찍어 봤어요. <b>시간 줄 그림 하나</b> 위에서 따라가요.</p>
+  <nav class="chips" data-auto></nav>
+  <p class="readtime" data-readtime></p>
+  <p class="small muted" id="envNote"></p>
+  <p class="small muted"><b>실무 노트</b>예요. <code>@Scheduled</code>를 처음 걸 때, 작업이 제시각에 안 돌 때, 서버를 둘 이상으로 늘릴 때, 배포 중에 작업이 끊겼을 때 봐요. 부모는 <a href="../deploy/visual.html">배포 생명주기 visual</a>이에요. 먼저 보면 좋은 것: <a href="../deploy/visual.html#async">배포 visual 4장 — @Async 작업은 끝까지 갈까</a> · <a href="../basics/06-concurrency.md#10-같은-문제-세-개의-무대--jvm--db--서버-여러-대">기초 06 10절 — 서버 여러 대</a></p>
+</header>
+
+<!-- ═════════════ 무대 ═════════════ -->
+<h2 id="stage" data-short="그림 읽기"><span class="step">먼저</span>시간 줄 하나로 따라가요</h2>
+<p><b>스케줄러</b>는 "언제 무엇을 돌릴지" 목록을 들고 있다가 시각이 되면 작업을 스레드에 맡기는 장치예요. <code>@EnableScheduling</code>을 붙이면 Spring이 <code>@Scheduled</code> 메서드를 찾아 스케줄러에 올려요. <b>스레드 풀</b>은 스레드를 미리 몇 개 만들어 두고 돌려 쓰는 묶음이에요. 일보다 스레드가 적으면 남은 일은 줄을 서요(<a href="../basics/06-concurrency.md#1-1-스레드를-늘려도-안-빨라지는-이유">기초 06 1-1절</a>).</p>
+<p>이 글의 그림은 모두 아래 <b>시간 줄</b> 하나예요. 시간은 왼쪽에서 오른쪽으로 흘러요. 줄 하나는 스케줄러 스레드 · 서버 · DB 락 중 하나예요. 장마다 줄 이름과 조건만 바뀌어요.</p>
+<figure>
+  <div id="mapSvg"></div>
+  <figcaption><span class="tag fig">그림</span> 읽는 법을 보이려고 지어낸 장면이에요. 서버 A가 DB 락을 잡고 정산을 하는 동안 서버 B는 건너뛰고, A가 사라진 뒤에도 락은 남아 있어요.</figcaption>
+</figure>
+<figure>
+  <div id="keySvg"></div>
+  <figcaption><span class="tag fig">그림</span> 이 페이지의 기호예요. 모양의 뜻은 다른 노트의 그림과 같아요.</figcaption>
+</figure>
+<p class="small muted">서버 A · B는 같은 jar를 <code>java</code> 프로세스 둘로 띄운 것이에요(같은 JVM 안의 컨텍스트 둘이 아니에요). 같은 맥이라 두 서버의 시계는 같아요. 실험 코드가 앱을 자식 프로세스로 띄우고, 작업마다 "시각 · 스레드 이름 · 작업 · 회차"를 한 줄씩 찍었어요. <a href="concept.md">노트 머리말</a></p>
+
+<!-- ═════════════ 1장 ═════════════ -->
+<h2 id="pool" data-short="스레드 수"><span class="step">1장</span>작업 둘을 걸면 둘 다 제시각에 돌까요?</h2>
+<p>작업 둘을 한 앱에 걸었어요. 둘 다 <code>@Scheduled(fixedDelay = 1000)</code>, 곧 "앞 회차가 끝나고 1초 뒤"예요. <b class="c1">A</b>는 한 번에 5초 걸리고, <b class="c2">B</b>는 바로 끝나요.</p>
+<h3><span class="step">질문</span></h3>
+<p>아무 설정 없는 Spring Boot 앱이에요. 처음 5.9초 동안 B는 몇 번 돌까요?</p>
+<div class="choices" id="p1">
+  <button data-v="6">6번쯤 — 1초마다니까요</button>
+  <button data-v="1">1번</button>
+  <button data-v="0">0번</button>
+</div>
+<p class="readout" id="p1n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b1">▶ 결과 보기</button></p>
+<div class="reveal" id="r1">
+  <div class="kicker">설정 없음, 처음 5.9초 동안 B가 돈 횟수 <span class="tag real">실측 · 3번 모두</span></div>
+  <div class="big"><span class="bad">1번</span></div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>설정 넷을 바꿔 가며</h3>
+<figure>
+  <div class="seg" id="s1">
+    <button data-v="none" aria-pressed="true">설정 없음</button>
+    <button data-v="pool2">pool.size=2</button>
+    <button data-v="virt">가상 스레드</button>
+    <button data-v="exec">execution.pool.core-size=2</button>
+  </div>
+  <div id="v1"></div>
+  <p class="readout" id="v1n"></p>
+  <figcaption><span class="tag real">실측</span> 첫 번째 반복의 시각이에요. 시각은 컨텍스트가 뜬 순간부터예요. 맨 아래 줄은 B가 "1초마다" 돌았다면 있었을 자리예요. 바로 끝나는 B의 칸은 보이게 넓혀 그렸어요.</figcaption>
+</figure>
+<p><span class="mark">설정이 없으면 스케줄러 스레드는 하나예요.</span> 이름은 <code>scheduling-1</code>이에요. 앱의 모든 <code>@Scheduled</code>가 이 하나를 나눠 써요. Boot가 만드는 스케줄러의 크기를 정하는 <code>spring.task.scheduling.pool.size</code>의 기본값이 1이거든요.</p>
+<p>가상 스레드를 켜도 <code>fixedDelay</code> 작업은 스케줄러 스레드 하나에서 차례로 돌아요. 이름이 비슷한 <code>spring.task.execution.pool.*</code>은 <code>@Async</code> 실행기의 설정이라 스케줄러는 그대로였어요.</p>
+<p class="small muted">실무에서는 — 작업이 둘 이상이면 <code>spring.task.scheduling.pool.size</code>를 작업 수 이상으로 줘요. 시작 로그에는 풀 크기가 안 찍히니, 모든 작업에서 <code>Thread.currentThread().getName()</code>을 찍어 <code>scheduling-</code> 이름이 둘 이상 보이는지로 확인해요. <a href="concept.md#2-스케줄러-스레드는-몇-개인가">노트 2절</a> · <a href="runbook.md#-스케줄러-스레드--pool">런북 ①</a></p>
+
+<!-- ═════════════ 2장 ═════════════ -->
+<h2 id="period" data-short="fixedRate · cron"><span class="step">2장</span>3초 걸리는 작업을 "1초마다" 걸면요?</h2>
+<p><code>@Scheduled</code>로 "1초마다"를 적는 법은 셋이에요.</p>
+<table>
+  <thead><tr><th>거는 법</th><th>다음 회차의 기준</th></tr></thead>
+  <tbody>
+    <tr><td><code>fixedRate = 1000</code></td><td>앞 회차가 <b>시작한</b> 시각부터 1초</td></tr>
+    <tr><td><code>fixedDelay = 1000</code></td><td>앞 회차가 <b>끝난</b> 시각부터 1초</td></tr>
+    <tr><td><code>cron = "* * * * * *"</code></td><td>달력 시각. 이 식은 "매초 0ms"</td></tr>
+  </tbody>
+</table>
+<p><b>cron 식</b>은 "초 분 시 일 월 요일" 여섯 칸으로 시각을 적는 규칙이에요. <code>*</code>는 "모든 값"이에요. 한 번에 <b>3초</b> 걸리는 작업을 세 방법으로 걸고 처음 10초를 봤어요. 스케줄러 스레드는 4개로 늘려 뒀어요. 스레드가 모자라서 못 겹치는 것과 구분하려고요.</p>
+<h3><span class="step">질문</span></h3>
+<p><code>fixedRate = 1000</code>이에요. 10초 동안 몇 번 시작할까요?</p>
+<div class="choices" id="p2">
+  <button data-v="10">10번 — 1초마다, 겹쳐서</button>
+  <button data-v="4">4번쯤 — 끝나자마자</button>
+  <button data-v="3">3번쯤 — 끝나고 1초 쉬고</button>
+</div>
+<p class="readout" id="p2n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b2">▶ 결과 보기</button></p>
+<div class="reveal" id="r2">
+  <div class="kicker">fixedRate, 3초 작업, 10초 안에 시작한 횟수 <span class="tag real">실측 · 3번 모두</span></div>
+  <div class="big"><span class="c1">4번</span></div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>거는 법과 실행 방식</h3>
+<figure>
+  <div class="seg" id="s2a">
+    <button data-v="rate" aria-pressed="true">fixedRate</button>
+    <button data-v="delay">fixedDelay</button>
+    <button data-v="cron">cron</button>
+    <button data-v="burst">fixedRate 밀림</button>
+  </div>
+  <div class="seg" id="s2b">
+    <button data-v="base" aria-pressed="true">스레드 풀 4</button>
+    <button data-v="virt">가상 스레드</button>
+    <button data-v="async">@Async</button>
+  </div>
+  <div id="v2"></div>
+  <p class="readout" id="v2n"></p>
+  <figcaption><span class="tag real">실측 · 3번</span> 막대 하나가 회차 하나예요. 같은 시각에 도는 회차가 늘면 줄이 늘어요. 맨 아래 줄은 1초 자리마다 시작한 회차가 있었는지예요. "밀림"은 처음 3회만 3초, 그다음은 0.1초 걸리게 한 것이에요. @Async 조합은 fixedRate만 쟀어요.</figcaption>
+</figure>
+<p>기본은 <b>셋 다 겹치지 않았어요.</b> 같이 도는 수가 늘 1이었어요. <code>fixedRate</code>는 끝나자마자 다음을 시작했고(3초 간격), <code>fixedDelay</code>는 끝나고 1초를 쉬었어요(4초). <code>cron</code>은 끝난 <b>다음의 정각 초</b>에 시작해서, 3초 일을 마치면 지나간 초 셋을 건너뛰었어요.</p>
+<p><span class="mark"><code>@Async</code>를 붙이거나 가상 스레드를 켜면 겹쳤어요.</span> 스케줄러가 보는 회차의 "끝"이 <b>실행기에 넘긴 순간</b>으로 바뀌거든요. 그래서 1초마다 새 회차가 시작했고 넷까지 같이 돌았어요. 가상 스레드에서도 <code>fixedDelay</code>만은 한 스레드에서 차례로 돌았어요.</p>
+<p>"밀림"을 보면 <code>fixedRate</code>는 늦어진 회차를 버리지 않아요. 다음 시각이 "시작해야 했던 시각 + 1초"라서, 일이 빨라지자 밀린 회차 일곱 번을 쉬지 않고 채웠어요. 외부 API를 1초에 한 번 부르던 작업이라면, 잠깐 느려졌다 풀리는 순간 몰아서 불러요.</p>
+<p class="small muted">실무에서는 — 겹치거나 몰리면 안 되는 일(정산 · 만료 처리)은 <code>fixedDelay</code>나 <code>cron</code>이 기본이에요. <code>fixedRate</code>는 짧고 일정한 일(지표 수집)에 써요. <code>@Async</code>를 붙이거나 가상 스레드를 켜는 PR에는 "이제 겹쳐 돌아도 되나요?"를 물어요. <a href="concept.md#3-오래-걸린-회차--fixedrate--fixeddelay--cron">노트 3절</a> · <a href="concept.md#3-1-늦어진-회차는-어떻게-되나">3-1절</a> · <a href="runbook.md#-오래-걸린-회차--period">런북 ②</a></p>
+
+<!-- ═════════════ 3장 ═════════════ -->
+<h2 id="zone" data-short="시간대"><span class="step">3장</span>cron의 "3시"는 어느 나라 3시일까요?</h2>
+<p>cron은 <b>JVM 기본 시간대</b>로 읽혀요. 시간대를 주지 않은 컨테이너의 JVM은 UTC예요(<a href="../datetime/concept.md#4-2-접속-문자열의-시간대-설정">날짜 · 시간 노트 4-2절</a>). 같은 <code>0 0 3 * * *</code>를 <code>zone</code> 없이, <code>zone = "Asia/Seoul"</code>로 걸고, JVM 시간대만 바꿔 스케줄러가 잡은 다음 실행 시각을 찍었어요.</p>
+<figure>
+  <div class="seg" id="s3">
+    <button data-v="seoul" aria-pressed="true">JVM 시간대 서울</button>
+    <button data-v="utc">JVM 시간대 UTC</button>
+  </div>
+  <div id="v3"></div>
+  <p class="readout" id="v3n"></p>
+  <figcaption><span class="tag real">실측 · 3번 모두 같음</span> 가로는 서울 시각 하루예요. 마름모는 스케줄러가 잡은 다음 실행 시각이에요. Docker 없이, JVM 시간대만 바꿔 띄웠어요.</figcaption>
+</figure>
+<p><span class="mark"><code>zone</code>이 없는 "새벽 3시" 작업이 UTC 서버에서는 서울 시각 정오에 돌아요.</span> 개발한 맥은 서울 시각이라 같은 코드가 제시각에 돌아서 알아채기 어려워요.</p>
+<pre>@Scheduled(cron = "0 0 3 * * *",
+           zone = "Asia/Seoul")</pre>
+<p class="small muted">실무에서는 — 시각이 중요한 작업은 <code>zone</code>을 적어요. PR에서 <code>zone</code> 없는 cron을 보면 "운영 서버 시간대가 UTC여도 이 시각이 맞나요?"를 물어요. <a href="concept.md#3-2-cron의-3시는-어느-나라-3시인가">노트 3-2절</a> · <a href="runbook.md#-cron의-시간대--zone">런북 ⑧</a></p>
+
+<!-- ═════════════ 4장 ═════════════ -->
+<h2 id="error" data-short="예외"><span class="step">4장</span>작업이 예외를 던지면 다음 회차는요?</h2>
+<p>1초마다 도는 "정산" 작업이 홀수 회차(1회 · 3회)에 <code>IllegalStateException</code>을 던지게 했어요. 로그 설정은 Boot 기본값(콘솔, INFO) 그대로예요.</p>
+<h3><span class="step">질문</span></h3>
+<p>1회가 예외를 던졌어요. 2회는 어떻게 될까요?</p>
+<div class="choices" id="p4">
+  <button data-v="run">돌아요</button>
+  <button data-v="stop">그 작업만 멈춰요</button>
+  <button data-v="die">앱이 죽어요</button>
+</div>
+<p class="readout" id="p4n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b4">▶ 결과 보기</button></p>
+<div class="reveal" id="r4">
+  <div class="kicker">1회 · 3회가 실패한 뒤 2회 · 4회 <span class="tag real">실측 · 3번 모두</span></div>
+  <div class="big"><span class="ok">돌아요</span></div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>무엇이 남았나</h3>
+<figure>
+  <div class="seg" id="s4">
+    <button data-v="base" aria-pressed="true">기본 (설정 없음)</button>
+    <button data-v="handler">ErrorHandler 달기</button>
+  </div>
+  <div id="v4"></div>
+  <p class="readout" id="v4n"></p>
+  <figcaption><span class="tag real">실측</span> 회차는 모두 1초 안에 끝났어요. 칸 폭은 보이게 넓혀 그렸어요. "로그" 줄은 그 회차 때 앱이 남긴 것이에요.</figcaption>
+</figure>
+<pre class="err">ERROR … [ scheduling-1]
+  o.s.s.s.TaskUtils$LoggingErrorHandler
+  : Unexpected error occurred in scheduled task
+
+java.lang.IllegalStateException:
+  정산 1회 실패: 거래처 응답 없음
+    at …ErrorJobs.settle(ErrorJobs.jav…</pre>
+<p>Spring은 반복 작업의 예외를 모두 잡아 ERROR로 찍고 <b>삼켜요</b>. 그래서 다음 회차가 돌아요. 실패 한 번에 ERROR 한 줄 + 스택 트레이스 16줄이 남았어요. 어느 작업인지는 스택의 첫 <code>at</code> 줄을 봐야 알아요.</p>
+<p>스케줄러에 <code>ErrorHandler</code>를 달면 처리기가 예외마다 불려요. 대신 <b>기본 ERROR 로그가 사라졌어요</b>(3번 모두 ERROR 0줄). 처리기는 기본 처리기를 <b>바꾸는</b> 것이라, 로그도 처리기가 남겨야 해요.</p>
+<p><span class="mark">안 돈 것은 아무것도 남기지 않아요.</span> 스레드가 막힘(1장), 시간대 오류(3장), 모든 서버가 건너뜀(5장)은 로그 한 줄 없어요. 그래서 작업이 <b>끝까지 성공한 시각</b>을 DB 행이나 게이지로 남기고, 그 값이 주기보다 오래 안 바뀌면 알림을 걸어요.</p>
+<p class="small muted">실무에서는 — 아무 설정이 없으면 "Unexpected error occurred in scheduled task"로 로그 알림을 거는 것이 실패를 아는 유일한 길이에요. 작업 하나만 다르게 하려면 메서드 안의 <code>try</code>/<code>catch</code>가 더 단순해요. <a href="concept.md#4-작업이-예외를-던지면">노트 4절</a> · <a href="runbook.md#-예외--error">런북 ③</a> · <a href="../failure-signals/visual.html">실패 신호 visual</a></p>
+
+<!-- ═════════════ 5장 ═════════════ -->
+<h2 id="twice" data-short="서버 둘"><span class="step">5장</span>서버를 둘로 늘리면 정산은 몇 번 될까요?</h2>
+<p>트래픽이 늘어 같은 앱을 두 대로 늘렸어요. 앱 안의 <code>@Scheduled</code>도 그대로 두 벌이 돼요. 스케줄러는 자기 JVM 안만 알아요. 실험의 "정산"은 흔한 모양으로 짰어요. 안 끝난 주문 100건을 한 번에 읽고, 한 건씩 지급(payout) 행을 넣고 주문을 끝냄으로 바꿔요. 한 건이 트랜잭션 하나예요.</p>
+<pre>ids = SELECT id FROM orders
+      WHERE settled = 0
+for (id : ids) {        // 한 건 = 트랜잭션
+  INSERT INTO payout(order_id) …
+  UPDATE orders SET settled = 1
+   WHERE id = ?
+}</pre>
+<p>여러 서버가 같은 일을 한 번만 하게 하려면 서버 바깥의 공용 저장소에 "지금 누가 하는 중"을 적어야 해요. 이것을 <b>분산 락</b>이라고 해요. 이미 쓰는 MySQL 하나로 셋을 비교했어요.</p>
+<table>
+  <thead><tr><th>막는 법</th><th>무엇을 잠그나</th></tr></thead>
+  <tbody>
+    <tr><td>(a) <code>GET_LOCK</code></td><td>MySQL의 이름 붙은 락. <b>DB 연결</b>에 붙어요</td></tr>
+    <tr><td>(b) <code>SKIP LOCKED</code></td><td><b>처리할 행</b>. 남이 잠근 행을 건너뛰고 10건씩 집어요</td></tr>
+    <tr><td>(c) ShedLock</td><td>락 표의 <b>행 하나</b>에 "언제까지 · 누구"를 적어요</td></tr>
+  </tbody>
+</table>
+<h3><span class="step">질문</span></h3>
+<p>두 서버가 같은 cron으로 같은 초에 깨어나요. <b>막지 않으면</b> 지급 행은 몇 개일까요?</p>
+<div class="choices" id="p5">
+  <button data-v="100">100 — 먼저 커밋한 주문은 다른 쪽이 건너뛰니까요</button>
+  <button data-v="150">150쯤 — 일부만 겹쳐요</button>
+  <button data-v="200">200</button>
+</div>
+<p class="readout" id="p5n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b5">▶ 결과 보기</button></p>
+<div class="reveal" id="r5">
+  <div class="kicker">막지 않음, 주문 100건을 정산한 뒤 지급 행 <span class="tag real">실측 · 3번 모두</span></div>
+  <div class="big"><span class="bad">200</span></div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>막는 법 넷과 상태 조건</h3>
+<figure>
+  <div class="seg" id="s5">
+    <button data-v="none" aria-pressed="true">막지 않음</button>
+    <button data-v="getlock">(a) GET_LOCK</button>
+    <button data-v="skip">(b) SKIP LOCKED</button>
+    <button data-v="shed">(c) ShedLock</button>
+    <button data-v="guard">막지 않음 + 상태 조건</button>
+  </div>
+  <div id="v5"></div>
+  <p class="readout" id="v5n"></p>
+  <figcaption><span class="tag real">실측 · 3번</span> 첫 번째 반복의 시각이에요. 시각은 cron이 가리킨 초부터예요. SKIP LOCKED의 막대 마디는 10건 묶음 하나예요.</figcaption>
+</figure>
+<p>(a) · (c)는 먼저 잡은 쪽만 일했고, 진 쪽은 <b>조용히 건너뛰었어요.</b> 어느 서버가 이길지는 반복마다 달랐어요. ShedLock은 진 쪽 로그를 DEBUG로만 남겨서 기본 로그 수준에서는 한 줄도 없어요. (b)는 "한 번만"이 아니라 "<b>둘이 나눠 한 번씩</b>"이라 시간도 절반이었어요.</p>
+<p><span class="mark">상태 조건 한 줄이면 락이 없어도 두 번 지급은 0이었어요.</span> <code>UPDATE … WHERE id = ? AND settled = 0</code>으로 바꾸고, 1행이 바뀌었을 때만 지급 행을 넣었어요. 다른 서버가 이미 끝낸 주문은 0행이 바뀌거든요. 같은 일을 여러 번 해도 결과가 한 번과 같은 성질을 <b>멱등</b>이라 해요(<a href="../dual-write/visual.html">두 번 쓰기 visual</a>). 락은 "대개 한 번"을, 멱등은 "두 번 돌아도 괜찮음"을 만들어요.</p>
+
+<h3><span class="step">비교</span>금방 끝나는 작업 — B만 0.5초 늦게 깨어나면</h3>
+<p>"오늘 보고서 한 행 넣기"(약 0.05초)를 같은 cron으로 걸고 B만 0.5초 늦게 깨웠어요. 스케줄러 스레드가 바쁘거나(1장), GC 멈춤 · 시계 차이로 실제로 생기는 늦음이에요.</p>
+<figure>
+  <div class="seg" id="s5b">
+    <button data-v="none" aria-pressed="true">막지 않음</button>
+    <button data-v="getlock">GET_LOCK</button>
+    <button data-v="at0">ShedLock lockAtLeastFor=0s</button>
+    <button data-v="at5">lockAtLeastFor=5s</button>
+    <button data-v="uniq">UNIQUE(day)</button>
+  </div>
+  <div id="v5b"></div>
+  <p class="readout" id="v5bn"></p>
+  <figcaption><span class="tag real">실측 · 3번 모두 같음</span> 첫 번째 반복이에요. 막대는 깨어난 때부터 보고 행을 넣을 때까지예요. 5초까지 쥔 빗금의 끝은 <code>locked_at + 5초</code>로 셈한 것이에요 <span class="tag calc">계산</span>.</figcaption>
+</figure>
+<p>GET_LOCK과 <code>lockAtLeastFor=0s</code>(기본값)는 <b>막지 않은 것과 같았어요.</b> 락은 일이 <b>도는 동안</b>만 있었거든요. A가 0.3초 만에 놓은 빈 락을 0.5초에 깨어난 B가 잡았어요. <code>lockAtLeastFor=5s</code>는 일을 끝낸 뒤에도 락을 5초 더 쥐어(빗금) B가 건너뛰었어요. 락 없이 <code>UNIQUE(day)</code> + <code>INSERT IGNORE</code>도 한 행이었어요.</p>
+<details><summary>ShedLock의 "지금"은 누구의 시계인가</summary>
+  <p>ShedLock은 <code>lock_until &lt;= 지금</code>이면 락을 잡아요. 이 "지금"은 기본이 앱 서버의 시계예요. B의 ShedLock 시계만 60초 빠르게 옮기고 0.3초 늦게 깨웠더니, 3번 모두 B가 <b>A가 쥔 락을 다시 잡았어요</b>. 두 번 지급은 87 · 90 · 87건이었어요 <span class="tag real">실측</span>. <code>usingDbTime()</code>을 켜 DB 시계를 쓰니 3번 모두 B가 건너뛰었어요. 같은 누수에 상태 조건을 더하면 두 번 지급은 0이었어요.</p>
+  <p><a href="concept.md#5-1-시계가-어긋나면--shedlock의-지금은-누구의-시계인가">노트 5-1절</a> · <a href="concept.md#5-3-락보다-먼저-볼-것--두-번-돌아도-한-번처럼">5-3절</a></p>
+</details>
+<p class="small muted">실무에서는 — 고르는 순서가 있어요. ① 모든 작업에 상태 조건 · 유니크 키 → ② 행마다 처리하는 일(정산 · 만료 · 발송)은 <code>SKIP LOCKED</code>로 나누기 → ③ 회차마다 한 번이어야 하는 일(보고서)은 ShedLock(<code>usingDbTime()</code>, <code>lockAtLeastFor</code>) → ④ 표를 못 더하면 <code>GET_LOCK</code>(같은 연결로, 6장). <a href="concept.md#5-서버를-둘로-늘리면">노트 5절</a> · <a href="concept.md#5-2-금방-끝나는-작업--한-서버가-늦게-깨어나면">5-2절</a> · <a href="runbook.md#-서버-둘--twice">런북 ④</a> · <a href="runbook.md#-금방-끝나는-작업--atleast">⑤</a></p>
+
+<!-- ═════════════ 6장 ═════════════ -->
+<h2 id="poollock" data-short="풀과 GET_LOCK"><span class="step">6장</span>GET_LOCK을 JdbcTemplate으로 잡고 놓으면요?</h2>
+<p><code>GET_LOCK</code>은 <b>DB 연결</b>(세션)에 붙어요. 잡은 연결로 놓아야 해요. 그런데 가장 흔한 코드는 <code>jdbcTemplate.queryForObject("SELECT GET_LOCK(…)")</code>로 잡고 같은 식으로 놓는 것이에요. 트랜잭션 밖의 JdbcTemplate은 <b>문장마다</b> 풀에서 연결을 꺼냈다가 돌려줘요.</p>
+<p>서버 하나, Hikari 풀 10개로 "잡기 → 0.2초 일 → 놓기"를 20회 했어요. "웹 요청"은 스레드 12개가 같은 풀로 짧은 쿼리를 계속 부르는 것으로 흉내 냈어요.</p>
+<figure>
+  <div class="seg" id="s6">
+    <button data-v="quiet" aria-pressed="true">따로 · 다른 일 없음</button>
+    <button data-v="web">따로 · 웹 스레드 12</button>
+    <button data-v="same">같은 연결 · 웹 스레드 12</button>
+  </div>
+  <div id="v6"></div>
+  <p class="readout" id="v6n"></p>
+  <figcaption><span class="tag real">실측</span> 첫 번째 반복의 1 ~ 6회예요. 가로는 회차예요(한 회 약 0.3초). "같은 연결"은 <code>ConnectionCallback</code>으로 연결 하나를 쥐고 잡고 놓은 것이에요.</figcaption>
+</figure>
+<p>풀에 여유가 있으면 방금 돌려준 연결이 다시 와서 <b>우연히 맞아요.</b> 로컬 · 테스트가 여기에 해당해요. 풀이 바쁘면 놓기가 다른 연결로 가서 <code>RELEASE_LOCK = 0</code>(남의 락)을 받고, 락은 웹 요청을 처리하는 연결에 <b>남아요</b>(빗금). 그 뒤로는 같은 서버도 <code>GET_LOCK = 0</code>을 받아 <span class="mark">작업이 조용히 멈춰요.</span></p>
+<p>앱을 끝내 연결이 닫히자 풀렸어요. 앱이 살아 있으면 그 연결이 은퇴할 때(Hikari <code>maxLifetime</code> 기본 30분)까지 남을 거예요 <span class="tag est">추정</span>.</p>
+<p class="small muted">실무에서는 — 연결 하나를 직접 쥐거나(<code>ConnectionCallback</code>) 트랜잭션 하나 안에서 잡고 놓아요. 커밋은 <code>GET_LOCK</code>을 풀지 않으니 놓기를 빠뜨리면 똑같이 새요. <code>RELEASE_LOCK</code>의 반환값도 봐요. <a href="concept.md#5-4-get_lock을-jdbctemplate으로-잡고-놓으면">노트 5-4절</a> · <a href="runbook.md#-get_lock과-커넥션-풀--poollock">런북 ⑨</a></p>
+
+<!-- ═════════════ 7장 ═════════════ -->
+<h2 id="kill" data-short="서버가 죽으면"><span class="step">7장</span>락을 쥔 서버가 죽으면 누가 이어 받을까요?</h2>
+<p>락을 쥔 서버가 일을 하다 사라지면 어떻게 될까요. 배포의 SIGKILL, 메모리 초과로 커널이 죽이는 경우(종료 코드 137)가 이 모양이에요. 5장의 정산을 한 건 50ms로 늘리고, 두 서버 모두 매초(<code>* * * * * *</code>) 시도하게 했어요. 일하던 서버가 30건째(SKIP LOCKED는 20건째)를 찍는 순간 그 프로세스에 SIGKILL(<code>kill -9</code>)을 보냈어요.</p>
+<h3><span class="step">질문</span></h3>
+<p>ShedLock(<code>lockAtMostFor = 30s</code>)이에요. 남은 서버는 SIGKILL 몇 초 뒤에 이어 받을까요?</p>
+<div class="choices" id="p7">
+  <button data-v="1">1초 안 — 매초 시도하니까요</button>
+  <button data-v="few">수 초</button>
+  <button data-v="30">30초쯤</button>
+</div>
+<p class="readout" id="p7n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b7">▶ 결과 보기</button></p>
+<div class="reveal" id="r7">
+  <div class="kicker">ShedLock, SIGKILL 뒤 남은 서버가 이어 받기까지 <span class="tag real">실측 · 3번</span></div>
+  <div class="big"><span class="bad">+28.8초</span></div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>막는 법 셋</h3>
+<figure>
+  <div class="seg" id="s7">
+    <button data-v="getlock">(a) GET_LOCK</button>
+    <button data-v="skip">(b) SKIP LOCKED</button>
+    <button data-v="shed" aria-pressed="true">(c) ShedLock</button>
+  </div>
+  <div id="v7"></div>
+  <p class="readout" id="v7n"></p>
+  <figcaption><span class="tag real">실측</span> 첫 번째 반복이에요. SIGKILL = 0초, 음수는 그 전이에요. 점선 빈 칸은 남은 서버가 깨어나 건너뛴 회차예요.</figcaption>
+</figure>
+<p>(a)는 SIGKILL 약 20ms 뒤(3번 17 ~ 23ms)에 락이 풀렸어요. 운영체제가 죽은 프로세스의 소켓을 닫았고, MySQL이 연결이 끊긴 것을 보고 그 세션의 락을 풀었거든요. (c)의 락 표 행은 죽은 서버가 지울 수 없어서 <code>lock_until</code>이 지나야 풀려요.</p>
+<p><span class="mark">셋 다 두 번 지급은 0이었어요.</span> 락 덕분이 아니라 일의 모양 덕분이에요. 한 건 = 트랜잭션 하나이고, "안 끝난 것만 고른다"는 조건이 있어서 커밋된 건은 끝난 것으로, 안 된 건은 안 끝난 것으로 남았어요. 100건을 트랜잭션 하나로 묶으면 30건째에서 죽였을 때 처음부터 다시 해요(검토 실측).</p>
+<details><summary>프로세스가 아니라 기계가 사라지면</summary>
+  <p>(a)가 20ms 만에 풀린 것은 운영체제가 소켓을 정상으로 닫아 줬기 때문이에요. 전원이 나가거나 네트워크가 끊겨 연결이 닫히지 않으면 MySQL은 그 연결이 죽은 줄 몰라요. 락은 <code>wait_timeout</code>(이 컨테이너 28,800초 = 8시간)이 지나야 풀려요. 세션 값을 5초로 두니 약 5초 뒤 풀렸어요(검토 실측). (c)는 이런 경우에도 <code>lockAtMostFor</code> 뒤에는 반드시 풀려요. 어느 쪽이든 멱등(5장)이 마지막 안전망이에요.</p>
+</details>
+<p class="small muted">실무에서는 — <code>lockAtMostFor</code>는 작업이 정상적으로 가장 오래 걸리는 시간보다 <b>길어야</b> 해요. 짧으면 일이 도는 중에 락이 풀려 다른 서버가 같은 일을 시작해요. 길면 서버가 죽었을 때 그만큼 아무도 일하지 않아요. 실제 소요 시간의 최댓값을 재서 2 ~ 3배를 둬요. <a href="concept.md#6-일하던-서버가-죽으면">노트 6절</a> · <a href="runbook.md#-일하던-서버를-죽이면--kill">런북 ⑥</a></p>
+
+<!-- ═════════════ 8장 ═════════════ -->
+<h2 id="shutdown" data-short="배포 중"><span class="step">8장</span>배포 중에 돌던 작업은 끝까지 갈까요?</h2>
+<p>배포는 옛 앱에 SIGTERM을 보내 "정리하고 끝내라"고 해요(<a href="../deploy/visual.html#basics">배포 visual — 신호 두 개와 내려가는 순서</a>). 실험 작업은 시작 0.3초 뒤 한 번 돌며 1초마다 <code>step</code> 표에 단계 하나를 적고, 다 하면 "끝" 행을 적어요. 2단계를 적은 순간 SIGTERM을 보냈어요.</p>
+<p><code>spring.task.scheduling.shutdown.await-termination</code>은 이름 그대로 "끝날 때 남은 작업을 기다려라"는 설정이에요. 기다리는 길이는 <code>await-termination-period</code>로 따로 줘요.</p>
+<h3><span class="step">질문</span></h3>
+<p>10단계 작업이에요. <code>await-termination=true</code>만 주고 기간은 안 줬어요. 아무 설정이 없을 때와 비교하면 얼마나 기다릴까요?</p>
+<div class="choices" id="p8">
+  <button data-v="more">더 기다려요 — 기다리라고 했으니까요</button>
+  <button data-v="same">같아요</button>
+  <button data-v="less">덜 기다려요</button>
+</div>
+<p class="readout" id="p8n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b8">▶ 결과 보기</button></p>
+<div class="reveal" id="r8">
+  <div class="kicker">await-termination=true만, SIGTERM 뒤 JVM이 끝나기까지 <span class="tag real">실측 · 3번</span></div>
+  <div class="big"><span class="bad">0.04초</span></div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>설정 다섯</h3>
+<figure>
+  <div class="seg" id="s8">
+    <button data-v="def10" aria-pressed="true">기본 · 10단계</button>
+    <button data-v="def40">기본 · 40단계</button>
+    <button data-v="await40">await + 60초 · 40단계</button>
+    <button data-v="awaitOnly">await만 · 10단계</button>
+    <button data-v="vcron">가상 스레드 · cron</button>
+  </div>
+  <div id="v8"></div>
+  <p class="readout" id="v8n"></p>
+  <figcaption><span class="tag real">실측</span> SIGTERM = 0초. 파란 칸 하나가 적힌 단계 하나예요(1초마다). 점선 빈 칸은 끝내 안 적힌 단계들이에요. 끝나는 시각은 첫 번째 반복의 값이에요. 빗금은 앱이 작업을 기다리며 내려가지 않고 있는 구간이에요.</figcaption>
+</figure>
+<p><b>기본 설정은 돌던 작업을 기다렸어요.</b> 새 회차는 시작하지 않았어요. 다만 기다리는 데 <b>30초 한도</b>가 있어서 40단계는 31단계에서 인터럽트됐어요. 이 30초는 스케줄러 설정이 아니라 배포 노트의 단계 제한(<code>spring.lifecycle.timeout-per-shutdown-phase</code>)이에요.</p>
+<p><code>await-termination</code>을 켜면 기다림이 빈 파괴 단계로 밀리고, 길이는 기간이 정해요. <span class="mark">기간을 안 주면 0초라 바로 돌아와요.</span> 셧다운 훅이 끝나자 JVM이 남은 스레드를 함께 멈췄어요. 가상 스레드의 <code>cron</code> 작업도 기다리지 않았어요. 넘긴 작업을 멈추지도 기다리지도 않는 스케줄러거든요(2장).</p>
+<details><summary>변형 아홉의 결과 · 왜 DB 풀이 먼저 닫히지 않았나</summary>
+  <div id="t8"></div>
+  <p>같은 cron도 가상 스레드가 아니면 끝까지 갔고, 가상 스레드여도 await + 기간 60초를 주면 끝까지 갔어요. 가상 스레드 줄이 0.4초쯤 더 걸린 것은 작업과 무관한 JVM 종료 시간이에요.</p>
+  <p><a href="../deploy/visual.html#async">배포 visual 4장</a>에서는 await를 켜자 DB 풀이 먼저 닫혀 일을 전부 잃었어요. 이 앱에서는 await · 40단계도 DB에 끝까지 적었어요. 빈 파괴는 대체로 만든 순서의 반대인데, 이 앱에서는 스케줄러가 DataSource보다 늦게 만들어져 먼저 없어졌기 때문이에요. 빈 구성이 다른 앱에서는 다를 수 있어요.</p>
+</details>
+<p class="small muted">실무에서는 — 위의 9초 · 30초 · 39초는 플랫폼이 기다려 줄 때의 이야기예요. 쿠버네티스 기본 30초, <code>docker stop</code> 기본 10초가 지나면 SIGKILL이 와서 7장과 같아져요. 롤링 배포 중에는 서버가 한 대여도 새 앱과 옛 앱이 함께 떠 있어 5장이 돼요. 어떤 설정도 "끝까지"를 보장하지 않으니 작게 커밋하고, 다음 회차가 안 끝난 것부터 이어 가게 짜요. <a href="concept.md#7-배포-중에-돌던-작업">노트 7절</a> · <a href="runbook.md#-배포-중--shutdown">런북 ⑦</a></p>
+
+<!-- ═════════════ 정리 ═════════════ -->
+<h2 id="wrap" data-short="정리"><span class="step">정리</span>이제 할 수 있는 것</h2>
+<ul class="take">
+  <li><b>Boot의 스케줄러는 기본 스레드 하나예요.</b> 긴 작업 하나가 나머지를 조용히 막아요. 작업이 둘 이상이면 <code>pool.size</code>를 줘요.</li>
+  <li><b>같은 작업은 기본으로 겹치지 않아요.</b> <code>fixedRate</code>는 밀린 회차를 몰아 채우고, <code>@Async</code> · 가상 스레드의 <code>fixedRate</code> · <code>cron</code>은 겹쳐요. cron에는 <code>zone</code>을 적어요.</li>
+  <li><b>예외는 ERROR 한 줄을 남기고 다음 회차는 돌아요.</b> 안 돈 것은 아무것도 안 남기니 마지막 성공 시각으로 알림을 걸어요.</li>
+  <li><b>서버가 둘이면 일도 둘이에요.</b> 락은 도는 동안만 잡혀 있고, 풀 연결 · 시계 · 죽은 서버에서 새요. 멱등이 먼저, 락은 그다음이에요.</li>
+  <li><b>SIGTERM 뒤 기본은 30초까지 기다려요.</b> <code>await-termination</code>은 기간과 같이 줘요. 끊겨도 다시 돌릴 수 있게 짜요.</li>
+</ul>
+<p>손으로 해 볼 체크리스트와 PR에서 물어볼 것 전체는 <a href="concept.md#8-할-수-있다--pr에서-물어볼-것">노트 8절</a>에 있어요.</p>
+<details><summary>실측 원본 표</summary>
+  <div id="rawTables"></div>
+</details>
+<details><summary>그림이 보여 주는 것과 안 보여 주는 것</summary>
+  <ul>
+    <li>이 페이지에는 시뮬레이션 모형이 없어요. 시간 줄의 시각은 실험이 찍은 첫 번째 반복의 값이고, 다른 반복도 같은 모양이었어요(범위는 본문과 표에 적었어요).</li>
+    <li>1 · 4장의 바로 끝나는 회차, 8장의 단계 칸은 보이게 폭을 넓혀 그렸어요. 8장 단계의 자리는 "1초마다 한 단계"로 그렸고, 끝나는 시각만 실측이에요.</li>
+    <li>5장 B의 짧은 작업에서 "5초까지 쥠"의 끝은 <code>locked_at + lockAtLeastFor</code>로 셈한 것이에요. 6장의 "maxLifetime까지 남음"은 재지 않은 추정이에요.</li>
+    <li>확인하지 못한 것 — 네트워크가 끊기는 경우와 TCP keepalive, ProxySQL · RDS Proxy 같은 연결 프록시, 컨트롤러 · JPA · 웹 서버가 함께 있는 앱의 빈 순서, 인터럽트된 작업 뒤 ShedLock의 락 놓기, 서로 다른 기계의 실제 시계 차이, MySQL 밖의 락. <a href="concept.md#9-핵심-정리--지금은-건너뛰어도-되는-것">노트 9절</a></li>
+  </ul>
+</details>
+<details><summary>실험 환경 · 출처</summary>
+  <p id="envFull"></p>
+  <p>소스 근거(<code>TaskSchedulingProperties</code> · <code>SimpleAsyncTaskScheduler</code> · <code>CronTrigger</code> · ShedLock <code>SqlStatementsSource</code> 등)와 문헌은 <a href="concept.md">노트 본문</a>과 <a href="runbook.md#단서--확인한-것과-소스--추론">런북 단서</a>에 있어요. 검토 기록은 <a href="review.md">review.md</a>예요.</p>
+</details>
+<div class="links"><a class="chip" href="concept.md">노트 본문</a><a class="chip" href="runbook.md">런북 · 원본 출력</a><a class="chip" href="review.md">검토 기록</a><a class="chip" href="../deploy/visual.html">이전 — 배포 생명주기</a><a class="chip" href="../container-jvm/visual.html">다음 — 컨테이너 JVM</a></div>
+
+</main>
+<script src="../../visual-kit/kit.js"></script>
+<script>
+'use strict';
+/* 실측 값은 여기 한곳에 — concept.md · runbook.md 와 같은 값 (SPEC 6절). 시각은 초 */
+const M = {
+  env: 'MacBook Pro 2018(Intel i5-8259U) · macOS 15.8.3 · JDK 21.0.10(Corretto) · Spring Boot 3.5.15 · MySQL 8.0.46 · ShedLock 7.13.0 · 2026-12-25 · 변형마다 3번 반복',
+  envFull: 'MacBook Pro 2018(Intel i5-8259U, 4코어 8스레드, RAM 8GB) · macOS 15.8.3 · JDK 21(Corretto 21.0.10) · Spring Boot 3.5.15 · Spring Framework 6.2.19 · HikariCP 6.3.3 · MySQL 8.0.46(Docker, OrbStack) · Connector/J 9.7.0 · ShedLock 7.13.0. 2026-12-25에 쟀어요. 변형마다 3번 반복했고, 시각은 ms 단위로 흔들려 3번의 범위로 적었어요. 결론은 초 단위의 모양에 기대요.',
+  /* runbook ① pool — A [시작, 끝], B 실행 시각 */
+  pool: {
+    none: { th: ['scheduling-1', 'scheduling-1'], A: [0.021, 5.032], B: [5.034],
+      say: '스레드가 하나(<code>scheduling-1</code>)예요. A가 5초 동안 붙잡는 사이 B는 줄을 서서 기다렸어요. B는 5.0초에 1번(3번 5,029 ~ 5,034ms).' },
+    pool2: { th: ['scheduling-1', 'scheduling-2'], A: [0.015, 5.023], B: [0.015, 1.031, 2.038, 3.047, 4.056, 5.060],
+      say: '스레드가 둘이에요. A와 B가 다른 스레드에서 돌았고, B는 15ms부터 약 1초마다 6번 돌았어요.' },
+    virt: { th: ['scheduling-1', 'scheduling-1'], virt: true, A: [0.018, 5.035], B: [5.036],
+      say: '스케줄러가 <code>SimpleAsyncTaskScheduler</code>로 바뀌었지만 <code>fixedDelay</code> 작업은 스케줄러 스레드 하나에서 차례로 돌아요. B는 5.0초에 1번(5,029 ~ 5,036ms).' },
+    exec: { th: ['scheduling-1', 'scheduling-1'], A: [0.014, 5.024], B: [5.026],
+      say: '<code>@Async</code> 실행기의 설정이라 스케줄러는 그대로 <code>corePoolSize=1</code>이었어요. B는 5.0초에 1번(5,025 ~ 5,029ms).' },
+  },
+  /* runbook ② period — 시작 시각(1회차 반복), 한 회 3초 */
+  period: {
+    rate: { s: [0.017, 3.027, 6.037, 9.042], say: '10초 안에 4번, 간격 3초(3,005 ~ 3,018ms)예요. 끝나자마자 다음을 시작했고, 같이 도는 수는 늘 1이었어요.' },
+    delay: { s: [0.016, 4.039, 8.053], say: '3번, 간격 4초(4,011 ~ 4,023ms) = 3초 일 + 1초 쉼이에요.' },
+    cron: { s: [0.601, 4.585, 8.587], say: '3번, 간격 4초에 가까워요(3,983 ~ 4,003ms). 첫 회차는 첫 정각 초(601ms)였고, 3초 일을 마치면 지난 초는 건너뛰었어요.' },
+    burst: { s: [0.015, 3.030, 6.041, 9.049, 9.160, 9.266, 9.376, 9.482, 9.592, 9.699, 10.019, 11.015], long: 3, t1: 12,
+      say: '처음 3회는 3초씩이에요. 일이 빨라지자 4 ~ 10회 일곱 번이 0.1초 간격(103 ~ 111ms)으로 몰렸고, 그다음에야 1초 주기(10초 · 11초)로 돌아왔어요.' },
+    async: { s: [0.018, 1.021, 2.021, 3.019, 4.021, 5.021, 6.012, 7.012, 8.012, 9.020],
+      say: '10번, 약 1초마다(991 ~ 1,008ms)예요. 스케줄러는 일을 <code>@Async</code> 실행기(<code>task-1</code> ~ <code>task-8</code>)에 넘기기만 해요. 넷까지 같이 돌았어요.' },
+    vrate: { s: [0.018, 1.011, 2.014, 3.015, 4.017, 5.018, 6.013, 7.011, 8.016, 9.010],
+      say: '10번, 약 1초마다(993 ~ 1,005ms)예요. 회차마다 새 가상 스레드에 넘겨서 넷까지 겹쳤어요.' },
+    vcron: { s: [0.706, 1.691, 2.691, 3.691, 4.689, 5.690, 6.691, 7.691, 8.691, 9.691],
+      say: '10번, 약 1초마다(985 ~ 1,008ms)예요. <code>cron</code>도 가상 스레드에서는 겹쳤어요.' },
+    vdelay: { s: [0.018, 4.043, 8.064],
+      say: '3번, 간격 4초(4,014 ~ 4,025ms)예요. <code>fixedDelay</code>만은 가상 스레드에서도 한 스레드에서 차례로 돌았어요.' },
+  },
+  /* runbook ⑧ zone — 다음 실행(서울 시각의 시) */
+  zone: {
+    seoul: { no: [3, '12-26 03:00 서울'], kr: [3, '12-26 03:00 서울'],
+      say: 'JVM이 서울 시각이면 둘 다 <b>12-26 03:00 서울</b>(12-25 18:00 UTC)에 잡혔어요.' },
+    utc: { no: [12, '12-25 12:00 서울'], kr: [3, '12-26 03:00 서울'],
+      say: '<code>zone</code> 없는 쪽이 <b>12-25 03:00 UTC = 12-25 12:00 서울</b>에 잡혔어요. <code>zone = "Asia/Seoul"</code>은 그대로 서울 3시예요.' },
+  },
+  /* runbook ③ error — 회차 [시작, 결과], 로그 [시각, 글] */
+  error: {
+    base: { runs: [[0.015, 'x'], [1.016, 'ok'], [2.011, 'x'], [3.020, 'ok']], log: [[0.015, 'ERROR'], [2.011, 'ERROR']],
+      foot: '앱 로그 41줄 · ERROR 2줄 · 스택 트레이스 32줄',
+      say: '실패한 회차마다 <code>TaskUtils$LoggingErrorHandler</code>가 ERROR 한 줄과 스택을 남겼어요. 다음 회차는 제시각에 돌았어요.' },
+    handler: { runs: [[0.014, 'x'], [1.017, 'ok'], [2.019, 'x'], [3.014, 'ok']], log: [[0.021, '핸들러'], [2.020, '핸들러']],
+      foot: '앱 로그 3줄 · ERROR 0줄 · 스택 트레이스 0줄',
+      say: '처리기가 예외마다 한 번 불렸고 다음 회차도 돌았어요. 대신 기본 ERROR 로그가 사라졌어요.' },
+  },
+  /* runbook ④ twice — 서버마다 [잡음, [일 시작, 끝], 글], 지급 행, 두 번 지급 */
+  twice: {
+    none: { A: { run: [0.262, 3.563], t: '정산 100건' }, B: { run: [0.264, 3.534], t: '정산 100건' }, pay: 200, dup: 100,
+      say: '두 서버가 같은 ms에 깨어나 같은 100건을 읽었고, 각자 100건을 지급했어요. 3번 모두 정확히 두 배였어요.' },
+    getlock: { A: { grab: 0.221, run: [0.245, 3.596], t: '정산 100건' }, B: { skip: 0.222 }, lock: [0.221, 3.600, 'A가 쥠'], pay: 100, dup: 0,
+      say: 'A가 0.221초에 잡고 B는 1ms 뒤 <code>GET_LOCK=0</code>을 받아 건너뛰었어요. 이긴 서버는 반복마다 A · B · A였어요.' },
+    skip: { A: { batches: [0.244, 0.583, 0.871, 1.171, 1.490, 1.802], t: '50건' }, B: { batches: [0.244, 0.580, 0.868, 1.171, 1.484, 1.771], t: '50건' }, rows: true, pay: 100, dup: 0,
+      say: '두 서버가 10건씩 번갈아 집어 50건씩 처리했어요. 겹친 주문은 없었고, 시간도 약 1.8초로 절반이었어요.' },
+    shed: { A: { grab: 0.270, run: [0.300, 3.591], t: '정산 100건' }, B: { skip: 0.281 }, lock: [0.270, 3.591, 'shedlock 행 · A'], pay: 100, dup: 0,
+      say: 'A가 락 표의 행을 "언제까지 내 것"으로 고쳤고, B는 건너뛰었어요. 이긴 서버는 반복마다 A · A · B였어요.' },
+    guard: { A: { run: [0.264, 3.540], t: '39건 지급' }, B: { run: [0.258, 3.540], t: '61건 지급' }, pay: 100, dup: 0,
+      say: '둘 다 100건을 읽고 돌았지만, 남이 이미 끝낸 주문은 <code>UPDATE</code>가 0행이라 지급하지 않았어요. 첫 반복은 A 39 · B 61이었어요.' },
+  },
+  /* runbook ⑤ atleast — 서버마다 [깨어남, 잡음, 넣음] */
+  short: {
+    none: { A: [0.019, null, 0.255], B: [0.525, null, 0.775], rows: 2, say: '각자 깨어나 한 행씩 넣었어요.' },
+    getlock: { A: [0.019, 0.211, 0.298], B: [0.524, 0.712, 0.798], lock: [[0.211, 0.299], [0.712, 0.799]], rows: 2,
+      say: 'A가 0.3초에 락을 놓았고, 0.5초에 깨어난 B가 0.7초에 빈 락을 잡았어요.' },
+    at0: { A: [0.020, 0.244, 0.303], B: [0.525, 0.752, 0.807], lock: [[0.244, 0.303], [0.752, 0.807]], rows: 2,
+      say: '기본값 0초면 일이 끝나는 순간 락을 놓아요. GET_LOCK과 같았어요.' },
+    at5: { A: [0.016, 0.227, 0.289], B: [0.523, null, null], bSkip: 0.744, lock: [[0.227, 0.289]], hold: 5.227, rows: 1,
+      say: 'A가 일을 끝낸 뒤에도 락을 5초 더 쥐었고(빗금), B는 0.744초에 건너뛰었어요.' },
+    uniq: { A: [0.017, null, 0.247], B: [0.524, null, 0.766], bZero: true, rows: 1,
+      say: '락은 없어요. B의 <code>INSERT IGNORE</code>가 유니크 키에 걸려 0행을 넣었어요.' },
+  },
+  /* runbook ⑨ poollock — 1 ~ 6회 GET_LOCK 결과 · RELEASE_LOCK 결과, 3번 반복의 RELEASE_LOCK=1 · 남은 회 */
+  poollock: {
+    quiet: { get: [1, 1, 1, 1, 1, 1], rel: [1, 1, 1, 1, 1, 1], conn: 'conn 3987', relOk: [20, 20, 20], left: [0, 0, 0],
+      say: '매번 <code>GET_LOCK=1 conn=3987 | RELEASE_LOCK=1 conn=3987</code>이었어요. 방금 돌려준 연결이 다시 와서 우연히 맞았어요.' },
+    web: { get: [1, 0, 0, 0, 1, 0], rel: [0, 0, 0, 0, 0, 0], conn: 'conn 4086', stuck: true, relOk: [1, 5, 5], left: [20, 19, 15],
+      say: '1회: <code>GET_LOCK=1 conn=4086 | RELEASE_LOCK=0 conn=4089</code>. 놓기가 다른 연결로 갔어요. 그 뒤로 락은 4086에 남았고, 4086이 다시 온 5회만 잡혔어요.' },
+    same: { get: [1, 1, 1, 1, 1, 1], rel: [1, 1, 1, 1, 1, 1], conn: 'conn 회마다', relOk: [20, 20, 20], left: [0, 0, 0],
+      say: '연결 번호는 회마다 달랐지만(4182 · 4187 …) 잡은 연결로 놓아서 20회 모두 <code>RELEASE_LOCK=1</code>이었어요.' },
+  },
+  /* runbook ⑥ kill — SIGKILL = 0 */
+  kill: {
+    getlock: { dead: 'B', done: '30건', skips: [-1.156, -0.159], take: 0.843, run: [0.855, 5.386], runT: '70건', free: 0.017,
+      say: 'B를 죽였어요. 락은 +17ms에 풀렸고(3번 17 ~ 23ms), A가 다음 매초 시도(+0.84초)에 잡아 남은 70건을 처리했어요.' },
+    skip: { dead: 'A', done: '20건', take: 0.620, run: [-2, 3.708], runT: '80건', free: 0.020,
+      say: 'A를 죽였어요. A가 막 잠근 51 ~ 60번 행이 커밋 전이라 롤백됐고, B가 자기 묶음을 끝낸 다음 묶음(+0.62초)에서 집었어요.' },
+    shed: { dead: 'A', done: '30건', skips: [-1.216, -0.217], skipFrom: 0.784, skipTo: 27.784, take: 28.789, run: [28.82, 33.329], runT: '70건', free: 28.032,
+      say: 'A를 죽였어요. 죽기 직전 <code>lock_until</code>까지 28초가 남아 있었어요. B는 매초 깨어나 28번 건너뛴 뒤 +28.8초에 잡았어요(3번 28.8 ~ 28.84초).' },
+  },
+  /* runbook ⑦ shutdown — 단계 수, 적힌 단계, 끝 행 시각, 끊긴 시각, 끝나기 */
+  shut: {
+    def10: { exitT: '9.10초', n: 10, wrote: 10, done: 9.078, exit: 9.099, limit: 30,
+      say: '10단계를 다 적고 끝 행까지 적었어요(+9.08초). 새 회차는 시작하지 않았어요.' },
+    def40: { exitT: '30.06초', n: 40, wrote: 31, cut: 30.022, exit: 30.055, limit: 30,
+      say: '30초에 "still running after timeout of 30000ms" 한 줄과 함께 인터럽트되어 31단계에서 멈췄어요. 끝 행은 없어요.' },
+    await40: { exitT: '39.47초', n: 40, wrote: 40, done: 39.425, exit: 39.468,
+      say: '30초 한도 대신 기간 60초가 쓰여 40단계를 다 적었어요(39.47초).' },
+    awaitOnly: { exitT: '0.04초', n: 10, wrote: 2, cut: 0.047, exit: 0.047,
+      say: '0.04초 만에 JVM이 끝났어요. 작업은 2단계에서 사라졌어요. 인터럽트도 예외도 로그도 없어요.' },
+    vcron: { exitT: '0.41초', n: 10, wrote: 2, cut: 0.410, exit: 0.410,
+      say: '0.41초 만에 끝났어요. 가상 스레드의 <code>cron</code> 작업은 기다려 주지 않았어요.' },
+    table: [ // concept 7절 3번 범위
+      ['기본 · 10단계', '10/10', '9.10 ~ 9.13초'], ['기본 · 40단계', '31/40 인터럽트', '30.06 ~ 30.07초'],
+      ['await + 60초 · 10단계', '10/10', '9.11 ~ 9.15초'], ['await + 60초 · 40단계', '40/40', '39.46 ~ 39.49초'],
+      ['await만 · 10단계', '2/10 사라짐', '0.04초'], ['가상 스레드 · 10단계', '10/10', '9.50 ~ 9.53초'],
+      ['cron · 10단계', '10/10', '9.11 ~ 9.14초'], ['가상 스레드 · cron', '2/10 사라짐', '0.41초'],
+      ['가상 · cron · await + 60초', '10/10', '9.47 ~ 9.53초'],
+    ],
+  },
+};
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+$('envNote').textContent = M.env;
+$('envFull').textContent = M.envFull;
+
+/* ── 무대: 시간 줄 (viewBox 폭 320) ──
+   줄 이름 칸 0 ~ 88, 시간 칸 92 ~ 314. 줄마다 꽉 찬 막대(도는 중) · 빗금(쥔 채 기다림) · 점선 빈 칸(건너뜀) · 마름모 · × · ✓ */
+const VW = 320, X0 = 92, X1 = 314, RH = 30, RH2 = 42;
+const estW = (s, px = 12) => [...String(s)].reduce((w, ch) => w + (/[\uac00-\ud7a3]/.test(ch) ? px : ch === ' ' ? px * 0.3 : px * 0.62), 0);
+const T = (x, y, s, cls = '', a = '') => `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}"${a ? ` text-anchor="${a}"` : ''}${cls ? ` class="${cls}"` : ''}>${s}</text>`;
+let uid = 0;
+
+function itemSvg(it, cy, X, pat) {
+  const k = it.k || 'run';
+  if (k === 'mark') {
+    const x = X(it.at);
+    let s = `<path d="M${x.toFixed(1)} ${cy - 7}l7 7l-7 7l-7 -7z" class="f-${it.c || 'c1'}"/>`;
+    if (it.t) s += labelOut(it.t, x - 7, x + 7, cy, it.tc || 'sc-m', it.side);
+    return s;
+  }
+  if (k === 'x' || k === 'ok') {
+    const x = X(it.at);
+    let s = T(x, cy + 5, k === 'x' ? '×' : '✓', k === 'x' ? 'sc-x' : 'sc-ok', 'middle');
+    if (it.t) s += labelOut(it.t, x - 6, x + 6, cy, it.tc || (k === 'x' ? 'sc-badtx' : 'sc-oktx'), it.side);
+    return s;
+  }
+  if (k === 'txt') return T(X(it.at), cy + 4, esc(it.t), it.tc || 'sc-m', it.a || 'start');
+  /* 막대 */
+  let x0 = X(it.a), x1 = X(it.b);
+  const min = it.min || 4;
+  if (x1 - x0 < min) x1 = Math.min(X1, x0 + min);
+  const h = it.h || 16, y0 = cy - h / 2, w = x1 - x0;
+  let s;
+  if (k === 'hatch') s = `<rect x="${x0.toFixed(1)}" y="${y0}" width="${w.toFixed(1)}" height="${h}" rx="3" fill="url(#${pat})" class="sc-hatch"/>`;
+  else if (k === 'hollow') s = `<rect x="${x0.toFixed(1)}" y="${y0}" width="${w.toFixed(1)}" height="${h}" rx="3" class="sc-hol"/>`;
+  else s = `<rect x="${x0.toFixed(1)}" y="${y0}" width="${w.toFixed(1)}" height="${h}" rx="3" class="f-${it.c || 'c1'}${k === 'ghost' ? ' sc-ghost' : ''}"/>`;
+  if (it.t) {
+    const tw = estW(it.t) + 8;
+    if (w >= tw && !it.side) {
+      if (k === 'run') s += T((x0 + x1) / 2, cy + 4, esc(it.t), 'sc-on', 'middle');
+      else {
+        if (k === 'hatch') s += `<rect x="${((x0 + x1) / 2 - tw / 2 + 2).toFixed(1)}" y="${cy - 8}" width="${(tw - 4).toFixed(1)}" height="16" rx="3" class="sc-bg"/>`;
+        s += T((x0 + x1) / 2, cy + 4, esc(it.t), 'sc-m', 'middle');
+      }
+    } else s += labelOut(it.t, x0, x1, cy, it.tc || 'sc-m', it.side);
+  }
+  if (it.end) s += T(Math.min(X1 + 2, x1 + 7), cy + 5, it.end === 'x' ? '×' : '✓', it.end === 'x' ? 'sc-x' : 'sc-ok', 'middle');
+  return s;
+}
+/* 막대 밖 글: 오른쪽에 자리가 있으면 오른쪽, 없으면 왼쪽 */
+function labelOut(t, x0, x1, cy, cls, side) {
+  const tw = estW(t);
+  const right = side === 'r' || (side !== 'l' && x1 + 4 + tw <= VW);
+  if (!right && x0 - 4 - tw < X0 - 4) return ''; /* 자리가 없으면 그리지 않아요(본문 · 표에 같은 말이 있어요) */
+  return right ? T(x1 + 4, cy + 4, esc(t), cls) : T(x0 - 4, cy + 4, esc(t), cls, 'end');
+}
+
+/* o: { t0, t1, ticks, fmt, unit, rows: [{ name, name2, items }], lines: [{ at, t }], foot: [html], label } */
+function lanesSvg(o) {
+  const pat = 'hz' + (++uid);
+  const X = (t) => X0 + (X1 - X0) * (Math.max(o.t0, Math.min(o.t1, t)) - o.t0) / (o.t1 - o.t0);
+  const top = (o.lines || []).length ? 22 : 4;
+  let y = top, body = '';
+  for (const r of o.rows) {
+    const h = r.name2 ? RH2 : RH, cy = y + h / 2;
+    if (r.name2) { body += T(0, cy - 4, esc(r.name), 'sc-b'); body += T(0, cy + 12, esc(r.name2), 'sc-m'); }
+    else body += T(0, cy + 4, esc(r.name), 'sc-b');
+    body += `<line x1="${X0}" y1="${cy}" x2="${X1}" y2="${cy}" class="sc-track"/>`;
+    for (const it of r.items || []) body += itemSvg(it, cy, X, pat);
+    y += h;
+  }
+  let over = '';
+  for (const l of o.lines || []) {
+    const x = X(l.at);
+    over += `<line x1="${x.toFixed(1)}" y1="${top - 4}" x2="${x.toFixed(1)}" y2="${y}" class="sc-bound"/>`;
+    const tw = estW(l.t);
+    const a = x + tw / 2 > VW ? 'end' : x - tw / 2 < X0 - 20 ? 'start' : 'middle';
+    over += T(x, 13, esc(l.t), 'sc-b', a);
+  }
+  /* 축 */
+  y += 4;
+  let axis = `<line x1="${X0}" y1="${y}" x2="${X1}" y2="${y}" class="sc-axis"/>`;
+  for (const t of o.ticks) {
+    const x = X(t);
+    axis += `<line x1="${x.toFixed(1)}" y1="${y}" x2="${x.toFixed(1)}" y2="${y + 4}" class="sc-axis"/>`;
+    const lab = o.fmt ? o.fmt(t) : String(t);
+    const a = x + estW(lab) / 2 > VW ? 'end' : 'middle';
+    axis += T(x, y + 17, esc(lab), 'sc-m', a);
+  }
+  axis += T(0, y + 17, esc(o.unit || '초'), 'sc-m');
+  y += 22;
+  let foot = '';
+  for (const f of o.foot || []) { y += 18; foot += T(0, y, f); }
+  const H = y + 8;
+  return `<svg class="sc-svg" viewBox="0 0 ${VW} ${H}" role="img" aria-label="${esc(o.label || '시간 줄')}">` +
+    `<defs><pattern id="${pat}" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" class="sc-hl"/></pattern></defs>` +
+    body + over + axis + foot + '</svg>';
+}
+const secFmt = (t) => (Number.isInteger(t) ? t : t.toFixed(2).replace(/0$/, ''));
+
+/* ── 그림 읽기: 지도 · 기호 ── */
+$('mapSvg').innerHTML = lanesSvg({
+  t0: 0, t1: 4, ticks: [0, 1, 2, 3, 4], label: '그림 읽는 법 — 서버 A · 서버 B · DB 락 세 줄의 시간 줄',
+  lines: [{ at: 2.2, t: '신호' }],
+  rows: [
+    { name: '서버 A', items: [{ k: 'mark', at: 0.3, c: 'c1' }, { a: 0.45, b: 2.2, c: 'c1', t: '정산' }, { k: 'x', at: 2.45 }] },
+    { name: '서버 B', items: [{ k: 'hollow', a: 0.35, b: 0.55, t: '건너뜀', side: 'r' }] },
+    { name: 'DB 락', items: [{ a: 0.3, b: 2.2, c: 'c1', t: 'A가 쥠' }, { k: 'hatch', a: 2.2, b: 4, t: '쥔 채 남음' }] },
+  ],
+});
+(function key() {
+  const rows = [
+    ['run', '도는 중 — 스레드를 쓰는 일', '파랑 = 작업 A · 서버 A, 자홍 = B'],
+    ['hatch', '빗금 — 락을 쥔 채 기다림', '일은 안 하는데 자리를 놓지 않아요'],
+    ['hollow', '점선 빈 칸 — 건너뛴 회차', '안 돈 자리 · 아무것도 차지하지 않음'],
+    ['mark', '마름모 — 한순간 사건', '락 잡음 · 다음 실행 시각 · 끝남'],
+    ['x', '× 실패 · 끊김 · 사라짐', '✓ 끝까지 감'],
+    ['line', '세로 점선 — 경계', 'SIGKILL · SIGTERM · 단계 제한'],
+  ];
+  const pat = 'hz' + (++uid);
+  let s = `<svg class="sc-svg" viewBox="0 0 ${VW} ${rows.length * 40 + 4}" role="img" aria-label="그림 기호 설명"><defs><pattern id="${pat}" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" class="sc-hl"/></pattern></defs>`;
+  rows.forEach(([k, a, b], i) => {
+    const y = i * 40 + 4, cy = y + 16;
+    if (k === 'run') s += `<rect x="2" y="${y + 1}" width="22" height="14" rx="3" class="f-c1"/><rect x="26" y="${y + 1}" width="22" height="14" rx="3" class="f-c2"/>`;
+    if (k === 'hatch') s += `<rect x="2" y="${y + 1}" width="46" height="14" rx="3" fill="url(#${pat})" class="sc-hatch"/>`;
+    if (k === 'hollow') s += `<rect x="2" y="${y + 1}" width="46" height="14" rx="3" class="sc-hol"/>`;
+    if (k === 'mark') s += `<path d="M25 ${y + 1}l7 7l-7 7l-7 -7z" class="f-c1"/>`;
+    if (k === 'x') s += T(14, y + 14, '×', 'sc-x', 'middle') + T(36, y + 14, '✓', 'sc-ok', 'middle');
+    if (k === 'line') s += `<line x1="25" y1="${y - 2}" x2="25" y2="${y + 34}" class="sc-bound"/>`;
+    s += T(60, y + 12, esc(a), 'sc-b') + T(60, cy + 12, esc(b), 'sc-m');
+  });
+  $('keySvg').innerHTML = s + '</svg>';
+})();
+
+/* 예측 + 결과 보기 버튼 */
+function ask(n, answer, html) {
+  const q = Kit.predict('#p' + n, { answer, note: '#p' + n + 'n', picked: '좋아요. 결과를 열어 볼게요.' });
+  $('b' + n).addEventListener('click', () => q.reveal('#r' + n, html));
+}
+const segView = (sel, fn) => { const s = Kit.seg(sel, { onChange: fn }); fn(s.value); return s; };
+
+/* ── 1장 ── */
+ask(1, '1', 'B는 A가 끝난 <b>5.0초</b>에야 처음 돌았어요. "1초마다"라고 적은 작업이 5초 동안 한 번도 안 돌았는데, 예외도 경고도 없어요.');
+segView('#s1', (v) => {
+  const d = M.pool[v];
+  const thName = (n) => ({ name: n, name2: d.virt ? '가상 스레드' : '' });
+  const aBar = { a: d.A[0], b: d.A[1], c: 'c1', t: 'A · 5초' };
+  const bBox = (t) => ({ a: t, b: t + 0.2, c: 'c2', min: 6 });
+  const rows = [];
+  if (d.th[0] === d.th[1]) rows.push({ ...thName(d.th[0]), items: [aBar, ...d.B.map(bBox), { k: 'txt', at: d.B[0] + 0.32, t: 'B', tc: 'sc-b' }] });
+  else rows.push({ ...thName(d.th[0]), items: [aBar] }, { ...thName(d.th[1]), items: d.B.map(bBox) });
+  const slots = [0, 1, 2, 3, 4, 5].map((s) => (d.B.some((t) => Math.abs(t - s) < 0.5) ? { a: s, b: s + 0.2, c: 'c2', min: 6 } : { k: 'hollow', a: s, b: s + 0.2, min: 6 }));
+  rows.push({ name: 'B 1초마다', items: slots });
+  $('v1').innerHTML = lanesSvg({ t0: 0, t1: 5.9, ticks: [0, 1, 2, 3, 4, 5], rows, label: '작업 A · B와 스케줄러 스레드의 시간 줄',
+    foot: [`처음 5.9초 동안 B: <tspan class="${d.B.length > 1 ? 'sc-oktx' : 'sc-badtx'}">${d.B.length}번</tspan>`] });
+  $('v1n').innerHTML = d.say;
+});
+
+/* ── 2장 ── */
+ask(2, '4', '시작 간격은 <b>3초</b>(3,005 ~ 3,018ms)였어요. 스레드가 4개 있어도 같은 작업은 한 번에 하나만 돌았어요. 1초 주기를 못 지키지만, 쉬는 틈도 없어요.');
+const st2 = { a: 'rate', b: 'base' };
+let s2a, s2b;
+function view2() {
+  const key = st2.b === 'async' ? 'async' : st2.b === 'virt' ? { rate: 'vrate', cron: 'vcron', delay: 'vdelay' }[st2.a] : st2.a;
+  const d = M.period[key];
+  const t1 = d.t1 || 10;
+  const lanes = [];
+  d.s.forEach((t, i) => {
+    const dur = d.long ? (i < d.long ? 3 : 0.1) : 3;
+    let li = lanes.findIndex((end) => end <= t);
+    if (li < 0) { li = lanes.length; lanes.push(0); }
+    lanes[li] = t + dur;
+    (lanes['it' + li] ||= []).push({ a: t, b: t + dur, c: 'c1', min: 3, t: dur >= 2 && t + dur <= t1 ? `${i + 1}회` : '' });
+  });
+  const rows = lanes.map((_, i) => ({ name: `실행 ${'①②③④⑤'[i]}`, items: lanes['it' + i] }));
+  const slots = [];
+  for (let s = 0; s < t1; s++) slots.push(d.s.some((t) => t >= s && t < s + 1) ? { a: s + 0.1, b: s + 0.8, c: 'c1' } : { k: 'hollow', a: s + 0.1, b: s + 0.8 });
+  rows.push({ name: '1초 자리', items: slots });
+  const ticks = t1 === 12 ? [0, 3, 6, 9, 12] : [0, 2, 4, 6, 8, 10];
+  $('v2').innerHTML = lanesSvg({ t0: 0, t1, ticks, rows, label: '3초 작업을 1초마다 걸었을 때 회차의 시간 줄',
+    foot: [`${t1}초 안에 시작 <tspan class="sc-b">${d.s.filter((t) => t < t1).length}번</tspan> · 같이 도는 수 최대 <tspan class="${lanes.length > 1 ? 'sc-badtx' : 'sc-b'}">${lanes.length}</tspan>`] });
+  $('v2n').innerHTML = d.say;
+}
+s2a = Kit.seg('#s2a', { onChange(v) {
+  st2.a = v;
+  if ((v !== 'rate' && st2.b === 'async') || (v === 'burst' && st2.b !== 'base')) { st2.b = 'base'; s2b.set('base', true); }
+  view2();
+} });
+s2b = Kit.seg('#s2b', { onChange(v) {
+  st2.b = v;
+  if (v === 'async' && st2.a !== 'rate') { st2.a = 'rate'; s2a.set('rate', true); }
+  if (v === 'virt' && st2.a === 'burst') { st2.a = 'rate'; s2a.set('rate', true); }
+  view2();
+} });
+view2();
+
+/* ── 3장 ── */
+segView('#s3', (v) => {
+  const d = M.zone[v];
+  const mk = (z, c) => [{ k: 'mark', at: z[0], c, t: z[0] === 12 ? '12:00 정오' : '03:00', tc: z[0] === 12 ? 'sc-badtx' : 'sc-b' }];
+  $('v3').innerHTML = lanesSvg({ t0: 0, t1: 24, ticks: [0, 6, 12, 18, 24], fmt: (h) => `${h}시`, unit: '서울',
+    label: 'cron 0 0 3 * * * 의 다음 실행 시각, 서울 시각 하루 위',
+    rows: [{ name: 'zone 없음', items: mk(d.no, v === 'utc' ? 'bad' : 'c1') }, { name: 'zone = 서울', name2: 'Asia/Seoul', items: mk(d.kr, 'c1') }] });
+  $('v3n').innerHTML = d.say;
+});
+
+/* ── 4장 ── */
+ask(4, 'run', '1회 · 3회가 실패해도 2회 · 4회는 제시각에 시작해 끝났어요. 예외는 호출한 쪽으로 돌아가지 않고, 다음 회차가 돌기 때문에 "작업이 멈췄다"는 신호도 없어요.');
+segView('#s4', (v) => {
+  const d = M.error[v];
+  const runs = d.runs.map(([t, r], i) => ({ a: t, b: t + 0.62, c: r === 'x' ? 'bad' : 'c1', t: `${i + 1}회`, end: r }));
+  const logs = d.log.map(([t, s]) => ({ k: 'mark', at: t + 0.1, c: s === 'ERROR' ? 'bad' : 'wait', t: s, tc: s === 'ERROR' ? 'sc-badtx' : 'sc-b' }));
+  $('v4').innerHTML = lanesSvg({ t0: 0, t1: 4, ticks: [0, 1, 2, 3, 4], label: '홀수 회차에 예외를 던지는 작업의 시간 줄',
+    rows: [{ name: 'scheduling-1', items: runs }, { name: '로그', items: logs }], foot: [d.foot] });
+  $('v4n').innerHTML = d.say;
+});
+
+/* ── 5장 ── */
+ask(5, '200', '두 서버가 같은 ms에 깨어나 같은 100건을 읽었고, 각자 100건을 지급했어요. 주문의 <code>settled</code>는 둘 다 1로 바꿨으니 <b>주문 표만 보면 아무 이상이 없어요.</b>');
+function serverRow(name, c, s) {
+  const items = [];
+  if (s.grab != null) items.push({ k: 'mark', at: s.grab, c });
+  if (s.run) items.push({ a: s.run[0], b: s.run[1], c, t: s.t });
+  if (s.batches) for (let i = 0; i + 1 < s.batches.length; i++) items.push({ a: s.batches[i] + 0.01, b: s.batches[i + 1] - 0.01, c, t: i === 2 ? s.t : '' });
+  if (s.skip != null) items.push({ k: 'hollow', a: s.skip, b: s.skip + 0.12, t: '건너뜀', side: 'r' });
+  return { name, items };
+}
+segView('#s5', (v) => {
+  const d = M.twice[v];
+  const lock = d.lock ? [{ a: d.lock[0], b: d.lock[1], c: 'c1', t: d.lock[2] }]
+    : d.rows ? [{ k: 'txt', at: 0.3, t: '주문 행을 10건씩 잠금 (묶음마다)' }]
+      : [{ k: 'hollow', a: 0.25, b: 3.6, t: '아무도 안 잡음' }];
+  $('v5').innerHTML = lanesSvg({ t0: 0, t1: 3.8, ticks: [0, 1, 2, 3], label: '서버 A · B 정산과 DB 락의 시간 줄',
+    rows: [serverRow('서버 A', 'c1', d.A), serverRow('서버 B', 'c2', d.B), { name: 'DB 락', items: lock }],
+    foot: [`지급 행 <tspan class="${d.pay > 100 ? 'sc-badtx' : 'sc-b'}">${d.pay}</tspan> · 두 번 지급된 주문 <tspan class="${d.dup ? 'sc-badtx' : 'sc-oktx'}">${d.dup}${d.dup ? ' ×' : ' ✓'}</tspan>`] });
+  $('v5n').innerHTML = d.say;
+});
+segView('#s5b', (v) => {
+  const d = M.short[v];
+  const row = (name, c, s, extra = []) => {
+    const it = [];
+    if (s[2] != null) it.push({ a: s[0], b: s[2], c: c, t: '보고', k: c === 'c2' && d.bZero ? 'ghost' : 'run' });
+    if (s[1] != null) it.push({ k: 'mark', at: s[1], c });
+    if (s[2] != null) it.push({ k: 'txt', at: s[2] + 0.02, t: c === 'c2' && d.bZero ? '0행' : '1행', tc: c === 'c2' && d.bZero ? 'sc-m' : 'sc-b' });
+    return { name, items: it.concat(extra) };
+  };
+  const bExtra = d.bSkip ? [{ k: 'hollow', a: d.bSkip, b: d.bSkip + 0.04, t: '건너뜀', side: 'r' }] : [];
+  let lock = [{ k: 'hollow', a: 0.02, b: 0.98, t: '락 없음' }];
+  if (d.lock) {
+    lock = d.lock.map(([a, b], i) => ({ a, b, c: i ? 'c2' : 'c1', min: 5 }));
+    if (d.hold) lock.push({ k: 'hatch', a: d.lock[0][1], b: 1, t: '5초까지 쥠 →' });
+  }
+  $('v5b').innerHTML = lanesSvg({ t0: 0, t1: 1, ticks: [0, 0.25, 0.5, 0.75, 1], fmt: secFmt, label: '금방 끝나는 보고 작업, B만 0.5초 늦게 깰 때의 시간 줄',
+    rows: [row('서버 A', 'c1', d.A), row('서버 B', 'c2', d.B, bExtra), { name: 'DB 락', items: lock }],
+    foot: [`보고 행 <tspan class="${d.rows > 1 ? 'sc-badtx' : 'sc-oktx'}">${d.rows}${d.rows > 1 ? ' ×' : ' ✓'}</tspan>`] });
+  $('v5bn').innerHTML = d.say;
+});
+
+/* ── 6장 ── */
+segView('#s6', (v) => {
+  const d = M.poollock[v];
+  const job = d.get.map((g, i) => (g ? { a: i + 0.7, b: i + 1.3, c: 'c1' } : { k: 'hollow', a: i + 0.7, b: i + 1.3 }));
+  const conn = d.stuck
+    ? [{ a: 0.7, b: 1.3, c: 'c1' }, { k: 'hatch', a: 1.3, b: 6.5, t: '웹 요청 처리 중에도 쥠' }]
+    : d.get.map((_, i) => ({ a: i + 0.7, b: i + 1.3, c: 'c1' }));
+  const rel = d.rel.map((r, i) => ({ k: r ? 'ok' : 'x', at: i + 1 }));
+  $('v6').innerHTML = lanesSvg({ t0: 0.5, t1: 6.5, ticks: [1, 2, 3, 4, 5, 6], fmt: (k) => `${k}회`, unit: '회차',
+    label: 'GET_LOCK을 잡고 놓는 회차마다 작업 · 연결 · 놓기 결과',
+    rows: [{ name: '작업', name2: '잡기 결과', items: job }, { name: d.conn, name2: '락이 붙은 연결', items: conn }, { name: '놓기', name2: '놓기 결과', items: rel }],
+    foot: [`20회 중 RELEASE_LOCK=1: <tspan class="${d.relOk[0] < 20 ? 'sc-badtx' : 'sc-oktx'}">${d.relOk.join(' · ')}</tspan> (3번)`,
+      `놓은 뒤에도 락이 남은 회: <tspan class="${d.left[0] ? 'sc-badtx' : 'sc-oktx'}">${d.left.join(' · ')}</tspan>`] });
+  $('v6n').innerHTML = d.say;
+});
+
+/* ── 7장 ── */
+ask(7, '30', '죽기 직전 <code>lock_until</code>까지 28초가 남아 있었어요. 그동안 남은 서버는 매초 깨어나 건너뛰기만 했어요. 같은 상황에서 GET_LOCK은 <b>+0.84초</b>에 이어 받았어요.');
+segView('#s7', (v) => {
+  const d = M.kill[v];
+  const live = d.dead === 'A' ? 'B' : 'A';
+  const cD = d.dead === 'A' ? 'c1' : 'c2', cL = d.dead === 'A' ? 'c2' : 'c1';
+  const skips = [...(d.skips || [])];
+  /* ShedLock은 건너뜀이 30번(매초)이라 칸 하나로 묶어 그려요 */
+  const liveItems = d.skipFrom != null
+    ? [{ k: 'hollow', a: skips[0], b: d.skipTo + 0.5, t: `매초 깨어나 건너뜀 ${skips.length + Math.round(d.skipTo - d.skipFrom) + 1}번` }]
+    : skips.map((t) => ({ k: 'hollow', a: t, b: t + 0.5, min: 4, h: 12 }));
+  liveItems.push({ a: d.run[0], b: d.run[1], c: cL, t: v === 'shed' ? '' : d.runT, side: v === 'skip' ? 'r' : undefined });
+  if (v !== 'skip') liveItems.push({ k: 'mark', at: d.take, c: cL });
+  const deadItems = [{ a: -2, b: 0, c: cD, end: 'x' }, { k: 'txt', at: 3, t: `${d.done} 커밋 뒤 죽음` }];
+  const lock = v === 'skip'
+    ? [{ a: -2, b: d.free, c: cD }, { k: 'txt', at: 1.6, t: '죽은 서버의 행 락은 연결과 함께 풀림' }]
+    : v === 'shed'
+      ? [{ a: -2, b: 0, c: cD }, { k: 'hatch', a: 0, b: d.free, t: '죽은 A가 쥔 채' }, { a: d.take, b: d.run[1], c: cL }]
+      : [{ a: -2, b: d.free, c: cD }, { a: d.take, b: d.run[1], c: cL, t: 'A가 쥠', side: 'r' }];
+  const deadRow = { name: `서버 ${d.dead}`, name2: '죽임', items: deadItems };
+  const liveRow = { name: `서버 ${live}`, name2: '남음', items: liveItems };
+  const rows = (d.dead === 'A' ? [deadRow, liveRow] : [liveRow, deadRow]).concat([{ name: 'DB 락', items: lock }]);
+  $('v7').innerHTML = lanesSvg({ t0: -2, t1: 34, ticks: [0, 10, 20, 30], lines: [{ at: 0, t: 'SIGKILL' }],
+    label: '일하던 서버를 죽였을 때 남은 서버와 DB 락의 시간 줄',
+    rows,
+    foot: [`남은 서버가 이어 받음 <tspan class="${d.take > 5 ? 'sc-badtx' : 'sc-b'}">+${Kit.num(d.take, 2)}초</tspan> · 두 번 지급 <tspan class="sc-oktx">0 ✓</tspan>`] });
+  $('v7n').innerHTML = d.say;
+});
+
+/* ── 8장 ── */
+ask(8, 'less', '작업은 <b>2단계에서 사라졌어요.</b> 인터럽트도 예외도 로그도 없어요. "기다려라"를 켰더니 아예 기다리지 않았어요. 기본 설정은 9.1초를 기다려 끝 행까지 적었어요.');
+segView('#s8', (v) => {
+  const d = M.shut[v];
+  const steps = [];
+  for (let k = 1; k <= d.wrote; k++) steps.push({ a: k - 2.4, b: k - 1.6, c: 'c1', h: 14 });
+  /* 안 적힌 단계는 점선 빈 칸 하나로 묶어요 */
+  if (d.wrote < d.n) steps.push({ k: 'hollow', a: d.wrote - 1.4, b: d.n - 1.6, h: 14, t: `${d.n - d.wrote}단계` });
+  const res = d.done != null ? [{ k: 'ok', at: d.done, t: '끝 행 적음' }]
+    : [{ k: 'x', at: d.cut, t: d.cut > 1 ? `${d.wrote}단계 뒤 인터럽트` : `${d.wrote}단계에서 사라짐` }];
+  const app = d.exit > 1
+    ? [{ k: 'hatch', a: 0, b: d.exit, t: d.exit > 15 ? '작업을 기다림' : '' }, { k: 'mark', at: d.exit, c: 'quiet', t: d.exit > 15 ? '' : '작업을 기다림' }]
+    : [{ k: 'mark', at: d.exit, c: 'quiet', t: `${d.exitT}에 끝남`, tc: 'sc-badtx', side: 'r' }];
+  const lines = [{ at: 0, t: 'SIGTERM' }];
+  if (d.limit === 30) lines.push({ at: 30, t: '30초 제한' });
+  $('v8').innerHTML = lanesSvg({ t0: -2, t1: 41, ticks: [0, 10, 20, 30, 40], lines,
+    label: 'SIGTERM 뒤 작업 단계와 앱 종료의 시간 줄',
+    rows: [{ name: '작업', name2: `${d.n}단계`, items: steps }, { name: '결과', items: res }, { name: '앱', name2: '내려가는 중', items: app }],
+    foot: [`적힌 단계 <tspan class="${d.wrote < d.n ? 'sc-badtx' : 'sc-oktx'}">${d.wrote}/${d.n}</tspan> · SIGTERM 뒤 <tspan class="sc-b">${d.exitT}</tspan>에 끝남`] });
+  $('v8n').innerHTML = d.say;
+});
+
+/* ── 표 ── */
+const table = (head, rows, right = []) => '<table><thead><tr>' + head.map((h, i) => '<th' + (right.includes(i) ? ' class="r"' : '') + '>' + h + '</th>').join('') +
+  '</tr></thead><tbody>' + rows.map((r) => '<tr>' + r.map((c, i) => '<td' + (right.includes(i) ? ' class="r"' : '') + '>' + c + '</td>').join('') + '</tr>').join('') + '</tbody></table>';
+$('t8').innerHTML = table(['변형 (3번)', '적힌 단계', '끝나기'], M.shut.table, [2]);
+$('rawTables').innerHTML =
+  '<p class="small">서버 둘, 주문 100건 정산 (런북 ④)</p>' +
+  table(['막는 법 (3번)', '지급 행', '두 번 지급', '일한 서버'], [
+    ['막지 않음', '<b class="bad">200</b>', '<b class="bad">100</b>', '둘 다 100건씩'], ['(a) GET_LOCK', '100', '0', '하나'],
+    ['(b) SKIP LOCKED', '100', '0', '둘이 50건씩'], ['(c) ShedLock', '100', '0', '하나'],
+    ['ShedLock 앱 시계 · B +60초', '187 ~ 190', '87 ~ 90', '둘 다'], ['막지 않음 + 상태 조건', '100', '0', '둘 다'],
+  ], [1, 2]) +
+  '<p class="small">금방 끝나는 보고, B만 0.5초 늦게 (런북 ⑤)</p>' +
+  table(['막는 법 (3번)', '보고 행'], [['막지 않음', '<b class="bad">2</b>'], ['GET_LOCK', '<b class="bad">2</b>'], ['ShedLock lockAtLeastFor=0s', '<b class="bad">2</b>'], ['ShedLock lockAtLeastFor=5s', '1'], ['막지 않음 + UNIQUE(day)', '1']], [1]) +
+  '<p class="small">일하던 서버를 죽이면 (런북 ⑥)</p>' +
+  table(['막는 법 (3번)', '락 풀림', '이어 받음'], [['(a) GET_LOCK', '+17 ~ 23ms', '+837 ~ 859ms'], ['(b) SKIP LOCKED', '연결 정리 +19 ~ 20ms', '+609 ~ 620ms'], ['(c) ShedLock', '<b class="bad">+28.0 ~ 28.1초</b>', '<b class="bad">+28.8초</b>']], [1, 2]) +
+  '<p class="small">3초 작업을 1초마다, 10초 동안 (런북 ②)</p>' +
+  table(['거는 법 (3번)', '시작', '간격', '같이 최대'], [
+    ['fixedRate', '4번', '3,005 ~ 3,018ms', '1'], ['fixedDelay', '3번', '4,011 ~ 4,023ms', '1'], ['cron', '3번', '3,983 ~ 4,003ms', '1'],
+    ['fixedRate + @Async', '10번', '991 ~ 1,008ms', '4'], ['fixedRate + 가상 스레드', '10번', '993 ~ 1,005ms', '4'],
+    ['cron + 가상 스레드', '10번', '985 ~ 1,008ms', '4'], ['fixedDelay + 가상 스레드', '3번', '4,014 ~ 4,025ms', '1'],
+  ], [1, 3]);
+</script>
+</body>
+</html>
