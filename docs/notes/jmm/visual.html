@@ -6,7 +6,7 @@
 <title>두 스레드가 같은 변수를 볼 때 — 재배치 · happens-before · 안전한 공개</title>
 <link rel="stylesheet" href="../../visual-kit/kit.css">
 <style>
-  /* 이 페이지 고유: 스레드 · 쓰기 대기열 · 설정 격자 · 시간 줄 (SVG, viewBox 폭 360) */
+  /* 이 페이지 고유: 스레드 · 쓰기 대기열 · 설정 격자 · 시간 줄 (SVG, viewBox 폭 320 — 폰 그림 칸 약 312px에 거의 1:1, SPEC 8-2) */
   .jm-svg { display: block; width: 100%; height: auto; }
   .jm-svg text { font-size: 13px; }
   .jm-svg .jm-s { font-size: 12px; }
@@ -118,7 +118,7 @@ y = 1;  r.r2 = x;</pre>
 </table>
 <p class="small muted">ARM(애플 실리콘 맥, AWS Graviton 등)은 넷 다 바꿀 수 있어요. 이 노트는 x86에서만 쟀어요.</p>
 
-<h3><span class="step">질문</span>약속을 바꿔 보면</h3>
+<h3><span class="step">비교</span>약속을 바꿔 보면</h3>
 <p>두 가지로 바꿔 봤어요. <b>release · acquire</b>는 <code>VarHandle</code>(필드 하나를 가리키는 손잡이)로 쓰는 약한 약속이에요. release 쓰기는 "앞에서 한 일이 이 쓰기 뒤로 못 가요", acquire 읽기는 "뒤에서 할 일이 이 읽기 앞으로 못 와요"예요. <b>volatile</b>은 <code>x</code>, <code>y</code>를 <code>volatile int</code>로 바꾼 판이에요.</p>
 <pre>// AcquireRelease (b도 같은 모양)
 X.setRelease(this, 1);
@@ -126,13 +126,7 @@ r.r1 = (int) Y.getAcquire(this);
 
 // Volatile
 volatile int x, y;</pre>
-<p><code>Plain</code> · <code>AcquireRelease</code> · <code>Volatile</code> 중 <code>(0, 0)</code>이 0이 되는 건 무엇일까요?</p>
-<div class="choices" id="p3">
-  <button data-v="both">AcquireRelease와 Volatile 둘 다</button>
-  <button data-v="vol">Volatile만</button>
-  <button data-v="none">셋 다 남아요</button>
-</div>
-<p class="readout" id="p3n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><code>Plain</code> · <code>AcquireRelease</code> · <code>Volatile</code> 중 <code>(0, 0)</code>이 0이 되는 건 무엇일까요? 한번 생각해 보고 단추를 눌러요.</p>
 <p><button class="primary" id="sbShow">세 가지 돌려 보기</button></p>
 <figure>
   <div id="sbBars"></div>
@@ -156,12 +150,7 @@ Y.getAcquire()
 </details>
 
 <h3><span class="step">해 볼 거리</span>(1, 1)은 왜 늘었을까요?</h3>
-<p>1장의 <code>Plain</code>에서 <code>(1, 1)</code>은 0.01%도 안 됐어요. 그런데 <code>Volatile</code>에서는 <b>1.16%</b>예요 <span class="tag real">실측 · 2회차</span>. 아래는 두 판이 <b>겹친</b> 경우, 즉 두 스레드가 둘 다 쓰기를 마친 뒤 읽는 경우예요. 단추로 바꿔 가며 넘겨 봐요.</p>
-<div class="choices" id="p4">
-  <button data-v="more">volatile이 두 스레드를 더 자주 겹치게 해서요</button>
-  <button data-v="same">겹친 판이 Plain에선 (0, 0)이, volatile에선 (1, 1)이 돼서요</button>
-</div>
-<p class="readout" id="p4n">하나를 골라 두고, 아래 그림을 넘겨 봐요.</p>
+<p>1장의 <code>Plain</code>에서 <code>(1, 1)</code>은 0.01%도 안 됐어요. 그런데 <code>Volatile</code>에서는 <b>1.16%</b>예요 <span class="tag real">실측 · 2회차</span>. 아래는 두 판이 <b>겹친</b> 경우, 즉 두 스레드가 둘 다 쓰기를 마친 뒤 읽는 경우예요. 왜 늘었을지 생각해 보고, 단추로 바꿔 가며 넘겨 봐요.</p>
 <figure id="sb2Fig">
   <div class="seg" id="sb2Seg">
     <button data-v="plain" aria-pressed="true">Plain</button>
@@ -230,13 +219,8 @@ r.r1 = rd;
 r.r2 = data;</pre>
 <p>컴파일러만 묶었는데 읽는 쪽 C2 열이 비었어요. 읽는 쪽 재배치의 원인은 <b>JIT(C2)</b>예요. <code>ready</code>와 <code>data</code>는 다른 변수라서, 혼자 도는 프로그램이라면 어느 쪽을 먼저 읽어도 결과가 같아요. C2는 그 자유를 썼어요. 쓰는 쪽에 <code>storeStoreFence()</code>까지 넣은 "양쪽 펜스"는 두 번 모두 0이었어요. <a href="../basics/06-concurrency.md#8-2-왜">기초 06 8-2절</a>에서 JIT가 <code>stop</code>을 한 번만 읽은 것과 뿌리가 같아요. <b>한 스레드만 본다면 맞는 최적화</b>예요.</p>
 
-<h3><span class="step">질문</span>깃발을 volatile로</h3>
-<p><code>ready</code> 하나만 <code>volatile int</code>로 바꿨어요. <code>data</code>는 그대로 일반 필드예요(<code>VolatileReady</code>). <code>data</code>에는 아무것도 안 붙였는데, <code>(1, 0)</code>은 어떻게 될까요?</p>
-<div class="choices" id="p6">
-  <button data-v="zero">0이에요 — 데이터까지 지켜져요</button>
-  <button data-v="c2">Plain처럼 C2 열에서 나와요 — data엔 안 붙였으니까요</button>
-</div>
-<p class="readout" id="p6n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<h3><span class="step">비교</span>깃발을 volatile로</h3>
+<p><code>ready</code> 하나만 <code>volatile int</code>로 바꿨어요. <code>data</code>는 그대로 일반 필드예요(<code>VolatileReady</code>). <code>data</code>에는 아무것도 안 붙였는데, <code>(1, 0)</code>은 어떻게 될까요? 같은 격자로 봐요.</p>
 <figure>
   <div class="seg" id="gbSeg">
     <button data-v="VolatileReady" aria-pressed="true">깃발 volatile</button>
@@ -307,7 +291,7 @@ x++;
   <div id="tlSvg"></div>
   <figcaption><span class="tag fig">그림</span> 노란 띠가 A의 덩어리 안, 남이 끼어들 수 있는 틈이에요. 시간 길이는 그림용이에요.</figcaption>
 </figure>
-<h3><span class="step">질문</span>"없으면 만든다"</h3>
+<h3><span class="step">비교</span>"없으면 만든다"</h3>
 <p>싱글톤 빈 안의 지연 초기화도 같은 덩어리 문제예요. 위 그림에서 "없으면 만든다"를 눌러 보면 모양이 같아요.</p>
 <pre>Config cache;
 
@@ -316,12 +300,7 @@ Config get() {
     cache = new Config(); // ②
   return cache;
 }</pre>
-<p>①에서 확인하고 ②에서 행동해요. 만든 스레드가 자기 필드에 표시만 하게 해서(<code>PlainFlag</code>) 두 스레드로 돌렸어요. 두 요청이 동시에 처음 <code>get()</code>을 부르면, 두 번 만드는 일은 얼마나 자주 있을까요?</p>
-<div class="choices" id="p8">
-  <button data-v="small">1% 안팎이에요 — ++와 비슷하게</button>
-  <button data-v="more">그보다 훨씬 많아요</button>
-</div>
-<p class="readout" id="p8n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p>①에서 확인하고 ②에서 행동해요. 만든 스레드가 자기 필드에 표시만 하게 해서(<code>PlainFlag</code>) 두 스레드로 돌렸어요. 두 요청이 동시에 처음 <code>get()</code>을 부르면, 두 번 만드는 일은 얼마나 자주 있을까요? <code>++</code>의 1.2%와 견줘 봐요.</p>
 <p><button class="primary" id="lazyShow">두 번 돌려 보기</button></p>
 <figure>
   <div id="lazyBars"></div>
@@ -496,8 +475,9 @@ const $ = (id) => document.getElementById(id);
 $('envNote').textContent = M.env;
 const pct2 = (r) => (r[0] === r[1] ? r[0].toFixed(2) : r[0].toFixed(2) + ' ~ ' + r[1].toFixed(2)) + '%';
 
-/* ── 공통 SVG 도우미 (viewBox 폭 360) ── */
-const svg = (h, body, label) => `<svg class="jm-svg" viewBox="0 0 360 ${h}" role="img" aria-label="${label}">${body}</svg>`;
+/* ── 공통 SVG 도우미 (viewBox 폭 320, 글자는 12px 이상) ── */
+const VW = 320;
+const svg = (h, body, label) => `<svg class="jm-svg" viewBox="0 0 ${VW} ${h}" role="img" aria-label="${label}">${body}</svg>`;
 const T = (x, y, s, cls = '', anchor = '') => `<text x="${x}" y="${y}"${anchor ? ` text-anchor="${anchor}"` : ''}${cls ? ` class="${cls}"` : ''}>${s}</text>`;
 const R = (x, y, w, h, cls, rx = 6) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}" class="${cls}"/>`;
 const ARROW = '<defs><marker id="jmArr" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path class="f-muted" d="M0 0 L8 4 L0 8 z"/></marker></defs>';
@@ -525,17 +505,18 @@ const ROUND = [
 ];
 function drawRound(i) {
   const st = ROUND[i];
-  let s = R(60.5, 2.5, 239, 50, 'jm-box', 10);
-  s += T(180, 19, '공유 객체 · 판마다 새로', 'jm-s f-muted', 'middle');
-  [['x', 80], ['y', 190]].forEach(([n, x], k) => {
+  let s = R(40.5, 2.5, 239, 50, 'jm-box', 10);
+  s += T(160, 19, '공유 객체 · 판마다 새로', 'jm-s f-muted', 'middle');
+  [['x', 60], ['y', 170]].forEach(([n, x], k) => {
     s += R(x, 26, 90, 20, 'jm-frame', 5);
     s += T(x + 45, 41, `${n} = ${st.mem[k]}`, `jm-mono ${st.mem[k] ? 'jm-b' : ''}`, 'middle');
   });
-  s += threadBox(0, 64, 172, '스레드 a', 'f-c1', ['x = 1;', 'r1 = y;'], st.ha, st.r1);
-  s += threadBox(188, 64, 172, '스레드 b', 'f-c2', ['y = 1;', 'r2 = x;'], st.hb, st.r2);
+  s += threadBox(0, 64, 152, '스레드 a', 'f-c1', ['x = 1;', 'r1 = y;'], st.ha, st.r1);
+  s += threadBox(168, 64, 152, '스레드 b', 'f-c2', ['y = 1;', 'r2 = x;'], st.hb, st.r2);
   const res = `(${st.r1 ?? '?'}, ${st.r2 ?? '?'})`;
-  s += T(180, 176, `이번 판의 결과 (r1, r2) = ${res}${st.done ? ' → 그 칸에 +1' : ''}`, st.done ? 'jm-b' : 'f-muted', 'middle');
-  $('roundSvg').innerHTML = svg(186, s, '스레드 a와 b가 각자 1을 쓰고 상대 변수를 읽는 한 판이에요');
+  s += T(160, 176, `이번 판의 결과 (r1, r2) = ${res}`, st.done ? 'jm-b' : 'f-muted', 'middle');
+  if (st.done) s += T(160, 198, '→ 그 칸에 +1', 'jm-b', 'middle');
+  $('roundSvg').innerHTML = svg(206, s, '스레드 a와 b가 각자 1을 쓰고 상대 변수를 읽는 한 판이에요');
   $('roundNote').textContent = st.note;
 }
 new Kit.Stepper('#roundFig', { steps: ROUND.length, onStep: drawRound, auto: 1600 });
@@ -545,12 +526,12 @@ const q1 = Kit.predict('#p1', { answer: 'some', note: '#p1n', picked: '좋아요
 function drawBoard(shown) {
   let s = T(0, 12, '결과 칸 (r1, r2)', 'jm-s f-muted');
   M.board.forEach((c, i) => {
-    const x = i * 92, y = 22;
-    s += R(x + 1, y, 82, 70, c.hot && shown ? 'jm-frame' : 'jm-box', 8);
-    if (c.hot && shown) s += R(x + 1, y, 82, 70, 'jm-dash', 8);
-    s += T(x + 42, y + 22, `(${c.id})`, 'jm-mono jm-b', 'middle');
-    s += T(x + 42, y + 46, shown ? c.freq : '?', `jm-b ${c.hot && shown ? 'f-bad' : shown ? '' : 'jm-qt'}`, 'middle');
-    s += T(x + 42, y + 63, shown ? c.exp.replace('눈여겨볼 결과', '눈여겨볼') : '', 'jm-s f-muted', 'middle');
+    const x = i * 82, y = 22;
+    s += R(x + 1, y, 74, 70, c.hot && shown ? 'jm-frame' : 'jm-box', 8);
+    if (c.hot && shown) s += R(x + 1, y, 74, 70, 'jm-dash', 8);
+    s += T(x + 38, y + 22, `(${c.id})`, 'jm-mono jm-b', 'middle');
+    s += T(x + 38, y + 46, shown ? c.freq : '?', `jm-b ${c.hot && shown ? 'f-bad' : shown ? '' : 'jm-qt'}`, 'middle');
+    s += T(x + 38, y + 63, shown ? c.exp.replace('눈여겨볼 결과', '눈여겨볼') : '', 'jm-s f-muted', 'middle');
   });
   $('boardSvg').innerHTML = svg(96, s, shown
     ? '(0, 0) 1.00%, (0, 1) 49.61%, (1, 0) 49.38%, (1, 1) 0.01% 미만이에요'
@@ -589,22 +570,22 @@ const SB = {
 function drawSB(el, noteEl, mode, i) {
   const st = SB[mode][i];
   let s = ARROW;
-  s += threadBox(0, 2, 172, '코어 A · 스레드 a', 'f-c1', ['x = 1;', 'r1 = y;'], st.ha || [], st.r1);
-  s += threadBox(188, 2, 172, '코어 B · 스레드 b', 'f-c2', ['y = 1;', 'r2 = x;'], st.hb || [], st.r2);
-  [[0, st.qa, st.flushA, st.waitA, 'A', 'f-c1'], [188, st.qb, st.flushB, st.waitB, 'B', 'f-c2']].forEach(([x, item, flush, wait, n, cls]) => {
-    s += T(x + 16, 112, `${n}의 쓰기 대기열`, 'jm-s f-muted');
-    s += R(x + 16, 120, 140, 26, 'jm-slot', 5);
-    s += R(x + 16, 152, 140, 26, 'jm-slot', 5);
-    if (wait) s += T(x + 86, 138, '비울 때까지 기다려요', 'jm-s f-wait', 'middle');
+  s += threadBox(0, 2, 152, '코어 A · 스레드 a', 'f-c1', ['x = 1;', 'r1 = y;'], st.ha || [], st.r1);
+  s += threadBox(168, 2, 152, '코어 B · 스레드 b', 'f-c2', ['y = 1;', 'r2 = x;'], st.hb || [], st.r2);
+  [[0, st.qa, st.flushA, st.waitA, 'A', 'f-c1'], [168, st.qb, st.flushB, st.waitB, 'B', 'f-c2']].forEach(([x, item, flush, wait, n, cls]) => {
+    s += T(x + 12, 112, `${n}의 쓰기 대기열`, 'jm-s f-muted');
+    s += R(x + 12, 120, 128, 26, 'jm-slot', 5);
+    s += R(x + 12, 152, 128, 26, 'jm-slot', 5);
+    if (wait) s += T(x + 76, 138, '비우고 기다려요', 'jm-s f-wait', 'middle');
     if (item) {
-      s += R(x + 16, 152, 140, 26, cls, 5);
-      s += T(x + 86, 170, item, 'jm-mono jm-b f-surface', 'middle');
+      s += R(x + 12, 152, 128, 26, cls, 5);
+      s += T(x + 76, 170, item, 'jm-mono jm-b f-surface', 'middle');
     }
-    s += `<line x1="${x + 86}" y1="182" x2="${x + 86}" y2="208" class="jm-arrow${flush ? ' on' : ''}" marker-end="url(#jmArr)"/>`;
+    s += `<line x1="${x + 76}" y1="182" x2="${x + 76}" y2="208" class="jm-arrow${flush ? ' on' : ''}" marker-end="url(#jmArr)"/>`;
   });
-  s += R(0.5, 212.5, 359, 54, 'jm-box', 10);
-  s += T(180, 229, '캐시 — 모든 코어가 보는 곳', 'jm-s f-muted', 'middle');
-  [['x', 36], ['y', 224]].forEach(([n, x], k) => {
+  s += R(0.5, 212.5, 319, 54, 'jm-box', 10);
+  s += T(160, 229, '캐시 — 모든 코어가 보는 곳', 'jm-s f-muted', 'middle');
+  [['x', 26], ['y', 194]].forEach(([n, x], k) => {
     s += R(x, 238, 100, 22, 'jm-frame', 5);
     if (st.read === k) s += R(x - 2, 236, 104, 26, 'jm-ring', 6);
     s += T(x + 50, 254, `${n} = ${st.mem[k]}`, `jm-mono ${st.mem[k] ? 'jm-b' : ''}`, 'middle');
@@ -617,7 +598,8 @@ function drawSB(el, noteEl, mode, i) {
 new Kit.Stepper('#sbFig', { steps: SB.plain.length, onStep: (i) => drawSB('sbSvg', 'sbNote', 'plain', i), auto: 1800 });
 
 /* ── 2장: 세 가지 약속 ── */
-const q3 = Kit.predict('#p3', { answer: 'vol', note: '#p3n', picked: '좋아요. 아래 단추로 돌려 봐요.' });
+/* 예측 없이 공개만 하는 카드 (예측은 장마다 하나, SPEC 1-1) */
+const show = (id, html) => { document.querySelector(id + ' [data-verdict]').innerHTML = html; Kit.reveal(id); };
 const zeroRows = (hide) => [
   ['Plain', '일반 필드', M.zero.Plain, 'bad'],
   ['AcquireRelease', 'release 쓰기 · acquire 읽기', M.zero.AcquireRelease, 'wait'],
@@ -630,17 +612,16 @@ const zeroRows = (hide) => [
 const sbBars = Kit.bars('#sbBars', zeroRows(true), { max: 1.2 });
 $('sbShow').addEventListener('click', () => {
   sbBars.update(zeroRows(false));
-  q3.reveal('#r3', 'release · acquire는 절반쯤 줄었지만 <b>사라지지 않았어요</b>. <code>volatile</code>만 0이에요.');
+  show('#r3', 'release · acquire는 절반쯤 줄었지만 <b>사라지지 않았어요</b>. <code>volatile</code>만 0이에요.');
 });
 $('sbConfTable').innerHTML = '<table><thead><tr><th>설정</th><th class="r">Plain</th><th class="r">AcquireRelease</th></tr></thead><tbody>'
   + M.sbConf.map((r) => `<tr><td>${r[0]}</td><td class="r">${r[1]}</td><td class="r">${r[2]}</td></tr>`).join('') + '</tbody></table>';
 
 /* ── 2장: (1, 1) 해 볼 거리 ── */
-const q4 = Kit.predict('#p4', { answer: 'same', note: '#p4n', picked: '좋아요. 그림을 넘겨 본 뒤 답을 확인해요.' });
 let sb2Mode = 'plain';
 const sb2 = new Kit.Stepper('#sb2Fig', { steps: SB.plain.length, onStep: (i) => drawSB('sb2Svg', 'sb2Note', sb2Mode, i), auto: 1800 });
 Kit.seg('#sb2Seg', { onChange: (v) => { sb2Mode = v; sb2.reset(); drawSB('sb2Svg', 'sb2Note', sb2Mode, 0); } });
-$('p4Show').addEventListener('click', () => q4.reveal('#r4',
+$('p4Show').addEventListener('click', () => show('#r4',
   `<code>(1, 1)</code>은 두 판이 <b>겹쳐서</b> 둘 다 쓰기를 마친 뒤 읽은 경우예요. <code>Plain</code>에서는 그렇게 겹친 판에서 두 쓰기가 아직 대기열에 있어, <code>(1, 1)</code> 대신 <code>(0, 0)</code>이 됐어요. <code>Volatile</code>은 대기열을 비운 뒤 읽으니 겹친 판이 그대로 <code>(1, 1)</code>로 나와요. <code>Plain</code>의 <code>(0, 0)</code>(약 1%)과 <code>Volatile</code>의 <code>(1, 1)</code>(${M.oneOne.vol})이 비슷한 크기인 것도 그래서로 봐요.`));
 $('oneOneInterp').innerHTML = `비슷해요. 인터프리터끼리 설정에서는 <code>Plain</code>의 <code>(0, 0)</code>이 ${M.oneOne.interpPlain00}, <code>Volatile</code>의 <code>(1, 1)</code>이 ${M.oneOne.interpVol11}예요. 1장의 "동시 출발"과 "<code>(1, 1)</code>이 드물다"는 이렇게 이어져요. <span class="tag real">실측</span>`;
 
@@ -652,14 +633,14 @@ const runsOf = (test, w, r, stress) => {
   return d.cells[`${KIND[w]}/${KIND[r]}${stress ? 's' : ''}`] || Array(n).fill(0);
 };
 function drawGrid(el, test, hidden) {
-  const LX = 80, CW = 93, Y0 = 44, RH = 66;
+  const LX = 74, CW = 82, Y0 = 44, RH = 66;
   let s = T(LX + 2, 12, '읽는 쪽(reader) →', 'jm-s f-muted');
   s += T(0, 34, '쓰는 쪽 ↓', 'jm-s f-muted');
   KIND_NAME.forEach((nm, c) => { s += T(LX + c * CW + CW / 2, 34, nm, 'jm-b', 'middle'); });
   if (!hidden && (test === 'Plain' || test === 'VolatileData')) s += R(LX + 2 * CW, 20, CW, Y0 - 20 + 3 * RH + 2, 'jm-dash', 8);
   for (let w = 0; w < 3; w++) {
     const y = Y0 + w * RH;
-    s += T(0, y + 36, KIND_NAME[w], 'jm-b');
+    s += T(0, y + 36, KIND_NAME[w], 'jm-s jm-b');
     for (let r = 0; r < 3; r++) {
       const x = LX + r * CW + 3, cx = x + (CW - 6) / 2;
       s += R(x, y + 2, CW - 6, RH - 6, 'jm-box', 7);
@@ -667,7 +648,7 @@ function drawGrid(el, test, hidden) {
       const rows = [[false, y + 22]];
       if (w === 2 || r === 2) rows.push([true, y + 46]);
       rows.forEach(([stress, dy]) => {
-        const runs = runsOf(test, w, r, stress), n = runs.length, gap = 13, x0 = cx - (n - 1) * gap / 2 + (stress ? 4 : 0);
+        const runs = runsOf(test, w, r, stress), n = runs.length, gap = 12, x0 = cx - (n - 1) * gap / 2 + (stress ? 4 : 0);
         if (stress) s += T(x0 - 10, dy + 4, 's', 'jm-s f-muted', 'end');
         runs.forEach((v, k) => {
           s += v ? `<circle cx="${x0 + k * gap}" cy="${dy}" r="5" class="f-bad"/>` : `<circle cx="${x0 + k * gap}" cy="${dy}" r="4.3" class="jm-dot0"/>`;
@@ -677,9 +658,9 @@ function drawGrid(el, test, hidden) {
   }
   const ly = Y0 + 3 * RH + 22;
   s += `<circle cx="6" cy="${ly - 4}" r="5" class="f-bad"/>` + T(16, ly, '(1, 0)이 나온 회차', 'jm-s');
-  s += `<circle cx="146" cy="${ly - 4}" r="4.3" class="jm-dot0"/>` + T(156, ly, '0건인 회차', 'jm-s');
-  s += T(236, ly, 's = stress 설정', 'jm-s');
-  $(el).innerHTML = svg(ly + 6, s, hidden ? '컴파일 설정 격자가 아직 비어 있어요' : GRID_LABEL[test]);
+  s += `<circle cx="160" cy="${ly - 4}" r="4.3" class="jm-dot0"/>` + T(170, ly, '0건인 회차', 'jm-s');
+  s += T(0, ly + 20, 's 줄 = stress 설정(C2 배치를 일부러 흔든 설정)', 'jm-s');
+  $(el).innerHTML = svg(ly + 26, s, hidden ? '컴파일 설정 격자가 아직 비어 있어요' : GRID_LABEL[test]);
 }
 const GRID_NOTE = {
   Plain: '다섯 번 모두, 찬 점은 읽는 쪽이 C2인 열(점선)에만 있어요. 그 열의 빈 점은 모두 stress 칸이에요. 전체로는 약 0.01%예요.',
@@ -714,11 +695,10 @@ $('gaShow').addEventListener('click', () => {
   ga.show();
   q5.reveal('#r5', `다섯 번 모두 나왔어요(전체의 약 0.01%). 그런데 설정별로 나눠 보면 모양이 뚜렷해요. 다섯 번 모두 <b>읽는 쪽이 C2로 컴파일된 설정에서만</b> 나왔어요.`);
 });
-const q6 = Kit.predict('#p6', { answer: 'zero', note: '#p6n', picked: '좋아요. 격자 위 단추로 돌려 봐요.' });
 const gb = gridView('gbSvg', 'gbNote', '#gbSeg', 'VolatileReady');
 $('gbShow').addEventListener('click', () => {
   gb.show();
-  q6.reveal('#r6', '깃발 하나에만 <code>volatile</code>을 붙여도 데이터까지 지켜져요. 격자의 다른 단추 둘("깃발 먼저", "데이터 volatile")도 눌러 보고 아래 규칙과 맞춰 봐요.');
+  show('#r6', '깃발 하나에만 <code>volatile</code>을 붙여도 데이터까지 지켜져요. 격자의 다른 단추 둘("깃발 먼저", "데이터 volatile")도 눌러 보고 아래 규칙과 맞춰 봐요.');
 });
 
 /* ── 4장: 시간 줄 ── */
@@ -733,18 +713,18 @@ const TL = {
     end: '둘 다 비어 있는 걸 봤어요. 두 번 만들었어요', label: '두 스레드가 둘 다 cache가 비어 있는 걸 보고 각자 객체를 만들어요' },
 };
 function drawTL(v) {
-  const d = TL[v], X = (t) => 44 + t;
-  let s = R(X(d.band[0]), 18, d.band[1] - d.band[0], 92, 'jm-band', 4);
+  const d = TL[v], X = (t) => 36 + t * 0.94;
+  let s = R(X(d.band[0]), 18, X(d.band[1]) - X(d.band[0]), 92, 'jm-band', 4);
   s += T(X(d.band[0]) + 4, 12, d.bandLabel, 'jm-s f-muted');
   d.rows.forEach(([name, cls, segs], k) => {
     const y = 26 + k * 44;
     s += T(0, y + 19, name, `jm-b ${cls}`);
     segs.forEach(([a, b, lab, solid]) => {
-      s += R(X(a) + 1, y, b - a - 2, 28, solid ? cls : 'jm-frame', 5);
+      s += R(X(a) + 1, y, X(b) - X(a) - 2, 28, solid ? cls : 'jm-frame', 5);
       s += T(X((a + b) / 2), y + 19, lab, `jm-s ${solid ? 'jm-b f-surface' : ''}`, 'middle');
     });
   });
-  s += T(180, 134, d.end, 'jm-b', 'middle');
+  s += T(160, 134, d.end, 'jm-b', 'middle');
   $('tlSvg').innerHTML = svg(142, s, d.label);
 }
 Kit.seg('#tlSeg', { onChange: drawTL });
@@ -765,11 +745,10 @@ $('lostShow').addEventListener('click', () => {
   lostBars.update(rangeRows(LOST, false));
   q7.reveal('#r7', '<code>volatile</code>이어도 1.2%가 새요. 일반 필드와 같은 숫자대예요. <code>Atomic</code>만 0이에요. 기초 06 2절에서 스레드 4개가 100만 번씩 더했더니 400만이 아니라 111만이었던 것과 같은 문제가 스레드 둘, 한 번씩으로 줄어든 모양이에요.');
 });
-const q8 = Kit.predict('#p8', { answer: 'more', note: '#p8n', picked: '좋아요. 아래 단추로 돌려 봐요.' });
 $('lazyShow').addEventListener('click', () => {
   document.querySelector('#lazyBars').innerHTML = '';
   Kit.bars('#lazyBars', rangeRows(LAZY, false), { max: 18, ref: { value: M.lost.Volatile[0], label: '++ · 1.2%' } });
-  q8.reveal('#r8', '열두 판에 한 번꼴이에요. 그중 대부분은 두 요청이 <b>서로 다른 객체</b>를 받은 경우예요. 공유 카운터로 센 <code>Plain</code>은 두 배쯤인데, 틈 안에서 카운터를 올리는 일이 틈을 넓힌 것으로 봐요. <code>synchronized</code>는 0이에요.');
+  show('#r8', '열두 판에 한 번꼴이에요. 그중 대부분은 두 요청이 <b>서로 다른 객체</b>를 받은 경우예요. 공유 카운터로 센 <code>Plain</code>은 두 배쯤인데, 틈 안에서 카운터를 올리는 일이 틈을 넓힌 것으로 봐요. <code>synchronized</code>는 0이에요.');
 });
 
 /* ── 5장: 세 결과 ── */
@@ -777,12 +756,12 @@ $('lazyShow').addEventListener('click', () => {
   const box = [['-1', '아직 안', '걸렸어요', ''], ['0', '객체는 보이는데', '값이 비었어요', 'bad'], ['42', '다 보여요', '', '']];
   let s = '';
   box.forEach(([v, a, b, k], i) => {
-    const x = i * 124;
-    s += R(x + 0.5, 2.5, 111, 100, 'jm-box', 10);
-    if (k) s += R(x + 0.5, 2.5, 111, 100, 'jm-dash', 10);
-    s += T(x + 56, 40, v, `jm-lg jm-mono jm-b ${k ? 'f-bad' : ''}`, 'middle');
-    s += T(x + 56, 68, a, 'jm-s', 'middle');
-    if (b) s += T(x + 56, 86, b, 'jm-s', 'middle');
+    const x = i * 110;
+    s += R(x + 0.5, 2.5, 99, 100, 'jm-box', 10);
+    if (k) s += R(x + 0.5, 2.5, 99, 100, 'jm-dash', 10);
+    s += T(x + 50, 40, v, `jm-lg jm-mono jm-b ${k ? 'f-bad' : ''}`, 'middle');
+    s += T(x + 50, 68, a, 'jm-s', 'middle');
+    if (b) s += T(x + 50, 86, b, 'jm-s', 'middle');
   });
   $('pubSvg').innerHTML = svg(106, s, '읽는 스레드의 결과는 -1(아직 안 걸림), 0(객체는 보이는데 값이 비었음), 42(다 보임) 셋이에요');
 })();
