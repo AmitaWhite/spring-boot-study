@@ -579,7 +579,7 @@ PR에서 이런 코드를 보면 물어볼 것.
 - [review.md](review.md) — 검토 셋과 확인 실험, 뒤집힌 것
 - 실험 코드: [`src/tcp/java/com/example/demo/notes/tcp/`](../../../src/tcp/java/com/example/demo/notes/tcp/README.md)
 - 관련: [스레드 모델 4 · 5절](../thread-model/concept.md#5-acceptcount까지-차면--os-커널이-하는-일) — Tomcat의 대기열 셋과 맥의 accept 대기열 · [기초 04](../basics/04-network.md) — handshake · TIME_WAIT · 백로그
-- 부모 노트의 [12-3절](../resilience/concept.md#12-3-이-노트가-확인하지-못한-것--다음-실험) "임시 포트 고갈" · "Linux 수치"를 이 노트가 맡았다
+- 부모 노트의 [「이 노트가 확인하지 못한 것」](../resilience/concept.md#이-노트가-확인하지-못한-것) "임시 포트 고갈" · "Linux 수치"를 이 노트가 맡았다
 
 **이전 / 다음** (줄기 순서)
 
