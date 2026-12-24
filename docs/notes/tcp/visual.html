@@ -1,0 +1,666 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TCP 연결이 느릴 때 — Nagle · TIME_WAIT · accept 대기열</title>
+<link rel="stylesheet" href="../../visual-kit/kit.css">
+<style>
+  /* 이 페이지 고유: 클라이언트 ─ 서버 두 줄 시간선 (SVG, viewBox 폭 320 — 폰 그림 칸 약 313px에 거의 1:1, SPEC 8-2) */
+  .tc-svg { display: block; width: 100%; height: auto; }
+  .tc-svg text { font-size: 13px; }
+  .tc-svg .tc-s { font-size: 12px; }
+  .tc-svg .tc-b { font-weight: 700; }
+  .tc-svg .tc-mono { font-family: var(--mono); }
+  .tc-svg .tc-qt { fill: var(--quiet-text); }
+  .tc-svg .tc-halo { paint-order: stroke; stroke: var(--surface); stroke-width: 4px; stroke-linejoin: round; }
+  .tc-svg .tc-head { fill: var(--surface-2); stroke-width: 1.5; }
+  .tc-svg .tc-life { stroke: var(--line); stroke-width: 2; }
+  .tc-svg .tc-pk { stroke-width: 1.6; fill: none; }
+  .tc-svg .tc-bold { stroke-width: 2.4; }
+  .tc-svg .tc-dash { stroke-dasharray: 4 3; }
+  .tc-svg .tc-x { stroke: var(--bad); stroke-width: 2.2; stroke-linecap: round; }
+  .tc-svg .tc-wait { fill: var(--wait); fill-opacity: .28; stroke: var(--wait); stroke-width: 1.2; }
+  .tc-svg .tc-slot { fill: none; stroke: var(--quiet); stroke-width: 1.2; }
+  .tc-svg .tc-extra { stroke-dasharray: 3 2; }
+  .tc-svg .tc-gauge { fill: var(--surface-2); stroke: var(--line); }
+  .tc-svg .tc-fillw { fill: var(--wait); fill-opacity: .55; }
+  .tc-svg .tc-brk { fill: none; stroke: var(--quiet); stroke-width: 1.4; }
+  .tc-svg .tc-ring { fill: none; stroke: var(--accent); stroke-width: 2; }
+  .tc-svg .tc-ghost { opacity: .32; }
+  .tc-svg .tc-badge { fill: var(--surface); stroke: var(--c1); stroke-width: 1.4; }
+  .tc-glyph { font-weight: 700; text-align: center; }
+</style>
+</head>
+<body>
+<main>
+
+<header class="cover">
+  <h1>TCP 연결이<br>느릴 때</h1>
+  <p class="lede">작은 쓰기 두 번이 느려지고, 포트가 남아도는 것 같은데 연결이 안 열리고, 바쁜 서버가 거절 대신 침묵해요. 셋 다 연결을 맺고 · 주고받고 · 끊는 단계에서 <b>커널이 정한 타이머와 한도</b> 때문이에요. Linux 컨테이너에서 잰 장면을 <b>클라이언트와 서버, 두 줄 시간선</b> 하나로 따라가요.</p>
+  <nav class="chips" data-auto></nav>
+  <p class="readtime" data-readtime></p>
+  <p class="small muted" id="envNote"></p>
+  <p class="small muted"><b>심화 노트</b>예요. <a href="../resilience/visual.html#pool">외부 호출과 장애 전파 visual 3장</a>(연결 재사용)에서 갈라졌어요. 먼저 읽으면 좋은 것: <a href="../resilience/concept.md#5-연결은-비싸다--keep-alive--tls--time_wait">부모 노트 5절 — keep-alive · TIME_WAIT</a> · <a href="../basics/04-network.md#5-백로그--서버가-아직-못-받은-연결">기초 04 5절 — 백로그</a> · <a href="../thread-model/concept.md#5-acceptcount까지-차면--os-커널이-하는-일">스레드 모델 5절 — 맥의 accept 대기열</a></p>
+</header>
+
+<!-- 무대 -->
+<h2 id="stage" data-short="그림 읽기"><span class="step">먼저</span>그림 하나로 따라가요</h2>
+<p>이 글의 그림은 모두 같은 틀이에요. 왼쪽 줄이 클라이언트, 오른쪽 줄이 서버이고, <b>위에서 아래로 시간</b>이 흘러요. 화살표 하나가 패킷 하나예요. 한 단계씩 넘겨 봐요.</p>
+<figure id="introFig">
+  <div id="introSvg"></div>
+  <p class="readout" id="introNote"></p>
+  <figcaption><span class="tag fig">그림</span> 연결을 맺고 요청 하나를 주고받는 모습이에요. 화살표 사이 간격은 그림용이에요.</figcaption>
+</figure>
+<div class="legend">
+  <span class="sw box c1"></span><span><b class="c1">클라이언트</b> — 연결을 거는 쪽. 화살표 색은 보낸 쪽이에요</span>
+  <span class="sw box c2"></span><span><b class="c2">서버</b> — 9090 포트에서 기다리는 쪽</span>
+  <span class="sw box wait"></span><span><b class="wait">기다림 막대</b> — 커널이 무언가를 기다리며 붙잡고 있는 시간</span>
+  <span class="tc-glyph bad">×</span><span>버려진 패킷 · ◆ 애플리케이션이 부른 함수(<code>accept()</code> · <code>close()</code>)</span>
+</div>
+<p>SYN · SYN-ACK · ACK 세 번을 <b>3-way handshake</b>라고 불러요. <span class="mark">이 인사는 커널이 혼자 끝내요.</span> 서버 애플리케이션은 다 맺어진 연결을 <b>accept 대기열</b>에서 꺼내 갈 뿐이에요. <b>ACK</b>(acknowledgment)는 "여기까지 받았다"는 확인 신호예요. 보낸 쪽은 ACK를 받아야 데이터가 도착한 줄 알아요.</p>
+<p class="small muted">실험은 컨테이너 하나 안에서 서버와 클라이언트를 같이 띄운 <b>같은 기계 안(루프백)</b> 연결이에요. 실제 네트워크라면 화살표마다 왕복 시간이 더해져요. Linux에서 잰 이유는 TCP 타이머가 운영체제마다 다르고, 컨테이너마다 네트워크 공간(netns)이 따로라 포트를 바닥내도 맥에 영향이 없어서예요. <a href="concept.md#1-왜-linux-컨테이너에서-재나">노트 1절</a></p>
+
+<!-- 1장 -->
+<h2 id="nagle" data-short="작은 쓰기 두 번"><span class="step">1장</span>작은 쓰기 두 번이면 왕복은 몇 ms일까요?</h2>
+<p>요청을 머리 100바이트와 몸 100바이트로 나눠 소켓에 <code>write</code>를 두 번 해요. 서버는 200바이트를 다 받아야 1바이트로 답해요. 이 왕복을 200번 되풀이해 가운데 값(p50)을 쟀어요(<code>Nagle.java</code>, 모드 <code>split</code>).</p>
+<pre>out.write(head);  // 100바이트
+out.write(body);  // 100바이트
+out.flush();
+in.read();        // 1바이트 답</pre>
+<p>고친 셋도 같이 쟀어요. <code>nodelay</code>는 소켓에 <code>setTcpNoDelay(true)</code>, <code>one</code>은 한 배열로 합쳐 <code>write</code> 한 번, <code>buffered</code>는 <code>BufferedOutputStream</code>에 두 번 쓰고 <code>flush()</code> 한 번이에요.</p>
+<h3><span class="step">질문</span></h3>
+<p>같은 기계 안의 연결이에요. Linux 컨테이너에서 p50은 어디쯤일까요?</p>
+<div class="choices" id="p1">
+  <button data-v="all">넷 다 0.1ms 안쪽 — 같은 기계 안이니까요</button>
+  <button data-v="two1">split · buffered만 1ms 안팎 — 둘 다 write가 두 번이니까요</button>
+  <button data-v="split">split만 수십 ms</button>
+  <button data-v="two">split · buffered 둘 다 수십 ms</button>
+</div>
+<p class="readout" id="p1n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="nagleShow">▶ 200번 주고받기</button></p>
+<div class="reveal" id="r1">
+  <div class="kicker">split · 왕복 200번의 p50 · 3회 <span class="tag real">실측</span></div>
+  <div class="big"><span class="bad">41.6 ~ 41.8ms</span></div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>무엇이 무엇을 기다렸나</h3>
+<p>단어 둘만 알면 돼요. <b>Nagle 알고리즘</b>은 보낸 쪽 규칙이에요. 앞서 보낸 데이터의 ACK가 아직 안 왔으면, 작은 조각은 바로 보내지 않고 모아 둬요. <b>지연 ACK</b>는 받은 쪽 규칙이에요. 곧 보낼 답에 얹으려고 ACK를 잠깐 미뤄요. Linux에서 이 미룸은 최소 40ms예요.</p>
+<figure id="nagleFig">
+  <div id="nagleSvg"></div>
+  <p class="readout" id="nagleNote"></p>
+  <figcaption><span class="tag fig">그림</span> 화살표 사이 간격은 그림용이에요. 두 기다림 막대가 겹친 구간이 약 40ms예요.</figcaption>
+</figure>
+<p>서로 상대가 먼저 움직이기를 기다리다가 <span class="mark">서버의 타이머가 끝을 내요.</span> 검토자가 200번을 하나씩 찍어 보니, 첫 왕복만 빨랐고 나머지 199번은 모두 40.5ms 이상이었어요 <span class="tag real">검토자 실험 · 3회</span>. 맨 아래가 40ms 타이머에 붙어 있는 거예요.</p>
+<h3><span class="step">비교</span>고치는 법 셋</h3>
+<p>같은 틀에서 하나씩 바꿔 봐요. 아래 줄의 숫자는 각 모드의 p50이에요.</p>
+<figure>
+  <div class="seg" id="fixSeg">
+    <button data-v="one" aria-pressed="true">합치기</button>
+    <button data-v="buffered">버퍼</button>
+    <button data-v="nodelay">NODELAY</button>
+  </div>
+  <div id="fixSvg"></div>
+  <p class="readout" id="fixNote"></p>
+  <figcaption><span class="tag fig">그림</span> <span class="tag real">실측 · 3회</span> 그림은 순서만, 숫자는 Linux 컨테이너에서 잰 왕복 200번의 p50이에요.</figcaption>
+</figure>
+<p>먼저 고를 것은 <b>한 번에 쓰기</b>(<code>one</code> · <code>buffered</code>)예요. 쓰기 횟수가 줄어서 시스템 호출도 줄어요. <code>TCP_NODELAY</code>는 Nagle을 꺼서 둘째 <code>write</code>도 바로 내보내요.</p>
+<details><summary>맥에서는 왜 안 느렸을까요?</summary>
+  <p>같은 <code>split</code>이 이 맥 루프백에서는 p50 0.05 ~ 0.09ms였어요 <span class="tag real">실측 · 3회</span>. 이유는 확인하지 못했어요. 그래서 이 노트의 숫자는 Linux에서 재요. 로컬에서 재현이 안 된다고 Nagle을 후보에서 지우지 않아요.</p>
+</details>
+<p class="small muted">실무에서는 — 검토자가 라이브러리 소스에서 본 <code>TCP_NODELAY</code> 기본값은 Tomcat · JDK HTTP 클라이언트 · Apache HttpClient 5 · Netty · Lettuce · MySQL Connector/J · pgjdbc 모두 켜짐이었어요(실행은 안 함). 맨 <code>java.net.Socket</code>은 꺼져 있어요. 직접 만든 소켓 코드나 누군가 끈 설정을 의심해요. 단서는 <b>요청 크기와 상관없이 40ms 남짓에 계단처럼</b> 몰리는 응답 시간이에요. <a href="concept.md#2-1-무엇이-무엇을-기다렸나">노트 2-1절</a> · <a href="concept.md#2-2-실무에서는-어디서-만나나">2-2절</a></p>
+
+<!-- 2장 -->
+<h2 id="timewait" data-short="TIME_WAIT"><span class="step">2장</span>끊은 연결의 흔적은 어느 쪽에 남을까요?</h2>
+<p>짧은 요청(1바이트 보내고 1바이트 받기)을 20,000번 보내요. 요청마다 연결을 새로 열고 닫아요(<code>Churn.java</code>). 끝나면 커널의 연결 목록에서 <b>TIME_WAIT</b> 소켓을 세요. TIME_WAIT는 끊은 연결을 바로 지우지 않고 잠시 남겨 두는 상태예요.</p>
+<h3><span class="step">질문</span></h3>
+<p>클라이언트가 먼저 닫는 판과 서버가 먼저 닫는 판을 둘 다 돌려요. TIME_WAIT는 어디에 남을까요?</p>
+<div class="choices" id="p2">
+  <button data-v="both">양쪽 모두 — 둘 다 연결을 끊었으니까요</button>
+  <button data-v="client">늘 클라이언트 쪽 — 연결을 건 쪽이니까요</button>
+  <button data-v="closer">먼저 닫은 쪽</button>
+</div>
+<p class="readout" id="p2n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="closeShow">▶ 20,000번씩 돌려 보기</button></p>
+<div class="reveal" id="r2">
+  <div class="kicker">TIME_WAIT가 남은 곳 · 3회 <span class="tag real">실측</span></div>
+  <div class="big">먼저 닫은 쪽에만</div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>끊을 때 오가는 것</h3>
+<p>끊을 때는 양쪽이 <b>FIN</b>("이제 그만 보낼게")과 ACK를 한 번씩 주고받아요. 먼저 FIN을 보낸 쪽이 마지막 ACK를 보낸 뒤 TIME_WAIT로 남아요. 먼저 닫는 쪽을 바꿔 봐요.</p>
+<figure>
+  <div class="seg" id="closeSeg">
+    <button data-v="client" aria-pressed="true">클라이언트</button>
+    <button data-v="server">서버</button>
+    <button data-v="keep">연결 재사용</button>
+  </div>
+  <div id="closeSvg"></div>
+  <p class="readout" id="closeNote"></p>
+  <figcaption><span class="tag fig">그림</span> <span class="tag real">실측 · 3회</span> 아래 줄 숫자는 20,000번 돌린 뒤 쪽을 나눠 센 TIME_WAIT예요. "60 ~ 70초"는 따로 한 번 잰 값이에요.</figcaption>
+</figure>
+<p>이 컨테이너에서 TIME_WAIT 1,000개는 <b>60 ~ 70초 사이</b>에 한꺼번에 사라졌어요 <span class="tag real">실측 · 1회, 10초마다 셈</span>. 맥은 30 ~ 35초였어요(부모 노트). 같은 TCP라도 커널마다 타이머가 달라요.</p>
+<p>그럼 서버가 먼저 닫게 바꾸면 해결일까요? TIME_WAIT가 서버로 <b>옮겨 갈</b> 뿐이고, 연결을 매번 새로 여는 비용은 그대로예요. "연결 재사용"을 눌러 보면 TIME_WAIT가 1개예요. 먼저 할 일은 <span class="mark">닫을 일을 줄이는 것, 연결 재사용</span>이에요.</p>
+<p class="small muted">20,000번 열고 닫았는데 TIME_WAIT가 20,000개가 아닌 이유는 3장에서 봐요. 실무에서는 — HTTP 클라이언트 객체를 메서드 안에서 매번 만들면 연결을 재사용하지 못해요. 빈으로 한 번 만들어 둬요. <a href="concept.md#3-1-time_wait는-어느-쪽에-남나">노트 3-1절</a> · <a href="concept.md#3-2-time_wait는-언제-사라지나">3-2절</a></p>
+
+<!-- 3장 -->
+<h2 id="ports" data-short="임시 포트"><span class="step">3장</span>포트가 바닥나면 어떻게 될까요?</h2>
+<p>클라이언트가 연결을 열 때 쓰는 포트는 커널이 <b>임시 포트</b> 범위에서 하나씩 빌려줘요. 이 컨테이너의 범위는 28,232개예요. 클라이언트가 먼저 닫으면 그 포트는 TIME_WAIT 동안 붙잡혀요. 범위를 <b>1,000개</b>로 줄여 봤어요. 바꾼 설정도, 바닥난 포트도 그 컨테이너 안에서만이에요.</p>
+<h3><span class="step">질문</span></h3>
+<p>1,000개 범위로 5,000번을 최대한 빨리 보내요. 클라이언트가 먼저 닫아요. 어떻게 될까요?</p>
+<div class="choices" id="p3">
+  <button data-v="all">5,000번 다 돼요 — 포트가 풀리길 기다리느라 느려질 뿐이에요</button>
+  <button data-v="wall">1,000번 언저리에서 예외로 멈춰요</button>
+  <button data-v="none">처음부터 안 돼요</button>
+</div>
+<p class="readout" id="p3n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="portShow">▶ 5,000번 보내 보기</button></p>
+<div class="reveal" id="r3">
+  <div class="kicker">클라이언트가 먼저 닫음 · 성공한 횟수 · 3회 <span class="tag real">실측</span></div>
+  <div class="big"><span class="bad">정확히 1,000번</span></div>
+  <p data-verdict></p>
+  <pre class="err">java.net.BindException: Cannot assign requested address</pre>
+</div>
+<h3><span class="step">장면</span>1,001번째에 무슨 일이</h3>
+<figure id="portFig">
+  <div id="portSvg"></div>
+  <p class="readout" id="portNote"></p>
+  <figcaption><span class="tag fig">그림</span> 연결 하나(열고 · 주고받고 · 닫기)를 양쪽 화살표 한 줄로 줄여 그렸어요. 줄 위 막대는 임시 포트 범위, 칠한 만큼이 TIME_WAIT에 붙잡힌 포트예요.</figcaption>
+</figure>
+<p>코드는 <code>bind</code>를 부른 적이 없는데 예외 이름이 <code>BindException</code>이에요. 연결을 열 때 커널이 빌려줄 포트를 못 찾아서 난 오류예요. 맥의 문구는 <code>Can't assign requested address</code>라서, 로그에서 찾을 때 둘 다 기억해 둬요.</p>
+<h3><span class="step">비교</span>조건을 바꾸면</h3>
+<figure>
+  <div class="seg" id="cmpSeg">
+    <button data-v="server" aria-pressed="true">서버가 닫음</button>
+    <button data-v="slow">초당 400번</button>
+    <button data-v="dest">목적지 둘</button>
+  </div>
+  <div id="cmpSvg"></div>
+  <p class="readout" id="cmpNote"></p>
+  <figcaption><span class="tag fig">그림</span> <span class="tag real">실측 · 3회</span> 셋 다 같은 결과가 세 번 나왔어요. "목적지 둘"은 범위를 100개로 더 줄였어요.</figcaption>
+</figure>
+<ul>
+  <li><b>서버가 먼저 닫으면</b> TIME_WAIT가 서버 쪽에 남아요. 서버 쪽 TIME_WAIT는 서버가 듣는 포트(9090) 하나에 붙어 있어서 임시 포트를 쓰지 않아요. 클라이언트 커널은 닫자마자 포트를 다시 빌려줘요.</li>
+  <li><b>초당 400번이면</b> 다 돼요. 이 컨테이너의 기본값 <code>tcp_tw_reuse=2</code>가 <b>루프백 연결에 한해</b> 1초 지난 TIME_WAIT 포트를 새 연결에 다시 쓰거든요. 몰아서 보낸 1,000번은 0.2초 안에 끝나 1초 지난 포트가 하나도 없었어요. 2장의 TIME_WAIT가 20,000개에 못 미친 것도 이 다시 쓰기 때문이에요.</li>
+  <li><b>목적지가 둘이면</b> 한도도 둘이에요. 연결은 (내 IP, 내 포트, 상대 IP, 상대 포트) 네 값으로 구분돼요. 네 값이 겹치지만 않으면 커널은 같은 임시 포트를 다시 빌려줘요.</li>
+</ul>
+<h3><span class="step">직접 해 보기</span>목적지 하나에 초당 몇 개까지</h3>
+<p>루프백이 아니면 <code>tcp_tw_reuse=2</code>의 다시 쓰기가 없어요. 클라이언트와 서버가 다른 기계인 운영 환경이 그쪽이에요. 그때는 이렇게 어림해요.</p>
+<p class="sentence">임시 포트 <span class="knob" id="kPorts" data-values="1000,16384,28232" data-label="임시 포트 수">28,232</span>개를 TIME_WAIT <span class="knob" id="kSec" data-values="30,60" data-label="TIME_WAIT 초">60</span>초 동안 붙잡으면, 목적지 하나에 초당 약 <b id="calcOut">470</b>개예요. <span class="tag calc">계산</span></p>
+<p class="small muted">조건 — 루프백이 아닌 연결 · 목적지(IP:포트) 하나 · 클라이언트가 먼저 닫음. 28,232개 · 60초는 이 Linux 컨테이너, 16,384개 · 30초는 부모 노트의 맥이에요. 1,000개 · 60초가 위 실험의 범위예요.</p>
+<p class="small muted">실무에서는 — 이 벽에 닿는 건 대개 <b>목적지 하나로 몰리는 호출</b>이에요. 로드 밸런서 주소 하나, DB 프록시 하나처럼 뒤에 서버가 여럿이어도 클라이언트 커널이 보는 목적지가 하나면 한도가 그 하나에 걸려요. <code>new RestTemplate()</code>의 기본(<code>HttpURLConnection</code>)은 쉬는 연결을 목적지마다 5개까지만 보관해서, 동시에 그보다 많이 부르면 넘친 연결은 쓰고 닫혀요. <a href="concept.md#3-3-포트-범위를-1000개로-줄이면">노트 3-3절</a> · <a href="concept.md#3-4-천천히-보내면-그리고-목적지가-둘이면">3-4절</a></p>
+
+<!-- 4장 -->
+<h2 id="backlog" data-short="accept 대기열"><span class="step">4장</span>대기열이 꽉 찬 서버에 연결하면</h2>
+<p>먼저 절에서 본 accept 대기열이에요. 길이는 <code>new ServerSocket(port, backlog)</code>의 둘째 인자로 정하고, Spring Boot에서는 <code>server.tomcat.accept-count</code>가 이 값이에요. 실험 서버는 대기열을 2로 잡고 <code>accept()</code>를 <b>하지 않아요</b>. 클라이언트는 연결 여섯 개를 차례로 시도하고, connect 타임아웃은 3초예요(<code>Backlog.java</code>).</p>
+<h3><span class="step">질문</span></h3>
+<p>대기열이 찬 뒤에 온 연결은 어떻게 될까요?</p>
+<div class="choices" id="p4">
+  <button data-v="refused">바로 Connection refused를 받아요 — 서버가 못 받으니까요</button>
+  <button data-v="timeout">3초 동안 기다리다 타임아웃이 나요</button>
+</div>
+<p class="readout" id="p4n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="blShow">▶ 연결 여섯 개 시도하기</button></p>
+<div class="reveal" id="r4">
+  <div class="kicker">대기열이 찬 뒤의 연결 · 3회 <span class="tag real">실측</span></div>
+  <div class="big"><span class="wait">3초 동안 무응답</span></div>
+  <p data-verdict></p>
+  <pre class="err">SocketTimeoutException: Connect timed out</pre>
+</div>
+<h3><span class="step">장면</span>버려지는 SYN</h3>
+<figure>
+  <div id="blSvg"></div>
+  <p class="readout" id="blNote"></p>
+  <figcaption><span class="tag fig">그림</span> <span class="tag real">실측 · 3회</span> 연결 4만 그렸어요. 연결 5 · 6도 같은 모양이에요. 오른쪽 위 칸은 대기열이고, 점선 칸이 "하나 더"예요.</figcaption>
+</figure>
+<p>대기열이 차면 커널은 새 SYN을 <b>조용히 버려요</b>. 거절 신호인 <b>RST</b>도 보내지 않아요. 클라이언트는 답이 없으니 SYN을 다시 보내고, 그사이 자바가 건 3초 타이머가 먼저 끊었어요. 서버에서 버린 SYN을 세는 커널 카운터 <code>ListenOverflows</code>는 이 실험 전후로 0 → 9였어요(연결 셋 × SYN 세 번) <span class="tag real">실측 · 3회</span>.</p>
+<p><code>Connection refused</code>는 RST를 받았다는 뜻이에요. 그 포트에서 아무도 listen하지 않거나 중간에서 누가 거절했을 때 나요. <span class="mark">바쁜 서버는 거절이 아니라 타임아웃으로 보여요.</span> 둘을 헷갈리면 "서버가 없다"와 "서버가 바쁘다"를 헷갈려요.</p>
+<h3><span class="step">원리</span>타임아웃을 안 걸면</h3>
+<p>이번에는 대기열 1에 connect 타임아웃을 <b>안 걸었어요</b>. 대기열이 찬 뒤의 연결은 누가, 언제 끊을까요?</p>
+<p><button class="primary" id="ntShow">▶ 타임아웃 없이 돌려 보기 (실제로는 약 6분 45초)</button></p>
+<div class="reveal" id="r5">
+  <div class="kicker">대기열 1 · 타임아웃 없음 · 연결 하나가 붙잡힌 시간 <span class="tag real">실측 · 1회 실행 안의 연결 셋</span></div>
+  <div class="big"><span class="bad">135.1 ~ 136.1초</span></div>
+  <p data-verdict></p>
+  <pre class="err">ConnectException: Connection timed out</pre>
+</div>
+<p class="small muted">실무에서는 — <b>connect 타임아웃이 없으면, SYN에 아무도 답하지 않는 상대 하나에 스레드가 2분 넘게 붙잡혀요.</b> 값은 5장의 재전송 시각을 보고 정해요. <code>accept-count</code>를 크게 올려도 처리량은 늘지 않아요. 대기열은 느려진 걸 버틸 뿐이에요. <a href="concept.md#4-1-대기열이-차면-connect는-어떻게-되나">노트 4-1절</a> · <a href="concept.md#4-2-타임아웃을-안-걸면">4-2절</a></p>
+
+<!-- 5장 -->
+<h2 id="retrans" data-short="SYN 재전송"><span class="step">5장</span>자리가 나면 바로 들어갈까요?</h2>
+<p>이번에는 서버가 <b>2.5초마다 하나씩</b> <code>accept()</code>해요. 대기열 2, connect 타임아웃 15초예요. 연결 4는 0.04초쯤 시작하고, 서버는 2.52초에 첫 자리를 내요.</p>
+<h3><span class="step">질문</span></h3>
+<p>연결 4의 connect는 몇 초 걸릴까요?</p>
+<div class="choices" id="p5">
+  <button data-v="25">약 2.5초 — 자리가 난 순간 들어가요</button>
+  <button data-v="3">약 3초</button>
+  <button data-v="5">5초 넘게 — 다음 자리까지 밀려요</button>
+</div>
+<p class="readout" id="p5n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="acShow">▶ 여섯 번 돌려 보기</button></p>
+<div class="reveal" id="r6">
+  <div class="kicker">연결 4의 connect · 6회 <span class="tag real">실측</span></div>
+  <div class="big">3.06 ~ 3.11초</div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>다음 재전송까지 기다려요</h3>
+<p>1회차를 실제 시각에 맞춰 그렸어요. 서버 줄까지 닿은 화살표가 들어간 SYN이에요. 연결 4가 끝나면 연결 5가, 5가 끝나면 6이 시작해요.</p>
+<figure>
+  <div class="seg" id="acSeg">
+    <button data-v="real" aria-pressed="true">실측</button>
+    <button data-v="dbl">간격이 두 배씩이라면</button>
+  </div>
+  <div id="acSvg"></div>
+  <p class="readout" id="acNote"></p>
+  <figcaption><span class="tag real">실측 · 1회차</span> 동그라미 숫자는 연결 번호예요. 시작 · 끝 · accept 시각은 출력 그대로예요. 버려진 SYN은 "시작 + 1초 · 2초 …"에 그렸어요(실제로는 매번 수십 ms씩 늦게 나갔어요). 연결 5 · 6의 첫 SYN은 앞 연결의 끝과 겹쳐서 조금 아래로 벌려 그렸어요.</figcaption>
+</figure>
+<h3><span class="step">해 볼 거리</span>1초씩일까, 두 배씩일까</h3>
+<p>재전송 간격이 1초 → 2초 → 4초처럼 <b>두 배씩</b> 벌어진다고(지수 백오프) 쳐 봐요. 연결 5(3.12초 시작, 5.02초에 자리)는 몇 초 걸려야 할까요? 계산해 본 뒤 위 그림에서 "간격이 두 배씩이라면"을 눌러 봐요. 연결 4와 6은 두 방식 모두 3초 무렵이 나와서 갈라 주지 못하고, <b>연결 5가 갈라 줘요.</b></p>
+<h3><span class="step">원리</span>1초 간격이 끝까지 갈까요?</h3>
+<p>검토자가 SYN을 다시 보낸 시각을 직접 찍었어요. 4장의 "타임아웃 없음"과 같은 판(대기열 1)이에요.</p>
+<figure>
+  <div id="fullSvg"></div>
+  <figcaption><span class="tag real">검토자 실험 · 1회</span> <span class="tag calc">계산</span> 1.04 ~ 11.21초는 첫 SYN부터 잰 재전송 시각, 괄호는 간격을 더한 계산값이에요. 포기 시각 136.1초는 4장 실험의 연결 하나예요. 6초부터 아래쪽은 시간을 줄여 그렸어요.</figcaption>
+</figure>
+<p>처음 다섯 번은 1초 간격, 그 뒤로는 두 배씩 벌어져요. 이 커널의 기본값(<code>tcp_syn_retries</code> 6, <code>tcp_syn_linear_timeouts</code> 4)에서는 모두 <b>10번</b> 다시 보내고 포기해요. 커널 문서의 포기 시각은 131초인데 실측은 132.7 ~ 136.1초였어요. 긴 타이머가 반올림되어 늦게 울린 것으로 봐요 <span class="tag est" data-conf="중간">추정</span>.</p>
+<p>connect 타임아웃도 이 시각표에 맞춰 봐요. 연결 4는 셋째 재전송으로 3.06 ~ 3.11초에 들어갔어요. 4장처럼 <b>정확히 3초</b>로 걸었다면 막 들어가려던 연결을 잘랐을 거예요. 타임아웃은 재전송 시각(1 · 2 · 3 · 4 · 5초 …)에 딱 맞추지 말고, 기다려 줄 재전송 다음으로 조금 넉넉하게 잡아요.</p>
+<p>connect가 1초 · 2초 · 3초 근처에 몰려 있으면 <b>SYN이 어딘가에서 버려지고 있다</b>는 신호예요. 대기열 넘침은 후보 중 하나일 뿐이고, 패킷 유실 · NAT · SYN을 버리는 방화벽도 같은 모양을 만들어요. 대기열 넘침인지는 <b>서버에서</b> <code>ListenOverflows</code>가 늘었는지로 가려요.</p>
+<pre>awk '/^TcpExt:/ &amp;&amp; n++ {
+  for (i = 2; i &lt;= NF; i++)
+    if (h[i] ~ /^Listen/) print h[i], $i
+  next }
+  /^TcpExt:/ { split($0, h) }' \
+  /proc/net/netstat</pre>
+<details><summary>메모 — tcp_abort_on_overflow=1이어도 RST가 오지 않았어요</summary>
+  <p>스레드 모델 노트는 이 값을 1로 바꾸면 RST로 바로 실패한다고 적었어요. 같은 실험(대기열 2, 타임아웃 없음)에 이 값만 바꿨더니 연결 셋 모두 2분 넘게 기다린 뒤 <code>Connection timed out</code>이었어요 <span class="tag real">실측 · 1회</span>. 대기열이 처음부터 차 있으면 커널은 SYN 단계에서 버리고, 이 설정은 handshake 마지막 ACK를 처리할 때만 봐서 끼어들 자리가 없어요(검토자가 커널 소스로 본 해석). <a href="runbook.md#-tcp_abort_on_overflow1">런북 ⑨</a></p>
+</details>
+<p class="small muted">실무에서는 — connect 지연이 1초 · 2초 · 3초처럼 <b>초 단위로 튀면</b> "조금 느리다"가 아니라 SYN이 버려졌다고 봐요. <a href="concept.md#4-3-자리가-나면-바로-들어갈까">노트 4-3절</a></p>
+
+<!-- 정리 -->
+<h2 id="wrap" data-short="정리"><span class="step">정리</span>이제 할 수 있는 것</h2>
+<ul class="take">
+  <li><b>응답이 40ms 남짓에 계단처럼 몰리면 Nagle × 지연 ACK를 떠올려요.</b> 한 번에 쓰거나(<code>one</code> · <code>buffered</code>) <code>TCP_NODELAY</code>로 풀어요.</li>
+  <li><b>TIME_WAIT는 먼저 닫은 쪽에만 남아요.</b> Linux에서 60 ~ 70초예요. 서버가 먼저 닫게 바꾸는 건 옮기기일 뿐, 답은 연결 재사용이에요.</li>
+  <li><b>임시 포트 한도는 목적지(IP:포트)마다 따로예요.</b> 루프백이 아니면 기본 범위로 목적지 하나에 초당 약 470개가 계산상 한계예요.</li>
+  <li><b>accept 대기열이 차면 거절이 아니라 무응답이에요.</b> 타임아웃이 없으면 약 135초 붙잡혀요.</li>
+  <li><b>자리가 나도 다음 SYN 재전송 때 들어가요.</b> 처음 다섯 번은 1초 간격이에요. connect 타임아웃은 재전송 시각과 겹치지 않게 잡아요.</li>
+</ul>
+<p>로그의 예외 이름으로 먼저 의심할 곳을 골라요.</p>
+<table>
+  <thead><tr><th>로그</th><th>먼저 의심할 것</th></tr></thead>
+  <tbody>
+    <tr><td><code>Connection refused</code></td><td>그 포트에서 아무도 listen하지 않거나, 누가 거절했어요(RST)</td></tr>
+    <tr><td><code>SocketTimeout<wbr>Exception: Connect timed out</code></td><td>자바가 건 connect 타임아웃이 끊었어요. 어딘가에서 SYN이 버려지는 중일 수 있어요(4장)</td></tr>
+    <tr><td><code>ConnectException: Connection timed out</code></td><td>타임아웃이 없어서 커널이 재전송 끝에 포기했어요(5장)</td></tr>
+    <tr><td><code>BindException: Cannot assign requested address</code></td><td>클라이언트의 임시 포트가 그 목적지에 대해 바닥났어요(3장)</td></tr>
+  </tbody>
+</table>
+<p>손으로 해 볼 명령과 체크리스트는 <a href="concept.md#5-할-수-있다--pr에서-물어볼-것">노트 5절</a>에 있어요.</p>
+<details><summary>실측 원본 표</summary>
+  <div id="rawTables"></div>
+</details>
+<details><summary>그림이 보여 주는 것과 안 보여 주는 것</summary>
+  <ul>
+    <li>모든 숫자는 맥 위 Linux 컨테이너 안의 <b>루프백</b> 연결이에요. 실제 네트워크라면 화살표마다 왕복 시간이 더해지고, 루프백에만 적용되는 <code>tcp_tw_reuse=2</code>의 다시 쓰기도 없어요.</li>
+    <li>두 줄 시간선은 순서를 보여 줘요. 5장 장면과 재전송 시각표만 시각에 맞춰 그렸고, 나머지 화살표 간격은 그림용이에요.</li>
+    <li>3장 그림은 연결 하나를 화살표 한 줄로 줄였어요. 커널이 포트를 고르는 순서(범위 시작값과 같은 홀짝부터)는 그리지 않았어요.</li>
+    <li>4 · 5장 그림은 SYN 큐와 accept 큐를 나누지 않고 대기열 하나로 그렸어요.</li>
+    <li>확인하지 못한 것 — 맥 루프백에서 40ms가 안 보인 이유, 실측 포기 시각이 131초보다 늦은 이유, 재전송이 매번 수십 ms씩 늦게 나간 이유. <a href="review.md">검토 기록</a></li>
+  </ul>
+</details>
+<div class="links"><a class="chip" href="concept.md">노트 본문</a><a class="chip" href="runbook.md">런북 · 원본 출력</a><a class="chip" href="review.md">검토 기록</a><a class="chip" href="../resilience/visual.html#pool">이전 — 외부 호출과 장애 전파</a><a class="chip" href="../latency/visual.html">다음 — 측정을 믿을 수 있나</a></div>
+
+</main>
+<script src="../../visual-kit/kit.js"></script>
+<script>
+'use strict';
+/* 실측 숫자는 여기 한곳에 — concept.md · runbook.md 와 같은 값 (SPEC 6절) */
+const M = {
+  env: 'Linux 커널 7.2.12 (맥 Intel i5-8259U 위 OrbStack 컨테이너, 이미지 eclipse-temurin:21-jdk) · 같은 기계 안(루프백) 연결 · 2026-12-24 · 주 측정은 세 번씩, 오래 걸리는 몇 개는 한 번',
+  /* runbook ①: 왕복 200번의 p50 (ms), 1 · 2 · 3회차. buffered는 split과 번갈아 따로 세 번 */
+  nagle: {
+    split: ['41.70', '41.62', '41.75'], nodelay: ['0.04', '0.04', '0.04'],
+    one: ['0.03', '0.03', '0.03'], buffered: ['0.04', '0.03', '0.04'],
+    mac: { split: ['0.09', '0.05', '0.05'], nodelay: ['0.06', '0.11', '0.07'], one: ['0.05', '0.05', '0.05'] },
+  },
+  /* runbook ② 아래: 쪽을 나눠 센 세 번 (TIME_WAIT 서버 쪽 · 클라이언트 쪽), 초당은 ②의 1 ~ 3회차 */
+  churn: {
+    client: { srv: [0, 0, 0], cli: [14125, 14122, 14199], rate: '1.3만 안팎' },
+    server: { srv: [11246, 11234, 11249], cli: [0, 0, 0], rate: '1.8만 안팎' },
+    keep: { tw: [1, 1, 1], rate: '10.8만 ~ 12.8만' },
+    orig: [['new · 클라이언트가 닫음', '12,691 · 13,301 · 13,458', '14,119 · 14,122 · 14,163'],
+      ['new · 서버가 닫음', '18,275 · 17,894 · 18,206', '11,302 · 11,242 · 11,213'],
+      ['keep', '128,005 · 114,801 · 108,320', '1 · 1 · 1']],
+  },
+  /* runbook ④ · ⑤ · ⑥ */
+  ports: [['1,000개 · 5000 new client', '1,000 · 1,000 · 1,000', '1,000 · 1,000 · 1,000'],
+    ['1,000개 · 5000 new server', '5,000 · 5,000 · 5,000', '500 · 500 · 500 (서버 쪽)'],
+    ['1,000개 · 5000 keep', '5,000 · 5,000 · 5,000', '1 · 1 · 1'],
+    ['1,000개 · 초당 400번 · 3000', '3,000 (7.50초) · 3회 같음', '500'],
+    ['같은 조건 · tcp_tw_reuse=0', '1,000 (2.50초) · 3회 같음', '1,000'],
+    ['100개 · 9090 → 9091 → 9090', '100 → 100 → 0 · 3회 같음', '—']],
+  /* runbook ⑦: connect (ms) 1 · 2 · 3회차 */
+  bl: [['4', '3,021 · 3,019 · 3,021'], ['5', '3,006 · 3,004 · 3,006'], ['6', '3,004 · 3,005 · 3,005']],
+  /* runbook ⑧: 대기열 1, 타임아웃 없음, 한 번 실행 안의 연결 3 · 4 · 5 (초) */
+  noTimeout: ['136.1', '135.1', '135.2'],
+  /* runbook ⑩ 1회차: 시작 · connect(ms) · accept 시각(초) */
+  ac: {
+    conns: [{ n: '4', name: '연결 4', start: 0.042, dur: 3073, drops: 3 },
+      { n: '5', name: '연결 5', start: 3.117, dur: 2045, drops: 2 },
+      { n: '6', name: '연결 6', start: 5.163, dur: 3072, drops: 3 }],
+    accept: [2.520, 5.021, 7.522],
+    runs: [['1', '3,073', '2,045', '3,072'], ['2', '3,081', '2,044', '3,070'], ['3', '3,110', '2,045', '3,072'],
+      ['따로 1', '3,072', '2,045', '3,072'], ['따로 2', '3,110', '2,046', '3,069'], ['따로 3', '3,062', '2,045', '3,073']],
+  },
+  /* concept 4-3 · runbook ⑧: 검토자가 찍은 재전송 시각(1회) + 간격을 더한 계산값, 포기 = 연결 3 실측 */
+  syn: { real: [0, 1.04, 2.06, 3.09, 4.11, 5.13, 7.18, 11.21], calc: [19, 35, 67], giveUp: 136.1 },
+};
+
+const $ = (id) => document.getElementById(id);
+$('envNote').textContent = M.env;
+const show = (id, html) => { document.querySelector(id + ' [data-verdict]').innerHTML = html; Kit.reveal(id); };
+const rng = (a) => { const s = [...a].sort((x, y) => x - y); return s[0] === s[s.length - 1] ? Kit.num(s[0]) : Kit.num(s[0]) + ' ~ ' + Kit.num(s[s.length - 1]); };
+
+/* ── 무대: 클라이언트 ─ 서버 두 줄 시간선 (viewBox 폭 320, 글자 12px 이상) ── */
+const VW = 320, CX = 64, SX = 228, MID = 146, PX = 238;
+let P = 'm';  /* 화살촉 id 앞머리 — 그림마다 다르게 */
+const T = (x, y, s, cls = '', a = '') => `<text x="${x}" y="${y}"${a ? ` text-anchor="${a}"` : ''}${cls ? ` class="${cls}"` : ''}>${s}</text>`;
+const R = (x, y, w, h, cls, rx = 4) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}" class="${cls}"/>`;
+const L = (x1, y1, x2, y2, cls, extra = '') => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" class="${cls}"${extra}/>`;
+const MK = (c) => ` marker-end="url(#${P}-${c})"`;
+const defs = () => '<defs>' + ['c1', 'c2', 'muted'].map((c) => `<marker id="${P}-${c}" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path class="f-${c}" d="M0 0 L8 4 L0 8 z"/></marker>`).join('') + '</defs>';
+const svg = (H, body, label) => `<svg class="tc-svg" viewBox="0 0 ${VW} ${H}" role="img" aria-label="${label}">${defs()}${body}</svg>`;
+
+function head(H, top = 34) {
+  return R(22, 4, 84, 26, 'tc-head s-c1', 8) + T(CX, 22, '클라이언트', 'tc-b f-c1', 'middle')
+    + R(186, 4, 84, 26, 'tc-head s-c2', 8) + T(SX, 22, '서버', 'tc-b f-c2', 'middle')
+    + L(CX, top, CX, H - 4, 'tc-life') + L(SX, top, SX, H - 4, 'tc-life');
+}
+const xmark = (x, y, r = 4.5) => L(x - r, y - r, x + r, y + r, 'tc-x') + L(x - r, y + r, x + r, y - r, 'tc-x');
+/* 패킷 하나: from = 'c'(클라이언트) | 's'(서버). drop이면 서버에 닿기 전에 × */
+function pkt(from, y1, y2, lab = '', o = {}) {
+  const c = from === 'c' ? 'c1' : 'c2';
+  const x1 = from === 'c' ? CX : SX;
+  let x2 = from === 'c' ? SX - 1 : CX + 1, s = '';
+  if (o.drop) {
+    x2 = SX - 26;
+    s += L(x1, y1, x2, y2, `tc-pk s-${c} tc-dash`) + xmark(x2 + 7, y2);
+  } else {
+    s += L(x1, y1, x2, y2, `tc-pk s-${c}${o.calc ? ' tc-dash' : ''}${o.bold ? ' tc-bold' : ''}`, MK(c));
+  }
+  if (lab) s += T((x1 + x2) / 2, (y1 + y2) / 2 - 5, lab, 'tc-s tc-halo' + (o.labCls ? ' ' + o.labCls : ''), 'middle');
+  return o.ghost ? `<g class="tc-ghost">${s}</g>` : s;
+}
+const wait = (side, y1, y2) => R((side === 'c' ? CX : SX) - 4, y1, 8, y2 - y1, 'tc-wait', 2);
+const mark = (side, y) => { const x = side === 'c' ? CX : SX; return `<path d="M${x} ${y - 5} L${x + 5} ${y} L${x} ${y + 5} L${x - 5} ${y} Z" class="f-text"/>`; };
+const lines = (x, y, arr, cls, a = '') => arr.map((t, i) => T(x, y + i * 16, t, cls, a)).join('');
+/* 오른쪽 칸: 대기열. extra면 마지막 칸이 점선(“하나 더”) */
+function queue(y, n, filled, label, extra = true) {
+  let s = T(PX, y, label, 'tc-s tc-qt');
+  for (let i = 0; i < n; i++) {
+    const x = PX + i * 24;
+    s += R(x, y + 6, 20, 20, 'tc-slot' + (extra && i === n - 1 ? ' tc-extra' : ''), 4);
+    if (i < filled) s += `<circle cx="${x + 10}" cy="${y + 16}" r="6" class="f-c1"/>`;
+  }
+  return s;
+}
+/* 연결 하나를 줄인 줄: 양쪽 화살표 + 이름, tw = TIME_WAIT가 남는 쪽 */
+function row(y, lab, tw) {
+  let s = L(CX + 1, y, SX - 1, y, 'tc-pk s-muted', ` marker-start="url(#${P}-muted)" marker-end="url(#${P}-muted)"`);
+  s += T(MID, y - 5, lab, 'tc-s tc-halo', 'middle');
+  if (tw) s += R((tw === 'c' ? CX : SX) - 4, y - 6, 8, 12, 'tc-wait', 2);
+  return s;
+}
+const rowFail = (y, lab) => xmark(CX, y) + T(CX + 12, y + 4, lab, 'tc-s tc-b f-bad');
+function gauge(n, total, lab, w = 216) {
+  return T(4, 48, lab, 'tc-s') + R(4, 54, w, 12, 'tc-gauge', 3) + (n ? R(4, 54, Math.max(3, w * n / total), 12, 'tc-fillw', 3) : '');
+}
+/* 연결 번호 배지 (원 + 숫자, 12px) */
+const badge = (x, y, d) => `<circle cx="${x}" cy="${y}" r="8.5" class="tc-badge"/>` + T(x, y + 4, d, 'tc-s tc-b f-c1', 'middle');
+const put = (el, H, body, label) => { $(el).innerHTML = svg(H, body, label); };
+
+/* ── 먼저: 연결 맺기 ── */
+const INTRO = [
+  '클라이언트가 connect()를 부르면 커널이 SYN(연결하자)을 보내요.',
+  '서버 커널이 SYN-ACK(좋아, 나도)로 답해요. 서버 애플리케이션은 아직 아무것도 안 했어요.',
+  '클라이언트가 ACK를 보내면 연결이 맺어져요. 서버 커널은 이 연결을 accept 대기열에 세워 둬요.',
+  '서버 애플리케이션이 accept()로 대기열에서 하나를 꺼내 가요.',
+  '이제 데이터를 주고받아요. 받은 쪽은 ACK로 "여기까지 받았다"를 알려요. 답에 ACK를 얹어 보낼 수도 있어요.',
+];
+function drawIntro(i) {
+  P = 'in'; const H = 240;
+  let s = head(H) + T(4, 50, '시간', 'tc-s tc-qt') + L(16, 58, 16, 222, 'tc-brk', MK('muted'));
+  s += pkt('c', 50, 66, 'SYN');
+  if (i >= 1) s += pkt('s', 76, 92, 'SYN-ACK');
+  if (i >= 2) s += pkt('c', 102, 118, 'ACK') + queue(128, 3, i === 2 ? 1 : 0, 'accept 대기열', false);
+  if (i >= 3) s += mark('s', 172) + T(PX, 176, 'accept()', 'tc-s tc-mono');
+  if (i >= 4) s += pkt('c', 186, 202, '요청') + pkt('s', 210, 226, '답 + ACK');
+  put('introSvg', H, s, '클라이언트와 서버가 SYN, SYN-ACK, ACK로 연결을 맺고 요청 하나를 주고받아요');
+  $('introNote').textContent = INTRO[i];
+}
+new Kit.Stepper('#introFig', { steps: INTRO.length, onStep: drawIntro, auto: 1800 });
+
+/* ── 1장: Nagle × 지연 ACK ── */
+const q1 = Kit.predict('#p1', { answer: 'split', note: '#p1n', picked: '좋아요. 아래 단추로 재 봐요.' });
+$('nagleShow').addEventListener('click', () => q1.reveal('#r1',
+  `나머지 셋(<code>nodelay</code> · <code>one</code> · <code>buffered</code>)은 0.03 ~ 0.04ms예요. 1,000배 넘게 차이 나고, 가끔이 아니라 <b>매번</b> 느려요. <code>buffered</code>도 <code>write</code>는 두 번이지만, 버퍼가 모았다가 <code>flush()</code> 때 한 번에 내보내서 빨라요.`));
+
+const NAGLE = [
+  'write(머리): 앞에 ACK를 기다리는 데이터가 없으니 바로 나가요.',
+  'write(몸): 머리의 ACK가 아직 안 왔어요. Nagle이 몸을 붙잡아요.',
+  '서버는 머리만으로는 답할 수 없어요. 얹어 보낼 답이 없으니 ACK를 미뤄요(지연 ACK).',
+  '서로 상대가 먼저 움직이기를 기다리다가, 서버의 미룸 타이머가 울려 ACK가 나가요.',
+  '그제야 몸이 나가고, 200바이트가 다 모이자 서버가 답해요. 한 번 왕복에 40ms가 넘었어요.',
+];
+function drawNagle(i) {
+  P = 'ng'; const H = 284;
+  let s = head(H) + T(54, 52, '0', 'tc-s tc-qt', 'end');
+  s += pkt('c', 48, 64, '머리 100B');
+  if (i >= 1) s += wait('c', 72, 222) + T(CX + 12, 96, 'write(몸)', 'tc-s tc-mono')
+    + T(CX + 12, 112, 'Nagle이 붙잡아요', 'tc-s tc-b f-wait') + T(CX + 12, 128, '머리의 ACK를 기다려요', 'tc-s tc-qt');
+  if (i >= 2) s += wait('s', 66, 206) + T(PX, 96, '지연 ACK', 'tc-s tc-b f-wait') + lines(PX, 112, ['답이 없어', 'ACK를 미뤄요'], 'tc-s');
+  if (i >= 3) s += T(MID, 168, '… 서로 기다려요 …', 'tc-s tc-qt', 'middle') + pkt('s', 206, 222, 'ACK') + T(54, 210, '약 40ms', 'tc-s tc-b', 'end');
+  if (i >= 4) s += pkt('c', 230, 246, '몸 100B') + pkt('s', 252, 268, '답 1B + ACK');
+  put('nagleSvg', H, s, '클라이언트의 Nagle은 머리의 ACK를, 서버의 지연 ACK는 나머지 데이터를 기다리다가 약 40ms 뒤 서버 타이머가 ACK를 보내요');
+  $('nagleNote').textContent = NAGLE[i];
+}
+new Kit.Stepper('#nagleFig', { steps: NAGLE.length, onStep: drawNagle, auto: 1800 });
+
+const FIX = {
+  one: { note: `one — p50 ${M.nagle.one.join(' · ')}ms (3회). 200바이트가 한 번에 가서 서버가 바로 답하고 ACK를 얹어요.`,
+    label: '머리와 몸을 합쳐 한 번에 보내면 서버가 바로 답해요',
+    body: () => pkt('c', 46, 62, '머리+몸 200B') + pkt('s', 70, 86, '답 1B + ACK') + T(MID, 114, '✓ 기다림 없이 바로 답해요', 'tc-s tc-b f-ok tc-halo', 'middle') },
+  buffered: { note: `buffered — p50 ${M.nagle.buffered.join(' · ')}ms (3회). 코드는 두 번 쓰지만 소켓에는 flush() 때 한 번 나가요.`,
+    label: '버퍼에 모았다가 flush 때 한 번에 보내면 서버가 바로 답해요',
+    body: () => T(CX + 12, 48, 'write ×2 → 버퍼', 'tc-s tc-qt') + pkt('c', 58, 74, 'flush() · 200B') + pkt('s', 80, 96, '답 1B + ACK') + T(MID, 118, '✓ 소켓에는 한 번에 나가요', 'tc-s tc-b f-ok tc-halo', 'middle') },
+  nodelay: { note: `nodelay — p50 ${M.nagle.nodelay.join(' · ')}ms (3회). Nagle을 꺼서 둘째 write도 바로 나가요.`,
+    label: 'Nagle을 끄면 머리와 몸이 연달아 나가고 서버가 바로 답해요',
+    body: () => pkt('c', 44, 58, '머리 100B') + pkt('c', 66, 80, '몸 100B') + pkt('s', 86, 100, '답 1B + ACK') + T(MID, 120, '✓ Nagle을 꺼서 몸도 바로 나가요', 'tc-s tc-b f-ok tc-halo', 'middle') },
+};
+function drawFix(v) { P = 'fx'; const H = 128; put('fixSvg', H, head(H) + FIX[v].body(), FIX[v].label); $('fixNote').textContent = FIX[v].note; }
+Kit.seg('#fixSeg', { onChange: drawFix });
+drawFix('one');
+
+/* ── 2장: TIME_WAIT ── */
+const q2 = Kit.predict('#p2', { answer: 'closer', note: '#p2n', picked: '좋아요. 아래 단추로 돌려 봐요.' });
+$('closeShow').addEventListener('click', () => q2.reveal('#r2',
+  '세 번 모두 반대쪽은 0개였어요. 아래 그림에서 닫는 쪽을 바꿔 봐요.'));
+
+/* 끊기: closer가 먼저 close() → FIN · ACK → 상대 close() → FIN · ACK. 끝 y를 돌려줘요 */
+function closeSeq(y, closer) {
+  const o = closer === 'c' ? 's' : 'c';
+  const lab = (side, yy) => (side === 'c' ? T(CX + 12, yy + 4, 'close()', 'tc-s tc-mono') : T(PX, yy + 4, 'close()', 'tc-s tc-mono'));
+  return mark(closer, y) + lab(closer, y - 4) + pkt(closer, y + 6, y + 20, 'FIN') + pkt(o, y + 26, y + 40, 'ACK')
+    + mark(o, y + 52) + lab(o, y + 48) + pkt(o, y + 58, y + 72, 'FIN') + pkt(closer, y + 78, y + 92, 'ACK');
+}
+const CLOSE = {
+  client: { H: 290, label: '클라이언트가 먼저 닫으면 마지막 ACK를 보낸 클라이언트 쪽에 TIME_WAIT가 남아요',
+    note: () => `클라이언트 쪽 ${rng(M.churn.client.cli)}개 · 서버 쪽 0개 (3회) · 초당 ${M.churn.client.rate}`,
+    body: () => pkt('c', 44, 58, '요청 1B') + pkt('s', 64, 78, '답 1B') + closeSeq(98, 'c') + wait('c', 176, 270)
+      + T(CX + 12, 214, 'TIME_WAIT', 'tc-b f-wait') + T(CX + 12, 230, '먼저 닫은 쪽에 남아요', 'tc-s') + T(CX + 12, 246, '60 ~ 70초 뒤 사라져요', 'tc-s tc-qt')
+      + T(PX, 214, '✓ 바로 정리', 'tc-s tc-b f-ok') },
+  server: { H: 290, label: '서버가 먼저 닫으면 서버 쪽에 TIME_WAIT가 남아요',
+    note: () => `서버 쪽 ${rng(M.churn.server.srv)}개 · 클라이언트 쪽 0개 (3회) · 초당 ${M.churn.server.rate}`,
+    body: () => pkt('c', 44, 58, '요청 1B') + pkt('s', 64, 78, '답 1B') + closeSeq(98, 's') + wait('s', 176, 270)
+      + T(PX, 214, 'TIME_WAIT', 'tc-b f-wait') + lines(PX, 230, ['서버 쪽에', '남아요'], 'tc-s')
+      + T(CX + 12, 214, '✓ 바로 정리', 'tc-s tc-b f-ok') },
+  keep: { H: 330, label: '연결 하나로 20,000번을 주고받으면 맨 끝에 한 번만 닫아 TIME_WAIT가 1개예요',
+    note: () => `TIME_WAIT ${M.churn.keep.tw.join(' · ')}개 (3회) · 초당 ${M.churn.keep.rate} — 새 연결보다 8 ~ 10배 빨라요`,
+    body: () => [44, 80, 116].map((y, k) => pkt('c', y, y + 12, k ? '' : '요청 1B') + pkt('s', y + 18, y + 30, k ? '' : '답 1B')).join('')
+      + T(MID, 166, '… 같은 연결로 20,000번 …', 'tc-s tc-qt', 'middle') + closeSeq(184, 'c') + wait('c', 262, 316)
+      + T(CX + 12, 292, 'TIME_WAIT 1개', 'tc-s tc-b f-wait') + T(CX + 12, 308, '맨 끝에 한 번만', 'tc-s tc-qt') },
+};
+function drawClose(v) { P = 'cl'; const d = CLOSE[v]; put('closeSvg', d.H, head(d.H) + d.body(), d.label); $('closeNote').textContent = d.note(); }
+Kit.seg('#closeSeg', { onChange: drawClose });
+drawClose('client');
+
+/* ── 3장: 임시 포트 ── */
+const q3 = Kit.predict('#p3', { answer: 'wall', note: '#p3n', picked: '좋아요. 아래 단추로 보내 봐요.' });
+$('portShow').addEventListener('click', () => q3.reveal('#r3',
+  '세 번 모두 1,000번째 뒤에 아래 예외로 멈췄어요. 1,000번까지 0.2초도 안 걸렸어요. 서서히 느려진 게 아니라 <b>벽에 부딪혔어요.</b>'));
+
+const PORTS = [
+  '연결마다 커널이 임시 포트 하나를 빌려줘요. 클라이언트가 먼저 닫으니, 닫은 뒤에도 그 포트는 TIME_WAIT로 붙잡혀요.',
+  '다음 연결은 다른 포트를 빌려요. 앞 포트는 아직 TIME_WAIT예요.',
+  '1,000번째 연결까지 0.2초도 안 걸렸어요. 포트 1,000개가 모두 TIME_WAIT예요.',
+  '1,001번째: 빌려줄 포트가 없어요. 커널이 connect를 바로 실패시켜요. SYN도 나가지 않아요.',
+];
+function drawPorts(i) {
+  P = 'pt'; const H = 272;
+  const n = [1, 2, 1000, 1000][i];
+  let s = head(H, 76) + gauge(n, 1000, `임시 포트 1,000개 중 TIME_WAIT ${Kit.num(n)}개${n === 1000 ? ' — 꽉 참' : ''}`);
+  s += row(96, '연결 1', 'c');
+  if (i >= 1) s += row(126, '연결 2', 'c');
+  if (i >= 2) s += T(MID, 156, '⋮', 'tc-qt', 'middle') + row(180, '연결 1,000', 'c');
+  if (i >= 3) s += rowFail(210, '연결 1,001') + T(CX + 12, 228, 'BindException', 'tc-s tc-mono f-bad') + lines(CX + 12, 246, ['빌려줄 포트가 없어요', 'SYN도 안 나가요'], 'tc-s tc-qt');
+  put('portSvg', H, s, '포트 1,000개가 모두 TIME_WAIT로 붙잡히면 1,001번째 연결은 클라이언트 커널에서 바로 실패해요');
+  $('portNote').textContent = PORTS[i];
+}
+new Kit.Stepper('#portFig', { steps: PORTS.length, onStep: drawPorts, auto: 1800 });
+
+const CMP = {
+  server: { label: '서버가 먼저 닫으면 TIME_WAIT가 서버 쪽에 남고 클라이언트 포트는 바로 다시 쓰여 5,000번 모두 성공해요',
+    note: '5,000번 모두 성공 · TIME_WAIT 500개, 모두 서버 쪽 (3회). 500개는 클라이언트가 실제로 돌려 쓴 포트 수예요.',
+    body: () => gauge(0, 1000, '클라이언트 쪽 TIME_WAIT 0개') + lines(PX, 44, ['TIME_WAIT', '500개'], 'tc-s tc-b f-wait')
+      + row(96, '연결 1', 's') + row(126, '연결 1,001', 's') + T(MID, 156, '⋮', 'tc-qt', 'middle') + row(180, '연결 5,000', 's')
+      + T(MID, 216, '✓ 5,000번 모두', 'tc-s tc-b f-ok tc-halo', 'middle') },
+  slow: { label: '초당 400번으로 보내면 1초 지난 TIME_WAIT 포트를 다시 써서 3,000번 모두 성공해요',
+    note: '3,000번 모두 성공 · 7.50초 · TIME_WAIT 500개 (3회). tcp_tw_reuse=0으로 끄면 1,000번째, 2.50초에 BindException이에요.',
+    body: () => gauge(500, 1000, 'TIME_WAIT 500개 · 1초 지난 포트는 다시 써요', 290)
+      + row(96, '연결 1', 'c') + row(126, '연결 1,001', 'c') + T(MID, 156, '⋮', 'tc-qt', 'middle') + row(180, '연결 3,000', 'c')
+      + T(MID, 216, '✓ 3,000번 모두', 'tc-s tc-b f-ok tc-halo', 'middle') },
+  dest: { label: '포트 100개로 9090에 100번, 9091에 다시 100번 성공하고, 9090은 0번이에요',
+    note: '9090 100번 → 9091 다시 100번 → 9090 0번 (3회 모두 같음). 한도는 목적지(IP:포트)마다 따로예요.',
+    body: () => gauge(100, 100, '임시 포트 100개') + T(PX, 44, '포트 둘', 'tc-s') + T(PX, 60, '9090 · 9091', 'tc-s tc-mono')
+      + row(96, '→ 9090 · 100번', 'c') + rowFail(122, '→ 9090 · 101번째') + row(156, '→ 9091 · 다시 100번', 'c') + rowFail(182, '→ 9090 · 0번')
+      + T(MID, 216, '한도는 목적지마다 따로예요', 'tc-s tc-b tc-halo', 'middle') },
+};
+function drawCmp(v) { P = 'cm'; const H = 230; put('cmpSvg', H, head(H, 76) + CMP[v].body(), CMP[v].label); $('cmpNote').textContent = CMP[v].note; }
+Kit.seg('#cmpSeg', { onChange: drawCmp });
+drawCmp('server');
+
+/* 직접 해 보기: 포트 ÷ 초 (계산) */
+let kPorts = null, kSec = null;
+const calc = () => { if (kPorts && kSec) $('calcOut').textContent = Kit.num(Math.round(kPorts.value / kSec.value)); };
+kPorts = Kit.knob('#kPorts', { format: (v) => Kit.num(v), onChange: calc });
+kSec = Kit.knob('#kSec', { onChange: calc, hint: false });
+calc();
+
+/* ── 4장: accept 대기열이 찼을 때 ── */
+const q4 = Kit.predict('#p4', { answer: 'timeout', note: '#p4n', picked: '좋아요. 아래 단추로 시도해 봐요.' });
+$('blShow').addEventListener('click', () => q4.reveal('#r4',
+  '세 개는 바로 성공했어요. 대기열 2보다 하나 많아요. 커널이 "가득 찼나"를 <code>&gt;</code>로 비교해서, 2개가 차 있어도 하나가 더 들어가요. 넷째부터는 거절이 아니라 <b>대답 없이</b> 3초를 기다리다 타임아웃이 났어요.'));
+(function drawBacklog() {
+  P = 'bl'; const H = 228, yb = (t) => 104 + t * 30;
+  let s = head(H) + queue(46, 3, 3, '대기열 2 (+1)') + row(70, '연결 1 · 2 · 3 ✓');
+  s += T(20, 92, '초', 'tc-s tc-qt', 'end');
+  [0, 1, 2, 3].forEach((t) => { s += T(20, yb(t) + 4, String(t), 'tc-s tc-qt', 'end'); });
+  s += L(52, yb(0) + 2, 52, yb(3) - 2, 'tc-brk') + badge(36, yb(1.5), '4');
+  [0, 1, 2].forEach((t) => { s += pkt('c', yb(t), yb(t) + 4, ['SYN', '다시 SYN', ''][t], { drop: true }); });
+  s += lines(PX, 112, ['꽉 차서', 'SYN을 버려요'], 'tc-s') + T(PX, 144, 'RST도 없음', 'tc-s tc-qt');
+  s += mark('c', yb(3)) + T(CX + 12, yb(3) + 4, '3초: 자바 타이머가 끊어요', 'tc-s tc-b f-bad') + T(CX + 12, yb(3) + 20, 'Connect timed out', 'tc-s tc-mono tc-qt');
+  put('blSvg', H, s, '대기열 세 칸이 차 있어 연결 4의 SYN이 0초, 1초, 2초에 버려지고, 3초에 자바 타이머가 connect를 끊어요');
+  $('blNote').textContent = `연결 4 · 5 · 6 모두 3,004 ~ 3,021ms 뒤 SocketTimeoutException (3회). 서버의 ListenOverflows 0 → 9.`;
+})();
+$('ntShow').addEventListener('click', () => show('#r5',
+  `연결 3 · 4 · 5가 각각 ${M.noTimeout.join(' · ')}초 붙잡혔어요. <b>2분 15초</b> 넘게요. 이번에는 자바가 아니라 <b>커널</b>이 SYN을 여러 번 다시 보내다가 포기했어요. 몇 번, 어떤 간격이었는지는 5장 끝에서 봐요.`));
+
+/* ── 5장: 자리가 나면 ── */
+const q5 = Kit.predict('#p5', { answer: '3', note: '#p5n', picked: '좋아요. 아래 단추로 돌려 봐요.' });
+$('acShow').addEventListener('click', () => q5.reveal('#r6',
+  '자리가 나고도 0.6초쯤 더 기다렸어요. 클라이언트는 대기열에 자리가 났는지 알 길이 없어요. 버려진 SYN을 <b>다시 보낼 때가 돼야</b> 알게 돼요. 그래서 들어가는 때는 "자리가 난 때"가 아니라 "자리가 난 뒤 첫 재전송"이에요.'));
+
+const AC_Y0 = 104, AC_K = 36, ya = (t) => AC_Y0 + t * AC_K;
+function drawAccept(mode) {
+  P = 'ac'; const H = 424;
+  let s = head(H) + queue(46, 3, 3, '대기열 2 (+1)') + row(70, '연결 1 · 2 · 3 ✓');
+  s += T(20, 92, '초', 'tc-s tc-qt', 'end');
+  for (let t = 0; t <= 8; t++) s += T(20, ya(t) + 4, String(t), 'tc-s tc-qt', 'end');
+  M.ac.accept.forEach((t) => { s += mark('s', ya(t)) + T(PX, ya(t) + 4, 'accept', 'tc-s tc-mono'); });
+  M.ac.conns.forEach((c, k) => {
+    const dbl = mode === 'dbl', focus = !dbl || k === 1;
+    const end = c.start + c.dur / 1000;
+    const nudge = k ? 9 : 0;   /* 앞 연결의 끝과 겹치지 않게 첫 SYN만 조금 아래로 */
+    const drops = dbl && k === 1 ? [0, 1] : Array.from({ length: c.drops }, (_, j) => j);
+    const sendT = dbl && k === 1 ? c.start + 3 : c.start + c.drops;
+    let g = '';
+    drops.forEach((j) => { const y = ya(c.start + j) + (j ? 0 : nudge); g += pkt('c', y, y + 4, k === 0 && j === 0 ? 'SYN ×' : '', { drop: true }); });
+    const yTop = ya(c.start) + nudge, yBot = Math.max(ya(end), ya(sendT) + 5);
+    g += L(52, yTop + 2, 52, yBot - 2, 'tc-brk') + badge(36, (yTop + yBot) / 2, c.n);
+    if (dbl && k === 1) {
+      g += pkt('c', ya(sendT), ya(sendT) + 5, '두 배씩이면 여기', { calc: true, labCls: 'tc-b' });
+      g += `<circle cx="${CX}" cy="${ya(end)}" r="7" class="tc-ring"/>` + T(CX + 12, ya(end) + 4, '실측은 여기서 연결', 'tc-s tc-b');
+    } else {
+      g += pkt('c', ya(sendT), ya(sendT) + 5, `✓ ${c.name} · ${Kit.num(c.dur)}ms`, { bold: true, labCls: 'tc-b f-ok' });
+    }
+    s += focus ? g : `<g class="tc-ghost">${g}</g>`;
+  });
+  put('acSvg', H, s, mode === 'dbl'
+    ? '간격이 두 배씩이라면 연결 5는 6.12초에야 들어가야 하지만, 실측은 5.16초에 연결됐어요'
+    : '연결 4, 5, 6이 버려진 SYN을 1초 간격으로 다시 보내다가, 서버가 accept로 자리를 낸 뒤 첫 재전송에서 들어가요');
+  $('acNote').textContent = mode === 'dbl'
+    ? '두 배씩이면 연결 5는 4.12초 ✗ → 6.12초 ✓, 약 3.0초 걸려야 해요(계산). 실측은 2.04 ~ 2.05초(6회)예요. 1초 간격이라야 맞아요.'
+    : `1회차 — 연결 4 · 5 · 6: ${M.ac.conns.map((c) => Kit.num(c.dur)).join(' · ')}ms, 서버 accept 2.52 · 5.02 · 7.52초. 여섯 번 모두 같은 모양이었어요.`;
+}
+Kit.seg('#acSeg', { onChange: drawAccept });
+drawAccept('real');
+
+/* 5장 끝: 재전송 시각표 (6초 아래는 로그로 줄여 그림) */
+(function drawFull() {
+  P = 'fl'; const yf = (t) => (t <= 6 ? 104 + t * 24 : 248 + Math.log2(t / 6) * 34);
+  const H = Math.ceil(yf(M.syn.giveUp)) + 28;
+  let s = head(H) + queue(46, 2, 2, '대기열 1 (+1)') + row(70, '연결 1 · 2 ✓');
+  s += T(54, 92, '초', 'tc-s tc-qt', 'end');
+  M.syn.real.forEach((t, i) => { s += T(54, yf(t) + 4, t ? t.toFixed(2) : '0', 'tc-s tc-qt', 'end') + pkt('c', yf(t), yf(t) + 4, i ? '' : 'SYN', { drop: true }); });
+  M.syn.calc.forEach((t) => { s += T(54, yf(t) + 4, `(${t})`, 'tc-s tc-qt', 'end') + pkt('c', yf(t), yf(t) + 4, '', { drop: true, ghost: true }); });
+  s += `<path d="M${CX - 7} ${yf(6) - 2} l14 -5 M${CX - 7} ${yf(6) + 5} l14 -5" class="tc-brk"/>` + T(PX, yf(6) + 4, '↓ 줄여 그림', 'tc-s tc-qt');
+  s += lines(PX, yf(2.4), ['1초 간격', '다섯 번'], 'tc-s tc-b') + lines(PX, yf(22), ['두 배씩', '벌어져요'], 'tc-s tc-b');
+  s += T(PX, yf(67) + 4, '10번째', 'tc-s tc-qt');
+  const yg = yf(M.syn.giveUp);
+  s += mark('c', yg) + T(54, yg + 4, String(M.syn.giveUp), 'tc-s tc-b', 'end') + T(CX + 12, yg + 4, '커널이 포기해요', 'tc-s tc-b f-bad') + T(CX + 12, yg + 20, 'Connection timed out', 'tc-s tc-mono tc-qt');
+  put('fullSvg', H, s, 'SYN 재전송은 처음 다섯 번 1초 간격, 그 뒤 2, 4, 8, 16, 32초로 벌어지고, 10번째 재전송 뒤 136.1초에 커널이 포기해요');
+})();
+
+/* ── 원본 표 ── */
+(function raw() {
+  const t = (head, rows, ra = 1) => '<table><thead><tr>' + head.map((h, i) => `<th${i >= ra ? ' class="r"' : ''}>${h}</th>`).join('')
+    + '</tr></thead><tbody>' + rows.map((r) => '<tr>' + r.map((c, i) => `<td${i >= ra ? ' class="r"' : ''}>${c}</td>`).join('') + '</tr>').join('') + '</tbody></table>';
+  const N = M.nagle;
+  $('rawTables').innerHTML = '<p class="small">1장 — 왕복 200번의 p50 (ms), 세 회차 (runbook ①)</p>'
+    + t(['모드', 'Linux 컨테이너', '맥'], [['<code>split</code>', N.split.join(' · '), N.mac.split.join(' · ')], ['<code>nodelay</code>', N.nodelay.join(' · '), N.mac.nodelay.join(' · ')],
+      ['<code>one</code>', N.one.join(' · '), N.mac.one.join(' · ')], ['<code>buffered</code>', N.buffered.join(' · '), '재지 않음']])
+    + '<p class="small">2장 — 20,000번, 1 ~ 3회차 (runbook ②). 이때는 TIME_WAIT 합계만 셌어요.</p>'
+    + t(['방식', '초당', 'TIME_WAIT'], M.churn.orig)
+    + '<p class="small">2장 — 쪽을 나눠 센 세 번 (runbook ② 아래)</p>'
+    + t(['먼저 닫은 쪽', '서버 쪽', '클라이언트 쪽'], [['클라이언트', M.churn.client.srv.join(' · '), M.churn.client.cli.map(Kit.num).join(' · ')], ['서버', M.churn.server.srv.map(Kit.num).join(' · '), M.churn.server.cli.join(' · ')]])
+    + '<p class="small">3장 — 포트 범위를 줄였을 때 (runbook ④ · ⑤ · ⑥)</p>'
+    + t(['조건', '성공', 'TIME_WAIT'], M.ports)
+    + '<p class="small">4장 — 대기열 2 · 타임아웃 3초 · accept 안 함, connect (ms) 세 회차 (runbook ⑦). 연결 1 ~ 3은 0 ~ 3ms에 성공.</p>'
+    + t(['연결', 'connect · SocketTimeoutException'], M.bl)
+    + `<p class="small">4장 — 대기열 1 · 타임아웃 없음, 연결 3 · 4 · 5: ${M.noTimeout.join(' · ')}초 (runbook ⑧, 한 번 실행)</p>`
+    + '<p class="small">5장 — 대기열 2 · 타임아웃 15초 · 2.5초마다 accept, connect (ms) 여섯 번 (runbook ⑩)</p>'
+    + t(['회차', '연결 4', '연결 5', '연결 6'], M.ac.runs);
+})();
+</script>
+</body>
+</html>
