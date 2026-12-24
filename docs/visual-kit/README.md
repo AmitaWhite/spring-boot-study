@@ -411,7 +411,7 @@ const r = Kit.slots(g, {
     { color: 'c1', progress: 0.4 },           // 아래부터 40% 참
     { color: 'c2' },                          // 꽉 참
     { color: 'c1', hollow: true },            // 점선 = 잠든 · 파킹
-    { color: 'c1', locked: true },            // 빗금 = 붙잡혀 못 놓음(락 · 핀)
+    { color: 'c1', locked: true },            // 빗금 = 자리를 쥔 채 기다림(락 · I/O · 핀)
   ],
   queue: ['c1', 'c2', { color: 'c1', hollow: true }, { gone: true }],
 });
@@ -421,6 +421,8 @@ r.h;   // 쓴 높이. 높이만 미리 재려면 Kit.slots(null, 같은옵션).h
 - 칸이 많으면(100개 이상) 폭에 맞춰 칸이 저절로 작아져요(최소 7px). `cell`로 고정.
 - `queue` 공: 문자열(색) 또는 `{ color, hollow, gone }`. 넘치면 “+N”. 이름은 `queueLabel`.
 - 공 하나만: `Kit.ball(g, x, y, r, 색, hollow)`.
+- 실패 표시 ×: `Kit.cross(g, x, y, r, 색)`(색 기본 bad). 대기열 공을 `{ x: true }`로 주면 공 대신 ×예요(이미 포기한 요청이 줄에 남은 것).
+- 모양마다 뜻이 하나예요(SPEC 7-1절 기호 사전): 빗금 = 자리를 쥔 채 기다림, 점선 · 빈 공 = 아무것도 차지하지 않음, × = 실패. 범례 견본은 `.sw.cell`(칸) · `.sw.ring`(빈 공) · `.sw.hatch`(빗금)예요.
 
 ```js
 const L = Kit.lanes(g, {

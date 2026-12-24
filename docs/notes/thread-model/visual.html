@@ -35,6 +35,7 @@
   <span class="sw c1"></span><span><b class="c1">파란 공</b> — 요청 하나. 4장부터는 그 요청을 맡은 가상 스레드도 같은 공이에요</span>
   <span class="sw cell quiet"></span><span><b>칸</b> — 일하는 스레드 하나(OS 스레드). Tomcat 워커 · 가상 스레드를 태우는 캐리어 · WebFlux 이벤트 루프가 모두 칸이에요. 칸이 차오르는 높이는 그 요청이 얼마나 진행됐는지예요</span>
   <span class="sw wait"></span><span><b class="wait">줄</b> — 빈 칸이 없어서 기다리는 요청</span>
+  <span class="sw hatch c1"></span><span><b>빗금 칸</b> — 칸을 쥔 채 잠든 요청(DB · 외부 응답을 기다리는 동안에도 칸을 놓지 않아요)</span>
   <span class="sw ring c1"></span><span><b>점선 · 빈 공</b> — 칸을 쓰지 않고 기다리는 것(연결을 다시 시도하는 요청, 힙에서 잠든 가상 스레드)</span>
   <span class="sw ok"></span><span><b class="ok">초록</b> — 응답 완료</span>
   <span class="sw bad"></span><span><b class="bad">빨강 ×</b> — 실패(연결 시간 초과 등). 성공은 꽉 찬 초록 공, 실패는 × 모양이에요</span>
@@ -830,7 +831,7 @@ function drawVT(g, W, t) {
   let y = 0;
   const mvcSleep = t < 1 ? 100 : 0;
   const mvc = { x: 0, y, w: W, n: 100, label: `MVC — 칸을 쥔 채 잠든 요청  ${mvcSleep}`,
-    cells: Array.from({ length: 100 }, () => (t < 1 ? { color: 'c1', progress: Math.min(1, t) } : null)) };
+    cells: Array.from({ length: 100 }, () => (t < 1 ? { color: 'c1', locked: true } : null)) };
   y += Kit.slots(g, mvc).h + 12;
   const st = Array.from({ length: NV }, (_, i) => vtState(i, t));
   const carriers = Array(NC).fill(null);
@@ -857,10 +858,10 @@ new Kit.Stage('#s4', { dt: 0.004, rate: 0.45,
 // 4장 비교: 일하는 스레드를 칸으로 (그림: 100개가 기다리는 순간)
 const heapRow = (n) => Array.from({ length: n }, () => ({ color: 'c1', hollow: true }));
 const card4 = {
-  m4a: (W) => [{ w: W, n: 100, label: '워커 칸 100', cells: Array.from({ length: 100 }, () => ({ color: 'c1', progress: 0.5 })) }, 0],
+  m4a: (W) => [{ w: W, n: 100, label: '워커 칸 100', cells: Array.from({ length: 100 }, () => ({ color: 'c1', locked: true })) }, 0],
   m4b: (W) => [{ w: W, n: NC, label: '캐리어 칸', cells: [] }, 100],
   m4c: (W) => [{ w: W, n: 8, label: '이벤트 루프 칸', cells: [] }, 100],
-  m4d: (W) => [{ w: W, n: 8, label: '이벤트 루프 칸 — 전부 잠듦', cells: Array.from({ length: 8 }, () => ({ color: 'c1', progress: 0.5 })),
+  m4d: (W) => [{ w: W, n: 8, label: '이벤트 루프 칸 — 전부 잠듦', cells: Array.from({ length: 8 }, () => ({ color: 'c1', locked: true })),
     queue: Array(92).fill('c1'), queueLabel: '줄' }, 0],
 };
 function drawCard4(g, W, f) {
