@@ -523,8 +523,11 @@ concept.md에는 있지만 1년 차에게 급하지 않은 것들이다. **이�
 2. **X** — 장면 4. 체크 예외 · 삼킨 예외는 커밋된다.
 3. **X** — 장면 3. 자기 호출은 프록시를 거치지 않는다.
 4. **X** — 장면 5. 기본 전파(REQUIRED)면 전부 롤백되고 `UnexpectedRollbackException`.
+   단, 이건 안쪽 메서드에 `@Transactional`이 있어 예외가 그 프록시를 지날 때 얘기다. 안쪽에 `@Transactional`이 없으면 아무도 rollback-only를 찍지 않아 바깥이 잡고 커밋한다([실패 신호 5절](../failure-signals/concept.md#5-바깥에서-catch하면--안쪽의-transactional이-가른다)의 (a)).
 5. **X** — 장면 6. 커넥션을 쥔 채 다른 일을 기다리면 DB가 한가해도 풀이 바닥난다.
 
 </details>
+
+다 했다면 이어서: [실패 신호](../failure-signals/concept.md) — 장면 4 · 5를 MyBatis 통합 저장 코드로. 서비스마다 `false` · 0 · `throws Exception`으로 실패를 알리면 무엇이 남는가.
 
 [← 트랜잭션 개념 노트](concept.md) · [목차](../../README.md)

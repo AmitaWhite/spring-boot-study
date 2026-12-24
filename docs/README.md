@@ -19,15 +19,17 @@
 
 > **공부 순서**: 노트마다 `study.md`(1년 차 학습판)가 있으면 그것부터. 자료를 만드는 쪽의 원칙은 [LEARNING-DESIGN.md](LEARNING-DESIGN.md).
 
+> **질문으로 따라가기**: 공부하다 생긴 질문을 Claude와 질문으로 풀어 간 기록은 [qna/](qna/README.md).
+
 처음이라면 **기초 개념**부터 — 다른 노트들이 "안다고 치고" 넘어가는 단어를 풀어 둔 곳이다.
 
 노트는 만든 순서가 아니라 **줄기**로 묶었다. 같은 줄기 안에서는 위에서 아래로 읽으면 앞 노트가 뒤 노트의 "먼저 읽으면 좋은 것"이 된다. `└ 심화`는 바로 위 기본 노트의 한 절에서 갈라져 한 번 더 파고든 노트다. 1년 차 범위 밖이니 부모 노트를 끝낸 뒤 궁금할 때만 연다(폴더는 `notes/` 아래에 나란히 둔다).
 
 > **1년 차 추천 경로**: Spring 기초 → 트랜잭션 → JPA → 스레드 모델 → 외부 호출 → 지연 측정 → 두 번 쓰기 → 캐시 → 배포 생명주기. 실무에서 가장 먼저 만나는 장면 순서다. 나머지는 이 경로를 걷다가 막히는 곳이 생길 때 그 줄기로 들어간다.
 
-| 주제                                                                                                 | 개념                             | 실습                    | 시각화 | 코드            |
-| ---------------------------------------------------------------------------------------------------- | -------------------------------- | ----------------------- | ------ | --------------- |
-| **기초 개념** — 컴퓨터 구조 · OS · JVM · 네트워크 · DB · 동시성 · 웹(서블릿) · [용어집](notes/basics/glossary.md) | [README](notes/basics/README.md) | 문서마다 "직접 해 보기" | —      | `notes/basics/` |
+| 주제                                                                                                                     | 개념                             | 실습                    | 시각화 | 코드            |
+| ------------------------------------------------------------------------------------------------------------------------ | -------------------------------- | ----------------------- | ------ | --------------- |
+| **기초 개념** — 컴퓨터 구조 · OS · JVM · 네트워크 · DB · 동시성 · 웹(서블릿) · 예외 · [용어집](notes/basics/glossary.md) | [README](notes/basics/README.md) | 문서마다 "직접 해 보기" | —      | `notes/basics/` |
 
 **요청 처리** — 요청 하나가 서버를 지나가는 길: 스레드 · 외부 호출 · 측정 · 관측
 
@@ -41,15 +43,16 @@
 
 **데이터 정합성** — 같은 데이터를 여러 곳에서 만질 때: 트랜잭션 · JPA · 두 번 쓰기 · 복제 · 캐시
 
-| 주제                                                                                                                    | 개념                                                                                | 실습                                     | 시각화                                   | 코드                                                                    |
-| ----------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- | ---------------------------------------- | ---------------------------------------- | ----------------------------------------------------------------------- |
-| 트랜잭션 · 동시성 — 격리 수준 · MVCC · 락 · `@Transactional` · 재고 · 커넥션 풀 · Redis 락                              | [**study**](notes/transactions/study.md) · [concept](notes/transactions/concept.md) | [runbook](notes/transactions/runbook.md) | [visual](notes/transactions/visual.html) | `notes/tx/` · `notes/transactions/sql/` (Docker) · 연습 `src/practice/` |
-| └ 심화: 내구성 · fsync — 커밋이 디스크에 닿기까지 · macOS F_FULLFSYNC · 그룹 커밋 · 컨테이너                            | [concept](notes/durability/concept.md)                                              | [runbook](notes/durability/runbook.md)   | [visual](notes/durability/visual.html)   | `notes/durability/` · C · 셸 · Docker (MySQL / PostgreSQL / Redis)      |
-| JPA 성능 — 영속성 컨텍스트 · N+1 · fetch join · 페이징 · 배치 INSERT · 벌크 · OSIV                                      | [concept](notes/jpa/concept.md)                                                     | [runbook](notes/jpa/runbook.md)          | [visual](notes/jpa/visual.html)          | `notes/jpa/` · H2 / MySQL (Docker)                                      |
-| 두 번 쓰기와 중복 — kill -9 · 아웃박스 · SKIP LOCKED · 멱등 처리 · 멱등 키 · `@Version` · If-Match                      | [concept](notes/dual-write/concept.md)                                              | [runbook](notes/dual-write/runbook.md)   | [visual](notes/dual-write/visual.html)   | `notes/dualwrite/` · H2 (MySQL은 선택, Docker)                          |
-| 복제 지연 — readOnly 라우팅 · 옛 값 곡선 · 지연 계기 · 레플리카로 결정하기 · GTID 대기 · 세미 동기                      | [concept](notes/replication/concept.md)                                             | [runbook](notes/replication/runbook.md)  | [visual](notes/replication/visual.html)  | `notes/replication/` · MySQL 두 대 (Docker)                             |
-| 캐시 — `@Cacheable` 함정 · 키 · null · 직렬화 · 지우는 순서 · 스탬피드 · Redis 장애 · 교체 정책 · 명령 비용             | [concept](notes/cache/concept.md)                                                   | [runbook](notes/cache/runbook.md)        | [visual](notes/cache/visual.html)        | `src/cache/` · Docker (redis:7-alpine · mysql:8.0)                      |
-| └ 심화: SIEVE — 큐 하나 · hand · 1비트, CLOCK과 한 군데 차이 · Zipf · 새 키 · 고리 · 인기 이동 · 여러 스레드 · Caffeine | [concept](notes/sieve/concept.md)                                                   | [runbook](notes/sieve/runbook.md)        | [visual](notes/sieve/visual.html)        | `src/sieve/` · 시뮬레이션 (Caffeine은 로컬 Maven 저장소)                |
+| 주제                                                                                                                                      | 개념                                                                                | 실습                                        | 시각화                                      | 코드                                                                                             |
+| ----------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- | ------------------------------------------- | ------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| 트랜잭션 · 동시성 — 격리 수준 · MVCC · 락 · `@Transactional` · 재고 · 커넥션 풀 · Redis 락                                                | [**study**](notes/transactions/study.md) · [concept](notes/transactions/concept.md) | [runbook](notes/transactions/runbook.md)    | [visual](notes/transactions/visual.html)    | `notes/tx/` · `notes/transactions/sql/` (Docker) · 연습 `src/practice/`                          |
+| └ 실무: 실패 신호 — 서비스 다섯의 실패 처리 · rollback-only · 반복문 중간 실패 · PostgreSQL에서 삼킨 실패 · mapper 반환값 · 로그 · 고치기 | [concept](notes/failure-signals/concept.md)                                         | [runbook](notes/failure-signals/runbook.md) | [visual](notes/failure-signals/visual.html) | `src/fail/` · H2 / Docker (mysql:8.0 · postgres:16-alpine) · PostgreSQL JDBC 드라이버(새로 받음) |
+| └ 심화: 내구성 · fsync — 커밋이 디스크에 닿기까지 · macOS F_FULLFSYNC · 그룹 커밋 · 컨테이너                                              | [concept](notes/durability/concept.md)                                              | [runbook](notes/durability/runbook.md)      | [visual](notes/durability/visual.html)      | `notes/durability/` · C · 셸 · Docker (MySQL / PostgreSQL / Redis)                               |
+| JPA 성능 — 영속성 컨텍스트 · N+1 · fetch join · 페이징 · 배치 INSERT · 벌크 · OSIV                                                        | [concept](notes/jpa/concept.md)                                                     | [runbook](notes/jpa/runbook.md)             | [visual](notes/jpa/visual.html)             | `notes/jpa/` · H2 / MySQL (Docker)                                                               |
+| 두 번 쓰기와 중복 — kill -9 · 아웃박스 · SKIP LOCKED · 멱등 처리 · 멱등 키 · `@Version` · If-Match                                        | [concept](notes/dual-write/concept.md)                                              | [runbook](notes/dual-write/runbook.md)      | [visual](notes/dual-write/visual.html)      | `notes/dualwrite/` · H2 (MySQL은 선택, Docker)                                                   |
+| 복제 지연 — readOnly 라우팅 · 옛 값 곡선 · 지연 계기 · 레플리카로 결정하기 · GTID 대기 · 세미 동기                                        | [concept](notes/replication/concept.md)                                             | [runbook](notes/replication/runbook.md)     | [visual](notes/replication/visual.html)     | `notes/replication/` · MySQL 두 대 (Docker)                                                      |
+| 캐시 — `@Cacheable` 함정 · 키 · null · 직렬화 · 지우는 순서 · 스탬피드 · Redis 장애 · 교체 정책 · 명령 비용                               | [concept](notes/cache/concept.md)                                                   | [runbook](notes/cache/runbook.md)           | [visual](notes/cache/visual.html)           | `src/cache/` · Docker (redis:7-alpine · mysql:8.0)                                               |
+| └ 심화: SIEVE — 큐 하나 · hand · 1비트, CLOCK과 한 군데 차이 · Zipf · 새 키 · 고리 · 인기 이동 · 여러 스레드 · Caffeine                   | [concept](notes/sieve/concept.md)                                                   | [runbook](notes/sieve/runbook.md)           | [visual](notes/sieve/visual.html)           | `src/sieve/` · 시뮬레이션 (Caffeine은 로컬 Maven 저장소)                                         |
 
 **DB 운영** — 쿼리 · 저장 구조 · 스키마 변경
 
