@@ -809,11 +809,11 @@ tasks.register('dtLab', JavaExec) {
 }
 
 // ---------------------------------------------------------------------------
-// docs/notes/scheduling: 스케줄 작업이 겹칠 때 — 스레드 하나 · fixedRate와 fixedDelay · 서버 둘 · 배포 중
+// docs/notes/scheduling: 스케줄 작업이 겹칠 때 — 스케줄러 스레드 · fixedRate와 fixedDelay · 서버 둘 · 배포 중
 // @Scheduled 는 Spring Boot 가 이미 끌어온 jar 로 돈다. JDBC(Hikari) · MySQL 드라이버도 이미 받아 둔 것이다.
 // 새로 받은 것은 ShedLock 둘뿐이다(2026-12-25). "서버 여러 대에서 한 번만 돌리기"에 실무에서 가장 흔히 쓰는
 // 라이브러리라 5절에서 MySQL GET_LOCK · SKIP LOCKED 와 같은 작업으로 비교하려고 받았다. 이 소스 세트(src/sched)에만 넣는다.
-// 받아 둔 mysql:8.0 이미지로 sched-lab-mysql(127.0.0.1:18320)을 띄운다 (docker 필요, 2 · 3 · 4절은 필요 없음).
+// 받아 둔 mysql:8.0 이미지로 sched-lab-mysql(127.0.0.1:18320)을 띄운다 (docker 필요, pool · period · zone · error 는 필요 없음).
 // ---------------------------------------------------------------------------
 sourceSets {
 	sched // src/sched/java
@@ -827,7 +827,7 @@ dependencies {
 	schedImplementation 'net.javacrumbs.shedlock:shedlock-provider-jdbc-template:7.13.0'
 }
 
-//   ./gradlew -q schedLab -Pscenario=pool   (pool · period · error · twice · kill · atleast · shutdown · down)
+//   ./gradlew -q schedLab -Pscenario=pool   (pool · period · zone · error · twice · poollock · atleast · kill · shutdown · down)
 tasks.register('schedLab', JavaExec) {
 	group = 'notes'
 	description = 'docs/notes/scheduling 의 실험을 실행한다 (-Pscenario=...)'

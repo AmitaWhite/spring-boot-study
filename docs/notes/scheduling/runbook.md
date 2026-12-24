@@ -1,6 +1,6 @@
 # 스케줄 작업이 겹칠 때 — 런북
 
-[concept.md](concept.md)의 실험을 돌리는 절차와, 2026-12-25 새벽(02:38 ~ 03:09)에 이 맥에서 얻은 출력이다. 시나리오마다 변형별로 실험을 3회 돌리고, 1회의 사건 줄과 3회 각각의 요약 줄을 찍는다. `period`는 요약 줄의 스레드 이름 묶는 법을 고친 뒤 다시 돌린 출력이다. `shutdown`의 cron 세 변형은 뒤에 더해 `--sched.only`로 따로 돌렸다.
+[concept.md](concept.md)의 실험을 돌리는 절차와, 2026-12-25 새벽(02:38 ~ 03:52)에 이 맥에서 얻은 출력이다. 시나리오마다 변형별로 실험을 3번 반복하고, 첫 번째 반복의 사건 줄과 반복마다 요약 줄을 찍는다. 요약 줄의 `1회:` · `2회:`는 반복 번호이고, 사건 줄의 `1회`는 작업의 회차다. `period`는 요약 줄의 스레드 이름 묶는 법을 고친 뒤 다시 돌린 출력이다. 검토 뒤에 더한 변형(`pool` [4], `twice` [7] · [8], `shutdown` [7] ~ [9])은 `--sched.only`로 따로 돌렸고, `zone` · `poollock`은 검토 뒤에 더한 시나리오다.
 
 ## 목차
 
@@ -13,12 +13,14 @@
 - [⑤ 금방 끝나는 작업 — atleast](#-금방-끝나는-작업--atleast)
 - [⑥ 일하던 서버를 죽이면 — kill](#-일하던-서버를-죽이면--kill)
 - [⑦ 배포 중 — shutdown](#-배포-중--shutdown)
+- [⑧ cron의 시간대 — zone](#-cron의-시간대--zone)
+- [⑨ GET_LOCK과 커넥션 풀 — poollock](#-get_lock과-커넥션-풀--poollock)
 - [단서 — 확인한 것과 소스 · 추론](#단서--확인한-것과-소스--추론)
 - [정리](#정리)
 
 ## 준비
 
-- Docker. 이 맥은 OrbStack이다. 이미지 `mysql:8.0`(이 노트는 8.0.46)을 쓴다. 이미 받아 둔 이미지만 쓴다(`--pull=never`). `pool` · `period` · `error`는 Docker 없이 돈다.
+- Docker. 이 맥은 OrbStack이다. 이미지 `mysql:8.0`(이 노트는 8.0.46)을 쓴다. 이미 받아 둔 이미지만 쓴다(`--pull=never`). `pool` · `period` · `zone` · `error`는 Docker 없이 돈다.
 - 새로 받은 의존성은 ShedLock(`net.javacrumbs.shedlock:shedlock-spring` · `shedlock-provider-jdbc-template` 7.13.0)뿐이고, 소스 세트 `sched`에만 들어간다. 둘이 `shedlock-core` · `shedlock-sql-support`를 끌어온다. JDBC(Hikari)와 MySQL 드라이버는 레포가 이미 쓰는 것이다. 받은 뒤의 실행은 모두 Gradle `--offline`으로 했다.
 - 포트는 `127.0.0.1:18320`만 쓴다. 맥의 8080은 건드리지 않는다. 실험 대상 앱은 웹 서버가 없다.
 - 명령은 레포 루트(`build.gradle`이 있는 곳)에서 친다. Gradle은 JDK 17로 띄우고, 실험 코드는 툴체인 JDK 21로 빌드된다(레포 규칙). fish · zsh 모두에서 도는 `env` 형태다.
@@ -32,12 +34,12 @@ env JAVA_HOME=$HOME/.sdkman/candidates/java/17.0.18-amzn \
 
 **`schedLab`이 하는 일**
 
-1. DB가 필요한 시나리오(`twice` · `atleast` · `kill` · `shutdown`)면 컨테이너 `sched-lab-mysql`이 없을 때 띄운다. 데이터는 컨테이너 메모리(tmpfs)에 둔다. 이미 떠 있으면 다시 쓴다.
+1. DB가 필요한 시나리오(`twice` · `poollock` · `atleast` · `kill` · `shutdown`)면 컨테이너 `sched-lab-mysql`이 없을 때 띄운다. 데이터는 컨테이너 메모리(tmpfs)에 둔다. 이미 떠 있으면 다시 쓴다.
 2. 머리에 날짜 · JDK · Boot · MySQL 버전을 찍는다.
-3. 변형마다 실험 대상 앱(`SchedApp`)을 `java` 자식 프로세스로 띄운다. 서버 둘은 프로세스 둘이다. DB 시나리오는 회마다 표를 지우고 다시 만든다.
+3. 변형마다 실험 대상 앱(`SchedApp`)을 `java` 자식 프로세스로 띄운다. 서버 둘은 프로세스 둘이다. DB 시나리오는 반복마다 표를 지우고 다시 만든다.
 4. 앱이 찍은 사건 줄(`EV|…`)을 모아 기준 시각부터의 ms로 찍는다. 신호는 `Process.destroy()`(SIGTERM) · `destroyForcibly()`(SIGKILL)로 보낸다. 끝나면 남은 자식 프로세스를 모두 강제로 끝낸다.
 
-앱 출력 전체는 `build/sched-lab/<시나리오>/v<변형 번호>-<회>-<서버>.log`에 남는다. 스택 트레이스 · 빈 생성 로그는 여기서 본다.
+앱 출력 전체는 `build/sched-lab/<시나리오>/v<변형 번호>-<반복>-<서버>.log`에 남는다. 스택 트레이스 · 빈 생성 로그는 여기서 본다.
 
 **출력 읽는 법**
 
@@ -59,8 +61,10 @@ env JAVA_HOME=$HOME/.sdkman/candidates/java/17.0.18-amzn \
 ```bash
 ./gradlew -q schedLab -Pscenario=pool
 ./gradlew -q schedLab -Pscenario=period
+./gradlew -q schedLab -Pscenario=zone
 ./gradlew -q schedLab -Pscenario=error
 ./gradlew -q schedLab -Pscenario=twice
+./gradlew -q schedLab -Pscenario=poollock
 ./gradlew -q schedLab -Pscenario=atleast
 ./gradlew -q schedLab -Pscenario=kill
 ./gradlew -q schedLab -Pscenario=shutdown
@@ -79,6 +83,8 @@ env JAVA_HOME=$HOME/.sdkman/candidates/java/17.0.18-amzn \
 | `--sched.reps`  | 3       | 변형마다 반복 횟수                                                              |
 | `--sched.only`  | (모두)  | 변형 하나만. 번호는 출력의 `## [번호]`                                          |
 | `--sched.beans` | (안 줌) | `shutdown`: 앱 로그에 빈 생성 순서를 남긴다(`DefaultListableBeanFactory` DEBUG) |
+
+`--sched.only`가 없으면 변형을 모두 돈다. `pool`은 [1] ~ [4], `twice`는 [1] ~ [8], `shutdown`은 [1] ~ [9]다. 이 런북의 출력은 처음 만든 변형과 검토 뒤 더한 변형을 따로 돌린 것이다.
 
 시나리오와 파일은 [`src/sched` README](../../../src/sched/java/com/example/demo/notes/sched/README.md)에 있다.
 
@@ -128,6 +134,23 @@ concept 2절. 작업 A(5초)와 B(바로 끝)를 한 앱에 걸고 처음 5.9초
    1회: B 실행 1번 [5036] · 스레드 [scheduling-1(가상)]
    2회: B 실행 1번 [5029] · 스레드 [scheduling-1(가상)]
    3회: B 실행 1번 [5033] · 스레드 [scheduling-1(가상)]
+```
+
+[4]는 이름이 비슷한 `@Async` 실행기 설정이다(03:51, `--sched.only=4`).
+
+```bash
+./gradlew -q schedLab -Pscenario=pool -Pargs='--sched.only=4'
+```
+
+```text
+## [4] execution.pool.core-size=2 (--spring.task.execution.pool.core-size=2)
+   scheduler=ThreadPoolTaskScheduler corePoolSize=1 prefix=scheduling-
+        14ms  scheduling-1        A        1회  시작
+      5024ms  scheduling-1        A        1회  끝
+      5026ms  scheduling-1        B        1회  실행
+   1회: B 실행 1번 [5026] · 스레드 [scheduling-1]
+   2회: B 실행 1번 [5025] · 스레드 [scheduling-1]
+   3회: B 실행 1번 [5029] · 스레드 [scheduling-1]
 ```
 
 ## ② 오래 걸린 회차 — period
@@ -458,6 +481,57 @@ concept 5 · 5-1절. 서버 A · B(프로세스 둘)가 같은 cron(8초 뒤의 
    2회: 지급 행 100 (A 100 · B 0) · 주문 100건 · 두 번 지급된 주문 0건 ·
        안 끝난 주문 0
    3회: 지급 행 100 (A 100 · B 0) · 주문 100건 · 두 번 지급된 주문 0건 ·
+       안 끝난 주문 0
+
+# cron 은 JVM 기본 시간대(Asia/Seoul)의 벽시계로 읽힌다
+```
+
+[7] · [8]은 concept 5-3절의 상태 조건(`UPDATE … WHERE id = ? AND settled = 0`, 1행이 바뀌었을 때만 지급)을 켠 것이다(`--sched.guard=true`). 03:51 ~ 03:52, `--sched.only=7` · `8`로 따로. 요약 줄의 "이미 끝난 주문 N건은 지급 안 함"은 0행이 바뀌어 건너뛴 수다.
+
+```text
+## [7] 막지 않음 + 상태 조건
+        17ms  scheduling-1        A  tick     1회  깨어남 lock=none
+        17ms  scheduling-1        B  tick     1회  깨어남 lock=none
+       258ms  scheduling-1        B  정산     1회  읽음 100건
+       264ms  scheduling-1        A  정산     1회  읽음 100건
+      1838ms  scheduling-1        B  정산     1회  50건째
+      1844ms  scheduling-1        A  정산     1회  50건째
+      3540ms  scheduling-1        A  정산     1회  끝 100건 (이미 끝난 주문
+                                                   61건은 지급 안 함)
+      3540ms  scheduling-1        B  정산     1회  끝 100건 (이미 끝난 주문
+                                                   39건은 지급 안 함)
+   1회: 지급 행 100 (A 39 · B 61) · 주문 100건 · 두 번 지급된 주문 0건 ·
+       안 끝난 주문 0
+   2회: 지급 행 100 (A 50 · B 50) · 주문 100건 · 두 번 지급된 주문 0건 ·
+       안 끝난 주문 0
+   3회: 지급 행 100 (A 49 · B 51) · 주문 100건 · 두 번 지급된 주문 0건 ·
+       안 끝난 주문 0
+
+# cron 은 JVM 기본 시간대(Asia/Seoul)의 벽시계로 읽힌다
+```
+
+```text
+## [8] ShedLock 앱 시계 · B 시계 +60초 · B 0.3초 늦게 + 상태 조건
+   A: ShedLock dbTime=false
+   B: ShedLock 시계를 60000ms 옮김
+   B: ShedLock dbTime=false
+        13ms  scheduling-1        A  tick     1회  깨어남 lock=shedlock
+       293ms  scheduling-1        A  tick     1회  락 잡음 (ShedLock)
+       314ms  scheduling-1        A  정산     1회  읽음 100건
+       320ms  scheduling-1        B  tick     1회  깨어남 lock=shedlock
+       669ms  scheduling-1        B  tick     1회  락 잡음 (ShedLock)
+       682ms  scheduling-1        B  정산     1회  읽음 88건
+      1894ms  scheduling-1        A  정산     1회  50건째
+      2290ms  scheduling-1        B  정산     1회  50건째
+      3495ms  scheduling-1        A  정산     1회  끝 100건 (이미 끝난 주문
+                                                   41건은 지급 안 함)
+      3496ms  scheduling-1        B  정산     1회  끝 88건 (이미 끝난 주문
+                                                   47건은 지급 안 함)
+   1회: 지급 행 100 (A 59 · B 41) · 주문 100건 · 두 번 지급된 주문 0건 ·
+       안 끝난 주문 0
+   2회: 지급 행 100 (A 64 · B 36) · 주문 100건 · 두 번 지급된 주문 0건 ·
+       안 끝난 주문 0
+   3회: 지급 행 100 (A 63 · B 37) · 주문 100건 · 두 번 지급된 주문 0건 ·
        안 끝난 주문 0
 
 # cron 은 JVM 기본 시간대(Asia/Seoul)의 벽시계로 읽힌다
@@ -946,30 +1020,117 @@ cron 세 변형(03:06 ~ 03:09, 변형마다 `--sched.only=7` · `8` · `9`로 �
 89: 'taskScheduler'
 ```
 
+## ⑧ cron의 시간대 — zone
+
+concept 3-2절. 같은 `0 0 3 * * *`를 `zone` 없이(`noZone`) · `zone = "Asia/Seoul"`(`seoulZone`)로 건 앱을 JVM 시간대만 바꿔(`-Duser.timezone=`) 띄우고, 스케줄러가 잡은 다음 실행 시각(`ScheduledTaskHolder`의 `nextExecution`, 초 단위 반올림)을 찍는다. 작업을 실제로 기다리지는 않는다. 03:49.
+
+```text
+# schedLab zone · 2026-12-25 03:49:11 +09:00
+# JDK Amazon.com Inc. 21.0.10+7-LTS · Spring Boot 3.5.15 · 반복 3회
+
+작업 둘: @Scheduled(cron = "0 0 3 * * *") noZone ·
+    같은 식에 zone = "Asia/Seoul" seoulZone
+JVM 기본 시간대는 -Duser.timezone 으로 준다(컨테이너 이미지에 시간대가 없으면
+    UTC)
+
+## [1] JVM 기본 시간대 Asia/Seoul
+   JVM 기본 시간대 Asia/Seoul
+   noZone      "0 0 3 * * *"  다음 실행 12-25 18:00 UTC = 12-26 03:00 서울
+   seoulZone   "0 0 3 * * *"  다음 실행 12-25 18:00 UTC = 12-26 03:00 서울
+   2회: 1회와 같음
+   3회: 1회와 같음
+
+## [2] JVM 기본 시간대 UTC
+   JVM 기본 시간대 UTC
+   noZone      "0 0 3 * * *"  다음 실행 12-25 03:00 UTC = 12-25 12:00 서울
+   seoulZone   "0 0 3 * * *"  다음 실행 12-25 18:00 UTC = 12-26 03:00 서울
+   2회: 1회와 같음
+   3회: 1회와 같음
+```
+
+## ⑨ GET_LOCK과 커넥션 풀 — poollock
+
+concept 5-4절. 서버 하나, Hikari 풀 10개(최소 유휴 10). 100ms마다 `GET_LOCK('pjob', 0)` → 200ms → `RELEASE_LOCK`을 20회 하고, 매번 풀 밖의 연결에서 `IS_USED_LOCK('pjob')`으로 락을 쥔 연결을 본다. "웹 스레드 N"은 데몬 스레드 N개가 같은 풀로 `SELECT SLEEP(0.005)`를 쉬지 않고 부르는 것이다. 반복마다 `RELEASE_ALL_LOCKS()`로 시작하고, 앱을 끝낸 뒤 락이 남았는지 다시 본다. 사건 줄은 첫 반복의 1 · 2회차와 이상한 회차 넷까지다. 03:49.
+
+```text
+# schedLab poollock · 2026-12-25 03:49:43 +09:00
+# JDK Amazon.com Inc. 21.0.10+7-LTS · Spring Boot 3.5.15 · 반복 3회
+# MySQL 8.0.46 (sched-lab-mysql, 127.0.0.1:18320)
+
+한 회 = GET_LOCK('pjob', 0) → 200ms 일 → RELEASE_LOCK → 풀 밖 연결에서
+    IS_USED_LOCK. 20회
+conn = 그 문장이 돈 연결 번호(CONNECTION_ID). 놓은 뒤 쥔 연결 0 = 아무도 안 쥠
+
+## [1] JdbcTemplate 으로 따로 · 다른 일 없음
+    1회  GET_LOCK=1 conn=3987 | RELEASE_LOCK=1 conn=3987 | 놓은 뒤 쥔 연결=0
+    2회  GET_LOCK=1 conn=3987 | RELEASE_LOCK=1 conn=3987 | 놓은 뒤 쥔 연결=0
+   1회: 20회 중 같은 연결로 놓음 20 · RELEASE_LOCK=1 20 ·
+       놓은 뒤에도 락이 남음 0 · 앱을 끝낸 뒤 IS_USED_LOCK NULL(풀림)
+   2회: 20회 중 같은 연결로 놓음 20 · RELEASE_LOCK=1 20 ·
+       놓은 뒤에도 락이 남음 0 · 앱을 끝낸 뒤 IS_USED_LOCK NULL(풀림)
+   3회: 20회 중 같은 연결로 놓음 20 · RELEASE_LOCK=1 20 ·
+       놓은 뒤에도 락이 남음 0 · 앱을 끝낸 뒤 IS_USED_LOCK NULL(풀림)
+
+## [2] JdbcTemplate 으로 따로 · 웹 스레드 12 (풀 10)
+    1회  GET_LOCK=1 conn=4086 | RELEASE_LOCK=0 conn=4089 | 놓은 뒤 쥔 연결=4086
+    2회  GET_LOCK=0 conn=4091 | RELEASE_LOCK=0 conn=4090 | 놓은 뒤 쥔 연결=4086
+    3회  GET_LOCK=0 conn=4088 | RELEASE_LOCK=0 conn=4092 | 놓은 뒤 쥔 연결=4086
+    4회  GET_LOCK=0 conn=4092 | RELEASE_LOCK=0 conn=4092 | 놓은 뒤 쥔 연결=4086
+    5회  GET_LOCK=1 conn=4086 | RELEASE_LOCK=0 conn=4088 | 놓은 뒤 쥔 연결=4086
+    6회  GET_LOCK=0 conn=4092 | RELEASE_LOCK=0 conn=4092 | 놓은 뒤 쥔 연결=4086
+   1회: 20회 중 같은 연결로 놓음 5 · RELEASE_LOCK=1 1 ·
+       놓은 뒤에도 락이 남음 20 · 앱을 끝낸 뒤 IS_USED_LOCK NULL(풀림)
+   2회: 20회 중 같은 연결로 놓음 2 · RELEASE_LOCK=1 5 ·
+       놓은 뒤에도 락이 남음 19 · 앱을 끝낸 뒤 IS_USED_LOCK NULL(풀림)
+   3회: 20회 중 같은 연결로 놓음 2 · RELEASE_LOCK=1 5 ·
+       놓은 뒤에도 락이 남음 15 · 앱을 끝낸 뒤 IS_USED_LOCK NULL(풀림)
+
+## [3] 같은 연결(ConnectionCallback) · 웹 스레드 12 (풀 10)
+    1회  GET_LOCK=1 conn=4182 | RELEASE_LOCK=1 conn=4182 | 놓은 뒤 쥔 연결=0
+    2회  GET_LOCK=1 conn=4187 | RELEASE_LOCK=1 conn=4187 | 놓은 뒤 쥔 연결=0
+   1회: 20회 중 같은 연결로 놓음 20 · RELEASE_LOCK=1 20 ·
+       놓은 뒤에도 락이 남음 0 · 앱을 끝낸 뒤 IS_USED_LOCK NULL(풀림)
+   2회: 20회 중 같은 연결로 놓음 20 · RELEASE_LOCK=1 20 ·
+       놓은 뒤에도 락이 남음 0 · 앱을 끝낸 뒤 IS_USED_LOCK NULL(풀림)
+   3회: 20회 중 같은 연결로 놓음 20 · RELEASE_LOCK=1 20 ·
+       놓은 뒤에도 락이 남음 0 · 앱을 끝낸 뒤 IS_USED_LOCK NULL(풀림)
+```
+
 ## 단서 — 확인한 것과 소스 · 추론
 
-| 무엇                                                                                  | 어떻게 알았나                                                                                                                                                                                                                                                                                            |
-| ------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Boot 스케줄러의 기본 스레드 수 1 · 이름 `scheduling-`                                 | 실측 ①과 **소스.** spring-boot-autoconfigure 3.5.15 `TaskSchedulingProperties`: `Pool.size = 1`, `threadNamePrefix = "scheduling-"`                                                                                                                                                                      |
-| 가상 스레드면 `SimpleAsyncTaskScheduler`                                              | 실측 ①과 **소스.** `TaskSchedulingConfigurations`: `@ConditionalOnThreading(VIRTUAL)`이면 `SimpleAsyncTaskScheduler`, 아니면 `ThreadPoolTaskScheduler`                                                                                                                                                   |
-| 스케줄러 빈이 없으면 스레드 하나                                                      | **소스.** spring-context 6.2.19 `ScheduledTaskRegistrar.scheduleTasks`: `Executors.newSingleThreadScheduledExecutor()`. 재지 않았다(Boot는 늘 빈을 만든다)                                                                                                                                               |
-| `SimpleAsyncTaskScheduler`의 fixedDelay는 한 스레드, fixedRate · cron은 넘기기만 한다 | 실측 ① · ②와 **소스.** 클래스 문서의 NOTE 둘: fixed delay는 "single scheduler thread", 이 스케줄러는 "hand-off"만 따라가고 넘긴 작업은 멈추지 않는다                                                                                                                                                     |
-| fixedRate는 겹치지 않고, 밀린 회차를 몰아서 돈다                                      | 실측 ②와 JDK `ScheduledExecutorService.scheduleAtFixedRate` 문서("may start late, but will not concurrently execute"). 다음 시각이 앞 회차의 예정 시각 기준인 것은 `ScheduledThreadPoolExecutor.ScheduledFutureTask.setNextRunTime`                                                                      |
-| cron은 끝난 시각 뒤의 다음 시각                                                       | 실측 ②와 **소스.** `CronTrigger.nextExecution` → `determineLatestTimestamp`가 `lastCompletion`을 쓴다                                                                                                                                                                                                    |
-| 반복 작업의 예외는 로그 뒤 삼킨다                                                     | 실측 ③과 **소스.** `TaskUtils.decorateTaskWithErrorHandler`: 반복이면 `LOG_AND_SUPPRESS_ERROR_HANDLER`. 로그 문구는 `TaskUtils.LoggingErrorHandler`                                                                                                                                                      |
-| `setErrorHandler`가 기본 처리기를 바꾼다                                              | 실측 ③ [2]와 **소스.** `ThreadPoolTaskScheduler.schedule…`이 `errorHandler`가 있으면 그것을 넘긴다                                                                                                                                                                                                       |
-| 스케줄 작업의 관측 이름 `tasks.scheduled.execution`                                   | **소스.** `DefaultScheduledTaskObservationConvention`. ③의 스택에 `Observation.observe`가 보인다. 메트릭 값은 재지 않았다                                                                                                                                                                                |
-| ShedLock이 잡는 문장 · 놓는 문장                                                      | **소스.** shedlock-provider-jdbc-template 7.13.0 · shedlock-sql-support 7.13.0 `SqlStatementsSource` · `MySqlServerTimeStatementsSource`: 잡기는 `INSERT IGNORE`, 이미 있으면 `UPDATE … WHERE name = ? AND lock_until <= 지금`. 놓기는 `lock_until`을 `locked_at + lockAtLeastFor`와 지금 중 늦은 쪽으로 |
-| `usingDbTime()`이면 DB 시계, 아니면 앱 시계                                           | 실측 ④ [5] · [6]과 **소스.** `usingDbTime()`이면 `UTC_TIMESTAMP(3)`, 아니면 `ClockProvider.now()`(정적 `setClock`으로 실험에서 옮겼다)                                                                                                                                                                   |
-| ShedLock이 건너뛸 때 DEBUG만 남긴다                                                   | **소스.** shedlock-core 7.13.0 `DefaultLockingTaskExecutor`: `logger.debug("Not executing '{}'. It's locked.", …)`                                                                                                                                                                                       |
-| ShedLock 7.x가 Boot 3.5와 맞는가                                                      | ShedLock README의 호환 표: 7.x는 Spring 6.2 · Boot 3.5를 지원한다. 이 노트의 실행은 Spring 6.2.19에서 했다                                                                                                                                                                                               |
-| `GET_LOCK`은 세션에 붙고, 연결이 끊기면 풀린다                                        | 실측 ⑥과 MySQL 8.0 문서(Locking Functions). 운영체제가 소켓을 닫지 못하는 경우는 재지 않았다                                                                                                                                                                                                             |
-| SIGTERM 뒤 스케줄러가 기다리는 곳                                                     | 실측 ⑦과 **소스.** `ExecutorConfigurationSupport`: `ContextClosedEvent`에서 `initiateEarlyShutdown`, `SmartLifecycle.stop`(phase `Integer.MAX_VALUE / 2`)에서 돌던 작업을 기다림, `destroy`에서 `waitForTasksToCompleteOnShutdown`이 거짓이면 `shutdownNow`(인터럽트)                                    |
-| `await-termination`만 주면 기다리지 않는다                                            | 실측 ⑦ [5]와 **소스.** spring-boot 3.5.15 `ThreadPoolTaskSchedulerBuilder.configure`: 기간이 `null`이면 `setAwaitTerminationMillis`를 부르지 않는다. 기본값 0이면 `awaitTerminationIfNecessary`가 기다리지 않는다                                                                                        |
-| 가상 스레드 스케줄러에 기다리는 시간을 넘기는 곳                                      | 실측 ⑦ [8] · [9]와 **소스.** `TaskSchedulingConfigurations`: `await-termination`이 참일 때만 `taskTerminationTimeout(기간)`                                                                                                                                                                              |
-| await 변형에서 DB가 먼저 닫히지 않은 이유                                             | 실측 ⑦ 빈 생성 순서. 빈 파괴가 만든 순서의 반대라는 것은 `DefaultSingletonBeanRegistry.destroySingletons`(소스). 웹 앱의 순서는 재지 않았다                                                                                                                                                              |
-| 기계가 사라지면 `GET_LOCK`이 오래 남을 수 있다                                        | **추론.** MySQL `wait_timeout`과 TCP keepalive에 따른다. 재지 않았다                                                                                                                                                                                                                                     |
-| 100건을 한 트랜잭션으로 묶으면 죽은 뒤 처음부터 다시 한다                             | **추론.** 6절의 결과(커밋한 건은 남고 처리 중인 건은 롤백)에서                                                                                                                                                                                                                                           |
+| 무엇                                                                                  | 어떻게 알았나                                                                                                                                                                                                                                                                                                                                                |
+| ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Boot 스케줄러의 기본 스레드 수 1 · 이름 `scheduling-`                                 | 실측 ①과 **소스.** spring-boot-autoconfigure 3.5.15 `TaskSchedulingProperties`: `Pool.size = 1`, `threadNamePrefix = "scheduling-"`                                                                                                                                                                                                                          |
+| 가상 스레드면 `SimpleAsyncTaskScheduler`                                              | 실측 ①과 **소스.** `TaskSchedulingConfigurations`: `@ConditionalOnThreading(VIRTUAL)`이면 `SimpleAsyncTaskScheduler`, 아니면 `ThreadPoolTaskScheduler`                                                                                                                                                                                                       |
+| 스케줄러 빈이 없으면 스레드 하나                                                      | **소스.** spring-context 6.2.19 `ScheduledTaskRegistrar.scheduleTasks`: `Executors.newSingleThreadScheduledExecutor()`. 재지 않았다(Boot는 늘 빈을 만든다)                                                                                                                                                                                                   |
+| `SimpleAsyncTaskScheduler`의 fixedDelay는 한 스레드, fixedRate · cron은 넘기기만 한다 | 실측 ① · ②와 **소스.** 클래스 문서의 NOTE 둘: fixed delay는 "single scheduler thread", 이 스케줄러는 "hand-off"만 따라가고 넘긴 작업은 멈추지 않는다                                                                                                                                                                                                         |
+| fixedRate는 겹치지 않고, 밀린 회차를 몰아서 돈다                                      | 실측 ②와 JDK `ScheduledExecutorService.scheduleAtFixedRate` 문서("may start late, but will not concurrently execute"). 다음 시각이 앞 회차의 예정 시각 기준인 것은 `ScheduledThreadPoolExecutor.ScheduledFutureTask.setNextRunTime`                                                                                                                          |
+| cron은 끝난 시각 뒤의 다음 시각                                                       | 실측 ②와 **소스.** `CronTrigger.nextExecution` → `determineLatestTimestamp`가 `lastCompletion`을 쓴다                                                                                                                                                                                                                                                        |
+| 반복 작업의 예외는 로그 뒤 삼킨다                                                     | 실측 ③과 **소스.** `TaskUtils.decorateTaskWithErrorHandler`: 반복이면 `LOG_AND_SUPPRESS_ERROR_HANDLER`. 로그 문구는 `TaskUtils.LoggingErrorHandler`                                                                                                                                                                                                          |
+| `setErrorHandler`가 기본 처리기를 바꾼다                                              | 실측 ③ [2]와 **소스.** `ThreadPoolTaskScheduler.schedule…`이 `errorHandler`가 있으면 그것을 넘긴다                                                                                                                                                                                                                                                           |
+| 스케줄 작업의 관측 이름 `tasks.scheduled.execution`                                   | **소스.** `DefaultScheduledTaskObservationConvention`. ③의 스택에 `Observation.observe`가 보인다. 메트릭 값은 재지 않았다                                                                                                                                                                                                                                    |
+| ShedLock이 잡는 문장 · 놓는 문장                                                      | **소스.** shedlock-provider-jdbc-template 7.13.0 · shedlock-sql-support 7.13.0 `SqlStatementsSource` · `MySqlServerTimeStatementsSource`: 잡기는 `INSERT IGNORE`, 이미 있으면 `UPDATE … WHERE name = ? AND lock_until <= 지금`. 놓기는 `lock_until`을 `locked_at + lockAtLeastFor`와 지금 중 늦은 쪽으로                                                     |
+| `usingDbTime()`이면 DB 시계, 아니면 앱 시계                                           | 실측 ④ [5] · [6]과 **소스.** `usingDbTime()`이면 `UTC_TIMESTAMP(3)`, 아니면 `ClockProvider.now()`(정적 `setClock`으로 실험에서 옮겼다)                                                                                                                                                                                                                       |
+| ShedLock이 건너뛸 때 DEBUG만 남긴다                                                   | **소스.** shedlock-core 7.13.0 `DefaultLockingTaskExecutor`: `logger.debug("Not executing '{}'. It's locked.", …)`                                                                                                                                                                                                                                           |
+| ShedLock 7.x가 Boot 3.5와 맞는가                                                      | ShedLock README의 호환 표: 7.x는 Spring 6.2 · Boot 3.5를 지원한다. 이 노트의 실행은 Spring 6.2.19에서 했다                                                                                                                                                                                                                                                   |
+| `GET_LOCK`은 세션에 붙고, 연결이 끊기면 풀린다                                        | 실측 ⑥과 MySQL 8.0 문서(Locking Functions). 운영체제가 소켓을 닫지 못하는 경우는 재지 않았다                                                                                                                                                                                                                                                                 |
+| SIGTERM 뒤 스케줄러가 기다리는 곳                                                     | 실측 ⑦과 **소스.** `ExecutorConfigurationSupport`: `ContextClosedEvent`에서 `initiateEarlyShutdown`, `SmartLifecycle.stop`(phase `Integer.MAX_VALUE / 2`)에서 돌던 작업을 기다림, `destroy`에서 `waitForTasksToCompleteOnShutdown`이 거짓이면 `shutdownNow`(인터럽트)                                                                                        |
+| `await-termination`만 주면 기다리지 않는다                                            | 실측 ⑦ [5]와 **소스.** spring-boot 3.5.15 `ThreadPoolTaskSchedulerBuilder.configure`: 기간이 `null`이면 `setAwaitTerminationMillis`를 부르지 않는다. 기본값 0이면 `awaitTerminationIfNecessary`가 기다리지 않는다                                                                                                                                            |
+| 가상 스레드 스케줄러에 기다리는 시간을 넘기는 곳                                      | 실측 ⑦ [8] · [9]와 **소스.** `TaskSchedulingConfigurations`: `await-termination`이 참일 때만 `taskTerminationTimeout(기간)`                                                                                                                                                                                                                                  |
+| await 변형에서 DB가 먼저 닫히지 않은 이유                                             | 실측 ⑦ 빈 생성 순서. 빈 파괴가 만든 순서의 반대라는 것은 `DefaultSingletonBeanRegistry.destroySingletons`(소스). 웹 앱의 순서는 재지 않았다                                                                                                                                                                                                                  |
+| 연결이 닫히지 않으면 `GET_LOCK`은 `wait_timeout`까지 남는다                           | **검토 실측.** 세션 `wait_timeout=5`로 잡고 잠든 연결의 락이 약 5 ~ 6초 뒤 풀렸다. 이 컨테이너의 전역 값은 28800. TCP keepalive · 네트워크 끊김은 재지 않았다                                                                                                                                                                                                |
+| 100건을 한 트랜잭션으로 묶으면 죽은 뒤 처음부터 다시 한다                             | **검토 실측.** 같은 정산을 트랜잭션 하나로 묶고 30건째에서 SIGKILL: 지급 0 · 안 끝난 주문 100                                                                                                                                                                                                                                                                |
+| ⑥에서 (a) · (c)는 롤백할 것이 없었다                                                  | 실측 ⑥. 30건째를 커밋한 뒤 50ms 쉬는 사이에 죽였다. (b)만 막 잠근 묶음(51 ~ 60)이 커밋 전이라 롤백됐다                                                                                                                                                                                                                                                       |
+| 가상 스레드 줄의 SIGTERM 뒤 0.4초                                                     | **검토 실측.** Spring이 다 닫힌 뒤 JVM이 내려가는 시간이다. 가상 스레드 + DB일 때만 소켓 I/O를 맡는 JDK 스레드 `Read-Poller`가 생겨 네이티브 대기에 머문다(스레드 덤프). Spring 없이 플랫폼 스레드 하나를 `accept()`에 세워 두고 `System.exit`을 불러도 0.4초쯤 걸렸고, 그 스레드가 없으면 50ms 안이었다. HotSpot의 어느 코드가 기다리는지는 확인하지 않았다 |
+| 가상 스레드의 `fixedRate`도 SIGTERM을 기다리지 않는다                                 | **검토 실측.** 3초 작업을 걸고 4초 뒤 SIGTERM: 46 · 62 · 61ms에 끝났고 돌던 회차는 "끝"을 찍지 못했다(⑦ [8]과 같은 모양). 플랫폼 스레드는 돌던 회차가 끝난 뒤 끝났다                                                                                                                                                                                         |
+| cron은 JVM 기본 시간대로 읽힌다                                                       | 실측 ⑧과 **소스.** spring-context 6.2.19 `ScheduledAnnotationBeanPostProcessor`: `zone`이 비면 `new CronTrigger(cron)`. `CronTrigger.nextExecution`은 그때 스케줄러 시계의 시간대를 쓰고, 스케줄러의 시계 기본값은 `Clock.systemDefaultZone()`이다                                                                                                           |
+| 서머타임 경계                                                                         | **검토 실측**(다음 실행 시각 계산). `zone = "America/New_York"`의 `0 30 2 * * *`는 02:30이 없는 3월 8일을 건너뛰고, `0 30 1 * * *`는 01:30이 두 번 있는 11월 1일에 두 번 잡혔다                                                                                                                                                                              |
+| JdbcTemplate는 문장마다 풀에서 연결을 꺼낸다                                          | 실측 ⑨와 **소스.** `JdbcTemplate.execute` → `DataSourceUtils.getConnection` · `releaseConnection`. 트랜잭션에 묶인 연결이 없으면 매번 꺼내고 돌려준다                                                                                                                                                                                                        |
+| 커밋은 `GET_LOCK`을 풀지 않는다 · 두 번 잡으면 두 번 놓아야 한다                      | **검토 실측**과 MySQL 8.0 문서(Locking Functions)                                                                                                                                                                                                                                                                                                            |
+| 풀 연결에 남은 락은 그 연결이 은퇴할 때까지                                           | **검토 실측.** Hikari `maxLifetime=30s`로 두니 26.9초 뒤 풀렸다. 기본 30분에서의 시간은 **추론**                                                                                                                                                                                                                                                             |
+| ShedLock이 건너뛴 회차의 메트릭                                                       | **검토 실측.** 몸통이 불리지 않은 회차도 `tasks.scheduled.execution`에 `outcome=SUCCESS`로 남았다                                                                                                                                                                                                                                                            |
+| SKIP LOCKED와 인덱스                                                                  | **검토 실측.** 1,000행 중 900행이 끝난 표에서 10건을 집을 때 `performance_schema.data_locks`의 행 락: 인덱스 없음 911, `(settled, id)` 인덱스 20                                                                                                                                                                                                             |
+| ShedLock 7.13.0의 빌드 기준                                                           | **검토 실측.** 배포된 pom의 `spring.version`이 7.1.0이다. 이 노트는 Spring 6.2.19에서 돌렸다                                                                                                                                                                                                                                                                 |
 
 ## 정리
 
@@ -983,12 +1144,14 @@ cron 세 변형(03:06 ~ 03:09, 변형마다 `--sched.only=7` · `8` · `9`로 �
 
 컨테이너가 떠 있고 컴파일이 끝난 상태에서 명령 하나씩 걸린 시간이다(Gradle 포함, 3회 반복 기본값, 1번). 대부분은 변형마다 기다리는 실험 시간이다.
 
-| 시나리오   | 걸린 시간   |
-| ---------- | ----------- |
-| `pool`     | 약 1분      |
-| `period`   | 약 5분      |
-| `error`    | 약 25초     |
-| `twice`    | 약 3분 30초 |
-| `atleast`  | 약 2분 15초 |
-| `kill`     | 약 3분      |
-| `shutdown` | 약 7분      |
+| 시나리오   | 걸린 시간                                |
+| ---------- | ---------------------------------------- |
+| `pool`     | 약 1분                                   |
+| `period`   | 약 5분                                   |
+| `zone`     | 약 10초                                  |
+| `error`    | 약 25초                                  |
+| `twice`    | 약 3분 30초 ([7] · [8]은 하나에 약 35초) |
+| `poollock` | 약 1분 30초                              |
+| `atleast`  | 약 2분 15초                              |
+| `kill`     | 약 3분                                   |
+| `shutdown` | 약 7분                                   |

@@ -35,6 +35,11 @@ public final class TwiceLab {
                     List.of("--sched.clockSkewMs=60000", "--sched.skewMs=300")));
             variants.add(new V("ShedLock DB 시계 · B 시계 +60초 · B 0.3초 늦게", "shedlock", List.of("--sched.dbTime=true"),
                     List.of("--sched.clockSkewMs=60000", "--sched.skewMs=300")));
+            // 정산의 UPDATE 에 상태 조건(AND settled = 0)을 붙이고 바뀐 행이 1일 때만 지급
+            variants.add(new V("막지 않음 + 상태 조건", "none", List.of("--sched.guard=true"), List.of()));
+            variants.add(new V("ShedLock 앱 시계 · B 시계 +60초 · B 0.3초 늦게 + 상태 조건", "shedlock",
+                    List.of("--sched.dbTime=false", "--sched.guard=true"),
+                    List.of("--sched.clockSkewMs=60000", "--sched.skewMs=300")));
         } else {
             variants.add(new V("막지 않음", "none", List.of(), List.of()));
             variants.add(new V("GET_LOCK", "getlock", List.of(), List.of()));

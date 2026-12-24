@@ -12,8 +12,10 @@ import com.example.demo.notes.sched.sc.KillLab;
 import com.example.demo.notes.sched.sc.Lab;
 import com.example.demo.notes.sched.sc.PeriodLab;
 import com.example.demo.notes.sched.sc.PoolLab;
+import com.example.demo.notes.sched.sc.PoolLockLab;
 import com.example.demo.notes.sched.sc.ShutdownLab;
 import com.example.demo.notes.sched.sc.TwiceLab;
+import com.example.demo.notes.sched.sc.ZoneLab;
 
 /**
  * docs/notes/scheduling 의 실험 지휘자. 실험 대상 앱(app/SchedApp)을 java 자식 프로세스로 띄우고,
@@ -22,11 +24,11 @@ import com.example.demo.notes.sched.sc.TwiceLab;
  *   ./gradlew -q schedLab -Pscenario=pool
  *   ./gradlew -q schedLab -Pscenario=twice -Pargs='--sched.reps=1'
  *
- * 시나리오: pool · period · error · twice · atleast · kill · shutdown · down(컨테이너 지우기)
+ * 시나리오: pool · period · zone · error · twice · poollock · atleast · kill · shutdown · down(컨테이너 지우기)
  */
 public final class SchedLab {
 
-    private static final Set<String> NEEDS_DB = Set.of("twice", "atleast", "kill", "shutdown");
+    private static final Set<String> NEEDS_DB = Set.of("twice", "atleast", "poollock", "kill", "shutdown");
 
     private SchedLab() {
     }
@@ -59,7 +61,9 @@ public final class SchedLab {
         case "pool" -> PoolLab.run(lab);
         case "period" -> PeriodLab.run(lab);
         case "error" -> ErrorLab.run(lab);
+        case "zone" -> ZoneLab.run(lab);
         case "twice" -> TwiceLab.run(lab, false);
+        case "poollock" -> PoolLockLab.run(lab);
         case "atleast" -> TwiceLab.run(lab, true);
         case "kill" -> KillLab.run(lab);
         case "shutdown" -> ShutdownLab.run(lab);

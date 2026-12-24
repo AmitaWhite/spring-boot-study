@@ -21,7 +21,9 @@ import org.springframework.stereotype.Component;
  *   pool   2절 — 작업 A(5초) · B(금방)를 같은 스케줄러에
  *   period 3절 — 3초 걸리는 작업을 1초 주기로 (--sched.mode=rate · delay · cron · async · burst)
  *   error  4절 — 예외를 던지는 작업 (--sched.handler=true 면 ErrorHandler 를 단다)
+ *   zone   3절 — 같은 cron 을 zone 없이 · zone 을 주고, 다음 실행 시각만 찍는다
  *   lock   5 · 6절 — DB 정산 · 보고 작업, 서버 둘 (--sched.lock=none · getlock · skiplocked · shedlock)
+ *   poollock 5절 — GET_LOCK 을 JdbcTemplate(풀) 로 잡고 놓기 (--sched.getlockMode=jdbc · conn)
  *   long   7절 — 1초씩 여러 단계를 DB 에 적는 작업, 도중에 SIGTERM
  */
 @SpringBootApplication

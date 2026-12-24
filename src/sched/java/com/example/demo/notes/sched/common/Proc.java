@@ -32,10 +32,16 @@ public final class Proc {
     }
 
     public static Proc start(String name, Path log, List<String> args) {
+        return start(name, log, List.of(), args);
+    }
+
+    /** jvmArgs 는 java 와 -cp 사이에 들어간다(예: -Duser.timezone=UTC). */
+    public static Proc start(String name, Path log, List<String> jvmArgs, List<String> args) {
         try {
             Files.createDirectories(log.getParent());
             List<String> cmd = new ArrayList<>();
             cmd.add(ProcessHandle.current().info().command().orElse("java"));
+            cmd.addAll(jvmArgs);
             cmd.add("-cp");
             cmd.add(System.getProperty("java.class.path"));
             cmd.add("com.example.demo.notes.sched.app.SchedApp");

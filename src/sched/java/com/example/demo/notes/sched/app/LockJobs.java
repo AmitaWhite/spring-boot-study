@@ -57,6 +57,12 @@ final class LockJobs {
         @Value("${sched.unique:false}")
         boolean unique;
 
+        /** true 면 UPDATE 에 상태 조건(AND settled = 0)을 붙이고, 바뀐 행이 1일 때만 지급한다. */
+        @Value("${sched.guard:false}")
+        boolean guard;
+
+        final java.util.concurrent.atomic.AtomicInteger passed = new java.util.concurrent.atomic.AtomicInteger();
+
         Work(JdbcTemplate jdbc, TransactionTemplate tx) {
             this.jdbc = jdbc;
             this.tx = tx;
@@ -77,10 +83,20 @@ final class LockJobs {
                     break;
                 }
             }
-            Ev.ev("정산", r, "끝 " + n + "건");
+            Ev.ev("정산", r, "끝 " + n + "건" + (guard ? " (이미 끝난 주문 " + passed.get() + "건은 지급 안 함)" : ""));
         }
 
         void pay(int id, int r) {
+            if (guard) {
+                // 상태 조건: 그사이 다른 서버가 끝낸 주문이면 0행이 바뀐다
+                if (jdbc.update("UPDATE orders SET settled = 1 WHERE id = ? AND settled = 0", id) == 0) {
+                    passed.incrementAndGet();
+                    return;
+                }
+                jdbc.update("INSERT INTO payout(order_id, server, round, at_ms) VALUES (?, ?, ?, ?)", id, server, r,
+                        System.currentTimeMillis());
+                return;
+            }
             jdbc.update("INSERT INTO payout(order_id, server, round, at_ms) VALUES (?, ?, ?, ?)", id, server, r,
                     System.currentTimeMillis());
             jdbc.update("UPDATE orders SET settled = 1 WHERE id = ?", id);

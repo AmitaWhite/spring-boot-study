@@ -10,6 +10,7 @@ import com.example.demo.notes.sched.common.Text;
 /**
  * 2절 — 작업 A(1초마다, 5초 걸림)와 B(1초마다, 금방)를 한 앱에 건다. 처음 5.9초만 본다.
  * 변형: 기본 · spring.task.scheduling.pool.size=2 · spring.threads.virtual.enabled=true
+ *       · spring.task.execution.pool.core-size=2(이름이 비슷한 @Async 실행기 설정)
  */
 public final class PoolLab {
 
@@ -22,7 +23,9 @@ public final class PoolLab {
         String[][] variants = {
                 { "기본", "" },
                 { "pool.size=2", "--spring.task.scheduling.pool.size=2" },
-                { "가상 스레드", "--spring.threads.virtual.enabled=true" } };
+                { "가상 스레드", "--spring.threads.virtual.enabled=true" },
+                // 이름이 비슷한 @Async 실행기 설정. 스케줄러 스레드 수는 바뀌지 않는다
+                { "execution.pool.core-size=2", "--spring.task.execution.pool.core-size=2" } };
         System.out.println("작업 A: @Scheduled(fixedDelay = 1000), 한 번에 5초 · 작업 B: @Scheduled(fixedDelay = 1000), 바로 끝남");
         System.out.println("처음 " + WINDOW + "ms 동안의 사건. 시각은 컨텍스트가 뜬 순간(스케줄 등록 직전)부터");
         for (String[] v : variants) {
