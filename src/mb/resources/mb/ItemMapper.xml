@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.demo.notes.mb.app.ItemMapper">
+
+  <!-- 한 행. 반복문 · BATCH 실행기에서 부른다 -->
+  <insert id="insert" useGeneratedKeys="true" keyProperty="id">
+    INSERT INTO bulk_item (order_no, name, price, qty)
+    VALUES (#{orderNo}, #{name}, #{price}, #{qty})
+  </insert>
+
+  <!-- 여러 행을 VALUES (...), (...), ... 한 문장으로 -->
+  <insert id="insertAll" useGeneratedKeys="true" keyProperty="id">
+    INSERT INTO bulk_item (order_no, name, price, qty) VALUES
+    <foreach collection="list" item="it" separator=",">
+      (#{it.orderNo}, #{it.name}, #{it.price}, #{it.qty})
+    </foreach>
+  </insert>
+</mapper>

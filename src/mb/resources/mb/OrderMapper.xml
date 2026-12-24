@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.demo.notes.mb.app.OrderMapper">
+
+  <!-- (1) 중첩 select: 주문 한 줄마다 findItems 를 따로 부른다 -->
+  <resultMap id="orderNested" type="com.example.demo.notes.mb.app.Order">
+    <id property="id" column="id"/>
+    <result property="customer" column="customer"/>
+    <collection property="items" column="id" select="findItems" fetchType="eager"/>
+  </resultMap>
+
+  <!-- (2) 같은데 fetchType="lazy": items 에 손댈 때 부른다 -->
+  <resultMap id="orderLazy" type="com.example.demo.notes.mb.app.Order">
+    <id property="id" column="id"/>
+    <result property="customer" column="customer"/>
+    <collection property="items" column="id" select="findItems" fetchType="lazy"/>
+  </resultMap>
+
+  <!-- (3) 조인 결과를 주문 id 로 묶는다. <id> 가 묶는 기준이다 -->
+  <resultMap id="orderJoin" type="com.example.demo.notes.mb.app.Order">
+    <id property="id" column="id"/>
+    <result property="customer" column="customer"/>
+    <collection property="items" ofType="com.example.demo.notes.mb.app.OrderItem">
+      <id property="id" column="item_id"/>
+      <result property="orderId" column="id"/>
+      <result property="product" column="product"/>
+      <result property="qty" column="qty"/>
+    </collection>
+  </resultMap>
+
+  <select id="findAllNested" resultMap="orderNested">
+    SELECT id, customer FROM orders ORDER BY id
+  </select>
+
+  <select id="findAllLazy" resultMap="orderLazy">
+    SELECT id, customer FROM orders ORDER BY id
+  </select>
+
+  <select id="findAllJoin" resultMap="orderJoin">
+    SELECT o.id, o.customer, i.id AS item_id, i.product, i.qty
+    FROM orders o LEFT JOIN order_item i ON i.order_id = o.id
+    ORDER BY o.id, i.id
+  </select>
+
+  <select id="findPageJoin" resultMap="orderJoin">
+    SELECT o.id, o.customer, i.id AS item_id, i.product, i.qty
+    FROM orders o LEFT JOIN order_item i ON i.order_id = o.id
+    ORDER BY o.id, i.id
+    LIMIT #{limit}
+  </select>
+
+  <select id="findItems" resultType="com.example.demo.notes.mb.app.OrderItem">
+    SELECT id, order_id, product, qty FROM order_item WHERE order_id = #{orderId} ORDER BY id
+  </select>
+</mapper>

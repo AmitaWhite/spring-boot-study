@@ -15,6 +15,7 @@
 - [트랜잭션](#트랜잭션)
 - [Spring](#spring)
 - [JPA](#jpa)
+- [MyBatis](#mybatis)
 - [내구성 · fsync](#내구성--fsync)
 - [외부 호출 · 장애 전파](#외부-호출--장애-전파)
 - [지연 측정](#지연-측정)
@@ -567,6 +568,20 @@ PK가 행을 디스크 어디에 두는지, 그리고 그 쓰기가 디스크에
 | expand/contract                | 스키마를 늘리고(새 열) → 옮기고 → 줄이는(옛 열 삭제) 순서로 나눠, 배포 중 옛 · 새 버전이 모두 돌게 하는 방법                        | [DDL 5-4](../ddl/concept.md#5-4-expandcontract--memo를-note로-일곱-단계)                                                                    |
 | 백필 (backfill)                | 새 열 · 새 테이블에 옛 데이터를 채우는 일. PK 범위로 나눠 한다                                                                      | [DDL 6](../ddl/concept.md#6-새-열-채우기--update-한-번이-읽기까지-세운다)                                                                   |
 | 마이그레이션                   | 스키마 변경을 파일로 적어 차례로 적용하는 것. Flyway · Liquibase 같은 도구가 있다                                                   | [DDL 9](../ddl/concept.md#9-할-수-있다--pr에서-물어볼-것)                                                                                   |
+
+## MyBatis
+
+매퍼 한 줄이 서버에 무엇을 몇 번 보내는지. JPA 쪽 같은 말(1차 캐시 · N+1)은 [JPA](#jpa)에 있다.
+
+| 용어                                           | 뜻                                                                                                                                                                                              | 나오는 곳                                                                        |
+| ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `#{}` (자리표시자, PreparedStatement 파라미터) | 값을 SQL 문법이 아닌 값으로만 넣게 하는 MyBatis 표기. Connector/J 기본 설정에서는 드라이버가 값을 이스케이프해 완성된 SQL 한 문장을 보낸다(서버가 `?`를 받는 건 `useServerPrepStmts=true`일 때) | [MyBatis 2](../mybatis/concept.md#2-와---서버는-무엇을-받나)                     |
+| `${}` (문자열 치환)                            | 값을 SQL 글자 그대로 끼워 넣는 표기. 열 이름 · 정렬 방향처럼 값이 아닌 자리에만, 허용 목록을 거쳐 쓴다                                                                                          | [MyBatis 2-3](../mybatis/concept.md#2-3-허용-목록--를-써야-할-때)                |
+| general log                                    | MySQL이 받은 문장을 모두 남기는 로그. "서버가 실제로 받은 SQL"을 볼 때 잠깐 켠다                                                                                                                | [MyBatis 2](../mybatis/concept.md#2-와---서버는-무엇을-받나)                     |
+| `Com_insert` · `Com_select` · `Questions`      | MySQL 상태 카운터. 실행한 INSERT · SELECT 수, 받은 문장 수. 서버 전체 값이라 다른 연결이 있으면 섞인다                                                                                          | [MyBatis 4-4](../mybatis/concept.md#4-4-내-db에서-select-세기)                   |
+| `ExecutorType.BATCH`                           | MyBatis BATCH 실행기. 트랜잭션 안에서 SQL을 모았다가 flush 때 보낸다. 서버가 실행하는 문장 수를 줄이려면 `rewriteBatchedStatements=true`가 따로 필요하다                                        | [MyBatis 3](../mybatis/concept.md#3-1만-행-넣기--반복문--foreach--batch)         |
+| `lazyLoadTriggerMethods`                       | 이 메서드(기본 `equals` · `clone` · `hashCode` · `toString`)를 부르면 lazy 연관을 모두 읽게 하는 MyBatis 설정                                                                                   | [MyBatis 4-1](../mybatis/concept.md#4-1-상품을-안-쓰는-tostring도-상품을-읽었다) |
+| `localCacheScope`                              | 1차 캐시 범위. `SESSION`(기본)이면 같은 SqlSession에서 같은 조회를 다시 하지 않는다. `STATEMENT`로 바꿔도 MySQL 기본 격리 수준(RR)에서는 스냅숏 때문에 옛 값이 보인다                           | [MyBatis 5](../mybatis/concept.md#5-1차-캐시--다른-커넥션이-바꾸면)              |
 
 ## 예외 · 실패 신호
 
