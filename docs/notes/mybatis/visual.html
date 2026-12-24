@@ -1,0 +1,738 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MyBatis는 DB에 무엇을 보낼까요 — #{} · ${} · 1만 행 · N+1 · 1차 캐시</title>
+<link rel="stylesheet" href="../../visual-kit/kit.css">
+<style>
+  /* 이 페이지 고유: 매퍼 ─ 드라이버 ─ 서버 세 층 그림 (SVG, viewBox 폭 320 — 폰 그림 칸 약 307px에 거의 1:1, SPEC 8-2) */
+  .mb-svg { display: block; width: 100%; height: auto; }
+  .mb-svg text { font-size: 13px; }
+  .mb-svg .mb-s { font-size: 12px; }
+  .mb-svg .mb-mono { font-family: var(--mono); font-size: 12px; }
+  .mb-svg .mb-b { font-weight: 700; }
+  .mb-svg .mb-qt { fill: var(--quiet-text); }
+  .mb-svg .mb-halo { paint-order: stroke; stroke: var(--surface); stroke-width: 4px; stroke-linejoin: round; }
+  .mb-svg .mb-floor { fill: var(--surface-2); stroke-width: 1.5; }
+  .mb-svg .mb-pill { fill: var(--surface); stroke-width: 1.4; }
+  .mb-svg .mb-arw { stroke-width: 1.8; fill: none; }
+  .mb-svg .mb-ghost { opacity: .3; }
+  .mb-svg .mb-cache { fill: var(--surface); stroke: var(--c1); stroke-width: 1.4; stroke-dasharray: 4 3; }
+  .mb-svg .mb-slot { fill: var(--quiet); opacity: .35; }
+  .mb-svg .mb-ring { fill: none; stroke: var(--c2); stroke-width: 1.6; }
+  .mb-svg .mb-cell { fill: var(--surface); stroke-width: 1.3; }
+  .mb-svg .mb-hole { fill: none; stroke: var(--quiet); stroke-width: 1.2; stroke-dasharray: 3 2; }
+  .mb-svg .mb-cut { stroke: var(--bad); stroke-width: 2; stroke-dasharray: 4 3; }
+</style>
+</head>
+<body>
+<main>
+
+<header class="cover">
+  <h1>MyBatis 매퍼 한 줄은<br>서버에 무엇을 보낼까요</h1>
+  <p class="lede">매퍼 XML만 봐서는 MySQL 서버가 <b>무엇을, 몇 번</b> 받는지 안 보여요. 서버가 받은 문장을 그대로 남기는 general log와, 실행한 문장 수를 세는 카운터로 직접 세어 봤어요. <b>매퍼 · 드라이버 · 서버, 세 층 그림</b> 하나로 따라가요.</p>
+  <nav class="chips" data-auto></nav>
+  <p class="readtime" data-readtime></p>
+  <p class="small muted" id="envNote"></p>
+  <p class="small muted"><b>실무 노트</b>예요. <a href="../jpa/visual.html#np">JPA 성능 visual</a>이 던진 "쿼리가 몇 번 나가나"를 MyBatis로 다시 물어요. 먼저 읽으면 좋은 것: <a href="../basics/05-database.md#8-1-jdbc--맨-아래-표준">기초 05 8-1절 — JDBC와 <code>?</code> 자리표시자</a> · <a href="../jpa/concept.md#5-2-n1--목록-1번--하나씩-n번">JPA 노트 5-2절 — N+1</a> · <a href="../cache/concept.md#3-3-덤--mybatis-1차-캐시">캐시 노트 3-3절 — MyBatis 1차 캐시</a></p>
+</header>
+
+<!-- 무대 -->
+<h2 id="stage" data-short="그림 읽기"><span class="step">먼저</span>그림 하나로 따라가요</h2>
+<p>이 글의 그림은 모두 같은 틀이에요. <b>위에서 아래로 세 층</b>이에요. 맨 위가 우리 코드와 MyBatis, 가운데가 MySQL 드라이버(Connector/J), 맨 아래가 MySQL 서버예요. 층 사이 화살표는 아래 층으로 넘긴 것이고, 서버 층 오른쪽 위 숫자는 서버 쪽에서 센 값이에요. 한 단계씩 넘겨 봐요.</p>
+<figure id="introFig">
+  <div id="introSvg"></div>
+  <p class="readout" id="introNote"></p>
+  <figcaption><span class="tag fig">그림</span> 이름으로 회원 한 명을 찾는 매퍼를 부를 때 세 층이 하는 일이에요. 드라이버가 서버로 <b>무엇을</b> 보내는지는 1장에서 열어 봐요.</figcaption>
+</figure>
+<div class="legend">
+  <span class="sw box c1"></span><span><b class="c1">자바 · MyBatis</b> — 우리 코드와 매퍼. MyBatis가 매퍼 XML로 SQL을 만들어요</span>
+  <span class="sw box quiet"></span><span><b>드라이버</b> — MySQL Connector/J. 실제로 서버와 주고받는 쪽이에요</span>
+  <span class="sw box c2"></span><span><b class="c2">MySQL 서버</b> — 받은 문장을 general log에 남기고, 종류마다 카운터(<code>Com_select</code> · <code>Com_insert</code>)를 올려요</span>
+  <span class="sw c2"></span><span><b>점 하나</b> — 서버가 받은 select 하나(3장)</span>
+</div>
+<p class="small muted">앱과 MySQL이 같은 맥 안에 있어서 왕복 하나가 짧아요. 실제 서버라면 왕복마다 네트워크 시간이 더해져요. 셀 때 쓴 general log와 카운터는 <b>서버 전체</b>의 것이라, 혼자 쓰는 로컬 DB에서 셌어요. <a href="concept.md#4-4-내-db에서-select-세기">노트 4-4절 — 내 DB에서 select 세기</a></p>
+
+<!-- 1장 -->
+<h2 id="bind" data-short="#{} · ${}"><span class="step">1장</span><code>#{}</code>로 검색하면 서버는 무엇을 받을까요?</h2>
+<p>MyBatis 매퍼에서 값을 넣는 방법은 둘이에요. <b><code>#{}</code>(자리표시자, PreparedStatement 파라미터)</b>는 SQL의 그 자리를 <code>?</code>로 바꾸고, 값은 JDBC의 <code>setString</code> 같은 메서드로 따로 넘겨요. <b><code>${}</code>(문자열 치환)</b>는 값을 SQL 문자열에 <b>그대로 이어 붙여요</b>. 따옴표도 이스케이프도 없어요.</p>
+<pre>&lt;!-- #{} : 자리표시자 --&gt;
+WHERE name = #{name}
+
+&lt;!-- ${} : 문자열 치환 --&gt;
+WHERE name = '${name}'</pre>
+<p><code>member</code> 테이블에는 5행이 있어요. kim(31) · lee(25) · park(42) · choi(28) · jung(35). 매퍼를 부르는 동안만 general log를 켜서 서버가 실제로 받은 SQL을 찍었어요(<code>-Pscenario=sql</code>).</p>
+<h3><span class="step">질문</span></h3>
+<p><code>#{}</code> 매퍼로 <code>kim</code>을 찾아요. MySQL 서버가 받은 SQL은 어느 쪽일까요?</p>
+<div class="choices" id="p1">
+  <button data-v="q"><code>?</code>가 든 SQL, 값은 따로 — PreparedStatement니까요</button>
+  <button data-v="same">값이 들어간 SQL 한 줄, <code>${}</code>와 글자까지 같아요</button>
+  <button data-v="diff">값이 들어간 SQL이지만 <code>${}</code>와는 달라요</button>
+</div>
+<p class="readout" id="p1n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="bindShow">▶ 서버 로그 열어 보기</button></p>
+<div class="reveal" id="r1">
+  <div class="kicker"><code>#{}</code> · 입력 kim · 서버가 받은 것(general log) <span class="tag real">실측</span></div>
+  <div class="big word">값이 든 SQL 한 줄</div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>입력을 바꾸면</h3>
+<p>평범한 입력에서는 두 매퍼가 똑같았어요. 검색창에 <code>' OR '1'='1</code>을 넣으면 어떻게 갈라지는지 봐요.</p>
+<figure>
+  <div class="seg" id="inSeg">
+    <button data-v="kim" aria-pressed="true">입력 kim</button>
+    <button data-v="atk">입력 ' OR '1'='1</button>
+  </div>
+  <div class="seg" id="modeSeg">
+    <button data-v="h" aria-pressed="true">#{}</button>
+    <button data-v="d">${}</button>
+  </div>
+  <div id="bindSvg"></div>
+  <p class="readout" id="bindNote"></p>
+  <figcaption><span class="tag fig">그림</span> <span class="tag real">실측</span> 위 두 층은 MyBatis · 드라이버가 하는 일을 그린 것이고, 서버 층의 SQL과 행 수는 general log와 결과 그대로예요. 결과는 실행마다 같았어요.</figcaption>
+</figure>
+<p><span class="mark">서버는 <code>?</code>를 받지 않았어요.</span> 드라이버(Connector/J)는 기본 설정에서 <code>?</code>에 값을 <b>드라이버 안에서</b> 이스케이프해 끼워 넣고 문장 하나로 보내요. 이것을 클라이언트 쪽 준비문(client-side prepared statement)이라고 해요. 그래서 <code>#{}</code>가 안전한 이유는 "서버가 값을 따로 받아서"가 아니라 "드라이버가 값을 문자열 하나로 감싸서"예요.</p>
+<p>MyBatis 로그(DEBUG)의 <code>==&gt; Preparing: … name = ?</code>도 같은 오해를 불러요. 그건 드라이버에 넘기기 <b>전</b>의 모양이에요. 같은 검색에서 로그는 <code>?</code>와 값을 따로 찍었고, 서버가 받은 건 값이 든 <code>Query</code> 한 줄이었어요 <span class="tag real">실측</span>.</p>
+<h3><span class="step">비교</span>드라이버 설정 하나를 바꾸면</h3>
+<p>접속 문자열(JDBC URL)에 <code>useServerPrepStmts=true</code>를 더하면 그때 서버가 <code>?</code>를 받아요. 같은 공격 입력이에요.</p>
+<figure>
+  <div id="prepSvg"></div>
+  <figcaption><span class="tag real">실측</span> <code>Execute</code> 줄은 general log가 읽기 좋게 값을 채워 보여 준 것이에요. 네트워크로는 <code>?</code>가 든 문장과 값이 따로 갔어요. 서버 준비문 카운터(<code>Com_stmt_prepare</code> · <code>Com_stmt_execute</code>)는 기본 설정에서 0 · 0, 이 설정에서 1 · 1이었어요 <span class="tag real">검토자 실험 · 1회</span>.</figcaption>
+</figure>
+<p>어느 쪽이든 <code>#{}</code>는 안전했어요. 이 노트의 다른 숫자는 모두 드라이버 기본 설정에서 쟀어요.</p>
+<h3><span class="step">함정</span>오류 없이 틀린 결과 두 가지</h3>
+<p><code>#{}</code>는 <b>값</b> 자리에만 쓸 수 있어요. 값이 아닌 자리에 쓰면 예외 없이 틀린 결과가 와요. 테스트 데이터가 우연히 맞으면 놓쳐요.</p>
+<div class="multiples cols-2">
+  <figure>
+    <h3>① <code>ORDER BY #{column}</code></h3>
+    <p class="sub">화면에서 정렬 기준 <code>age</code>를 골라 넘겨요</p>
+    <div id="pitOrder"></div>
+    <div class="result"><div><strong>정렬 안 됨</strong>오류도 없음</div><span class="tag real">실측</span></div>
+    <p class="cost"><b>고치는 법</b> — 열 이름 · 정렬 방향은 값이 아니라 SQL 조각이에요. <code>${}</code>로 쓰되, 입력은 키로만 받고 조각은 코드에 박아 둔 허용 목록에서 골라요.</p>
+  </figure>
+  <figure>
+    <h3>② <code>IN (#{csv})</code></h3>
+    <p class="sub">쉼표 문자열 <code>"1,2,3"</code> 하나를 넘겨요</p>
+    <div id="pitIn"></div>
+    <div class="result"><div><strong>1행</strong>3행이 아니라</div><span class="tag real">실측</span></div>
+    <p class="cost"><b>고치는 법</b> — <code>&lt;foreach&gt;</code>로 값마다 <code>?</code>를 하나씩 만들어요. 빈 목록이면 <code>IN</code> 뒤가 비어 문법 오류라, 부르기 전에 서비스에서 걸러요.</p>
+  </figure>
+</div>
+<p>그럼 정렬 자리에 <code>${}</code>를 그냥 쓰면요? <code>ORDER BY ${column}</code>에 <code>SLEEP(0.2)</code>를 넣었더니 행마다 0.2초씩, 5행이라 세 번 모두 <b>1.01 ~ 1.02초</b>가 걸렸어요 <span class="tag real">실측 · 3회</span>. 넣은 함수가 서버에서 실행됐다는 뜻이에요. 그래서 <code>${}</code> 자리는 허용 목록을 거쳐요.</p>
+<pre>enum MemberSort {
+  NAME("name"), AGE("age"),
+  NEWEST("id DESC");
+  // from(input): 없으면 예외
+}
+mapper.sortedUnsafe(
+  MemberSort.from(input).sql());</pre>
+<p><code>age</code> · <code>newest</code>는 정렬됐고, <code>SLEEP(0.2)</code>는 매퍼에 닿기 전에 거절됐어요 <span class="tag real">실측</span>.</p>
+<p class="small muted">실무에서는 — 리뷰에서 <code>${}</code>를 보면 "이 문자열은 어디서 오나?"를 물어요. LIKE 검색은 <code>'%${q}%'</code> 대신 <code>LIKE CONCAT('%', #{q}, '%')</code>로 쓸 수 있어요. <a href="concept.md#2-와---서버는-무엇을-받나">노트 2절</a> · <a href="concept.md#2-1-like도-로-쓸-수-있다">2-1절</a> · <a href="concept.md#2-2-order-by-자리--열-이름을-받을-때">2-2절</a> · <a href="concept.md#2-3-허용-목록--를-써야-할-때">2-3절</a> · <a href="concept.md#2-4-in-목록--쉼표-문자열-하나를-넘기면">2-4절</a></p>
+
+<!-- 2장 -->
+<h2 id="insert" data-short="1만 행 넣기"><span class="step">2장</span>1만 행을 넣으면 서버는 문장을 몇 개 받을까요?</h2>
+<p><code>bulk_item</code>(열 4개 + <code>AUTO_INCREMENT</code> id)에 1만 행을 넣어요. 모두 트랜잭션 하나예요. 방식은 넷이에요.</p>
+<ul>
+  <li><b>(a) 반복문</b> — 매퍼 <code>insert</code>를 1만 번. MyBatis 기본 실행기(<code>SIMPLE</code>)는 부를 때마다 바로 보내요.</li>
+  <li><b>(b) foreach</b> — <code>&lt;foreach&gt;</code>로 <code>VALUES (…), (…), …</code> 한 문장.</li>
+  <li><b>(c) BATCH</b> — BATCH 실행기(<code>ExecutorType.BATCH</code>)의 매퍼. 모았다가 flush 때 한꺼번에 보내요.</li>
+  <li><b>(d) BATCH + rewrite</b> — (c)와 같은 코드에, 접속 문자열에 <code>rewriteBatchedStatements=true</code>만 더해요.</li>
+</ul>
+<pre>@Transactional
+public void loop(List&lt;Item&gt; items) {
+  for (Item it : items)
+    mapper.insert(it);   // (a)
+}</pre>
+<h3><span class="step">질문</span></h3>
+<p>(a) 반복문이에요. 1만 행을 넣는 동안 서버가 받는 문장은 몇 개쯤일까요?</p>
+<div class="choices" id="p2">
+  <button data-v="1m">약 1만 — insert를 1만 번 부르니까요</button>
+  <button data-v="2m">약 2만</button>
+  <button data-v="one">1개 — 트랜잭션이 하나니까요</button>
+</div>
+<p class="readout" id="p2n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="insShow">▶ 1만 행 넣어 보기</button></p>
+<div class="reveal" id="r2">
+  <div class="kicker">(a) 반복문 · 서버가 받은 문장(<code>Questions</code> 증가분) · 예열 뒤 3회 <span class="tag real">실측</span></div>
+  <div class="big"><span class="bad">20,003개</span></div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>3행만 넣고 서버 로그를 봤어요</h3>
+<p>문장이 왜 그만큼인지 보려고 3행만 넣으며 general log를 켰어요. 방식을 바꿔 봐요.</p>
+<figure>
+  <div class="seg" id="trSeg">
+    <button data-v="a" aria-pressed="true">반복문</button>
+    <button data-v="c">BATCH</button>
+    <button data-v="d">BATCH + rewrite</button>
+    <button data-v="e">반복문 + localState</button>
+  </div>
+  <div id="trSvg"></div>
+  <p class="readout" id="trNote"></p>
+  <figcaption><span class="tag fig">그림</span> <span class="tag real">실측</span> 서버 층의 줄은 3행을 넣을 때의 general log(줄 끝은 줄였어요), 오른쪽 위 숫자는 1만 행을 넣을 때 서버가 받은 문장 수예요.</figcaption>
+</figure>
+<p>INSERT마다 앞에 <code>SELECT @@session.transaction_read_only</code>가 하나씩 붙었어요. 드라이버가 "이 세션이 읽기 전용인가"를 서버에 묻는 문장이에요. MyBatis의 SIMPLE 실행기가 부르는 <code>PreparedStatement.execute()</code>는 쓰는 문장마다 이걸 서버에 물어요(드라이버 소스). 그래서 왕복이 행마다 <b>두 번</b>이었어요.</p>
+<p>BATCH는 묻는 문장이 한 번으로 줄었지만, <span class="mark">서버가 실행한 INSERT는 여전히 1만 개</span>예요. 드라이버는 기본 설정에서 배치를 받아도 <b>안에서 한 문장씩</b> 보내거든요. <code>rewriteBatchedStatements=true</code>를 켜야 드라이버가 모인 INSERT를 여러 행 한 문장으로 <b>다시 써요</b>.</p>
+<h3><span class="step">비교</span>걸린 시간</h3>
+<figure>
+  <div id="insBars"></div>
+  <figcaption><span class="tag real">실측 · 예열 뒤 3회</span> 막대는 세 번의 가운데 값, 수염은 가장 짧은 값 ~ 긴 값이에요. 회마다 테이블을 비우고 새로 넣었어요.</figcaption>
+</figure>
+<p>같은 1만 행인데 (a)와 (d)는 <b>57 ~ 85배</b> 차이예요 <span class="tag calc">계산</span>. 차이를 만든 건 MyBatis 코드가 아니라 <b>서버까지 간 왕복 수</b>예요. 같은 rewrite 설정을 반복문 (a)에 켜면 효과가 없었어요(6.8 ~ 8.5초, 문장 20,003 <span class="tag real">실측</span>). 다시 쓸 배치가 없으니까요. <b>BATCH 실행기와 rewrite는 둘이 함께일 때</b> 효과가 나요.</p>
+<details><summary>foreach 한 문장에도 한도가 있을까요?</summary>
+  <p>MySQL 준비문에는 자리표시자 65,535개 한도가 있고, 한 문장은 서버의 <code>max_allowed_packet</code>(기본 64MB)보다 클 수 없어요. 경우마다 1회, 성공 · 실패만 봤어요 <span class="tag real">실측 · 1회</span>.</p>
+  <table>
+    <thead><tr><th>조건</th><th>결과</th></tr></thead>
+    <tbody>
+      <tr><td>기본 · 2만 행(자리표시자 8만 개)</td><td>성공 — 드라이버가 값을 끼운 문자열로 보내서 서버엔 자리표시자가 없어요</td></tr>
+      <tr><td><code>useServer<wbr>PrepStmts=true</code> · 2만 행</td><td>성공 — 서버가 준비를 거절하자 드라이버가 조용히 클라이언트 쪽으로 바꿨어요</td></tr>
+      <tr><td>위 + <code>emulate<wbr>Unsupported<wbr>Pstmts=false</code></td><td>실패 — <code>too many placeholders</code></td></tr>
+      <tr><td><code>max_allowed<wbr>_packet</code> 256KB · 1만 행</td><td>실패 — <code>PacketTooBig<wbr>Exception</code>, 테이블 0행</td></tr>
+      <tr><td>256KB · 1,000행씩</td><td>성공 (INSERT 10)</td></tr>
+      <tr><td>256KB · BATCH + rewrite</td><td>성공 (드라이버가 알아서 INSERT 2로 나눔)</td></tr>
+    </tbody>
+  </table>
+  <p>개수가 입력에 따라 달라지는 foreach는 운영 DB의 <code>max_allowed_packet</code>을 모르면 어느 날 갑자기 실패해요. 1,000행 안팎으로 나눠 보내는 쪽이 안전하고, 이 실험에서는 나눈 쪽(0.18 ~ 0.23초)이 한 문장보다 느리지도 않았어요 <span class="tag real">실측 · 예열 뒤 3회</span>. <a href="concept.md#3-3-foreach-한-문장의-한도">노트 3-3절</a></p>
+</details>
+<details><summary>BATCH와 rewrite를 켜기 전에 볼 것</summary>
+  <ul>
+    <li><b>채워진 id는 드라이버가 계산한 값이에요.</b> 네 방식 모두 1만 개 객체의 id가 1 ~ 10000으로 채워졌어요 <span class="tag real">실측</span>. 이 id는 첫 id에서 영향받은 행 수만큼 더한 값이라, <code>INSERT IGNORE</code> · upsert(<code>ON DUPLICATE KEY UPDATE</code>)에서는 어긋나요. upsert + BATCH + rewrite는 flush 때 <code>Too many keys are generated</code>로 실패했어요 <span class="tag real">검토자 · 팀장 실험 · 1회</span>.</li>
+    <li><b>BATCH는 트랜잭션 안에서만 모아요.</b> 트랜잭션 밖이면 호출마다 커밋하고, 반환값은 행 수가 아니에요 <span class="tag real">검토자 실험</span>. "BATCH로 바꿨는데 안 빨라진다"면 <code>@Transactional</code>부터 봐요.</li>
+    <li><b>한 행이 실패하면 기본과 rewrite가 달라요.</b> 자동 커밋 BATCH로 중복 한 행을 섞어 넣었더니, 기본은 나머지 행이 들어갔고 rewrite는 합친 문장이 통째로 실패해 한 행도 안 남았어요 <span class="tag real">검토자 실험</span>.</li>
+    <li>반복문의 묻는 select는 <code>useLocalSessionState=true</code>로도 빠져요(위 그림의 넷째). 문장 10,003개, 3.7 ~ 5.2초였어요 <span class="tag real">실측 · 예열 뒤 3회</span>. 근본 해결은 왕복 수를 줄이는 (b) · (d)예요.</li>
+  </ul>
+  <p><a href="concept.md#3-4-usegeneratedkeys--채워진-id는-누가-정했나">노트 3-4절</a> · <a href="../failure-signals/concept.md#7-1-batch-실행기--숫자도-실패-위치도-달라진다">실패 신호 노트 7-1절</a></p>
+</details>
+<p class="small muted">실무에서는 — 먼저 접속 문자열에 <code>rewriteBatchedStatements</code> · <code>useServerPrepStmts</code> · <code>useLocalSessionState</code>가 이미 있는지 봐요. 이 설정들은 같은 접속을 쓰는 <b>모든</b> 쿼리에 걸려요. <a href="concept.md#3-1만-행-넣기--반복문--foreach--batch">노트 3절</a> · <a href="concept.md#3-1-반복문은-왕복이-두-배였다">3-1절</a> · <a href="concept.md#3-2-batch만으로는-서버-문장-수가-그대로다">3-2절</a> · <a href="../jpa/visual.html#insert">JPA visual — 같은 1만 행을 JPA로</a></p>
+
+<!-- 3장 -->
+<h2 id="nplus1" data-short="N+1"><span class="step">3장</span>주문 100개를 상품과 함께 읽으면 select는 몇 번일까요?</h2>
+<p>주문(<code>orders</code>) 100행, 주문마다 상품(<code>order_item</code>) 3개씩 300행이에요. select 수는 서버의 <code>Com_select</code> 증가분으로 셌어요. <b>N+1</b>은 목록 1번 + 줄마다 1번씩, 쿼리가 N + 1번 나가는 것이에요.</p>
+<pre>&lt;!-- 중첩 select: 주문마다 findItems --&gt;
+&lt;collection property="items"
+  column="id" select="findItems"
+  fetchType="eager"/&gt;</pre>
+<h3><span class="step">장면</span>목록 1번, 그리고 주문마다</h3>
+<figure>
+  <div class="seg" id="npSeg">
+    <button data-v="nest" aria-pressed="true">중첩 select</button>
+    <button data-v="join">조인 + resultMap</button>
+  </div>
+  <div id="npSvg"></div>
+  <p class="readout" id="npNote"></p>
+  <figcaption><span class="tag fig">그림</span> <span class="tag real">실측 · 예열 뒤 3회</span> 점 하나가 서버가 받은 select 하나예요. 맨 위 점이 목록, 아래 칸이 주문 100개 각각의 상품 select 자리예요.</figcaption>
+</figure>
+<p>조인 + <code>resultMap</code>은 한 번에 읽고, <code>&lt;id&gt;</code>로 주문마다 묶어요. 이제 같은 중첩 select에 <code>fetchType="lazy"</code>를 걸어요. lazy는 상품(<code>items</code>)에 <b>손댈 때</b> 그 주문의 select를 보내요.</p>
+<h3><span class="step">질문</span></h3>
+<p>lazy로 주문 100개를 읽고, 주문마다 <code>toString()</code>만 불러요(로그에 찍듯이). <code>toString()</code>은 <code>"Order#" + id</code>만 돌려주고 상품을 쓰지 않아요. select는 모두 몇 번일까요?</p>
+<div class="choices" id="p3">
+  <button data-v="1">1번 — 상품에 손대지 않았으니까요</button>
+  <button data-v="101">101번 — 주문마다 상품을 읽어요</button>
+</div>
+<p class="readout" id="p3n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="npShow">▶ 주문 100개 찍어 보기</button></p>
+<div class="reveal" id="r3">
+  <div class="kicker">lazy · 주문마다 <code>toString()</code> · select 수 · 예열 뒤 3회 <span class="tag real">실측</span></div>
+  <div class="big"><span class="bad">101번</span></div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>lazy는 손댄 만큼</h3>
+<figure>
+  <div class="seg" id="lzSeg">
+    <button data-v="list" aria-pressed="true">목록만</button>
+    <button data-v="three">앞 3개만</button>
+    <button data-v="all">전부</button>
+    <button data-v="str">toString</button>
+    <button data-v="out">트랜잭션 밖</button>
+  </div>
+  <div id="lzSvg"></div>
+  <p class="readout" id="lzNote"></p>
+  <figcaption><span class="tag fig">그림</span> <span class="tag real">실측 · 예열 뒤 3회</span> 채운 점은 트랜잭션 안에서 나간 select, 빈 동그라미는 트랜잭션이 끝난 뒤 자동 커밋으로 하나씩 나간 select, 흐린 작은 점은 나가지 않은 자리예요.</figcaption>
+</figure>
+<p>lazy는 N+1을 없애지 않아요. <span class="mark">미룰 뿐이에요.</span> 그리고 MyBatis의 lazy 객체는 특정 메서드가 불리면 아직 안 읽은 lazy 속성을 <b>전부</b> 읽어요. 그 목록이 설정 <code>lazyLoadTriggerMethods</code>이고, 기본값은 <code>equals</code> · <code>clone</code> · <code>hashCode</code> · <code>toString</code>이에요. 그래서 <code>log.info("주문 {}", order)</code>, <code>Set</code>에 담기, 디버거 변수 창도 같은 일을 할 거예요 <span class="tag est">추정 · 트리거 목록에서 나온 추론</span>.</p>
+<p>트랜잭션 밖에서도 예외가 없었어요. JPA라면 <code>LazyInitializationException</code>인데, MyBatis는 세션이 닫혀 있으면 실행기를 새로 만들고 풀에서 커넥션을 빌려 select마다 <b>따로</b> 읽어요. 주문과 상품이 같은 시점의 데이터라는 보장이 없어요.</p>
+<h3><span class="step">함정</span>조인에 <code>LIMIT 10</code>을 붙이면</h3>
+<p>N+1을 피하려고 조인 + <code>resultMap</code>으로 바꾸고, 첫 페이지로 주문 10개를 원해 <code>LIMIT 10</code>을 붙였어요.</p>
+<figure>
+  <div id="limSvg"></div>
+  <p class="readout" id="limNote"></p>
+  <figcaption><span class="tag fig">그림</span> <span class="tag real">실측 · 예열 뒤 3회</span> 칸 하나가 조인 결과 한 행(주문 하나 × 상품 하나)이고, 칸 안 숫자는 주문 번호예요. 점선 칸은 잘려서 안 온 행이에요.</figcaption>
+</figure>
+<p><code>LIMIT</code>은 주문이 아니라 <b>조인 결과 행</b>을 세요. 한 주문이 3행이니 10행은 3 + 3 + 3 + 1이에요. 페이지를 자를 때는 주문 id만 먼저 <code>LIMIT</code>으로 고르고, 그 id들로 상품을 읽는 두 단계로 나눠요(재지 않았어요).</p>
+<p class="small muted">실무에서는 — <code>&lt;collection select=…&gt;</code>를 보면 목록이 N개일 때 select가 N + 1번이라고 봐요. lazy 객체를 로그에 찍거나 <code>Set</code>에 담는 코드, 컨트롤러 · JSON 변환처럼 트랜잭션 밖에서 상품에 손대는 코드를 같이 봐요. <a href="concept.md#4-n1--주문-100개를-상품과-함께">노트 4절</a> · <a href="concept.md#4-1-상품을-안-쓰는-tostring도-상품을-읽었다">4-1절</a> · <a href="concept.md#4-2-트랜잭션-밖에서도-lazy가-됐다">4-2절</a> · <a href="concept.md#4-3-조인--limit은-주문을-자른다">4-3절</a> · <a href="../jpa/visual.html#np">JPA visual — N+1</a></p>
+
+<!-- 4장 -->
+<h2 id="cache" data-short="1차 캐시"><span class="step">4장</span>트랜잭션 안에서 다시 읽으면 새 값이 보일까요?</h2>
+<p>MyBatis는 <code>SqlSession</code> 하나 안에서 같은 select를 같은 인자로 다시 부르면 DB에 가지 않고 앞의 결과를 돌려줘요. <b>1차 캐시</b>(로컬 캐시, SqlSession local cache)예요. Spring에서 <code>SqlSession</code>은 트랜잭션 하나와 수명이 같아요.</p>
+<pre>@Transactional
+Member a = mapper.findById(1);
+// 다른 커넥션: kim → kim-2, 커밋
+Member b = mapper.findById(1);</pre>
+<h3><span class="step">질문</span></h3>
+<p>MySQL 기본 격리 수준(REPEATABLE READ)이에요. 두 번째 <code>findById</code>가 본 이름과, 서버로 간 <code>findById</code> select 수는요?</p>
+<div class="choices" id="p4">
+  <button data-v="new">kim-2 · 2번 — 다른 커넥션이 커밋했으니까요</button>
+  <button data-v="c1">kim · 1번</button>
+  <button data-v="c2">kim · 2번</button>
+</div>
+<p class="readout" id="p4n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="cacheShow">▶ 두 번 읽어 보기</button></p>
+<div class="reveal" id="r4">
+  <div class="kicker">트랜잭션 안(REPEATABLE READ) · 둘째 이름 · 서버가 받은 <code>findById</code> 수(general log) · 3회 <span class="tag real">실측</span></div>
+  <div class="big">kim · 1번</div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>조건을 바꾸면</h3>
+<p>격리 수준(RR = REPEATABLE READ, RC = READ COMMITTED)과 캐시 조건을 바꿔 봐요. "사이에 update"는 두 select 사이에 같은 트랜잭션에서 매퍼로 <b>다른 행</b>(id=2)을 고쳐요.</p>
+<figure>
+  <div class="seg" id="isoSeg">
+    <button data-v="rr" aria-pressed="true">RR (기본)</button>
+    <button data-v="rc">RC</button>
+  </div>
+  <div class="seg" id="cmSeg">
+    <button data-v="base" aria-pressed="true">기본</button>
+    <button data-v="upd">사이에 update</button>
+    <button data-v="stmt">STATEMENT</button>
+  </div>
+  <div id="cacheSvg"></div>
+  <p class="readout" id="cacheNote"></p>
+  <figcaption><span class="tag fig">그림</span> <span class="tag real">실측 · 3회</span> 서버 층의 번호는 일어난 순서예요. 오른쪽 위 숫자는 서버가 받은 <code>SELECT … FROM member WHERE id</code> 수(general log)예요. 여섯 경우 모두 세 번이 같았어요. "STATEMENT"는 설정 <code>localCacheScope=STATEMENT</code>예요.</figcaption>
+</figure>
+<p>REPEATABLE READ에서 "기본"과 "STATEMENT"는 둘 다 <code>kim</code>(옛 값)이지만 <b>이유가 달라요</b>. 앞은 select가 1번(1차 캐시가 답함), 뒤는 2번이에요. 뒤는 서버에 갔는데도, 트랜잭션의 첫 읽기 때 찍힌 스냅숏을 다시 보여 줬어요(<a href="../transactions/concept.md#6-3-반복-불가능한-읽기--rc와-rr의-차이">트랜잭션 노트 6-3절</a>). <span class="mark">원인은 서버가 받은 select 수로 가려요.</span> 1번이면 캐시, 2번이면 격리 수준이에요.</p>
+<p>그래서 캐시만 꺼서는 새 값이 안 보여요. 다시 읽기가 정말 필요하면 그 읽기를 새 트랜잭션에서 하거나 <code>SELECT … FOR UPDATE</code>(현재 읽기)를 써요(재지 않았어요). 트랜잭션이 아예 없으면 매퍼 호출마다 새 <code>SqlSession</code>이라 <code>kim-2</code> · 2번이었어요 <span class="tag real">실측 · 3회</span>.</p>
+<details><summary>받은 객체를 고치면 캐시도 바뀌어요</summary>
+  <p>첫 결과의 이름을 그 자리에서 바꾸고 다시 읽었더니, 기본값(<code>SESSION</code>)에서는 두 번째 select가 <b>바꾼 이름</b>을 돌려줬어요. 1차 캐시는 결과를 복사하지 않고 같은 객체를 줘요. DB에는 아무것도 쓰지 않았는데도요. <code>STATEMENT</code>에서는 새 객체라 <code>kim</code>이었어요 <span class="tag real">실측 · 3회</span>. 화면용으로 결과를 고치면(마스킹 등) 같은 트랜잭션의 다음 조회도 고친 값을 받아요. <a href="concept.md#5-2-받은-객체를-고치면-캐시도-바뀐다">노트 5-2절</a></p>
+</details>
+<p class="small muted">실무에서는 — 흔한 "조회 → 매퍼로 수정 → 다시 조회"는 같은 트랜잭션이 고친 값을 읽어요. 매퍼 update가 캐시를 비우거든요. 캐시에 옛 값이 남는 건 <b>MyBatis를 거치지 않은 변경</b>이에요. 트랜잭션 안에서 "최신 값"을 확인하려고 같은 조회를 다시 하는 코드를 보면 무엇을 기대하는지 물어요. <a href="concept.md#5-1차-캐시--다른-커넥션이-바꾸면">노트 5절</a> · <a href="concept.md#5-1-옛-값의-이유는-둘이다">5-1절</a></p>
+
+<!-- 정리 -->
+<h2 id="wrap" data-short="정리"><span class="step">정리</span>이제 할 수 있는 것</h2>
+<ul class="take">
+  <li><b><code>${}</code>는 값을 SQL에 그대로 붙여요.</b> <code>#{}</code>라도 기본 설정의 서버는 <code>?</code>가 아니라 값이 든 SQL 한 줄을 받아요. 안전한 이유는 드라이버의 이스케이프예요.</li>
+  <li><b>시간을 정하는 건 서버까지 간 왕복 수예요.</b> 반복문은 INSERT마다 묻는 select가 붙어 문장이 두 배, BATCH만으로는 INSERT 1만 개 그대로, rewrite까지 켜야 한 문장이에요.</li>
+  <li><b>lazy는 N+1을 미룰 뿐이에요.</b> <code>toString()</code> 하나에도 주문마다 select가 나가고, 트랜잭션 밖에서도 예외 없이 따로 읽어요.</li>
+  <li><b>트랜잭션 안의 옛 값은 1차 캐시이거나 REPEATABLE READ 스냅숏이에요.</b> 서버가 받은 select 수(1번 · 2번)로 가려요.</li>
+  <li><b>셀 때는 서버 쪽에서 세요.</b> <code>Com_select</code> 전후 차이와 general log, 혼자 쓰는 로컬 DB에서요.</li>
+</ul>
+<p>PR에서 이런 코드를 보면 물어봐요.</p>
+<table>
+  <thead><tr><th>코드</th><th>물어볼 것</th></tr></thead>
+  <tbody>
+    <tr><td>매퍼 XML의 <code>${…}</code></td><td>이 문자열은 어디서 오나요? 사용자 입력이면 허용 목록을 거쳤나요?(1장)</td></tr>
+    <tr><td><code>ORDER BY<wbr> #{sort}</code> · <code>IN (#{csv})</code></td><td>오류 없이 틀린 결과예요. 정렬은 허용 목록, 목록은 <code>&lt;foreach&gt;</code>로 쓰나요?(1장)</td></tr>
+    <tr><td>반복문 안의 <code>mapper<wbr>.insert</code> 수천 번</td><td>foreach(나눠서)나 BATCH + <code>rewriteBatched<wbr>Statements</code>는요?(2장)</td></tr>
+    <tr><td><code>ExecutorType<wbr>.BATCH</code>인데 rewrite 없음</td><td>서버가 실행하는 INSERT 수는 그대로예요. 트랜잭션 안에서 부르나요?(2장)</td></tr>
+    <tr><td><code>&lt;collection<wbr> select=…&gt;</code> · <code>fetchType<wbr>="lazy"</code></td><td>select가 N + 1번이에요. lazy 객체를 로그에 찍거나 <code>Set</code>에 담지 않나요?(3장)</td></tr>
+    <tr><td>조인 + <code>resultMap</code>에 <code>LIMIT</code></td><td><code>LIMIT</code>은 조인 행을 세요. 주문 id를 먼저 자르나요?(3장)</td></tr>
+    <tr><td>트랜잭션 안에서 같은 조회를 다시 해 최신 값 확인</td><td>1차 캐시와 REPEATABLE READ 스냅숏이 둘 다 옛 값을 줘요. 무엇을 기대하나요?(4장)</td></tr>
+  </tbody>
+</table>
+<p>손으로 해 볼 체크리스트와 PR 질문 전체는 <a href="concept.md#6-할-수-있다--pr에서-물어볼-것">노트 6절</a>에 있어요.</p>
+<details><summary>실측 원본 표</summary>
+  <div id="rawTables"></div>
+</details>
+<details><summary>그림이 보여 주는 것과 안 보여 주는 것</summary>
+  <ul>
+    <li>이 페이지에는 시뮬레이션 모형이 없어요. 세 층 그림은 <b>무엇이 어느 층에서 몇 번 넘어가는지</b>만 보여 줘요. 화살표 길이 · 간격은 시간이 아니에요.</li>
+    <li>위 두 층(MyBatis · 드라이버)에 적은 글은 소스와 노트의 설명을 그림으로 옮긴 것이에요. 서버 층의 SQL · 문장 수 · 행 수만 general log와 카운터에서 그대로 가져왔어요.</li>
+    <li>2장 서버 층의 줄은 3행을 넣을 때의 general log이고, 숫자는 1만 행일 때예요. foreach(b)는 3행 로그를 찍지 않아서 그림에 없어요.</li>
+    <li>3장의 점은 <code>Com_select</code>로 센 수를 하나씩 그린 것이에요. 4장 서버 층은 <code>findById</code> select만 세었고, 드라이버 · Spring이 보낸 select(격리 수준 · 읽기 전용 확인)는 원본 표의 "전체"에만 있어요.</li>
+    <li>모든 숫자는 앱과 MySQL이 같은 맥 안, 데이터는 컨테이너 메모리였어요. DB가 멀면 (a) · (c)는 왕복 수에 비례해 더 느려지고 (b) · (d)는 거의 그대로일 거예요 <span class="tag est">추정</span>.</li>
+    <li>확인하지 못한 것 — 트랜잭션 밖 lazy가 풀이 바쁠 때 기다리는 시간, <code>Set</code> · 디버거가 lazy를 읽는지, 조인 + 페이지의 두 단계 쿼리, 같은 트랜잭션의 <code>JdbcTemplate</code> 변경이 캐시에 남는지. <a href="review.md">검토 기록</a></li>
+  </ul>
+</details>
+<div class="links"><a class="chip" href="concept.md">노트 본문</a><a class="chip" href="runbook.md">런북 · 원본 출력</a><a class="chip" href="review.md">검토 기록</a><a class="chip" href="../jpa/visual.html">이전 — JPA 성능</a><a class="chip" href="../dual-write/visual.html">다음 — 두 번 쓰기와 중복</a></div>
+
+</main>
+<script src="../../visual-kit/kit.js"></script>
+<script>
+'use strict';
+/* 실측 숫자는 여기 한곳에 — concept.md · runbook.md 와 같은 값 (SPEC 6절) */
+const M = {
+  env: 'MacBook Pro 2018(Intel i5-8259U) · macOS 15.8 · Docker(OrbStack) · MySQL 8.0.46(데이터는 컨테이너 메모리) · MyBatis 3.5.19 · mybatis-spring 3.0.5 · Connector/J 9.7.0(설정 기본값) · Spring Boot 3.5.15 · JDK 21 · 2026-12-24 · 시간을 잰 insert · nplus1은 예열 1회 뒤 3회',
+  /* runbook ①: 결과는 실행마다 같음. SLEEP은 concept 2-2의 15:40 실행 */
+  sleep: [1021, 1011, 1011],
+  /* runbook ②: ms 3회 · 서버 INSERT(Com_insert) · 받은 문장(Questions) */
+  ins: {
+    a: { name: '(a) 반복문', ms: [7497, 7030, 6949], ins: 10000, q: 20003, t: '6.9 ~ 7.5초' },
+    b: { name: '(b) foreach 한 문장', ms: [335, 213, 220], ins: 1, q: 5, t: '0.21 ~ 0.34초' },
+    b2: { name: "(b') foreach 1,000행씩", ms: [178, 230, 216], ins: 10, q: 23, t: '0.18 ~ 0.23초' },
+    c: { name: '(c) BATCH', ms: [3467, 3458, 3398], ins: 10000, q: 10004, t: '3.4 ~ 3.5초' },
+    d: { name: '(d) BATCH + rewrite', ms: [121, 108, 88], ins: 1, q: 5, t: '0.09 ~ 0.12초' },
+    ar: { name: '(a) 반복문 + rewrite', ms: [8468, 7317, 6789], ins: 10000, q: 20003, t: '6.8 ~ 8.5초' },
+    e: { name: '(e) 반복문 + localState', ms: [3669, 3761, 5152], ins: 10000, q: 10003, t: '3.7 ~ 5.2초' },
+  },
+  /* runbook ⑤: 경우 · 결과 · select(Com_select, 3회 같음) · ms 3회 */
+  np: [
+    ['(0) 빈 트랜잭션', '-', 0, '21.8 · 3.6 · 3.7'],
+    ['(1) 중첩 select', '주문 100 / 상품 300', 101, '328.7 · 127.0 · 164.7'],
+    ['(2) 조인 + resultMap', '주문 100 / 상품 300', 1, '21.7 · 14.3 · 13.9'],
+    ['(3) lazy, 목록만', '주문 100', 1, '18.8 · 13.0 · 11.9'],
+    ['(4) lazy, 상품까지', '주문 100 / 상품 300', 101, '100.6 · 100.1 · 101.1'],
+    ['(5) lazy, 3개만', '주문 100 / 상품 9', 4, '12.3 · 10.5 · 11.9'],
+    ['(6) lazy, toString', '주문 100', 101, '85.1 · 79.9 · 77.4'],
+    ['(7) lazy, 트랜잭션 밖', '주문 100 / 상품 300', 101, '93.6 · 115.1 · 103.6'],
+    ['(8) 조인 + LIMIT 10', '주문 4 / 상품 10', 1, '4.9 · 4.6 · 5.1'],
+  ],
+  /* runbook ⑥: 둘째 이름 · 같은 객체 · 조회(general log) · 전체(Com_select), 3회 같음 */
+  cache: {
+    rr: { base: { b: 'kim', same: true, q: 1, all: 1 }, upd: { b: 'kim', same: false, q: 2, all: 3 }, stmt: { b: 'kim', same: false, q: 2, all: 2 } },
+    rc: { base: { b: 'kim', same: true, q: 1, all: 2 }, upd: { b: 'kim-2', same: false, q: 2, all: 4 }, stmt: { b: 'kim-2', same: false, q: 2, all: 3 } },
+    none: { b: 'kim-2', same: false, q: 2, all: 2 },
+  },
+};
+
+const $ = (id) => document.getElementById(id);
+$('envNote').textContent = M.env;
+const num = (n) => Kit.num(n);
+
+/* ── 무대: 자바 · MyBatis ─ 드라이버 ─ MySQL 서버 세 층 (viewBox 폭 320, 글자 12px 이상) ── */
+const VW = 320, X0 = 4, FW = 312, TX = 16;
+const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const T = (x, y, s, cls = '', a = '') => `<text x="${x}" y="${y}"${a ? ` text-anchor="${a}"` : ''}${cls ? ` class="${cls}"` : ''}>${esc(s)}</text>`;
+const R = (x, y, w, h, cls, rx = 4) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}" class="${cls}"/>`;
+const L = (x1, y1, x2, y2, cls, extra = '') => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" class="${cls}"${extra}/>`;
+/* 글자 폭 어림(한글 1em, 그 밖 0.6em) — 오른쪽 맞춤 알약 크기용 */
+const estW = (s, px) => [...String(s)].reduce((w, ch) => w + (/[\uac00-\ud7a3]/.test(ch) ? px : ch === ' ' ? px * 0.3 : px * 0.62), 0);
+const FLOOR = {
+  app: { title: '자바 · MyBatis', s: 's-c1', f: 'f-c1' },
+  drv: { title: '드라이버 · Connector/J', s: 's-muted', f: 'f-muted' },
+  db: { title: 'MySQL 서버', s: 's-c2', f: 'f-c2' },
+};
+let P = 'm';   /* 화살촉 id 앞머리 — 그림마다 다르게 */
+const defs = () => '<defs>' + ['c1', 'c2', 'muted'].map((c) => `<marker id="${P}-${c}" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path class="f-${c}" d="M0 0 L8 4 L0 8 z"/></marker>`).join('') + '</defs>';
+
+/* 줄 하나: 문자열이면 고정폭 글자, {t, c} 글자, {h, svg(y)} 그림 */
+const rowH = (r) => (r && r.h) || 17;
+function rowSvg(r, y) {
+  if (r == null || r === '') return '';
+  if (typeof r === 'string') return T(TX, y + 13, r, 'mb-mono');
+  if (r.svg) return r.svg(y);
+  return T(r.x || TX, y + 13, r.t, r.c || 'mb-mono');
+}
+/* 층 하나: rows 를 쌓고, min 줄 수만큼 높이를 맞춰요(단추를 바꿔도 그림 높이가 그대로) */
+function floor(y, kind, o) {
+  const k = FLOOR[kind], rows = o.rows || [];
+  let inner = rows.reduce((s, r) => s + rowH(r), 0);
+  if (o.min) inner = Math.max(inner, o.min * 17);
+  const h = 32 + inner + 8;
+  let s = R(X0, y, FW, h, `mb-floor ${k.s}`, 8) + T(TX, y + 21, o.title || k.title, `mb-b ${k.f}`);
+  if (o.counter) {
+    const w = estW(o.counter, 12) * 1.06 + 16;
+    s += R(X0 + FW - 8 - w, y + 6, w, 22, `mb-pill ${k.s}`, 11) + T(X0 + FW - 16, y + 21, o.counter, `mb-s mb-b ${k.f}`, 'end');
+  }
+  let yy = y + 32;
+  rows.forEach((r) => { s += rowSvg(r, yy); yy += rowH(r); });
+  return { s, h };
+}
+/* 층 사이: 화살표 [{x, label, up, ghost, c}] */
+function gap(y, arrows = [], h = 40) {
+  let s = '';
+  arrows.forEach((a) => {
+    const x = a.x || 40, c = a.c || 'muted';
+    const mk = a.up ? ` marker-start="url(#${P}-${c})"` : ` marker-end="url(#${P}-${c})"`;
+    const line = L(x, y + 5, x, y + h - 5, `mb-arw s-${c}`, mk);
+    s += a.ghost ? `<g class="mb-ghost">${line}</g>` : line;
+    if (a.label) s += T(x + 10, y + h / 2 + 4, a.label, 'mb-s mb-halo' + (a.lc ? ' ' + a.lc : ''));
+  });
+  return s;
+}
+/* 세 층 그림 한 장 */
+function stage(el, id, o, label) {
+  P = id;
+  let y = 4, s = '';
+  const f1 = floor(y, 'app', o.app); s += f1.s; y += f1.h;
+  s += gap(y, o.g1, o.g1h); y += o.g1h || 40;
+  const f2 = floor(y, 'drv', o.drv); s += f2.s; y += f2.h;
+  s += gap(y, o.g2, o.g2h); y += o.g2h || 40;
+  const f3 = floor(y, 'db', o.db); s += f3.s; y += f3.h;
+  $(el).innerHTML = `<svg class="mb-svg" viewBox="0 0 ${VW} ${y + 4}" role="img" aria-label="${esc(label)}">${defs()}${s}</svg>`;
+}
+const down = (label, x = 40, extra = {}) => Object.assign({ x, label, c: 'muted' }, extra);
+const qt = (t) => ({ t, c: 'mb-s mb-qt' });
+const sx = (t, cls = '') => ({ t, c: 'mb-s' + (cls ? ' ' + cls : '') });
+
+/* ── 먼저: 세 층 소개 ── */
+const INTRO = [
+  '코드가 매퍼 메서드를 불러요. MyBatis는 매퍼 XML에서 SQL을 꺼내요.',
+  'MyBatis가 #{name} 자리를 ?로 바꾸고, 값 kim은 따로 들고 드라이버에 넘겨요. MyBatis 로그(DEBUG)에 찍히는 게 이 모양이에요.',
+  '드라이버가 서버로 보내요. 무엇을 보내는지가 1장의 질문이에요.',
+  '서버는 받은 문장을 general log에 남기고, 실행한 select 수(Com_select)를 하나 올려요. 이 노트는 이 둘로 셌어요.',
+];
+function drawIntro(i) {
+  stage('introSvg', 'in', {
+    app: { min: 4, rows: ['mapper.findByNameSafe("kim")', { t: 'WHERE name = #{name}', c: 'mb-mono mb-qt' },
+      i >= 1 ? '==> Preparing: … name = ?' : '', i >= 1 ? '==> Parameters: kim(String)' : ''] },
+    g1: i >= 1 ? [down('SQL(?) + 값 kim', 40, { c: 'c1' })] : [],
+    drv: { min: 1, rows: [i >= 2 ? sx('받은 것을 서버로 보내요') : qt('기본 설정')] },
+    g2: i >= 2 ? [down('무엇을 보낼까요? → 1장')] : [],
+    db: { min: 2, counter: i >= 3 ? 'Com_select +1' : '', rows: i >= 3 ? [sx('general log — 받은 문장을 그대로 남겨요'), sx('Com_select — 실행한 SELECT 수')] : [] },
+  }, '코드가 매퍼를 부르면 MyBatis가 물음표가 든 SQL과 값을 드라이버에 넘기고, 드라이버가 서버로 보내요. 서버는 general log와 카운터로 받은 문장을 셉니다');
+  $('introNote').textContent = INTRO[i];
+}
+new Kit.Stepper('#introFig', { steps: INTRO.length, onStep: drawIntro, auto: 1800 });
+
+/* ── 1장: #{} · ${} ── */
+const q1 = Kit.predict('#p1', { answer: 'same', note: '#p1n', picked: '좋아요. 아래 단추로 열어 봐요.' });
+$('bindShow').addEventListener('click', () => q1.reveal('#r1',
+  "<code>SELECT id, name, age FROM member WHERE name = 'kim'</code> — <code>${}</code> 매퍼와 글자 하나까지 같았어요. 평범한 값으로만 테스트하면 <code>${}</code>의 문제가 안 보이는 이유예요. 서버의 준비문 카운터 <code>Com_stmt_prepare</code>도 0이었어요 <span class=\"tag real\">검토자 실험 · 1회</span>."));
+
+const BIND = {
+  kim: {
+    h: { sql: ["WHERE name = 'kim'"], res: '→ 1행 [kim]', rc: 'f-text', n: 1, note: "입력 kim · #{} — 서버가 받은 SQL은 값이 든 한 줄이에요. 결과 1행." },
+    d: { sql: ["WHERE name = 'kim'"], res: '→ 1행 [kim]', rc: 'f-text', n: 1, note: "입력 kim · ${} — #{}와 똑같은 SQL, 똑같은 1행이에요." },
+  },
+  atk: {
+    h: { sql: ["WHERE name = ''' OR ''1''=''1'"], res: '✓ 0행 — 그런 이름의 회원이 없어요', rc: 'f-ok', n: 0, note: "입력 전체가 문자열 값 하나로 남았어요. 작은따옴표가 ''로 바뀌어(이스케이프) 이름이 ' OR '1'='1인 회원을 찾았고, 없어서 0행이에요." },
+    d: { sql: ["WHERE name = '' OR '1'='1'"], res: '× 5행 전체 — 조건이 늘 참이에요', rc: 'f-bad', n: 5, note: "입력이 SQL의 일부가 되어 name = '' OR '1'='1'이 됐어요. 조건이 늘 참이라 5행 전체가 왔어요. 이것이 SQL 인젝션이에요." },
+  },
+};
+let sIn = null, sMode = null;
+function drawBind() {
+  if (!sIn || !sMode) return;
+  const inp = sIn.value, md = sMode.value, d = BIND[inp][md], hs = md === 'h';
+  const val = inp === 'kim' ? 'kim' : "' OR '1'='1";
+  stage('bindSvg', 'bd', {
+    app: { min: 3, rows: [hs ? 'WHERE name = #{name}' : "WHERE name = '${name}'", { t: '입력: ' + val, c: 'mb-mono mb-qt' },
+      sx(hs ? 'MyBatis: 자리는 ?로, 값은 따로 넘겨요' : 'MyBatis: 값을 SQL 문자열에 그대로 붙여요')] },
+    g1: [down(hs ? 'SQL(?) + 값' : '완성된 SQL', 40, { c: 'c1' })],
+    drv: { min: 1, rows: [sx(hs ? (inp === 'kim' ? '? 자리에 값을 끼워 문장 하나로' : "? 자리에 끼우며 ' 를 '' 로 바꿔요") : '끼울 ?가 없어요. 받은 그대로 보내요')] },
+    g2: [down('Query 한 줄', 40, { c: 'c2' })],
+    db: { min: 4, counter: '돌려준 행 ' + d.n, rows: ['Query | SELECT id, name, age', 'FROM member', ...d.sql, sx(d.res, 'mb-b ' + d.rc)] },
+  }, `입력 ${val}, ${hs ? '#{}' : '${}'} 매퍼: 서버가 받은 SQL은 ${d.sql[0]}, 결과 ${d.n}행`);
+  $('bindNote').textContent = d.note;
+}
+sIn = Kit.seg('#inSeg', { onChange: drawBind });
+sMode = Kit.seg('#modeSeg', { onChange: drawBind });
+drawBind();
+
+/* useServerPrepStmts=true (runbook ① (7)) */
+stage('prepSvg', 'pp', {
+  app: { rows: ['WHERE name = #{name}', { t: "입력: ' OR '1'='1", c: 'mb-mono mb-qt' }] },
+  g1: [down('SQL(?) + 값', 40, { c: 'c1' })],
+  drv: { rows: ['URL: useServerPrepStmts=true', sx('?가 든 SQL을 먼저, 값은 따로 보내요')] },
+  g2: [down('Prepare', 40, { c: 'c2' }), down('Execute + 값', 176, { c: 'c2' })],
+  db: { counter: '돌려준 행 0', rows: ['Prepare | SELECT … name = ?', "Execute | … name = '\\' OR", { t: "\\'1\\'=\\'1'", c: 'mb-mono', x: TX + 72 }, sx('✓ 0행', 'mb-b f-ok')] },
+}, 'useServerPrepStmts=true이면 서버가 물음표가 든 Prepare와 값이 든 Execute를 따로 받고, 결과는 0행이에요');
+
+/* 함정 둘 (runbook ① (3) · (6)) */
+stage('pitOrder', 'po', {
+  app: { rows: ['ORDER BY #{column}', { t: '입력: age', c: 'mb-mono mb-qt' }] },
+  g1: [down('SQL(?) + 값', 40, { c: 'c1' })],
+  drv: { rows: [sx("값 자리에 문자열 'age'를 끼워요")] },
+  g2: [down('Query 한 줄', 40, { c: 'c2' })],
+  db: { counter: '5행', rows: ['Query | SELECT id, name, age', "FROM member ORDER BY 'age'", sx('→ kim lee park choi jung', 'mb-b'), qt('상수로 정렬해서 넣은 순서 그대로')] },
+}, "ORDER BY #{column}에 age를 넣으면 서버는 ORDER BY 'age'를 받아 상수로 정렬하고, 순서가 그대로예요");
+stage('pitIn', 'pi', {
+  app: { rows: ['WHERE id IN (#{csv})', { t: 'csv = "1,2,3"', c: 'mb-mono mb-qt' }] },
+  g1: [down('SQL(?) + 값', 40, { c: 'c1' })],
+  drv: { rows: [sx("문자열 값 하나 '1,2,3'으로 끼워요")] },
+  g2: [down('Query 한 줄', 40, { c: 'c2' })],
+  db: { counter: '1행', rows: ['Query | SELECT … FROM member', "WHERE id IN ('1,2,3')", sx('→ kim 1행', 'mb-b'), qt("경고 1292 — '1,2,3'을 숫자로 바꾸며 1만 읽음")] },
+}, "IN (#{csv})에 1,2,3을 넣으면 서버는 문자열 하나를 받아 앞의 1만 읽고, 1행이 와요");
+
+/* ── 2장: 1만 행 ── */
+const q2 = Kit.predict('#p2', { answer: '2m', note: '#p2n', picked: '좋아요. 아래 단추로 넣어 봐요.' });
+$('insShow').addEventListener('click', () => q2.reveal('#r2',
+  `세 번 모두 같았어요. 그중 INSERT는 ${num(M.ins.a.ins)}개예요. 나머지 1만 개는 누가 보냈을까요? 걸린 시간은 ${M.ins.a.t}였어요.`));
+
+const LOG = {
+  S0: { t: 'SET autocommit=0', c: 'mb-mono mb-qt' },
+  RO: { t: 'SELECT @@session.transaction_read_only', c: 'mb-mono mb-b f-wait' },
+  I: { t: 'INSERT INTO bulk_item … VALUES (…)', c: 'mb-mono f-c1' },
+  IM: { t: 'INSERT … VALUES (…),(…),(…)', c: 'mb-mono mb-b f-c1' },
+  C: { t: 'COMMIT', c: 'mb-mono mb-qt' },
+  S1: { t: 'SET autocommit=1', c: 'mb-mono mb-qt' },
+};
+const TRACE = {   /* runbook ④ — 3행, 실험 커넥션의 줄 */
+  a: { app: ['for (Item it : items)', { t: 'mapper.insert(it);', c: 'mb-mono', x: TX + 16 }], g1: 'execute() 한 번씩', drv: ['쓰는 문장마다 서버에 물어요:', '“이 세션, 읽기 전용인가요?”'],
+    log: ['S0', 'RO', 'I', 'RO', 'I', 'RO', 'I', 'C', 'S1'], m: 'a' },
+  c: { app: ['batchMapper.insert(it); // ×3', { t: 'ExecutorType.BATCH', c: 'mb-mono mb-qt' }], g1: 'addBatch() ×3 → executeBatch()', drv: ['배치에 한 번 묻고,', 'INSERT는 하나씩 보내요'],
+    log: ['S0', 'RO', 'I', 'I', 'I', 'C', 'S1'], m: 'c' },
+  d: { app: ['batchMapper.insert(it); // ×3', { t: 'URL: rewriteBatchedStatements=true', c: 'mb-mono mb-qt' }], g1: 'addBatch() ×3 → executeBatch()', drv: ['한 번 묻고, INSERT 셋을', '여러 행 한 문장으로 다시 써요'],
+    log: ['S0', 'RO', 'IM', 'C', 'S1'], m: 'd' },
+  e: { app: ['mapper.insert(it); // ×3', { t: 'URL: useLocalSessionState=true', c: 'mb-mono mb-qt' }], g1: 'execute() 한 번씩', drv: ['기억해 둔 값을 써서', '서버에 묻지 않아요'],
+    log: ['S0', 'I', 'I', 'I', 'C', 'S1'], m: 'e' },
+};
+function drawTrace(v) {
+  const t = TRACE[v], m = M.ins[t.m];
+  stage('trSvg', 'tr', {
+    app: { min: 2, rows: t.app },
+    g1: [down(t.g1, 40, { c: 'c1' })],
+    drv: { min: 2, rows: t.drv.map((s) => sx(s)) },
+    g2: [down('general log에 찍힌 순서', 40, { c: 'c2' })],
+    db: { min: 9, counter: '1만 행이면 문장 ' + num(m.q), rows: t.log.map((k) => LOG[k]) },
+  }, `${m.name}: 3행일 때 서버가 받은 문장 ${t.log.length}줄, 1만 행일 때 서버가 받은 문장 ${num(m.q)}개`);
+  $('trNote').textContent = `1만 행 — 서버 INSERT ${num(m.ins)} · 받은 문장 ${num(m.q)} · ${m.t} (예열 뒤 3회)`;
+}
+Kit.seg('#trSeg', { onChange: drawTrace });
+drawTrace('a');
+
+const med = (a) => [...a].sort((x, y) => x - y)[1];
+Kit.bars('#insBars', ['a', 'c', 'b', 'd'].map((k) => {
+  const m = M.ins[k];
+  return { label: m.name, sub: `서버 INSERT ${num(m.ins)}`, value: med(m.ms), lo: Math.min(...m.ms), hi: Math.max(...m.ms), text: m.t, color: 'c1', hl: k === 'd' };
+}));
+
+/* ── 3장: N+1 ── */
+/* 점 줄: 목록 점 하나 + 주문 100칸 (sent = 나간 상품 select 수, hollow = 자동 커밋으로 따로) */
+function dots(o) {
+  const n = o.slots || 0, h = 22 + (n ? Math.ceil(n / 20) * 13 + 4 : 0);
+  return { h, svg: (y) => {
+    let s = `<circle cx="22" cy="${y + 10}" r="5" class="f-c2"/>` + T(34, y + 14, o.list, 'mb-s mb-b');
+    for (let i = 0; i < n; i++) {
+      const cx = 22 + (i % 20) * 14, cy = y + 30 + Math.floor(i / 20) * 13;
+      s += i < o.sent ? (o.hollow ? `<circle cx="${cx}" cy="${cy}" r="3.6" class="mb-ring"/>` : `<circle cx="${cx}" cy="${cy}" r="4" class="f-c2"/>`)
+        : `<circle cx="${cx}" cy="${cy}" r="2" class="mb-slot"/>`;
+    }
+    return s;
+  } };
+}
+const NP = {
+  nest: { app: ['findOrders()', sx('주문 한 줄마다 findItems(id)를 불러요')], g1: '목록 1번 + 주문마다 1번',
+    drv: '받은 select를 하나씩 보내요', sql: ['SELECT … FROM orders', 'SELECT … FROM order_item … ×100'],
+    d: { list: '목록 select', slots: 100, sent: 100 }, n: 101, note: () => `주문 100 · 상품 300 · select ${M.np[1][2]} (예열 뒤 3회 모두 같음) · ${M.np[1][3]}ms` },
+  join: { app: ['findOrdersJoin()', sx('<id>로 주문마다 상품을 묶어요')], g1: '조인 한 번',
+    drv: '받은 select를 보내요', sql: ['SELECT … FROM orders', 'JOIN order_item …'],
+    d: { list: '조인 select 하나로 300행' }, n: 1, note: () => `주문 100 · 상품 300 · select ${M.np[2][2]} (예열 뒤 3회 모두 같음) · ${M.np[2][3]}ms` },
+};
+function drawNp(v) {
+  const t = NP[v];
+  stage('npSvg', 'np', {
+    app: { min: 2, rows: t.app },
+    g1: [down(t.g1, 40, { c: 'c1' })],
+    drv: { rows: [sx(t.drv)] },
+    g2: [down('select', 40, { c: 'c2' })],
+    db: { min: 2 + 6, counter: 'select ' + t.n, rows: [...t.sql, dots(t.d)] },
+  }, `${v === 'nest' ? '중첩 select' : '조인 + resultMap'}: 서버가 받은 select ${t.n}번`);
+  $('npNote').textContent = t.note();
+}
+Kit.seg('#npSeg', { onChange: drawNp });
+drawNp('nest');
+
+const q3 = Kit.predict('#p3', { answer: '101', note: '#p3n', picked: '좋아요. 아래 단추로 찍어 봐요.' });
+$('npShow').addEventListener('click', () => q3.reveal('#r3',
+  '세 번 모두 같았어요. 주문 하나에 <code>toString()</code> 한 번이면 그 주문의 상품 select가 한 번 나가요. 100개를 찍으니 100번 + 목록 1번이에요. 아래 그림의 "toString"에서 봐요.'));
+
+const LZ = {
+  list: { app: ['findOrdersLazy()', sx('주문 id · 고객만 써요')], sent: 0, n: M.np[3][2], r: M.np[3][1] },
+  three: { app: ['findOrdersLazy()', sx('앞 주문 3개만 상품을 세요')], sent: 3, n: M.np[5][2], r: M.np[5][1] },
+  all: { app: ['findOrdersLazy()', sx('주문마다 상품을 세요')], sent: 100, n: M.np[4][2], r: M.np[4][1] },
+  str: { app: ['findOrdersLazy()', sx('주문마다 toString()만 — 상품은 안 써요')], sent: 100, n: M.np[6][2], r: M.np[6][1] + ' (toString)' },
+  out: { app: ['서비스가 목록을 돌려준 뒤(트랜잭션 밖)', sx('주문마다 상품을 세요 · SqlSession은 닫힘')], sent: 100, n: M.np[7][2], r: M.np[7][1], hollow: true },
+};
+function drawLazy(v) {
+  const t = LZ[v], out = !!t.hollow;
+  stage('lzSvg', 'lz', {
+    app: { min: 2, rows: t.app },
+    g1: [down(out ? '닫혀 있으면 새 실행기로' : '손댄 주문만 findItems', 40, { c: 'c1' })],
+    drv: { rows: [sx(out ? '풀에서 커넥션을 빌려 하나씩 보내요' : '받은 select를 하나씩 보내요')] },
+    g2: [down('select', 40, { c: 'c2' })],
+    db: { min: 3 + 6, counter: 'select ' + t.n, rows: ['SELECT … FROM orders', out ? qt('COMMIT · SET autocommit=1 — 그 뒤에') : '',
+      dots({ list: out ? '목록은 트랜잭션 안에서' : '목록 select', slots: 100, sent: t.sent, hollow: out })] },
+  }, `lazy, ${t.app[1].t}: 서버가 받은 select ${t.n}번`);
+  $('lzNote').textContent = `${t.r} · select ${t.n} (예열 뒤 3회 모두 같음)` + (out ? ' · 예외 없음' : '');
+}
+Kit.seg('#lzSeg', { onChange: drawLazy });
+drawLazy('list');
+
+/* 조인 + LIMIT 10 (runbook ⑤ (8)) */
+(function drawLimit() {
+  const groups = { h: 40, svg: (y) => {
+    let s = '';
+    [3, 3, 3, 1].forEach((cnt, k) => {
+      const x = TX + k * 74;
+      s += T(x, y + 13, `주문 ${k + 1}`, 'mb-s mb-b');
+      for (let j = 0; j < 3; j++) s += R(x + j * 16, y + 20, 12, 12, j < cnt ? 'f-c1' : 'mb-hole', 2);
+    });
+    return s;
+  } };
+  const cells = { h: 46, svg: (y) => {
+    let s = '';
+    for (let i = 0; i < 12; i++) {
+      const x = 20 + i * 22 + Math.floor(i / 3) * 6, got = i < 10;
+      s += R(x, y + 2, 18, 20, got ? 'mb-cell s-c2' : 'mb-hole', 3) + T(x + 9, y + 16, String(Math.floor(i / 3) + 1), 'mb-s' + (got ? '' : ' mb-qt'), 'middle');
+    }
+    const cx = 20 + 10 * 22 + 3 * 6 - 3;
+    s += L(cx, y - 2, cx, y + 26, 'mb-cut') + T(cx, y + 40, '여기서 잘려요', 'mb-s mb-b f-bad', 'middle');
+    return s;
+  } };
+  stage('limSvg', 'lm', {
+    app: { rows: [sx('조인 + resultMap · 주문 4개로 묶여요'), groups] },
+    g1: [down('<id>로 주문마다 묶어요', 40, { c: 'c1', up: true })],
+    drv: { rows: [sx('결과 행을 그대로 넘겨요')] },
+    g2: [down('조인 결과 10행', 40, { c: 'c2', up: true })],
+    db: { counter: '조인 행 10', rows: ['SELECT … FROM orders o', 'JOIN order_item i … LIMIT 10', cells] },
+  }, '조인에 LIMIT 10을 붙이면 조인 결과 10행이 와서 주문 4개로 묶이고, 넷째 주문은 상품 1개만 와요');
+  $('limNote').textContent = `${M.np[8][1]} · select ${M.np[8][2]} (예열 뒤 3회 모두 같음). 주문 10개를 원했지만 넷째 주문은 상품 3개 중 1개만 왔어요. 예외도 경고도 없었어요.`;
+})();
+
+/* ── 4장: 1차 캐시 ── */
+const q4 = Kit.predict('#p4', { answer: 'c1', note: '#p4n', picked: '좋아요. 아래 단추로 읽어 봐요.' });
+$('cacheShow').addEventListener('click', () => q4.reveal('#r4',
+  '세 번 모두 같았어요. 두 번째 select는 서버에 가지 않았어요. 같은 <code>SqlSession</code> 안의 1차 캐시가 첫 결과를 돌려줬고, 두 결과는 같은 객체(<code>==</code>)였어요. 아래에서 조건을 바꿔 봐요.'));
+
+const CN = {
+  rr: { base: '1차 캐시가 답했어요. 서버에 가지 않았어요.',
+    upd: '캐시는 비워졌어요(2번). 다시 간 서버가 REPEATABLE READ 스냅숏으로 kim을 줬어요.',
+    stmt: '서버에 갔는데도 옛 값이에요. REPEATABLE READ의 스냅숏이에요.' },
+  rc: { base: 'READ COMMITTED라면 서버는 kim-2를 줬을 거예요. 하지만 서버에 가지 않았어요.',
+    upd: '매퍼 update가 다른 행인데도 캐시를 통째로 비웠고, READ COMMITTED라 최신 커밋 kim-2가 보였어요.',
+    stmt: '서버에 갔고, READ COMMITTED는 최신 커밋을 보여 줘요.' },
+};
+let sIso = null, sCm = null;
+function drawCache() {
+  if (!sIso || !sCm) return;
+  const iso = sIso.value, cm = sCm.value, d = M.cache[iso][cm], went = d.q === 2;
+  const box = { h: 50, svg: (y) => {
+    const head = cm === 'stmt' ? '1차 캐시 · localCacheScope=STATEMENT' : '1차 캐시 · localCacheScope=SESSION';
+    const body = cm === 'base' ? '✓ 둘째에 첫 결과를 그대로 줘요(같은 객체)' : cm === 'upd' ? '매퍼 update가 캐시를 통째로 비웠어요' : '문장이 끝나면 비워요 → 둘째는 서버로';
+    return R(TX, y + 2, 288, 42, 'mb-cache', 6) + T(TX + 10, y + 19, head, 'mb-s mb-b f-c1') + T(TX + 10, y + 36, body, 'mb-s');
+  } };
+  const sel = (n, res, cls) => ({ svg: (y) => T(TX, y + 13, `${n}  SELECT … WHERE id = 1`, 'mb-mono') + T(204, y + 13, res, 'mb-s mb-b ' + cls) });
+  const second = went
+    ? sel(3, '→ ' + d.b + (d.b === 'kim' ? ' (스냅숏)' : ''), d.b === 'kim' ? 'f-wait' : 'f-text')
+    : qt('3  둘째 select는 오지 않았어요');
+  const g = [down('첫째', 40, { c: 'c1' }), went ? down('둘째', 176, { c: 'c1' }) : down('둘째 — 캐시에서 끝', 176, { c: 'c1', ghost: true })];
+  const g2 = [down('첫째', 40, { c: 'c2' }), went ? down('둘째', 176, { c: 'c2' }) : down('', 176, { c: 'c2', ghost: true })];
+  stage('cacheSvg', 'ch', {
+    app: { min: 3 + 3, rows: ['a = mapper.findById(1);', cm === 'upd' ? sx('매퍼로 id=2 update (같은 트랜잭션)', 'mb-b') : qt('// 사이에 다른 커넥션이 바꿔요'), 'b = mapper.findById(1);', box] },
+    g1: g,
+    drv: { rows: [sx('받은 select를 서버로 보내요')] },
+    g2: g2,
+    db: { min: 5, counter: 'findById ' + d.q + '번', rows: [
+      qt('격리 수준 ' + (iso === 'rr' ? 'REPEATABLE READ (기본)' : 'READ COMMITTED')),
+      sel(1, '→ kim', 'f-text'),
+      sx('2  다른 커넥션: UPDATE → kim-2 · 커밋', 'mb-b f-c2'),
+      ...(cm === 'upd' ? [{ t: '같은 트랜잭션: UPDATE … id = 2', c: 'mb-s mb-qt', x: TX + 18 }] : []),
+      second,
+    ] },
+  }, `${iso === 'rr' ? 'REPEATABLE READ' : 'READ COMMITTED'}, ${cm}: 둘째 ${d.b}, 서버가 받은 findById ${d.q}번`);
+  $('cacheNote').textContent = `둘째 ${d.b} · ${d.same ? '같은 객체(==)' : '새 객체'} · 서버가 받은 findById ${d.q}번 (3회 모두 같음). ${CN[iso][cm]}`;
+}
+sIso = Kit.seg('#isoSeg', { onChange: drawCache });
+sCm = Kit.seg('#cmSeg', { onChange: drawCache });
+drawCache();
+
+/* ── 원본 표 ── */
+(function raw() {
+  const t = (head, rows, ra = 1) => '<table><thead><tr>' + head.map((h, i) => `<th${i >= ra ? ' class="r"' : ''}>${h}</th>`).join('')
+    + '</tr></thead><tbody>' + rows.map((r) => '<tr>' + r.map((c, i) => `<td${i >= ra ? ' class="r"' : ''}>${c}</td>`).join('') + '</tr>').join('') + '</tbody></table>';
+  const I = M.ins;
+  const C = M.cache;
+  const cr = (name, d) => [name, d.b, `${d.q} · ${d.all}`];
+  $('rawTables').innerHTML = `<p class="small">1장 — <code>ORDER BY \${column}</code>에 <code>SLEEP(0.2)</code>, 5행 · 예열 없이 3회: ${M.sleep.map(num).join(' · ')}ms (runbook ①)</p>`
+    + '<p class="small">2장 — 1만 행, 방식마다 예열 1회 뒤 3회 (runbook ②). INSERT = <code>Com_insert</code>, 문장 = <code>Questions</code> 증가분</p>'
+    + t(['방식', 'ms (3회)', 'INSERT · 문장'], ['a', 'b', 'b2', 'c', 'd', 'ar', 'e'].map((k) => [I[k].name, I[k].ms.map(num).join(' · '), `${num(I[k].ins)} · ${num(I[k].q)}`]))
+    + '<p class="small">3장 — 주문 100 · 상품 300, 경우마다 예열 1회 뒤 3회 (runbook ⑤). select = <code>Com_select</code> 증가분, 세 번 같음</p>'
+    + t(['경우', 'select', 'ms (3회)'], M.np.map((r) => [r[0] + '<br><span class="muted">' + r[1] + '</span>', r[2], r[3]]))
+    + '<p class="small">4장 — 경우마다 3회, 세 번 같음 (runbook ⑥). 조회 = general log의 <code>findById</code> 수, 전체 = <code>Com_select</code>(드라이버 · Spring이 보낸 select 포함)</p>'
+    + t(['경우', '둘째', '조회 · 전체'], [
+      cr('SESSION · REPEATABLE READ', C.rr.base), cr('SESSION · READ COMMITTED', C.rc.base), cr('트랜잭션 없음', C.none),
+      cr('RC + 사이에 매퍼 update', C.rc.upd), cr('RR + 사이에 매퍼 update', C.rr.upd),
+      cr('STATEMENT · REPEATABLE READ', C.rr.stmt), cr('STATEMENT · READ COMMITTED', C.rc.stmt),
+    ]);
+})();
+</script>
+</body>
+</html>
