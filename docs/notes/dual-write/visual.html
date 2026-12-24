@@ -338,7 +338,7 @@ UPDATE product SET name = ?, price = ?, version = v + 1
  WHERE id = ? AND version = v;
 -- 고친 행이 0개면: 그사이 누가 바꿨다 → OptimisticLockException</pre>
 <p>B의 저장 요청 안에서 <code>findById</code>로 <b>방금</b> 읽었으니, 그때 버전은 이미 A가 올린 1이에요. <code>WHERE version = 1</code>은 성공해요. B가 화면을 열 때 본 버전(0)은 어디에도 쓰이지 않았어요.</p>
-<p class="verdict"><code>@Version</code>은 <b>한 트랜잭션 안에서</b> 읽고 쓰는 사이를 지켜요. 요청과 요청 사이를 지키려면, 화면이 본 버전을 <b>돌려받아</b> 비교해야 합니다.</p>
+<p class="verdict"><code>@Version</code>은 <b>한 트랜잭션 안에서</b> 읽고 쓰는 사이를 지켜요. 요청과 요청 사이를 지키려면, 화면이 본 버전을 <b>돌려받아</b> 비교해야 해요.</p>
 
 <h3><span class="step">비교</span>지키는 방법 네 가지</h3>
 <div class="multiples cols-4">
@@ -393,7 +393,7 @@ PUT /products/1  If-Match: "0"
 <ul class="take">
   <li><b>DB 밖에 쓰는 순간 두 번 쓰기예요.</b> 트랜잭션 안에서 보내면 유령이, 커밋 뒤에 보내면 유실이 생겨요. 잃으면 안 되는 메시지는 아웃박스로 같은 트랜잭션에 적어요.</li>
   <li><b>사라지지 않게 하면 두 번 와요.</b> 받는 쪽은 메시지 ID를 유니크 키로, 효과와 같은 트랜잭션에 기록해요. API는 결제 전에 멱등 키를 찜하고, 그 키를 PG까지 넘겨요.</li>
-  <li><b>@Version은 한 트랜잭션 안만 지켜요.</b> 요청과 요청 사이는 화면이 본 버전을 돌려받아(If-Match) 비교해야 합니다.</li>
+  <li><b>@Version은 한 트랜잭션 안만 지켜요.</b> 요청과 요청 사이는 화면이 본 버전을 돌려받아(If-Match) 비교해야 해요.</li>
 </ul>
 <details><summary>그림이 보여 주는 것과 안 보여 주는 것</summary>
   <p>결론에 쓰는 숫자는 <span class="tag real">실측</span> 표시가 붙은 것뿐이에요.</p>

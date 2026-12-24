@@ -1009,6 +1009,12 @@ int saveLogs(long id, List<String> lines) {      // (다)
 - [외부 호출 · 장애 전파](../resilience/concept.md) — 실패가 서비스 경계를 넘어 퍼질 때
 - MyBatis-Spring 문서 — `SqlSessionTemplate`, 예외 번역
 
+**이전 / 다음** (줄기 순서)
+
+- 이전(부모로 돌아가기): [트랜잭션 · 동시성 8 ~ 10절](../transactions/concept.md#8-spring-transactional은-어떻게-동작하나--프록시) — 프록시 · 롤백 규칙 · 전파. 이 노트가 갈라져 나온 곳
+- 다음: └ 실무 [커밋은 무엇을 기다리나](../commit/concept.md) — 같은 부모 아래 두 번째 실무 노트. 커밋 한 번의 비용이 반복문 · 큰 트랜잭션에서 보이는 모습
+- 추천 경로로 이어 가면: [JPA 성능](../jpa/concept.md) — 트랜잭션 다음 기본 노트
+
 ## 지금은 건너뛰어도 되는 것
 
 | 지금은 건너뛰어도 되는 것                                     | 언제 볼까                                                                                                                                        |
@@ -1024,5 +1030,5 @@ int saveLogs(long id, List<String> lines) {      // (다)
 | `BatchExecutorException`의 성공 결과                          | BATCH에서 어디까지 성공했는지 알아야 할 때(`getSuccessfulBatchResults()`)                                                                        |
 | `TransactionSynchronization` · `TransactionExecutionListener` | 롤백됐다는 **사실**을 코드로 받아야 할 때(알림 · 지표). 원인 예외는 못 받는다                                                                    |
 | 전역 `rollbackOn = ALL_EXCEPTIONS` (Spring 6.2)               | `rollbackFor`를 매번 달기 싫을 때 → [기초 08 8절](../basics/08-exceptions.md#지금은-건너뛰어도-되는-것)                                          |
-| `@ControllerAdvice` · 업무 / 시스템 예외 나누기               | API 오류 응답 형식을 정할 때(9절 끝). 기초 08의 "내 예외 계층 설계"와 함께                                                                       |
+| `@ControllerAdvice` · 업무 / 시스템 예외 나누기               | API 오류 응답 형식을 정할 때(9절 끝) → [예외가 HTTP 응답이 될 때](../error-response/concept.md) 4절. 기초 08의 "내 예외 계층 설계"와 함께        |
 | 커밋 예외가 원래 예외를 덮는 경우                             | 로그에 "Application exception overridden by commit exception"이 보일 때                                                                          |

@@ -144,7 +144,7 @@
   <li><b>연결</b> <code>server.tomcat.max-connections</code> — 기본 8192. 여기 닿아야 Tomcat이 새 연결 받기(<code>accept()</code>)를 멈춰요.</li>
   <li><b>커널 대기열</b> <code>server.tomcat.accept-count</code> — 기본 100. Tomcat이 아직 안 받은 연결을 OS가 대신 잡아 두는 줄이에요. 이것까지 차면 3장이에요.</li>
 </ul>
-<p>Spring Boot 설정 설명은 acceptCount를 "모든 요청 처리 스레드가 사용 중일 때의 대기열"처럼 적어 두었어요. <a class="tag lit" href="https://docs.spring.io/spring-boot/appendix/application-properties/index.html#application-properties.server.server.tomcat.accept-count">문헌</a> 그래서 헷갈리기 쉬워요. 실제로는 <b>연결 수가 한도에 닿아야</b> 쓰이는 줄입니다.</p>
+<p>Spring Boot 설정 설명은 acceptCount를 "모든 요청 처리 스레드가 사용 중일 때의 대기열"처럼 적어 두었어요. <a class="tag lit" href="https://docs.spring.io/spring-boot/appendix/application-properties/index.html#application-properties.server.server.tomcat.accept-count">문헌</a> 그래서 헷갈리기 쉬워요. 실제로는 <b>연결 수가 한도에 닿아야</b> 쓰이는 줄이에요.</p>
 <p>연결 수(8192)와 칸 수(200)가 다를 수 있는 건 <b>Poller</b> 덕분이에요. Poller는 연결 수천 개를 지켜보다가 요청이 다 도착한 것만 칸에 넘기는 감시 스레드예요. 응답 뒤에도 끊지 않고 쉬고 있는 연결(keep-alive)은 칸을 차지하지 않아요.</p>
 <details>
   <summary>그래서 어떤 값을 만지나요</summary>
@@ -488,8 +488,8 @@
 <!-- ───────── 정리 ───────── -->
 <h2 id="end" data-short="정리"><span class="step">정리</span>세 줄로</h2>
 <ul class="take">
-  <li><b>요청 하나 = 스레드 하나입니다.</b> 기다리는 동안에도 칸을 쥐고 있어서, 칸이 모자라면 계단이 생겨요. 칸을 늘리는 데도 한도가 있어요.</li>
-  <li><b>대기열은 세 개입니다.</b> 칸이 차면 Tomcat 안의 줄(executor 큐), 연결이 차면 커널 대기열(acceptCount), 그것마저 차면 커널이 SYN을 버려 Timeout이 나요.</li>
+  <li><b>요청 하나 = 스레드 하나예요.</b> 기다리는 동안에도 칸을 쥐고 있어서, 칸이 모자라면 계단이 생겨요. 칸을 늘리는 데도 한도가 있어요.</li>
+  <li><b>대기열은 세 개예요.</b> 칸이 차면 Tomcat 안의 줄(executor 큐), 연결이 차면 커널 대기열(acceptCount), 그것마저 차면 커널이 SYN을 버려 Timeout이 나요.</li>
   <li><b>기다리는 동안 칸을 놓는 법이 있어요.</b> 가상 스레드 · WebFlux · nginx예요. 각자 대가가 있어요 — pinning과 뒷단 한도, 끝까지 논블로킹, 처리 중 블로킹은 그대로.</li>
 </ul>
 <details>

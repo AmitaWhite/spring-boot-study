@@ -1,0 +1,1013 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>시각이 9시간 어긋날 때 — JVM 시간대 · DATETIME과 TIMESTAMP · 드라이버 · JSON</title>
+<link rel="stylesheet" href="../../visual-kit/kit.css">
+<style>
+  /* 이 페이지 고유: 자바 값 ─ 드라이버 ─ MySQL ─ JSON 네 층 그림 (SVG, viewBox 폭 320 — 폰 그림 칸에 거의 1:1, SPEC 8-2) */
+  .dt-svg { display: block; width: 100%; height: auto; }
+  .dt-svg text { font-size: 13px; }
+  .dt-svg .dt-s { font-size: 12px; }
+  .dt-svg .dt-mono { font-family: var(--mono); font-size: 12px; }
+  .dt-svg .dt-b { font-weight: 700; }
+  .dt-svg .dt-qt { fill: var(--quiet-text); }
+  .dt-svg .dt-halo { paint-order: stroke; stroke: var(--surface); stroke-width: 4px; stroke-linejoin: round; }
+  .dt-svg .dt-floor { fill: var(--surface-2); stroke-width: 1.5; }
+  .dt-svg .dt-off { fill: none; stroke: var(--line); } /* 옅음 = 이 장의 주인공이 아닌 층 (SPEC 7-1) */
+  .dt-svg .dt-pill { fill: var(--surface); stroke-width: 1.4; }
+  .dt-svg .dt-arw { stroke-width: 1.8; fill: none; }
+  .dt-svg .dt-axis { stroke: var(--line); stroke-width: 1.5; }
+  .dt-svg .dt-zone { fill: var(--c1); opacity: .14; }
+  .dt-svg .dt-cut { stroke: var(--c1); stroke-width: 2; stroke-dasharray: 4 3; }
+  .dt-svg .dt-ring { fill: var(--surface); stroke: var(--quiet); stroke-width: 1.6; }
+</style>
+</head>
+<body>
+<main>
+
+<header class="cover">
+  <h1>시각이 9시간<br>어긋날 때</h1>
+  <p class="lede">같은 순간 하나가 <b>자바 · 드라이버 · MySQL · JSON</b> 네 층을 지나며 어떤 글자로 바뀌어 적히는지 직접 찍어 봤어요. 9시간은 거의 다 한 모양이에요. <b>시간대 없는 글자에 누군가 다른 시간대를 다시 붙일 때</b>요. 네 층 그림 하나로 따라가요.</p>
+  <nav class="chips" data-auto></nav>
+  <p class="readtime" data-readtime></p>
+  <p class="small muted" id="envNote"></p>
+  <p class="small muted"><b>실무 노트</b>예요. 저장한 시각이 DB 콘솔에서 9시간 밀려 보이거나, "오늘 주문"이 오전에만 틀리거나, 시각을 다루는 코드를 리뷰할 때 봐요. JPA를 쓰면 4장도 봐요. 먼저 읽으면 좋은 것: <a href="../basics/05-database.md#8-1-jdbc--맨-아래-표준">기초 05 8-1절 — JDBC와 <code>?</code></a> · <a href="../mybatis/visual.html#bind">MyBatis visual 1장 — 드라이버는 값을 끼운 SQL 한 줄을 보내요</a></p>
+</header>
+
+<!-- 무대 -->
+<h2 id="stage" data-short="그림 읽기"><span class="step">먼저</span>그림 하나로 따라가요</h2>
+<p>이 글의 그림은 모두 같은 틀이에요. <b>위에서 아래로 네 층</b>이에요. 맨 위가 자바 값, 그 아래가 MySQL 드라이버(Connector/J), 그 아래가 MySQL 서버와 열, 맨 아래가 API 응답으로 나가는 JSON 글자예요. 장마다 그 장이 보는 층만 펼치고, 나머지는 <b>옅게</b> 접어 둬요(이 장의 주인공이 아닌 층). 층 오른쪽 위 알약은 그 층에서 본 결과예요. ✓는 맞음, ×는 틀림이고, "+9h"는 실제 순간보다 9시간 뒤라는 뜻이에요.</p>
+<p>낱말 둘만 먼저 정해요. <b>순간(instant)</b>은 타임라인 위의 한 점이라 어디서 보든 같아요. <b>벽시계 시각(local date-time)</b>은 "2026-12-24 10:00"처럼 벽시계가 보여 주는 글자인데, <b>어느 지역의 벽인지가 빠져 있어요</b>. 서울 오전 10시를 벽시계로 쓴 값 하나가 네 층을 지나는 모습을 넘겨 봐요.</p>
+<figure id="introFig">
+  <div id="introSvg"></div>
+  <p class="readout" id="introNote"></p>
+  <figcaption><span class="tag fig">그림</span> <span class="tag real">실측</span> 층마다 적힌 글자는 실험 출력 그대로예요. JSON은 DB를 거치지 않고 자바 값에서 바로 만들어지지만, 마지막에 나가는 글자라 맨 아래에 두었어요.</figcaption>
+</figure>
+<div class="legend">
+  <span class="sw box c1"></span><span><b class="c1">자바 값</b> — <code>Instant</code> · <code>LocalDateTime</code>(LDT) · <code>OffsetDateTime</code>(ODT) · <code>ZonedDateTime</code>(ZDT) · <code>Date</code></span>
+  <span class="sw box muted"></span><span><b>드라이버</b> — MySQL Connector/J. 자바 값을 SQL 글자로 바꿔 서버에 보내요</span>
+  <span class="sw box c2"></span><span><b class="c2">MySQL 서버 · 열</b> — <code>DATETIME</code> · <code>TIMESTAMP</code> 열과 세션 시간대</span>
+  <span class="sw c1"></span><span><b>채운 공</b> — 세어진 주문 하나(5장)</span>
+  <span class="sw ring quiet"></span><span><b>빈 공</b> — 세지 않은 주문. 아무것도 차지하지 않아요(5장)</span>
+</div>
+<p class="small muted">이 노트에서 <b>X</b>는 늘 같은 순간이에요. 2026-12-24 01:00:00 UTC, 곧 서울 10:00이에요. 서울은 UTC보다 9시간 앞서요(오프셋 <code>+09:00</code>). <a href="concept.md#2-jvm-시간대와-now--무엇이-따라-바뀌나">노트 2절 — 순간 · 시간대 · 오프셋 · 벽시계</a></p>
+
+<!-- 1장 -->
+<h2 id="types" data-short="타입과 시간대"><span class="step">1장</span>어떤 타입이 시간대를 들고 다닐까요?</h2>
+<p>JVM에는 <b>기본 시간대</b>가 하나 있어요. <code>-Duser.timezone</code>이나 <code>TZ</code> 환경 변수, 없으면 운영체제 설정에서 정해져요. 한 JVM 안에서 기본 시간대를 서울 → UTC로 바꿔 가며 다섯 가지 "지금"을 바로 이어 찍었어요. 두 번 찍는 사이는 1ms도 안 걸려요.</p>
+<figure>
+  <div class="seg" id="nowSeg">
+    <button data-v="seoul" aria-pressed="true">JVM 서울</button>
+    <button data-v="utc">JVM UTC</button>
+  </div>
+  <div id="nowSvg"></div>
+  <p class="readout" id="nowNote"></p>
+  <figcaption><span class="tag real">실측 · 예열 뒤 3회</span> 날짜는 모두 2026-12-24라 시각만 적었어요. 세 번 모두 차이는 9시간에 두 번 찍는 사이의 경과(0.1 ~ 0.2ms)만 더한 값이었어요.</figcaption>
+</figure>
+<p><code>LocalDateTime.now()</code>는 "<b>지금 이 JVM의 기본 시간대로 본</b> 벽시계"예요. 만들 때 시간대를 한 번 쓰고 버려요. 그래서 값 안에는 어느 지역의 벽이었는지가 없어요. <code>ZonedDateTime</code>은 시간대를 들고 다녀서 글자만 바뀌고, <code>Date</code>는 밀리초 하나만 가져서 <code>toString()</code>의 글자만 바뀌어요.</p>
+<h3><span class="step">질문</span></h3>
+<p>서울 JVM이 <code>LocalDateTime.now()</code>로 만든 값을, UTC JVM이 <code>atZone(ZoneId.systemDefault()).toInstant()</code>로 순간으로 되돌려요. 실제 순간과 몇 시간 차이 날까요?</p>
+<div class="choices" id="p1">
+  <button data-v="0">0시간 — 같은 값이니까요</button>
+  <button data-v="9">9시간</button>
+  <button data-v="18">18시간</button>
+</div>
+<p class="readout" id="p1n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="zoneShow">▶ 되돌려 보기</button></p>
+<div class="reveal" id="r1">
+  <div class="kicker">서울 JVM의 LDT → UTC JVM이 순간으로 · 실제 순간과의 차이 · 3회 <span class="tag real">실측</span></div>
+  <div class="big"><span class="bad">9시간 뒤</span></div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>시간대를 버리고, 다른 시간대를 붙이면</h3>
+<figure id="zoneFig">
+  <div id="zoneSvg"></div>
+  <p class="readout" id="zoneNote"></p>
+  <figcaption><span class="tag real">실측</span> 출력 그대로예요. 예외도 경고도 없었어요.</figcaption>
+</figure>
+<p><span class="mark">이 노트의 9시간은 거의 다 이 모양이에요.</span> <code>LocalDateTime</code>을 순간으로 바꾸려면 누군가 시간대를 다시 붙여야 하고, 그때 붙이는 시간대가 만들 때와 다르면 어긋나요. 다음 장부터는 그 "누군가"가 드라이버 · MySQL · Jackson이에요.</p>
+<p>컨테이너로 옮기면 JVM 시간대가 바뀔 수 있어요. 시간대를 주지 않은 <code>eclipse-temurin:21-jdk</code> 컨테이너의 JVM은 <code>Etc/UTC</code>였고, <code>TZ=KST</code>를 주면 경고 없이 <code>GMT</code>가 됐어요 <span class="tag real">실측 · 컨테이너</span>. <code>TZ</code>에는 <code>Asia/Seoul</code>처럼 지역 이름을 써요.</p>
+<p class="small muted">실무에서는 — 순간을 저장하는 필드에 <code>LocalDateTime.now()</code>가 보이면 "이 값의 벽시계는 어느 시간대인가?"를 물어요. 운영 서버 · 컨테이너 · CI · 개발 맥의 JVM 시간대가 같은지도요. <a href="concept.md#2-jvm-시간대와-now--무엇이-따라-바뀌나">노트 2절</a> · <a href="runbook.md#컨테이너-jvm--ctrprobe">런북 — 컨테이너 JVM</a></p>
+
+<!-- 2장 -->
+<h2 id="column" data-short="열과 드라이버"><span class="step">2장</span>서울 10시를 <code>TIMESTAMP</code>에 넣으면 서버에는 어떤 순간이 남을까요?</h2>
+<p>MySQL의 날짜 · 시각 열은 둘이에요. <b><code>DATETIME</code></b>은 받은 벽시계 글자를 <b>그대로</b> 적어 둬요. <b><code>TIMESTAMP</code></b>는 받은 글자를 <b>세션 시간대</b>(연결마다 있는 서버 변수 <code>time_zone</code>)로 읽어 UTC 순간으로 바꿔 적고, 꺼낼 때 다시 세션 시간대의 글자로 바꿔 보여 줘요.</p>
+<p>드라이버가 끼어들지 않게 SQL 리터럴로 같은 글자 <code>'2026-12-24 10:00:00'</code>을 두 열에 넣었어요(세션 <code>+09:00</code>). 그다음 세션 시간대를 바꿔 가며 읽어요.</p>
+<figure>
+  <div class="seg" id="colSeg">
+    <button data-v="p9" aria-pressed="true">읽는 세션 +09:00</button>
+    <button data-v="z">+00:00</button>
+    <button data-v="m5">−05:00</button>
+  </div>
+  <div id="colSvg"></div>
+  <p class="readout" id="colNote"></p>
+  <figcaption><span class="tag real">실측 · 3회</span> 세 번 모두 글자까지 같았어요. <code>NOW()</code>를 넣은 행도 같은 글자였어요.</figcaption>
+</figure>
+<p>이 MySQL은 서울 맥에서 띄웠는데도 <b>컨테이너가 UTC</b>였어요(<code>@@system_time_zone = UTC</code>). 이미지에 시간대를 주지 않았거든요. 세션 시간대의 기본값 <code>SYSTEM</code>은 이 값을 따라요. <code>NOW()</code> · <code>CURDATE()</code>도 세션 시간대의 벽시계예요(5장에서 다시 만나요).</p>
+<details><summary><code>TIMESTAMP</code>에는 끝이 있어요 — 2038년</summary>
+  <p><code>TIMESTAMP</code>는 순간을 에포크 초로 적어서 2038-01-19 03:14:07 UTC까지만 들어가요. 한도는 1초 단위로 정확했어요 <span class="tag real">실측 · 3회</span>.</p>
+  <pre id="y2038"></pre>
+  <p>엄격 모드를 끄면 오류 대신 <b>0이 조용히</b> 들어가요. 만료일 · 구독 종료일처럼 먼 미래 날짜를 받는 열이 <code>TIMESTAMP</code>면, 그 날짜가 들어오는 날 실패해요. <a href="concept.md#3-2-timestamp의-끝--2038년">노트 3-2절</a></p>
+</details>
+<h3><span class="step">질문</span></h3>
+<p>이제 자바에서 넣어요. JVM은 서울, MySQL 세션은 UTC, 접속 문자열에 드라이버 설정은 없어요. 순간 X(서울 10:00)를 <code>Timestamp</code> · <code>Instant</code> · <code>OffsetDateTime</code> · <code>ZonedDateTime</code>으로 만들어 <code>setObject</code>로 <code>TIMESTAMP</code> 열에 넣어요. 서버가 가진 순간은 X와 몇 시간 차이 날까요?</p>
+<div class="choices" id="p2">
+  <button data-v="0">0 — 순간 타입이니 드라이버가 맞춰 보내요</button>
+  <button data-v="p9">+9시간</button>
+  <button data-v="m9">−9시간</button>
+</div>
+<p class="readout" id="p2n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="drvShow">▶ 넣어 보기</button></p>
+<div class="reveal" id="r2">
+  <div class="kicker">서울 JVM · UTC 세션 · 설정 없음 · <code>TIMESTAMP</code>의 서버 순간 − X · 3회 <span class="tag real">실측</span></div>
+  <div class="big"><span class="bad">+9시간</span></div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>드라이버는 서버에 묻지 않아요</h3>
+<figure id="drvFig">
+  <div id="drvSvg"></div>
+  <p class="readout" id="drvNote"></p>
+  <figcaption><span class="tag real">실측 · 3회</span> 드라이버 층의 글자는 general log(서버가 받은 문장을 그대로 남기는 로그)에 찍힌 그대로예요. 서버 순간은 드라이버 설정 없는 다른 연결에서 <code>UNIX_TIMESTAMP()</code>로 읽었어요.</figcaption>
+</figure>
+<p>드라이버는 <code>Timestamp</code> 같은 순간 값을 "<b>연결 시간대</b>"의 벽시계 글자로 바꿔 보내요. 연결 시간대의 기본값(<code>LOCAL</code>)은 "서버 세션도 JVM과 같은 시간대일 것"이라고 <b>가정</b>하고 JVM의 서울을 써요. 서버에 묻지 않아요(드라이버 소스). 이 실험에서는 그 가정이 틀렸어요.</p>
+<p><span class="mark">쓸 때 틀리고 읽을 때 같은 만큼 틀려서, 앱 안에서는 상쇄돼요.</span> "앱 화면은 맞는데 DB 콘솔에서는 9시간 밀려 보인다"가 이 모양이에요. <code>UNIX_TIMESTAMP()</code>, UTC 세션의 MySQL 콘솔, 다른 언어로 된 서비스는 모두 틀린 순간을 봐요.</p>
+<p class="small muted">실무에서는 — DB 콘솔과 앱 화면의 시각이 9시간 다르면, 먼저 MySQL 클라이언트에서 <code>SELECT @@global.time_zone, @@system_time_zone;</code>을 치고 JVM 시간대와 비교해요. <a href="concept.md#3-datetime과-timestamp--서버는-무엇을-적어-두나">노트 3절</a> · <a href="concept.md#4-1-기본-설정에서-타입-다섯">4-1절</a></p>
+
+<!-- 3장 -->
+<h2 id="combo" data-short="접속 문자열 설정"><span class="step">3장</span>접속 문자열의 시간대 설정은 언제 맞을까요?</h2>
+<p>2장의 +9h는 드라이버가 서울을 믿었기 때문이에요. 접속 문자열(JDBC URL)의 설정으로 그 믿음을 바꿀 수 있어요. 실무에서 흔히 보는 셋과 기본값을 비교했어요. 쓰는 앱은 서울 JVM이고, <code>Timestamp</code> X를 두 열에 넣어요. (Connector/J 8.0.23 이후의 동작이에요. 오래된 드라이버는 같은 줄이 다르게 동작할 수 있어요.)</p>
+<table>
+  <thead><tr><th>표시</th><th>더한 것 · 하는 일</th></tr></thead>
+  <tbody>
+    <tr><td>(A)</td><td>없음 — 기본값 <code>connectionTimeZone<wbr>=LOCAL</code>. JVM 시간대를 믿어요</td></tr>
+    <tr><td>(C)</td><td><code>serverTimezone<wbr>=UTC</code> — 예전 드라이버 오류를 피하려고 흔히 붙이던 줄</td></tr>
+    <tr><td>(D)</td><td><code>connectionTimeZone<wbr>=SERVER</code> — 서버 세션의 시간대를 알아내요</td></tr>
+    <tr><td>(E)</td><td><code>forceConnection<wbr>TimeZoneToSession<wbr>=true</code> — 믿는 시간대(서울)를 서버 세션에 <b>설정</b>해요</td></tr>
+  </tbody>
+</table>
+<p>다시 읽는 앱도 둘 두었어요. 같은 설정의 서울 JVM 앱, 그리고 같은 설정에 <b>JVM 시간대만 UTC</b>인 앱이에요. 뒤의 것은 시간대를 주지 않고 컨테이너로 띄운 앱을 흉내 낸 것이에요(같은 맥에서 <code>TimeZone.setDefault</code>로).</p>
+<figure>
+  <div class="seg" id="cmbSeg">
+    <button data-v="A" aria-pressed="true">(A) 없음</button>
+    <button data-v="C">(C) UTC</button>
+    <button data-v="D">(D) SERVER</button>
+    <button data-v="E">(E) force</button>
+  </div>
+  <div id="cmbSvg"></div>
+  <p class="readout" id="cmbNote"></p>
+  <figcaption><span class="tag real">실측 · 3회</span> UTC 서버(컨테이너 기본값)예요. 숫자는 모두 "그 순간 − X"예요. 세 번 모두 같았어요.</figcaption>
+</figure>
+<p><span class="mark">서버 순간이 맞는 조건은 "드라이버가 믿는 시간대 = 서버 세션의 실제 시간대"예요.</span> (C) · (D)는 드라이버가 UTC를 믿었고 세션도 UTC였어요. (E)는 반대로 세션을 서울로 <b>바꿔서</b> 맞췄어요. (A)는 드라이버가 서울을, 세션이 UTC를 믿었어요.</p>
+<p>그리고 <code>DATETIME</code>에 적힌 글자가 설정마다 달라요. 같은 <code>Timestamp</code>인데 (C) · (D)는 <code>01:00</code>(UTC 벽시계), (A) · (E)는 <code>10:00</code>(서울 벽시계)예요. "DB 콘솔에서 보니 9시간 전"이 이 <code>01:00</code>이에요. 앱은 같은 설정으로 다시 읽어 상쇄하니 화면에서는 맞아요.</p>
+<h3><span class="step">질문</span></h3>
+<p>운영 DB는 서버 전역 <code>time_zone</code>을 서울로 맞춰 두는 경우가 많아요. 같은 실험을 서버 전역 <code>time_zone = '+09:00'</code>으로 돌려요. UTC 서버에서 맞았던 (C) <code>serverTimezone=UTC</code>의 서버 순간은요?</p>
+<div class="choices" id="p3">
+  <button data-v="0">0 — 시간대를 적어 둔 설정이니까요</button>
+  <button data-v="p9">+9시간</button>
+  <button data-v="m9">−9시간</button>
+</div>
+<p class="readout" id="p3n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="cmbShow">▶ 서버를 서울로 바꿔 보기</button></p>
+<div class="reveal" id="r3">
+  <div class="kicker">서울 서버 · (C) <code>serverTimezone=UTC</code> · <code>TIMESTAMP</code>의 서버 순간 − X · 3회 <span class="tag real">실측</span></div>
+  <div class="big"><span class="bad">−9시간</span></div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">비교</span>서버가 서울이면</h3>
+<figure>
+  <div class="seg" id="cmb2Seg">
+    <button data-v="A">(A) 없음</button>
+    <button data-v="C" aria-pressed="true">(C) UTC</button>
+    <button data-v="D">(D) SERVER</button>
+    <button data-v="E">(E) force</button>
+  </div>
+  <div id="cmb2Svg"></div>
+  <p class="readout" id="cmb2Note"></p>
+  <figcaption><span class="tag real">실측 · 3회</span> 서버 전역 <code>time_zone = '+09:00'</code>(실험 동안만 바꾸고 되돌렸어요). 세 번 모두 같았어요.</figcaption>
+</figure>
+<p>서버와 JVM이 둘 다 서울이니 (A) 기본값이 맞았어요. 하지만 <b>UTC JVM 앱이 읽으면 여전히 +9h</b>예요. 앱을 시간대 없이 컨테이너로 옮기는 날 다시 틀려요. (D) <code>SERVER</code>는 두 서버에서 모두 세 칸이 0이었어요. 드라이버가 서버 세션의 시간대를 알아내거든요. 대신 <code>DATETIME</code>의 글자는 서버를 따라 바뀌었어요(UTC 서버 <code>01:00</code>, 서울 서버 <code>10:00</code>). 단, (D)는 <b>접속할 때</b> 읽은 값을 믿어요. 연결 뒤에 <code>SET time_zone='+09:00'</code>(커넥션 풀의 초기화 SQL 같은 것)을 보내면 드라이버는 모르고 −9h였어요 <span class="tag real">실측 · 3회</span>.</p>
+<h3><span class="step">함정</span>설정을 바꾸면 — 이미 쌓인 행</h3>
+<p>그럼 맞는 설정으로 바꾸면 끝일까요? 서울 JVM 앱이 (A)와 (C)로 <code>Timestamp</code> X를 한 행씩 넣었어요(UTC 서버). 그 열을 설정이 다른 서울 JVM 앱이 <code>getTimestamp</code>로 읽어요. "(A)+s"는 (A)로 연결한 뒤 세션을 <code>+09:00</code>으로 바꾼 것으로, 서버 전역을 서울로 "고친" 뒤의 새 연결을 흉내 냈어요.</p>
+<figure>
+  <div class="seg" id="chgSeg">
+    <button data-v="A" aria-pressed="true">(A) 그대로</button>
+    <button data-v="As">(A)+s 서버를 서울로</button>
+    <button data-v="C">(C)로 바꿈</button>
+    <button data-v="D">(D)로 바꿈</button>
+    <button data-v="E">(E)로 바꿈</button>
+  </div>
+  <div id="chgSvg"></div>
+  <p class="readout" id="chgNote"></p>
+  <figcaption><span class="tag real">실측 · 3회</span> 값은 "읽은 순간 − X"예요. A행 · C행은 같은 표의 <code>TIMESTAMP</code> 열에 (A) · (C)로 넣은 행이에요. 세 번 모두 같았어요.</figcaption>
+</figure>
+<p>(A)로 쓴 행은 (A)로 읽어야 상쇄돼 맞아요. 서버 순간이 맞는 <b>(C) · (D) · (E)로 바꾸는 순간, 기존 행이 앱에서 9시간 밀려 보였어요.</b> 서버를 서울로 바꿔 "고쳐도" 같아요. 그리고 <span class="mark">같은 열에 두 규칙의 행이 있으면, 어느 설정으로 읽어도 한 행은 9시간 틀렸어요.</span> 새 행은 맞고 옛 행은 틀린, 가장 찾기 힘든 상태예요.</p>
+<p class="small muted">실무에서는 — 접속 문자열에서 <code>serverTimezone</code>을 보면 서버의 <code>@@global.time_zone</code>부터 확인해요. 하나만 봐서는 맞는지 알 수 없어요. 설정 · JVM <code>TZ</code> · 서버 <code>time_zone</code>을 바꾸는 일은 기존 행의 이관과 <b>한 번에</b> 하고, 같은 DB를 읽는 다른 앱 · 배치도 같이 봐요. 혼자 운영 설정을 바꾸지 않아요. <a href="concept.md#4-2-접속-문자열의-시간대-설정">노트 4-2절</a> · <a href="concept.md#4-3-서버가-서울-시간대라면">4-3절</a> · <a href="concept.md#4-4-그래서-무엇을-보나">4-4절</a></p>
+
+<!-- 4장 -->
+<h2 id="jpa" data-short="JPA로 넣으면"><span class="step">4장</span>JPA로 넣으면 <code>LocalDateTime</code>은 그대로 갈까요?</h2>
+<p>3장까지는 평범한 JDBC <code>setObject</code>였어요. 거기서 <code>LocalDateTime</code>은 여섯 설정 모두 <b>바뀌지 않고</b> <code>10:00</code>으로 갔어요. 드라이버는 시간대 없는 값에 시간대를 붙이지 않거든요 <span class="tag real">실측</span>. 그런데 JPA(Hibernate)는 값을 드라이버에 다른 방법으로 넘겨요.</p>
+<h3><span class="step">질문</span></h3>
+<p>UTC 서버, (C) <code>serverTimezone=UTC</code> 앱이에요. JPA 엔티티의 <code>LocalDateTime</code> 필드에 서울 10:00을 넣고 저장해요. <code>DATETIME</code> 열에는 무엇이 적힐까요?</p>
+<div class="choices" id="p4">
+  <button data-v="10">10:00 — JDBC처럼 그대로 가요</button>
+  <button data-v="01">01:00</button>
+</div>
+<p class="readout" id="p4n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="jpaShow">▶ JPA로 저장해 보기</button></p>
+<div class="reveal" id="r4">
+  <div class="kicker">JPA · (C) · <code>LocalDateTime</code> 10:00 → <code>DATETIME</code> · 3회 <span class="tag real">실측</span></div>
+  <div class="big"><span class="wait">01:00</span></div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>설정이 <code>LocalDateTime</code>의 글자까지 바꿔요</h3>
+<figure>
+  <div class="seg" id="jpaSeg">
+    <button data-v="A">(A) 없음</button>
+    <button data-v="C" aria-pressed="true">(C) UTC</button>
+    <button data-v="D">(D) SERVER</button>
+    <button data-v="J">(A)+j</button>
+    <button data-v="AS">(A)+s</button>
+    <button data-v="JS">(A)+j+s</button>
+  </div>
+  <div id="jpaSvg"></div>
+  <p class="readout" id="jpaNote"></p>
+  <figcaption><span class="tag real">실측 · 3회</span> Hibernate 6.6.53 · 서울 JVM · UTC 서버. <b>+j</b>는 <code>hibernate.jdbc.time_zone=UTC</code>, <b>+s</b>는 접속 문자열의 <code>sessionVariables</code>로 세션을 <code>+09:00</code>으로 둔 연결(서울 서버 흉내)이에요. <code>TIMESTAMP</code>는 UTC 세션으로 읽은 글자와 "서버 순간 − X"예요.</figcaption>
+</figure>
+<p>Hibernate 6은 <code>LocalDateTime</code>을 <code>Timestamp.valueOf</code>로 <b>JVM 시간대(서울)의 순간</b>으로 바꿔 드라이버에 넘겨요. 드라이버는 그 순간을 2장의 규칙대로 연결 시간대의 글자로 보내요. <code>Instant</code>는 늘 UTC 글자로 보내요(Hibernate 소스). 그래서 JPA에서는 <span class="mark">접속 문자열 설정과 <code>hibernate.jdbc.time_zone</code>이 <code>LocalDateTime</code> 열의 글자까지 바꿔요.</span></p>
+<p>코드는 <code>LocalDateTime.now()</code>(서울)인데 DB에는 UTC 벽시계가 쌓일 수 있어요. 다시 읽으면 여섯 경우 모두 <code>equals</code>가 <code>true</code>라 테스트로는 안 잡혀요 <span class="tag real">실측</span>. <code>Instant</code>는 (A)에서 0(맞음)이에요. JDBC의 (A)는 +9h였죠. 대신 서울 세션(+s)에서 −9h예요. <code>OffsetDateTime</code>은 어느 설정에서도 UTC로 바뀌어 <code>01:00</code>이 적혔고, 다시 읽으면 <code>+09:00</code>이 아니라 <code>Z</code>였어요.</p>
+<p>MyBatis 3.5는 소스로 보면 JDBC 쪽(3장)에 가까워요. <code>LocalDateTime</code>은 <code>setObject</code>로 넘겨요(재지 않았어요).</p>
+<p class="small muted">실무에서는 — JPA 앱이면 접속 문자열과 함께 <code>spring.jpa.properties.hibernate.jdbc.time_zone</code>이 있는지 봐요. 3장의 표를 JPA 앱에 그대로 대 보면 틀려요. <a href="concept.md#4-5-jpa로-넣으면">노트 4-5절</a></p>
+
+<!-- 5장 -->
+<h2 id="today" data-short="오늘 주문"><span class="step">5장</span>"오늘 주문"의 자정은 어느 시간대의 자정일까요?</h2>
+<p>서울 기준 주문 다섯 건을 <code>DATETIME</code> 열에 심었어요. 표가 둘이에요. <code>orders_kst</code>는 서울 벽시계로, <code>orders_utc</code>는 UTC 벽시계로 저장했어요(앱이 UTC로 바꿔 넣은 경우). 서울의 12-24 "오늘 주문"은 #3 · #4 · #5, 3건이에요. 세는 SQL은 모두 <code>WHERE created_at &gt;= (시작)</code>이고, 시작을 정하는 법만 달라요.</p>
+<pre>#1 서울 12-23 08:00
+#2 서울 12-23 20:00
+#3 서울 12-24 00:10  ← 오늘
+#4 서울 12-24 03:00  ← 오늘
+#5 서울 12-24 08:00  ← 오늘</pre>
+<h3><span class="step">질문</span></h3>
+<p>서울 오후 1시(13:00)예요. UTC로 저장한 <code>orders_utc</code>를 <code>WHERE created_at &gt;= CURDATE()</code>(세션 UTC)로 세요. 서울 새벽 0시 ~ 8시 주문 3건 중 몇 건이 잡힐까요?</p>
+<div class="choices" id="p5">
+  <button data-v="3">3건 모두 — 오후라 UTC도 같은 날이니까요</button>
+  <button data-v="1">1 ~ 2건</button>
+  <button data-v="0">0건</button>
+</div>
+<p class="readout" id="p5n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="todayShow">▶ 세어 보기</button></p>
+<div class="reveal" id="r5">
+  <div class="kicker">서울 13:00 · <code>orders_utc</code> · <code>CURDATE()</code>(세션 UTC) · 잡힌 오늘 주문 · 3회 <span class="tag real">실측</span></div>
+  <div class="big"><span class="bad">0건</span></div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>표 · 시각 · 시작을 바꿔 봐요</h3>
+<figure>
+  <div class="seg" id="tTbl">
+    <button data-v="utc" aria-pressed="true">orders_utc</button>
+    <button data-v="kst">orders_kst</button>
+  </div>
+  <div class="seg" id="tNow">
+    <button data-v="1300" aria-pressed="true">서울 13:00</button>
+    <button data-v="0830">서울 08:30</button>
+  </div>
+  <div class="seg" id="tWay">
+    <button data-v="sqlU" aria-pressed="true">CURDATE() · 세션 UTC</button>
+    <button data-v="sqlK">CURDATE() · 세션 서울</button>
+    <button data-v="javK">자바 · JVM 서울</button>
+    <button data-v="javU">자바 · JVM UTC</button>
+    <button data-v="conv">서울 자정 → UTC</button>
+  </div>
+  <div id="todaySvg"></div>
+  <p class="readout" id="todayNote"></p>
+  <figcaption><span class="tag real">실측 · 3회</span> 가로줄은 그 표에 <b>적힌 벽시계 글자</b>의 시각이에요. 채운 공은 시작 이후라 세어진 주문, 빈 공은 빠진 주문이에요. 세로 점선은 시작(문턱)이에요. "지금"은 SQL은 <code>SET timestamp</code>, 자바는 <code>Clock.fixed</code>로 묶었어요.</figcaption>
+</figure>
+<p><code>orders_kst</code>는 <b>시각에 따라 답이 바뀌어요</b>. UTC 세션의 <code>CURDATE()</code>는 08:30에 5건(어제 주문까지), 13:00에 3건(맞음)이에요. UTC의 날짜가 서울보다 늦게 바뀌니 <b>서울 0시 ~ 9시에만</b> "오늘"이 하루 전이에요. 테스트를 낮에 돌리면 통과해요.</p>
+<p><span class="mark">경계는 저장한 값과 같은 시간대의 벽시계로 만들어요.</span> "서울 자정 → UTC"는 <code>orders_utc</code>에서만 맞고 <code>orders_kst</code>에서는 틀려요. 식은 저장 규칙과 짝이에요. <code>DATETIME</code>에는 시간대가 적혀 있지 않으니 그 규칙은 표마다 사람이 알고 있어야 해요.</p>
+<pre>// SEOUL = ZoneId.of("Asia/Seoul")
+LocalDateTime start =
+  LocalDate.now(SEOUL)
+    .atStartOfDay(SEOUL) // 서울 0시
+    .withZoneSameInstant(
+        ZoneOffset.UTC)
+    .toLocalDateTime();  // 12-23 15:00</pre>
+<p><code>orders_kst</code>라면 시간대만 드러내면 돼요. <code>LocalDate.now(SEOUL).atStartOfDay()</code>는 JVM이 UTC여도 <code>12-24 00:00</code>이에요. 끝이 있는 집계("12월 매출")도 끝을 같은 시간대로 만들고, <code>created_at &gt;= ? AND created_at &lt; ?</code>의 반열린 구간으로 써요.</p>
+<p class="small muted">실무에서는 — <code>CURDATE()</code>처럼 SQL에서 "지금"을 쓰면 세션 시간대가, <code>LocalDate.now()</code>처럼 자바에서 쓰면 JVM 시간대가 경계를 정해요. 둘 다 코드에 안 보여요. 경계를 자바에서 만들어 <code>?</code>로 넘기면 시간대를 코드에 드러낼 수 있어요. <a href="concept.md#5-오늘-주문--자정은-어느-시간대의-자정인가">노트 5절</a></p>
+
+<!-- 6장 -->
+<h2 id="frac" data-short="소수 초"><span class="step">6장</span>소수 초는 버려질까요, 올라갈까요?</h2>
+<p>열마다 소수 초 자릿수가 정해져요. <code>DATETIME</code>은 0자리, <code>DATETIME(3)</code>은 밀리초, <code>DATETIME(6)</code>은 마이크로초까지예요. 자바 시각은 더 길어요.</p>
+<h3><span class="step">질문</span></h3>
+<p>0자리 <code>DATETIME</code>에 <code>'2026-12-31 23:59:59.6'</code>을 넣어요. 무엇이 적힐까요?</p>
+<div class="choices" id="p6">
+  <button data-v="cut">23:59:59 — 남는 자리를 버려요</button>
+  <button data-v="next">다음 날 00:00:00</button>
+  <button data-v="err">오류</button>
+</div>
+<p class="readout" id="p6n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="fracShow">▶ 넣어 보기</button></p>
+<div class="reveal" id="r6">
+  <div class="kicker"><code>DATETIME</code>(0자리) ← <code>'2026-12-31 23:59:59.6'</code> · 3회 <span class="tag real">실측</span></div>
+  <div class="big word"><span class="bad">2027-01-01 00:00:00</span></div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>소수와 <code>sql_mode</code>를 바꾸면</h3>
+<figure>
+  <div class="seg" id="fSeg">
+    <button data-v="4">.4</button>
+    <button data-v="5">.5</button>
+    <button data-v="6" aria-pressed="true">.6</button>
+  </div>
+  <div class="seg" id="mSeg">
+    <button data-v="base" aria-pressed="true">sql_mode 기본</button>
+    <button data-v="trunc">+ TIME_TRUNCATE_FRACTIONAL</button>
+  </div>
+  <div id="fracSvg"></div>
+  <p class="readout" id="fracNote"></p>
+  <figcaption><span class="tag real">실측 · 3회</span> 둘 다 소수 자리가 없는 열이에요. 세 번 모두 글자까지 같았어요.</figcaption>
+</figure>
+<p>MySQL은 남는 자리를 <b>반올림</b>해요. <code>.5</code>부터 올려요. 12-31 23:59:59.6의 주문은 다음 해 1월 1일 0시로 적혀서 12월 매출 집계에서 빠져요. 자바 <code>LocalDateTime</code> 23:59:59.600을 <code>setObject</code>로 넣어도 같았어요. 드라이버는 <code>'.6'</code>을 그대로 보냈고, 반올림은 서버가 했어요. <code>created_at &lt; '2027-01-01'</code>로 12-31 주문을 세면 0건이었어요 <span class="tag real">실측</span>.</p>
+<p><code>TIME_TRUNCATE_FRACTIONAL</code>은 서버 · 세션의 <code>sql_mode</code>라 DB 전체에 걸려요. <code>sql_mode</code>를 이것 하나로 <b>덮어쓰면</b> 엄격 모드가 빠져, 2장의 2038 오류가 조용한 <code>0000-00-00</code>이 됐어요 <span class="tag real">검토 실측</span>. 먼저 쓸 것은 앱의 <code>truncatedTo</code>예요.</p>
+<h3><span class="step">장면</span>저장하고 다시 읽어 <code>equals</code></h3>
+<p><code>LocalDateTime.now()</code> 1,000개를 세 열에 넣고 다시 읽어 <code>equals</code>로 비교했어요.</p>
+<figure>
+  <div id="eqBars"></div>
+  <figcaption><span class="tag real">실측 · 명령 3번 × 3회 = 9회</span> 막대는 9회의 가운데 값, 수염은 가장 적은 값 ~ 많은 값이에요.</figcaption>
+</figure>
+<p>이 맥 · 이 JDK(Corretto 21.0.10)의 <code>Instant.now()</code>는 <b>마이크로초까지만</b> 채웠어요. 9회 90만 번 모두 마지막 세 자리가 <code>000</code>이었어요 <span class="tag real">실측</span>. 그래서 <code>DATETIME(6)</code>은 늘 같았어요. 그런데 리눅스 컨테이너(<code>eclipse-temurin:21-jdk</code>, Temurin 21.0.13)의 JDK는 <b>나노초까지</b> 채웠어요. 10만 번 중 99,886 ~ 99,908번이 마이크로초 아래까지 있었어요 <span class="tag real">실측 · 12회</span>. 나노초까지 있는 값을 넣으면 어떻게 될까요?</p>
+<figure>
+  <div class="seg" id="nSeg">
+    <button data-v="raw" aria-pressed="true">그대로 넣기</button>
+    <button data-v="trunc">truncatedTo(MICROS) 뒤</button>
+  </div>
+  <div id="nanoSvg"></div>
+  <p class="readout" id="nanoNote"></p>
+  <figcaption><span class="tag real">실측 · 3회</span> 드라이버 층의 글자는 general log 그대로예요. 날짜는 2026-12-24예요.</figcaption>
+</figure>
+<p>드라이버가 나노초를 마이크로초로 <b>반올림</b>해서 보냈어요(드라이버 소스). 읽은 값이 넣은 값과 달라 <code>equals</code>가 <code>false</code>예요. 같은 리눅스 컨테이너에서 <code>LocalDateTime.now()</code> 1,000개를 <code>DATETIME(6)</code>에 넣고 다시 읽으면 3회 <b>0 ~ 1 / 1,000</b>만 같았어요(맥은 1,000 / 1,000) <span class="tag real">검토 실측</span>. "맥에서는 통과하는 테스트가 리눅스에서 깨진다"예요(실제 CI는 재지 않았어요).</p>
+<p><span class="mark"><b>넣기 전에</b> 열의 자릿수에 맞춰 <code>truncatedTo</code>로 자르면 같았어요.</span> 기댓값만 자르고 넣은 값은 그대로 두면 드라이버의 반올림 때문에 516 / 1,000만 같았어요 <span class="tag real">검토 실측</span>.</p>
+<p class="small muted">실무에서는 — 시각을 0자리 <code>DATETIME</code>에 넣는 코드면 "반올림돼 다음 날로 넘어가도 되나?"를 물어요. 저장한 시각을 다시 읽어 <code>equals</code>로 비교하는 테스트는 넣기 전에 <code>truncatedTo</code>했는지 봐요. <a href="concept.md#6-소수-초--버릴까-올릴까">노트 6절</a> · <a href="concept.md#6-1-나노초까지-있는-시계라면">6-1절</a></p>
+
+<!-- 7장 -->
+<h2 id="json" data-short="JSON"><span class="step">7장</span>API 응답의 시각에 오프셋이 같이 갈까요?</h2>
+<p>API 응답으로 나가는 시각은 Jackson이 글자로 바꿔요. Spring Boot가 만든 <code>ObjectMapper</code> 빈(Boot 기본값)을 그대로 꺼내서 같은 순간 X를 네 타입으로 직렬화했어요. JVM은 서울이에요.</p>
+<figure>
+  <div id="jsonSvg"></div>
+  <figcaption><span class="tag real">실측 · 3회</span> <code>writeValueAsString(값)</code>의 결과 그대로예요. 세 번 모두 같았어요.</figcaption>
+</figure>
+<p>Boot 기본값은 ISO 8601 글자(<code>2026-12-24T10:00:00+09:00</code> 같은 표준 날짜 글자)로 써요. <span class="mark"><code>LocalDateTime</code>만 오프셋 없이</span> <code>"2026-12-24T10:00:00"</code>이에요. 받는 쪽은 이것이 서울 10시인지 알 수 없어요. <code>Instant</code>는 <code>Z</code>(UTC)로 써서, 순간은 맞지만 문자열을 그대로 보여 주는 화면은 <code>01:00</code>을 띄워요.</p>
+<h3><span class="step">질문</span></h3>
+<p>받는 쪽이 오프셋 없는 <code>"2026-12-24T10:00:00"</code>을 같은 Boot 기본 매퍼로 <code>Instant</code> 필드에 읽어요. 어떻게 될까요?</p>
+<div class="choices" id="p7">
+  <button data-v="utc">UTC 10:00으로 읽어요 — 매퍼 기본이 UTC니까요</button>
+  <button data-v="kst">서울 10:00으로 읽어요 — JVM이 서울이니까요</button>
+  <button data-v="ex">예외</button>
+</div>
+<p class="readout" id="p7n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="readShow">▶ 읽어 보기</button></p>
+<div class="reveal" id="r7">
+  <div class="kicker">Boot 기본 매퍼 · <code>"2026-12-24T10:00:00"</code> → <code>Instant</code> · 3회 <span class="tag real">실측</span></div>
+  <div class="big word"><span class="bad">InvalidFormatException</span></div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>받은 글자를 네 타입으로</h3>
+<figure>
+  <div class="seg" id="rStr">
+    <button data-v="none" aria-pressed="true">오프셋 없는 글자</button>
+    <button data-v="off">"…+09:00" 글자</button>
+  </div>
+  <div id="readSvg"></div>
+  <p class="readout" id="readNote"></p>
+  <figcaption><span class="tag real">실측 · 3회</span> Boot 기본 매퍼의 <code>readValue(글자, 타입)</code> 결과예요. 읽힌 줄은 모두 같은 순간 X예요.</figcaption>
+</figure>
+<p>오프셋 없는 글자는 순간 타입으로 못 읽었어요. 오프셋 있는 글자는 <code>LocalDateTime</code>으로 못 읽었어요. 그래서 응답 필드를 <code>LocalDateTime</code>에서 <code>OffsetDateTime</code>으로 바꾸면 <code>LocalDateTime</code>으로 받던 쪽이 깨져요. <b>타입 변경은 API 계약 변경</b>이에요.</p>
+<p>다른 시간대의 클라이언트가 서울 서버의 오프셋 없는 응답을 <b>자기 시간대로</b> 읽으면 어떨까요? JVM 기본 시간대만 바꾼 자바로 흉내 냈어요 <span class="tag real">실측 · 3회</span>.</p>
+<table>
+  <thead><tr><th>클라이언트</th><th class="r">오프셋 없음</th><th class="r">+09:00</th></tr></thead>
+  <tbody id="cliRows"></tbody>
+</table>
+<p>표의 숫자는 "읽은 순간 − X"예요. 오프셋 없는 글자는 클라이언트마다 다른 순간이 됐고, 오프셋을 붙인 글자는 어디서나 같았어요. 자바스크립트 <code>new Date("2026-12-24T10:00:00")</code>도 같았어요. 맥의 Node에서 <code>TZ</code>만 바꿔 쟀더니 서울 0 · UTC +9h · LA +17h였어요 <span class="tag real">검토 실측 · 브라우저는 재지 않음</span>.</p>
+<details><summary>다른 매퍼 · <code>Date</code>는 지금은 건너뛰어도 돼요</summary>
+  <ul>
+    <li>테스트에서 직접 만든 <code>new ObjectMapper()</code>는 <code>java.time</code> 넷을 아예 못 썼어요(<code>InvalidDefinitionException</code>). Boot의 매퍼와 설정이 달라요. Boot의 빈을 주입받아요.</li>
+    <li><code>spring.jackson.serialization<wbr>.write-dates-as-timestamps=true</code>면 숫자가 돼요. <code>LocalDateTime</code>은 배열 <code>[2026,12,24,10,0]</code>이에요.</li>
+    <li>Boot 기본 매퍼는 <code>java.util.Date</code>를 UTC로 쓰고, 오프셋 없는 글자를 <code>Date</code>로는 예외 없이 UTC로 읽었어요(서울 19:00, 신호 없음). <code>"…+09:00"</code>을 <code>OffsetDateTime</code>으로 읽으면 <code>Z</code>로 옮겨져 <code>getHour()</code>가 1이었어요.</li>
+  </ul>
+  <p>모두 <span class="tag real">실측 · 3회</span>. <a href="concept.md#9-핵심-정리--지금은-건너뛰어도-되는-것">노트 9절 표</a> · <a href="runbook.md#-json--json">런북 ⑦</a></p>
+</details>
+<p class="small muted">실무에서는 — 응답 DTO의 <code>LocalDateTime</code> 필드를 보면 "받는 쪽은 어느 시간대로 읽나?"를 물어요. 오프셋을 붙이려고 타입을 바꾸면, 받는 쪽이 오프셋을 읽는지 · 버전을 나눌지까지 같이 정해요. <a href="concept.md#7-json--오프셋이-같이-가나">노트 7절</a> · <a href="concept.md#7-1-읽을-때--오프셋이-없으면-있으면">7-1절</a> · <a href="concept.md#7-2-다른-시간대의-클라이언트">7-2절</a></p>
+
+<!-- 정리 -->
+<h2 id="wrap" data-short="정리"><span class="step">정리</span>이제 할 수 있는 것</h2>
+<ul class="take">
+  <li><b><code>LocalDateTime</code>은 시간대를 들고 다니지 않아요.</b> 만든 시간대와 다른 시간대를 다시 붙이면 9시간 어긋나요. 예외도 경고도 없어요.</li>
+  <li><b><code>DATETIME</code>은 글자 그대로, <code>TIMESTAMP</code>는 세션 시간대로 읽은 순간을 적어요.</b> <code>NOW()</code> · <code>CURDATE()</code>도 세션 시간대를 따라요.</li>
+  <li><b>서버 순간은 "드라이버가 믿는 시간대 = 서버 세션의 시간대"일 때만 맞아요.</b> 같은 <code>serverTimezone=UTC</code>가 UTC 서버에서는 0, 서울 서버에서는 −9h였어요.</li>
+  <li><b>쌓인 뒤 설정을 바꾸면 기존 행이 9시간 밀려 보여요.</b> 같은 열에 두 규칙의 행이 있으면 어느 설정으로 읽어도 한 행은 틀려요.</li>
+  <li><b>JPA는 <code>LocalDateTime</code>도 순간으로 바꿔 넘겨요.</b> 접속 문자열과 <code>hibernate.jdbc.time_zone</code>이 열의 글자까지 바꿔요.</li>
+  <li><b>"오늘"의 경계는 저장한 값과 같은 시간대로 만들어요.</b> 서울 0시 ~ 9시에 테스트해 봐요.</li>
+  <li><b>소수 초는 반올림돼요.</b> 리눅스 JDK는 나노초까지 채워요. 넣기 전에 열의 자릿수에 맞춰 <code>truncatedTo</code>해요.</li>
+  <li><b>JSON의 <code>LocalDateTime</code>에는 오프셋이 없어요.</b> 받는 쪽마다 다른 순간이 돼요.</li>
+</ul>
+<p>PR에서 이런 코드를 보면 물어봐요.</p>
+<table>
+  <thead><tr><th>코드</th><th>물어볼 것</th></tr></thead>
+  <tbody>
+    <tr><td>접속 문자열의 <code>serverTimezone<wbr>=…</code></td><td>서버의 <code>@@global<wbr>.time_zone</code>과 맞나요? 서버가 서울이면 <code>UTC</code>는 −9h예요(3장)</td></tr>
+    <tr><td>접속 문자열에 시간대 설정이 없음</td><td>서버와 JVM의 시간대가 같나요? 다르면 <code>TIMESTAMP</code>의 순간이 9시간 틀려요(2장, JDBC 기준)</td></tr>
+    <tr><td><code>TZ</code> · <code>-Duser<wbr>.timezone</code> 없는 컨테이너 · CI</td><td>JVM 시간대가 개발 맥과 같나요?(1 · 3장)</td></tr>
+    <tr><td>접속 문자열 · JVM <code>TZ</code> · 서버 <code>time_zone</code>을 바꾸는 PR</td><td>이미 쌓인 행은 새 규칙으로 어떻게 읽히나요? 이관은 같이 하나요?(3장)</td></tr>
+    <tr><td>JPA 엔티티의 <code>LocalDateTime</code></td><td>접속 문자열 · <code>hibernate<wbr>.jdbc<wbr>.time_zone</code>에 따라 적히는 글자가 달라요. 이 열의 벽시계는 어느 시간대인가요?(4장)</td></tr>
+    <tr><td><code>created_at &gt;= CURDATE()</code></td><td>그 열은 어느 시간대로 저장했나요? 서울 0 ~ 9시에 테스트했나요?(5장)</td></tr>
+    <tr><td>시각을 0자리 <code>DATETIME</code>에</td><td>반올림돼 다음 날로 넘어가도 되나요?(6장)</td></tr>
+    <tr><td>다시 읽어 <code>equals</code>로 비교하는 테스트</td><td><b>넣기 전에</b> <code>truncatedTo</code>했나요? 리눅스에서는 깨져요(6장)</td></tr>
+    <tr><td>응답 DTO의 <code>LocalDateTime</code></td><td>받는 쪽은 어느 시간대로 읽나요? 타입을 바꾸면 API 계약 변경이에요(7장)</td></tr>
+  </tbody>
+</table>
+<p>손으로 해 볼 체크리스트와 PR 질문 전체는 <a href="concept.md#8-할-수-있다--pr에서-물어볼-것">노트 8절</a>에 있어요.</p>
+<details><summary>실측 원본 표</summary>
+  <div id="rawTables"></div>
+</details>
+<details><summary>그림이 보여 주는 것과 안 보여 주는 것</summary>
+  <ul>
+    <li>이 페이지에는 시뮬레이션 모형이 없어요. 네 층 그림은 <b>어느 층에서 어떤 글자가 되는지</b>만 보여 줘요. 화살표 길이 · 간격은 시간이 아니에요.</li>
+    <li>층에 적은 글자 · 순간 차이는 실험 출력 그대로예요. 드라이버 층의 "믿는 시간대"와 Hibernate가 넘기는 방법은 소스를 읽고 그림으로 옮긴 설명이에요.</li>
+    <li>3장의 "UTC JVM 앱"은 같은 맥에서 <code>TimeZone.setDefault</code>로 흉내 낸 것이에요. 시간대를 주지 않은 JVM 컨테이너가 <code>Etc/UTC</code>인 것은 <code>eclipse-temurin:21-jdk</code> 하나에서만 쟀어요.</li>
+    <li>5장의 가로줄은 표에 적힌 벽시계 글자의 시각이라, 두 표의 같은 주문이 서로 다른 자리에 놓여요. 순간으로는 같은 주문이에요.</li>
+    <li>모든 숫자는 MySQL 8.0.46 · Connector/J 9.7.0 · 드라이버 설정 기본값에서 시작했어요. 접속 문자열에 이미 시간대 설정이 있는 앱은 3장의 해당 줄을 봐요. 서버 쪽 준비문(<code>useServerPrepStmts=true</code>)에서의 변환은 재지 않았어요.</li>
+    <li>"검토 실측"은 노트를 검토하며 따로 잰 값이에요(리눅스 왕복 <code>equals</code> · Node · <code>sql_mode</code> 덮어쓰기). 이 레포의 시나리오로 다시 돌릴 수 있는 것은 아니에요.</li>
+    <li>확인하지 못한 것 — 실제 CI 러너, 브라우저의 자바스크립트, 서버 전역 설정을 바꿀 때 커넥션 풀의 기존 연결, MyBatis를 거친 경우(소스로만 봤어요). <a href="review.md">검토 기록</a></li>
+  </ul>
+</details>
+<div class="links"><a class="chip" href="concept.md">노트 본문</a><a class="chip" href="runbook.md">런북 · 원본 출력</a><a class="chip" href="review.md">검토 기록</a><a class="chip" href="../mybatis/visual.html">이전 — MyBatis</a><a class="chip" href="../dual-write/visual.html">다음 — 두 번 쓰기와 중복</a></div>
+
+</main>
+<script src="../../visual-kit/kit.js"></script>
+<script>
+'use strict';
+/* 실측 숫자는 여기 한곳에 — concept.md · runbook.md 와 같은 값 (SPEC 6절) */
+const M = {
+  env: 'MacBook Pro 2018(Intel i5-8259U) · macOS 15.8.3 · 시스템 시간대 Asia/Seoul · Docker(OrbStack) · MySQL 8.0.46(컨테이너 시간대는 이미지 기본값) · Connector/J 9.7.0(설정 기본값에서 시작) · Hibernate 6.6.53 · Spring Boot 3.5.15 · Jackson 2.21.4 · JDK 21(Corretto 21.0.10, 컨테이너는 Temurin 21.0.13) · 2026-12-24 · 시나리오마다 3회, 출력이 글자까지 같았어요',
+  /* runbook ① (1): 시각만(날짜 2026-12-24) */
+  now: {
+    seoul: { Instant: '07:57:39.462Z', LDT: '16:57:39.462', ZDT: '16:57:39.462+09:00[Asia/Seoul]', Date: 'Thu Dec 24 16:57:39 KST 2026', millis: '1798099059462' },
+    utc: { Instant: '07:57:39.462Z', LDT: '07:57:39.462', ZDT: '07:57:39.462Z[UTC]', Date: 'Thu Dec 24 07:57:39 UTC 2026', millis: '1798099059462' },
+    /* UTC 쪽 - 서울 쪽, 3회: Instant · LDT · Zoned 순간 · Date 순간 · millis */
+    diff: [['+0.111ms', '-9h +0.094ms', '+0.080ms', '+0.000ms', '+0ms'], ['+0.199ms', '-9h +0.173ms', '+0.157ms', '+0.000ms', '+0ms'], ['+0.197ms', '-9h +0.172ms', '+0.155ms', '+0.000ms', '+0ms']],
+  },
+  /* runbook ① (2) */
+  zone: { real: '2026-12-24T07:57:40Z', ldt: '2026-12-24T16:57:40', back: '2026-12-24T16:57:40Z', diff: 'PT9H' },
+  /* runbook ② (2): 세션마다 DATETIME · TIMESTAMP (리터럴 · NOW() 같음) */
+  col: { p9: ['+09:00', '2026-12-24 10:00:00', '2026-12-24 10:00:00'], z: ['+00:00', '2026-12-24 10:00:00', '2026-12-24 01:00:00'], m5: ['-05:00', '2026-12-24 10:00:00', '2026-12-23 20:00:00'] },
+  /* runbook ② (4) */
+  y2038: [
+    'TIMESTAMP 열 (세션 · 넣은 글자)',
+    "UTC '2038-01-19 03:14:07' → 들어감",
+    "UTC '2038-01-19 03:14:08' → 오류 1292",
+    "서울 '2038-01-19 12:14:08' → 오류 1292",
+    'DATETIME 열',
+    "서울 '9999-12-31 23:59:59' → 들어감",
+    "엄격 모드를 끄면(sql_mode = '')",
+    "UTC '2038-01-19 03:14:08' TIMESTAMP",
+    '  → 0000-00-00 00:00:00 + 경고 1264',
+  ],
+  /* runbook ③: 다섯 타입 모두 같은 글자, 서버 순간 +9h, 같은 연결로 읽으면 X */
+  drv: { sent: "'2026-12-24 10:00:00'", ts: '+9h' },
+  /* runbook ④: 세션 · TS서버 · TS서울앱 · TS UTC앱 · DT값 · DT서울앱 · DT UTC앱 · LDT→TS (그 순간 − X) */
+  cmbUtc: {
+    A: ['SYSTEM', '+9h', '0', '+9h', '10:00', '0', '+9h', '+9h'],
+    B: ['SYSTEM', '+9h', '0', '0', '10:00', '0', '0', '+9h'],
+    C: ['SYSTEM', '0', '0', '0', '01:00', '0', '0', '+9h'],
+    D: ['SYSTEM', '0', '0', '0', '01:00', '0', '0', '+9h'],
+    E: ['Asia/Seoul', '0', '0', '0', '10:00', '0', '+9h', '0'],
+    F: ['SYSTEM', '+9h', '0', '+9h', '10:00', '0', '+9h', '+9h'],
+  },
+  cmbKst: {
+    A: ['+09:00', '0', '0', '+9h', '10:00', '0', '+9h', '0'],
+    B: ['+09:00', '0', '0', '0', '10:00', '0', '0', '0'],
+    C: ['+09:00', '-9h', '0', '0', '01:00', '0', '0', '0'],
+    D: ['+09:00', '0', '0', '0', '10:00', '0', '0', '0'],
+    E: ['Asia/Seoul', '0', '0', '0', '10:00', '0', '+9h', '0'],
+    F: ['+09:00', '0', '0', '+9h', '10:00', '0', '+9h', '0'],
+  },
+  /* runbook ⑨ (1): 읽는 설정 → A행 TS · A행 DT · C행 TS · C행 DT (읽은 순간 − X), 서울 JVM · UTC 서버 */
+  chg: {
+    A: ['0', '0', '-9h', '-9h'], As: ['+9h', '0', '0', '-9h'], B: ['0', '0', '-9h', '-9h'],
+    C: ['+9h', '+9h', '0', '0'], D: ['+9h', '+9h', '0', '0'], E: ['+9h', '0', '0', '-9h'],
+  },
+  /* runbook ⑩ jpa: LDT→DT · LDT→TS(UTC 글자, 순간−X) · Instant→TS · ODT→DT · 다시 읽어 equals */
+  jpa: {
+    A: ['(A)', 'SYSTEM', '10:00', ['10:00', '+9h'], ['01:00', '0'], '01:00'],
+    C: ['(C)', 'SYSTEM', '01:00', ['01:00', '0'], ['01:00', '0'], '01:00'],
+    D: ['(D)', 'SYSTEM', '01:00', ['01:00', '0'], ['01:00', '0'], '01:00'],
+    J: ['(A)+j', 'SYSTEM', '01:00', ['01:00', '0'], ['01:00', '0'], '01:00'],
+    AS: ['(A)+s', '+09:00', '10:00', ['01:00', '0'], ['16:00', '-9h'], '01:00'],
+    JS: ['(A)+j+s', '+09:00', '01:00', ['16:00', '-9h'], ['16:00', '-9h'], '01:00'],
+  },
+  /* runbook ⑤ */
+  orders: [
+    { n: 1, kst: '12-23 08:00', utc: '12-22 23:00' },
+    { n: 2, kst: '12-23 20:00', utc: '12-23 11:00' },
+    { n: 3, kst: '12-24 00:10', utc: '12-23 15:10' },
+    { n: 4, kst: '12-24 03:00', utc: '12-23 18:00' },
+    { n: 5, kst: '12-24 08:00', utc: '12-23 23:00' },
+  ],
+  today: {
+    '0830': { utcNow: '12-23 23:30',
+      sqlU: ['12-23 00:00', [1, 2, 3, 4, 5], [2, 3, 4, 5]], sqlK: ['12-24 00:00', [3, 4, 5], []],
+      javK: ['12-24 00:00', [3, 4, 5], []], javU: ['12-23 00:00', [1, 2, 3, 4, 5], [2, 3, 4, 5]], conv: ['12-23 15:00', [2, 3, 4, 5], [3, 4, 5]] },
+    '1300': { utcNow: '12-24 04:00',
+      sqlU: ['12-24 00:00', [3, 4, 5], []], sqlK: ['12-24 00:00', [3, 4, 5], []],
+      javK: ['12-24 00:00', [3, 4, 5], []], javU: ['12-24 00:00', [3, 4, 5], []], conv: ['12-23 15:00', [2, 3, 4, 5], [3, 4, 5]] },
+  },
+  /* runbook ⑥ (1): 넣은 소수 → [DATETIME, TIMESTAMP] */
+  frac: {
+    base: { 4: ['2026-12-31 23:59:59', '2026-12-31 23:59:59'], 5: ['2027-01-01 00:00:00', '2027-01-01 00:00:00'], 6: ['2027-01-01 00:00:00', '2027-01-01 00:00:00'] },
+    trunc: { 4: ['2026-12-31 23:59:59', '2026-12-31 23:59:59'], 5: ['2026-12-31 23:59:59', '2026-12-31 23:59:59'], 6: ['2026-12-31 23:59:59', '2026-12-31 23:59:59'] },
+  },
+  /* runbook ⑥ (4): 명령 3번 × 3회, 1,000개 중 equals */
+  eq: { dt0: [0, 0, 0, 0, 0, 0, 0, 0, 0], dt3: [0, 2, 1, 1, 2, 1, 1, 0, 2], dt6: [1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000] },
+  /* runbook ⑥ (5) */
+  nano: {
+    raw: { put: '10:00:00.123456789', sent: "'… 10:00:00.123457'", got: '10:00:00.123457', eq: false },
+    trunc: { put: '10:00:00.123456', sent: "'… 10:00:00.123456'", got: '10:00:00.123456', eq: true },
+  },
+  /* runbook ⑦ (1) (a) Boot 기본값 */
+  json: { a: { LDT: '"2026-12-24T10:00:00"', Instant: '"2026-12-24T01:00:00Z"', ODT: '"2026-12-24T10:00:00+09:00"', ZDT: '"2026-12-24T10:00:00+09:00"' } },
+  /* runbook ⑦ (2) · (3) (a) */
+  read: {
+    none: { a: { LDT: '2026-12-24T10:00', Instant: '예외', ODT: '예외', ZDT: '예외' } },
+    off: { a: { LDT: '예외', Instant: '2026-12-24T01:00:00Z', ODT: '2026-12-24T01:00Z', ZDT: '2026-12-24T01:00Z' } },
+  },
+  /* runbook ⑦ (4) */
+  client: [['Asia/Seoul', '0', '0'], ['UTC', '+9h', '0'], ['America/Los_Angeles', '+17h', '0']],
+};
+
+const $ = (id) => document.getElementById(id);
+$('envNote').textContent = M.env;
+const num = (n) => Kit.num(n);
+
+/* ── 무대: 자바 값 ─ 드라이버 ─ MySQL ─ JSON 네 층 (viewBox 폭 320, 글자 12px 이상) ── */
+const VW = 320, X0 = 4, FW = 312, TX = 16, VX = 72;
+const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const T = (x, y, s, cls = '', a = '') => `<text x="${x}" y="${y}"${a ? ` text-anchor="${a}"` : ''}${cls ? ` class="${cls}"` : ''}>${esc(s)}</text>`;
+const R = (x, y, w, h, cls, rx = 4) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}" class="${cls}"/>`;
+const L = (x1, y1, x2, y2, cls, extra = '') => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" class="${cls}"${extra}/>`;
+/* 글자 폭 어림(한글 1em, 그 밖 0.62em) — 오른쪽 맞춤 알약 크기용 */
+const estW = (s, px) => [...String(s)].reduce((w, ch) => w + (/[\uac00-\ud7a3]/.test(ch) ? px : ch === ' ' ? px * 0.3 : px * 0.62), 0);
+const FLOOR = {
+  app: { title: '자바 값', s: 's-c1', f: 'f-c1' },
+  drv: { title: '드라이버 · Connector/J', s: 's-muted', f: 'f-muted' },
+  db: { title: 'MySQL 서버 · 열', s: 's-c2', f: 'f-c2' },
+  json: { title: 'JSON · Jackson', s: 's-quiet', f: 'f-text' },
+};
+const PILL = { ok: ['s-ok', 'f-ok'], bad: ['s-bad', 'f-bad'], wait: ['s-wait', 'f-wait'], muted: ['s-muted', 'f-muted'], c1: ['s-c1', 'f-c1'], c2: ['s-c2', 'f-c2'] };
+let P = 'm';   /* 화살촉 id 앞머리 — 그림마다 다르게 */
+const defs = () => '<defs>' + ['c1', 'c2', 'muted'].map((c) => `<marker id="${P}-${c}" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path class="f-${c}" d="M0 0 L8 4 L0 8 z"/></marker>`).join('') + '</defs>';
+
+/* 줄 하나: 문자열이면 고정폭 글자, {t, c, x} 글자, {h, svg(y)} 그림 */
+const rowH = (r) => (r && r.h) || 17;
+function rowSvg(r, y) {
+  if (r == null || r === '') return '';
+  if (typeof r === 'string') return T(TX, y + 13, r, 'dt-mono');
+  if (r.svg) return r.svg(y);
+  return T(r.x || TX, y + 13, r.t, r.c || 'dt-mono');
+}
+/* 층 하나. o.off 가 있으면 옅게 접은 층(이 장의 주인공이 아님 — SPEC 7-1 '옅음') */
+function floor(y, kind, o) {
+  const k = FLOOR[kind];
+  if (!o || o.off !== undefined) {
+    const h = 28;
+    return { h, off: true, s: R(X0, y, FW, h, 'dt-floor dt-off', 8) + T(TX, y + 18, (o && o.title) || k.title, 'dt-s dt-b dt-qt')
+      + (o && o.off ? T(X0 + FW - 12, y + 18, o.off, 'dt-s dt-qt', 'end') : '') };
+  }
+  const rows = o.rows || [];
+  let inner = rows.reduce((s, r) => s + rowH(r), 0);
+  if (o.min) inner = Math.max(inner, o.min * 17);
+  const h = 32 + inner + 8;
+  let s = R(X0, y, FW, h, `dt-floor ${k.s}`, 8) + T(TX, y + 21, o.title || k.title, `dt-b ${k.f}`);
+  if (o.pill) {
+    const p = typeof o.pill === 'string' ? { t: o.pill } : o.pill;
+    const [ps, pf] = PILL[p.k] || [k.s, k.f];
+    const w = estW(p.t, 12) * 1.06 + 16;
+    s += R(X0 + FW - 8 - w, y + 6, w, 22, `dt-pill ${ps}`, 11) + T(X0 + FW - 16, y + 21, p.t, `dt-s dt-b ${pf}`, 'end');
+  }
+  let yy = y + 32;
+  rows.forEach((r) => { s += rowSvg(r, yy); yy += rowH(r); });
+  return { s, h };
+}
+/* 층 사이: 화살표 [{x, label, up, ghost, c}] */
+function gap(y, arrows, h) {
+  let s = '';
+  (arrows || []).forEach((a) => {
+    const x = a.x || 40, c = a.c || 'muted';
+    const mk = a.up ? ` marker-start="url(#${P}-${c})"` : ` marker-end="url(#${P}-${c})"`;
+    s += L(x, y + 4, x, y + h - 4, `dt-arw s-${c}`, mk);
+    if (a.label) s += T(x + 10, y + h / 2 + 4, a.label, 'dt-s dt-halo');
+  });
+  return s;
+}
+/* 네 층 그림 한 장. o = { app, drv, db, json, g1, g2, g3 } */
+function stage(el, id, o, label) {
+  P = id;
+  let y = 4, s = '';
+  const kinds = ['app', 'drv', 'db', 'json'], gs = [o.g1, o.g2, o.g3];
+  kinds.forEach((kind, i) => {
+    const f = floor(y, kind, o[kind]); s += f.s; y += f.h;
+    if (i < 3) {
+      const arr = gs[i] && gs[i].length ? gs[i] : null;
+      const h = arr ? 34 : 10;
+      if (arr) s += gap(y, arr, h);
+      y += h;
+    }
+  });
+  $(el).innerHTML = `<svg class="dt-svg" viewBox="0 0 ${VW} ${y + 4}" role="img" aria-label="${esc(label)}">${defs()}${s}</svg>`;
+}
+const down = (label, x = 40, extra = {}) => Object.assign({ x, label, c: 'muted' }, extra);
+const up = (label, x = 176, extra = {}) => Object.assign({ x, label, c: 'muted', up: true }, extra);
+const qt = (t) => ({ t, c: 'dt-s dt-qt' });
+const sx = (t, cls = '') => ({ t, c: 'dt-s' + (cls ? ' ' + cls : '') });
+const mono = (t, cls = '') => ({ t, c: (/[\uac00-\ud7a3]/.test(t) ? 'dt-s' : 'dt-mono') + (cls ? ' ' + cls : '') });
+/* 이름 칸 + 값 칸 한 줄 */
+/* 값에 한글이 있으면 고정폭 대신 본문 글꼴(고정폭 한글은 띄엄띄엄 보여요) */
+const kv = (label, value, cls = '', vx = VX, lcls = '') => ({ svg: (y) => T(TX, y + 13, label, 'dt-s' + (lcls ? ' ' + lcls : ''))
+  + T(vx, y + 13, value, (/[\uac00-\ud7a3]/.test(value) ? 'dt-s' : 'dt-mono') + (cls ? ' ' + cls : '')) });
+const OFF = (t) => ({ off: t });
+const isZero = (v) => v === '0';
+const okBad = (v) => (isZero(v) ? 'ok' : 'bad');
+const mark = (v) => (isZero(v) ? '0 ✓' : v + ' ×');
+
+/* ── 먼저: 네 층 소개 ── */
+const INTRO = [
+  '서울 JVM이 LocalDateTime 10:00을 만들어요. 서울의 벽시계지만, 값 안에 "서울"은 없어요.',
+  '드라이버가 ? 자리에 글자 2026-12-24 10:00:00을 끼워 보내요. 오프셋은 글자에 없어요.',
+  'DATETIME 열은 받은 글자를 그대로 적어 둬요. 어느 시간대인지는 적지 않아요.',
+  '읽어서 API로 내보내면 Jackson(Boot 기본)이 "2026-12-24T10:00:00"으로 써요. 네 층 어디에도 "서울"이라는 말이 없어요.',
+];
+function drawIntro(i) {
+  stage('introSvg', 'in', {
+    app: { min: 2, rows: [kv('LDT', '2026-12-24T10:00', 'dt-b'), qt('JVM 기본 시간대 Asia/Seoul의 벽시계')] },
+    g1: i >= 1 ? [down('setObject(?, 값)', 40, { c: 'c1' })] : [],
+    drv: { min: 1, rows: [i >= 1 ? mono("'2026-12-24 10:00:00'", 'dt-b') : qt('설정 기본값')] },
+    g2: i >= 1 ? [down('글자 한 줄', 40, { c: 'c2' })] : [],
+    db: { min: 1, rows: [i >= 2 ? kv('DATETIME', '2026-12-24 10:00:00', 'dt-b', 100) : ''] },
+    g3: i >= 3 ? [down('읽어서 응답으로', 40)] : [],
+    json: { min: 1, rows: [i >= 3 ? kv('LDT', '"2026-12-24T10:00:00"', 'dt-b') : ''] },
+  }, '서울 JVM의 LocalDateTime 10시가 드라이버에서 글자 10:00:00, DATETIME 열에 10:00:00, JSON에 2026-12-24T10:00:00으로 가요. 어디에도 시간대가 없어요');
+  $('introNote').textContent = INTRO[i];
+}
+new Kit.Stepper('#introFig', { steps: INTRO.length, onStep: drawIntro, auto: 1800 });
+
+/* ── 1장: 타입과 시간대 ── */
+function drawNow(v) {
+  const d = M.now[v], u = v === 'utc';
+  const name = (k) => (u && k === 'LDT' ? 'LDT ×' : k);
+  stage('nowSvg', 'nw', {
+    app: { title: '자바 값 · JVM ' + (u ? 'UTC' : '서울'), pill: u ? { t: 'LDT −9h ×', k: 'bad' } : { t: '기준', k: 'muted' },
+      rows: ['Instant', 'LDT', 'ZDT', 'Date', 'millis'].map((k) => kv(name(k), d[k], u && k === 'LDT' ? 'dt-b f-bad' : '', VX, u && k === 'LDT' ? 'dt-b f-bad' : ''))
+        .concat([u ? sx('LDT만 값이 9시간 달라요. ZDT · Date는 글자만', 'dt-b') : qt('단추로 JVM 시간대를 UTC로 바꿔 봐요')]) },
+    drv: OFF('→ 2장'), db: OFF('→ 2장'), json: OFF('→ 7장'),
+  }, `JVM ${u ? 'UTC' : '서울'}에서 다섯 가지 지금: LDT ${d.LDT}, Instant ${d.Instant}`);
+  $('nowNote').textContent = u
+    ? 'UTC − 서울: Instant · millis 그대로, ZDT · Date는 순간이 같고 글자만 달라요. LDT만 −9h(+0.1 ~ 0.2ms)예요.'
+    : 'JVM 기본 시간대 Asia/Seoul에서 바로 이어 찍은 값이에요.';
+}
+Kit.seg('#nowSeg', { onChange: drawNow });
+drawNow('seoul');
+
+const q1 = Kit.predict('#p1', { answer: '9', note: '#p1n', picked: '좋아요. 아래 단추로 되돌려 봐요.' });
+$('zoneShow').addEventListener('click', () => q1.reveal('#r1',
+  `실제 순간은 <code>${M.zone.real}</code>인데 되돌린 순간은 <code>${M.zone.back}</code>, 차이 <code>${M.zone.diff}</code>였어요. 서울의 16:57을 UTC JVM이 "UTC의 16:57"로 읽었거든요. 아래에서 한 단계씩 봐요.`));
+
+const ZONE = [
+  '실제 순간이에요. UTC로 07:57:40이에요.',
+  '서울 JVM이 LocalDateTime으로 만들어요. 서울 벽시계 16:57:40만 남고 시간대는 버려져요.',
+  'UTC JVM이 atZone(ZoneId.systemDefault())로 자기 시간대(UTC)를 붙여요. 16:57:40Z, 9시간 뒤의 순간이 됐어요.',
+];
+function drawZone(i) {
+  stage('zoneSvg', 'zn', {
+    app: { title: '자바 값 · 서울 JVM → UTC JVM', min: 6, pill: i >= 2 ? { t: '+9h ×', k: 'bad' } : '',
+      rows: [kv('실제', M.zone.real, 'dt-b'), qt('순간 · 어디서 보든 같아요'),
+        i >= 1 ? kv('서울 LDT', M.zone.ldt, 'dt-b') : '', i >= 1 ? qt('오프셋 없음 · 어느 벽인지 빠져요') : '',
+        i >= 2 ? kv('UTC 해석', M.zone.back, 'dt-b f-bad') : '', i >= 2 ? sx('차이 ' + M.zone.diff + ' — 예외도 경고도 없어요', 'dt-b f-bad') : ''] },
+    drv: OFF('→ 2장'), db: OFF('→ 2장'), json: OFF('→ 7장'),
+  }, '실제 순간 07:57:40Z, 서울 JVM의 LocalDateTime 16:57:40, UTC JVM이 순간으로 되돌리면 16:57:40Z로 9시간 뒤');
+  $('zoneNote').textContent = ZONE[i];
+}
+new Kit.Stepper('#zoneFig', { steps: ZONE.length, onStep: drawZone, auto: 2000 });
+
+/* ── 2장: DATETIME과 TIMESTAMP · 드라이버 기본 ── */
+function drawCol(v) {
+  const [tz, dt, ts] = M.col[v], moved = ts !== M.col.p9[2];
+  stage('colSvg', 'cl', {
+    app: { rows: [mono("'2026-12-24 10:00:00'", 'dt-b'), qt('SQL 리터럴로 직접 · 넣은 세션 +09:00')] },
+    g1: [down('리터럴 그대로', 40, { c: 'c1' })],
+    drv: { rows: [qt('리터럴은 바꾸지 않고 보내요')] },
+    g2: [down('INSERT', 40, { c: 'c2' })],
+    db: { pill: { t: '순간은 그대로', k: 'c2' }, rows: [qt('읽는 세션 time_zone = ' + tz), kv('DATETIME', dt, '', 100), kv('TIMESTAMP', ts, moved ? 'dt-b f-c2' : '', 100),
+      qt('TIMESTAMP 안에는 UTC 01:00 순간 하나')] },
+    json: OFF('→ 7장'),
+  }, `세션 ${tz}에서 읽으면 DATETIME ${dt}, TIMESTAMP ${ts}`);
+  $('colNote').textContent = moved
+    ? `세션 ${tz}: DATETIME은 적은 글자 그대로, TIMESTAMP는 같은 순간을 ${tz}의 벽시계로 보여 줘요.`
+    : '세션 +09:00: 넣은 세션과 같아서 두 열의 글자가 같아요. 단추로 세션을 바꿔 봐요.';
+}
+Kit.seg('#colSeg', { onChange: drawCol });
+drawCol('p9');
+$('y2038').textContent = M.y2038.join('\n');
+
+const q2 = Kit.predict('#p2', { answer: 'p9', note: '#p2n', picked: '좋아요. 아래 단추로 넣어 봐요.' });
+$('drvShow').addEventListener('click', () => q2.reveal('#r2',
+  `네 타입 모두, 그리고 <code>LocalDateTime</code> 10:00까지 다섯이 <b>같은 글자</b> <code>${M.drv.sent}</code>로 갔어요. 드라이버는 <code>Instant</code>도 받아서 서울 벽시계로 바꿔 보냈고, UTC 세션은 그 글자를 UTC 10:00으로 읽었어요. 같은 앱이 다시 읽으면 X가 맞게 나왔어요.`));
+
+const DRV = [
+  '서울 JVM에서 순간 X(서울 10:00 = UTC 01:00)를 Timestamp로 만들어요.',
+  '드라이버는 연결 시간대 기본값 LOCAL, 곧 JVM의 서울을 믿고 서울 벽시계 글자로 바꿔요. 서버에 묻지 않아요.',
+  '서버 세션은 SYSTEM, 곧 UTC예요. TIMESTAMP는 받은 10:00을 UTC 10:00으로 읽어 적어요. 서버가 가진 순간은 9시간 뒤예요.',
+  '같은 앱이 다시 읽으면 드라이버가 글자 10:00을 다시 서울로 읽어요. 틀린 만큼 되돌려서 X가 나와요.',
+];
+function drawDrv(i) {
+  stage('drvSvg', 'dv', {
+    app: { title: '자바 값 · JVM 서울', min: 3, pill: i >= 3 ? { t: '앱 안에서는 ✓', k: 'ok' } : '',
+      rows: [kv('넣는 값', 'Timestamp.from(X)', 'dt-b'), qt('X = 2026-12-24 01:00:00Z (서울 10:00)'), i >= 3 ? kv('다시 읽기', 'X — 맞게 나와요', 'dt-b f-ok', 100) : ''] },
+    g1: i >= 1 ? [down('setObject(X)', 40, { c: 'c1' })].concat(i >= 3 ? [up('getTimestamp', 176, { c: 'c1' })] : []) : [],
+    drv: { min: 2, rows: i >= 1 ? [sx('믿는 시간대: JVM의 서울 (LOCAL)'), mono(M.drv.sent, 'dt-b')] : [qt('설정 없음 · 기본값')] },
+    g2: i >= 2 ? [down('글자, 오프셋 없음', 40, { c: 'c2' })].concat(i >= 3 ? [up('10:00:00', 176, { c: 'c2' })] : []) : [],
+    db: { min: 2, pill: i >= 2 ? { t: '서버 순간 +9h ×', k: 'bad' } : '',
+      rows: i >= 2 ? [qt('세션 time_zone = SYSTEM → UTC'), kv('TIMESTAMP', 'UTC 10:00으로 읽어요', 'dt-b f-bad', 100)] : [] },
+    json: OFF('→ 7장'),
+  }, '서울 JVM의 Timestamp X를 드라이버가 서울 글자 10시로 보내고, UTC 세션이 UTC 10시로 읽어 서버 순간이 9시간 뒤가 돼요. 같은 앱이 다시 읽으면 맞게 나와요');
+  $('drvNote').textContent = DRV[i];
+}
+new Kit.Stepper('#drvFig', { steps: DRV.length, onStep: drawDrv, auto: 2000 });
+
+/* ── 3장: 접속 문자열 설정 여섯 ── */
+const CMB = {
+  A: { url: ['(설정 없음)'], belief: () => 'JVM의 서울 (LOCAL)' },
+  C: { url: ['serverTimezone=UTC'], belief: () => 'UTC (선언만)' },
+  D: { url: ['connectionTimeZone=SERVER'], belief: (srv) => '서버 세션에 물어요 → ' + (srv === 'utc' ? 'UTC' : '+09:00') },
+  E: { url: ['forceConnectionTimeZone', 'ToSession=true'], belief: () => 'JVM의 서울 · 세션도 서울로', set: true },
+};
+function drawCmb(el, id, srv, v) {
+  const r = (srv === 'utc' ? M.cmbUtc : M.cmbKst)[v], c = CMB[v];
+  const [sess, ts, sa, ua, dt] = r;
+  const appOk = isZero(sa) && isZero(ua);
+  stage(el, id, {
+    app: { title: '자바 값 · 쓰는 앱 JVM 서울', min: 2 + 2, pill: { t: appOk ? '두 앱 ✓' : 'UTC 앱 ' + ua + ' ×', k: appOk ? 'ok' : 'bad' },
+      rows: [kv('넣는 값', 'Timestamp X (서울 10:00)'), ...c.url.map((u) => mono(u)), kv('다시 읽기', `서울 앱 ${mark(sa)} · UTC 앱 ${mark(ua)}`, appOk ? '' : 'dt-b f-bad')] },
+    g1: [down('setObject(X)', 40, { c: 'c1' })],
+    drv: { rows: [sx('믿는 시간대: ' + c.belief(srv)), mono(`'2026-12-24 ${dt}:00'`, 'dt-b')] },
+    g2: [down('글자', 40, { c: 'c2' })].concat(c.set ? [down("SET time_zone='Asia/Seoul'", 120, { c: 'c2' })] : []),
+    db: { title: 'MySQL 서버 · ' + (srv === 'utc' ? 'UTC' : '서울 +09:00'), pill: { t: '서버 순간 ' + mark(ts), k: okBad(ts) },
+      rows: [qt('세션 time_zone = ' + sess), kv('DATETIME', `2026-12-24 ${dt}:00`, '', 100), kv('TIMESTAMP', isZero(ts) ? '순간 = X' : '순간 = X ' + ts, isZero(ts) ? '' : 'dt-b f-bad', 100)] },
+    json: OFF('→ 7장'),
+  }, `${srv === 'utc' ? 'UTC' : '서울'} 서버, 설정 (${v}): 드라이버가 ${dt} 글자를 보내고, 서버 순간 ${ts}, 서울 앱 ${sa}, UTC 앱 ${ua}`);
+}
+const CMBN = {
+  utc: {
+    A: '드라이버는 서울을, 세션은 UTC를 믿었어요. 서버 순간이 +9h예요. 서울 앱은 상쇄돼 맞고, UTC JVM 앱은 +9h로 읽어요.',
+    C: '드라이버가 UTC를 믿고 01:00을 보냈어요. 세션도 UTC라 서버 순간 · 두 앱이 모두 맞아요. DATETIME에는 01:00이 적혀요.',
+    D: '드라이버가 서버 세션(UTC)을 알아냈어요. 이 서버에서는 (C)와 같아요.',
+    E: '드라이버가 세션을 서울로 바꿨어요(general log에 SET 한 줄). 서버 순간이 맞아요. UTC JVM 앱은 DATETIME을 순간으로 읽을 때만 +9h예요.',
+  },
+  kst: {
+    A: '서버와 JVM이 둘 다 서울이라 서버 순간이 맞아요. 하지만 UTC JVM 앱은 여전히 +9h예요.',
+    C: '드라이버는 UTC를 믿고 01:00을 보냈는데, 서울 세션이 서울 01:00으로 읽었어요. 서버 순간이 −9h예요. 앱 안에서는 상쇄돼 두 앱 모두 맞아 보여요.',
+    D: '드라이버가 서버 세션(+09:00)을 알아냈어요. 두 서버 모두에서 세 칸이 맞은 건 (D)뿐이에요. DATETIME 글자는 10:00으로 바뀌었어요.',
+    E: '세션을 서울로 설정해요. UTC 서버에서와 같은 결과예요.',
+  },
+};
+Kit.seg('#cmbSeg', { onChange: (v) => { drawCmb('cmbSvg', 'cu', 'utc', v); $('cmbNote').textContent = CMBN.utc[v]; } });
+drawCmb('cmbSvg', 'cu', 'utc', 'A'); $('cmbNote').textContent = CMBN.utc.A;
+
+const q3 = Kit.predict('#p3', { answer: 'm9', note: '#p3n', picked: '좋아요. 아래 단추로 서버를 바꿔 봐요.' });
+$('cmbShow').addEventListener('click', () => q3.reveal('#r3',
+  '드라이버는 UTC를 믿고 <code>01:00</code>을 보냈고, 서울 세션은 그것을 서울 01:00으로 읽었어요. UTC 서버에서 "맞는 설정"이었던 줄이 서버 설정 하나로 "틀린 설정"이 됐어요. 아래에서 여섯을 다시 봐요.'));
+Kit.seg('#cmb2Seg', { onChange: (v) => { drawCmb('cmb2Svg', 'ck', 'kst', v); $('cmb2Note').textContent = CMBN.kst[v]; } });
+drawCmb('cmb2Svg', 'ck', 'kst', 'C'); $('cmb2Note').textContent = CMBN.kst.C;
+
+/* 설정을 바꾸면 — 이미 쌓인 행 (runbook ⑨) */
+const CHG = {
+  A: { url: ['(설정 없음) — 쓸 때와 같음'], belief: 'JVM의 서울 (LOCAL)', sess: 'SYSTEM → UTC' },
+  As: { url: ['(설정 없음)', "+ SET time_zone='+09:00'"], belief: 'JVM의 서울 (LOCAL)', sess: '+09:00 (서버를 서울로)' },
+  C: { url: ['serverTimezone=UTC'], belief: 'UTC (선언만)', sess: 'SYSTEM → UTC' },
+  D: { url: ['connectionTimeZone=SERVER'], belief: '서버 세션에 물어요 → UTC', sess: 'SYSTEM → UTC' },
+  E: { url: ['forceConnectionTimeZone', 'ToSession=true'], belief: 'JVM의 서울 · 세션도 서울로', sess: 'Asia/Seoul' },
+};
+function drawChg(v) {
+  const [aTs, , cTs] = M.chg[v], c = CHG[v];
+  const bad = [isZero(aTs) ? '' : 'A행 ' + aTs, isZero(cTs) ? '' : 'C행 ' + cTs].filter(Boolean);
+  stage('chgSvg', 'cg', {
+    app: { title: '자바 값 · 읽는 앱 JVM 서울', min: 4, pill: { t: bad.length ? bad.join(' · ') + ' ×' : '두 행 ✓', k: bad.length ? 'bad' : 'ok' },
+      rows: [...c.url.map((u) => mono(u)), kv('A행', isZero(aTs) ? 'X — 맞아요 ✓' : `X ${aTs} ×`, isZero(aTs) ? 'f-ok' : 'dt-b f-bad'),
+        kv('C행', isZero(cTs) ? 'X — 맞아요 ✓' : `X ${cTs} ×`, isZero(cTs) ? 'f-ok' : 'dt-b f-bad')] },
+    g1: [up('getTimestamp', 40, { c: 'c1' })],
+    drv: { rows: [sx('믿는 시간대: ' + c.belief)] },
+    g2: [up('TIMESTAMP 글자', 40, { c: 'c2' })],
+    db: { title: 'MySQL 서버 · UTC', rows: [qt('읽는 세션 time_zone = ' + c.sess), kv('A행', '(A)로 쓴 X — 서버 순간 +9h', '', VX), kv('C행', '(C)로 쓴 X — 서버 순간 0', '', VX)] },
+    json: OFF('→ 7장'),
+  }, `읽는 설정 ${v}: A행 ${aTs}, C행 ${cTs}`);
+  $('chgNote').textContent = bad.length === 1
+    ? `${bad[0]} — 한 열의 두 행 중 하나는 늘 9시간 틀려요.`
+    : '두 행 모두 맞아요.';
+}
+Kit.seg('#chgSeg', { onChange: drawChg });
+drawChg('A');
+
+/* ── 4장: JPA ── */
+const q4 = Kit.predict('#p4', { answer: '01', note: '#p4n', picked: '좋아요. 아래 단추로 저장해 봐요.' });
+$('jpaShow').addEventListener('click', () => q4.reveal('#r4',
+  '코드는 서울 10:00인데 <code>DATETIME</code>에는 UTC 벽시계 <code>01:00</code>이 적혔어요. 같은 설정의 JDBC <code>setObject</code>에서는 <code>10:00</code>이었어요. 다시 읽으면 <code>equals</code>는 <code>true</code>예요.'));
+const JPA_URL = {
+  A: ['(설정 없음)'], C: ['serverTimezone=UTC'], D: ['connectionTimeZone=SERVER'],
+  J: ['+j hibernate.jdbc.time_zone=UTC'], AS: ["+s sessionVariables=time_zone=+09:00"], JS: ['+j hibernate.jdbc.time_zone=UTC', "+s sessionVariables=time_zone=+09:00"],
+};
+const JPA_BELIEF = {
+  A: 'JVM의 서울 (LOCAL)', C: 'UTC', D: '서버 세션 → UTC', J: 'Calendar UTC로 받은 대로', AS: 'JVM의 서울 (LOCAL)', JS: 'Calendar UTC로 받은 대로',
+};
+function drawJpa(v) {
+  const [name, sess, ldtDt, ldtTs, insTs, odtDt] = M.jpa[v];
+  const tsTxt = (p) => `${p[0]} (${isZero(p[1]) ? '0 ✓' : p[1] + ' ×'})`;
+  stage('jpaSvg', 'jp', {
+    app: { title: '자바 값 · JPA 엔티티 · JVM 서울', min: 4, pill: { t: 'equals ✓', k: 'ok' },
+      rows: [kv('LDT', '10:00 (서울 벽시계)'), kv('Instant', 'X = 01:00Z'), ...JPA_URL[v].map((u) => mono(u))] },
+    g1: [down('Hibernate 6.6 → setTimestamp', 40, { c: 'c1' })],
+    drv: { rows: [sx('LDT도 서울의 순간(Timestamp)으로 받아요'), sx('믿는 시간대: ' + JPA_BELIEF[v])] },
+    g2: [down('글자', 40, { c: 'c2' })],
+    db: { title: 'MySQL 서버 · 세션 ' + (sess === 'SYSTEM' ? 'UTC' : sess), pill: { t: 'LDT→DT ' + ldtDt, k: ldtDt === '10:00' ? 'muted' : 'wait' },
+      rows: [kv('LDT→DT', ldtDt, ldtDt === '10:00' ? '' : 'dt-b f-wait', 100), kv('LDT→TS', tsTxt(ldtTs), isZero(ldtTs[1]) ? '' : 'dt-b f-bad', 100),
+        kv('Instant→TS', tsTxt(insTs), isZero(insTs[1]) ? '' : 'dt-b f-bad', 100), kv('ODT→DT', odtDt, '', 100)] },
+    json: OFF('→ 7장'),
+  }, `JPA ${name}: LocalDateTime 10시가 DATETIME에 ${ldtDt}, TIMESTAMP 순간 ${ldtTs[1]}, Instant ${insTs[1]}`);
+  $('jpaNote').textContent = `${name} — LDT→DATETIME ${ldtDt}. JDBC setObject라면 어느 설정에서도 10:00이었어요. 다시 읽으면 세 타입 모두 equals true.`;
+}
+Kit.seg('#jpaSeg', { onChange: drawJpa });
+drawJpa('C');
+
+/* ── 5장: 오늘 주문 ── */
+const q5 = Kit.predict('#p5', { answer: '0', note: '#p5n', picked: '좋아요. 아래 단추로 세어 봐요.' });
+$('todayShow').addEventListener('click', () => q5.reveal('#r5',
+  '서울 새벽 0시 ~ 8시 주문은 UTC로 전날(12-23 15:10 ~ 23:00)이라 "12-24 0시 이후"에 하나도 없어요. <code>LocalDate.now().atStartOfDay()</code>(JVM 서울 · UTC 모두)도 0건이었어요. 아래 그림에서 시작을 바꿔 봐요.'));
+const WAY = {
+  sqlU: { code: 'created_at >= CURDATE()', note: '세션 time_zone = +00:00', sql: true },
+  sqlK: { code: 'created_at >= CURDATE()', note: '세션 time_zone = +09:00', sql: true },
+  javK: { code: 'LocalDate.now().atStartOfDay()', note: 'JVM 기본 시간대 서울' },
+  javU: { code: 'LocalDate.now().atStartOfDay()', note: 'JVM 기본 시간대 UTC (컨테이너)' },
+  conv: { code: 'atStartOfDay(서울) → UTC 벽시계', note: 'withZoneSameInstant(UTC)' },
+};
+/* 'MM-DD HH:MM' → 12-22 22:00 부터의 시간 */
+const hrs = (s) => { const [md, hm] = s.split(' '); const d = +md.split('-')[1], [h, m] = hm.split(':').map(Number); return (d - 22) * 24 + h + m / 60 - 22; };
+const TX0 = 22, TW = 280, SPAN = 35;
+const xh = (s) => TX0 + (hrs(s) / SPAN) * TW;
+function timeline(tbl, start, got) {
+  return { h: 66, svg: (y) => {
+    const xs = xh(start), ay = y + 30;
+    let s = R(xs, y + 18, TX0 + TW - xs, 24, 'dt-zone', 3) + L(TX0 - 6, ay, TX0 + TW + 4, ay, 'dt-axis');
+    ['12-23 00:00', '12-24 00:00'].forEach((t, k) => {
+      const x = xh(t);
+      s += L(x, ay - 5, x, ay + 5, 'dt-axis') + T(x, y + 58, k ? '12-24 0시' : '12-23 0시', 'dt-s dt-qt', 'middle');
+    });
+    s += L(xs, y + 12, xs, y + 46, 'dt-cut');
+    M.orders.forEach((o) => {
+      const x = xh(o[tbl]), inn = got.includes(o.n);
+      s += inn ? `<circle cx="${x}" cy="${ay}" r="5.5" class="f-c1"/>` : `<circle cx="${x}" cy="${ay}" r="5" class="dt-ring"/>`;
+      s += T(x, y + 12, '#' + o.n, 'dt-s' + (inn ? ' dt-b' : ' dt-qt'), 'middle');
+    });
+    return s;
+  } };
+}
+let sT = null, sN = null, sW = null;
+function drawToday() {
+  if (!sT || !sN || !sW) return;
+  const tbl = sT.value, now = sN.value, way = sW.value, w = WAY[way], d = M.today[now];
+  const [start, kst, utc] = d[way], got = tbl === 'kst' ? kst : utc;
+  const right = got.join() === '3,4,5';
+  const ids = got.length ? ' #' + got.join(',') : '';
+  const startDate = start.split(' ')[0];
+  stage('todaySvg', 'td', {
+    app: { title: '자바 값 · 지금 서울 12-24 ' + (now === '1300' ? '13:00' : '08:30'), min: 3,
+      rows: [mono(w.code, 'dt-b'), qt(w.note), qt('같은 순간의 UTC 벽시계 ' + d.utcNow)] },
+    g1: [down(w.sql ? 'SQL 그대로' : '? = ' + start, 40, { c: 'c1' })],
+    drv: { rows: [w.sql ? qt('CURDATE()는 서버가 계산해요') : sx("? 자리에 '2026-" + start + ":00'")] },
+    g2: [down('WHERE created_at >= …', 40, { c: 'c2' })],
+    db: { title: tbl === 'kst' ? 'orders_kst · 서울 벽시계' : 'orders_utc · UTC 벽시계', pill: { t: `${got.length}건${ids} ${right ? '✓' : '×'}`, k: right ? 'ok' : 'bad' },
+      rows: [mono(w.sql ? `CURDATE() → 2026-${startDate}` : `시작 2026-${start}`, 'dt-b'), timeline(tbl, start, got)] },
+    json: OFF('→ 7장'),
+  }, `${tbl}, 서울 ${now === '1300' ? '13시' : '8시 30분'}, ${w.code}: 시작 ${start}, ${got.length}건`);
+  $('todayNote').textContent = `시작 ${start} · ${got.length}건${ids} — ` + (right ? '서울의 오늘 주문 #3,4,5와 같아요.' : '서울의 오늘 주문은 #3,4,5예요.');
+}
+sT = Kit.seg('#tTbl', { onChange: drawToday });
+sN = Kit.seg('#tNow', { onChange: drawToday });
+sW = Kit.seg('#tWay', { onChange: drawToday });
+drawToday();
+
+/* ── 6장: 소수 초 ── */
+const q6 = Kit.predict('#p6', { answer: 'next', note: '#p6n', picked: '좋아요. 아래 단추로 넣어 봐요.' });
+$('fracShow').addEventListener('click', () => q6.reveal('#r6',
+  '버리지 않고 <b>반올림</b>했어요. 오류도 경고도 없이 12-31 주문이 다음 해 1월 1일 0시로 적혔어요. <code>TIMESTAMP</code>도 같았어요.'));
+let sF = null, sM = null;
+function drawFrac() {
+  if (!sF || !sM) return;
+  const f = sF.value, md = sM.value, [dt, ts] = M.frac[md][f], next = dt.startsWith('2027');
+  stage('fracSvg', 'fr', {
+    app: { rows: [mono(`'2026-12-31 23:59:59.${f}'`, 'dt-b'), qt('SQL 리터럴 · 소수 자리 없는 열 두 개')] },
+    g1: [down('리터럴 그대로', 40, { c: 'c1' })],
+    drv: { rows: [qt('리터럴은 바꾸지 않고 보내요')] },
+    g2: [down('INSERT', 40, { c: 'c2' })],
+    db: { pill: next ? { t: '다음 해로 ×', k: 'bad' } : { t: '12-31에 남아요 ✓', k: 'ok' },
+      rows: [qt('sql_mode ' + (md === 'base' ? '기본값' : '+ TIME_TRUNCATE_FRACTIONAL')), kv('DATETIME', dt, next ? 'dt-b f-bad' : '', 100), kv('TIMESTAMP', ts, next ? 'dt-b f-bad' : '', 100)] },
+    json: OFF('→ 7장'),
+  }, `.${f}, sql_mode ${md === 'base' ? '기본' : 'TIME_TRUNCATE_FRACTIONAL'}: DATETIME ${dt}`);
+  $('fracNote').textContent = md === 'base'
+    ? (next ? `.${f} — .5부터 올려요. 다음 해 1월 1일 0시예요.` : `.${f} — 반올림해도 23:59:59예요.`)
+    : `.${f} — TIME_TRUNCATE_FRACTIONAL이면 남는 자리를 버려요.`;
+}
+sF = Kit.seg('#fSeg', { onChange: drawFrac });
+sM = Kit.seg('#mSeg', { onChange: drawFrac });
+drawFrac();
+
+const med = (a) => [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)];
+const rng = (a) => (Math.min(...a) === Math.max(...a) ? num(a[0]) : `${num(Math.min(...a))} ~ ${num(Math.max(...a))}`) + ' / 1,000';
+Kit.bars('#eqBars', [['dt0', 'DATETIME', '0자리'], ['dt3', 'DATETIME(3)', '밀리초'], ['dt6', 'DATETIME(6)', '마이크로초']].map(([k, label, sub]) => {
+  const a = M.eq[k];
+  return { label, sub, value: med(a), lo: Math.min(...a), hi: Math.max(...a), text: rng(a), color: k === 'dt6' ? 'ok' : 'c1', hl: k === 'dt6' };
+}), { max: 1000 });
+
+function drawNano(v) {
+  const d = M.nano[v];
+  stage('nanoSvg', 'nn', {
+    app: { pill: d.eq ? { t: 'equals true ✓', k: 'ok' } : { t: 'equals false ×', k: 'bad' }, min: 3,
+      rows: [kv('넣은 값', d.put, 'dt-b'), kv('읽은 값', d.got, d.eq ? '' : 'dt-b f-bad'), qt(v === 'raw' ? 'LocalDateTime · 나노초 9자리' : 'truncatedTo(ChronoUnit.MICROS) 뒤')] },
+    g1: [down('setObject', 40, { c: 'c1' }), up('getObject', 176, { c: 'c1' })],
+    drv: { rows: [sx(v === 'raw' ? '나노초를 마이크로초로 반올림해요' : '자를 것이 없어요'), mono(d.sent, 'dt-b')] },
+    g2: [down('INSERT', 40, { c: 'c2' }), up('SELECT', 176, { c: 'c2' })],
+    db: { rows: [kv('DATETIME(6)', d.got, '', 100)] },
+    json: OFF('→ 7장'),
+  }, `${v === 'raw' ? '그대로' : 'truncatedTo 뒤'}: 넣은 값 ${d.put}, 읽은 값 ${d.got}, equals ${d.eq}`);
+  $('nanoNote').textContent = d.eq ? '열의 자릿수(6)에 맞춰 잘라 넣으면 읽은 값이 같아요.' : '.123456789가 .123457로 올라갔어요. 넣은 값과 읽은 값이 달라요.';
+}
+Kit.seg('#nSeg', { onChange: drawNano });
+drawNano('raw');
+
+/* ── 7장: JSON (Boot 기본 매퍼 (a)) ── */
+const TYPES = ['LDT', 'Instant', 'ODT', 'ZDT'];
+stage('jsonSvg', 'js', {
+  app: { title: '자바 값 · JVM 서울', rows: [kv('LDT', '10:00 (서울 벽시계)'), qt('Instant · ODT · ZDT = 같은 순간 X')] },
+  drv: OFF('안 거쳐요'), db: OFF('안 거쳐요'),
+  g3: [down('writeValueAsString', 40)],
+  json: { title: 'JSON · Boot 기본 매퍼', pill: { t: 'LDT만 오프셋 없음', k: 'wait' },
+    rows: TYPES.map((k) => kv(k === 'LDT' ? 'LDT ×' : k, M.json.a[k], k === 'LDT' ? 'dt-b f-wait' : '', VX, k === 'LDT' ? 'dt-b f-wait' : '')) },
+}, `Boot 기본 매퍼: LDT ${M.json.a.LDT}, Instant ${M.json.a.Instant}, ODT ${M.json.a.ODT}`);
+
+const q7 = Kit.predict('#p7', { answer: 'ex', note: '#p7n', picked: '좋아요. 아래 단추로 읽어 봐요.' });
+$('readShow').addEventListener('click', () => q7.reveal('#r7',
+  '오프셋 없는 글자는 순간 타입으로 못 읽었어요. <code>Instant</code> · <code>OffsetDateTime</code> · <code>ZonedDateTime</code> 셋 다 예외예요. 서버가 <code>LocalDateTime</code>으로 보낸 응답을 받는 쪽이 순간 타입으로 받으려 하면 여기서 실패해요.'));
+function drawRead(str) {
+  const d = M.read[str].a;
+  const n = TYPES.filter((k) => d[k] === '예외').length;
+  stage('readSvg', 'rd', {
+    app: { title: '자바 값 · 읽은 결과', pill: { t: `예외 ${n}개 ×`, k: 'bad' },
+      rows: TYPES.map((k) => kv(k, d[k] === '예외' ? '× InvalidFormatException' : d[k], d[k] === '예외' ? 'dt-b f-bad' : '')) },
+    drv: OFF('안 거쳐요'), db: OFF('안 거쳐요'),
+    g3: [up('readValue', 40)],
+    json: { title: 'JSON · Boot 기본 매퍼', rows: [mono(str === 'off' ? '"2026-12-24T10:00:00+09:00"' : '"2026-12-24T10:00:00"', 'dt-b')] },
+  }, `${str === 'off' ? '오프셋 있는' : '오프셋 없는'} 글자를 읽으면: LDT ${d.LDT}, Instant ${d.Instant}`);
+  $('readNote').textContent = str === 'off'
+    ? '이번엔 LDT가 예외예요. 순간 타입 셋은 같은 순간 X로 읽혔어요(Boot 기본 매퍼는 UTC로 옮겨 01:00Z로 보여요).'
+    : 'LDT만 읽혔어요. 순간 타입 셋은 예외예요.';
+}
+Kit.seg('#rStr', { onChange: drawRead });
+drawRead('none');
+
+$('cliRows').innerHTML = M.client.map(([z, a, b]) => `<tr><td>${z.replace('/', '/<wbr>')}</td><td class="r">${isZero(a) ? '0' : '<b class="bad">' + a + ' ×</b>'}</td><td class="r">${b}</td></tr>`).join('');
+
+/* ── 원본 표 ── */
+(function raw() {
+  const t = (head, rows, ra = 1) => '<table><thead><tr>' + head.map((h, i) => `<th${i >= ra ? ' class="r"' : ''}>${h}</th>`).join('')
+    + '</tr></thead><tbody>' + rows.map((r) => '<tr>' + r.map((c, i) => `<td${i >= ra ? ' class="r"' : ''}>${c}</td>`).join('') + '</tr>').join('') + '</tbody></table>';
+  const cmbHead = ['설정', '세션 tz', 'TS:서버', 'TS:서울앱', 'TS:UTC앱', 'DT값', 'DT:서울앱', 'DT:UTC앱', 'LDT→TS'];
+  const cmbRows = (o) => Object.keys(o).map((k) => [`(${k})`, ...o[k]]);
+  const tw = (way) => ({ sqlU: 'SQL CURDATE() · 세션 +00:00', sqlK: 'SQL CURDATE() · 세션 +09:00', javK: '자바 LocalDate.now() · JVM 서울', javU: '자바 LocalDate.now() · JVM UTC', conv: '자바 서울 자정 → UTC 벽시계' })[way];
+  const todayRows = (now) => Object.keys(WAY).map((w) => { const [s, k, u] = M.today[now][w]; return [tw(w), s, `${k.length}건 #${k.join(',')}`, u.length ? `${u.length}건 #${u.join(',')}` : '0건']; });
+  $('rawTables').innerHTML =
+    '<p class="small">3장 — UTC 서버 (runbook ④). 숫자는 "그 순간 − X", DT값은 <code>DATETIME</code>에 적힌 시각, LDT→TS는 <code>LocalDateTime</code> 10:00을 넣은 <code>TIMESTAMP</code>의 서버 순간. 본문에서 뺀 (B) <code>serverTimezone=Asia/Seoul</code> · (F) <code>serverTimezone=UTC&amp;preserveInstants=false</code>도 여기 있어요. 3회 같음</p>'
+    + t(cmbHead, cmbRows(M.cmbUtc))
+    + '<p class="small">3장 — 서울 서버 <code>--dt.server=+09:00</code> (runbook ④ 아래). 3회 같음</p>'
+    + t(cmbHead, cmbRows(M.cmbKst))
+    + '<p class="small">3장 — 설정을 바꾸면 (runbook ⑨ (1)). (A) · (C)로 쓴 행을 읽는 설정의 서울 JVM 앱이 <code>getTimestamp</code>로 읽은 순간 − X. 3회 같음</p>'
+    + t(['읽는 설정', 'A행 TS', 'A행 DT', 'C행 TS', 'C행 DT'], ['A', 'As', 'B', 'C', 'D', 'E'].map((k) => [k === 'As' ? '(A)+s' : `(${k})`, ...M.chg[k]]))
+    + '<p class="small">4장 — JPA(Hibernate 6.6.53) · 서울 JVM · UTC 서버 (runbook ⑩). <code>TIMESTAMP</code>는 UTC 세션으로 읽은 글자(서버 순간 − X). 다시 읽어 <code>equals</code>는 여섯 모두 true. 3회 같음</p>'
+    + t(['설정', 'LDT→DT', 'LDT→TS', 'Instant→TS', 'ODT→DT'], Object.keys(M.jpa).map((k) => { const r = M.jpa[k]; return [r[0], r[2], `${r[3][0]} (${r[3][1]})`, `${r[4][0]} (${r[4][1]})`, r[5]]; }))
+    + '<p class="small">5장 — 지금 = 서울 12-24 08:30 (UTC 12-23 23:30) · runbook ⑤ · 3회 같음</p>'
+    + t(['시작을 정하는 법', '시작', 'orders_kst', 'orders_utc'], todayRows('0830'))
+    + '<p class="small">5장 — 지금 = 서울 12-24 13:00 (UTC 12-24 04:00)</p>'
+    + t(['시작을 정하는 법', '시작', 'orders_kst', 'orders_utc'], todayRows('1300'))
+    + '<p class="small">6장 — <code>LocalDateTime.now()</code> 1,000개를 넣고 다시 읽어 <code>equals</code>, 명령 3번 × 3회 (runbook ⑥ (4))</p>'
+    + t(['열', '9회'], [['DATETIME', M.eq.dt0.join(' · ')], ['DATETIME(3)', M.eq.dt3.join(' · ')], ['DATETIME(6)', M.eq.dt6.map(num).join(' · ')]])
+    + '<p class="small">1장 — UTC 쪽 값 − 서울 쪽 값, 예열 1회 뒤 3회 (runbook ① (1)). 두 번 찍는 사이의 경과가 섞여요</p>'
+    + t(['회', 'Instant', 'LDT', 'Zoned 순간'], M.now.diff.map((r, i) => [i + 1, r[0], r[1], r[2]]));
+})();
+</script>
+</body>
+</html>

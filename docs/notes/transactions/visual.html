@@ -75,7 +75,7 @@
   <figcaption>스레드 둘이 같은 행을 고치는 순서예요. 시간은 눈금 없이 순서만 그렸어요. <span class="tag fig">그림</span></figcaption>
 </figure>
 <p>읽고 → 계산하고 → 써요. 그 사이에 남이 끼면 남이 쓴 값을 덮어써요. 이걸 <b>갱신 분실</b>(lost update)이라고 해요.</p>
-<p>JPA의 변경 감지(<code>stock.decrease()</code> 뒤 커밋)가 정확히 이 모양이에요. 커밋할 때 <code>UPDATE … SET quantity = 99</code>처럼 <span class="mark">계산 결과를 그대로</span> 쓰거든요. 그래서 실무에서 가장 흔한 동시성 버그입니다.</p>
+<p>JPA의 변경 감지(<code>stock.decrease()</code> 뒤 커밋)가 정확히 이 모양이에요. 커밋할 때 <code>UPDATE … SET quantity = 99</code>처럼 <span class="mark">계산 결과를 그대로</span> 쓰거든요. 그래서 실무에서 가장 흔한 동시성 버그예요.</p>
 <details>
   <summary>실험 조건과 코드</summary>
   <p>재고 행 하나에 주문 100건을 스레드 32개로 동시에 보냈어요(<code>./gradlew -q txLab -Pscenario=stock</code>, H2 인메모리). 재고를 50개로 줄이면 주문 100건이 <b>다 팔렸어요</b>(판매 100 · 남음 33, 초과 판매). 돌릴 때마다 숫자는 달라지지만 "안 맞는다"는 모양은 같아요.</p>
@@ -499,7 +499,7 @@ public boolean naive(long id) {
 <ul class="take">
   <li><b>읽고 → 계산하고 → 쓰면, 동시에 돌 때 덮어써요.</b> 격리 수준 기본값으로는 안 막혀요(MySQL REPEATABLE READ에서 최종 80).</li>
   <li><b>정확성은 DB 도구로 지켜요.</b> 원자적 UPDATE · FOR UPDATE · @Version · 유니크 제약. <code>synchronized</code>는 트랜잭션과 엇갈려요.</li>
-  <li><b><code>@Transactional</code>은 프록시이고, 트랜잭션은 커넥션입니다.</b> 체크 예외 · 자기 호출 · 삼킨 예외에서 빗나가고, 길어지면 풀이 바닥나요.</li>
+  <li><b><code>@Transactional</code>은 프록시이고, 트랜잭션은 커넥션이에요.</b> 체크 예외 · 자기 호출 · 삼킨 예외에서 빗나가고, 길어지면 풀이 바닥나요.</li>
 </ul>
 <details>
   <summary>실측 원본 표</summary>

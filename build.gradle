@@ -775,6 +775,78 @@ tasks.register('mbLab', JavaExec) {
 }
 
 // ---------------------------------------------------------------------------
+// docs/notes/datetime: 시각이 9시간 어긋날 때 — JVM 시간대 · DATETIME과 TIMESTAMP · 드라이버 · JSON
+// 평범한 JDBC + MySQL 드라이버 + Boot 기본 Jackson (+ jpa 시나리오의 Hibernate) 만 쓴다. 이미 받아 둔 jar 만 쓴다(새 다운로드 없음).
+// 받아 둔 mysql:8.0 이미지로 dt-lab-mysql(127.0.0.1:18309)을 띄운다 (docker 필요, json · now 는 필요 없음).
+// ---------------------------------------------------------------------------
+sourceSets {
+	dt // src/dt/java
+}
+
+dependencies {
+	dtImplementation 'org.springframework.boot:spring-boot-starter-json'
+	// 4-5 jpa 시나리오: 메인과 같은 버전(Boot 가 정함)의 Hibernate. 이미 받아 둔 jar 다
+	dtImplementation 'org.hibernate.orm:hibernate-core'
+	dtRuntimeOnly 'com.mysql:mysql-connector-j'
+}
+
+//   ./gradlew -q dtLab -Pscenario=now   (now · column · driver · combo · jpa · change · today · frac · json · down)
+tasks.register('dtLab', JavaExec) {
+	group = 'notes'
+	description = 'docs/notes/datetime 의 실험을 실행한다 (-Pscenario=...)'
+	classpath = sourceSets.dt.runtimeClasspath
+	mainClass = 'com.example.demo.notes.dt.DtLab'
+	javaLauncher = javaToolchains.launcherFor(java.toolchain)
+	args "--dt.scenario=${providers.gradleProperty('scenario').getOrElse('now')}"
+	// JVM 기본 시간대: -Ptz=UTC 면 -Duser.timezone=UTC 로 띄운다(맥의 시스템 설정은 건드리지 않는다)
+	if (project.hasProperty('tz')) {
+		jvmArgs "-Duser.timezone=${project.property('tz')}"
+	}
+	// 그 밖의 설정: -Pargs='--dt.reps=3' (공백으로 여럿)
+	if (project.hasProperty('args')) {
+		args project.property('args').toString().trim().split(/\s+/)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// docs/notes/error-response: 예외가 HTTP 응답이 될 때 — 기본 /error · @Valid · @RestControllerAdvice · ProblemDetail
+// 2026-12-25에 이 실험 때문에 spring-boot-starter-validation(버전은 Spring Boot가 관리)을 새로 받았다.
+// Bean Validation(@Valid · @NotBlank · @Email · @Min)의 표준 API(jakarta.validation-api)와
+// 구현체(hibernate-validator)를 끌어온다. 이 소스 세트(src/err)에만 넣는다.
+// 그 밖의 jar(web · jdbc · h2 · spring-test · security)는 이미 받아 둔 것이다.
+// security 는 sec 소스 세트가 받아 둔 spring-boot-starter-security 를 그대로 쓰고, -Pscenario=sec 에서만 켠다
+// (나머지 시나리오는 ErrLab 이 보안 자동 설정을 끈다).
+// 실험 서버는 127.0.0.1의 빈 포트(server.port=0)에 뜬다 (8080은 쓰지 않는다).
+//   ./gradlew -q errLab -Pscenario=basic
+//   (basic · mock · valid · advice · handler · problem · order · outside · async · tx · log · sec)
+// ---------------------------------------------------------------------------
+sourceSets {
+	err // src/err/java
+}
+
+dependencies {
+	errImplementation 'org.springframework.boot:spring-boot-starter-web'
+	errImplementation 'org.springframework.boot:spring-boot-starter-validation'
+	errImplementation 'org.springframework.boot:spring-boot-starter-jdbc'
+	errImplementation 'org.springframework:spring-test'   // MockMvc 와 실제 서버 비교(2-4절)
+	errImplementation 'org.springframework.boot:spring-boot-starter-security'   // -Pscenario=sec (4-1 · 5-1절)
+	errRuntimeOnly 'com.h2database:h2'
+}
+
+tasks.register('errLab', JavaExec) {
+	group = 'notes'
+	description = 'docs/notes/error-response 의 실험을 실행한다 (-Pscenario=...)'
+	classpath = sourceSets.err.runtimeClasspath
+	mainClass = 'com.example.demo.notes.err.ErrLab'
+	javaLauncher = javaToolchains.launcherFor(java.toolchain)
+	args "--err.scenario=${providers.gradleProperty('scenario').getOrElse('basic')}"
+	// 그 밖의 앱 설정: -Pargs='--server.error.include-message=always' (공백으로 여럿)
+	if (project.hasProperty('args')) {
+		args project.property('args').toString().trim().split(/\s+/)
+	}
+}
+
+// ---------------------------------------------------------------------------
 // docs/notes/paging: 페이지를 넘길수록 느려질 때 — OFFSET · keyset · 중복과 누락 · COUNT
 // 새 다운로드 없음. 메인이 이미 쓰는 spring-boot-starter-data-jpa · MySQL 드라이버를 같은 버전으로 이 소스 세트(src/page)에만 둔다.
 // 받아 둔 mysql:8.0 이미지로 page-lab-mysql(127.0.0.1:18310)을 띄운다 (docker 필요).
