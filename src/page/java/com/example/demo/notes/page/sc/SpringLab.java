@@ -27,17 +27,19 @@ public final class SpringLab {
     }
 
     static Pageable newest(int page, int size) {
-        return PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt"));
+        return PageRequest.of(page, size, Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id")));
     }
 
     public static void run(int reps) {
         try (ConfigurableApplicationContext ctx = PageApp.start()) {
             PostRepository repo = ctx.getBean(PostRepository.class);
+            System.out.println();
+            System.out.println("정렬 = Sort.by(Sort.Order.desc(\"createdAt\"), Sort.Order.desc(\"id\"))");
             repo.findByBoardId(1, newest(0, 20)); // 예열: Hibernate 가 쿼리를 처음 만드는 일을 빼려고
 
-            one("(1) Page — findByBoardId(1, PageRequest.of(0, 20, createdAt DESC))",
+            one("(1) Page — findByBoardId(1, PageRequest.of(0, 20, 정렬))",
                     () -> repo.findByBoardId(1, newest(0, 20)));
-            one("(2) Slice — findSliceByBoardId(1, PageRequest.of(0, 20, createdAt DESC))",
+            one("(2) Slice — findSliceByBoardId(1, PageRequest.of(0, 20, 정렬))",
                     () -> repo.findSliceByBoardId(1, newest(0, 20)));
             one("(3) Page, 마지막 페이지가 덜 찼을 때 — 게시판 5(1000행), PageRequest.of(33, 30)",
                     () -> repo.findByBoardId(5, newest(33, 30)));

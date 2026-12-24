@@ -77,6 +77,27 @@ public final class KeysetLab {
             }
 
             System.out.println();
+            System.out.println("## 다른 꼴 둘 (n=100000 자리 커서)");
+            cur = cursor(c, 100_000);
+            System.out.println("커서: created_at=" + cur[0] + ", id=" + cur[1] + ". 게시판 1에서 같은 초의 id: "
+                    + Q.ids(c, "SELECT id FROM posts WHERE board_id = 1 AND created_at = '" + cur[0]
+                            + "' ORDER BY id DESC"));
+            var expect100k = Q.ids(c, OffsetLab.byBoard(100_000));
+            String[][] more = {
+                    {"D", HEAD + "(board_id, created_at, id) < (1, '" + cur[0] + "', " + cur[1] + ")" + TAIL,
+                            "D: 인덱스 앞 열까지 넣은 행 생성자 (board_id, created_at, id) < (1, ?, ?)"},
+                    {"W", HEAD + "created_at < '" + cur[0] + "'" + TAIL, "W: created_at < ? 만 (id 를 뺀 커서)"}};
+            for (String[] f : more) {
+                System.out.println(f[2]);
+                String[] e = Q.explain(c, f[1]).get(0).split(" \\| ");
+                var got = Q.ids(c, f[1]);
+                var missing = expect100k.stream().filter(id -> !got.contains(id)).toList();
+                System.out.println("   type=" + e[1] + " · OFFSET과 같나 " + (got.equals(expect100k) ? "같다" : "다르다")
+                        + (missing.isEmpty() ? "" : " (빠진 id " + missing + ")") + " · 읽은 행 "
+                        + Q.handlerLine(c, f[1]));
+            }
+
+            System.out.println();
             System.out.println("## PK 순서의 keyset: SELECT * FROM posts WHERE id > ? ORDER BY id LIMIT 20");
             System.out.println(Text.l("n", 8) + Text.l("ms (예열 뒤 " + reps + "회)", 20) + Text.l("OFFSET과 같나", 14)
                     + "읽은 행");

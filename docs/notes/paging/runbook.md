@@ -1,6 +1,6 @@
 # 페이지를 넘길수록 느려질 때 — 런북
 
-[concept.md](concept.md)의 실험을 돌리는 절차와, 2026-12-25 00:09 ~ 00:29에 이 맥에서 얻은 출력이다. 시간 값은 기계와 그날의 부하에 따라 달라진다. **모양**을 본다. 읽은 행이 `n + 20`인가 20인가, 계획이 `ref`인가 `range`인가, 중복이 0인가.
+[concept.md](concept.md)의 실험을 돌리는 절차와, 2026-12-25 00:09 ~ 00:29에 이 맥에서 얻은 출력이다. 검토를 반영하며 deferred · keyset · ties · count · spring을 고쳐 01:46 ~ 01:53에 다시 돌렸고, 그 출력으로 바꿨다. 시간 값은 기계와 그날의 부하에 따라 달라진다. **모양**을 본다. 읽은 행이 `n + 20`인가 20인가, 계획이 `ref`인가 `range`인가, 중복이 0인가.
 
 ## 목차
 
@@ -154,23 +154,23 @@ n       ms (예열 뒤 3회)        읽은 행(Handler_read_*)
 
 ## ③ 지연 조인 — deferred
 
-concept 4절. 두 번 돌렸다. 아래는 두 번째(00:28)다. 첫 번째(00:10)는 보조 인덱스 순서가 2.1 ~ 2.6 · 4.8 ~ 5.2 · 28.8 ~ 29.2 · 82.7 ~ 83.4 · 137 ~ 154 · 161 ~ 170ms, PK 순서가 1.3 ~ 1.4 · 2.9 ~ 3.0 · 18.7 ~ 19.9 · 85.2 ~ 87.4 · 170 ~ 180ms였다. 읽은 행은 두 번 다 같았다.
+concept 4절. 검토를 반영해 안쪽 `ORDER BY`에 `id DESC`를 더하고 (3) SELECT 목록 비교를 넣은 뒤 두 번 돌렸다(01:47 · 01:52). 아래는 두 번째다. 첫 번째(01:47)는 시간이 흔들렸다(59만 172 ~ 225ms, PK 99만 196 ~ 299ms, `*` 349 ~ 396ms). 읽은 행 · "같다" 판정은 두 번 다 같았다. 고치기 전(00:10 · 00:28, 안쪽 `ORDER BY created_at DESC`만)에도 읽은 행과 결과 id는 같았고, 시간은 59만에서 161 ~ 179ms, PK 99만에서 169 ~ 180ms였다.
 
 ```text
-# pageLab deferred · 2026-12-25 00:28:48
+# pageLab deferred · 2026-12-25 01:52:09
 # MySQL 8.0.46 · Connector/J 9.7.0 · JDK 21 · 반복 3회(예열 1회 뒤)
 
 ## (1) 보조 인덱스 순서 — 3절 (2)를 지연 조인으로
 SELECT p.* FROM posts p JOIN (SELECT id FROM posts WHERE board_id = 1 ORDER BY
-  created_at DESC LIMIT 20 OFFSET n) t ON t.id = p.id ORDER BY p.created_at
-  DESC, p.id DESC
+  created_at DESC, id DESC LIMIT 20 OFFSET n) t ON t.id = p.id ORDER BY
+  p.created_at DESC, p.id DESC
 n       ms (예열 뒤 3회)      3절과 같나  읽은 행(Handler_read_*)
-0       2.4 / 2.4 / 2.0       같다        key=21 prev=19 rnd_next=21
-10000   5.0 / 5.0 / 5.0       같다        key=21 prev=10019 rnd_next=21
-100000  29.6 / 30.8 / 29.8    같다        key=21 prev=100019 rnd_next=21
-300000  84.8 / 94.9 / 82.8    같다        key=21 prev=300019 rnd_next=21
-500000  138 / 173 / 140       같다        key=21 prev=500019 rnd_next=21
-590000  179 / 164 / 175       같다        key=21 prev=590019 rnd_next=21
+0       2.5 / 2.2 / 2.0       같다        key=21 prev=19 rnd_next=21
+10000   5.2 / 4.6 / 4.6       같다        key=21 prev=10019 rnd_next=21
+100000  29.2 / 29.6 / 30.4    같다        key=21 prev=100019 rnd_next=21
+300000  84.0 / 83.9 / 84.7    같다        key=21 prev=300019 rnd_next=21
+500000  139 / 139 / 141       같다        key=21 prev=500019 rnd_next=21
+590000  163 / 163 / 163       같다        key=21 prev=590019 rnd_next=21
 계획(n=100000, EXPLAIN table | type | key | rows | Extra):
   <derived2> | ALL | null | 100020 | Using temporary; Using filesort
   p | eq_ref | PRIMARY | 1 | null
@@ -192,25 +192,44 @@ EXPLAIN ANALYZE(n=100000, 시간 칸은 지움):
 SELECT p.* FROM posts p JOIN (SELECT id FROM posts ORDER BY id LIMIT 20 OFFSET
   n) t ON t.id = p.id ORDER BY p.id
 n       ms (예열 뒤 3회)      3절과 같나  읽은 행(Handler_read_*)
-0       1.8 / 1.9 / 1.5       같다        first=1 key=21 next=19 rnd_next=21
-10000   3.0 / 2.9 / 2.9       같다        first=1 key=21 next=10019 rnd_next=21
-100000  19.4 / 18.8 / 19.0    같다        first=1 key=21 next=100019 rnd_next=21
-500000  85.4 / 86.4 / 88.2    같다        first=1 key=21 next=500019 rnd_next=21
-990000  180 / 177 / 169       같다        first=1 key=21 next=990019 rnd_next=21
+0       1.6 / 1.5 / 1.5       같다        first=1 key=21 next=19 rnd_next=21
+10000   3.1 / 3.2 / 3.0       같다        first=1 key=21 next=10019 rnd_next=21
+100000  19.7 / 19.2 / 19.1    같다        first=1 key=21 next=100019 rnd_next=21
+500000  87.6 / 90.6 / 87.5    같다        first=1 key=21 next=500019 rnd_next=21
+990000  177 / 166 / 164       같다        first=1 key=21 next=990019 rnd_next=21
 계획(n=100000):
   <derived2> | ALL | null | 100020 | Using temporary; Using filesort
   p | eq_ref | PRIMARY | 1 | null
   posts | index | PRIMARY | 100020 | Using index
+
+## (3) 안쪽 SELECT 목록만 바꾸면 — SELECT <목록> FROM posts ORDER BY id LIMIT
+    20 OFFSET 990000
+(읽은 행은 모두 같다: 테이블을 PK 순서로 99만 20행)
+SELECT 목록                           ms (예열 뒤 3회)
+*                                     324 / 328 / 327
+id                                    173 / 167 / 207
+id, content                           212 / 211 / 213
+id, title, content                    235 / 238 / 237
+id, board_id, author_id, created_at   270 / 269 / 268
 ```
 
-`rnd_next=21`은 안쪽 결과(20행)를 담은 임시 테이블을 읽은 것이다. 계획의 `Using temporary; Using filesort`는 그 20행을 바깥 `ORDER BY`로 다시 정렬한 것이라 값이 작다.
+`rnd_next=21`은 안쪽 결과(20행)를 담은 임시 테이블을 읽은 것이다(20행 + 끝 확인 1). 계획의 `Using temporary; Using filesort`는 그 20행을 바깥 `ORDER BY`로 다시 정렬한 것이라 값이 작다.
+
+`IN`으로 쓴 지연 조인은 MySQL이 받지 않는다(01:50, 클라이언트로 직접).
+
+```text
+SELECT p.id FROM posts p WHERE p.id IN (SELECT id FROM posts
+ WHERE board_id = 1 ORDER BY created_at DESC, id DESC LIMIT 20 OFFSET 100)
+ERROR 1235 (42000) at line 1: This version of MySQL doesn't yet support
+'LIMIT & IN/ALL/ANY/SOME subquery'
+```
 
 ## ④ keyset — keyset
 
-concept 5절. 커서는 실험이 미리 구한다(`OFFSET n - 1`의 한 행). 그 구하는 쿼리는 재지 않는다.
+concept 5절. 커서는 실험이 미리 구한다(`OFFSET n - 1`의 한 행). 그 구하는 쿼리는 재지 않는다. 검토를 반영해 끝에 D · W 두 꼴을 더한 뒤 01:51에 다시 돌렸다. 첫 실행(00:11)과 읽은 행 · 계획 · 판정이 같았다. 시간은 A 59만이 974 ~ 976ms(첫 실행) · 987 ~ 1009ms(이번), B · C는 1.2 ~ 2.4ms 안이었다.
 
 ```text
-# pageLab keyset · 2026-12-25 00:11:32
+# pageLab keyset · 2026-12-25 01:51:19
 # MySQL 8.0.46 · Connector/J 9.7.0 · JDK 21 · 반복 3회(예열 1회 뒤)
 
 ## 세 가지 꼴 (커서 = 앞 페이지 마지막 행의 created_at, id)
@@ -231,18 +250,18 @@ C posts | range | idx_board_created | 493261 | Using index condition; Backward
 
 ## n 자리마다 (OFFSET n 과 같은 20행을 keyset 으로)
 n       꼴  ms (예열 뒤 3회)    OFFSET과 같나 읽은 행
-10000   A   15.7 / 15.3 / 15.5  같다          key=1 prev=10019
-10000   B   1.7 / 1.6 / 1.7     같다          key=2 prev=19
-10000   C   1.7 / 1.5 / 1.4     같다          key=1 prev=19
-100000  A   137 / 135 / 130     같다          key=1 prev=100019
-100000  B   1.9 / 1.9 / 1.8     같다          key=2 prev=19
-100000  C   1.5 / 1.3 / 1.3     같다          key=1 prev=19
-500000  A   795 / 832 / 793     같다          key=1 prev=500019
-500000  B   2.1 / 1.5 / 1.8     같다          key=2 prev=19
-500000  C   1.4 / 1.4 / 2.1     같다          key=1 prev=19
-590000  A   975 / 976 / 974     같다          key=1 prev=590019
-590000  B   1.6 / 1.7 / 1.5     같다          key=2 prev=19
-590000  C   1.4 / 1.4 / 1.3     같다          key=1 prev=19
+10000   A   15.9 / 15.4 / 15.0  같다          key=1 prev=10019
+10000   B   2.4 / 1.6 / 1.7     같다          key=2 prev=19
+10000   C   1.6 / 1.6 / 1.5     같다          key=1 prev=19
+100000  A   135 / 137 / 135     같다          key=1 prev=100019
+100000  B   1.8 / 1.6 / 1.4     같다          key=2 prev=19
+100000  C   1.4 / 1.3 / 1.3     같다          key=1 prev=19
+500000  A   798 / 795 / 801     같다          key=1 prev=500019
+500000  B   1.4 / 1.2 / 1.2     같다          key=2 prev=19
+500000  C   1.2 / 1.2 / 1.3     같다          key=1 prev=19
+590000  A   987 / 1009 / 1000   같다          key=1 prev=590019
+590000  B   1.4 / 1.3 / 1.3     같다          key=2 prev=19
+590000  C   1.3 / 1.2 / 1.2     같다          key=1 prev=19
 
 ## EXPLAIN ANALYZE (n=500000 자리, 시간 칸은 지움)
 -- A
@@ -269,67 +288,89 @@ n       꼴  ms (예열 뒤 3회)    OFFSET과 같나 읽은 행
         TIMESTAMP'2026-01-01 04:37:47') or (posts.id < 166673)))  (rows=20
         loops=1)
 
+## 다른 꼴 둘 (n=100000 자리 커서)
+커서: created_at=2026-01-01 23:08:53.000000, id=833339. 게시판 1에서 같은 초의
+    id: [833340, 833339, 833333, 833332, 833331]
+D: 인덱스 앞 열까지 넣은 행 생성자 (board_id, created_at, id) < (1, ?, ?)
+   type=ref · OFFSET과 같나 같다 · 읽은 행 key=1 prev=100019
+W: created_at < ? 만 (id 를 뺀 커서)
+   type=range · OFFSET과 같나 다르다 (빠진 id [833333, 833332, 833331]) · 읽은
+       행 key=1 prev=19
+
 ## PK 순서의 keyset: SELECT * FROM posts WHERE id > ? ORDER BY id LIMIT 20
 n       ms (예열 뒤 3회)    OFFSET과 같나 읽은 행
-10000   1.3 / 1.3 / 1.3     같다          key=1 next=19
-100000  1.3 / 1.2 / 1.8     같다          key=1 next=19
-500000  1.1 / 1.0 / 1.1     같다          key=1 next=19
-990000  7.0 / 1.3 / 1.0     같다          key=1 next=19
+10000   1.0 / 1.0 / 1.0     같다          key=1 next=19
+100000  1.4 / 1.5 / 1.1     같다          key=1 next=19
+500000  1.4 / 1.5 / 1.2     같다          key=1 next=19
+990000  1.6 / 1.2 / 1.1     같다          key=1 next=19
 ```
 
 ## ⑤ 동률과 중복 — ties
 
-concept 6절. 약 3분 16초. 인덱스를 못 쓰는 계획은 페이지마다 100만 행을 읽어 정렬한다.
+concept 6절. 약 3분 31초. 인덱스 순서로 못 읽는 계획은 페이지마다 90만 ~ 100만 행을 읽어 정렬한다. 검토를 반영해 `IGNORE INDEX`로 계획을 바꾸던 경우를 `board_id IN (1, 2)`로 바꾸고, 같은 `OFFSET + LIMIT` 비교와 트레이스 표를 더한 뒤 01:46에 돌렸다.
 
 ```text
-# pageLab ties · 2026-12-25 00:20:24
+# pageLab ties · 2026-12-25 01:46:46
 # MySQL 8.0.46 · Connector/J 9.7.0 · JDK 21 · 반복 3회(예열 1회 뒤)
 
 ## 쿼리 꼴: SELECT * FROM posts [WHERE …] ORDER BY … LIMIT size OFFSET k
 앞 1000행을 size 씩 넘기며 id 를 모은다(size 20 이면 50페이지).
 
 ## 계획 (size=20, k=20, EXPLAIN type | key | Extra)
-게시판 1, created_at 만     ref | idx_board_created | Backward index scan
-게시판 1, 인덱스 끔         ALL | null | Using where; Using filesort
-게시판 1, 인덱스 끔, + id   ALL | null | Using where; Using filesort
+IN (1), created_at 만       ref | idx_board_created | Backward index scan
+IN (1, 2), created_at 만    ALL | null | Using where; Using filesort
+IN (1, 2), + id             ALL | null | Using where; Using filesort
 전체, created_at 만         ALL | null | Using filesort
 전체, + id                  ALL | null | Using filesort
 
 ## 중복 · 누락 (앞 1000행 기준)
 계획                        size  중복  누락  예
-게시판 1, created_at 만     10    0     0     
-게시판 1, created_at 만     20    0     0     
-게시판 1, created_at 만     50    0     0     
-게시판 1, 인덱스 끔         10    13    15    id 999686 → [19, 20]페이지
-게시판 1, 인덱스 끔         20    5     7     id 999701 → [9, 10]페이지
-게시판 1, 인덱스 끔         50    2     4     id 999834 → [2, 3]페이지
-게시판 1, 인덱스 끔, + id   20    0     0     
+IN (1), created_at 만       10    0     0     
+IN (1), created_at 만       20    0     0     
+IN (1), created_at 만       50    0     0     
+IN (1, 2), created_at 만    10    41    41    id 999647 → [32, 33]페이지
+IN (1, 2), created_at 만    20    27    27    id 999647 → [16, 17]페이지
+IN (1, 2), created_at 만    50    12    12    id 999663 → [6, 7]페이지
+IN (1, 2), + id             20    0     0     
 전체, created_at 만         20    0     0     
 전체, created_at 만         25    30    30    id 999525 → [19, 20]페이지
 전체, + id                  25    0     0     
-(게시판 1의 1000번째와 1001번째 행이 같은 created_at 인가: 같다. 같으면 그
-    묶음은 정답 집합 경계에 걸쳐 누락이 중복보다 클 수 있다)
+(IN (1): 1000번째와 1001번째 행의 created_at 이 같다)
+(IN (1, 2): 1000번째와 1001번째 행의 created_at 이 다르다)
+(전체: 1000번째와 1001번째 행의 created_at 이 다르다)
+(같으면 그 묶음은 정답 집합 경계에 걸쳐, 정답 밖 같은 초 행이 들어와 누락이
+    중복보다 클 수 있다)
 
-## 같은 페이지를 두 번 요청하면 (전체, created_at 만, size=20)
+## 같은 페이지를 두 번 요청하면 (IN (1, 2), created_at 만, size=20)
 1 ~ 10페이지를 두 번씩: 10/10 페이지가 두 번 다 같은 id 순서
 
-## 2페이지(size=20, OFFSET 20)의 id, LIMIT 만 다르게 (전체, created_at 만)
-LIMIT 20 OFFSET 20      : [999977, 999979, 999972, 999971, 999974, 999973,
-    999980, 999976, 999978, 999975] …
-LIMIT 1000 의 21 ~ 30번째: [999971, 999972, 999973, 999974, 999975, 999976,
-    999977, 999978, 999979, 999980] …
+## 같은 자리를 LIMIT 만 다르게 (IN (1, 2), created_at 만)
+LIMIT 20 OFFSET 20 의 앞 6개       : [999971, 999972, 999980, 999977, 999973,
+    999978]
+LIMIT 40 의 21 ~ 40번째           : [999971, 999972, 999980, 999977, 999973,
+    999978] · 같나 같다
+LIMIT 41 의 21 ~ 40번째           : [999978, 999977, 999975, 999971, 999974,
+    999972] · 같나 다르다
+LIMIT 20 OFFSET 180 의 앞 6개      : [999799, 999798, 999797, 999796, 999795,
+    999794]
+LIMIT 200 의 181 ~ 200번째        : [999799, 999798, 999797, 999796, 999795,
+    999794] · 같나 같다
+LIMIT 300 의 181 ~ 200번째        : [999799, 999798, 999797, 999796, 999795,
+    999794] · 같나 다르다
 
-## 옵티마이저 트레이스: filesort 가 우선순위 큐(힙)를 골랐나 (전체, created_at
-    만, size=20, k=20)
-[
-  {
-    "limit": 40,
-    "chosen": true
-  }
-]
+## 옵티마이저 트레이스: 정렬을 어떻게 했나 (IN (1, 2), created_at 만, OFFSET +
+    LIMIT 별)
+OFFSET+LIMIT  우선순위 큐   정렬(filesort_summary)
+40            골랐다        std::sort, 디스크 조각 0, 버퍼에 든 행 41
+100           골랐다        std::stable_sort, 디스크 조각 0, 버퍼에 든 행 101
+120           안 골랐다     std::stable_sort, 디스크 조각 733, 버퍼에 든 행 107
+200           안 골랐다     std::stable_sort, 디스크 조각 733, 버퍼에 든 행 107
+1000          안 골랐다     std::stable_sort, 디스크 조각 733, 버퍼에 든 행 107
 ```
 
-첫 실행(00:12, 약 6분)은 경우가 달랐다. 겹치는 경우는 같은 값이었다. 첫 실행에만 있던 경우: "전체, created_at 만" size 10 · 50 → 중복 0 · 누락 0(1초 10행이라 경계가 묶음을 자르지 않는다), "게시판 1, 인덱스 끔, + id" size 10 · 50 → 0 · 0, "전체, + id" size 10 · 20 · 50 → 0 · 0.
+`LIMIT 300`의 줄은 앞 6개는 같지만 20개 전체로는 달랐다. 고치기 전 실행(00:12 · 00:20)은 `IGNORE INDEX (idx_board_created)`로 게시판 1의 계획을 정렬로 바꿨다. 그때 중복 · 누락은 size 10 · 20 · 50에서 13 · 5 · 2개(누락 15 · 7 · 4, 게시판 1의 1000번째와 1001번째가 같은 초라 누락이 2씩 많았다)였고, 두 실행이 같은 값이었다. "전체" 경우는 이번과 같았다.
+
+트레이스의 "버퍼에 든 행 107"은 정렬 버퍼(`sort_buffer_size` 기본 256KB)에 행이 107개 들어간다는 뜻이다. 행 크기를 VARCHAR의 최대 길이로 잡아서다. 그보다 많이 남겨야 하면 107행씩 정렬해 디스크에 조각으로 쓰고 합친다.
 
 ## ⑥ 넘기는 사이의 쓰기 — shift
 
@@ -382,23 +423,29 @@ A 2페이지 앞 5개 : [999970, 999969, 999968, 999962, 999961]
 
 ## ⑦ COUNT — count
 
-concept 8절 앞부분.
+concept 8절 앞부분. 검토를 반영해 상한 count를 더한 뒤 01:51에 다시 돌렸다. 첫 실행(00:24)과 읽은 행이 같았고, 게시판 1의 건수는 95.3 ~ 96.5ms(첫 실행) · 95.9 ~ 100ms(이번)였다.
 
 ```text
-# pageLab count · 2026-12-25 00:24:05
+# pageLab count · 2026-12-25 01:51:37
 # MySQL 8.0.46 · Connector/J 9.7.0 · JDK 21 · 반복 3회(예열 1회 뒤)
 
 목록 = SELECT * FROM posts WHERE board_id = ? ORDER BY created_at DESC LIMIT 20
 건수 = SELECT COUNT(*) FROM posts WHERE board_id = ?
 
 게시판(행 수)   목록 ms             건수 ms               건수의 읽은 행
-5 (1000)        2.3 / 2.4 / 1.9     1.3 / 1.2 / 1.2       key=1 next=1000
-4 (9000)        2.2 / 2.0 / 2.0     2.8 / 2.5 / 2.4       key=1 next=9000
-3 (90000)       1.7 / 1.5 / 1.4     16.1 / 15.7 / 15.7    key=1 next=90000
-2 (300000)      2.0 / 2.0 / 1.9     49.0 / 52.7 / 49.3    key=1 next=300000
-1 (600000)      1.8 / 1.7 / 1.6     95.3 / 96.0 / 96.5    key=1 next=600000
-전체 (1000000)  -                   138 / 136 / 139       first=1 key=1
+5 (1000)        2.8 / 2.6 / 2.1     1.3 / 1.4 / 1.4       key=1 next=1000
+4 (9000)        2.5 / 2.4 / 1.9     2.8 / 2.8 / 2.5       key=1 next=9000
+3 (90000)       1.7 / 1.8 / 1.6     15.7 / 15.5 / 15.6    key=1 next=90000
+2 (300000)      1.9 / 1.8 / 1.7     49.1 / 48.8 / 50.7    key=1 next=300000
+1 (600000)      1.7 / 1.6 / 1.4     98.8 / 100 / 95.9     key=1 next=600000
+전체 (1000000)  -                   160 / 144 / 141       first=1 key=1
     next=1000000
+
+## 상한까지만 세기 — SELECT COUNT(*) FROM (SELECT 1 FROM posts WHERE board_id =
+    1 LIMIT k) t
+LIMIT 1001      결과 1001   3.3 / 2.9 / 2.6       key=1 next=1000 rnd_next=1002
+LIMIT 10001     결과 10001  3.9 / 3.9 / 3.7       key=1 next=10000
+    rnd_next=10002
 (시간은 예열 1회 뒤 3회)
 
 ## 계획 (EXPLAIN type | key | rows | Extra)
@@ -412,29 +459,33 @@ EXPLAIN ANALYZE 건수, 전체:
 -> Count rows in posts  (rows=1 loops=1)
 ```
 
-전체 `COUNT(*)`(조건 없음)의 계획은 `Count rows in posts`다. 조건이 있을 때와 달리 InnoDB에 행 수 세기를 통째로 맡기는 경로다. 그래도 138ms로, 100만 행을 센다는 점은 같다(`next=1000000`).
+전체 `COUNT(*)`(조건 없음)의 계획은 `Count rows in posts`다. 조건이 있을 때와 달리 InnoDB에 행 수 세기를 통째로 맡기는 경로다. 그래도 141 ~ 160ms로, 100만 행을 센다는 점은 같다(`next=1000000`). 안에서 병렬로 읽는지는 이 카운터로 알 수 없다.
+
+상한 count의 `rnd_next`는 안쪽 결과를 담은 임시 테이블을 읽은 것이다.
 
 ## ⑧ Page와 Slice — spring
 
-concept 8절 뒷부분. 웹 서버 없는 Spring Boot 앱(`PageApp`)을 띄운다. 자동 설정 기본값이고, 테이블은 고치지 않는다(`ddl-auto=none`). 각 경우 직전에 general log를 비우고 켜며, 직후에 끈다. `posts`가 든 문장만 찍는다. 트랜잭션 문장(`SET autocommit` · `commit` 등)은 뺐다. 열 목록 여섯 개는 길어서 `…(열 6개)`로 줄였다.
+concept 8절 뒷부분. 웹 서버 없는 Spring Boot 앱(`PageApp`)을 띄운다. 자동 설정 기본값이고, 테이블은 고치지 않는다(`ddl-auto=none`). 각 경우 직전에 general log를 비우고 켜며, 직후에 끈다. `posts`가 든 문장만 찍는다. 트랜잭션 문장(`SET autocommit` · `commit` 등)은 뺐다. 열 목록 여섯 개는 길어서 `…(열 6개)`로 줄였다. 검토를 반영해 정렬에 `id`를 더한 뒤 01:51에 다시 돌렸다. 문장 수(2 · 1 · 1 · 1 · 2)는 첫 실행(00:24, 정렬 `createdAt`만)과 같았다.
 
 ```text
-# pageLab spring · 2026-12-25 00:24:09
+# pageLab spring · 2026-12-25 01:51:43
 # MySQL 8.0.46 · Connector/J 9.7.0 · JDK 21 · 반복 3회(예열 1회 뒤)
 
-## (1) Page — findByBoardId(1, PageRequest.of(0, 20, createdAt DESC))
+정렬 = Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id"))
+
+## (1) Page — findByBoardId(1, PageRequest.of(0, 20, 정렬))
 결과: 내용 20행 · getTotalElements()=600000 · getTotalPages()=30000 ·
     hasNext()=true
 서버가 받은 문장 2개 (general log, posts 가 든 것만):
   select p1_0.id, …(열 6개) from posts p1_0 where p1_0.board_id=1 order by
-    p1_0.created_at desc limit 20
+    p1_0.created_at desc,p1_0.id desc limit 20
   select count(p1_0.id) from posts p1_0 where p1_0.board_id=1
 
-## (2) Slice — findSliceByBoardId(1, PageRequest.of(0, 20, createdAt DESC))
+## (2) Slice — findSliceByBoardId(1, PageRequest.of(0, 20, 정렬))
 결과: 내용 20행 · hasNext()=true (Slice 에는 전체 건수가 없다)
 서버가 받은 문장 1개 (general log, posts 가 든 것만):
   select p1_0.id, …(열 6개) from posts p1_0 where p1_0.board_id=1 order by
-    p1_0.created_at desc limit 21
+    p1_0.created_at desc,p1_0.id desc limit 21
 
 ## (3) Page, 마지막 페이지가 덜 찼을 때 — 게시판 5(1000행), PageRequest.of(33,
     30)
@@ -442,32 +493,39 @@ concept 8절 뒷부분. 웹 서버 없는 Spring Boot 앱(`PageApp`)을 띄운�
       · hasNext()=false
 서버가 받은 문장 1개 (general log, posts 가 든 것만):
   select p1_0.id, …(열 6개) from posts p1_0 where p1_0.board_id=5 order by
-    p1_0.created_at desc limit 990,30
+    p1_0.created_at desc,p1_0.id desc limit 990,30
 
 ## (4) Page, 첫 페이지가 덜 찼을 때 — 글이 없는 게시판 9, PageRequest.of(0, 20)
-결과: 내용 0행 · getTotalElements()=0 · getTotalPages()=0 · hasNext()=false
+결과: 내용 0행 · getTotalElements()=0 · getTotalPages()=0
+      · hasNext()=false
 서버가 받은 문장 1개 (general log, posts 가 든 것만):
   select p1_0.id, …(열 6개) from posts p1_0 where p1_0.board_id=9 order by
-    p1_0.created_at desc limit 20
+    p1_0.created_at desc,p1_0.id desc limit 20
 
 ## (5) Page, 끝을 넘은 페이지 — 게시판 5(1000행), PageRequest.of(60, 20)
 결과: 내용 0행 · getTotalElements()=1000 · getTotalPages()=50
       · hasNext()=false
 서버가 받은 문장 2개 (general log, posts 가 든 것만):
   select p1_0.id, …(열 6개) from posts p1_0 where p1_0.board_id=5 order by
-    p1_0.created_at desc limit 1200,20
+    p1_0.created_at desc,p1_0.id desc limit 1200,20
   select count(p1_0.id) from posts p1_0 where p1_0.board_id=5
 
 ## (6) 시간: Page 와 Slice, 게시판 1(60만 행) (general log 끔, 예열 1회 뒤 3회)
 페이지                Page ms               Slice ms
-0 (OFFSET 0)          114 / 116 / 114       6.5 / 5.1 / 5.0
-5000 (OFFSET 100000)  241 / 246 / 243       136 / 135 / 135
-25000 (OFFSET 500000) 899 / 895 / 892       784 / 784 / 785
+0 (OFFSET 0)          113 / 115 / 114       5.4 / 5.0 / 4.4
+5000 (OFFSET 100000)  283 / 240 / 252       135 / 136 / 135
+25000 (OFFSET 500000) 918 / 912 / 891       779 / 782 / 782
 ```
 
 (6)의 시간은 general log를 끄고 쟀다. 리포지토리 호출 한 번이라 Hibernate가 엔티티를 만드는 시간까지 들어 있다.
 
 ## 내 DB에서 직접 세기
+
+실험 컨테이너에서는 이렇게 들어간다.
+
+```bash
+docker exec -it page-lab-mysql mysql -uroot -plab pagelab
+```
 
 MySQL 클라이언트에서 그대로 친다. `FLUSH STATUS`는 내 세션 카운터만 0으로 만든다. 다른 세션에는 영향이 없다. 쿼리 자체는 실제로 실행되니, 운영 DB에서는 무거운 뒤 페이지를 함부로 돌리지 않는다.
 
@@ -478,20 +536,34 @@ SELECT * FROM posts WHERE board_id = 1
 SHOW SESSION STATUS LIKE 'Handler_read%';
 ```
 
-keyset 조건이 범위로 쓰이는지는 `EXPLAIN`의 `type`만 보면 된다. `range`면 커서 위치로 바로 간다. `ref`이고 `Extra`가 `Using where`면 앞에서부터 거른다.
+거친 행은 `key` + `next`(또는 `prev`)다. `first`는 더하지 않는다. `ORDER BY id LIMIT 1`이면 이렇게 나온다(01:49).
+
+```text
+Handler_read_first	1
+Handler_read_key	1
+Handler_read_next	0
+```
+
+`FLUSH STATUS`는 `RELOAD`나 `FLUSH_STATUS` 권한이 있어야 한다. 없으면 `ERROR 1227`이 난다(검토 실측). 그때는 쿼리 앞뒤로 `SHOW SESSION STATUS LIKE 'Handler_read%'`를 읽어 뺀다.
+
+keyset 조건은 두 가지로 본다. **빠른지는** `EXPLAIN`의 `type`과 `Extra`로 본다. `range`이고 `Using filesort`가 없으면 커서 위치로 바로 간다. `ref`이고 `Extra`가 `Using where`면 앞에서부터 거른다. **맞는지는** 같은 자리의 `OFFSET` 결과와 순서까지 비교한다. 커서가 같은 초 묶음 중간에 걸린 자리(게시판 1의 `OFFSET 100000`)에서 본다. `created_at < ?`만 쓴 꼴은 `range`이면서 틀린다(④의 W).
 
 ## 단서 — 확인한 것과 추론
 
-| 문장                                                                    | 근거                                                                           |
-| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| `OFFSET n`은 `n + size`행을 거친다                                      | 확인: Handler 카운터 · `EXPLAIN ANALYZE`의 `rows=n+20`                         |
-| 보조 인덱스 순서가 느린 것은 버릴 행의 테이블 방문 때문                 | 확인에 가깝다: 지연 조인으로 방문만 없애자 4.4 ~ 5.6배 빨라졌다                |
-| PK 순서에서 지연 조인이 빨라진 것은 옮기는 칸이 줄어서                  | 추론. 칸 수를 바꿔 가며 재지 않았다                                            |
-| 행 생성자 비교는 인덱스 범위로 쓰이지 않는다                            | 확인: 이 버전(8.0.46) · 이 인덱스에서 `ref` · `n + 20`. MySQL 8.0 문서와 같다  |
-| filesort 계획의 동률 순서가 `LIMIT`에 따라 바뀌는 것은 우선순위 큐 때문 | 일부 확인: 트레이스에서 큐를 골랐다(`limit 40, chosen true`). 그다음은 추론    |
-| `Page`가 count를 건너뛰는 규칙                                          | 소스: Spring Data Commons 3.5.12 `PageableExecutionUtils` + general log        |
-| `Slice`는 `size + 1`행을 읽는다                                         | 소스: Spring Data JPA 3.5.12 `JpaQueryExecution.SlicedExecution` + general log |
-| 웹 인자 해석기는 음수 page를 0, size를 최대 2000으로 바꾼다             | 소스: `PageableHandlerMethodArgumentResolverSupport` (재지 않았다)             |
+| 문장                                                            | 근거                                                                                                                                                                   |
+| --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `OFFSET n`은 `n + size`행을 거친다                              | 확인: Handler 카운터(`key` + `next`/`prev`) · `EXPLAIN ANALYZE`의 `rows=n+20`                                                                                          |
+| 보조 인덱스에서 테이블로 가는 방문은 Handler 카운터에 안 잡힌다 | 확인: ②(2)는 테이블에 10만 번 갔는데 `key=1`. ICP가 걸러 낸 항목도 안 잡힌다(검토 실측: C 꼴 `SELECT *`는 `prev=19`, `SELECT id`는 `prev=21`)                          |
+| 보조 인덱스 순서가 느린 것은 버릴 행의 테이블 방문 때문         | 확인에 가깝다: 지연 조인으로 방문만 없애자 4.4 ~ 6배 빨라졌다                                                                                                          |
+| PK 순서에서 지연 조인이 빨라진 것은 옮겨 적는 칸이 줄어서       | 확인: ③(3) SELECT 목록만 바꿔 쟀다. 칸 수에 따라 늘었다                                                                                                                |
+| 행 생성자 비교는 인덱스 범위로 쓰이지 않는다                    | 확인: 이 버전(8.0.46) · 이 인덱스에서 `ref` · `n + 20`. 앞 열을 넣은 꼴(D)도 같다. 트레이스의 범위가 `board_id = 1` 하나뿐인 것은 검토자가 확인. MySQL 8.0 문서와 같다 |
+| 동률 순서는 같은 `OFFSET + LIMIT`면 같고, 다르면 달라진다       | 확인: ⑤의 LIMIT 비교. 정렬 방법(큐 · 조각 병합)이 `OFFSET + LIMIT`에 따라 바뀌는 것은 트레이스로 확인. 조각 병합 안에서 순서가 왜 그렇게 되는지는 닫지 못했다          |
+| `IN`에 값이 둘 이상이면 정렬(filesort)로 바뀐다                 | 확인: ⑤의 계획. 값 하나(`IN (1)`)는 `ref`                                                                                                                              |
+| `Page`가 count를 건너뛰는 규칙                                  | 소스: Spring Data Commons 3.5.12 `PageableExecutionUtils` + general log                                                                                                |
+| `Slice`는 `size + 1`행을 읽는다                                 | 소스: Spring Data JPA 3.5.12 `JpaQueryExecution.SlicedExecution` + general log                                                                                         |
+| 웹 인자 해석기는 음수 page를 0, size를 최대 2000으로 바꾼다     | 소스: `PageableHandlerMethodArgumentResolverSupport` (재지 않았다)                                                                                                     |
+| 버퍼 풀이 작으면 지연 조인의 이득이 커진다                      | 검토 실측: 버퍼 풀 32MB 별도 서버. 이 레포 시나리오로는 재지 않았다                                                                                                    |
+| 커서 시각의 밀리초 잘림 · NULL 정렬 키 · keyset + `IN`          | 검토 실측(검토자의 따로 만든 테이블). 이 레포 시나리오로는 재지 않았다                                                                                                 |
 
 ## 정리
 

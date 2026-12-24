@@ -34,6 +34,13 @@ public final class CountLab {
             String all = "SELECT COUNT(*) FROM posts";
             System.out.println(Text.l("전체 (1000000)", 16) + Text.l("-", 20) + Text.l(Q.ms(Q.times(c, all, reps)), 22)
                     + Q.handlerLine(c, all));
+            System.out.println();
+            System.out.println("## 상한까지만 세기 — SELECT COUNT(*) FROM (SELECT 1 FROM posts WHERE board_id = 1 LIMIT k) t");
+            for (int k : new int[] {1001, 10001}) {
+                String cap = "SELECT COUNT(*) FROM (SELECT 1 FROM posts WHERE board_id = 1 LIMIT " + k + ") t";
+                System.out.println(Text.l("LIMIT " + k, 16) + Text.l("결과 " + Q.row(c, cap)[0], 12)
+                        + Text.l(Q.ms(Q.times(c, cap, reps)), 22) + Q.handlerLine(c, cap));
+            }
             System.out.println("(시간은 예열 1회 뒤 " + reps + "회)");
             System.out.println();
             System.out.println("## 계획 (EXPLAIN type | key | rows | Extra)");
