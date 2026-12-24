@@ -22,7 +22,7 @@
 | Q3  | `COUNT(*)`는 테이블(PK)을 읽을까, 다른 인덱스를 읽을까?                 |
 | Q4  | `EXPLAIN ANALYZE SELECT SLEEP(1) ...`(3행)은 몇 초 걸릴까?              |
 | Q5  | 부수 효과(INSERT)가 있는 함수를 `EXPLAIN ANALYZE`하면 그 효과가 남을까? |
-| Q6  | 조인 UPDATE에 `EXPLAIN ANALYZE`를 걸면 데이터가 바뀔까? 잠금은 잡을까?  |
+| Q6  | 조인 UPDATE에 `EXPLAIN ANALYZE`를 걸면 데이터가 바뀔까? 락은 잡을까?    |
 
 답을 종이에 적은 다음 실행한다.
 
@@ -249,7 +249,7 @@ EXPLAIN ANALYZE UPDATE orders SET amount = amount WHERE order_id = 1;
 → <not executable by iterator executor>
 ```
 
-### 5-4. 조인 UPDATE — 돌아간다, 잠금도 잡는다
+### 5-4. 조인 UPDATE — 돌아간다, 락도 잡는다
 
 ```sql
 START TRANSACTION;
@@ -274,7 +274,7 @@ trx_rows_modified                  0         0
 ```
 
 - 데이터는 바뀌지 않았다(`rows_modified 0`).
-- 그런데 **읽는 부분을 실제로 실행하면서 64행에 잠금을 잡았다.**
+- 그런데 **읽는 부분을 실제로 실행하면서 64행에 락을 잡았다.**
   자동 커밋이면 문장이 끝날 때 풀리지만, 그동안 같은 행을 고치려는 다른 트랜잭션은 기다린다.
 - 그냥 EXPLAIN도 1행을 잠갔다. 옵티마이저는 `customer_id = 777`(PK 상수 조건)인 테이블을 계획 단계에서 미리 읽어 상수로 바꾸는데(`const`), 그 읽기가 잠금 읽기였기 때문이다.
 
@@ -292,7 +292,7 @@ trx_rows_modified                  0         0
 | Q3  | 가장 작은 보조 인덱스(`idx_orders_customer`, `type=index`, `Using index`)        |
 | Q4  | 3.01초. 진짜로 실행한다                                                          |
 | Q5  | 남는다. `touch_log` 0 → 5                                                        |
-| Q6  | 데이터는 바뀌지 않는다(`rows_modified 0`). 잠금은 64행을 잡는다                  |
+| Q6  | 데이터는 바뀌지 않는다(`rows_modified 0`). 락은 64행에 잡힌다                    |
 
 ## 다른 엔진에서는
 
