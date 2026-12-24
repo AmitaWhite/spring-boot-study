@@ -27,14 +27,15 @@ book-practice/  책을 따라 직접 쓰는 별도 Gradle 프로젝트
 
 **요청 처리** — 요청 하나가 서버를 지나가는 길: 스레드 · 외부 호출 · 측정 · 관측
 
-| 주제                                                                                                            | 문서                                                                                                                                                               |
-| --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Spring 기초 — IoC/DI, 빈 생명주기, DispatcherServlet, 어노테이션                                                | [concept](docs/notes/spring-fundamentals/concept.md) · [runbook](docs/notes/spring-fundamentals/runbook.md) · [visual](docs/notes/spring-fundamentals/visual.html) |
-| └ 실무: Spring Security 필터 체인 — 401 · 403 · CSRF가 401로 덮일 때 · 내 필터 두 번 · 스레드와 사용자 · bcrypt | [concept](docs/notes/security-chain/concept.md) · [runbook](docs/notes/security-chain/runbook.md) · [visual](docs/notes/security-chain/visual.html)                |
-| 스레드 모델 — Tomcat 풀 · acceptCount · nginx · WebFlux · 가상 스레드 · C10K                                    | [concept](docs/notes/thread-model/concept.md) · [runbook](docs/notes/thread-model/runbook.md) · [visual](docs/notes/thread-model/visual.html)                      |
-| 외부 호출과 장애 전파 — 타임아웃 · 커넥션 풀 · 재시도 · 서킷 브레이커                                           | [concept](docs/notes/resilience/concept.md) · [runbook](docs/notes/resilience/runbook.md) · [visual](docs/notes/resilience/visual.html)                            |
-| 측정을 믿을 수 있나 — 백분위수 · 조정된 누락 · 이용률의 벽 · 헤지 요청                                          | [concept](docs/notes/latency/concept.md) · [runbook](docs/notes/latency/runbook.md) · [visual](docs/notes/latency/visual.html)                                     |
-| 관측 비용 — 로그 한 줄 · 비동기 큐 · 메트릭 · 카디널리티 · 트레이싱                                             | [concept](docs/notes/observability/concept.md) · [runbook](docs/notes/observability/runbook.md) · [visual](docs/notes/observability/visual.html)                   |
+| 주제                                                                                                               | 문서                                                                                                                                                               |
+| ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Spring 기초 — IoC/DI, 빈 생명주기, DispatcherServlet, 어노테이션                                                   | [concept](docs/notes/spring-fundamentals/concept.md) · [runbook](docs/notes/spring-fundamentals/runbook.md) · [visual](docs/notes/spring-fundamentals/visual.html) |
+| └ 실무: Spring Security 필터 체인 — 401 · 403 · CSRF가 401로 덮일 때 · 내 필터 두 번 · 스레드와 사용자 · bcrypt    | [concept](docs/notes/security-chain/concept.md) · [runbook](docs/notes/security-chain/runbook.md) · [visual](docs/notes/security-chain/visual.html)                |
+| 스레드 모델 — Tomcat 풀 · acceptCount · nginx · WebFlux · 가상 스레드 · C10K                                       | [concept](docs/notes/thread-model/concept.md) · [runbook](docs/notes/thread-model/runbook.md) · [visual](docs/notes/thread-model/visual.html)                      |
+| └ 심화: Java 메모리 모델 — 쓰고 나서 읽기 · JIT가 바꾸는 순서 · volatile과 happens-before · 안전한 공개 (JCStress) | [concept](docs/notes/jmm/concept.md) · [runbook](docs/notes/jmm/runbook.md) · [visual](docs/notes/jmm/visual.html)                                                 |
+| 외부 호출과 장애 전파 — 타임아웃 · 커넥션 풀 · 재시도 · 서킷 브레이커                                              | [concept](docs/notes/resilience/concept.md) · [runbook](docs/notes/resilience/runbook.md) · [visual](docs/notes/resilience/visual.html)                            |
+| 측정을 믿을 수 있나 — 백분위수 · 조정된 누락 · 이용률의 벽 · 헤지 요청                                             | [concept](docs/notes/latency/concept.md) · [runbook](docs/notes/latency/runbook.md) · [visual](docs/notes/latency/visual.html)                                     |
+| 관측 비용 — 로그 한 줄 · 비동기 큐 · 메트릭 · 카디널리티 · 트레이싱                                                | [concept](docs/notes/observability/concept.md) · [runbook](docs/notes/observability/runbook.md) · [visual](docs/notes/observability/visual.html)                   |
 
 **데이터 정합성** — 같은 데이터를 여러 곳에서 만질 때: 트랜잭션 · JPA · 두 번 쓰기 · 복제 · 캐시
 
