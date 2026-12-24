@@ -29,6 +29,7 @@
 - [MyBatis](#mybatis)
 - [날짜 · 시간](#날짜--시간)
 - [예외 · 실패 신호](#예외--실패-신호)
+- [오류 응답](#오류-응답)
 - [테스트 없는 코드 바꾸기](#테스트-없는-코드-바꾸기)
 - [보안 필터 체인](#보안-필터-체인)
 
@@ -618,6 +619,18 @@ PK가 행을 디스크 어디에 두는지, 그리고 그 쓰기가 디스크에
 | 영향받은 행 수 · `useAffectedRows` | mapper가 돌려주는 INSERT · UPDATE 행 수. MySQL 드라이버는 기본으로 "조건에 맞은 행"을 세고, 이 설정을 켜면 "실제로 바뀐 행"을 센다                                          | [실패 신호 7](../failure-signals/concept.md#7-mapper-반환값을-믿을-수-있나)                                                                                                                |
 | BATCH 실행기                       | MyBatis가 SQL을 모았다가 다음 flush(커밋 · `flushStatements()` · 조회) 때 한꺼번에 보내는 방식. 반환값은 숫자가 아니고 실패는 flush에서 난다                                | [실패 신호 7-1](../failure-signals/concept.md#7-1-batch-실행기--숫자도-실패-위치도-달라진다)                                                                                               |
 | `autosave` (pgjdbc)                | PostgreSQL 드라이버가 문장마다 저장점을 찍어, 실패한 문장만 되돌리고 트랜잭션을 살리는 설정. `always`면 MySQL처럼 동작한다                                                  | [실패 신호 6-3](../failure-signals/concept.md#6-3-postgresql에서-java로--삼킨-실패가-다음-단계에서-터진다)                                                                                 |
+
+## 오류 응답
+
+예외가 어떤 HTTP 상태 · 본문이 되는지. 예외 자체는 [예외 · 실패 신호](#예외--실패-신호)에 있다.
+
+| 용어                            | 뜻                                                                                                                                                                                             | 나오는 곳                                                                                        |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `/error` (BasicErrorController) | 처리되지 않은 예외나 `sendError`를 Tomcat이 `/error`로 다시 보내면 Boot가 `timestamp · status · error · path` 본문을 쓴다. 메시지 · 스택은 기본으로 빠진다(`server.error.include-*` = `never`) | [오류 응답 2](../error-response/concept.md#2-아무것도-안-했을-때--boot의-기본-응답)              |
+| Bean Validation (`@Valid`)      | `@NotBlank` · `@Email` · `@Min` 같은 제약을 객체에 붙여 검사하는 표준. 구현체는 hibernate-validator(`spring-boot-starter-validation`)                                                          | [오류 응답 3](../error-response/concept.md#3-valid-실패--본문--경로-변수--validated)             |
+| `@RestControllerAdvice`         | 여러 컨트롤러의 예외를 한곳에서 응답으로 바꾸는 클래스. 디스패처 서블릿 안에서 난 예외만 받는다(필터 · 응답 커밋 뒤 · 다른 스레드는 못 받는다)                                                 | [오류 응답 4](../error-response/concept.md#4-restcontrolleradvice로-한-형식-만들기)              |
+| ProblemDetail                   | HTTP API 오류 본문의 표준 모양(RFC 9457). `type · title · status · detail · instance`, `Content-Type: application/problem+json`. Boot에서는 `spring.mvc.problemdetails.enabled`(기본 false)    | [오류 응답 4-2](../error-response/concept.md#4-2-problemdetail과-springmvcproblemdetailsenabled) |
+| 응답 커밋 (committed response)  | 상태 줄과 헤더가 이미 클라이언트로 나간 상태. 그 뒤에 난 예외는 상태 코드를 바꿀 수 없다. 트랜잭션 커밋과는 다른 말이다                                                                        | [오류 응답 5-2](../error-response/concept.md#5-2-응답-커밋-전과-뒤)                              |
 
 ## 테스트 없는 코드 바꾸기
 

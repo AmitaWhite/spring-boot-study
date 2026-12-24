@@ -1030,5 +1030,5 @@ int saveLogs(long id, List<String> lines) {      // (다)
 | `BatchExecutorException`의 성공 결과                          | BATCH에서 어디까지 성공했는지 알아야 할 때(`getSuccessfulBatchResults()`)                                                                        |
 | `TransactionSynchronization` · `TransactionExecutionListener` | 롤백됐다는 **사실**을 코드로 받아야 할 때(알림 · 지표). 원인 예외는 못 받는다                                                                    |
 | 전역 `rollbackOn = ALL_EXCEPTIONS` (Spring 6.2)               | `rollbackFor`를 매번 달기 싫을 때 → [기초 08 8절](../basics/08-exceptions.md#지금은-건너뛰어도-되는-것)                                          |
-| `@ControllerAdvice` · 업무 / 시스템 예외 나누기               | API 오류 응답 형식을 정할 때(9절 끝). 기초 08의 "내 예외 계층 설계"와 함께                                                                       |
+| `@ControllerAdvice` · 업무 / 시스템 예외 나누기               | API 오류 응답 형식을 정할 때(9절 끝) → [예외가 HTTP 응답이 될 때](../error-response/concept.md) 4절. 기초 08의 "내 예외 계층 설계"와 함께        |
 | 커밋 예외가 원래 예외를 덮는 경우                             | 로그에 "Application exception overridden by commit exception"이 보일 때                                                                          |
