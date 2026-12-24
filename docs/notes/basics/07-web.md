@@ -554,7 +554,7 @@ return SessionUtility.runAs(999L, this::saveBoth);
 ```
 
 - 고치는 곳은 두 군데다. `SessionUtility` 안쪽(1단계)과 `BatchSaveService.saveAll` 한 줄(2단계).
-- `getUserId()`를 부르는 수백 곳은 **한 줄도 안 바뀐다.** 레거시 코드 책(Michael Feathers, 『Working Effectively with Legacy Code』)은 이런 자리를 **이음매(seam)** 라고 부른다. 그 자리를 고치지 않고도 동작을 바꿀 수 있는 곳이다.
+- `getUserId()`를 부르는 수백 곳은 **한 줄도 안 바뀐다.** 레거시 코드 책(Michael Feathers, 『Working Effectively with Legacy Code』)은 이런 자리를 **이음매(seam)** 라고 부른다. 그 자리를 고치지 않고도 동작을 바꿀 수 있는 곳이다. 테스트가 없는 코드에서 이음매를 내고 "지금 동작"을 고정하는 일반적인 순서는 [테스트 없는 코드 바꾸기](../legacy-seams/concept.md)가 다룬다(이 연습을 끝낸 뒤 펼친다).
 - 끝은 테스트로 정해져 있다. 1단계 7개, 2단계 3개가 모두 초록이면 끝이다.
 
 ### 미리 알아 둘 문법 셋

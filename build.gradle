@@ -533,3 +533,61 @@ tasks.register('profLab', JavaExec) {
 		jvmArgs project.property('jvm').toString().trim().split(/\s+/)
 	}
 }
+
+// ---------------------------------------------------------------------------
+// 테스트 없는 코드 바꾸기 노트 (docs/notes/legacy-seams) — 이음매 · 동작 고정 테스트 · 골든 마스터.
+// 순수 Java + JUnit. 계산기 판은 -Pimpl=v0|r0..r5|fix 로 고른다.
+//   ./gradlew -q legacyTest                 (예제 · 동작 고정 · 골든 마스터, 기본 v0)
+//   ./gradlew -q legacyTest -Pimpl=r2       (리팩터링한 판을 같은 테스트로)
+//   ./gradlew -q legacyTest -Pnaive         (고치기 전 코드에 그냥 쓴 테스트, 2절)
+//   ./gradlew -q legacyTest -Pparallel      (테스트를 병렬로 — static 이음매가 서로 덮어쓴다, 3-3절)
+//   ./gradlew -q legacyLab -Pargs='diff r2' (골든 마스터와 견주기 · record 로 다시 기록)
+// ---------------------------------------------------------------------------
+sourceSets {
+	legacy // src/legacy/java
+	legacyTest {
+		compileClasspath += legacy.output
+		runtimeClasspath += legacy.output
+	}
+}
+
+dependencies {
+	legacyTestImplementation 'org.junit.jupiter:junit-jupiter'
+	legacyTestRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+tasks.register('legacyTest', Test) {
+	group = 'notes'
+	description = 'docs/notes/legacy-seams 의 테스트를 돌린다 (-Pimpl=판, -Pnaive)'
+	testClassesDirs = sourceSets.legacyTest.output.classesDirs
+	classpath = sourceSets.legacyTest.runtimeClasspath
+	javaLauncher = javaToolchains.launcherFor(java.toolchain)
+	useJUnitPlatform()
+	systemProperty 'legacy.impl', providers.gradleProperty('impl').getOrElse('v0')
+	if (project.hasProperty('parallel')) {     // 3-3절: static 이음매를 여러 테스트가 동시에 바꾸면
+		systemProperty 'junit.jupiter.execution.parallel.enabled', 'true'
+		systemProperty 'junit.jupiter.execution.parallel.mode.default', 'concurrent'
+		systemProperty 'junit.jupiter.execution.parallel.mode.classes.default', 'concurrent'
+	}
+	if (project.hasProperty('naive')) {
+		filter { includeTestsMatching '*.before.*' }
+	} else {
+		filter { excludeTestsMatching '*.before.*' }
+	}
+	outputs.upToDateWhen { false }
+	ignoreFailures = true          // 실패도 결과다. 몇 개가 깨졌나를 본다
+	testLogging {
+		events 'passed', 'failed'
+		exceptionFormat 'full'        // 실패 메시지(기대 · 실제 값)를 보여 준다
+		showStackTraces = false
+	}
+}
+
+tasks.register('legacyLab', JavaExec) {
+	group = 'notes'
+	description = '골든 마스터 기록 · 견주기 (-Pargs="record" · -Pargs="diff r2")'
+	classpath = sourceSets.legacyTest.runtimeClasspath   // 골든 마스터 도구는 테스트 쪽에 있다
+	mainClass = 'com.example.demo.notes.legacy.LegacyLab'
+	javaLauncher = javaToolchains.launcherFor(java.toolchain)
+	args providers.gradleProperty('args').getOrElse('diff v0').trim().split(/\s+/)
+}

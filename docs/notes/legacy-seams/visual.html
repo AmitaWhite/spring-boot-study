@@ -1,0 +1,674 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>테스트 없는 코드 바꾸기 — 이음매 · 동작 고정 테스트 · 골든 마스터</title>
+<link rel="stylesheet" href="../../visual-kit/kit.css">
+<style>
+  /* 이 페이지 고유: 계산기 그림 · 병렬 실행 칸 · 판 칩 (SVG), 판 표의 고른 줄 */
+  .ls-svg { display: block; width: 100%; height: auto; }
+  .ls-svg text { font-size: 14px; }
+  .ls-svg .ls-s { font-size: 12px; }
+  .ls-svg .ls-b { font-weight: 700; }
+  tr.ls-row { cursor: pointer; }
+  tr.ls-on td { background: var(--surface-2); }
+</style>
+</head>
+<body>
+<main>
+
+<header class="cover">
+  <h1>테스트 없는 코드 바꾸기</h1>
+  <p class="lede">테스트가 하나도 없는 금액 계산기를 고쳐야 해요. 부르는 곳은 수백 군데예요. 테스트를 쓰려니 코드를 고쳐야 하고, 코드를 고치려니 테스트가 있어야 해요. 작은 계산기 하나로 <b>이음매</b> → <b>동작 고정</b> → <b>일곱 판 시험</b>을 차례로 해 봐요.</p>
+  <nav class="chips" data-auto></nav>
+  <p class="readtime" data-readtime></p>
+  <p class="small muted" id="envNote"></p>
+</header>
+
+<!-- 무대 -->
+<h2 id="stage" data-short="무대"><span class="step">무대</span>테스트 없는 금액 계산기</h2>
+<p>주문 하나를 받아 결제 금액을 내는 static 메서드예요. 규칙은 다섯 개예요. VIP 10% · 골드는 5만 원 이상이면 5% · 쿠폰 · 주말 3% · 3만 원 미만이면 배송비 3,000원.</p>
+<figure>
+  <div id="stageSvg"></div>
+  <figcaption><span class="tag fig">그림</span> <b class="c1">파란 상자</b>가 우리가 고칠 계산 로직, <b class="c2">자홍 상자</b>가 계산기 안에서 부르는 <b>바깥 두 곳</b>이에요. 위의 상자들은 계산기를 부르는 곳이에요. 모두 <code>PriceCalculator.calculate(order)</code> 한 줄씩이고, 실제라면 수백 군데예요.</figcaption>
+</figure>
+<p>할 일은 이 메서드를 읽기 좋게 고치는 거예요(리팩터링). <span class="mark">동작은 하나도 바꾸지 않아요.</span> 그걸 무엇으로 확인할까요? 이 페이지 내내 같은 그림을 써요. 파랑은 우리 코드, 자홍은 바깥이에요.</p>
+
+<!-- 1장 -->
+<h2 id="naive" data-short="그냥 테스트"><span class="step">1장</span>그냥 테스트를 쓰면?</h2>
+<p>고치기 전에 테스트부터 하나 써 볼게요. 일반 회원(고객 1)이 2만 원짜리 하나를 사요. 3만 원 미만이라 배송비가 붙어 23,000원이어야 해요.</p>
+<pre>@Test
+void 일반_회원_2만원() {
+    Order order = new Order(1, List.of(new Line("A", 20_000, 1)), null);
+    assertEquals(23_000, PriceCalculator.calculate(order));
+}</pre>
+<h3><span class="step">질문</span></h3>
+<p>이 테스트는 초록일까요, 빨강일까요?</p>
+<div class="choices" id="p1">
+  <button data-v="green">초록 — 23,000원이 나와요</button>
+  <button data-v="value" data-label="금액이 다른 빨강">빨강 — 금액이 달라요</button>
+  <button data-v="crash" data-label="계산 전에 터지는 빨강">빨강 — 계산도 하기 전에 터져요</button>
+</div>
+<p class="readout" id="p1n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="naiveShow">돌려 보기</button></p>
+<div class="reveal" id="r1">
+  <div class="kicker">테스트 결과 <span class="tag real">실측</span></div>
+  <div class="big word">IllegalStateException</div>
+  <pre class="err">NaiveTest &gt; 일반_회원_2만원() FAILED
+    java.lang.IllegalStateException: 고객 DB 연결 없음 (customerId=1)</pre>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">하나 더</span>DB를 띄웠다 쳐도</h3>
+<p>DB를 어떻게든 띄웠다고 쳐요. 그래도 문제가 하나 남아요. 계산기 안에서 <code>LocalDate.now()</code>로 <b>오늘</b> 요일을 읽거든요. 요일을 바꿔 봐요.</p>
+<figure>
+  <div class="seg" id="day">
+    <button data-v="wed" aria-pressed="true">수요일</button>
+    <button data-v="sat">토요일</button>
+  </div>
+  <p class="formula" id="dayF"></p>
+  <p class="verdict" id="dayV"></p>
+  <figcaption><span class="tag real">실측</span> 같은 주문, 같은 코드예요. 날짜만 고정해서 잰 값이에요(고정하는 법은 2장).</figcaption>
+</figure>
+<p>목요일에 초록이던 테스트가 토요일 밤 CI에서 빨강이 돼요. 정리하면 이래요.</p>
+<ul>
+  <li>테스트를 쓰려면 바깥 두 곳을 갈아 끼울 수 있어야 해요. 그러려면 코드를 고쳐야 해요.</li>
+  <li>코드를 고치려면 테스트가 있어야 해요.</li>
+</ul>
+<p>레거시 코드 책(Michael Feathers, 『Working Effectively with Legacy Code』, 2004)은 이 닭과 달걀을 <span class="mark">테스트 없이도 할 수 있을 만큼 작고 기계적인 변경</span>으로 끊자고 해요. 그 변경으로 내는 것이 2장의 이음매예요.</p>
+<p class="small muted"><a href="concept.md#2-그냥-테스트를-써-보면">노트 2절</a></p>
+
+<!-- 2장 -->
+<h2 id="seam" data-short="이음매"><span class="step">2장</span>어디서 끊을까요 — 이음매</h2>
+<p><b>이음매(seam)</b>는 그 자리를 고치지 않고도 프로그램의 동작을 바꿀 수 있는 곳입니다. 이 계산기에서는 바깥을 부르는 두 줄을 static 필드로 빼요. 필드의 기본값이 원본이 부르던 <b>그 메서드</b>라, 아무도 건드리지 않으면 예전과 똑같이 움직여요.</p>
+<pre>// ↓ 이음매. 기본값은 원본이 부르던 그대로다.
+static Supplier&lt;LocalDate&gt; today = LocalDate::now;
+static LongFunction&lt;Grade&gt; grades = CustomerDirectory::gradeOf;
+
+public static long calculate(Order order) {
+    Grade grade = <mark>grades.apply(order.customerId())</mark>;
+    ...
+    DayOfWeek day = <mark>today.get()</mark>.getDayOfWeek();
+    ...
+}</pre>
+<p>필드는 <code>private</code>가 아니라 package-private(접근 제한자 없음)이에요. 같은 패키지의 테스트만 바꿀 수 있게요. 바꾸는 손잡이 <code>Seams</code>는 <b>테스트 소스</b>(<code>src/legacyTest</code>)에 둬요. 운영 소스에 public 손잡이를 두면 운영 코드가 JVM 전체의 날짜 · 등급을 바꿀 길이 열리거든요.</p>
+<p>계산 로직은 한 글자도 안 바뀌었어요. 스위치를 운영 ↔ 테스트로 바꿔 보면, 바뀌는 건 아래 두 상자뿐이에요.</p>
+<figure>
+  <div class="seg" id="mode">
+    <button data-v="prod" aria-pressed="true">운영</button>
+    <button data-v="test">테스트</button>
+  </div>
+  <div id="seamSvg"></div>
+  <div class="result">
+    <div><strong>0줄</strong>부르는 곳에서 바뀐 줄</div>
+    <div><strong>2줄</strong>계산기에서 바뀐 줄 (+ 필드 2개)</div>
+  </div>
+  <figcaption><span class="tag fig">그림</span> 운영에서는 기본값(고객 DB · <code>LocalDate.now()</code>)이, 테스트에서는 <code>@BeforeEach</code>가 끼운 것이 들어가요. <code>calculate(order)</code>의 모양이 그대로라 부르는 곳은 손대지 않아요.</figcaption>
+</figure>
+<p>테스트는 이렇게 써요. 끝나면 반드시 운영 값으로 되돌려요.</p>
+<pre>@BeforeEach
+void seams() {
+    Seams.fixDate(LocalDate.of(2026, 12, 23));   // 수요일
+    Seams.grades(Fixtures::grade);                // 고객 번호 → 등급표
+}
+
+@AfterEach
+void reset() { Seams.reset(); }                  // 운영 값으로 되돌린다</pre>
+<p>이제 1장의 테스트가 초록이 돼요. 날짜를 토요일로 고정하면 <b data-m="naive.sat" data-u="원"></b>이 나오고, 요일에 따라 흔들리지 않아요.</p>
+<h3><span class="step">질문</span>비슷한 이음매면 괜찮을까요?</h3>
+<p>흔히 권하는 모양은 <code>static Clock clock = Clock.systemDefaultZone();</code>을 두고 <code>LocalDate.now(clock)</code>으로 읽는 거예요. 이 이음매는 원본 <code>LocalDate.now()</code>와 언제나 같은 날짜를 낼까요?</p>
+<div class="choices" id="pTz">
+  <button data-v="same">네 — 같은 "오늘"이니까요</button>
+  <button data-v="diff">아니요 — 날짜가 갈릴 때가 있어요</button>
+</div>
+<p class="readout" id="pTzn">하나를 골라 두면, 아래에서 비교해 드려요.</p>
+<p><button class="primary" id="tzShow">시간대를 바꿔 돌려 보기</button></p>
+<div class="reveal" id="rTz">
+  <div class="kicker">서울 12월 26일(토) 0시 30분, 같은 순간 <span class="tag real">실측</span></div>
+  <div class="big word">원본 <span class="c1">SATURDAY</span> · Clock <span class="bad">FRIDAY</span></div>
+  <pre>기본 시간대 Asia/Seoul · Clock 이음매의 시간대 UTC
+서울 12-26 00:30 — 원본 SATURDAY · Clock 이음매 FRIDAY</pre>
+  <p data-verdict></p>
+</div>
+<p class="small muted">이 변경은 테스트 없이 했어요. 바꾼 건 "같은 값을 어디서 읽나"뿐이고 기본값은 원래 부르던 메서드 그대로예요. 그래도 위의 예처럼 위험이 0은 아니에요. 3장의 골든 마스터도 이음매를 <b>낸 뒤</b>의 코드로 기록해서, 이음매 변경 자체는 어떤 테스트도 지켜 주지 않아요. 그래서 이음매를 내는 커밋(또는 PR)은 <b>그것만</b> 담고, 눈으로 리뷰해요.</p>
+<h3><span class="step">질문</span>그런데 static 필드라서</h3>
+<p>이음매가 static 필드라 JVM 전체에 하나뿐이에요. 테스트 <b data-m="tests" data-u="개"></b>를 병렬로 돌리면(<code>-Pparallel</code>) 몇 개가 깨질까요? 차례로 돌리면 모두 초록인 테스트예요.</p>
+<div class="choices" id="p2">
+  <button data-v="none">0개 — 차례로는 다 초록이니까요</button>
+  <button data-v="few">한두 개</button>
+  <button data-v="half">절반쯤</button>
+</div>
+<p class="readout" id="p2n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="parShow">10번씩 돌려 보기</button></p>
+<div class="multiples cols-2">
+  <figure>
+    <h3>그대로 병렬</h3>
+    <p class="sub">이음매 하나를 세 테스트 클래스가 같이 바꿔요.</p>
+    <div id="gridFree"></div>
+    <div class="result"><div><strong id="freeRes">?</strong>16개 중 깨진 수</div><div><span class="tag real">실측 · 10번</span></div></div>
+    <p class="cost"><b>대가</b> — 차례로는 모두 초록인데 병렬에서만 깨져요. 깨지는 수도 실행마다 달라요.</p>
+  </figure>
+  <figure>
+    <h3>@ResourceLock("seams")</h3>
+    <p class="sub">같은 자원을 쥔 테스트끼리는 JUnit이 차례로 돌려요.</p>
+    <div id="gridLock"></div>
+    <div class="result"><div><strong id="lockRes">?</strong>16개 중 깨진 수</div><div><span class="tag real">실측 · 10번</span></div></div>
+    <p class="cost"><b>대가</b> — 이음매를 쓰는 테스트끼리는 다시 차례로 돌아요.</p>
+  </figure>
+</div>
+<div class="legend row">
+  <span><i class="sw box bad"></i>깨짐(꽉 찬 칸)</span>
+  <span><i class="sw cell ok"></i>초록(빈 칸)</span>
+</div>
+<div class="reveal" id="r2">
+  <div class="kicker">병렬로 10번 <span class="tag real">실측</span></div>
+  <div class="big" id="r2big"></div>
+  <p data-verdict></p>
+</div>
+<pre class="err">ExampleTest &gt; VIP는_10퍼센트_할인() FAILED
+    org.opentest4j.AssertionFailedError: expected: &lt;90000&gt; but was: &lt;<mark>87300</mark>&gt;
+CharacterizationTest &gt; 빈_주문() FAILED
+    java.lang.<mark>IllegalStateException</mark>: 고객 DB 연결 없음 (customerId=1)</pre>
+<p>메시지를 "누가 무엇을 덮어썼나"로 나누면 셋이에요.</p>
+<table>
+  <thead><tr><th>메시지</th><th>누가 무엇을</th></tr></thead>
+  <tbody>
+    <tr><td>87,300 = 9만 × 0.97</td><td>다른 테스트가 날짜를 <b>토요일로</b> 바꿔 놓았어요. 가장 많았어요</td></tr>
+    <tr><td><code>IllegalStateException</code></td><td>다른 테스트의 <code>@AfterEach</code>가 먼저 <code>reset()</code>해서 운영 값(DB)으로 돌아갔어요</td></tr>
+    <tr><td>등급이 엉뚱한 값</td><td>골든 마스터의 등급표 B(1 = GOLD · 2 = VIP · 3 = BASIC)가 등급표 A(1 = BASIC · 2 = GOLD · 3 = VIP)를 덮었어요. 할인이 빠지거나 붙어요</td></tr>
+  </tbody>
+</table>
+<p><a href="../basics/07-web.md">기초 07</a>에서 본 "같은 세션을 두 요청이 덮어쓰기"와 같은 모양이에요. 공유된 값 하나를 여럿이 바꿔요.</p>
+<h3><span class="step">질문</span>한 클래스만 락을 빼면</h3>
+<p><code>ExampleTest</code> · <code>CharacterizationTest</code>에만 <code>@ResourceLock("seams")</code>를 붙이고 <code>GoldenMasterTest</code>는 빼면요? 두 클래스는 서로 차례를 지켜요.</p>
+<div class="choices" id="pLock">
+  <button data-v="zero">0개 — 두 클래스는 차례를 지키니까요</button>
+  <button data-v="some">줄지만 0은 아니에요</button>
+  <button data-v="same">락이 없을 때와 비슷해요</button>
+</div>
+<p class="readout" id="pLockn">하나를 골라 두면, 아래에서 비교해 드려요.</p>
+<p><button class="primary" id="lockShow">5번 돌려 보기</button></p>
+<div class="reveal" id="rLock">
+  <div class="kicker">골든 마스터만 락 없이, 5번 <span class="tag real">실측</span></div>
+  <div class="big" id="rLockBig"></div>
+  <p data-verdict></p>
+</div>
+<details><summary>이음매를 내는 다른 방법</summary>
+  <table>
+    <thead><tr><th>방법</th><th>부르는 곳</th><th>병렬 테스트</th><th>쓸 때</th></tr></thead>
+    <tbody>
+      <tr><td><b>이미 있는 이음매 찾기</b></td><td>0줄</td><td>경우마다</td><td><b>가장 먼저 봐요.</b> 인터페이스(MyBatis Mapper · Spring 빈), <code>RequestContextHolder</code>에 가짜 요청 묶기처럼, 코드를 안 고치고 테스트할 길이 이미 있을 수 있어요</td></tr>
+      <tr><td><b>static 필드</b> (이 노트)</td><td>0줄</td><td>서로 덮어씀</td><td>바깥 호출이 깊은 곳에 흩어져 있고, 부르는 곳이 너무 많을 때 첫걸음</td></tr>
+      <tr><td><b>인자로 빼기</b></td><td>0줄</td><td>안전</td><td>바깥 호출이 메서드 맨 앞에 있을 때. 계산이 순수 함수가 돼요</td></tr>
+      <tr><td><b>생성자 주입</b></td><td>전부 수정(static 메서드를 남겨 위임하면 0줄)</td><td>안전</td><td>Spring 빈이 될 클래스. 부르는 곳을 차례로 옮길 수 있을 때</td></tr>
+      <tr><td><b>ThreadLocal</b></td><td>0줄</td><td>스레드별</td><td>값이 "지금 이 요청"에 묶여 있을 때(세션 · 사용자)</td></tr>
+    </tbody>
+  </table>
+  <p>인자로 빼기는 <code>calculate(order)</code>를 그대로 두고 <code>calculate(order, grade, day)</code>를 더해요. ThreadLocal은 기초 07 8절의 <code>SessionUtility.runAs</code>예요.</p>
+</details>
+<p class="small muted">실무에서는 — 이미 있는 이음매부터 찾고, 없으면 static 이음매로 첫걸음을 낸 뒤 테스트가 쌓이면 생성자 주입으로 옮겨요. 사용자 · 세션처럼 <b>요청마다 다른 값</b>에는 static 필드 이음매를 쓰지 않아요(다른 요청이 그 값을 봐요). <a href="concept.md#3-이음매-내기--부르는-곳은-그대로-테스트에서만-갈아-끼운다">노트 3절</a></p>
+
+<!-- 3장 -->
+<h2 id="pin" data-short="동작 고정"><span class="step">3장</span>기대값을 모르면 무엇을 적나요?</h2>
+<p>리팩터링 전에 필요한 건 "맞는 값"이 아니라 <b>지금 코드가 내는 값</b>이에요. 이걸 지키는 테스트를 <b>동작 고정 테스트</b>(characterization test)라고 해요. 맞는지는 묻지 않아요. 그런데 기대값을 모르면 어떻게 쓸까요? 단계를 넘겨 봐요.</p>
+<figure id="pinFig">
+  <ol class="log" id="pinLog">
+    <li data-k="c1"></li>
+    <li data-k="quiet"></li>
+  </ol>
+  <figcaption><span class="tag real">실측</span> 기대값 12개를 모두 0으로 바꾸고 돌린 출력 중 하나예요(배송비 경계 바로 아래, 일반 회원 29,999원).</figcaption>
+</figure>
+<p>실패 메시지가 지금 값을 알려 줘요. 그 값을 받아 적으면 끝이에요. 12개는 조건문마다 <b>경계 바로 아래와 경계</b>, 그리고 규칙 둘이 겹치는 곳에서 골랐어요.</p>
+<details><summary>동작 고정 테스트 12개 — 어디를 찔렀나</summary>
+  <div id="charTable"></div>
+</details>
+<h3><span class="step">질문</span>이상한 값이 나오면</h3>
+<p>쿠폰이 금액보다 큰 주문(일반 3,000원, 쿠폰 10,000원)은 이렇게 나왔어요.</p>
+<pre class="err">CharacterizationTest &gt; 쿠폰이_금액보다_크면() FAILED
+    org.opentest4j.AssertionFailedError: expected: &lt;0&gt; but was: &lt;<mark>-4000</mark>&gt;</pre>
+<p>3천 원어치를 사고 1만 원 쿠폰을 쓰면 결제 금액이 음수예요. 버그처럼 보이죠. 동료가 "맞는 값인 3,000원(배송비만)으로 적자"고 해요. 그렇게 적으면 ① 리팩터링 전, 지금 코드에서 이 테스트는 어떻게 될까요? ② 4장의 판 <b>fix</b>(쿠폰이 더 크면 0원에서 멈춤)로 바꾸면요?</p>
+<div class="choices" id="p3">
+  <button data-v="gr" data-label="① 초록 ② 빨강">① 초록 ② 빨강 — 버그를 잡아 줘요</button>
+  <button data-v="rg" data-label="① 빨강 ② 초록">① 빨강 ② 초록 — 동작이 바뀐 걸 못 가려요</button>
+  <button data-v="rr" data-label="① 빨강 ② 빨강">① 빨강 ② 빨강</button>
+</div>
+<p class="readout" id="p3n">하나를 골라 두면, 아래에서 비교해 드려요.</p>
+<p><button class="primary" id="keepShow">답 보기</button></p>
+<div class="reveal" id="r3">
+  <div class="kicker">3,000으로 적으면: 지금 코드 → fix 판 <span class="tag real">실측</span></div>
+  <div class="big"><span class="bad">× 빨강</span> → <span class="ok">✓ 초록</span></div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">더 넓게</span>골든 마스터 — 손으로 못 고르는 곳은 무작위로</h3>
+<p>손으로 고른 12개는 생각난 곳만 지켜요. 생각 못 한 조합은 <b>많이 만들어서</b> 지켜요. 이걸 <b>골든 마스터</b>라고 해요.</p>
+<ol class="rail">
+  <li class="done">씨앗 고정 주문 1만 건</li>
+  <li class="done">리팩터링 시작 전 코드(v0)로 계산</li>
+  <li class="done">결과를 파일에 기록 · 커밋</li>
+  <li class="on">고친 뒤 다시 계산해 견주기</li>
+</ol>
+<p>같은 씨앗이면 언제 돌려도 같은 주문이 나와요. 1만 건을 견주는 테스트 하나가 <b data-m="golden.sec" data-u="초"></b> 걸렸어요 <span class="tag real">실측</span>. 계산에 오늘 날짜 · 무작위 · <code>HashMap</code> 순회가 섞이면 기록이 매번 달라져서, 이음매로 고정한 뒤에 기록해요.</p>
+<p>원본(<code>before/</code>)은 DB 때문에 돌릴 수 없어서, 이음매만 낸 v0로 기록해요. 기록 파일은 레포에 커밋해서 리뷰어가 "기록이 바뀌었나"를 diff로 봐요.</p>
+<h3><span class="step">질문</span>요일은 어떻게 찌르나요?</h3>
+<p>주말 조건 <code>day == SATURDAY || day == SUNDAY</code>를 누가 실수로 <code>day == SATURDAY</code>로 줄였어요(판 r7). 동작 고정 12개 중 몇 개가 잡을까요? 위 펼침 표의 "주문" 열에서 요일을 봐요.</p>
+<div class="choices" id="p7">
+  <button data-v="four">네 개 — 주말 테스트가 넷이니까요</button>
+  <button data-v="few">한두 개</button>
+  <button data-v="zero">0개</button>
+</div>
+<p class="readout" id="p7n">하나를 골라 두면, 아래에서 비교해 드려요.</p>
+<p><button class="primary" id="r7Show">r7 돌려 보기</button></p>
+<div class="reveal" id="rR7">
+  <div class="kicker">r7을 잡은 동작 고정 테스트 <span class="tag real">실측</span></div>
+  <div class="big" id="rR7big"></div>
+  <p data-verdict></p>
+</div>
+<p class="small muted">실무에서는 — 골든 마스터가 빨강일 때 다른 목록을 읽지 않고 다시 기록부터 하면, 테스트가 아무것도 지키지 않아요. 다시 기록은 5장의 순서로만 해요. <a href="concept.md#4-동작-고정-테스트--맞는-값이-아니라-지금-값">노트 4절</a></p>
+
+<!-- 4장 -->
+<h2 id="seven" data-short="일곱 판"><span class="step">4장</span>일곱 판, 어느 테스트가 잡을까요?</h2>
+<p>"같은 일을 하도록" 고쳐 쓴 판이 일곱 개 있어요. 하나는 맞는 리팩터링, 다섯은 흔한 실수, 하나는 일부러 동작을 바꾼 거예요. 같은 테스트를 판만 바꿔 돌려요(<code>-Pimpl=r2</code>). 테스트 묶음은 셋이에요.</p>
+<ul>
+  <li><b>예제 3개</b> — "기능이 맞나"를 떠올리며 흔히 쓰는 모양이에요. 평일 · 쿠폰 없음 · 경계에서 먼 금액(일반 2만 · VIP 10만 · 골드 10만).</li>
+  <li><b>동작 고정 12개</b> — 3장에서 받아 적은 것.</li>
+  <li><b>골든 마스터 1만 건</b> — 3장의 무작위 기록.</li>
+</ul>
+<h3><span class="step">질문</span></h3>
+<p>예제 3개는 실수 · 변경 여섯 판(r1 ~ r5 · fix) 중 몇 판을 잡을까요?</p>
+<div class="choices" id="p4">
+  <button data-v="many">대여섯 판 — 기능을 확인하는 테스트니까요</button>
+  <button data-v="some">두세 판</button>
+  <button data-v="zero">0판</button>
+</div>
+<p class="readout" id="p4n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="implShow">여덟 판 돌려 보기</button></p>
+<div class="reveal" id="r4">
+  <div class="kicker">예제 3개가 잡은 판 <span class="tag real">실측</span></div>
+  <div class="big" id="r4big"></div>
+  <p data-verdict></p>
+</div>
+<div class="multiples">
+  <figure>
+    <h3>예제 3개</h3>
+    <p class="sub">평일 · 쿠폰 없음 · 경계에서 먼 금액</p>
+    <div id="chipEx"></div>
+    <div class="result"><div><strong id="resEx">?</strong>잡은 판</div></div>
+    <p class="cost"><b>놓친 곳</b> — 쓰기 쉽지만, 실수가 숨는 곳(경계 · 반올림 · 순서)을 안 지나가요.</p>
+  </figure>
+  <figure>
+    <h3>동작 고정 12개</h3>
+    <p class="sub">분기 경계 양쪽 · 규칙이 겹치는 곳</p>
+    <div id="chipCh"></div>
+    <div class="result"><div><strong id="resCh">?</strong>잡은 판</div></div>
+    <p class="cost"><b>놓친 곳</b> — 손으로 고른 12개에는 반올림이 갈리는 주문이 없었어요.</p>
+  </figure>
+  <figure>
+    <h3>골든 마스터</h3>
+    <p class="sub">씨앗 고정 무작위 주문 1만 건</p>
+    <div id="chipGm"></div>
+    <div class="result"><div><strong id="resGm">?</strong>잡은 판</div></div>
+    <p class="cost"><b>놓친 곳</b> — 할인 뒤 금액이 정확히 30,000원인 주문이 한 건도 없었어요.</p>
+  </figure>
+</div>
+<div class="legend row">
+  <span><i class="sw box c1"></i>잡은 판(꽉 찬 칸)</span>
+  <span><i class="sw cell quiet"></i>놓친 판(빈 칸)</span>
+</div>
+<p><span class="mark">둘을 합치면 여섯 판 모두</span> 잡아요. 경계는 손으로, 조합은 무작위로 지켜요. 골든 마스터가 r3를 놓친 건 <b>씨앗 운</b>이에요 — 씨앗을 1 ~ 50으로 바꾸면 43개가 잡았지만, 잡아도 1만 건 중 1 ~ 4건뿐이에요 <span class="tag real">실측</span>. 무작위는 경계에 정확히 떨어지는 일이 드물어요.</p>
+<h3><span class="step">직접 해 보기</span>판을 골라 봐요</h3>
+<p>판을 고르거나 표의 줄을 누르면, 무엇을 바꿨고 어느 묶음이 왜 잡았는지 보여요.</p>
+<figure id="explore">
+  <div class="seg" id="impl">
+    <button data-v="v0" aria-pressed="true">v0</button>
+    <button data-v="r0">r0</button>
+    <button data-v="r1">r1</button>
+    <button data-v="r2">r2</button>
+    <button data-v="r3">r3</button>
+    <button data-v="r4">r4</button>
+    <button data-v="r5">r5</button>
+    <button data-v="fix">fix</button>
+  </div>
+  <table id="implTable">
+    <thead><tr><th>판</th><th class="r">예제 3</th><th class="r">동작 고정 12</th><th class="r">골든 마스터</th></tr></thead>
+    <tbody id="implRows"></tbody>
+  </table>
+  <div id="implNote"></div>
+  <figcaption><span class="tag real">실측 · 네 번 돌려 같은 표</span> 칸은 "깨진 테스트 수 / 테스트 수", 골든 마스터는 1만 건 중 다른 건수예요. <b>실수 판에서는 빨강(×)이 나와야 잡은 거예요.</b></figcaption>
+</figure>
+<h3><span class="step">하나 더</span>아무도 못 잡는 실수</h3>
+<p>등급 if-else를 요즘 문법인 <code>switch</code>로 바꾼 판 r6는 <b>세 묶음 모두 초록</b>이었어요(골든 마스터도 1만 건 중 0건 다름) <span class="tag real">실측</span>. 그런데 등급이 <code>null</code>이면(DB에 등급이 빈 고객) 원본은 일반 회원처럼 계산하고, r6는 예외를 던져요. 기대값 0으로 "등급_없음" 테스트를 하나 더해 돌리면 이래요.</p>
+<ol class="log">
+  <li data-k="ok">v0 · 등급_없음 — expected: &lt;0&gt; but was: &lt;23000&gt;</li>
+  <li data-k="bad">r6 · 등급_없음 — java.lang.NullPointerException: Cannot invoke "…Grade.ordinal()" …</li>
+</ol>
+<p><span class="mark">테스트가 지키는 것은 테스트가 만든 입력뿐이에요.</span> null · 빈 값 · 예외도 "지금 동작"이에요. 23,000을 받아 적으면 r6가 잡혀요.</p>
+<p class="small muted">실무에서는 — 반올림 · 형 변환(<code>double</code> → <code>BigDecimal</code>, <code>Math.round</code> → <code>(long)</code>)을 바꾼 PR이면 음수 · .5 · 경계 값을 따로 봐요. 1원 차이는 예제 테스트로는 거의 안 걸리지만, 정산 · 대사(두 시스템 금액 맞추기)에서는 하루 1,189건의 불일치가 돼요. <a href="concept.md#5-일곱-판으로-시험하기--어느-테스트가-무엇을-잡나">노트 5절</a></p>
+
+<!-- 5장 -->
+<h2 id="change" data-short="일부러 바꿀 때"><span class="step">5장</span>일부러 바꿀 때</h2>
+<p>리팩터링이 끝났어요. 이제 3장에서 미뤄 둔 음수 결제 금액을 고쳐요. 판 <b>fix</b>는 쿠폰이 더 크면 0원에서 멈춰요. 골든 마스터와 견주면 이래요 <span class="tag real">실측</span>.</p>
+<ol class="log">
+  <li data-k="quiet">fix (쿠폰이 더 크면 0원 — 일부러 고친 동작)</li>
+  <li data-k="quiet">10,000건 중 665건 다름 · 그중 기록이 음수 526건</li>
+  <li data-k="quiet">처음 몇 건 — 주문 → 기록 / 지금</li>
+  <li data-k="bad">#2 VIP 금 900×3 쿠폰 10000 → -4,570 / 3,000</li>
+  <li data-k="c1" class="hl">#8 GOLD 화 25000×2 쿠폰 50000 → 500 / 3,000</li>
+  <li data-k="bad">#9 BASIC 토 900×2 9900 1500 쿠폰 50000 → -32,696 / 3,000</li>
+</ol>
+<figure>
+  <div id="fixBars"></div>
+  <div class="legend row">
+    <span><i class="sw box bad"></i>기록이 음수</span>
+    <span><i class="sw box wait"></i>기록은 0 이상 <span class="tag calc">계산</span> <b data-m="fixRest" data-u="건"></b></span>
+  </div>
+  <figcaption><span class="tag real">실측</span> fix와 기록이 다른 주문이에요. 음수였던 주문이 바뀐 건 예상한 대로예요. 문제는 나머지예요.</figcaption>
+</figure>
+<h3><span class="step">질문</span></h3>
+<p>기록이 음수가 아닌데 달라진 <b data-m="fixRest" data-u="건"></b>은 무엇일까요? 위의 #8을 보고 답해 봐요.</p>
+<div class="choices" id="p5">
+  <button data-v="mistake">리팩터링 실수가 섞였어요</button>
+  <button data-v="ship" data-label="배송비가 가린 음수">쿠폰 뺀 금액은 음수인데, 배송비를 더해 0 이상이 된 주문</button>
+  <button data-v="round">반올림 차이</button>
+</div>
+<p class="readout" id="p5n">하나를 골라 두면, 아래에서 비교해 드려요.</p>
+<p><button class="primary" id="fixShow">#8 풀어 보기</button></p>
+<div class="reveal" id="r5">
+  <div class="kicker">#8의 기록 → fix <span class="tag calc">계산</span></div>
+  <div class="big"><span class="quiet">500원</span> → <span class="c1">3,000원</span></div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">순서</span>동작을 바꾸는 커밋은 따로</h3>
+<ol class="rail">
+  <li class="done">다른 목록 읽기</li>
+  <li class="done">지금 값에 기대는 곳 찾기</li>
+  <li class="done">정할 사람과 정하기</li>
+  <li class="done">테스트 · 기록 바꾸기</li>
+  <li class="on">커밋 · PR 나누기</li>
+</ol>
+<p>달라진 665건이 모두 "쿠폰 뺀 금액이 음수"인지 먼저 읽어요. 다른 이유로 달라진 건이 섞였으면 리팩터링 실수예요. 다음은 <b>지금 값에 기대는 호출자</b>를 찾아요. 음수를 "환불할 금액"으로 쓰는 곳이 있으면 고치는 순간 그쪽이 깨지거든요(<code>grep -rn 'PriceCalculator.calculate'</code>로 부르는 곳을 모아 결과를 어떻게 쓰는지 봐요). 뜻밖의 결과(배송비가 가린 주문들)는 정할 사람에게 같이 가져가고, 정해지면 동작 고정 테스트의 −4,000을 새 값으로 고치고 골든 마스터를 다시 기록해요.</p>
+<p>커밋은 <span class="mark">리팩터링(테스트 그대로 초록)</span>과 <span class="mark">동작 변경(기대값 · 기록이 바뀜)</span>으로 나눠요. 리뷰어는 앞 커밋에서 테스트 파일이 안 바뀐 것을, 뒤 커밋에서 바뀐 기대값만 보면 돼요. 레포가 PR을 squash로 머지하면 커밋 구분이 사라지니 <b>PR을 나눠요</b>(이음매 → 리팩터링 → 동작 변경). 동작이 그대로인 이음매 PR을 먼저 배포해 두면, 문제가 생겼을 때 어느 단계 탓인지 갈려요. <a href="concept.md#6-일부러-바꿀-때--동작-변경은-따로">노트 6절</a></p>
+
+<!-- 정리 -->
+<h2 id="wrap" data-short="정리"><span class="step">정리</span>다섯 줄로</h2>
+<ul class="take">
+  <li><b>테스트 없는 코드는 이음매부터 내요.</b> 부르는 곳은 그대로 두고, 테스트 안에서만 바깥(DB · 시계)을 갈아 끼우는 자리예요. 기본값은 원래 동작이에요.</li>
+  <li><b>고치기 전 테스트는 "지금 값"을 적어요.</b> 기대값 0으로 돌려 받아 적고, 이상한 값도 그대로 적어요.</li>
+  <li><b>손으로 고른 테스트는 경계를, 골든 마스터는 조합을 지켜요.</b> 각자 한두 판을 놓쳤고, 합치면 여섯 판 모두 잡았어요. 골든 마스터가 경계를 잡는 건 씨앗 운이에요. "기능이 맞나" 예제 3개(일부러 평범한 길로 고른 예제)는 0판이었어요. 아무도 만든 적 없는 입력(null 등급)은 아무도 지키지 않아요.</li>
+  <li><b>리팩터링과 동작 변경은 다른 커밋이에요.</b> 리팩터링 커밋에서는 테스트가 안 바뀌어요.</li>
+  <li><b>static 이음매는 JVM에 하나예요.</b> 병렬 테스트에서는 서로 덮어써요.</li>
+</ul>
+<p>고칠 곳이 정해졌을 때의 순서는 노트의 순서도에 한 장으로 있어요. <a href="concept.md#7-순서도--테스트-없는-코드를-고쳐야-할-때">노트 7절</a></p>
+<details><summary>실측 원본 표</summary>
+  <div id="rawTables"></div>
+</details>
+<details><summary>그림이 보여 주는 것과 안 보여 주는 것</summary>
+  <ul>
+    <li>깨진 메시지 표의 세 번째 줄(등급표 덮어쓰기)은 메시지가 정해져 있지 않아요. 검토자의 실행에서는 <code>IllegalArgumentException: 고객 50</code>(표 A에 없는 번호)도 나왔어요.</li>
+    <li>병렬 실행 그림의 칸은 <b>깨진 개수</b>만 나타내요. 어느 테스트가 깨졌는지는 실행마다 달라서, 깨진 칸을 앞에서부터 칠했어요.</li>
+    <li>계산이 결정적이라 판 × 묶음 표는 같은 명령이 매번 같은 숫자를 내요(네 번 돌려 확인). 병렬 실험만 매번 달라서 10번 돌렸어요.</li>
+    <li>일곱 판은 이 노트가 일부러 만든 실수예요. 실제 실수는 더 다양해요. 일부러 틀린 판을 도구로 수백 개 만들어 돌리는 게 뮤테이션 테스트(PIT)예요.</li>
+    <li>골든 마스터가 r3를 놓친 건 이 씨앗으로 만든 1만 건 이야기예요. 씨앗 1 ~ 50으로 바꿔 보면 43개가 r3를 잡았어요(runbook ④).</li>
+  </ul>
+</details>
+<div class="links"><a class="chip" href="concept.md">노트 본문</a><a class="chip" href="runbook.md">런북 · 원본 출력</a><a class="chip" href="../basics/07-web.md#8-직접-해-보기--세션-값-덮어쓰기">기초 07 웹 · 8절</a></div>
+
+</main>
+<script src="../../visual-kit/kit.js"></script>
+<script>
+'use strict';
+/* 실측 숫자는 여기 한곳에 — concept.md 와 같은 값 (SPEC 6절) */
+const M = {
+ "env": "JDK 21 · JUnit 5.12 · 순수 Java(Spring · DB 없음) · 판 × 묶음 표는 네 번 돌려 같았고, 병렬 실험은 10번 돌렸어요",
+ "naive": { "wed": 23000, "sat": 22400 },
+ "tests": 16,
+ "parallel": [7, 10, 8, 7, 9, 8, 7, 7, 7, 8],
+ "locked": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+ "partial": [4, 2, 4, 3, 3],   /* GoldenMasterTest만 락 없이, 5번 */
+ "golden": { "n": 10000, "sec": 0.07 },
+ "pin": { "now": 32999 },
+ "char": [
+  ["배송비_경계_아래", "일반 29,999", 32999, "< 30_000"],
+  ["배송비_경계", "일반 30,000", 30000, "경계는 배송비 없음"],
+  ["골드_할인_경계_아래", "골드 49,999", 49999, ">= 50_000"],
+  ["골드_할인_경계", "골드 50,000", 47500, "경계는 할인"],
+  ["VIP_할인으로_배송비_경계_밑으로", "VIP 33,000", 32700, "할인 뒤 금액으로 배송비 판단"],
+  ["쿠폰_빼고_배송비", "일반 32,000 − 5,000", 30000, "쿠폰 뒤 금액으로 배송비 판단"],
+  ["쿠폰이_금액보다_크면", "일반 3,000 − 10,000", -4000, "음수도 그대로"],
+  ["빈_주문", "줄 없음", 3000, "0원에도 배송비"],
+  ["주말_할인", "일반 40,000 · 토", 38800, "주말 3%"],
+  ["주말_쿠폰_순서", "일반 40,000 − 10,000 · 토", 32100, "쿠폰 뒤에 주말 할인"],
+  ["VIP_주말_쿠폰", "VIP 50,000 − 5,000 · 토", 38800, "할인 셋의 순서"],
+  ["원_단위_반올림", "VIP 33,333 · 토", 32100, "32,099.709 → 반올림"]
+ ],
+ /* ex · ch = 깨진 테스트 수(3개 · 12개 중), gm = 골든 마스터 1만 건 중 다른 건수 */
+ "impls": [
+  { "id": "v0", "kind": "base", "what": "이음매만 낸 원본", "ex": 0, "ch": 0, "gm": 0 },
+  { "id": "r0", "kind": "ok", "what": "메서드 추출(memberDiscount · withShipping)", "ex": 0, "ch": 0, "gm": 0 },
+  { "id": "r1", "kind": "slip", "what": "double → BigDecimal, 마지막에 HALF_UP", "ex": 0, "ch": 0, "gm": 9 },
+  { "id": "r2", "kind": "slip", "what": "주말 할인을 쿠폰보다 먼저", "ex": 0, "ch": 2, "gm": 1059 },
+  { "id": "r3", "kind": "slip", "what": "배송비 조건 < 를 <= 로", "ex": 0, "ch": 1, "gm": 0 },
+  { "id": "r4", "kind": "slip", "what": "long으로 다루려고 할인마다 바로 반올림", "ex": 0, "ch": 0, "gm": 134 },
+  { "id": "r5", "kind": "slip", "what": "Math.round 대신 (long) 변환", "ex": 0, "ch": 1, "gm": 1189 },
+  { "id": "fix", "kind": "change", "what": "쿠폰이 더 크면 0원에서 멈춤", "ex": 0, "ch": 1, "gm": 665 }
+ ],
+ "r1": { "raw": "−30,222.5", "round": "−30,222", "halfUp": "−30,223" },
+ "fix": { "diff": 665, "neg": 526 },
+ "r7": { "ex": 0, "ch": 0, "gm": 1325 },   /* 주말 = 토요일만 (concept 4-2) */
+ "r6": { "ex": 0, "ch": 0, "gm": 0, "v0Null": 23000 }   /* 등급 switch (concept 5절 직접 해 보기) */
+};
+M.fixRest = M.fix.diff - M.fix.neg;   // 계산: 음수가 아닌데 달라진 주문
+
+const $ = (id) => document.getElementById(id);
+const fmt = (v) => Kit.num(v).replace(/^-/, '−');
+const N_EX = 3, N_CH = 12;
+const ns = 'http://www.w3.org/2000/svg';
+
+$('envNote').textContent = M.env;
+/* data-m="경로" 자리에 M의 값을 채움 */
+document.querySelectorAll('[data-m]').forEach((el) => {
+  const v = el.dataset.m.split('.').reduce((o, k) => o[k], M);
+  el.textContent = (typeof v === 'number' ? (v % 1 ? String(v) : fmt(v)) : v) + (el.dataset.u || '');
+});
+
+/* 계산기 그림: mode = 'stage' | 'prod' | 'test' */
+function calcSvg(mode) {
+  const test = mode === 'test';
+  const box = (x, y, w, h, cls, extra = '') => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="8" class="${cls}" ${extra}/>`;
+  const t = (x, y, s, cls = '', anchor = 'middle') => `<text x="${x}" y="${y}" text-anchor="${anchor}" class="${cls}">${s}</text>`;
+  const line = (x1, y1, x2, y2) => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" class="s-muted" stroke-width="1.5" marker-end="url(#lsArrow)"/>`;
+  const out = test
+    ? [['등급표', 'id → VIP · BASIC'], ['고정 날짜', '2026-12-23 수요일']]
+    : [['고객 DB', 'gradeOf(고객 번호)'], ['오늘 날짜', 'LocalDate.now()']];
+  const dash = test ? 'stroke-dasharray="5 4"' : '';
+  return `<svg class="ls-svg" viewBox="0 0 360 236" role="img" aria-label="${test
+    ? '부르는 곳 세 상자와 계산기는 그대로이고, 아래 두 상자가 등급표와 고정 날짜로 바뀌었어요'
+    : '부르는 곳 세 상자가 계산기를 부르고, 계산기가 고객 DB와 오늘 날짜를 불러요'}">
+    <defs><marker id="lsArrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L8,4 L0,8 z" class="f-muted"/></marker></defs>
+    ${box(0, 6, 112, 32, 'f-surface s-line')}${t(56, 27, 'OrderService', 'ls-s')}
+    ${box(124, 6, 112, 32, 'f-surface s-line')}${t(180, 27, 'CartPreview', 'ls-s')}
+    ${box(248, 6, 112, 32, 'f-surface s-line', 'stroke-dasharray="4 3"')}${t(304, 27, '… 수백 곳', 'ls-s')}
+    ${line(56, 38, 132, 62)}${line(180, 38, 180, 62)}${line(304, 38, 228, 62)}
+    ${box(30, 64, 300, 84, 'f-surface s-c1', 'stroke-width="2"')}
+    ${t(180, 88, 'PriceCalculator.calculate(order)', 'ls-b')}
+    ${t(180, 112, 'VIP 10% · 골드 5% · 쿠폰', 'ls-s')}
+    ${t(180, 132, '주말 3% · 3만 원 미만 배송비 3,000원', 'ls-s')}
+    ${line(110, 148, 94, 174)}${line(250, 148, 266, 174)}
+    ${mode === 'stage' ? '' : t(108, 166, 'grades', 'ls-s f-muted', 'start') + t(252, 166, 'today', 'ls-s f-muted', 'end')}
+    ${box(8, 176, 164, 54, 'f-c2 s-c2', `fill-opacity="${test ? 0.04 : 0.12}" stroke-width="2" ${dash}`)}
+    ${t(90, 199, out[0][0], 'ls-b')}${t(90, 219, out[0][1], 'ls-s f-muted')}
+    ${box(188, 176, 164, 54, 'f-c2 s-c2', `fill-opacity="${test ? 0.04 : 0.12}" stroke-width="2" ${dash}`)}
+    ${t(270, 199, out[1][0], 'ls-b')}${t(270, 219, out[1][1], 'ls-s f-muted')}
+  </svg>`;
+}
+$('stageSvg').innerHTML = calcSvg('stage');
+const seamView = (v) => { $('seamSvg').innerHTML = calcSvg(v); };
+Kit.seg('#mode', { onChange: seamView }).set('prod', true);
+seamView('prod');
+
+/* 1장 */
+const q1 = Kit.predict('#p1', { answer: 'crash', note: '#p1n', picked: '좋아요. 돌려 보기를 눌러요.' });
+$('naiveShow').addEventListener('click', () => q1.reveal('#r1',
+  '계산에 들어가기도 전에 <code>CustomerDirectory.gradeOf</code>에서 터졌어요. 테스트 JVM에는 운영 DB의 커넥션 풀이 없거든요.'));
+const dayView = (v) => {
+  const sat = v === 'sat';
+  $('dayF').innerHTML = (sat ? '토요일' : '수요일') + ' → <b>' + fmt(sat ? M.naive.sat : M.naive.wed) + '원</b>';
+  $('dayV').innerHTML = sat
+    ? '<b class="bad">× 빨강</b> — 2만 × 0.97 + 3,000. 주말 3% 할인이 붙었어요'
+    : '<b class="ok">✓ 초록</b> — 기대값 23,000과 같아요';
+};
+Kit.seg('#day', { onChange: dayView }).set('wed', true);
+dayView('wed');
+
+/* 2장 — 병렬 실행 칸: 줄 = 실행 1번, 칸 = 테스트 16개 */
+function gridSvg(counts) {
+  const L = 36, cw = (300 - L) / M.tests, rh = 17;
+  let s = `<svg class="ls-svg" viewBox="0 0 300 ${counts.length * rh + 2}" role="img" aria-label="${counts[0] == null ? '아직 돌리지 않음' : '실행 10번의 깨진 테스트 수'}">`;
+  counts.forEach((c, r) => {
+    const y = r * rh + 1;
+    s += `<text x="0" y="${y + 11}" class="ls-s f-muted">${r + 1}번</text>`;
+    for (let k = 0; k < M.tests; k++) {
+      const x = L + k * cw;
+      const cls = c == null ? 's-quiet' : k < c ? 'f-bad s-bad' : 's-ok';
+      const fill = c != null && k < c ? '' : 'fill="none"';
+      const dash = c == null ? 'stroke-dasharray="2 2"' : '';
+      s += `<rect x="${x.toFixed(1)}" y="${y}" width="${(cw - 3).toFixed(1)}" height="12" rx="2" class="${cls}" ${fill} ${dash} stroke-width="1.2"/>`;
+    }
+  });
+  return s + '</svg>';
+}
+const blank = M.parallel.map(() => null);
+$('gridFree').innerHTML = gridSvg(blank);
+$('gridLock').innerHTML = gridSvg(blank);
+const q2 = Kit.predict('#p2', { answer: 'half', note: '#p2n', picked: '좋아요. 10번씩 돌려 봐요.' });
+$('parShow').addEventListener('click', () => {
+  const lo = Math.min(...M.parallel), hi = Math.max(...M.parallel);
+  $('gridFree').innerHTML = gridSvg(M.parallel);
+  $('gridLock').innerHTML = gridSvg(M.locked);
+  $('freeRes').textContent = lo + ' ~ ' + hi + '개';
+  $('lockRes').textContent = Math.max(...M.locked) + '개';
+  $('r2big').innerHTML = '<span class="bad">' + lo + ' ~ ' + hi + '개</span> / ' + M.tests;
+  q2.reveal('#r2', '매번 달랐고, 0개인 실행은 없었어요. 같은 코드인데 그날 스레드가 어떤 순서로 겹쳤느냐에 따라 결과가 바뀌어요. 세 테스트 클래스에 모두 <code>@ResourceLock("seams")</code>를 붙이면 10번 모두 0개였어요. 깨진 메시지는 아래와 같아요.');
+});
+const qTz = Kit.predict('#pTz', { answer: 'diff', note: '#pTzn', picked: '좋아요. 시간대를 바꿔 돌려 봐요.' });
+$('tzShow').addEventListener('click', () => qTz.reveal('#rTz',
+  '<code>Clock.systemDefaultZone()</code>은 <b>만들어질 때의</b> 기본 시간대(UTC)를 붙잡아 둬요. 원본 <code>LocalDate.now()</code>는 <b>부를 때마다</b> 기본 시간대를 읽어요. 앱이 뜬 뒤 어떤 코드가 기본 시간대를 서울로 바꾸면, 서울 토요일 0시 ~ 9시에 원본은 주말 할인을, 그 이음매는 금요일 값을 내요. 이 노트의 첫 초안이 실제로 그렇게 썼다가 검토에서 잡혔어요. 그래서 원본과 같은 메서드를 부르는 <code>Supplier&lt;LocalDate&gt; today = LocalDate::now</code>로 바꿨어요.'));
+const qLock = Kit.predict('#pLock', { answer: 'some', note: '#pLockn', picked: '좋아요. 5번 돌려 봐요.' });
+$('lockShow').addEventListener('click', () => {
+  $('rLockBig').innerHTML = '<span class="bad">' + Math.min(...M.partial) + ' ~ ' + Math.max(...M.partial) + '개</span> / ' + M.tests;
+  qLock.reveal('#rLock', '5번 모두 깨졌어요. 줄었지만 0이 아니에요. 락은 <b>공유 값을 만지는 쪽이 모두</b> 같은 이름으로 쥐어야 해요. 하나라도 빠지면 그 하나가 나머지의 값을 덮어요.');
+});
+
+/* 3장 — 0을 적고 받아 적기 */
+const pinSteps = [
+  ['c1', 'assertEquals(<mark>0</mark>, calc(order(BASIC, 29_999)));', 'quiet', '아직 안 돌렸어요'],
+  ['c1', 'assertEquals(0, calc(order(BASIC, 29_999)));', 'bad', '배송비_경계_아래() FAILED — expected: &lt;0&gt; but was: &lt;<mark>' + M.pin.now + '</mark>&gt;'],
+  ['c1', 'assertEquals(<mark>32_999</mark>, calc(order(BASIC, 29_999)));', 'ok', '배송비_경계_아래() PASSED'],
+];
+const pinLis = document.querySelectorAll('#pinLog li');
+new Kit.Stepper('#pinFig', {
+  steps: ['기대값 자리에 일부러 0을 적어요', '돌리면 실패 메시지가 지금 값을 알려 줘요', '그 값을 받아 적어요. 이제 초록이에요'],
+  auto: 1800,
+  onStep(i) {
+    const [k1, a, k2, b] = pinSteps[i];
+    pinLis[0].dataset.k = k1; pinLis[0].innerHTML = a;
+    pinLis[1].dataset.k = k2; pinLis[1].innerHTML = b;
+  },
+});
+const q3 = Kit.predict('#p3', { answer: 'rg', note: '#p3n', picked: '좋아요. 답 보기를 눌러요.' });
+$('keepShow').addEventListener('click', () => q3.reveal('#r3',
+  '① 리팩터링을 하기도 전에 빨강이라 "고치는 동안 동작이 안 바뀌었나"를 지키지 못해요. 빨강을 무시하는 버릇도 생겨요. ② fix는 이 주문에 3,000원을 내니 초록이 돼요. 동작을 <b>바꾼</b> 판에서 초록이라, "동작이 그대로다"와 "바뀌었다"를 가를 수 없어요. 그래서 <b>−4,000을 그대로</b> 적어요. 찾은 버그는 이슈 · 주석으로 따로 적어 두고, 고치는 건 리팩터링이 끝난 뒤 별도 커밋으로 해요(5장).'));
+const q7 = Kit.predict('#p7', { answer: 'zero', note: '#p7n', picked: '좋아요. r7을 돌려 봐요.' });
+$('r7Show').addEventListener('click', () => {
+  $('rR7big').innerHTML = '<span class="bad">' + M.r7.ch + '</span> / ' + N_CH;
+  q7.reveal('#rR7', '주말 테스트 넷이 모두 토요일이라, 일요일이 빠진 걸 아무도 몰라요. 예제 3개도 ' + M.r7.ex + '개였고, 골든 마스터만 1만 건 중 ' + fmt(M.r7.gm) + '건이 다르다며 잡았어요(날짜가 12월 한 달에 고루 퍼져 일요일이 섞여요). 숫자 조건은 경계 양쪽을, <b>숫자가 아닌 조건(요일 · 등급 · 상태 값)은 값마다 하나씩</b> 찔러요. 일요일 테스트 하나면 잡혀요.');
+});
+
+/* 4장 — 일곱 판 × 세 묶음 */
+const slips = M.impls.filter((p) => p.kind === 'slip' || p.kind === 'change');
+const bundles = { Ex: (p) => p.ex > 0, Ch: (p) => p.ch > 0, Gm: (p) => p.gm > 0 };
+function chipSvg(test) {
+  const w = 62, h = 24, gx = 7, gy = 8;
+  let s = `<svg class="ls-svg" viewBox="0 0 200 ${2 * h + gy + 2}" role="img" aria-label="${test ? '여섯 판 중 잡은 판' : '아직 돌리지 않음'}">`;
+  slips.forEach((p, i) => {
+    const x = (i % 3) * (w + gx) + 1, y = Math.floor(i / 3) * (h + gy) + 1;
+    const hit = test && test(p);
+    const cls = !test ? 's-quiet' : hit ? 'f-c1 s-c1' : 's-quiet';
+    s += `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="5" class="${cls}" ${hit ? '' : 'fill="none"'} ${test ? '' : 'stroke-dasharray="3 3"'} stroke-width="1.5"/>`;
+    s += `<text x="${x + w / 2}" y="${y + 16}" text-anchor="middle" class="ls-s ${hit ? 'ls-b f-surface' : 'f-muted'}">${p.id}</text>`;
+  });
+  return s + '</svg>';
+}
+Object.keys(bundles).forEach((b) => { $('chip' + b).innerHTML = chipSvg(null); });
+
+const cell = (f, n) => f > 0 ? `<b class="bad">× ${f} / ${n}</b>` : `<span class="ok">✓ 0 / ${n}</span>`;
+const gmCell = (d) => d > 0 ? `<b class="bad">× ${fmt(d)}건</b>` : `<span class="ok">✓ 0건</span>`;
+const kindName = { base: '기준', ok: '맞는 리팩터링', slip: '실수', change: '일부러 바꾼 동작' };
+let shown = false;
+$('implRows').innerHTML = M.impls.map((p) =>
+  `<tr class="ls-row" data-v="${p.id}"><td><b>${p.id}</b></td><td class="r" data-c="ex">?</td><td class="r" data-c="ch">?</td><td class="r" data-c="gm">?</td></tr>`).join('');
+const notes = {
+  v0: '테스트가 지키는 기준이에요. 셋 다 초록이에요.',
+  r0: '셋 다 초록이에요. 테스트는 "다르게 생겼다"가 아니라 "다른 값을 낸다"만 잡아요.',
+  r1: `골든 마스터만 잡았고, 다른 9건은 모두 기록이 음수였어요. 반올림 전 금액이 정확히 ${M.r1.raw}인 주문에서 <code>Math.round</code>는 ${M.r1.round}(양의 방향), <code>HALF_UP</code>은 ${M.r1.halfUp}(0에서 먼 쪽)으로 올려요. 양수에서는 같고 음수에서만 갈려요.`,
+  r2: '쿠폰과 주말이 겹치는 동작 고정 테스트 둘(주말_쿠폰_순서 · VIP_주말_쿠폰)이 잡았어요. 골든 마스터도 잡았어요.',
+  r3: '경계 테스트 하나(배송비_경계, 30,000원)만 잡았어요. 이 씨앗의 1만 건에는 금액이 정확히 30,000원인 주문이 한 건도 없었어요(씨앗을 바꾸면 50개 중 43개가 잡아요).',
+  r4: '할인 단계마다 반올림해요. 134건 중 111건은 ±1원(적음 60 · 많음 51), 23건은 <b>3,000원</b> 적었어요 — 중간 반올림이 29,999.x를 30,000으로 올려 배송비가 빠졌어요. 손으로 고른 12개에는 그런 주문이 없었어요.',
+  r5: '<code>(long)</code>은 소수를 버려요(0 쪽으로). 1,167건은 1원 적고, 기록이 음수인 22건은 1원 많았어요. 골든 마스터가 잡았고, 동작 고정 테스트 원_단위_반올림(32,099.709)도 32,100 대신 32,099를 받아 잡았어요.',
+  fix: '일부러 바꾼 동작이라 빨강이 맞아요. 동작 고정 테스트 쿠폰이_금액보다_크면(−4,000)이 깨졌어요. 이 빨강을 어떻게 다루는지는 5장에서 봐요.',
+};
+function implView(id) {
+  const p = M.impls.find((x) => x.id === id);
+  document.querySelectorAll('#implRows tr').forEach((tr) => tr.classList.toggle('ls-on', tr.dataset.v === id));
+  $('implNote').innerHTML = `<p><b>${p.id}</b> · ${kindName[p.kind]} — ${p.what}</p>` +
+    (shown ? `<p>${notes[p.id]}</p>` : '<p class="small muted">위에서 "여덟 판 돌려 보기"를 누르면, 어느 묶음이 잡았는지와 그 이유가 여기에 나와요.</p>');
+}
+const implSeg = Kit.seg('#impl', { onChange: implView });
+implSeg.set('v0', true);
+document.querySelectorAll('#implRows tr').forEach((tr) => tr.addEventListener('click', () => implSeg.set(tr.dataset.v)));
+implView('v0');
+
+const q4 = Kit.predict('#p4', { answer: 'zero', note: '#p4n', picked: '좋아요. 여덟 판을 돌려 봐요.' });
+$('implShow').addEventListener('click', () => {
+  shown = true;
+  document.querySelectorAll('#implRows tr').forEach((tr) => {
+    const p = M.impls.find((x) => x.id === tr.dataset.v);
+    tr.querySelector('[data-c="ex"]').innerHTML = cell(p.ex, N_EX);
+    tr.querySelector('[data-c="ch"]').innerHTML = cell(p.ch, N_CH);
+    tr.querySelector('[data-c="gm"]').innerHTML = gmCell(p.gm);
+  });
+  Object.entries(bundles).forEach(([b, test]) => {
+    $('chip' + b).innerHTML = chipSvg(test);
+    $('res' + b).textContent = slips.filter(test).length + ' / ' + slips.length + '판';
+  });
+  implView(implSeg.value);
+  const caughtEx = slips.filter(bundles.Ex).length;
+  $('r4big').innerHTML = '<span class="bad">' + caughtEx + '</span> / ' + slips.length + '판';
+  q4.reveal('#r4', '세 주문 모두 주말 · 쿠폰 · 경계 · 반올림이 없는 "평범한 길"이라, 실수가 숨는 곳을 안 지나가요. 아래에서 묶음마다 비교해요.');
+});
+
+/* 5장 */
+Kit.bars('#fixBars', [
+  { label: 'fix ≠ 기록', sub: '1만 건 중', parts: [{ value: M.fix.neg, color: 'bad' }, { value: M.fixRest, color: 'wait' }], text: fmt(M.fix.diff) + '건' },
+], { max: M.fix.diff });
+const q5 = Kit.predict('#p5', { answer: 'ship', note: '#p5n', picked: '좋아요. #8을 풀어 봐요.' });
+$('fixShow').addEventListener('click', () => q5.reveal('#r5',
+  '#8은 5만 × 0.95 = 47,500에서 쿠폰 50,000을 빼면 <b>−2,500</b>이에요. 3만 원 미만이라 배송비 3,000원이 붙어 기록은 500원이었어요. fix는 0원에서 멈춘 뒤 배송비를 붙여 3,000원이에요. 최종 금액만 보면 멀쩡해 보여서 손으로 고른 테스트로는 떠올리기 어려워요. 이 ' + M.fixRest + '건은 기획에 "배송비를 받는 게 맞나"를 물어야 할 목록이에요.'));
+
+/* 표 */
+const table = (head, rows, right = []) => '<table><thead><tr>' + head.map((h, i) => '<th' + (right.includes(i) ? ' class="r"' : '') + '>' + h + '</th>').join('') +
+  '</tr></thead><tbody>' + rows.map((r) => '<tr>' + r.map((c, i) => '<td' + (right.includes(i) ? ' class="r"' : '') + '>' + c + '</td>').join('') + '</tr>').join('') + '</tbody></table>';
+const esc = (s) => s.replace(/</g, '&lt;').replace(/>/g, '&gt;');
+$('charTable').innerHTML = table(['테스트', '주문', '지금 값', '무엇을 지키나'],
+  M.char.map(([n, o, v, w]) => [n, o, fmt(v), esc(w)]), [2]) +
+  '<p class="small">조건문마다 경계 바로 아래와 경계, 그리고 규칙 둘이 겹치는 곳이에요. "토"는 날짜를 토요일로 고정한 것이에요.</p>';
+$('rawTables').innerHTML =
+  '<p class="small">병렬 실행 — 16개 중 깨진 수 (10번)</p>' +
+  table(['', '그대로', '셋 다 락', '골든 마스터만 락 없음'], M.parallel.map((c, i) => [(i + 1) + '번', c, M.locked[i], i < M.partial.length ? M.partial[i] : '—']), [1, 2, 3]) +
+  '<p class="small">판 × 묶음 — 깨진 테스트 수 / 테스트 수 (골든 마스터는 1만 건 중 다른 건수)</p>' +
+  table(['판', '예제 3', '동작 고정 12', '골든 마스터'], M.impls.map((p) => [p.id, p.ex + ' / ' + N_EX, p.ch + ' / ' + N_CH, fmt(p.gm) + '건'])
+    .concat([['r7 (토요일만)', M.r7.ex + ' / ' + N_EX, M.r7.ch + ' / ' + N_CH, fmt(M.r7.gm) + '건'], ['r6 (등급 switch)', M.r6.ex + ' / ' + N_EX, M.r6.ch + ' / ' + N_CH, fmt(M.r6.gm) + '건']]), [1, 2, 3]) +
+  '<p class="small">r1 — 반올림 전 ' + M.r1.raw + '</p>' +
+  table(['방법', '결과'], [['<code>Math.round</code> (원본)', M.r1.round], ['<code>RoundingMode.HALF_UP</code> (r1)', M.r1.halfUp]], [1]);
+</script>
+</body>
+</html>

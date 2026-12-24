@@ -22,6 +22,7 @@ GROUPS = [
     ("데이터 정합성", ["transactions", "jpa", "dual-write", "replication", "cache"]),
     ("DB 운영", ["mysql-query-tuning", "ddl"]),
     ("배포 · 운영", ["deploy", "container-jvm", "profiling"]),
+    ("코드 · 테스트", ["legacy-seams"]),
 ]
 ORDER = [t for _, ts in GROUPS for t in ts]
 

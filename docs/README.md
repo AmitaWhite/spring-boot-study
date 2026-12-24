@@ -72,6 +72,12 @@
 | 배치가 느릴 때 — CPU냐 기다림이냐 · self와 포함 · 불꽃 그래프 · wall 모드 · 스레드 덤프의 RUNNABLE · 잠금 · 떠 있는 JVM에 붙기 | [concept](notes/profiling/concept.md)        | [runbook](notes/profiling/runbook.md)        | [visual](notes/profiling/visual.html)        | `src/prof/` · JFR · Docker (mysql:8.0) · async-profiler(새로 받음) |
 | └ 심화: 10억 행 집계(1BRC) — JVM 최적화 · JIT · GC · mmap · SWAR · GraalVM                                                     | [concept](notes/one-billion-rows/concept.md) | [runbook](notes/one-billion-rows/runbook.md) | [visual](notes/one-billion-rows/visual.html) | `notes/obrc/`                                                      |
 
+**코드 · 테스트** — 테스트 없는 코드를 안전하게 고칠 때
+
+| 주제                                                                                                                                                                   | 개념                                     | 실습                                     | 시각화                                   | 코드                                        |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- | ---------------------------------------- | ---------------------------------------- | ------------------------------------------- |
+| 테스트 없는 코드 바꾸기 — 이음매(static 필드 · 인자 · 생성자 · ThreadLocal) · 동작 고정 테스트 · 골든 마스터 · 병렬 테스트와 static · 리팩터링과 동작 변경 커밋 나누기 | [concept](notes/legacy-seams/concept.md) | [runbook](notes/legacy-seams/runbook.md) | [visual](notes/legacy-seams/visual.html) | `src/legacy/` · `src/legacyTest/` · JUnit만 |
+
 부모가 임시인 심화도 있다. **내구성**은 지금 트랜잭션 노트 2-2절(커밋의 D) 아래에 두었지만, 실제 출발점은 JPA 8-5절 "커밋 200번이 왜 비쌌나"다. 그 질문을 앱 쪽에서 잰 [커밋 노트](notes/commit/concept.md)가 생겼으니, 내구성은 커밋 노트 3 · 4절에서 "fsync가 정말 대부분인가"가 궁금할 때 연다. **1BRC**는 2026-12-23에 부모(배치가 느릴 때)가 생겨 그 아래로 옮겼다.
 
 > `visual.html`은 의존성 없는 단일 HTML이다. GitHub 웹에서는 소스로만 보이니 클론 후 브라우저로 연다.
