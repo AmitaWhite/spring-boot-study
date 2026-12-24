@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.demo.notes.mb.app.MemberMapper">
+
+  <!-- 1절: 같은 검색, 두 방식 -->
+  <select id="findByNameSafe" resultType="com.example.demo.notes.mb.app.Member">
+    SELECT id, name, age FROM member WHERE name = #{name}
+  </select>
+
+  <select id="findByNameUnsafe" resultType="com.example.demo.notes.mb.app.Member">
+    SELECT id, name, age FROM member WHERE name = '${name}'
+  </select>
+
+  <!-- LIKE 도 #{} 로: 문자열 이어 붙이기는 SQL 쪽 CONCAT 에 맡긴다 -->
+  <select id="searchLike" resultType="com.example.demo.notes.mb.app.Member">
+    SELECT id, name, age FROM member WHERE name LIKE CONCAT('%', #{q}, '%') ORDER BY id
+  </select>
+
+  <!-- ORDER BY 자리: 값이 아니라 SQL 조각이다 -->
+  <select id="sortedSafe" resultType="com.example.demo.notes.mb.app.Member">
+    SELECT id, name, age FROM member ORDER BY #{column}
+  </select>
+
+  <select id="sortedUnsafe" resultType="com.example.demo.notes.mb.app.Member">
+    SELECT id, name, age FROM member ORDER BY ${column}
+  </select>
+
+  <!-- 4절: 1차 캐시 -->
+  <select id="findById" resultType="com.example.demo.notes.mb.app.Member">
+    SELECT id, name, age FROM member WHERE id = #{id}
+  </select>
+
+  <update id="rename">
+    UPDATE member SET name = #{name} WHERE id = #{id}
+  </update>
+</mapper>

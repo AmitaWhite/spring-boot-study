@@ -706,3 +706,31 @@ tasks.register('jmmLab', JavaExec) {
 		args project.property('args').toString().trim().split(/\s+/)
 	}
 }
+
+// ---------------------------------------------------------------------------
+// docs/notes/mybatis: MyBatis는 DB에 무엇을 보내나 — #{} · ${} · 대량 insert · N+1 · 1차 캐시
+// mybatis 는 이 실험의 소스 세트(src/mb)에만 넣는다. 이미 받아 둔 jar 만 쓴다(새 다운로드 없음).
+// 받아 둔 mysql:8.0 이미지로 mb-lab-mysql(127.0.0.1:18308)을 띄운다 (docker 필요).
+// ---------------------------------------------------------------------------
+sourceSets {
+	mb // src/mb/java · src/mb/resources
+}
+
+dependencies {
+	mbImplementation 'org.mybatis.spring.boot:mybatis-spring-boot-starter:3.0.5'
+	mbRuntimeOnly 'com.mysql:mysql-connector-j'
+}
+
+//   ./gradlew -q mbLab -Pscenario=sql   (sql · insert · limit · nplus1 · cache · down)
+tasks.register('mbLab', JavaExec) {
+	group = 'notes'
+	description = 'docs/notes/mybatis 의 실험을 실행한다 (-Pscenario=...)'
+	classpath = sourceSets.mb.runtimeClasspath
+	mainClass = 'com.example.demo.notes.mb.MbLab'
+	javaLauncher = javaToolchains.launcherFor(java.toolchain)
+	args "--mb.scenario=${providers.gradleProperty('scenario').getOrElse('sql')}"
+	// 그 밖의 설정: -Pargs='--mb.reps=3' (공백으로 여럿)
+	if (project.hasProperty('args')) {
+		args project.property('args').toString().trim().split(/\s+/)
+	}
+}
