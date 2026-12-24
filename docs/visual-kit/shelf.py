@@ -6,6 +6,8 @@
 - .md 링크는 GitHub 원문(main 브랜치)으로 바꿔요. artifact 안에는 .md가 없어서요.
 - 각 페이지 맨 위에 '← 전체 노트' 링크를 하나 넣어요.
 - 심화 노트는 폴더는 나란히(docs/notes/<심화>/) 두지만, 책장에서는 부모 카드 아래에 '└ 심화'로 들여 써요.
+- 맨 위 '공부 현황'은 docs/README.md의 공부 상태 표를 그대로 읽어요(원본은 그 표 한 곳).
+  표에 있는 노트 카드에는 상태 이름표가, study.md가 있는 노트 카드에는 '학습판'이 붙어요.
 - build/는 .gitignore에 들어 있어요. 결과물은 비공개 artifact로 올립니다.
 """
 import html, pathlib, re, shutil
@@ -37,6 +39,46 @@ APPLIED = {"failure-signals", "commit", "security-chain"}
 ORPHANS = []   # 1BRC는 2026-12-23 프로파일링 노트 아래로 옮겼다
 
 
+STATES = ["공부 중", "끝", "점검함"]   # README 공부 상태 표의 상태 이름 (이 순서로 나아가요)
+
+
+def study_status():
+    """README 공부 상태 표 → [(이름, 문서 경로, 상태, 날짜, 기록 경로 또는 None)]"""
+    rows = []
+    for line in (DOCS / "README.md").read_text().splitlines():
+        cells = [c.strip() for c in line.lstrip("> ").strip().strip("|").split("|")]
+        if len(cells) != 4 or cells[1] not in STATES:
+            continue
+        m = re.match(r"\[(.+?)\]\((.+?)\)", cells[0])
+        if not m:
+            continue
+        log = re.match(r"\[.+?\]\((.+?)\)", cells[3])
+        rows.append((m.group(1), "docs/" + m.group(2), cells[1], cells[2], "docs/" + log.group(1) if log else None))
+    return rows
+
+
+def topic_of(path):
+    """docs/notes/<주제>/... → <주제>"""
+    parts = path.split("/")
+    return parts[2] if len(parts) > 3 and parts[1] == "notes" else None
+
+
+def board(rows):
+    if not rows:
+        return '  <div class="board"><h2>공부 현황</h2><p class="small">아직 시작한 노트가 없어요.</p></div>'
+    count = " · ".join(f"{st} {sum(1 for r in rows if r[2] == st)}" for st in STATES)
+    items = []
+    for name, path, st, date, log in rows:
+        log_a = f' · <a href="{GH}{log}">점검 기록</a>' if log else ""
+        items.append(f'    <li><span class="state s{STATES.index(st)}">{st}</span> '
+                     f'<a href="{GH}{path}">{html.escape(name)}</a>'
+                     f'<span class="when">{html.escape(date)}{log_a}</span></li>')
+    return (f'  <div class="board"><h2>공부 현황 <span class="count">{count}</span></h2>\n'
+            f'  <ul>\n' + "\n".join(items) + '\n  </ul>\n'
+            f'  <p class="small">상태는 <a href="{GH}docs/README.md">노트 목차</a>의 공부 상태 표에서 와요. '
+            f'표에 없는 노트는 아직 시작 전이에요.</p></div>')
+
+
 def md_link(page_dir: pathlib.Path):
     def fix(m):
         href = m.group(1)
@@ -53,6 +95,8 @@ def build():
     for f in ("kit.css", "kit.js"):
         shutil.copy(DOCS / "visual-kit" / f, OUT / "visual-kit" / f)
 
+    rows = study_status()
+    by_topic = {topic_of(r[1]): r[2] for r in rows if topic_of(r[1])}
     cards = []
     pages = []
     i = 0
@@ -83,6 +127,14 @@ def build():
         sub_note = no == "└"
         tag = "실무" if topic in APPLIED else "심화"
         label = f"{tag}: {html.escape(name)}" if sub_note else html.escape(name)
+        marks = ""
+        if topic in by_topic:
+            st = by_topic[topic]
+            marks += f' <span class="state s{STATES.index(st)}">{st}</span>'
+        if (src.parent / "study.md").exists():
+            marks += ' <span class="state study">학습판</span>'
+        if marks:
+            label += f'<span class="marks">{marks}</span>'
         cards.append(f"""  <a class="note{' sub' if sub_note else ''}" href="notes/{topic}/visual.html">
     <span class="no">{no}</span>
     <span class="body"><strong>{label}</strong>
@@ -92,7 +144,8 @@ def build():
 
     n_sub = sum(1 for _, no in pages if no == "└")
     n = f"{len(ORDER)}개(심화 {n_sub}개 더)" if n_sub else f"{len(ORDER)}개"
-    (OUT / "index.html").write_text(INDEX.replace("{cards}", "\n".join(cards))
+    (OUT / "index.html").write_text(INDEX.replace("{board}", board(rows))
+                                    .replace("{cards}", "\n".join(cards))
                                     .replace("{n}", n))
     print(OUT)
 
@@ -122,6 +175,25 @@ INDEX = """<!DOCTYPE html>
   .sum { font-size: 15px; line-height: 1.65; margin-top: 6px; }
   .note.sub { margin-left: 2.2em; margin-top: calc(var(--gap) * -0.5); }
   .note.sub .no { color: var(--muted); font-weight: 400; }
+  .board { margin-top: 24px; padding: 16px var(--pad); border: 1px solid var(--line);
+    border-radius: var(--radius); background: var(--surface); }
+  .board h2 { font-size: 17px; margin: 0 0 10px; }
+  .board .count { font-size: 14px; font-weight: 400; color: var(--muted); margin-left: 6px; }
+  .board ul { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 10px; }
+  .board li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; font-size: 16px; }
+  .board li > a { min-height: 32px; display: inline-flex; align-items: center; }
+  .board .when { flex-basis: 100%; font-size: 14px; color: var(--muted); }
+  .board .when a { display: inline-block; padding: 6px 0; }
+  .board > p:last-child { margin-bottom: 0; }
+  .state { display: inline-block; font-size: 12px; font-weight: 700; line-height: 1.5;
+    padding: 1px 8px; border-radius: 999px; border: 1px solid currentColor; white-space: nowrap; }
+  .state.s0 { color: var(--wait-text, var(--wait)); }            /* 공부 중: 테두리만 */
+  .state.s0::before { content: "◐ "; }
+  .state.s1, .state.s2 { color: var(--ok); }
+  .state.s1::before { content: "✓ "; }
+  .state.s2::before { content: "✓✓ "; }
+  .state.study { color: var(--muted); border-style: dashed; font-weight: 400; }
+  .marks { display: inline-flex; gap: 6px; margin-left: 8px; vertical-align: 2px; }
   .group { font-size: 15px; color: var(--muted); margin: 18px 0 0; font-weight: 700; }
 </style>
 </head>
@@ -131,6 +203,7 @@ INDEX = """<!DOCTYPE html>
     <h1>스프링부트 학습 노트</h1>
     <p class="lede">주제별 visual {n}를 한곳에 모았어요. 글로 된 노트(concept · runbook)로 가는 링크는 GitHub 원문으로 열려요.</p>
   </header>
+{board}
   <nav class="shelf">
 {cards}
   </nav>
