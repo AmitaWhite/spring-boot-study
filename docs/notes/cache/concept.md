@@ -830,8 +830,7 @@ UNLINK 원소 100만 개 set                       0.94ms        1.08ms
 - [검토 기록](review.md) — 3인 검토와 확인 실험
 - 실험 코드: [`src/cache/java/com/example/demo/notes/cache/`](../../../src/cache/java/com/example/demo/notes/cache/README.md)
 - 이전 노트 → [복제 지연](../replication/concept.md) — `readOnly = true`가 약속하지 않는 것
-- 다음 노트 → 데이터 정합성 줄기는 여기서 끝난다. 목차 순서로는 DB 운영 줄기의 [MySQL 8 쿼리 튜닝](../mysql-query-tuning/concept.md) — 실행 계획 · 인덱스
+- 다음 노트 → 심화 [SIEVE](../sieve/concept.md) — 10절에서 갈라짐. LRU보다 단순한데 덜 놓치는 교체 알고리즘과 그 약한 곳. 1년 차 범위 밖이니 이 노트를 끝낸 뒤 궁금할 때만 연다. 데이터 정합성 줄기는 여기서 끝나고, 목차 순서로 다음 기본 노트는 DB 운영 줄기의 [MySQL 8 쿼리 튜닝](../mysql-query-tuning/concept.md) — 실행 계획 · 인덱스
 - 추천 경로로 이어 가면: [배포 생명주기](../deploy/concept.md) — 앱이 내려갈 때와 올라올 때
-- 심화 노트: [SIEVE](../sieve/concept.md) — 10절에서 갈라짐. LRU보다 단순한데 덜 놓치는 교체 알고리즘과 그 약한 곳
 - 관련: [DDL](../ddl/concept.md) — `ALTER TABLE` 한 줄이 서비스를 세우는 때
 - 용어가 헷갈리면 [용어집](../basics/glossary.md#캐시)

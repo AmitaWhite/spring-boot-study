@@ -341,7 +341,7 @@ Member b = mapper.findById(1);</pre>
     <li>확인하지 못한 것 — 트랜잭션 밖 lazy가 풀이 바쁠 때 기다리는 시간, <code>Set</code> · 디버거가 lazy를 읽는지, 조인 + 페이지의 두 단계 쿼리, 같은 트랜잭션의 <code>JdbcTemplate</code> 변경이 캐시에 남는지. <a href="review.md">검토 기록</a></li>
   </ul>
 </details>
-<div class="links"><a class="chip" href="concept.md">노트 본문</a><a class="chip" href="runbook.md">런북 · 원본 출력</a><a class="chip" href="review.md">검토 기록</a><a class="chip" href="../jpa/visual.html">이전 — JPA 성능</a><a class="chip" href="../dual-write/visual.html">다음 — 두 번 쓰기와 중복</a></div>
+<div class="links"><a class="chip" href="concept.md">노트 본문</a><a class="chip" href="runbook.md">런북 · 원본 출력</a><a class="chip" href="review.md">검토 기록</a><a class="chip" href="../jpa/visual.html">이전 — JPA 성능</a><a class="chip" href="../datetime/visual.html">다음 — 시각이 9시간 어긋날 때</a></div>
 
 </main>
 <script src="../../visual-kit/kit.js"></script>
@@ -467,7 +467,7 @@ function drawIntro(i) {
     drv: { min: 1, rows: [i >= 2 ? sx('받은 것을 서버로 보내요') : qt('기본 설정')] },
     g2: i >= 2 ? [down('무엇을 보낼까요? → 1장')] : [],
     db: { min: 2, counter: i >= 3 ? 'Com_select +1' : '', rows: i >= 3 ? [sx('general log — 받은 문장을 그대로 남겨요'), sx('Com_select — 실행한 SELECT 수')] : [] },
-  }, '코드가 매퍼를 부르면 MyBatis가 물음표가 든 SQL과 값을 드라이버에 넘기고, 드라이버가 서버로 보내요. 서버는 general log와 카운터로 받은 문장을 셉니다');
+  }, '코드가 매퍼를 부르면 MyBatis가 물음표가 든 SQL과 값을 드라이버에 넘기고, 드라이버가 서버로 보내요. 서버는 general log와 카운터로 받은 문장을 세요');
   $('introNote').textContent = INTRO[i];
 }
 new Kit.Stepper('#introFig', { steps: INTRO.length, onStep: drawIntro, auto: 1800 });

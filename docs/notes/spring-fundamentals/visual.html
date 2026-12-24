@@ -82,7 +82,7 @@
 <p>먼저 낱말 두 개를 정해 둘게요.</p>
 <ul>
   <li><b>빈(bean)</b>은 Spring이 대신 만들어 들고 있는 객체예요. 내가 <code>new</code> 하지 않아요.</li>
-  <li><b>컨테이너</b>는 빈을 만들고, 서로 잇고, 앱이 끝날 때 정리하는 Spring의 상자예요. 정식 이름은 ApplicationContext입니다.</li>
+  <li><b>컨테이너</b>는 빈을 만들고, 서로 잇고, 앱이 끝날 때 정리하는 Spring의 상자예요. 정식 이름은 ApplicationContext예요.</li>
 </ul>
 <div class="legend">
   <span class="bean">DataLoader</span><span><b class="c1">파란 칩</b> — 내가 쓴 클래스</span>
@@ -135,7 +135,7 @@ public class DataLoader {
   <tr><td>필요한 객체를 넣는 쪽</td><td class="c1">내가 인자로 전달</td><td class="c2">컨테이너가 주입(DI)</td></tr>
   <tr><td>언제 만들고 언제 치우나</td><td class="c1">내가(또는 GC)</td><td class="c2">컨테이너</td></tr>
 </table>
-<p>이렇게 제어권이 내 코드에서 Spring으로 넘어간 것을 <b>제어의 역전(IoC)</b>, 그 방법을 <b>의존성 주입(DI)</b>이라고 해요. <span class="mark">생성자 인자는 컨테이너에게 "이게 필요해요"라고 알리는 선언입니다.</span> 통로를 지우면 컨테이너는 넣어 줄 근거를 잃어요.</p>
+<p>이렇게 제어권이 내 코드에서 Spring으로 넘어간 것을 <b>제어의 역전(IoC)</b>, 그 방법을 <b>의존성 주입(DI)</b>이라고 해요. <span class="mark">생성자 인자는 컨테이너에게 "이게 필요해요"라고 알리는 선언이에요.</span> 통로를 지우면 컨테이너는 넣어 줄 근거를 잃어요.</p>
 
 <h3>비교 — 넣어 주는 길은 세 가지예요</h3>
 <div class="multiples">
@@ -600,9 +600,9 @@ productService       com.example.demo.product.ProductService</pre>
 <!-- ═════════════ 마무리 ═════════════ -->
 <h2 id="end" data-short="정리"><span class="step">정리</span>세 줄로</h2>
 <ul class="take">
-  <li><b>객체를 만들고 잇는 건 컨테이너예요.</b> 생성자 인자는 "이게 필요해요"라는 선언입니다.</li>
+  <li><b>객체를 만들고 잇는 건 컨테이너예요.</b> 생성자 인자는 "이게 필요해요"라는 선언이에요.</li>
   <li><b>순서가 곧 규칙이에요.</b> 생성자 → <code>@PostConstruct</code> → 겉옷(프록시) → Tomcat → Runner → 준비 완료. 무엇이 준비됐는지는 "언제냐"에 달려 있어요.</li>
-  <li><b>요청은 DispatcherServlet이 미리 만든 표를 보고 배달해요.</b> <code>@RestController</code>라서 뷰 대신 JSON이 됩니다.</li>
+  <li><b>요청은 DispatcherServlet이 미리 만든 표를 보고 배달해요.</b> <code>@RestController</code>라서 뷰 대신 JSON이 돼요.</li>
 </ul>
 <details><summary>실측 원본 — 어디서 온 값인가</summary>
   <table>

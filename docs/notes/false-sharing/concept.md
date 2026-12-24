@@ -487,3 +487,9 @@ PR에서 이런 코드를 보면 물어볼 것.
 
 - JMH 예제 모음: OpenJDK `jmh` 저장소의 `jmh-samples` (특히 `JMHSample_08_DeadCode`, `JMHSample_22_FalseSharing`)
 - `java.util.concurrent.atomic.LongAdder` · `Striped64` 소스의 주석
+
+**이전 / 다음** (줄기 순서)
+
+- 이전: └ 심화 [10억 행 집계(1BRC)](../one-billion-rows/concept.md) — 목차에서 바로 위. 부모는 [배치가 느릴 때](../profiling/concept.md)
+- 다음: [테스트 없는 코드 바꾸기](../legacy-seams/concept.md) — 배포 · 운영 줄기는 여기서 끝나고, 코드 · 테스트 줄기의 첫 노트다
+- 이 노트는 심화라 1년 차 추천 경로 밖이다. 추천 경로는 [배포 생명주기](../deploy/concept.md)에서 끝난다

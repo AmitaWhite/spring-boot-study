@@ -503,3 +503,9 @@ public void importAll(List<Row> rows) {          // @Transactional 없음
 - [두 번 쓰기와 중복](../dual-write/concept.md) — 6절의 다음 이야기. 커밋과 메시지 사이의 틈에서 죽으면.
 - [쓰기 경로](../write-path/concept.md) — INSERT 하나가 디스크에 닿기까지, PK 방식에 따라.
 - 절차와 원본 출력: [runbook.md](runbook.md) · 그림: [visual.html](visual.html) · 검토 기록: [review.md](review.md)
+
+**이전 / 다음** (줄기 순서)
+
+- 이전: └ 실무 [실패 신호](../failure-signals/concept.md) — 같은 부모(트랜잭션) 아래 첫 실무 노트. 부모는 [트랜잭션 · 동시성](../transactions/concept.md)
+- 다음: └ 심화 [내구성과 fsync](../durability/concept.md) — 커밋 1번이 디스크에서 무엇을 기다리나. 1년 차 범위 밖이니 궁금할 때만 연다. 줄기의 다음 기본 노트는 [JPA 성능](../jpa/concept.md)
+- 추천 경로로 이어 가면: [JPA 성능](../jpa/concept.md) — 8-5절에 이 노트 3절 ①과 같은 원인이 나온다

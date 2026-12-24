@@ -80,7 +80,7 @@ void 일반_회원_2만원() {
 
 <!-- 2장 -->
 <h2 id="seam" data-short="이음매"><span class="step">2장</span>어디서 끊을까요 — 이음매</h2>
-<p><b>이음매(seam)</b>는 그 자리를 고치지 않고도 프로그램의 동작을 바꿀 수 있는 곳입니다. 이 계산기에서는 바깥을 부르는 두 줄을 static 필드로 빼요. 필드의 기본값이 원본이 부르던 <b>그 메서드</b>라, 아무도 건드리지 않으면 예전과 똑같이 움직여요.</p>
+<p><b>이음매(seam)</b>는 그 자리를 고치지 않고도 프로그램의 동작을 바꿀 수 있는 곳이에요. 이 계산기에서는 바깥을 부르는 두 줄을 static 필드로 빼요. 필드의 기본값이 원본이 부르던 <b>그 메서드</b>라, 아무도 건드리지 않으면 예전과 똑같이 움직여요.</p>
 <pre>// ↓ 이음매. 기본값은 원본이 부르던 그대로다.
 static Supplier&lt;LocalDate&gt; today = LocalDate::now;
 static LongFunction&lt;Grade&gt; grades = CustomerDirectory::gradeOf;
