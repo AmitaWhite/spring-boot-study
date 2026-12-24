@@ -17,7 +17,7 @@ import com.example.demo.notes.dt.common.Reps;
 import com.example.demo.notes.dt.common.Text;
 
 /**
- * 3절 뒷부분: 드라이버 설정 조합 여섯에서 "9시간 밀림"이 어디서 생기나.
+ * 4-2 · 4-3절: 드라이버 설정 조합 여섯에서 "9시간 밀림"이 어디서 생기나.
  *
  * 쓰는 앱: JVM 기본 시간대 Asia/Seoul. Timestamp X(= 01:00 UTC, 서울 10:00)와 LocalDateTime 10:00 을 넣는다.
  * 서버: 컨테이너 기본값(UTC). 서버 쪽 값은 관찰용 연결(time_zone='+00:00')에서 UNIX_TIMESTAMP 로 본다.
@@ -42,8 +42,10 @@ public final class ComboLab {
     private ComboLab() {
     }
 
-    /** server: null 이면 서버 기본값(SYSTEM = UTC). "+09:00" 이면 실험 동안 SET GLOBAL time_zone 으로 바꾼다 */
+    /** server: null 이면 서버 기본값(SYSTEM = UTC). "+09:00" 이면 실험 동안 SET GLOBAL time_zone 으로 바꾸고, 끝나면 처음 값으로 */
     public static void run(int reps, String server) {
+        // 처음 값을 읽어 두었다가 끝나면 그 값으로 되돌린다
+        String before = Box.string("SELECT @@global.time_zone");
         if (server != null) {
             Box.exec("SET GLOBAL time_zone = '" + server + "'");
         }
@@ -51,8 +53,8 @@ public final class ComboLab {
             run(reps);
         } finally {
             if (server != null) {
-                Box.exec("SET GLOBAL time_zone = 'SYSTEM'");
-                System.out.println("(@@global.time_zone 을 SYSTEM 으로 되돌렸다)");
+                Box.exec("SET GLOBAL time_zone = '" + before + "'");
+                System.out.println("(@@global.time_zone 을 " + before + " 으로 되돌렸다)");
             }
         }
     }

@@ -21,7 +21,7 @@ import com.example.demo.notes.dt.common.Reps;
 import com.example.demo.notes.dt.common.Text;
 
 /**
- * 3절 앞부분: 드라이버 기본 설정에서 자바 타입 다섯이 어떤 SQL 리터럴이 되나.
+ * 4-1절: 드라이버 기본 설정에서 자바 타입 다섯이 어떤 SQL 리터럴이 되나.
  *
  * JVM 기본 시간대는 Asia/Seoul 로 못 박는다(TimeZone.setDefault, 연결 전에). 서버는 컨테이너 기본값(UTC)이다.
  * 같은 순간 X = 2026-12-24 01:00:00 UTC (= 서울 10:00)를 타입 다섯으로 만들어 DATETIME · TIMESTAMP 두 열에 넣는다.

@@ -25,7 +25,7 @@ import com.example.demo.notes.dt.common.Text;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 /**
- * 6절: JSON(Jackson). Spring Boot 가 자동 설정으로 만드는 ObjectMapper 를 그대로 꺼내 쓴다.
+ * 7절: JSON(Jackson). Spring Boot 가 자동 설정으로 만드는 ObjectMapper 를 그대로 꺼내 쓴다.
  *
  * Boot 앱을 띄우되 JacksonAutoConfiguration 하나만 들인다(웹 서버 · DB 없음).
  * spring.jackson.* 속성만 바꿔 가며 같은 순간 X 의 다섯 타입을 직렬화 · 역직렬화한다.

@@ -13,7 +13,7 @@ import com.example.demo.notes.dt.common.Reps;
 import com.example.demo.notes.dt.common.Text;
 
 /**
- * 2절: MySQL DATETIME vs TIMESTAMP, 세션 time_zone, NOW(), 2038 한도.
+ * 3절: MySQL DATETIME vs TIMESTAMP, 세션 time_zone, NOW(), 2038 한도.
  *
  * 드라이버가 끼어들지 않게 값은 SQL 리터럴로 넣고, 읽을 때도 CAST(... AS CHAR) 로 문자열을 받는다.
  * NOW() 는 SET timestamp 로 한 순간(2026-12-24 01:00:00 UTC)에 묶어 실행마다 같게 한다.

@@ -20,7 +20,7 @@ import com.example.demo.notes.dt.common.Reps;
 import com.example.demo.notes.dt.common.Text;
 
 /**
- * 4절: "오늘 주문"의 경계.
+ * 5절: "오늘 주문"의 경계.
  *
  * 서울 기준 주문 다섯 건(어제 둘, 오늘 새벽 · 아침 셋)을 DATETIME 열 둘에 심는다.
  *   orders_utc: UTC 벽시계로 저장(앱이 UTC 로 바꿔 넣은 경우)

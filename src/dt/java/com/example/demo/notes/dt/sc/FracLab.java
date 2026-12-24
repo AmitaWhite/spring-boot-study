@@ -15,7 +15,7 @@ import com.example.demo.notes.dt.common.Box;
 import com.example.demo.notes.dt.common.Text;
 
 /**
- * 5절: 소수 초(fractional seconds). 반올림 · TIME_TRUNCATE_FRACTIONAL · 자바 now() 의 자릿수 · 왕복 equals.
+ * 6절: 소수 초(fractional seconds). 반올림 · TIME_TRUNCATE_FRACTIONAL · 자바 now() 의 자릿수 · 왕복 equals.
  */
 public final class FracLab {
 

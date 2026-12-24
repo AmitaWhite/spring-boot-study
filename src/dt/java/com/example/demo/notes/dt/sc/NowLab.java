@@ -13,7 +13,7 @@ import java.util.TimeZone;
 import com.example.demo.notes.dt.common.Text;
 
 /**
- * 1절: JVM 기본 시간대(time zone)를 바꾸면 무엇이 바뀌나.
+ * 2절: JVM 기본 시간대(time zone)를 바꾸면 무엇이 바뀌나.
  *
  * 같은 프로세스에서 TimeZone.setDefault 로 기본 시간대를 Asia/Seoul → UTC 로 바꿔 가며
  * 다섯 가지 "지금"을 바로 이어서 찍는다. 두 번 찍는 사이는 1ms 도 안 걸린다.
