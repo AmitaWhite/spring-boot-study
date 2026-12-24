@@ -807,3 +807,36 @@ tasks.register('dtLab', JavaExec) {
 		args project.property('args').toString().trim().split(/\s+/)
 	}
 }
+
+// ---------------------------------------------------------------------------
+// docs/notes/scheduling: 스케줄 작업이 겹칠 때 — 스레드 하나 · fixedRate와 fixedDelay · 서버 둘 · 배포 중
+// @Scheduled 는 Spring Boot 가 이미 끌어온 jar 로 돈다. JDBC(Hikari) · MySQL 드라이버도 이미 받아 둔 것이다.
+// 새로 받은 것은 ShedLock 둘뿐이다(2026-12-25). "서버 여러 대에서 한 번만 돌리기"에 실무에서 가장 흔히 쓰는
+// 라이브러리라 5절에서 MySQL GET_LOCK · SKIP LOCKED 와 같은 작업으로 비교하려고 받았다. 이 소스 세트(src/sched)에만 넣는다.
+// 받아 둔 mysql:8.0 이미지로 sched-lab-mysql(127.0.0.1:18320)을 띄운다 (docker 필요, 2 · 3 · 4절은 필요 없음).
+// ---------------------------------------------------------------------------
+sourceSets {
+	sched // src/sched/java
+}
+
+dependencies {
+	schedImplementation 'org.springframework.boot:spring-boot-starter-jdbc'
+	schedRuntimeOnly 'com.mysql:mysql-connector-j'
+	// ShedLock: @SchedulerLock 과 JDBC 락 표. 7.x 는 Spring 6.2 · Boot 3.5 를 지원한다(README 호환 표)
+	schedImplementation 'net.javacrumbs.shedlock:shedlock-spring:7.13.0'
+	schedImplementation 'net.javacrumbs.shedlock:shedlock-provider-jdbc-template:7.13.0'
+}
+
+//   ./gradlew -q schedLab -Pscenario=pool   (pool · period · error · twice · kill · atleast · shutdown · down)
+tasks.register('schedLab', JavaExec) {
+	group = 'notes'
+	description = 'docs/notes/scheduling 의 실험을 실행한다 (-Pscenario=...)'
+	classpath = sourceSets.sched.runtimeClasspath
+	mainClass = 'com.example.demo.notes.sched.SchedLab'
+	javaLauncher = javaToolchains.launcherFor(java.toolchain)
+	args "--sched.scenario=${providers.gradleProperty('scenario').getOrElse('pool')}"
+	// 그 밖의 설정: -Pargs='--sched.reps=1' (공백으로 여럿)
+	if (project.hasProperty('args')) {
+		args project.property('args').toString().trim().split(/\s+/)
+	}
+}
