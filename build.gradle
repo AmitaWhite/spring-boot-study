@@ -463,3 +463,207 @@ tasks.register('failLab', JavaExec) {
 		args project.property('args').toString().trim().split(/\s+/)
 	}
 }
+
+// ---------------------------------------------------------------------------
+// docs/notes/commit: 커밋은 무엇을 기다리나 — 커밋 횟수 · 큰 트랜잭션 · 동시 커밋 · 커밋 뒤에 할 일
+// JdbcTemplate 만 쓴다(starter-jdbc, 이미 받아 둔 jar — 새 다운로드 없음).
+// DB 는 commit-lab-mysql(127.0.0.1:3311, docs/notes/commit/docker-compose.yml, 이미지 mysql:8.0).
+// ---------------------------------------------------------------------------
+sourceSets {
+	commit // src/commit/java · src/commit/resources
+}
+
+dependencies {
+	commitImplementation 'org.springframework.boot:spring-boot-starter-jdbc'
+	commitRuntimeOnly 'com.mysql:mysql-connector-j'
+}
+
+//   ./gradlew -q commitLab -Pscenario=loop   (loop · big · threads · order)
+tasks.register('commitLab', JavaExec) {
+	group = 'notes'
+	description = 'docs/notes/commit 의 실험을 실행한다 (-Pscenario=...)'
+	classpath = sourceSets.commit.runtimeClasspath
+	mainClass = 'com.example.demo.notes.commit.CommitLab'
+	javaLauncher = javaToolchains.launcherFor(java.toolchain)
+	args "--cm.scenario=${providers.gradleProperty('scenario').getOrElse('loop')}"
+	// 그 밖의 설정: -Pargs='--cm.rows=1000' (공백으로 여럿)
+	if (project.hasProperty('args')) {
+		args project.property('args').toString().trim().split(/\s+/)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// 프로파일링 노트 (docs/notes/profiling) — "배치가 느리다"를 받았을 때 무엇부터 재나.
+// Spring 없이 순수 Java 로 짰다(프로파일 결과에 프레임워크 잡음이 섞이지 않게).
+// DB 는 prof-lab-mysql(127.0.0.1:3313, docs/notes/profiling/docker-compose.yml, 이미지 mysql:8.0).
+// ---------------------------------------------------------------------------
+sourceSets {
+	prof // src/prof/java
+}
+
+dependencies {
+	profRuntimeOnly 'com.mysql:mysql-connector-j'
+}
+
+//   ./gradlew -q profLab -Pscenario=cpu   (cpu · db · lock), -Pvariant=slow|fast|both
+tasks.register('profLab', JavaExec) {
+	group = 'notes'
+	description = 'docs/notes/profiling 의 실험을 실행한다 (-Pscenario=...)'
+	classpath = sourceSets.prof.runtimeClasspath
+	mainClass = 'com.example.demo.notes.prof.ProfLab'
+	javaLauncher = javaToolchains.launcherFor(java.toolchain)
+	args providers.gradleProperty('scenario').getOrElse('cpu'),
+		providers.gradleProperty('variant').getOrElse('both')
+	// 프로파일은 JVM 시작부터가 아니라 예열 라운드가 끝난 뒤부터만 기록한다 (Recorder.java)
+	//   -Pjfr=build/prof/x.jfr                JFR settings=profile (-Psock0 · -Pmon0 이면 SocketRead · JavaMonitorEnter 문턱 0)
+	//   -Pap=cpu|wall -Pout=build/prof/x.html  async-profiler (.collapsed 면 텍스트).
+	//                                         build/tools/ 에 받아 둔 asprof 로 자기 프로세스에 붙는다
+	if (project.hasProperty('jfr')) {
+		systemProperty 'prof.rec', 'jfr'
+		systemProperty 'prof.out', file(project.property('jfr')).path
+		if (project.hasProperty('sock0')) systemProperty 'prof.sock0', 'true'
+		if (project.hasProperty('mon0')) systemProperty 'prof.mon0', 'true'
+	}
+	if (project.hasProperty('ap')) {
+		systemProperty 'prof.rec', "ap-${project.property('ap')}"
+		systemProperty 'prof.out', file(providers.gradleProperty('out').getOrElse('build/prof/profile.html')).path
+	}
+	doFirst { file('build/prof').mkdirs() }
+	if (project.hasProperty('jvm')) {
+		jvmArgs project.property('jvm').toString().trim().split(/\s+/)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// 테스트 없는 코드 바꾸기 노트 (docs/notes/legacy-seams) — 이음매 · 동작 고정 테스트 · 골든 마스터.
+// 순수 Java + JUnit. 계산기 판은 -Pimpl=v0|r0..r5|fix 로 고른다.
+//   ./gradlew -q legacyTest                 (예제 · 동작 고정 · 골든 마스터, 기본 v0)
+//   ./gradlew -q legacyTest -Pimpl=r2       (리팩터링한 판을 같은 테스트로)
+//   ./gradlew -q legacyTest -Pnaive         (고치기 전 코드에 그냥 쓴 테스트, 2절)
+//   ./gradlew -q legacyTest -Pparallel      (테스트를 병렬로 — static 이음매가 서로 덮어쓴다, 3-3절)
+//   ./gradlew -q legacyLab -Pargs='diff r2' (골든 마스터와 견주기 · record 로 다시 기록)
+// ---------------------------------------------------------------------------
+sourceSets {
+	legacy // src/legacy/java
+	legacyTest {
+		compileClasspath += legacy.output
+		runtimeClasspath += legacy.output
+	}
+}
+
+dependencies {
+	legacyTestImplementation 'org.junit.jupiter:junit-jupiter'
+	legacyTestRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+tasks.register('legacyTest', Test) {
+	group = 'notes'
+	description = 'docs/notes/legacy-seams 의 테스트를 돌린다 (-Pimpl=판, -Pnaive)'
+	testClassesDirs = sourceSets.legacyTest.output.classesDirs
+	classpath = sourceSets.legacyTest.runtimeClasspath
+	javaLauncher = javaToolchains.launcherFor(java.toolchain)
+	useJUnitPlatform()
+	systemProperty 'legacy.impl', providers.gradleProperty('impl').getOrElse('v0')
+	if (project.hasProperty('parallel')) {     // 3-3절: static 이음매를 여러 테스트가 동시에 바꾸면
+		systemProperty 'junit.jupiter.execution.parallel.enabled', 'true'
+		systemProperty 'junit.jupiter.execution.parallel.mode.default', 'concurrent'
+		systemProperty 'junit.jupiter.execution.parallel.mode.classes.default', 'concurrent'
+	}
+	if (project.hasProperty('naive')) {
+		filter { includeTestsMatching '*.before.*' }
+	} else {
+		filter { excludeTestsMatching '*.before.*' }
+	}
+	outputs.upToDateWhen { false }
+	ignoreFailures = true          // 실패도 결과다. 몇 개가 깨졌나를 본다
+	testLogging {
+		events 'passed', 'failed'
+		exceptionFormat 'full'        // 실패 메시지(기대 · 실제 값)를 보여 준다
+		showStackTraces = false
+	}
+}
+
+tasks.register('legacyLab', JavaExec) {
+	group = 'notes'
+	description = '골든 마스터 기록 · 견주기 (-Pargs="record" · -Pargs="diff r2")'
+	classpath = sourceSets.legacyTest.runtimeClasspath   // 골든 마스터 도구는 테스트 쪽에 있다
+	mainClass = 'com.example.demo.notes.legacy.LegacyLab'
+	javaLauncher = javaToolchains.launcherFor(java.toolchain)
+	args providers.gradleProperty('args').getOrElse('diff v0').trim().split(/\s+/)
+}
+
+// ---------------------------------------------------------------------------
+// Spring Security 필터 체인 노트 (docs/notes/security-chain)
+// 2026-12-24에 이 실험 때문에 spring-boot-starter-security(버전은 Spring Boot가 관리)를 새로 받았다.
+// 이 소스 세트(src/sec)에만 넣는다 — 레포 앱(DemoApplication)에는 보안이 켜지지 않는다.
+// 실험 서버는 127.0.0.1:8096 (8080은 쓰지 않는다).
+//   ./gradlew -q secLab -Pscenario=chain     (chain · deny · csrf · filter · thread · hash)
+// ---------------------------------------------------------------------------
+sourceSets {
+	sec // src/sec/java · src/sec/resources
+}
+
+dependencies {
+	secImplementation 'org.springframework.boot:spring-boot-starter-web'
+	secImplementation 'org.springframework.boot:spring-boot-starter-security'
+}
+
+tasks.register('secLab', JavaExec) {
+	group = 'notes'
+	description = 'docs/notes/security-chain 의 실험을 실행한다 (-Pscenario=...)'
+	classpath = sourceSets.sec.runtimeClasspath
+	mainClass = 'com.example.demo.notes.sec.SecLab'
+	javaLauncher = javaToolchains.launcherFor(java.toolchain)
+	args "--sec.scenario=${providers.gradleProperty('scenario').getOrElse('chain')}"
+	if (project.hasProperty('args')) {
+		args project.property('args').toString().trim().split(/\s+/)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// 여러 코어가 한 캐시 라인을 쓸 때 — 거짓 공유 · 카운터 (docs/notes/false-sharing)
+// 2026-12-24에 이 실험 때문에 JMH 1.37(jmh-core, jmh-generator-annprocess)과 JOL 0.17을 새로 받았다.
+// JMH는 OpenJDK의 마이크로벤치마크 도구다. 예열 · 포크 · 결과 버리기 방지(Blackhole)를 대신 해 준다.
+// 이 소스 세트(src/fs)에만 넣는다.
+//   ./gradlew -q fsLab -Pbench=Pad -Pargs='-t 4'      (JMH 옵션은 -Pargs 로)
+//   ./gradlew -q fsLab -Pmain=Naive                   (JMH 없이 재면 — 1절)
+// ---------------------------------------------------------------------------
+sourceSets {
+	fs // src/fs/java
+}
+
+dependencies {
+	fsImplementation 'org.openjdk.jmh:jmh-core:1.37'
+	fsAnnotationProcessor 'org.openjdk.jmh:jmh-generator-annprocess:1.37'
+	// JOL 0.17: 객체 안 필드가 몇 바이트째에 놓이는지 보여 준다(4절 Layout). 같은 날 받았다
+	fsImplementation 'org.openjdk.jol:jol-core:0.17'
+}
+
+tasks.register('fsLab', JavaExec) {
+	group = 'notes'
+	description = 'docs/notes/false-sharing 의 실험 (-Pbench=정규식 또는 -Pmain=클래스)'
+	classpath = sourceSets.fs.runtimeClasspath
+	javaLauncher = javaToolchains.launcherFor(java.toolchain)
+	if (project.hasProperty('main')) {
+		mainClass = "com.example.demo.notes.fs.${project.property('main')}"
+		// -Prestrict 를 주면 -XX:-RestrictContended 를 빼고 띄운다(4-1: @Contended 가 무시되는지 보기)
+		if (!project.hasProperty('restrict')) {
+			jvmArgs '-XX:-RestrictContended'
+		}
+		jvmArgs '-Djol.magicFieldOffset=true',
+			'--add-exports', 'java.base/jdk.internal.vm.annotation=ALL-UNNAMED'
+	} else {
+		mainClass = 'org.openjdk.jmh.Main'
+		args providers.gradleProperty('bench').getOrElse('.*')
+		// 기본: 포크 1번, 예열 3번 × 1초, 측정 5번 × 1초. 결과는 초당 연산 수
+		args '-f', '1', '-wi', '3', '-w', '1s', '-i', '5', '-r', '1s', '-foe', 'true'
+	}
+	if (project.hasProperty('args')) {
+		args project.property('args').toString().trim().split(/\s+/)
+	}
+}
+
+// Fields 실험의 @Contended(jdk.internal) 를 컴파일하려면 모듈을 열어야 한다
+tasks.named('compileFsJava') {
+	options.compilerArgs += ['--add-exports', 'java.base/jdk.internal.vm.annotation=ALL-UNNAMED']
+}

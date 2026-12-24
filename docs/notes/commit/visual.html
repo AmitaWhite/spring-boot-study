@@ -1,0 +1,539 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>커밋은 무엇을 기다리나 — 커밋 횟수 · 큰 트랜잭션 · 동시 커밋 · 커밋 뒤에 할 일</title>
+<link rel="stylesheet" href="../../visual-kit/kit.css">
+<style>
+  /* 이 페이지 고유: 커밋 시간 줄(SVG) */
+  .cm-svg { display: block; width: 100%; height: auto; }
+  .cm-svg text { font-size: 13px; }
+</style>
+</head>
+<body>
+<main>
+
+<header class="cover">
+  <h1>커밋은 무엇을 기다리나</h1>
+  <p class="lede">행 1,000개를 넣는 배치가 5초쯤 걸려요. <code>@Transactional</code> 한 줄을 붙이자 0.8초가 됐어요. 그럼 100만 행을 한 번에 커밋하면 더 좋을까요? <code>COMMIT</code>이 돌아오기 전에 무엇을 기다리는지 MySQL로 직접 재 봐요.</p>
+  <nav class="chips" data-auto></nav>
+  <p class="readtime" data-readtime></p>
+  <p class="small muted" id="envNote"></p>
+</header>
+
+<h2 id="stage" data-short="무대"><span class="step">무대</span>커밋 한 번에 일어나는 일</h2>
+<p><code>INSERT</code>는 메모리의 페이지를 바꾸고 그 변경을 <b>로그</b>에 적어요. 데이터 자체는 나중에 천천히 디스크에 써요. 대신 <code>COMMIT</code>은 "끝났어요"라고 답하기 전에 로그가 디스크에 닿았는지 확인해요(<code>fsync</code>). 그래야 바로 뒤에 서버가 꺼져도 되살릴 수 있거든요.</p>
+<figure id="stageFig">
+  <svg class="cm-svg" viewBox="0 0 360 130" role="img" aria-label="앱이 COMMIT을 보내면 MySQL이 redo 로그와 binlog를 디스크에 fsync한 뒤 OK를 돌려준다">
+    <rect class="f-surface s-line" x="4" y="35" width="64" height="56" rx="8"/>
+    <text x="36" y="68" text-anchor="middle">앱</text>
+    <rect class="f-surface s-line" x="134" y="12" width="92" height="102" rx="8"/>
+    <text x="180" y="36" text-anchor="middle">MySQL</text>
+    <text x="180" y="66" text-anchor="middle" class="f-muted">redo 로그</text>
+    <text x="180" y="92" text-anchor="middle" class="f-muted">binlog</text>
+    <rect class="f-surface s-line" x="292" y="35" width="64" height="56" rx="8"/>
+    <text x="324" y="68" text-anchor="middle">디스크</text>
+    <line class="s-c1" x1="68" y1="50" x2="134" y2="50" stroke-width="2"/>
+    <text x="101" y="43" text-anchor="middle" class="f-c1">COMMIT</text>
+    <line class="s-wait" x1="226" y1="63" x2="292" y2="63" stroke-width="2" stroke-dasharray="5 4"/>
+    <text x="259" y="55" text-anchor="middle" class="f-wait">fsync × 2</text>
+    <line class="s-ok" x1="134" y1="78" x2="68" y2="78" stroke-width="2"/>
+    <text x="101" y="96" text-anchor="middle" class="f-ok">OK ✓</text>
+  </svg>
+  <figcaption><span class="tag fig">그림</span> MySQL 8.0 기본 설정은 로그가 둘이에요. 복구용 redo 로그와 복제용 binlog. 둘 다 커밋마다 fsync해요.</figcaption>
+</figure>
+<p>이 맥의 컨테이너에서 커밋 한 번은 <b id="commitOne"></b>쯤이에요 <span class="tag calc">계산</span>. 1장에서 이 값이 어디서 나왔는지 봐요. 그림에서 <b class="c1">파랑</b>은 앱이 보내는 것, <b class="wait">갈색 점선</b>은 기다림, <b class="ok">초록 ✓</b>는 끝난 것이에요.</p>
+
+<!-- 1장 -->
+<h2 id="loop" data-short="커밋 횟수"><span class="step">1장</span>같은 1,000행인데 왜 5초와 0.8초일까요?</h2>
+<p>같은 1,000행을 네 가지로 넣었어요. 다른 건 <b>커밋 횟수</b>와 <b>서버에 보낸 문장 수</b>뿐이에요.</p>
+<table>
+  <thead><tr><th>방법</th><th class="r">커밋</th><th class="r">INSERT 문</th></tr></thead>
+  <tbody>
+    <tr><td>① 트랜잭션 없이 <span class="muted small">(문장마다 커밋)</span></td><td class="r">1,000</td><td class="r">1,000</td></tr>
+    <tr><td>② 한 트랜잭션</td><td class="r">1</td><td class="r">1,000</td></tr>
+    <tr><td>③ 100행마다 커밋</td><td class="r">10</td><td class="r">1,000</td></tr>
+    <tr><td>④ 한 트랜잭션 + JDBC 배치</td><td class="r">1</td><td class="r">1</td></tr>
+  </tbody>
+</table>
+<h3><span class="step">질문</span></h3>
+<p>①이 5초쯤이라면 ③(커밋 10번)은요?</p>
+<div class="choices" id="p1">
+  <button data-v="half">2초쯤이요 — 커밋을 많이 줄였으니까요</button>
+  <button data-v="same">②와 거의 같아요</button>
+  <button data-v="slow">②보다 훨씬 느려요 — 커밋이 10배니까요</button>
+</div>
+<p class="readout" id="p1n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<figure id="loopFig">
+  <div id="loopBars"></div>
+  <figcaption><span class="tag real">실측 · 3회 범위</span> 막대는 세 번 중 가운데 값, 수염은 가장 빠른 것과 느린 것이에요. 눈금은 로그예요.</figcaption>
+</figure>
+<p><button class="primary" id="loopShow">결과 보기</button></p>
+<div class="reveal" id="r1">
+  <div class="kicker">실제로 돌려 본 결과 <span class="tag real">실측</span></div>
+  <div class="big" id="r1big"></div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">원리</span>시간은 두 군데로 가요</h3>
+<p>①과 ②는 보낸 문장 수가 같아요. 차이는 커밋 999번뿐이죠. 그러니 <span class="mark">(① − ②) ÷ 999</span>가 커밋 한 번의 값이에요. ②와 ④는 커밋 수가 같고 문장 수가 달라요. 그 차이는 맥 ↔ 컨테이너 <b>왕복</b>이에요.</p>
+<figure>
+  <div id="loopParts"></div>
+  <figcaption><span class="tag calc">계산</span> 세 번의 가운데 값으로 나눴어요. <b class="wait">갈색</b>은 커밋 대기, <b class="c1">파랑</b>은 왕복(문장을 보내고 답을 받는 시간), <b class="quiet">회색</b>은 나머지예요.</figcaption>
+</figure>
+<p class="small muted">실무에서는 — MyBatis든 JPA든 <code>for</code> 문 안의 <code>insert</code>가 트랜잭션 밖이면 ①이에요. 같은 클래스 안에서 <code>this.save()</code>로 부르면 <code>@Transactional</code>이 붙어 있어도 ①이 돼요. <a href="concept.md#3-같은-1000행-커밋-횟수만-다르게">노트 3절</a></p>
+
+<!-- 2장 -->
+<h2 id="big" data-short="큰 트랜잭션"><span class="step">2장</span>그럼 100만 행을 한 번에 커밋하면요?</h2>
+<p>1장만 보면 "커밋은 적을수록 좋다"로 끝나요. 이번에는 큰 트랜잭션 하나를 커밋하는 동안, <b class="c2">옆 스레드</b>가 한 행짜리 커밋을 쉬지 않고 해요. 웹 요청이 주문을 하나씩 저장하는 동안 배치가 도는 모양이에요.</p>
+<h3><span class="step">질문</span></h3>
+<p>100만 행이 <code>COMMIT</code>하는 동안, 평소 4ms쯤 걸리던 <b class="c2">옆 커밋</b>은요?</p>
+<div class="choices" id="p2">
+  <button data-v="same">그대로예요 — 서로 다른 행이니까요</button>
+  <button data-v="bit">조금 느려져요 — 10ms쯤</button>
+  <button data-v="wait">큰 커밋이 끝날 때까지 기다려요</button>
+</div>
+<p class="readout" id="p2n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<figure id="bigFig">
+  <div id="bigBars"></div>
+  <figcaption><span class="tag real">실측 · 3회 범위</span> 큰 트랜잭션을 혼자 돌렸을 때 <code>COMMIT</code> 한 번이 걸린 시간이에요. 커밋할 때 binlog에 쓰는 양이 행 수를 따라 늘어요. 100만 행은 한 번 6초까지 튀었어요.</figcaption>
+</figure>
+<p><button class="primary" id="bigShow">옆 커밋 보기</button></p>
+<div class="reveal" id="r2">
+  <div class="kicker">100만 행 <code>COMMIT</code>과 겹친 옆 커밋 <span class="tag real">실측</span></div>
+  <div class="big" id="r2big"></div>
+  <p data-verdict></p>
+</div>
+<p>정말 binlog 때문일까요? binlog만 끈 MySQL로 똑같이 재 봤어요. 100만 행 <code>COMMIT</code>이 <b>몇 ms</b>로 줄었고, 옆 커밋도 기다리지 않았어요 <span class="tag real">실측 · 3회</span>. redo 로그는 INSERT하는 동안 이미 써 뒀거든요.</p>
+<figure><div id="nobinBars"></div><figcaption><span class="tag real">실측 · 3회 범위</span> 옆과 함께 돌린 회차의 겹친 옆 커밋 최대예요. 눈금은 로그예요.</figcaption></figure>
+<h3><span class="step">원리</span>binlog에 쓰는 자리는 하나예요</h3>
+<p>큰 트랜잭션은 커밋하는 순간 binlog에 자기 몫(100만 행이면 약 <span id="bigMB"></span>MB)을 한꺼번에 써요. 그동안 다른 커밋은 binlog에 들어갈 차례를 기다려요. 그래서 <span class="mark">옆 커밋이 기다린 시간 ≈ 큰 커밋 시간</span>이에요.</p>
+<figure>
+  <svg class="cm-svg" id="bigTimeline" viewBox="0 0 360 124" role="img" aria-label="큰 트랜잭션이 COMMIT하는 동안 옆 커밋이 기다렸다가 큰 커밋이 끝난 뒤에 끝난다"></svg>
+  <figcaption><span class="tag fig">그림</span> 시간은 왼쪽에서 오른쪽이에요. 길이는 비율만 맞췄어요. 그림에는 안 그렸지만 INSERT 하는 동안에도 옆 커밋이 가끔 느려졌어요(p99가 평소의 5배쯤, <a href="concept.md#4-큰-트랜잭션--커밋-한-번이-길어지면">노트 4절</a>).</figcaption>
+</figure>
+<p class="small muted">대가 — 그렇다고 행마다 커밋하면 1장의 ①이에요. 답은 그 사이, <b>청크 커밋</b>이에요. 1장 ③(100행마다)은 한 번에 커밋한 ②와 시간이 같았어요. 큰 트랜잭션은 이 밖에도 행 락을 오래 쥐고, 실패하면 전부 다시 하고, 레플리카에서 한 덩어리로 적용돼요(이 페이지에서는 재지 않았어요). <a href="concept.md#4-큰-트랜잭션--커밋-한-번이-길어지면">노트 4절</a> · <a href="concept.md#7-그래서-얼마나-묶나">7절</a></p>
+
+<!-- 3장 -->
+<h2 id="group" data-short="동시 커밋"><span class="step">3장</span>여럿이 동시에 커밋하면 어떻게 될까요?</h2>
+<p>스레드 N개가 각자 한 행짜리 커밋을 5초 동안 반복해요. 요청이 동시에 들어오는 모양이에요.</p>
+<h3><span class="step">질문</span></h3>
+<p>스레드를 1개에서 16개로 늘리면, 초당 커밋 수는요?</p>
+<div class="choices" id="p3">
+  <button data-v="same">그대로예요 — 디스크는 하나니까요</button>
+  <button data-v="more">몇 배 늘지만 16배는 아니에요</button>
+  <button data-v="x16">16배예요</button>
+</div>
+<p class="readout" id="p3n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<div class="multiples cols-2">
+  <figure><h3>초당 커밋</h3><p class="sub">전체 처리량</p>
+    <div id="tpsBars"></div>
+    <div class="result"><div><strong id="tpsX"></strong>배 (1 → 16)</div></div>
+    <p class="cost"><span class="tag real">실측 · 3회 범위</span></p></figure>
+  <figure><h3>커밋 1번 (ms)</h3><p class="sub">한 요청이 기다린 시간</p>
+    <div id="latBars"></div>
+    <div class="result"><div><strong id="latX"></strong>배 (1 → 16)</div></div>
+    <p class="cost"><span class="tag real">실측 · 3회 범위</span></p></figure>
+</div>
+<p><button class="primary" id="grpShow">결과 보기</button></p>
+<div class="reveal" id="r3">
+  <div class="kicker">초당 커밋, 스레드 1 → 16 <span class="tag real">실측</span></div>
+  <div class="big" id="r3big"></div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">원리</span>fsync 한 번에 여럿이 묻어가요</h3>
+<p>한 커밋이 fsync를 기다리는 동안 다른 커밋들이 도착해요. 다음 fsync는 그 커밋들을 <b>한 번에</b> 디스크에 써요. 이걸 <b>그룹 커밋</b>이라고 해요. 스레드 16개일 때 binlog sync 한 번에 커밋 <b id="grpSize"></b>개쯤이 묻어갔어요 <span class="tag calc">계산</span>. 그래서 한 요청은 조금 더 기다려도 전체는 빨라져요.</p>
+<p class="small muted">실무에서는 — 동시 요청이 늘 때 쓰기 응답 시간이 조금 늘었다고 바로 "DB가 느려졌다"고 단정하지 않아요. 처리량이 같이 늘었는지 봐요. <a href="concept.md#5-여럿이-동시에-커밋하면--그룹-커밋">노트 5절</a></p>
+
+<!-- 4장 -->
+<h2 id="after" data-short="커밋 뒤에 할 일"><span class="step">4장</span>메서드 안에서 보낸 메일은 언제 나갈까요?</h2>
+<p>주문을 저장하고 메일을 보내는 <code>@Transactional</code> 메서드예요. 메일 다음에 포인트 적립이 있고, 그게 실패해요.</p>
+<h3><span class="step">질문</span></h3>
+<p>포인트 적립이 실패해서 롤백되면, 메일은요?</p>
+<div class="choices" id="p4">
+  <button data-v="no">안 나가요 — 트랜잭션이 롤백됐으니까요</button>
+  <button data-v="yes">이미 나갔어요</button>
+</div>
+<p class="readout" id="p4n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<div class="seg" id="segA">
+  <button data-v="a" aria-pressed="true">(가) 메서드 안에서 메일</button>
+  <button data-v="b" aria-pressed="false">(나) 커밋 뒤에 메일</button>
+</div>
+<figure id="orderFig">
+  <ol class="log" id="orderLog"></ol>
+  <figcaption><span class="tag real">실측</span> 실험이 찍은 순서 그대로예요. "커밋 시작 · 커밋 끝 · 롤백 끝"은 트랜잭션이 실제로 그 일을 하는 순간에 찍었어요.</figcaption>
+</figure>
+<div class="reveal" id="r4">
+  <div class="kicker">(가) 롤백됐을 때 <span class="tag real">실측</span></div>
+  <div class="big">주문 <span class="ok">0건</span> · 메일 <span class="bad">1통</span></div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">처방</span>메일은 커밋이 끝난 뒤에</h3>
+<p>(나)는 메일을 직접 보내지 않고 <b>사건</b>만 남겨요(<code>publishEvent</code>). <code>@TransactionalEventListener</code>가 커밋이 끝난 뒤에만 메일을 보내요. 롤백되면 부르지 않아요.</p>
+<p>함정이 둘 있어요. 트랜잭션 밖에서 <code>publishEvent</code>를 부르면 리스너가 <b>아예 안 불려요</b>. 리스너 안에서 DB에 쓰려면 <code>@Transactional(propagation = REQUIRES_NEW)</code>가 필요해요. 없으면 그 INSERT는 어느 커밋에도 속하지 않아요. 커넥션 풀을 <code>auto-commit=false</code>로 두면 오류 없이 사라졌어요 <span class="tag real">실측</span>. <a href="concept.md#6-1-함정-둘--트랜잭션이-없을-때-리스너-안에서-db에-쓸-때">노트 6-1절</a></p>
+<p class="small muted">대가 — 커밋이 끝나고 메일을 보내기 전, 그 짧은 틈에 프로세스가 죽으면 메일은 영영 안 나가요. 잃으면 안 되는 일이면 같은 트랜잭션에 "보낼 일"을 적어 두는 아웃박스를 써요. <a href="../dual-write/concept.md">두 번 쓰기 노트</a> · <a href="concept.md#6-커밋-뒤에-할-일--메일은-언제-나가나">노트 6절</a></p>
+
+<!-- 정리 -->
+<h2 id="wrap" data-short="정리"><span class="step">정리</span>세 줄로</h2>
+<ul class="take">
+  <li><b>트랜잭션 없는 <code>for</code> 문은 행마다 커밋해요.</b> 커밋마다 디스크 확인을 기다려요. 한 트랜잭션으로 묶으면 그 대기가 사라져요.</li>
+  <li><b>너무 큰 트랜잭션은 남의 커밋을 세워요.</b> 수백 ~ 수천 행씩 청크로 끊으면 대기도 짧고 옆도 덜 막아요.</li>
+  <li><b>되돌릴 수 없는 일은 커밋이 끝난 뒤에.</b> 잃으면 안 되면 아웃박스예요.</li>
+</ul>
+<details><summary>실측 원본 표 (세 번)</summary>
+  <div id="rawTables"></div>
+</details>
+<details><summary>그림이 보여 주는 것과 안 보여 주는 것</summary>
+  <ul>
+    <li>숫자는 맥 위 컨테이너 MySQL의 값이에요. 운영 서버의 디스크에서는 커밋 한 번의 절대값이 달라요. 비율과 모양을 봐요(<a href="../durability/concept.md">내구성 노트</a>).</li>
+    <li>2장의 옆 커밋은 binlog가 켜진 MySQL 8.0 기본 설정의 결과예요. 설정이나 DB가 다르면 크기가 달라질 수 있어요.</li>
+    <li>큰 트랜잭션의 락 · 다시 하기 · 복제 지연은 재지 않았어요.</li>
+    <li>3장의 그룹 크기는 binlog sync 횟수로 나눈 값이에요. redo 로그 쪽은 백그라운드 fsync가 섞여서 쓰지 않았어요.</li>
+  </ul>
+</details>
+<div class="links"><a class="chip" href="concept.md">노트 본문</a><a class="chip" href="runbook.md">런북 · 원본 출력</a><a class="chip" href="review.md">검토 기록</a></div>
+
+</main>
+<script src="../../visual-kit/kit.js"></script>
+<script>
+'use strict';
+/* 실측 숫자는 여기 한곳에 — concept.md · runbook.md 와 같은 값 (SPEC 6절) */
+const M = {
+ "env": "측정: MacBook Pro 2018(4코어) · Docker(OrbStack) 안 MySQL 8.0.46 기본 설정 · 각 시나리오 세 번",
+ "loop": {
+  "v1": [
+   4830,
+   6923,
+   4288
+  ],
+  "v2": [
+   764,
+   790,
+   741
+  ],
+  "v3": [
+   690,
+   701,
+   680
+  ],
+  "v4": [
+   46,
+   48,
+   51
+  ]
+ },
+ "big": {
+  "rows": [
+   {
+    "n": 1000,
+    "bytes": 132753,
+    "commit": [
+     10,
+     5,
+     9
+    ]
+   },
+   {
+    "n": 10000,
+    "bytes": 1335720,
+    "commit": [
+     12,
+     88,
+     12
+    ]
+   },
+   {
+    "n": 100000,
+    "bytes": 13455390,
+    "commit": [
+     76,
+     82,
+     55
+    ]
+   },
+   {
+    "n": 1000000,
+    "bytes": 135552095,
+    "commit": [
+     519,
+     1281,
+     6074
+    ]
+   }
+  ],
+  "neighbor": {
+   "commit": [
+    1816,
+    519,
+    434
+   ],
+   "quietP50": [
+    3.4,
+    3.5,
+    3.7
+   ],
+   "overlapMax": [
+    1813.9,
+    509.8,
+    431.6
+   ],
+   "n": [
+    2,
+    4,
+    3
+   ]
+  },
+  "nobin": {
+   "commitAlone": [
+    9,
+    6,
+    15
+   ],
+   "commit": [
+    6,
+    41,
+    5
+   ],
+   "overlapMax": [
+    4.2,
+    62.5,
+    6.5
+   ]
+  }
+ },
+ "threads": {
+  "n": [
+   1,
+   4,
+   16
+  ],
+  "tps": [
+   [
+    231,
+    186,
+    203
+   ],
+   [
+    541,
+    437,
+    521
+   ],
+   [
+    1505,
+    1483,
+    1463
+   ]
+  ],
+  "lat": [
+   [
+    4.33,
+    5.36,
+    4.92
+   ],
+   [
+    7.4,
+    9.16,
+    7.72
+   ],
+   [
+    10.66,
+    10.81,
+    11.17
+   ]
+  ],
+  "binlogPerCommit16": [
+   0.14,
+   0.14,
+   0.14
+  ]
+ },
+ "order": {
+  "a": [
+   [
+    "c1",
+    "INSERT 주문 A-100"
+   ],
+   [
+    "bad",
+    "✉ 메일 발송: A-100 주문 완료"
+   ],
+   [
+    "wait",
+    "포인트 적립 실패 → 예외"
+   ],
+   [
+    "quiet",
+    "— 롤백 끝 (주문은 DB에 없다)"
+   ],
+   [
+    "quiet",
+    "→ DB의 주문 0건 · 나간 메일 1통"
+   ]
+  ],
+  "b": [
+   [
+    "c1",
+    "INSERT 주문 A-100"
+   ],
+   [
+    "c2",
+    "이벤트 발행 (메일은 아직 안 나감)"
+   ],
+   [
+    "wait",
+    "포인트 적립 실패 → 예외"
+   ],
+   [
+    "quiet",
+    "— 롤백 끝 (주문은 DB에 없다)"
+   ],
+   [
+    "ok",
+    "→ DB의 주문 0건 · 나간 메일 0통"
+   ]
+  ]
+ }
+};
+
+const fmt = (v) => v.toLocaleString('ko-KR');
+const mid = (a) => [...a].sort((x, y) => x - y)[1];
+const lo = (a) => Math.min(...a);
+const hi = (a) => Math.max(...a);
+
+document.getElementById('envNote').textContent = M.env;
+
+/* 무대 */
+const commitMs = (mid(M.loop.v1) - mid(M.loop.v2)) / 999;
+const rttMs = (mid(M.loop.v2) - mid(M.loop.v4)) / 999;
+document.getElementById('commitOne').textContent = commitMs.toFixed(1) + 'ms';
+
+/* 1장 */
+const q1 = Kit.predict('#p1', { answer: 'same', note: '#p1n', picked: '좋아요. 아래 막대에서 확인해요.' });
+const loopRows = [
+  ['① 트랜잭션 없이', M.loop.v1, 'bad'],
+  ['② 한 트랜잭션', M.loop.v2, 'c1'],
+  ['③ 100행마다 커밋', M.loop.v3, 'c1'],
+  ['④ 한 트랜잭션 + 배치', M.loop.v4, 'ok'],
+].map(([label, a, color]) => ({ label, value: mid(a), lo: lo(a), hi: hi(a), color, text: fmt(mid(a)) + 'ms' }));
+Kit.bars('#loopBars', loopRows, { log: true, min: 10, max: 10000 });
+document.getElementById('loopShow').addEventListener('click', () => {
+  document.getElementById('r1big').innerHTML =
+    '<span class="bad">' + (mid(M.loop.v1) / 1000).toFixed(1) + '초</span> → <span class="ok">' +
+    (mid(M.loop.v2) / 1000).toFixed(1) + '초</span>';
+  q1.reveal('#r1', '③(커밋 10번)은 ' + fmt(mid(M.loop.v3)) + 'ms로 ②(' + fmt(mid(M.loop.v2)) +
+    'ms)와 같은 크기였어요. 커밋 10번의 대기는 전체에 묻혀요.');
+});
+const other1 = mid(M.loop.v1) - 999 * commitMs - 1000 * rttMs;
+Kit.bars('#loopParts', [
+  { label: '① 트랜잭션 없이', parts: [{ value: 999 * commitMs, color: 'wait' }, { value: 1000 * rttMs, color: 'c1' }, { value: Math.max(other1, 0), color: 'quiet' }],
+    text: fmt(mid(M.loop.v1)) + 'ms' },
+  { label: '② 한 트랜잭션', parts: [{ value: 1000 * rttMs, color: 'c1' }, { value: Math.max(mid(M.loop.v2) - 1000 * rttMs, 0), color: 'quiet' }],
+    text: fmt(mid(M.loop.v2)) + 'ms' },
+  { label: '④ 한 트랜잭션 + 배치', parts: [{ value: mid(M.loop.v4), color: 'quiet' }], text: fmt(mid(M.loop.v4)) + 'ms' },
+], { max: mid(M.loop.v1) * 1.05 });
+
+/* 2장 */
+const q2 = Kit.predict('#p2', { answer: 'wait', note: '#p2n', picked: '좋아요. 아래에서 확인해요.' });
+Kit.bars('#bigBars', M.big.rows.map((r) => ({
+  label: fmt(r.n) + '행', sub: (r.bytes / 1e6).toFixed(r.bytes < 1e6 ? 2 : 1) + 'MB',
+  value: mid(r.commit), lo: lo(r.commit), hi: hi(r.commit), color: r.n >= 100000 ? 'wait' : 'c1',
+  text: fmt(mid(r.commit)) + 'ms',
+})), { log: true, min: 1, max: 1000 });
+Kit.bars('#nobinBars', [
+  { label: 'binlog 켬', value: mid(M.big.neighbor.overlapMax), lo: lo(M.big.neighbor.overlapMax), hi: hi(M.big.neighbor.overlapMax), color: 'bad', text: fmt(Math.round(mid(M.big.neighbor.overlapMax))) + 'ms' },
+  { label: 'binlog 끔', value: mid(M.big.nobin.overlapMax), lo: lo(M.big.nobin.overlapMax), hi: hi(M.big.nobin.overlapMax), color: 'ok', text: mid(M.big.nobin.overlapMax).toFixed(1) + 'ms' },
+], { log: true, min: 1, max: 3000 });
+document.getElementById('bigMB').textContent = Math.round(M.big.rows[3].bytes / 1e6);
+document.getElementById('bigShow').addEventListener('click', () => {
+  const n = M.big.neighbor;
+  document.getElementById('r2big').innerHTML =
+    '<span class="c2">' + mid(n.quietP50).toFixed(0) + 'ms</span> → <span class="bad">' + fmt(Math.round(mid(n.overlapMax))) + 'ms</span>';
+  q2.reveal('#r2', '평소(큰 트랜잭션 전 2초) 가운데 값이 ' + mid(n.quietP50).toFixed(1) +
+    'ms였던 옆 커밋이, 100만 행 <code>COMMIT</code>(같은 회차 ' + fmt(Math.round(mid(n.commit))) +
+    'ms)과 겹치자 최대 ' + fmt(Math.round(mid(n.overlapMax))) + 'ms를 기다렸어요. 세 번 모두 큰 커밋 시간과 거의 같았어요. 겹친 옆 커밋은 회차마다 2 ~ 4개뿐이라, 그중 가장 긴 것이에요.');
+});
+(function drawTimeline() {
+  const svg = document.getElementById('bigTimeline');
+  const ns = 'http://www.w3.org/2000/svg';
+  const el = (tag, attrs, text) => {
+    const e = document.createElementNS(ns, tag);
+    Object.entries(attrs).forEach(([k, v]) => e.setAttribute(k, v));
+    if (text) e.textContent = text;
+    svg.appendChild(e);
+    return e;
+  };
+  el('text', { x: 0, y: 30 }, '큰 트랜잭션');
+  el('rect', { x: 74, y: 15, width: 170, height: 22, rx: 4, class: 'f-quiet' });
+  el('text', { x: 159, y: 31, 'text-anchor': 'middle', class: 'f-surface' }, 'INSERT 100만 행');
+  el('rect', { x: 244, y: 15, width: 84, height: 22, rx: 4, class: 'f-wait' });
+  el('text', { x: 286, y: 31, 'text-anchor': 'middle', class: 'f-surface' }, 'COMMIT');
+  el('text', { x: 0, y: 80 }, '옆 커밋');
+  [80, 101, 122, 143, 164, 185, 206, 227].forEach((x) =>
+    el('rect', { x, y: 65, width: 12, height: 22, rx: 3, class: 'f-c2' }));
+  el('rect', { x: 248, y: 65, width: 76, height: 22, rx: 4, class: 'f-surface s-c2', 'stroke-dasharray': '4 3' });
+  el('text', { x: 286, y: 81, 'text-anchor': 'middle', class: 'f-c2' }, '기다림');
+  el('rect', { x: 328, y: 65, width: 12, height: 22, rx: 3, class: 'f-c2' });
+  el('text', { x: 74, y: 116, class: 'f-muted' }, '작은 칸 하나 = 옆 커밋 한 번(평소 몇 ms)');
+})();
+
+/* 3장 */
+const q3 = Kit.predict('#p3', { answer: 'more', note: '#p3n', picked: '좋아요. 아래에서 확인해요.' });
+const thr = M.threads;
+Kit.bars('#tpsBars', thr.n.map((n, i) => ({ label: n + '개', value: mid(thr.tps[i]), lo: lo(thr.tps[i]), hi: hi(thr.tps[i]), color: 'ok', text: fmt(mid(thr.tps[i])) })));
+Kit.bars('#latBars', thr.n.map((n, i) => ({ label: n + '개', value: mid(thr.lat[i]), lo: lo(thr.lat[i]), hi: hi(thr.lat[i]), color: 'wait', text: mid(thr.lat[i]).toFixed(1) })));
+document.getElementById('tpsX').textContent = (mid(thr.tps[2]) / mid(thr.tps[0])).toFixed(1);
+document.getElementById('latX').textContent = (mid(thr.lat[2]) / mid(thr.lat[0])).toFixed(1);
+document.getElementById('grpSize').textContent = (1 / mid(thr.binlogPerCommit16)).toFixed(0);
+document.getElementById('grpShow').addEventListener('click', () => {
+  document.getElementById('r3big').innerHTML = fmt(mid(thr.tps[0])) + ' → <span class="ok">' + fmt(mid(thr.tps[2])) + '</span>';
+  q3.reveal('#r3', '16배는 아니지만 ' + (mid(thr.tps[2]) / mid(thr.tps[0])).toFixed(1) +
+    '배가 됐어요. 그동안 커밋 한 번은 ' + mid(thr.lat[0]).toFixed(1) + ' → ' + mid(thr.lat[2]).toFixed(1) + 'ms로 느려졌어요.');
+});
+
+/* 4장 */
+const q4 = Kit.predict('#p4', { answer: 'yes', note: '#p4n', picked: '좋아요. (가)의 로그를 봐요.' });
+const logEl = document.getElementById('orderLog');
+function showOrder(which) {
+  logEl.innerHTML = '';
+  M.order[which].forEach(([k, t]) => {
+    const li = document.createElement('li');
+    li.dataset.k = k;
+    li.textContent = t;
+    if (k === 'bad') li.classList.add('hl');
+    logEl.appendChild(li);
+  });
+}
+showOrder('a');
+document.getElementById('segA').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  document.querySelectorAll('#segA button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+  showOrder(b.dataset.v);
+  if (b.dataset.v === 'a') return;
+});
+document.getElementById('p4').addEventListener('click', () => {
+  q4.reveal('#r4', '메일은 포인트 적립보다 먼저, 커밋보다 먼저 나갔어요. 롤백은 DB만 되돌려요. (나)로 바꿔 보면 롤백일 때 메일이 0통이에요.');
+});
+
+/* 원본 표 */
+(function raw() {
+  const box = document.getElementById('rawTables');
+  const t = (head, rows) => '<table><thead><tr>' + head.map((h, i) => '<th' + (i ? ' class="r"' : '') + '>' + h + '</th>').join('') +
+    '</tr></thead><tbody>' + rows.map((r) => '<tr>' + r.map((c, i) => '<td' + (i ? ' class="r"' : '') + '>' + c + '</td>').join('') + '</tr>').join('') + '</tbody></table>';
+  box.innerHTML =
+    '<p class="small">1장 — 걸린 ms (1 · 2 · 3회)</p>' +
+    t(['방법', '1회', '2회', '3회'], loopRows.map((r, i) => [r.label].concat([M.loop.v1, M.loop.v2, M.loop.v3, M.loop.v4][i].map(fmt)))) +
+    '<p class="small">2장 — 혼자 돌린 COMMIT ms</p>' +
+    t(['행 수', '1회', '2회', '3회'], M.big.rows.map((r) => [fmt(r.n)].concat(r.commit.map(fmt)))) +
+    '<p class="small">2장 — 100만 행, 옆 커밋 ms</p>' +
+    t(['', '1회', '2회', '3회'], [
+      ['그 회차의 COMMIT'].concat(M.big.neighbor.commit.map((v) => fmt(Math.round(v)))),
+      ['조용할 때 가운데 값'].concat(M.big.neighbor.quietP50.map((v) => v.toFixed(1))),
+      ['COMMIT과 겹친 것 최대'].concat(M.big.neighbor.overlapMax.map((v) => fmt(Math.round(v)))),
+    ]) +
+    '<p class="small">3장 — 초당 커밋 · 커밋 1번 ms</p>' +
+    t(['스레드', '초당 1 · 2 · 3회', 'ms 1 · 2 · 3회'], thr.n.map((n, i) => [n + '개', thr.tps[i].map(fmt).join(' · '), thr.lat[i].map((v) => v.toFixed(2)).join(' · ')]));
+})();
+</script>
+</body>
+</html>

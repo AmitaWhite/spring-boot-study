@@ -19,27 +19,36 @@
 
 > **공부 순서**: 노트마다 `study.md`(1년 차 학습판)가 있으면 그것부터. 자료를 만드는 쪽의 원칙은 [LEARNING-DESIGN.md](LEARNING-DESIGN.md).
 
+> **공부 상태**: 어디까지 공부했는지는 아래 표 한 곳에 적는다. 학습자가 직접 고쳐 커밋하거나, 점검 세션이 확인받고 "공부 상태: <노트> <상태> (학습자 확인)"으로 커밋한다. 표에 없는 노트는 아직 시작 전이다.
+>
+> | 노트                                 | 상태    | 날짜         | 기록                                      |
+> | ------------------------------------ | ------- | ------------ | ----------------------------------------- |
+> | [기초 07 웹](notes/basics/07-web.md) | 공부 중 | 2026-12-21 ~ | [점검 기록](notes/basics/check-log-07.md) |
+>
+> 상태: **공부 중** → **끝**(할 수 있다를 다 해 봤다) → **점검함**(Claude와 대화 점검까지 했다)
+
 > **질문으로 따라가기**: 공부하다 생긴 질문을 Claude와 질문으로 풀어 간 기록은 [qna/](qna/README.md).
 
 처음이라면 **기초 개념**부터 — 다른 노트들이 "안다고 치고" 넘어가는 단어를 풀어 둔 곳이다.
 
-노트는 만든 순서가 아니라 **줄기**로 묶었다. 같은 줄기 안에서는 위에서 아래로 읽으면 앞 노트가 뒤 노트의 "먼저 읽으면 좋은 것"이 된다. `└ 심화`는 바로 위 기본 노트의 한 절에서 갈라져 한 번 더 파고든 노트다. 1년 차 범위 밖이니 부모 노트를 끝낸 뒤 궁금할 때만 연다(폴더는 `notes/` 아래에 나란히 둔다).
+노트는 만든 순서가 아니라 **줄기**로 묶었다. 같은 줄기 안에서는 위에서 아래로 읽으면 앞 노트가 뒤 노트의 "먼저 읽으면 좋은 것"이 된다. `└ 심화`는 바로 위 기본 노트의 한 절에서 갈라져 한 번 더 파고든 노트다. 1년 차 범위 밖이니 부모 노트를 끝낸 뒤 궁금할 때만 연다. `└ 실무`는 기본 노트의 개념이 실제 코드에서 사고로 터지는 장면이다. 1년 차 범위 안이니 부모 노트를 끝낸 뒤 이어서 본다(심화 · 실무 모두 폴더는 `notes/` 아래에 나란히 둔다).
 
 > **1년 차 추천 경로**: Spring 기초 → 트랜잭션 → JPA → 스레드 모델 → 외부 호출 → 지연 측정 → 두 번 쓰기 → 캐시 → 배포 생명주기. 실무에서 가장 먼저 만나는 장면 순서다. 나머지는 이 경로를 걷다가 막히는 곳이 생길 때 그 줄기로 들어간다.
 
-| 주제                                                                                                                     | 개념                             | 실습                    | 시각화 | 코드            |
-| ------------------------------------------------------------------------------------------------------------------------ | -------------------------------- | ----------------------- | ------ | --------------- |
-| **기초 개념** — 컴퓨터 구조 · OS · JVM · 네트워크 · DB · 동시성 · 웹(서블릿) · 예외 · [용어집](notes/basics/glossary.md) | [README](notes/basics/README.md) | 문서마다 "직접 해 보기" | —      | `notes/basics/` |
+| 주제                                                                                                                                                | 개념                             | 실습                    | 시각화 | 코드            |
+| --------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- | ----------------------- | ------ | --------------- |
+| **기초 개념** — 컴퓨터 구조 · OS · JVM · 네트워크 · DB · 동시성 · 웹(서블릿) · 예외 · 파일과 디스크 · 컨테이너 · [용어집](notes/basics/glossary.md) | [README](notes/basics/README.md) | 문서마다 "직접 해 보기" | —      | `notes/basics/` |
 
 **요청 처리** — 요청 하나가 서버를 지나가는 길: 스레드 · 외부 호출 · 측정 · 관측
 
-| 주제                                                                                                       | 개념                                            | 실습                                            | 시각화                                          | 코드                                                           |
-| ---------------------------------------------------------------------------------------------------------- | ----------------------------------------------- | ----------------------------------------------- | ----------------------------------------------- | -------------------------------------------------------------- |
-| Spring 기초 — IoC/DI, 빈 생명주기, DispatcherServlet, 어노테이션                                           | [concept](notes/spring-fundamentals/concept.md) | [runbook](notes/spring-fundamentals/runbook.md) | [visual](notes/spring-fundamentals/visual.html) | `notes/lifecycle/`                                             |
-| 스레드 모델 — Tomcat 풀 · acceptCount · nginx · WebFlux · 가상 스레드 · C10K                               | [concept](notes/thread-model/concept.md)        | [runbook](notes/thread-model/runbook.md)        | [visual](notes/thread-model/visual.html)        | `notes/threads/`                                               |
-| 외부 호출과 장애 전파 — 타임아웃 · 커넥션 풀 · 재시도 · 서킷 브레이커 · 리틀의 법칙                        | [concept](notes/resilience/concept.md)          | [runbook](notes/resilience/runbook.md)          | [visual](notes/resilience/visual.html)          | `notes/resilience/` · 자바만 (가짜 외부 서버, Docker 없음)     |
-| 측정을 믿을 수 있나 — 백분위수 · 팬아웃 · 조정된 누락 · 이용률의 벽 · 헤지 · Micrometer                    | [concept](notes/latency/concept.md)             | [runbook](notes/latency/runbook.md)             | [visual](notes/latency/visual.html)             | `notes/latency/` · 자바만 (Docker 없음)                        |
-| 관측 비용 — 로그 한 줄 · 비동기 큐의 버림 · 예외 로그 · 메트릭 찾기 · 카디널리티 · 스팬 · 샘플링 · 실제 앱 | [concept](notes/observability/concept.md)       | [runbook](notes/observability/runbook.md)       | [visual](notes/observability/visual.html)       | `src/obs/` · 실험 전용 소스 세트 (brave · prometheus 내려받음) |
+| 주제                                                                                                                                                                                              | 개념                                            | 실습                                            | 시각화                                          | 코드                                                           |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- | ----------------------------------------------- | ----------------------------------------------- | -------------------------------------------------------------- |
+| Spring 기초 — IoC/DI, 빈 생명주기, DispatcherServlet, 어노테이션                                                                                                                                  | [concept](notes/spring-fundamentals/concept.md) | [runbook](notes/spring-fundamentals/runbook.md) | [visual](notes/spring-fundamentals/visual.html) | `notes/lifecycle/`                                             |
+| └ 실무: Spring Security 필터 체인 — 필터 16개의 순서 · 401과 403 · CSRF 403이 /error에서 401로 덮이는 길 · 내 필터가 두 번 도는 이유 · ThreadLocal과 물려받기 모드 · bcrypt와 HTTP Basic의 처리량 | [concept](notes/security-chain/concept.md)      | [runbook](notes/security-chain/runbook.md)      | [visual](notes/security-chain/visual.html)      | `src/sec` (`./gradlew secLab`)                                 |
+| 스레드 모델 — Tomcat 풀 · acceptCount · nginx · WebFlux · 가상 스레드 · C10K                                                                                                                      | [concept](notes/thread-model/concept.md)        | [runbook](notes/thread-model/runbook.md)        | [visual](notes/thread-model/visual.html)        | `notes/threads/`                                               |
+| 외부 호출과 장애 전파 — 타임아웃 · 커넥션 풀 · 재시도 · 서킷 브레이커 · 리틀의 법칙                                                                                                               | [concept](notes/resilience/concept.md)          | [runbook](notes/resilience/runbook.md)          | [visual](notes/resilience/visual.html)          | `notes/resilience/` · 자바만 (가짜 외부 서버, Docker 없음)     |
+| 측정을 믿을 수 있나 — 백분위수 · 팬아웃 · 조정된 누락 · 이용률의 벽 · 헤지 · Micrometer                                                                                                           | [concept](notes/latency/concept.md)             | [runbook](notes/latency/runbook.md)             | [visual](notes/latency/visual.html)             | `notes/latency/` · 자바만 (Docker 없음)                        |
+| 관측 비용 — 로그 한 줄 · 비동기 큐의 버림 · 예외 로그 · 메트릭 찾기 · 카디널리티 · 스팬 · 샘플링 · 실제 앱                                                                                        | [concept](notes/observability/concept.md)       | [runbook](notes/observability/runbook.md)       | [visual](notes/observability/visual.html)       | `src/obs/` · 실험 전용 소스 세트 (brave · prometheus 내려받음) |
 
 **데이터 정합성** — 같은 데이터를 여러 곳에서 만질 때: 트랜잭션 · JPA · 두 번 쓰기 · 복제 · 캐시
 
@@ -47,6 +56,7 @@
 | ----------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- | ------------------------------------------- | ------------------------------------------- | ------------------------------------------------------------------------------------------------ |
 | 트랜잭션 · 동시성 — 격리 수준 · MVCC · 락 · `@Transactional` · 재고 · 커넥션 풀 · Redis 락                                                | [**study**](notes/transactions/study.md) · [concept](notes/transactions/concept.md) | [runbook](notes/transactions/runbook.md)    | [visual](notes/transactions/visual.html)    | `notes/tx/` · `notes/transactions/sql/` (Docker) · 연습 `src/practice/`                          |
 | └ 실무: 실패 신호 — 서비스 다섯의 실패 처리 · rollback-only · 반복문 중간 실패 · PostgreSQL에서 삼킨 실패 · mapper 반환값 · 로그 · 고치기 | [concept](notes/failure-signals/concept.md)                                         | [runbook](notes/failure-signals/runbook.md) | [visual](notes/failure-signals/visual.html) | `src/fail/` · H2 / Docker (mysql:8.0 · postgres:16-alpine) · PostgreSQL JDBC 드라이버(새로 받음) |
+| └ 실무: 커밋은 무엇을 기다리나 — 같은 1,000행 커밋 횟수 · 큰 트랜잭션이 옆 커밋을 세움 · 그룹 커밋 · 커밋 뒤 메일 · 청크                  | [concept](notes/commit/concept.md)                                                  | [runbook](notes/commit/runbook.md)          | [visual](notes/commit/visual.html)          | `src/commit/` · Docker (mysql:8.0)                                                               |
 | └ 심화: 내구성 · fsync — 커밋이 디스크에 닿기까지 · macOS F_FULLFSYNC · 그룹 커밋 · 컨테이너                                              | [concept](notes/durability/concept.md)                                              | [runbook](notes/durability/runbook.md)      | [visual](notes/durability/visual.html)      | `notes/durability/` · C · 셸 · Docker (MySQL / PostgreSQL / Redis)                               |
 | JPA 성능 — 영속성 컨텍스트 · N+1 · fetch join · 페이징 · 배치 INSERT · 벌크 · OSIV                                                        | [concept](notes/jpa/concept.md)                                                     | [runbook](notes/jpa/runbook.md)             | [visual](notes/jpa/visual.html)             | `notes/jpa/` · H2 / MySQL (Docker)                                                               |
 | 두 번 쓰기와 중복 — kill -9 · 아웃박스 · SKIP LOCKED · 멱등 처리 · 멱등 키 · `@Version` · If-Match                                        | [concept](notes/dual-write/concept.md)                                              | [runbook](notes/dual-write/runbook.md)      | [visual](notes/dual-write/visual.html)      | `notes/dualwrite/` · H2 (MySQL은 선택, Docker)                                                   |
@@ -62,20 +72,23 @@
 | └ 심화: 쓰기 경로 — PK 설계 · 페이지 분할 · 버퍼 풀의 벽 · 쓰기 증폭 · flush_method · doublewrite · 저장소                   | [concept](notes/write-path/concept.md)         | [runbook](notes/write-path/runbook.md)                                                | [visual](notes/write-path/visual.html)         | `notes/writepath/` · MySQL / PostgreSQL (Docker) |
 | DDL — 메타데이터 락 대기열 · `lock_wait_timeout` · INSTANT · INPLACE · COPY · 배포 중 매퍼 · expand/contract · 채우기 · 한도 | [concept](notes/ddl/concept.md)                | [runbook](notes/ddl/runbook.md)                                                       | [visual](notes/ddl/visual.html)                | `src/ddl/` · Docker (mysql:8.0)                  |
 
-**배포 · 운영** — 프로세스가 뜨고 지고, 컨테이너 안에서 돌 때
+**배포 · 운영** — 프로세스가 뜨고 지고, 컨테이너 안에서 돌고, 느려졌을 때
 
-| 주제                                                                                                   | 개념                                      | 실습                                      | 시각화                                    | 코드                                         |
-| ------------------------------------------------------------------------------------------------------ | ----------------------------------------- | ----------------------------------------- | ----------------------------------------- | -------------------------------------------- |
-| 배포 생명주기 — graceful · 드레인 지연 · 종료 예산 · @Async 유실 · 시작 내역 · AppCDS · lazy · C1      | [concept](notes/deploy/concept.md)        | [runbook](notes/deploy/runbook.md)        | [visual](notes/deploy/visual.html)        | `notes/deploy/` · H2 · 레포 앱 jar           |
-| 컨테이너 안의 JVM — 힙 비율 · GC 선택 · 자바 OOM과 137 · NMT · 페이지 캐시 · CPU 쿼터 절벽 · 시작 시간 | [concept](notes/container-jvm/concept.md) | [runbook](notes/container-jvm/runbook.md) | [visual](notes/container-jvm/visual.html) | `src/ctr/` · Docker (eclipse-temurin:21-jdk) |
+| 주제                                                                                                                           | 개념                                         | 실습                                         | 시각화                                       | 코드                                                               |
+| ------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------- | -------------------------------------------- | -------------------------------------------- | ------------------------------------------------------------------ |
+| 배포 생명주기 — graceful · 드레인 지연 · 종료 예산 · @Async 유실 · 시작 내역 · AppCDS · lazy · C1                              | [concept](notes/deploy/concept.md)           | [runbook](notes/deploy/runbook.md)           | [visual](notes/deploy/visual.html)           | `notes/deploy/` · H2 · 레포 앱 jar                                 |
+| 컨테이너 안의 JVM — 힙 비율 · GC 선택 · 자바 OOM과 137 · NMT · 페이지 캐시 · CPU 쿼터 절벽 · 시작 시간                         | [concept](notes/container-jvm/concept.md)    | [runbook](notes/container-jvm/runbook.md)    | [visual](notes/container-jvm/visual.html)    | `src/ctr/` · Docker (eclipse-temurin:21-jdk)                       |
+| 배치가 느릴 때 — CPU냐 기다림이냐 · self와 포함 · 불꽃 그래프 · wall 모드 · 스레드 덤프의 RUNNABLE · 잠금 · 떠 있는 JVM에 붙기 | [concept](notes/profiling/concept.md)        | [runbook](notes/profiling/runbook.md)        | [visual](notes/profiling/visual.html)        | `src/prof/` · JFR · Docker (mysql:8.0) · async-profiler(새로 받음) |
+| └ 심화: 10억 행 집계(1BRC) — JVM 최적화 · JIT · GC · mmap · SWAR · GraalVM                                                     | [concept](notes/one-billion-rows/concept.md) | [runbook](notes/one-billion-rows/runbook.md) | [visual](notes/one-billion-rows/visual.html) | `notes/obrc/`                                                      |
+| └ 심화: 거짓 공유 · 카운터 · JMH — 자기 칸만 썼는데 느려진다 · AtomicLong vs LongAdder · @Contended · nanoTime 0ns             | [concept](notes/false-sharing/concept.md)    | [runbook](notes/false-sharing/runbook.md)    | [visual](notes/false-sharing/visual.html)    | `src/fs` (`./gradlew fsLab`)                                       |
 
-**부모 없는 심화** — 부모가 될 기본 노트가 아직 없다. basics 03(JVM) 다음에 읽는다
+**코드 · 테스트** — 테스트 없는 코드를 안전하게 고칠 때
 
-| 주제                                                                       | 개념                                         | 실습                                         | 시각화                                       | 코드          |
-| -------------------------------------------------------------------------- | -------------------------------------------- | -------------------------------------------- | -------------------------------------------- | ------------- |
-| └ 심화: 10억 행 집계(1BRC) — JVM 최적화 · JIT · GC · mmap · SWAR · GraalVM | [concept](notes/one-billion-rows/concept.md) | [runbook](notes/one-billion-rows/runbook.md) | [visual](notes/one-billion-rows/visual.html) | `notes/obrc/` |
+| 주제                                                                                                                                                                   | 개념                                     | 실습                                     | 시각화                                   | 코드                                        |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- | ---------------------------------------- | ---------------------------------------- | ------------------------------------------- |
+| 테스트 없는 코드 바꾸기 — 이음매(static 필드 · 인자 · 생성자 · ThreadLocal) · 동작 고정 테스트 · 골든 마스터 · 병렬 테스트와 static · 리팩터링과 동작 변경 커밋 나누기 | [concept](notes/legacy-seams/concept.md) | [runbook](notes/legacy-seams/runbook.md) | [visual](notes/legacy-seams/visual.html) | `src/legacy/` · `src/legacyTest/` · JUnit만 |
 
-부모가 임시인 심화도 있다. **내구성**은 지금 트랜잭션 노트 2-2절(커밋의 D) 아래에 두었지만, 실제 출발점은 JPA 8-5절 "커밋 200번이 왜 비쌌나"다. 부모로 더 맞는 기본 노트(가칭 「커밋은 무엇을 기다리나」)는 학습자가 그 줄기를 시작할 때 만든다. **1BRC**도 부모(가칭 「JVM 배치가 느릴 때 — 측정 · 프로파일링」)가 아직 없다. 두 노트가 기대는 기초는 basics 01 · 02 · 03 · 05에 보강해 두었다.
+부모가 임시인 심화도 있다. **내구성**은 지금 트랜잭션 노트 2-2절(커밋의 D) 아래에 두었지만, 실제 출발점은 JPA 8-5절 "커밋 200번이 왜 비쌌나"다. 그 질문을 앱 쪽에서 잰 [커밋 노트](notes/commit/concept.md)가 생겼으니, 내구성은 커밋 노트 3 · 4절에서 "fsync가 정말 대부분인가"가 궁금할 때 연다. **1BRC**는 2026-12-23에 부모(배치가 느릴 때)가 생겨 그 아래로 옮겼다.
 
 > `visual.html`은 의존성 없는 단일 HTML이다. GitHub 웹에서는 소스로만 보이니 클론 후 브라우저로 연다.
 
@@ -83,12 +96,20 @@
 
 ## 새 주제 추가하는 법
 
+먼저 [LEARNING-DESIGN.md](LEARNING-DESIGN.md)를 읽는다. 노트 머리 · 끝의 형식은 거기에 있다.
+
 1. `docs/notes/<주제-이름>/` 폴더를 만든다 (kebab-case)
-2. 안에 필요한 것만 둔다
+2. 안에 둘 것
    - `concept.md` — 개념 정리
-   - `runbook.md` — 직접 실행해서 확인하는 절차. **기대 출력은 실제로 돌려서 받은 값**으로
-   - `visual.html` — 그림으로 봐야 이해되는 경우만
-3. 실행할 예제 코드가 있으면 `src/main/java/com/example/demo/notes/<패키지>/`에 둔다
-4. 위 표에 한 줄 추가한다
+   - `runbook.md` — 직접 실행해서 확인하는 절차. **기대 출력은 실제로 돌려서 받은 값**으로, 반복 횟수와 함께
+   - `visual.html` — 노트마다 하나. 형식은 [visual-kit/SPEC.md](visual-kit/SPEC.md)
+   - `review.md` — 검토자를 두었다면 받은 것 · 받지 않은 것
+3. 실행할 예제 코드는 별도 소스 세트 `src/<주제>/`에 두고, `build.gradle`에 `<주제>Lab` 태스크를 만든다(예: `src/sec` · `secLab`, `src/fs` · `fsLab`). 새 의존성은 그 소스 세트에만 넣어 레포 앱 클래스패스에 섞이지 않게 한다. 오래된 노트는 `src/main/java/com/example/demo/notes/<패키지>/`에 있다.
+4. 같이 고칠 곳
+   - 이 표와 루트 [README.md](../README.md)의 목차(심화 · 실무면 부모 바로 아래 `└` 줄)
+   - [basics/README.md](notes/basics/README.md)의 선행 표 · [용어집](notes/basics/glossary.md)
+   - 부모 노트에서 내려오는 링크(심화 · 실무)
+   - [visual-kit/shelf.py](visual-kit/shelf.py)의 `GROUPS` · `CHILDREN` · `APPLIED`, SPEC · 킷 README의 페이지 개수
+   - 앵커는 `gh api markdown -f mode=markdown -f text="## 제목"`의 `id`로 확인한다
 
 실무에서 나온 주제도 특정 회사의 코드·도메인 용어를 쓰지 않고 일반적인 예시로 새로 짠다.

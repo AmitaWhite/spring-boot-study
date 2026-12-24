@@ -218,7 +218,9 @@ $10 ==> 5
 
 ```text
 비트   63 │ 62 ─────────────── 22 │ 21 ────────── 0
-        0 │ 시각(ms) 41비트       │ 같은 ms 안 순번 22비트      id = (시각 << 22) | 순번
+        0 │ 시각(ms) 41비트       │ 같은 ms 안 순번 22비트
+
+id = (시각 << 22) | 순번
 ```
 
 맞혀 보자. 같은 ms의 순번 0 · 1, 그다음 ms의 순번 0으로 세 ID를 만들면 크기 순서가 만든 순서와 같을까? 그리고 `UUID.randomUUID()`를 두 번 부르면 두 번째가 더 클까?
@@ -402,8 +404,10 @@ double one = (System.nanoTime() - t) / 1e9;
 t = System.nanoTime();
 for (int i = 0; i < 500 / 10; i++) flush();            // 10개씩 묶어서
 double batch = (System.nanoTime() - t) / 1e9;
-System.out.printf("하나씩   %.2f초  %4.0f TPS  flush 1회 %.2fms%n", one, 500 / one, one / 500 * 1000);
-System.out.printf("10개씩   %.2f초  %4.0f TPS  flush 1회 %.2fms%n", batch, 500 / batch, batch / 50 * 1000);
+System.out.printf("하나씩   %.2f초  %4.0f TPS  flush 1회 %.2fms%n",
+        one, 500 / one, one / 500 * 1000);
+System.out.printf("10개씩   %.2f초  %4.0f TPS  flush 1회 %.2fms%n",
+        batch, 500 / batch, batch / 50 * 1000);
 ```
 
 <details>
@@ -434,14 +438,20 @@ DB의 **그룹 커밋**이 이 원리다. PostgreSQL 실측에서 클라이언�
 
 ```java
 public class Warm {
-    static long work(int[] a) { long sum = 0; for (int x : a) sum += x % 7; return sum; }
+    static long work(int[] a) {
+        long sum = 0;
+        for (int x : a) sum += x % 7;
+        return sum;
+    }
+
     public static void main(String[] args) {
         int[] a = new int[1_000_000];
         for (int i = 0; i < a.length; i++) a[i] = i;
         for (int round = 1; round <= 6; round++) {
             long t = System.nanoTime();
             work(a);
-            System.out.printf("%d회차 %6.2f ms%n", round, (System.nanoTime() - t) / 1e6);
+            System.out.printf("%d회차 %6.2f ms%n",
+                    round, (System.nanoTime() - t) / 1e6);
         }
     }
 }
@@ -518,5 +528,13 @@ L1 · L2 캐시는 **코어마다 따로** 있다. 코어 두 개가 같은 `cou
 | 순차 vs 무작위  | 같은 양이라도 순서대로 읽으면 수십 배 빠르다. 메모리 · 디스크 · DB 모두            |
 | 처리량 · 지연   | 하나씩이면 TPS ≈ 1/L. 묶으면 처리량은 오르지만 하나의 지연은 줄지 않는다           |
 | 측정            | 여러 번 재서 범위 · 중앙값으로. 워밍업은 버리고, real · user · sys와 단위를 본다   |
+
+### 할 수 있다
+
+- [ ] `printf 'AB\n' | xxd`처럼 글자를 바이트로 찍어 보고, `A` · 줄바꿈 · 한글 `가`가 각각 몇 바이트이고 16진수로 무엇인지 말할 수 있다
+- [ ] `jshell`에서 `Integer.MAX_VALUE + 1`, `-16 >> 2`, `-16 >>> 2`의 결과를 돌리기 전에 맞히고, `(x >>> 8) & 0xFF`로 원하는 바이트를 꺼낼 수 있다
+- [ ] `sysctl`로 이 기계의 물리 · 논리 코어 수와 캐시 크기를 읽고, `MemoryLatencyDemo` 표에서 L1 · L2 · L3 · RAM 경계를 짚을 수 있다
+- [ ] 4-5절의 flush 코드를 `jshell`에서 돌려, 묶으면 TPS는 오르지만 flush 한 번의 시간은 그대로인 것을 숫자로 보일 수 있다
+- [ ] `Warm.java`를 세 번 돌려 워밍업 회차를 버리고, 결과를 숫자 하나가 아니라 범위나 중앙값으로 적을 수 있다
 
 다음: [02. 운영체제](02-os.md) — 프로그램이 CPU와 메모리를 "나눠 쓰는" 방법.

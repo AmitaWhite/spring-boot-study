@@ -17,21 +17,21 @@
 
 ## 보는 순서
 
-| 순서 | 무엇을                                                      | 어디서                                                   | 시간 |
-| ---- | ----------------------------------------------------------- | -------------------------------------------------------- | ---- |
-| 0    | 환경 띄우고 데이터 넣기                                     | 이 문서 [시작하기](#시작하기)                            | 5분  |
-| 1    | 그림으로 감 잡기 — B+Tree, LATERAL 루프, 1:N 뻥튀기         | `visual.html` (브라우저로 열기)                          | 10분 |
-| 2    | 배경 1~5절: 덜 읽기, 엔진 두 층, 페이지, B+Tree             | [concept.md](concept.md)                                 | 20분 |
-| 3    | **01** 실행 계획 읽기                                       | [labs/01-explain.md](labs/01-explain.md)                 | 30분 |
-| 4    | **02** InnoDB 인덱스 구조                                   | [labs/02-innodb-index.md](labs/02-innodb-index.md)       | 30분 |
-| 5    | **03** 인덱스를 못 타는 패턴과 고쳐 쓰기                    | [labs/03-index-killers.md](labs/03-index-killers.md)     | 40분 |
-| 6    | **04** LATERAL과 건수 비례 지연 — 실제 증상 재현            | [labs/04-lateral.md](labs/04-lateral.md)                 | 40분 |
-| 7    | **05** CTE 병합과 구체화                                    | [labs/05-cte.md](labs/05-cte.md)                         | 30분 |
-| 8    | **06** 처음 보는 테이블 파악, 1:N 조인 사고                 | [labs/06-know-your-table.md](labs/06-know-your-table.md) | 20분 |
-| 9    | **07** 데이터 타입 — 글자 수·바이트·key_len·문자셋          | [labs/07-datatypes.md](labs/07-datatypes.md)             | 30분 |
-| 10   | **08** 통계와 힌트 (보충)                                   | [labs/08-stats-hints.md](labs/08-stats-hints.md)         | 30분 |
-| 11   | 배경 6~8절: 조인 알고리즘, 옵티마이저, **Impala·하둡 지도** | [concept.md](concept.md)                                 | 20분 |
-| 12   | 실무 체크리스트 — 인쇄해서 옆에                             | [checklist.md](checklist.md)                             | 10분 |
+| 순서 | 무엇을                                                        | 어디서                                                   | 시간 |
+| ---- | ------------------------------------------------------------- | -------------------------------------------------------- | ---- |
+| 0    | 환경 띄우고 데이터 넣기                                       | 이 문서 [시작하기](#시작하기)                            | 5분  |
+| 1    | 그림으로 감 잡기 — B+Tree, LATERAL 루프, 1:N 뻥튀기           | `visual.html` (브라우저로 열기)                          | 10분 |
+| 2    | 배경 1~5절: 덜 읽기, 엔진 두 층, 페이지, B+Tree               | [concept.md](concept.md)                                 | 20분 |
+| 3    | **01** 실행 계획 읽기                                         | [labs/01-explain.md](labs/01-explain.md)                 | 30분 |
+| 4    | **02** InnoDB 인덱스 구조                                     | [labs/02-innodb-index.md](labs/02-innodb-index.md)       | 30분 |
+| 5    | **03** 인덱스를 못 타는 패턴과 고쳐 쓰기                      | [labs/03-index-killers.md](labs/03-index-killers.md)     | 40분 |
+| 6    | **04** LATERAL과 건수 비례 지연 — 실제 증상 재현              | [labs/04-lateral.md](labs/04-lateral.md)                 | 40분 |
+| 7    | **05** CTE 병합과 구체화                                      | [labs/05-cte.md](labs/05-cte.md)                         | 30분 |
+| 8    | **06** 처음 보는 테이블 파악, 1:N 조인 사고                   | [labs/06-know-your-table.md](labs/06-know-your-table.md) | 20분 |
+| 9    | **07** 데이터 타입 — 글자 수 · 바이트 · key_len · 문자셋      | [labs/07-datatypes.md](labs/07-datatypes.md)             | 30분 |
+| 10   | **08** 통계와 힌트 (보충)                                     | [labs/08-stats-hints.md](labs/08-stats-hints.md)         | 30분 |
+| 11   | 배경 6~8절: 조인 알고리즘, 옵티마이저, **Impala · 하둡 지도** | [concept.md](concept.md)                                 | 20분 |
+| 12   | 실무 체크리스트 — 인쇄해서 옆에                               | [checklist.md](checklist.md)                             | 10분 |
 
 시간이 없다면 **01 → 04 → 06 → checklist** 순서로 보면 된다. 실제 증상(04)과 결과가 틀리는 사고(06)가 핵심이다.
 
@@ -113,7 +113,7 @@ docker compose down -v     # 데이터까지 지우기
 
 ### 재현성
 
-- 데이터는 `RAND()` 대신 `CRC32(문자열)`로 만든다. 그래서 **건수·분포·금액은 누가 만들어도 같다.**
+- 데이터는 `RAND()` 대신 `CRC32(문자열)`로 만든다. 그래서 **건수 · 분포 · 금액은 누가 만들어도 같다.**
 - `order_id`(AUTO_INCREMENT) 번호는 배치 INSERT의 번호 예약 방식 때문에 빈 번호가 생기고, 실행할 때마다 조금 다를 수 있다. 실습은 `order_id` 값이 아니라 `order_no`·`customer_id` 같은 결정적인 값으로 조회하도록 짰다.
 - 통계 추정치(`rows`, `table_rows`)는 샘플링이라 실행마다 조금씩 다르다(예: 497,908 / 498,138).
 
@@ -138,7 +138,7 @@ MariaDB는 MySQL에서 갈라졌지만 옵티마이저와 실행 계획 형식�
 | `innodb_buffer_pool_size`                   | 256M    | 실습 데이터(약 120MB)는 다 들어가고, 4GB 머신에 부담 없음 |
 | `performance_schema`                        | OFF     | 그것만으로 수백 MB. 대신 `Handler_*`·트레이스로 측정      |
 | `max_connections`                           | 20      | 연결마다 버퍼를 잡으므로 혼자 쓰는 실습에 맞게            |
-| `temptable_max_ram` 등                      | 32~64M  | 임시 테이블·정렬 메모리 상한                              |
+| `temptable_max_ram` 등                      | 32~64M  | 임시 테이블 · 정렬 메모리 상한                            |
 | `character-set-server`                      | utf8mb4 | 8.0 기본과 같게 명시                                      |
 | `[client] default-character-set`            | utf8mb4 | 한글 깨짐 방지 ([07 실습 §8](labs/07-datatypes.md))       |
 | `skip-log-bin`, `flush_log_at_trx_commit=2` | -       | **실습 전용.** 적재 속도용. 운영 금지                     |
@@ -147,12 +147,12 @@ MariaDB는 MySQL에서 갈라졌지만 옵티마이저와 실행 계획 형식�
 
 `performance_schema`가 꺼져 있어서 `sys` 스키마의 뷰 대부분과 `events_statements_*`는 쓸 수 없다. 이 실습에서는 대신 이것들을 쓴다.
 
-| 알고 싶은 것        | 도구                                                               |
-| ------------------- | ------------------------------------------------------------------ |
-| 읽은 행 수          | `FLUSH STATUS` → 쿼리 → `SHOW SESSION STATUS LIKE 'Handler_read%'` |
-| 노드별 실제 행·시간 | `EXPLAIN ANALYZE`                                                  |
-| 비용, 후보 비교     | `Last_query_cost`, `optimizer_trace`                               |
-| 잠금                | `information_schema.innodb_trx`                                    |
+| 알고 싶은 것          | 도구                                                               |
+| --------------------- | ------------------------------------------------------------------ |
+| 읽은 행 수            | `FLUSH STATUS` → 쿼리 → `SHOW SESSION STATUS LIKE 'Handler_read%'` |
+| 노드별 실제 행 · 시간 | `EXPLAIN ANALYZE`                                                  |
+| 비용, 후보 비교       | `Last_query_cost`, `optimizer_trace`                               |
+| 잠금                  | `information_schema.innodb_trx`                                    |
 
 ### CachyOS(Arch 계열) / Linux에서 띄우기
 
@@ -179,7 +179,7 @@ docker compose version
 메모리가 빠듯하면 다음을 확인한다.
 
 - `free -h`에서 사용 가능 메모리가 1GB 이상인지. 브라우저 탭을 줄인다
-- 이미지는 x86_64·arm64 모두 있다
+- 이미지는 x86_64 · arm64 모두 있다
 - 3307 포트가 이미 쓰이고 있다면 `docker-compose.yml`의 `"3307:3306"` 왼쪽 숫자를 바꾼다. `./mysql.sh`는 컨테이너 안에서 접속하므로 영향이 없다
 
 ### Mac에서
@@ -234,7 +234,7 @@ orders          500,000   주문 2023-01 ~ 2025-12
 | 요청                        | 이 문서                                                              |
 | --------------------------- | -------------------------------------------------------------------- |
 | CachyOS, RAM 4GB            | Mac + OrbStack에서 측정. 저메모리 설정은 그대로, CachyOS 절차는 위에 |
-| 실습 01~07                  | 01~07 + **08 통계·힌트**(보충), `concept.md`, `visual.html` 추가     |
+| 실습 01~07                  | 01~07 + **08 통계 · 힌트**(보충), `concept.md`, `visual.html` 추가   |
 | 예측 질문                   | 질문을 먼저 두고, 실측 결과 뒤에 "예측 채점"으로 답                  |
 | 실무 체크리스트             | 실습마다 끝에 + [checklist.md](checklist.md)에 모음                  |
-| 인쇄 (코드 80칸, 짧은 그림) | 코드 블록·ASCII 그림 80칸 이내, 실행 계획은 필요한 칸만              |
+| 인쇄 (코드 80칸, 짧은 그림) | 코드 블록 · ASCII 그림 80칸 이내, 실행 계획은 필요한 칸만            |

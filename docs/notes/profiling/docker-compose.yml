@@ -1,0 +1,28 @@
+# 프로파일링 실습 환경 — docs/notes/profiling (3절 db 시나리오에만 필요)
+#
+#   docker compose up -d --wait        띄우기
+#   ../../../gradlew -q profLab -Pscenario=db
+#   docker compose down -v             내리고 데이터까지 지우기
+#
+# 이미지는 mysql:8.0 (다른 노트와 같은 것). 포트는 3313.
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: prof-lab-mysql
+    environment:
+      # 로컬 실습 전용 비밀번호. 실제 서버에는 절대 이렇게 두지 않는다.
+      MYSQL_ROOT_PASSWORD: prof
+      MYSQL_DATABASE: prof
+      TZ: Asia/Seoul
+    ports:
+      - "127.0.0.1:3313:3306"
+    volumes:
+      - profdata:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-pprof"]
+      interval: 2s
+      retries: 60
+    mem_limit: 1g
+
+volumes:
+  profdata:
