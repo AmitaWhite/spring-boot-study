@@ -391,7 +391,7 @@ hw.cachelinesize: 64
 
 ### 4-5. 처리량과 지연 — 하나씩 하면 TPS ≈ 1/L
 
-> 이 개념은 [내구성 노트 1절](../durability/concept.md#1-한-장-요약) · [8-1절](../durability/concept.md#8-1-wal--커밋--로그-flush-한-번) · [9-1절](../durability/concept.md#9-1-왜-스레드를-늘리면-1l을-넘나)에서 쓴다.
+> 이 개념은 [내구성 노트 13절](../durability/concept.md#13-핵심-정리-복습용) · [8-1절](../durability/concept.md#8-1-wal--커밋--로그-flush-한-번) · [9-1절](../durability/concept.md#9-1-왜-스레드를-늘리면-1l을-넘나)에서 쓴다.
 
 **지연**(latency, L)은 일 하나가 끝나는 데 걸리는 시간이고, **처리량**(throughput)은 1초에 끝내는 일의 수다. DB에서는 TPS(transactions per second)로 센다.
 맞혀 보자. 커밋마다 디스크에 내리는(flush) 데 2ms가 걸린다. 커밋 500개를 **하나씩** 내리면 TPS는 얼마일까? **10개씩 묶어** 한 번에 내리면? 아래를 `jshell`에 붙여 넣는다. `sleep(2)`를 "디스크에 내리기 2ms"로 친다.
@@ -471,7 +471,7 @@ public class Warm {
 - **같은 회차도 실행마다 다르다.** 5회차가 1.53 · 2.48 · 1.57ms다. 그래서 여러 번 돌려 **범위**(1.5 ~ 2.5ms)나 **중앙값**으로 적는다. 0.5ms 차이는 잡음일 수 있다.
 - **real은 잰 일의 합(약 20ms)의 20배가 넘는다.** 나머지는 JVM 시작과, `java Warm.java`가 소스를 컴파일하는 시간이다. 무엇을 쟀는지가 숫자를 바꾼다.
 - `time`의 세 줄: **real**은 벽시계 시간, **user**는 프로그램이 사용자 영역에서 쓴 CPU 시간(모든 스레드 합), **sys**는 커널(파일 · 메모리 요청)이 쓴 시간이다. user가 real보다 큰 건 JIT 컴파일러 · GC 같은 스레드가 여러 코어에서 동시에 돌았기 때문이다.
-- **단위를 확인한다.** 1초 = 1,000ms = 1,000,000µs. 내구성 노트의 `FileDescriptor.sync()` 32µs와 `FileChannel.force()` 20.9ms는 약 650배 차이다([내구성 1절](../durability/concept.md#1-한-장-요약)). µs를 ms로 읽으면 1,000배 틀린다. 표본이 수천 개면 평균 하나보다 **분포**를 본다 → [지연 측정 노트 2-1절](../latency/concept.md#2-1-분포--요청마다-걸린-시간을-줄-세우기).
+- **단위를 확인한다.** 1초 = 1,000ms = 1,000,000µs. 내구성 노트의 `FileDescriptor.sync()` 32µs와 `FileChannel.force()` 20.9ms는 약 650배 차이다([내구성 13절](../durability/concept.md#13-핵심-정리-복습용)). µs를 ms로 읽으면 1,000배 틀린다. 표본이 수천 개면 평균 하나보다 **분포**를 본다 → [지연 측정 노트 2-1절](../latency/concept.md#2-1-분포--요청마다-걸린-시간을-줄-세우기).
 
 </details>
 
