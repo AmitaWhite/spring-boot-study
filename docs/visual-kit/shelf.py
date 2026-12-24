@@ -27,7 +27,7 @@ GROUPS = [
 ORDER = [t for _, ts in GROUPS for t in ts]
 
 # 심화 노트: 부모 → [폴더]. 번호를 매기지 않고 부모 카드 바로 아래에 들여 써요.
-CHILDREN = {"resilience": ["tcp"], "spring-fundamentals": ["security-chain"], "thread-model": ["jmm"], "transactions": ["failure-signals", "commit", "durability"], "cache": ["sieve"], "jpa": ["mybatis"], "mysql-query-tuning": ["write-path"],
+CHILDREN = {"resilience": ["tcp"], "spring-fundamentals": ["security-chain"], "thread-model": ["jmm"], "transactions": ["failure-signals", "commit", "durability"], "cache": ["sieve"], "jpa": ["mybatis", "datetime"], "mysql-query-tuning": ["write-path"],
             "profiling": ["one-billion-rows", "false-sharing"]}
 
 # 더 깊이 가는 게 아니라 부모 주제를 실무 코드에 적용한 노트. 들여 쓰는 건 같고 이름표만 "실무"예요.
