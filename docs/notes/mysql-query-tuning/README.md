@@ -13,27 +13,29 @@
 
 > **처음이라면** — 인덱스 · 페이지 · 실행 계획이 낯설면 [기초 05. 데이터베이스](../basics/05-database.md)(4~6절)와
 > [01. 컴퓨터 구조 5절 순차 vs 무작위](../basics/01-computer.md#5-순차-읽기-vs-무작위-읽기--이-레포를-관통하는-원리)를 먼저 보자.
-> 용어는 [용어집](../basics/glossary.md)과 [concept 10절](concept.md#10-용어집)에 있다.
+> 용어는 [용어집](../basics/glossary.md)과 [concept 11절](concept.md#11-용어집)에 있다.
 
 ## 보는 순서
 
-| 순서 | 무엇을                                                        | 어디서                                                   | 시간 |
-| ---- | ------------------------------------------------------------- | -------------------------------------------------------- | ---- |
-| 0    | 환경 띄우고 데이터 넣기                                       | 이 문서 [시작하기](#시작하기)                            | 5분  |
-| 1    | 그림으로 감 잡기 — B+Tree, LATERAL 루프, 1:N 뻥튀기           | `visual.html` (브라우저로 열기)                          | 10분 |
-| 2    | 배경 1~5절: 덜 읽기, 엔진 두 층, 페이지, B+Tree               | [concept.md](concept.md)                                 | 20분 |
-| 3    | **01** 실행 계획 읽기                                         | [labs/01-explain.md](labs/01-explain.md)                 | 30분 |
-| 4    | **02** InnoDB 인덱스 구조                                     | [labs/02-innodb-index.md](labs/02-innodb-index.md)       | 30분 |
-| 5    | **03** 인덱스를 못 타는 패턴과 고쳐 쓰기                      | [labs/03-index-killers.md](labs/03-index-killers.md)     | 40분 |
-| 6    | **04** LATERAL과 건수 비례 지연 — 실제 증상 재현              | [labs/04-lateral.md](labs/04-lateral.md)                 | 40분 |
-| 7    | **05** CTE 병합과 구체화                                      | [labs/05-cte.md](labs/05-cte.md)                         | 30분 |
-| 8    | **06** 처음 보는 테이블 파악, 1:N 조인 사고                   | [labs/06-know-your-table.md](labs/06-know-your-table.md) | 20분 |
-| 9    | **07** 데이터 타입 — 글자 수 · 바이트 · key_len · 문자셋      | [labs/07-datatypes.md](labs/07-datatypes.md)             | 30분 |
-| 10   | **08** 통계와 힌트 (보충)                                     | [labs/08-stats-hints.md](labs/08-stats-hints.md)         | 30분 |
-| 11   | 배경 6~8절: 조인 알고리즘, 옵티마이저, **Impala · 하둡 지도** | [concept.md](concept.md)                                 | 20분 |
-| 12   | 실무 체크리스트 — 인쇄해서 옆에                               | [checklist.md](checklist.md)                             | 10분 |
+| 순서 | 무엇을                                                        | 어디서                                                          | 시간 |
+| ---- | ------------------------------------------------------------- | --------------------------------------------------------------- | ---- |
+| 0    | 환경 띄우고 데이터 넣기                                       | 이 문서 [시작하기](#시작하기)                                   | 5분  |
+| 1    | 먼저 찍어 보기 — 질문 열하나에 답만 적기                      | [concept 1절](concept.md#1-먼저-찍어-보기)                      | 5분  |
+| 2    | 그림으로 감 잡기 — B+Tree, LATERAL 루프, 1:N 뻥튀기           | `visual.html` (브라우저로 열기)                                 | 10분 |
+| 3    | 배경 2~6절: 덜 읽기, 엔진 두 층, 페이지, B+Tree               | [concept.md](concept.md)                                        | 20분 |
+| 4    | **01** 실행 계획 읽기                                         | [labs/01-explain.md](labs/01-explain.md)                        | 30분 |
+| 5    | **02** InnoDB 인덱스 구조                                     | [labs/02-innodb-index.md](labs/02-innodb-index.md)              | 30분 |
+| 6    | **03** 인덱스를 못 타는 패턴과 고쳐 쓰기                      | [labs/03-index-killers.md](labs/03-index-killers.md)            | 40분 |
+| 7    | **04** LATERAL과 건수 비례 지연 — 실제 증상 재현              | [labs/04-lateral.md](labs/04-lateral.md)                        | 40분 |
+| 8    | **05** CTE 병합과 구체화                                      | [labs/05-cte.md](labs/05-cte.md)                                | 30분 |
+| 9    | **06** 처음 보는 테이블 파악, 1:N 조인 사고                   | [labs/06-know-your-table.md](labs/06-know-your-table.md)        | 20분 |
+| 10   | **07** 데이터 타입 — 글자 수 · 바이트 · key_len · 문자셋      | [labs/07-datatypes.md](labs/07-datatypes.md)                    | 30분 |
+| 11   | **08** 통계와 힌트 (보충)                                     | [labs/08-stats-hints.md](labs/08-stats-hints.md)                | 30분 |
+| 12   | 배경 7~9절: 조인 알고리즘, 옵티마이저, **Impala · 하둡 지도** | [concept.md](concept.md)                                        | 20분 |
+| 13   | 할 수 있다 · PR에서 물어볼 것, 핵심 정리로 1절 답 맞춰 보기   | [concept 12 · 13절](concept.md#12-할-수-있다--pr에서-물어볼-것) | 15분 |
+| 14   | 실무 체크리스트 — 인쇄해서 옆에                               | [checklist.md](checklist.md)                                    | 10분 |
 
-시간이 없다면 **01 → 04 → 06 → checklist** 순서로 보면 된다. 실제 증상(04)과 결과가 틀리는 사고(06)가 핵심이다.
+시간이 없다면 **concept 1절(답 적기) → 01 → 04 → 06 → concept 12 · 13절(답 맞춰 보기)** 순서로 보면 된다. 실제 증상(04)과 결과가 틀리는 사고(06)가 핵심이다.
 
 ### 실습 문서 읽는 법
 
@@ -152,7 +154,7 @@ MariaDB는 MySQL에서 갈라졌지만 옵티마이저와 실행 계획 형식�
 | 읽은 행 수            | `FLUSH STATUS` → 쿼리 → `SHOW SESSION STATUS LIKE 'Handler_read%'` |
 | 노드별 실제 행 · 시간 | `EXPLAIN ANALYZE`                                                  |
 | 비용, 후보 비교       | `Last_query_cost`, `optimizer_trace`                               |
-| 잠금                  | `information_schema.innodb_trx`                                    |
+| 락                    | `information_schema.innodb_trx`                                    |
 
 ### CachyOS(Arch 계열) / Linux에서 띄우기
 
@@ -194,7 +196,7 @@ OrbStack을 평소에 꺼 두는 편이라면 실습 전에 켜고, 끝나면 `o
 ```text
 mysql-query-tuning/
 ├── README.md              ← 지금 이 문서 (시작점)
-├── concept.md             배경 개념 · 엔진 비교 · 하둡 지도 · 용어집
+├── concept.md             먼저 찍어 보기 · 배경 개념 · 하둡 지도 · 할 수 있다
 ├── checklist.md           실무 체크리스트 (인쇄용)
 ├── visual.html            그림으로 보기 (탭 6개)
 ├── docker-compose.yml     MySQL 8.0 컨테이너 (포트 3307)

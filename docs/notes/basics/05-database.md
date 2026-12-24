@@ -265,9 +265,9 @@ DROP TABLE members;
 
 InnoDB는 **테이블 자체가 기본 키 순서의 B+Tree**다. 잎 노드에 행 전체가 들어 있다(클러스터드 인덱스).
 다른 인덱스(보조 인덱스)의 잎에는 행 대신 **기본 키 값**이 들어 있어서, 보조 인덱스로 찾은 뒤 기본 키로 한 번 더 찾아간다.
-→ 자세히는 [MySQL 튜닝 5절](../mysql-query-tuning/concept.md#5-btree와-클러스터드-인덱스).
+→ 자세히는 [MySQL 튜닝 6절](../mysql-query-tuning/concept.md#6-btree와-클러스터드-인덱스).
 
-트랜잭션 노트에서 중요한 연결고리: **InnoDB의 행 잠금은 실은 인덱스 항목에 거는 잠금이다.** 인덱스가 없는 열로 `UPDATE ... WHERE`를 하면 훑고 지나간 모든 행이 잠긴다(트랜잭션 runbook에서 실측).
+트랜잭션 노트에서 중요한 연결고리: **InnoDB의 행 락은 실은 인덱스 항목에 거는 락이다.** 인덱스가 없는 열로 `UPDATE ... WHERE`를 하면 훑고 지나간 모든 행이 잠긴다(트랜잭션 runbook에서 실측).
 
 ### 5-6. B+트리에 넣을 때 — 페이지 분할과 채움
 
@@ -395,6 +395,8 @@ try (Connection con = dataSource.getConnection();
 ```
 
 `?` 자리표시자(`PreparedStatement`)를 쓰는 이유: 사용자 입력을 SQL 문자열에 이어 붙이면 입력값에 SQL을 섞어 넣는 공격(**SQL 인젝션**)이 가능해진다. 자리표시자는 값을 "값으로만" 보낸다.
+
+"값으로만"이 서버가 `?`를 받는다는 뜻인지, 드라이버가 서버에 실제로 무엇을 보내는지는 실무 노트 [MyBatis 2절](../mybatis/concept.md#2-와---서버는-무엇을-받나)에서 잰다.
 
 ### 8-2. JPA · Hibernate — 객체로 다루기
 

@@ -25,7 +25,7 @@ MySQL로 돌리기 (`docs/notes/dual-write`의 Docker MySQL, 포트 3310):
 | `relay`     | `lab/RelayLab`       | 릴레이 워커 1 · 4 · 8개 × 잠금 없음 · FOR UPDATE · SKIP LOCKED — 시간 · 중복 · 순서  | 4절   |
 | `consumer`  | `lab/ConsumerLab`    | 같은 메시지가 다시 · 동시에 올 때 그냥 처리 · 먼저 조회 · 유니크 키 먼저 INSERT      | 5절   |
 | `idem`      | `lab/IdempotencyLab` | 결제 API의 더블 클릭 · 재시도, 처리 중에 죽은 키, 임대 시간, PG까지 키 전달          | 6절   |
-| `version`   | `lab/VersionLab`     | HTTP 요청 두 번 사이의 갱신 유실. 버전 없음 · `@Version` · If-Match · merge · PATCH  | 7절   |
+| `version`   | `lab/VersionLab`     | HTTP 요청 두 번 사이의 갱신 분실. 버전 없음 · `@Version` · If-Match · merge · PATCH  | 7절   |
 | `skipprobe` | `lab/SkipProbeLab`   | 앞쪽 행이 잠겨 있을 때 `SKIP LOCKED`가 무엇을 돌려주나. 인덱스 있음 · 없음 (H2 함정) | 4-5절 |
 | `deadlock`  | `lab/DeadlockLab`    | FOR UPDATE 릴레이의 데드락 원인. 행 재사용 · 새 행 · READ COMMITTED · 인덱스 없음    | 4-4절 |
 

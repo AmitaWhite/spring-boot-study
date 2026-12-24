@@ -707,6 +707,73 @@ tasks.register('jmmLab', JavaExec) {
 	}
 }
 
+// ── docs/notes/tcp : TCP 연결이 느릴 때 (Nagle · TIME_WAIT · accept 대기열) ──
+// 다운로드 없음. 이미 받아 둔 eclipse-temurin:21-jdk 이미지에서 돌린다(docker 필요).
+// 맥 루프백은 Linux와 타이머가 달라서, 숫자는 Linux 컨테이너에서 잰다.
+// 컨테이너마다 네트워크 공간이 따로라 --sysctl 로 바꾼 값은 그 컨테이너 안에서만 산다. 포트는 밖으로 열지 않는다.
+//   ./gradlew -q tcpLab -Pmain=Nagle -Pargs=split
+//   ./gradlew -q tcpLab -Pmain=Churn -Pargs='5000 new client' -Psysctl='net.ipv4.ip_local_port_range=50000 50999'
+//   ./gradlew -q tcpLocal -Pmain=Nagle -Pargs=split      (같은 코드를 맥에서)
+sourceSets {
+	tcp // src/tcp/java
+}
+
+tasks.register('tcpLab', Exec) {
+	group = 'notes'
+	description = 'docs/notes/tcp 의 실험을 Linux 컨테이너에서 (-Pmain · -Pargs · -Psysctl)'
+	dependsOn 'tcpClasses'
+	def classes = sourceSets.tcp.output.classesDirs.singleFile
+	def main = providers.gradleProperty('main').getOrElse('Nagle')
+	def cmd = ['docker', 'run', '--rm', '--name', "tcp-lab-${main.toLowerCase()}"]
+	providers.gradleProperty('sysctl').getOrElse('').split(',').each {
+		if (it.trim()) cmd += ['--sysctl', it.trim()]
+	}
+	cmd += ['-v', "${classes}:/app:ro", 'eclipse-temurin:21-jdk',
+		'java', '-cp', '/app', "com.example.demo.notes.tcp.${main}"]
+	def extra = providers.gradleProperty('args').getOrElse('').trim()
+	if (extra) cmd += extra.split(/\s+/).toList()
+	commandLine cmd
+}
+
+tasks.register('tcpLocal', JavaExec) {
+	group = 'notes'
+	description = 'docs/notes/tcp 의 실험을 이 컴퓨터에서 바로 (-Pmain · -Pargs)'
+	classpath = sourceSets.tcp.runtimeClasspath
+	javaLauncher = javaToolchains.launcherFor(java.toolchain)
+	mainClass = "com.example.demo.notes.tcp.${providers.gradleProperty('main').getOrElse('Nagle')}"
+	if (project.hasProperty('args')) {
+		args project.property('args').toString().trim().split(/\s+/)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// docs/notes/mybatis: MyBatis는 DB에 무엇을 보내나 — #{} · ${} · 대량 insert · N+1 · 1차 캐시
+// mybatis 는 이 실험의 소스 세트(src/mb)에만 넣는다. 이미 받아 둔 jar 만 쓴다(새 다운로드 없음).
+// 받아 둔 mysql:8.0 이미지로 mb-lab-mysql(127.0.0.1:18308)을 띄운다 (docker 필요).
+// ---------------------------------------------------------------------------
+sourceSets {
+	mb // src/mb/java · src/mb/resources
+}
+
+dependencies {
+	mbImplementation 'org.mybatis.spring.boot:mybatis-spring-boot-starter:3.0.5'
+	mbRuntimeOnly 'com.mysql:mysql-connector-j'
+}
+
+//   ./gradlew -q mbLab -Pscenario=sql   (sql · insert · limit · nplus1 · cache · down)
+tasks.register('mbLab', JavaExec) {
+	group = 'notes'
+	description = 'docs/notes/mybatis 의 실험을 실행한다 (-Pscenario=...)'
+	classpath = sourceSets.mb.runtimeClasspath
+	mainClass = 'com.example.demo.notes.mb.MbLab'
+	javaLauncher = javaToolchains.launcherFor(java.toolchain)
+	args "--mb.scenario=${providers.gradleProperty('scenario').getOrElse('sql')}"
+	// 그 밖의 설정: -Pargs='--mb.reps=3' (공백으로 여럿)
+	if (project.hasProperty('args')) {
+		args project.property('args').toString().trim().split(/\s+/)
+	}
+}
+
 // ---------------------------------------------------------------------------
 // docs/notes/datetime: 시각이 9시간 어긋날 때 — JVM 시간대 · DATETIME과 TIMESTAMP · 드라이버 · JSON
 // 평범한 JDBC + MySQL 드라이버 + Boot 기본 Jackson 만 쓴다. 이미 받아 둔 jar 만 쓴다(새 다운로드 없음).

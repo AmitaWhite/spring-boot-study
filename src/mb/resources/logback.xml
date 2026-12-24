@@ -1,0 +1,7 @@
+<configuration>
+  <!-- 실험 출력만 보이게: 라이브러리(Spring · Hikari · MyBatis) 로그는 경고 이상만. 2절 (8)만 매퍼 로그를 DEBUG 로 켠다 -->
+  <appender name="OUT" class="ch.qos.logback.core.ConsoleAppender">
+    <encoder><pattern>[log] %msg%n</pattern></encoder>
+  </appender>
+  <root level="WARN"><appender-ref ref="OUT"/></root>
+</configuration>

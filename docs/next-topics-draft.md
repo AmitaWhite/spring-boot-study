@@ -36,6 +36,7 @@
 ### 학습 중에 나온 후보
 
 - ✅ **[실패 신호 — 통합 저장에서 실패는 어떻게 위로 올라가나](notes/failure-signals/concept.md)** (2026-12-23): 실무 코드에서 나온 질문이에요. 서비스 여러 개를 부르는 `@Transactional` 통합 저장 메서드에서, 서비스마다 실패를 `throws Exception` · `false` · 행 수 0 · try-catch로 다르게 알리면 무엇이 롤백되고 무엇이 반쪽 커밋되나. MyBatis · H2 · MySQL · PostgreSQL로 재요. 기초 쪽 바탕으로 [기초 08. 예외](notes/basics/08-exceptions.md)를 같이 만들었어요.
+- ✅ **[MyBatis는 DB에 무엇을 보내나](notes/mybatis/concept.md)** (2026-12-24): 실패 신호 노트와 같은 실무 코드에서 나왔어요. 매퍼 한 줄이 서버에 보내는 문장과 횟수를 general log · 상태 카운터로 셌어요(`#{}` · `${}`, 1만 행 넣기 4가지, N+1, 1차 캐시). JPA 노트 아래 실무 노트예요.
 - (2026-12-24 씀 → [notes/legacy-seams](notes/legacy-seams/concept.md)) **테스트 없는 코드 바꾸기 — 이음매 · 동작 고정 테스트** (2026-12-18): 단위 테스트가 하나도 없는 코드에서, 참조가 수백 곳인 유틸을 고쳐야 할 때 어디서부터 테스트를 쌓나. Feathers의 이음매(seam)와 고치기 전 동작을 고정하는 테스트(characterization test)가 중심이에요. 맛보기는 [기초 07. 웹 8절](notes/basics/07-web.md#8-직접-해-보기--세션-값-덮어쓰기)의 연습이에요. LEARNING-DESIGN 원칙 1(소화가 병목)에 따라 학습자가 이 줄기를 시작할 때 만들어요.
 
 ### 후순위 (이유)
@@ -43,7 +44,7 @@
 - **Java 메모리 모델 · happens-before**: → 2026-12-24 [Java 메모리 모델 노트](notes/jmm/concept.md)로 썼어요. 걱정과 달리 x86에서도 두 가지(쓰고 나서 읽기, JIT의 읽기 순서)가 실제로 보였어요. 처음 메모: x86에서는 재배치가 거의 안 보여요. 그래서 결과 대부분이 "안 터짐"이고 시각 자료도 빈약해요. JCStress 다운로드도 필요해요.
 - **거짓 공유 · 메모리 계층**: JMH 다운로드가 필요하고, 열 · 전원의 영향이 커요. → 2026-12-24 [거짓 공유 노트](notes/false-sharing/concept.md)로 썼어요(JMH 1.37 · JOL 0.17).
 - (2026-12-24 씀 → [notes/security-chain](notes/security-chain/concept.md), 실험 소스 세트 `src/sec`에만 의존성을 넣어 기존 엔드포인트와 격리했다. JWT는 그 노트의 "건너뛰어도 되는 것") **Spring Security 필터 체인 · JWT**: 기존 엔드포인트를 막지 않도록 격리해야 하고, 의존성 승인도 필요해요.
-- **TCP (SYN 재전송 · TIME_WAIT · Nagle · 지연 ACK)**: macOS 루프백은 Linux와 타이머가 달라요. 그래서 Linux 컨테이너가 필요하고, netem 모듈이 있는지 · sudo가 필요한지도 걸려요. 하나로 묶어 부록으로 다루는 쪽이 맞아 보여요.
+- **TCP (SYN 재전송 · TIME_WAIT · Nagle · 지연 ACK)**: → 2026-12-24 [TCP 연결이 느릴 때](notes/tcp/concept.md)로. netem 없이 Linux 컨테이너 루프백 · `--sysctl`만으로 쟀다.
 - **B-트리 vs LSM 직접 구현 · 부하 분산 수학(두 번 고르기 · 일관된 해싱)**: 흥미롭지만 분량이 커요. 기존 노트와의 연결도 약해요.
 
 ## 실측할 때 주의할 점 (교차 검토)
