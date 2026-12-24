@@ -773,3 +773,37 @@ tasks.register('mbLab', JavaExec) {
 		args project.property('args').toString().trim().split(/\s+/)
 	}
 }
+
+// ---------------------------------------------------------------------------
+// docs/notes/error-response: 예외가 HTTP 응답이 될 때 — 기본 /error · @Valid · @RestControllerAdvice · ProblemDetail
+// 2026-12-25에 이 실험 때문에 spring-boot-starter-validation(버전은 Spring Boot가 관리)을 새로 받았다.
+// Bean Validation(@Valid · @NotBlank · @Email · @Min)의 표준 API(jakarta.validation-api)와
+// 구현체(hibernate-validator)를 끌어온다. 이 소스 세트(src/err)에만 넣는다.
+// 그 밖의 jar(web · jdbc · h2 · spring-test)는 이미 받아 둔 것이다.
+// 실험 서버는 127.0.0.1의 빈 포트(server.port=0)에 뜬다 (8080은 쓰지 않는다).
+//   ./gradlew -q errLab -Pscenario=basic   (basic · mock · valid · advice · handler · problem · order · outside · tx · log)
+// ---------------------------------------------------------------------------
+sourceSets {
+	err // src/err/java
+}
+
+dependencies {
+	errImplementation 'org.springframework.boot:spring-boot-starter-web'
+	errImplementation 'org.springframework.boot:spring-boot-starter-validation'
+	errImplementation 'org.springframework.boot:spring-boot-starter-jdbc'
+	errImplementation 'org.springframework:spring-test'   // MockMvc 와 실제 서버 비교(2-3절)
+	errRuntimeOnly 'com.h2database:h2'
+}
+
+tasks.register('errLab', JavaExec) {
+	group = 'notes'
+	description = 'docs/notes/error-response 의 실험을 실행한다 (-Pscenario=...)'
+	classpath = sourceSets.err.runtimeClasspath
+	mainClass = 'com.example.demo.notes.err.ErrLab'
+	javaLauncher = javaToolchains.launcherFor(java.toolchain)
+	args "--err.scenario=${providers.gradleProperty('scenario').getOrElse('basic')}"
+	// 그 밖의 앱 설정: -Pargs='--server.error.include-message=always' (공백으로 여럿)
+	if (project.hasProperty('args')) {
+		args project.property('args').toString().trim().split(/\s+/)
+	}
+}
