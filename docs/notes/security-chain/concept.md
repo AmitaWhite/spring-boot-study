@@ -747,5 +747,5 @@ POST /login → 302 (대조 1번)
 **이전 / 다음** (줄기 순서)
 
 - 이전(부모로 돌아가기): [Spring 기초 5절](../spring-fundamentals/concept.md#5-요청-처리-흐름--dispatcherservlet) — 요청이 DispatcherServlet에 닿기 전 필터를 지나는 길. 이 노트가 갈라져 나온 곳
-- 다음: [스레드 모델](../thread-model/concept.md) — 요청 처리 줄기의 다음 기본 노트. 6절의 "지금 사용자"가 사는 그 스레드를 Tomcat이 어떻게 나눠 주나
+- 다음: [예외가 HTTP 응답이 될 때](../error-response/concept.md) — 같은 부모의 다음 실무 노트. 필터를 지난 뒤 컨트롤러에서 난 예외가 어떤 상태 · 본문이 되나. 요청 처리 줄기의 다음 기본 노트는 [스레드 모델](../thread-model/concept.md)
 - 추천 경로로 이어 가면: [트랜잭션 · 동시성](../transactions/concept.md) — Spring 기초 다음 노트

@@ -1,0 +1,904 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>예외가 HTTP 응답이 될 때 — 기본 /error · @Valid · advice · 응답 커밋</title>
+<link rel="stylesheet" href="../../visual-kit/kit.css">
+<style>
+  /* 이 페이지 고유: 요청이 지나는 길 그림 (SVG, viewBox 폭 320 — 폰 그림 칸에 거의 1:1, 글자 12px 이상, SPEC 8-2) */
+  .er-svg { display: block; width: 100%; height: auto; }
+  .er-svg text { font-size: 12px; fill: var(--text); }
+  .er-svg .er-m { fill: var(--muted); }
+  .er-svg .er-b { font-weight: 700; }
+  .er-svg .er-x { fill: var(--bad); font-weight: 700; }
+  .er-svg .er-big { font-size: 20px; font-weight: 700; }
+  .er-svg .er-badtx { fill: var(--bad); }
+  .er-svg .er-waittx { fill: var(--wait); }
+  .er-svg .er-mono { font-family: var(--mono); }
+  .er-svg .er-pass { fill: var(--c1); fill-opacity: .1; stroke: var(--c1); stroke-width: 1.5; }
+  .er-svg .er-cur { fill: var(--c1); fill-opacity: .24; stroke: var(--c1); stroke-width: 2.5; }
+  .er-svg .er-bad { fill: var(--bad); fill-opacity: .08; stroke: var(--bad); stroke-width: 2; }
+  .er-svg .er-idle { fill: none; stroke: var(--line); stroke-width: 1.5; }
+  .er-svg .er-map { fill: var(--surface-2); stroke: var(--line); stroke-width: 1.5; }
+  .er-svg .er-skip { fill: none; stroke: var(--quiet); stroke-width: 1.5; stroke-dasharray: 4 3; } /* 점선 · 빈 모양 = 이번엔 거치지 않음 (SPEC 7-1) */
+  .er-svg .er-ln { fill: none; stroke-width: 2; }
+  .er-svg .er-ln.c1 { stroke: var(--c1); }
+  .er-svg .er-ln.bad { stroke: var(--bad); }
+  .er-svg .er-ln.base { stroke: var(--line); stroke-width: 1.5; }
+  .er-svg .er-ln.dash { stroke-dasharray: 4 3; } /* 선의 점선 = 끝까지 가지 않은 길 */
+  .er-svg .er-badge { fill: var(--surface); stroke-width: 1.5; }
+  .er-svg .er-badge.bad { stroke: var(--bad); }
+  .er-svg .er-badge.wait { stroke: var(--wait); }
+  .er-svg .er-band { fill: var(--surface-2); stroke: var(--line); stroke-width: 1; }
+  .er-svg .er-track { fill: var(--surface); stroke: var(--line); stroke-width: 1; }
+  .er-svg .er-fill { fill: var(--c1); }
+  .er-svg .er-fill.over { fill: var(--bad); }
+  .er-svg .er-cut { stroke: var(--text); stroke-width: 1.5; stroke-dasharray: 3 2; } /* 문턱 선 */
+</style>
+</head>
+<body>
+<main>
+
+<header class="cover">
+  <h1>예외가<br>HTTP 응답이 될 때</h1>
+  <p class="lede">컨트롤러가 던진 예외가 <b>몇 번 상태 코드 · 어떤 본문</b>으로 나가는지, 실험 앱을 실제 포트에 띄우고 요청해서 봤어요. 답은 컨트롤러 코드에 없어요. 예외가 응답이 되기까지 <b>누가 무엇을 하는지</b>에 있어요. 요청이 지나는 길 그림 하나로 따라가요.</p>
+  <nav class="chips" data-auto></nav>
+  <p class="readtime" data-readtime></p>
+  <p class="small muted" id="envNote"></p>
+  <p class="small muted"><b>실무 노트</b>예요. API 오류 응답 형식을 정할 때, 잘못된 요청에 500이 나갈 때, advice를 PR로 올리거나 리뷰할 때 봐요. 먼저 읽으면 좋은 것: <a href="../spring-fundamentals/concept.md#5-요청-처리-흐름--dispatcherservlet">Spring 기초 5절 — 요청 처리 흐름</a> · <a href="../security-chain/visual.html">Security 필터 체인 visual</a></p>
+</header>
+
+<!-- 무대 -->
+<h2 id="stage" data-short="그림 읽기"><span class="step">먼저</span>요청이 지나는 길, 바퀴 둘</h2>
+<p>요청은 Tomcat → 필터 → 디스패처 서블릿 → 컨트롤러 순으로 들어가요(<a href="../basics/07-web.md#3-요청이-서블릿에-닿기까지">기초 07 3절</a>). 이 글의 그림은 모두 이 길 하나예요. <b>위 줄</b>이 원래 요청, <b>아래 줄</b>은 오류가 났을 때 Tomcat이 같은 요청을 <code>/error</code>로 한 번 더 보내는 바퀴예요. 이 두 번째 바퀴를 <b>오류 디스패치</b>라고 불러요.</p>
+<figure>
+  <div id="mapSvg"></div>
+  <figcaption><span class="tag fig">그림</span> 상자는 요청이 거칠 수 있는 자리, 선은 지나간 순서예요. 길이 · 간격은 시간이 아니에요.</figcaption>
+</figure>
+<ul>
+  <li><b>디스패처 서블릿</b>(<code>DispatcherServlet</code>)은 Spring MVC의 입구예요. 컨트롤러가 예외를 던지면 그 아래 <b>리졸버</b>(예외 처리기) 셋에게 <b>위에서부터 차례로</b> 물어요. ① 내가 만든 advice(<code>@ExceptionHandler</code>) → ② <code>@ResponseStatus</code> 처리기 → ③ Spring MVC 기본 처리기.</li>
+  <li>셋 다 모르는 예외는 서블릿 밖으로 나가 <b>Tomcat</b>이 받아요.</li>
+  <li>맨 아래 칸이 클라이언트가 받는 <b>응답</b>이에요. 상태 코드 · <code>Content-Type</code>(본문 형식 헤더) · 본문 요약, 오른쪽은 그 요청 동안 찍힌 WARN 이상 로그 줄 수예요.</li>
+</ul>
+<figure>
+  <div id="keySvg"></div>
+  <figcaption><span class="tag fig">그림</span> 이 페이지의 기호예요. 점선 상자는 "이번 요청은 거치지 않음"이고, 선의 점선은 "끝까지 가지 않은 길"이에요.</figcaption>
+</figure>
+
+<!-- 1장 -->
+<h2 id="basic" data-short="Boot 기본"><span class="step">1장</span>아무것도 안 했을 때, 예외는 몇 번이 될까요?</h2>
+<p>advice도, 오류 설정도 없는 앱이에요. 컨트롤러가 이렇게 던져요.</p>
+<pre>@GetMapping("/bad")
+String bad() {
+    throw new IllegalArgumentException(
+        "수량은 1 이상이어야 한다");
+}</pre>
+<h3><span class="step">질문</span></h3>
+<p>클라이언트가 받는 상태 코드는 몇일까요?</p>
+<div class="choices" id="p1">
+  <button data-v="400">400 — 입력값이 잘못됐다는 예외니까요</button>
+  <button data-v="500">500</button>
+</div>
+<p class="readout" id="p1n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="basicShow">▶ 보내 보기</button></p>
+<div class="reveal" id="r1">
+  <div class="kicker">GET /bad · advice 없음 <span class="tag real">실측</span></div>
+  <div class="big"><span class="bad">500</span></div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>본문은 누가 썼을까요</h3>
+<p>컨트롤러는 본문을 쓰지 않았어요. 그런데 JSON 본문이 나갔어요. 단계를 넘겨 봐요.</p>
+<figure id="flowFig">
+  <div id="flowSvg"></div>
+  <figcaption><span class="tag real">실측</span> 상태 · 본문 · 로그는 출력 그대로예요. 리졸버 셋의 순서는 Spring 소스(<code>WebMvcConfigurationSupport</code>)를 보고 그렸어요.</figcaption>
+</figure>
+<p><span class="mark">본문을 쓴 것은 오류 디스패치의 <code>/error</code> 컨트롤러예요.</span> Boot가 등록한 <code>BasicErrorController</code>예요. 본문은 네 칸(<code>timestamp</code> · <code>status</code> · <code>error</code> · <code>path</code>)뿐이고 예외 메시지는 없어요. 메시지는 Tomcat이 찍은 ERROR 로그에만 있어요.</p>
+<h3><span class="step">비교</span>다른 요청도 보내 봐요</h3>
+<figure>
+  <div class="seg" id="bSeg">
+    <button data-v="boom" aria-pressed="true">/boom</button>
+    <button data-v="sql">/sql</button>
+    <button data-v="nope">없는 주소</button>
+    <button data-v="json">깨진 JSON</button>
+    <button data-v="abc">/items/abc</button>
+    <button data-v="search">q 없는 /search</button>
+    <button data-v="html">브라우저처럼</button>
+  </div>
+  <div id="bSvg"></div>
+  <p class="readout" id="bNote"></p>
+  <ol class="log" id="bLog"></ol>
+  <figcaption><span class="tag real">실측 · 2 ~ 5회</span> 상태 코드 · 본문 모양 · 로그 줄 수는 매번 같았어요. "브라우저처럼"은 <code>/boom</code>에 <code>Accept: text/html</code>을 붙인 요청이에요.</figcaption>
+</figure>
+<p>③ 기본 처리기는 Spring MVC가 아는 예외(깨진 JSON · 타입 불일치 · 빠진 파라미터 · 없는 경로)에 400 · 404를 정하고 "오류"라고 <b>표시만</b> 해요(<code>sendError</code>). 본문은 여기서도 <code>/error</code> 바퀴가 써요. 로그는 상태마다 달라요. <b>500은 ERROR + 스택, 400은 WARN 한 줄, 404는 아무것도 없어요.</b></p>
+<details><summary>예외 메시지를 본문에 넣는 설정</summary>
+  <p><code>server.error.include-message</code>의 기본값은 <code>never</code>예요. <code>always</code>로 바꾸고 <code>/sql</code>을 보내면 본문에 <code>message</code>가 생겨요 <span class="tag real">실측</span>.</p>
+  <pre class="wrap">"message":"PreparedStatementCallback; bad SQL grammar [SELECT secret FROM member WHERE email = ?]"</pre>
+  <p>테이블 이름과 SQL이 그대로 나갔어요. <code>/boom</code>은 내부 주소 <code>10.0.3.7:9000</code>이 나갔어요. <code>on_param</code>은 주소에 <code>?message=true</code>만 붙이면 넣어 줘서, 운영에서는 <code>always</code>와 같아요. <a href="concept.md#2-2-servererrorinclude-">노트 2-2절</a></p>
+</details>
+<h3><span class="step">덤</span>테스트(MockMvc)로 보내면</h3>
+<p>컨트롤러 테스트에 흔히 쓰는 <b>MockMvc</b>는 서블릿 컨테이너 없이 디스패처 서블릿만 불러요. 같은 앱에 같은 요청을 실제 HTTP와 MockMvc로 보냈어요.</p>
+<figure>
+  <div class="seg" id="mSeg">
+    <button data-v="httpBad" aria-pressed="true">HTTP · /bad</button>
+    <button data-v="mockBad">MockMvc · /bad</button>
+    <button data-v="httpNope">HTTP · /nope</button>
+    <button data-v="mockNope">MockMvc · /nope</button>
+  </div>
+  <div id="mSvg"></div>
+  <p class="readout" id="mNote"></p>
+  <figcaption><span class="tag real">실측</span> MockMvc는 <code>webAppContextSetup</code>으로 만들고 <code>Accept: application/json</code>을 달았어요.</figcaption>
+</figure>
+<p>MockMvc에는 Tomcat도, <code>/error</code> 바퀴도 없어요. 그래서 4xx는 상태만 맞고 <b>본문이 비고</b>, 처리 못 한 예외는 500이 아니라 <code>perform()</code>이 던져요. MockMvc로 오류 본문을 확인할 수 있는 건 <b>advice가 직접 쓴 응답뿐</b>이에요.</p>
+<p class="small muted">실무에서는 — "잘못된 요청인데 500이 나가요"면 그 예외가 ② · ③이 아는 예외인지부터 봐요. <code>IllegalArgumentException</code>은 아무도 몰라요. 400으로 보내고 싶으면 3장처럼 직접 정해요. <a href="concept.md#2-아무것도-안-했을-때--boot의-기본-응답">노트 2절</a> · <a href="concept.md#2-1-본문은-누가-쓰나">2-1절</a> · <a href="concept.md#2-4-mockmvc로-같은-요청을-보내면">2-4절</a> · <a href="runbook.md#-기본-응답--basic">런북 ①</a></p>
+
+<!-- 2장 -->
+<h2 id="valid" data-short="@Valid"><span class="step">2장</span><code>@Valid</code>가 실패하면 어디에 무엇이 남을까요?</h2>
+<p>회원 가입 폼에 제약을 붙였어요. 같은 두 메서드를 두 컨트롤러에 뒀고, 하나에만 클래스에 <code>@Validated</code>가 붙어 있어요.</p>
+<pre>record MemberForm(
+    @NotBlank String name,
+    @NotBlank @Email String email,
+    @Min(1) int age) {}
+
+// MemberApi            → /members
+// @Validated MemberApi → /v/members
+@PostMapping
+join(@RequestBody @Valid MemberForm f)
+@GetMapping("/{id}")
+get(@PathVariable @Min(1) long id)</pre>
+<h3><span class="step">질문</span></h3>
+<p><code>@Validated</code>가 붙은 쪽에 <code>GET /v/members/0</code>을 보내요. 경로 변수 0은 <code>@Min(1)</code>에 걸려요. 상태는요?</p>
+<div class="choices" id="p2">
+  <button data-v="400">400 — 검증 실패니까요</button>
+  <button data-v="500">500</button>
+  <button data-v="200">200 — 검사가 안 돼요</button>
+</div>
+<p class="readout" id="p2n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="validShow">▶ 보내 보기</button></p>
+<div class="reveal" id="r2">
+  <div class="kicker">GET /v/members/0 · advice 없음 <span class="tag real">실측</span></div>
+  <div class="big"><span class="bad">500</span></div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>같은 "검증 실패", 세 갈래</h3>
+<figure>
+  <div class="seg" id="vSeg">
+    <button data-v="members" aria-pressed="true">POST /members (본문)</button>
+    <button data-v="m0">GET /members/0</button>
+    <button data-v="v0">GET /v/members/0</button>
+  </div>
+  <div id="vSvg"></div>
+  <p class="readout" id="vNote"></p>
+  <ol class="log" id="vLog"></ol>
+  <figcaption><span class="tag real">실측</span> 본문은 <code>{"name":"","email":"not-an-email","age":0}</code>이에요. 쿼리 파라미터 <code>@Min(1) @Max(100)</code>도 경로 변수와 같았어요.</figcaption>
+</figure>
+<ul>
+  <li><b>본문(<code>@RequestBody @Valid</code>)</b>은 컨트롤러를 부르기 전, 인자를 만드는 단계에서 검사해요. ③ 기본 처리기가 400과 WARN 한 줄을 남겨요. <code>@Validated</code>가 있어도 400이었어요.</li>
+  <li><b>경로 변수</b>는 Spring 6.1부터 Spring MVC가 직접 검사해요(<b>메서드 검증</b>). 예외가 <code>ResponseStatusException</code>의 자식이라 ②가 받고, ②는 경고를 찍지 않아서 <b>로그가 0줄</b>이에요.</li>
+  <li>클래스에 <code>@Validated</code>가 있으면 6.1의 메서드 검증이 꺼지고, AOP <a href="../basics/glossary.md#spring">프록시</a>가 검사해요. 프록시가 던지는 <code>ConstraintViolationException</code>은 리졸버 셋 중 아무도 몰라서 1장의 <code>/bad</code>와 똑같이 500이 돼요.</li>
+</ul>
+<p><span class="mark">400 본문에는 틀린 필드 이름이 없어요.</span> 필드와 사용자가 보낸 값은 WARN 로그에만 있어요. 콘솔로 본 전체 줄에는 <code>rejected value [not-an-email]</code>까지 찍혀 있었어요. 비밀번호 필드에 제약을 걸면 그 값도 로그에 남아요.</p>
+<p class="small muted">실무에서는 — 오래된 컨트롤러 클래스에 <code>@Validated</code>가 붙어 있으면(6.1 이전에는 경로 변수 검증에 필요했어요) 먼저 지워요. 지울 수 없으면 3장의 advice에서 <code>ConstraintViolationException</code>을 400으로 바꿔요. <a href="concept.md#3-valid-실패--본문--경로-변수--validated">노트 3절</a> · <a href="concept.md#3-3-validated를-붙이면">3-3절</a> · <a href="runbook.md#-valid--valid">런북 ②</a></p>
+
+<!-- 3장 -->
+<h2 id="advice" data-short="advice 하나"><span class="step">3장</span>advice 하나로 모으면 무엇이 깨질까요?</h2>
+<p><code>@RestControllerAdvice</code>는 모든 컨트롤러에 공통으로 붙는 예외 처리기 모음이에요. 그림의 ① 자리예요. 흔한 첫 시도는 이래요(<code>NaiveAdvice</code>).</p>
+<pre>// 업무 예외 → 400 {code, message}
+@ExceptionHandler(
+    BusinessException.class)
+// @Valid 실패 → 400 + 필드 목록
+@ExceptionHandler(
+  MethodArgumentNotValidException.class)
+// 나머지 전부 → 500
+@ExceptionHandler(Exception.class)
+  → {"code":"ERROR",
+     "message": e.getMessage()}</pre>
+<h3><span class="step">질문</span></h3>
+<p>이 advice를 켜고 없는 주소 <code>/nope</code>을 불러요. 1장에서는 404였어요. 이번엔요?</p>
+<div class="choices" id="p3">
+  <button data-v="404">404 — 없는 주소는 없는 주소니까요</button>
+  <button data-v="500">500</button>
+</div>
+<p class="readout" id="p3n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="adviceShow">▶ 불러 보기</button></p>
+<div class="reveal" id="r3">
+  <div class="kicker">GET /nope · NaiveAdvice <span class="tag real">실측</span></div>
+  <div class="big"><span class="bad">500</span></div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">비교</span>advice 없음 · 흔한 첫 시도 · 상속한 advice</h3>
+<figure>
+  <div class="seg" id="aMode">
+    <button data-v="none">advice 없음</button>
+    <button data-v="naive" aria-pressed="true">NaiveAdvice</button>
+    <button data-v="handler">ApiErrors (상속)</button>
+  </div>
+  <div class="seg" id="aReq">
+    <button data-v="nope" aria-pressed="true">/nope</button>
+    <button data-v="search">q 없는 /search</button>
+    <button data-v="sql">/sql</button>
+  </div>
+  <div id="aSvg"></div>
+  <p class="readout" id="aNote"></p>
+  <ol class="log" id="aLog"></ol>
+  <figcaption><span class="tag real">실측</span> <code>Map</code>으로 만든 본문은 필드 순서가 회차마다 바뀌었어요. ProblemDetail 본문의 <code>"type":"about:blank"</code>와 <code>"instance"</code>는 뺐어요.</figcaption>
+</figure>
+<p><code>Exception</code> 처리기가 세 가지를 망가뜨렸어요. ① advice는 리졸버 순서의 <b>맨 앞</b>이라 Spring MVC 기본 처리기가 보기 전에 다 잡아요.</p>
+<ol>
+  <li><b>4xx가 500이 됐어요.</b> 클라이언트는 자기 잘못을 서버 장애로 알고, 5xx 지표가 올라요.</li>
+  <li><b>SQL이 새었어요.</b> <code>e.getMessage()</code>를 그대로 실었거든요.</li>
+  <li><b>로그가 사라졌어요.</b> 예외가 Tomcat까지 가지 않으니, advice가 안 찍으면 <b>아무도 안 찍어요.</b></li>
+</ol>
+<p>고친 쪽(<code>ApiErrors</code>)은 Spring이 주는 부모 클래스 <code>ResponseEntityExceptionHandler</code>를 상속해요. 부모가 MVC 예외를 원래 상태(404 · 400)로 돌려줘요. 나머지는 둘로 나눠요. <b>업무 예외</b>는 보여도 되는 메시지와 <code>code</code>로 409, 찍지 않아요. <b>시스템 예외</b>는 메시지 없이 500 + <code>errorId</code>, 원인째 한 번 찍어요. 본문은 <b>ProblemDetail</b>(HTTP 오류 본문의 표준 모양, <code>application/problem+json</code>)이에요.</p>
+<h3><span class="step">덤</span>Spring Security와 같이 쓰면</h3>
+<p><code>@PreAuthorize</code>의 거부 예외도 디스패처 서블릿 안에서 나서 ① advice가 먼저 봐요. <code>user</code>(ROLE_USER)로 ADMIN 전용 <code>/admin</code>을 불렀어요 <span class="tag real">실측</span>.</p>
+<ol class="log">
+  <li data-k="bad">ApiErrors가 Security 예외도 Exception 처리기로 → 500 ProblemDetail + ERROR 1줄</li>
+  <li data-k="ok">Security 예외만 다시 던짐 → 403 /error JSON · 로그 없음</li>
+</ol>
+<p>다시 던지지 않으면 권한 거부가 전부 500 + ERROR가 되어 장애 알람이 차요.</p>
+<details><summary>설정 한 줄 <code>spring.mvc.problemdetails.enabled</code> · advice가 둘이면</summary>
+  <ul>
+    <li><code>true</code>로 켜면 Boot가 상속한 advice 하나를 대신 등록해요. MVC 예외는 problem+json이 됐지만, <code>/bad</code> · <code>/v/members/0</code>은 여전히 1장의 <code>/error</code> JSON이었어요 <span class="tag real">실측</span>. 설정만으로는 형식이 하나로 모이지 않아요.</li>
+    <li>advice 둘이 같은 예외를 받을 수 있으면 <b>advice 순서</b>가 먼저예요. 순서를 안 정하면 <b>클래스 이름</b>이 정했어요. 이름만 바꿔도 400이 500이 됐어요 <span class="tag real">실측</span>. advice는 하나로 모아요.</li>
+  </ul>
+  <p><a href="concept.md#4-2-problemdetail과-springmvcproblemdetailsenabled">노트 4-2절</a> · <a href="concept.md#4-3-처리기-둘이-같은-예외를-잡을-수-있으면">4-3절</a></p>
+</details>
+<p class="small muted">실무에서는 — PR에서 <code>@ExceptionHandler(Exception.class)</code>를 보면 "<code>extends ResponseEntityExceptionHandler</code>가 있나? 없는 주소 · 깨진 JSON이 500이 되지 않나? 로그는 누가 찍나?"를 물어요. <a href="concept.md#4-restcontrolleradvice로-한-형식-만들기">노트 4절</a> · <a href="concept.md#4-1-responseentityexceptionhandler를-상속하고-업무--시스템-예외를-나눈다">4-1절</a> · <a href="runbook.md#-흔한-첫-advice--advice">런북 ③</a> · <a href="runbook.md#-responseentityexceptionhandler-상속--handler">④</a></p>
+
+<!-- 4장 -->
+<h2 id="outside" data-short="advice 밖"><span class="step">4장</span>advice가 닿지 않는 곳이 있을까요?</h2>
+<p>advice는 디스패처 서블릿 <b>안에서</b>, 응답 본문을 쓰기 <b>전에</b> 난 예외를 받도록 만들어졌어요. 3장의 <code>ApiErrors</code>를 켠 채로 그 밖의 경우를 돌려요. <code>/rows?n=…&amp;failAt=…</code>은 n행 목록을 JSON으로 돌려주는데, <code>failAt</code>번째 행의 getter가 던져요. 컨트롤러는 이미 끝났고, <b>응답을 쓰는 도중</b>의 실패예요.</p>
+<h3><span class="step">질문</span></h3>
+<p><code>/rows?n=5000&amp;failAt=4000</code>. 4,000번째 행에서 예외가 나요. 클라이언트가 받는 것은요?</p>
+<div class="choices" id="p4">
+  <button data-v="pd">500 + ProblemDetail</button>
+  <button data-v="cut">200 + 중간에 끊긴 JSON</button>
+  <button data-v="ok">200 + 파싱되는 JSON</button>
+  <button data-v="conn">연결 오류</button>
+</div>
+<p class="readout" id="p4n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="outShow">▶ 불러 보기</button></p>
+<div class="reveal" id="r4">
+  <div class="kicker">GET /rows?n=5000&amp;failAt=4000 · ApiErrors <span class="tag real">실측 · 5회</span></div>
+  <div class="big"><span class="bad">200</span> · 배열 4,000개</div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>응답 커밋 — 상태는 본문보다 먼저 나가요</h3>
+<p>상태 코드와 헤더는 본문보다 먼저 나가고, 한번 보내면 되돌릴 수 없어요. 이 시점을 <b>응답 커밋</b>이라 해요(5장의 트랜잭션 커밋과 다른 말이에요). Tomcat은 본문을 <b>응답 버퍼</b>(기본 8KB)에 모으다가 버퍼가 차면 응답을 커밋해요. 실패한 행을 바꿔 가며 봐요.</p>
+<figure>
+  <div class="seg" id="oSeg">
+    <button data-v="r20">20행 중 10번째</button>
+    <button data-v="r290">5,000행 중 290번째</button>
+    <button data-v="r291">291번째</button>
+    <button data-v="r4000" aria-pressed="true">4,000번째</button>
+  </div>
+  <div id="oSvg"></div>
+  <p class="readout" id="oNote"></p>
+  <ol class="log" id="oLog"></ol>
+  <figcaption><span class="tag real">실측 · 5회</span> 바이트 수까지 매번 같았어요. 290 · 291번째는 상태만 찍어서 길은 옅게 그렸어요. 막대의 "실패 전 바이트"(약 8,166 · 8,195)는 사실 검토가 셌어요. 8KB 선은 Tomcat 기본 버퍼(소스 <code>OutputBuffer</code>)예요.</figcaption>
+</figure>
+<p><span class="mark">문턱은 약 8KB였어요.</span> 실패 전까지 쓴 JSON이 버퍼를 넘었느냐로 500과 200이 갈렸어요. 커밋 전이면 부모 처리기가 500 ProblemDetail로 바꿔요. 다만 <code>Content-Type</code>은 쓰기 시작할 때 붙은 <code>application/json</code>이 남았어요. <code>problem+json</code>으로 오류를 가르는 클라이언트는 이 500을 놓쳐요.</p>
+<p>커밋 뒤면 부모 처리기는 "이미 커밋됐다"는 WARN만 찍고 손을 떼요. 괄호를 닫은 것은 Spring의 JSON 변환기예요. 실패해도 JSON 생성기를 닫는데, 그때 Jackson이 열린 <code>}</code> · <code>]</code>를 마저 써요. 그래서 <b>상태도 200, JSON도 정상</b>이라 클라이언트가 실패를 알 방법이 없어요.</p>
+<h3><span class="step">비교</span>필터에서 던지면</h3>
+<p><code>/filtered/x</code>는 디스패처 서블릿 <b>앞</b>의 필터가 던져요(토큰 해석 같은 일). Security를 쓰면 <code>/error</code> 바퀴에서도 보안 필터가 돌아요.</p>
+<figure>
+  <div class="seg" id="fSeg">
+    <button data-v="filt" aria-pressed="true">ApiErrors 켬</button>
+    <button data-v="filtSec">Security · /error 막힘</button>
+    <button data-v="filtOpen">Security · 오류 디스패치만 열림</button>
+  </div>
+  <div id="fSvg"></div>
+  <p class="readout" id="fNote"></p>
+  <figcaption><span class="tag real">실측</span> Security 둘은 advice 없이 로그인하지 않은 요청이에요. <code>/filtered/**</code>는 누구나 들어올 수 있게 열어 뒀어요. "열림"은 <code>dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()</code>을 더한 설정이에요.</figcaption>
+</figure>
+<p>디스패처 서블릿은 이 예외를 보지 못했어요. Tomcat이 받아 <code>/error</code> 바퀴를 돌렸어요. <b>같은 API에서 필터 실패만 다른 모양으로 나가요.</b> Security가 <code>/error</code>를 막고 있으면 로그인하지 않은 요청은 <b>401 빈 본문</b>이에요. 프런트는 401을 보고 로그인 화면으로 보내요. 같은 일이 연 주소의 <code>RuntimeException</code>(<code>/pub/boom</code>)에서도 났어요. 처방은 <a href="../security-chain/visual.html#csrf">Security visual 4장</a>의 오류 디스패치만 열기예요.</p>
+<details><summary>덤 — <code>@Async</code> 안에서 던지면</summary>
+  <p><code>@Async</code> 메서드가 다른 스레드에서 던져요. 응답은 둘 다 200 "접수됨"이고, 0.5초를 더 기다려 로그를 모았어요 <span class="tag real">실측</span>.</p>
+  <ol class="log">
+    <li data-k="bad">반환형 void → ERROR 1줄 (SimpleAsyncUncaughtExceptionHandler)</li>
+    <li data-k="quiet">CompletableFuture를 돌려주고 반환값은 버림 → 로그 없음</li>
+  </ol>
+  <p>예외는 future 안에 담겼고 아무도 그 future를 보지 않았어요. 반환값을 버리는 비동기 호출은 실패도 버려요. <a href="concept.md#5-3-async-안에서-던지면">노트 5-3절</a></p>
+</details>
+<p class="small muted">실무에서는 — 큰 목록은 직렬화 전에 실패할 일을 끝내요. getter에서 계산 · 지연 로딩을 하지 않고, 응답용 DTO를 컨트롤러 안에서 다 채운 뒤 돌려주고, 목록은 페이지로 잘라요. 클라이언트는 상태 코드로 먼저 가르고 본문은 JSON일 때만 읽어요. <a href="concept.md#5-디스패처-서블릿-밖--응답을-쓴-뒤--다른-스레드">노트 5절</a> · <a href="concept.md#5-1-필터가-던지면">5-1절</a> · <a href="concept.md#5-2-응답-커밋-전과-뒤">5-2절</a> · <a href="runbook.md#-advice가-못-잡는-것--outside">런북 ⑦</a> · <a href="runbook.md#-spring-security와-함께--sec">⑪</a></p>
+
+<!-- 5장 -->
+<h2 id="tx" data-short="트랜잭션"><span class="step">5장</span>409가 나갔으면 저장도 안 됐을까요?</h2>
+<p><code>@Transactional</code> 서비스가 행을 넣고 업무 예외를 던져요. advice(<code>ApiErrors</code>)가 그 예외를 409로 바꿔요. 업무 예외를 <b>언체크</b>와 <b>체크</b> 두 가지로 만들었어요(<a href="../basics/08-exceptions.md#3-체크-예외와-언체크-예외--컴파일러가-강제하느냐">기초 08 3절</a>).</p>
+<pre>@Transactional
+public void placeChecked(String item)
+    throws CheckedBusinessException {
+  jdbc.update("INSERT …", item);
+  // 체크 예외를 던져요
+  throw new CheckedBusinessException(
+      "SOLD_OUT", "재고가 없다");
+}</pre>
+<h3><span class="step">질문</span></h3>
+<p>클라이언트는 409 "재고가 없다"를 받아요. 요청 전 <code>orders</code>는 0행이었어요. 요청 뒤에는요?</p>
+<div class="choices" id="p5">
+  <button data-v="0">0행 — 오류 응답이 나갔으니까요</button>
+  <button data-v="1">1행</button>
+</div>
+<p class="readout" id="p5n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="txShow">▶ 보내 보기</button></p>
+<div class="reveal" id="r5">
+  <div class="kicker">POST /orders/checked → 409 · orders 행 <span class="tag real">실측</span></div>
+  <div class="big">0 → <span class="bad">1</span></div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>응답은 셋 다 같은 409</h3>
+<figure>
+  <div class="seg" id="tSeg">
+    <button data-v="unchecked">언체크 예외</button>
+    <button data-v="checked" aria-pressed="true">체크 예외</button>
+    <button data-v="rbf">체크 + rollbackFor</button>
+  </div>
+  <div id="tSvg"></div>
+  <p class="readout" id="tNote"></p>
+  <figcaption><span class="tag real">실측</span> 요청마다 앞뒤로 <code>orders</code> 행 수를 셌어요. 셋째는 같은 체크 예외에 <code>@Transactional(rollbackFor = Exception.class)</code>를 단 것이에요. H2 인메모리 DB예요.</figcaption>
+</figure>
+<p>롤백할지는 예외가 <code>@Transactional</code> 프록시를 <b>빠져나가는 순간</b> 예외 종류로 정해져요. 기본은 언체크면 롤백, 체크면 커밋이에요. <span class="mark">advice는 그 <b>뒤</b>에 예외를 받아요.</span> 이미 트랜잭션이 커밋된 뒤에 409를 쓴 거예요. 응답 코드는 advice가, 커밋은 트랜잭션 경계가 따로 정해요.</p>
+<p class="small muted">실무에서는 — 업무 예외는 언체크로 만들거나, 체크라면 <code>rollbackFor</code>를 달아요. "오류 응답이 나갔으니 저장도 안 됐겠지"는 성립하지 않아요. <a href="concept.md#6-트랜잭션과-함께--409-응답-뒤-행은-남았나">노트 6절</a> · <a href="../failure-signals/concept.md#3-4-rollbackfor는-체크-예외만-고친다">실패 신호 3-4절</a> · <a href="runbook.md#-트랜잭션--tx">런북 ⑨</a></p>
+
+<!-- 6장 -->
+<h2 id="log" data-short="로그 줄 수"><span class="step">6장</span>찍고 다시 던지면 로그는 몇 줄일까요?</h2>
+<p>흔히 보는 모양이에요. advice가 예외를 찍고 다시 던져요.</p>
+<pre>@ExceptionHandler(Exception.class)
+ResponseEntity&lt;…&gt; all(Exception e)
+        throws Exception {
+    log.error("advice 가 잡은 예외", e);
+    throw e;
+}</pre>
+<h3><span class="step">질문</span></h3>
+<p>이 advice로 <code>/boom</code>(<code>RuntimeException</code>)을 한 번 불러요. 스택이 붙은 ERROR는 몇 줄 남을까요?</p>
+<div class="choices" id="p6">
+  <button data-v="1">1줄</button>
+  <button data-v="2">2줄</button>
+  <button data-v="3">3줄</button>
+</div>
+<p class="readout" id="p6n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="logShow">▶ 불러 보기</button></p>
+<div class="reveal" id="r6">
+  <div class="kicker">GET /boom · advice가 찍고 다시 던짐 <span class="tag real">실측</span></div>
+  <div class="big"><span class="bad">2줄</span></div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">비교</span>advice 네 가지 × 요청 둘</h3>
+<p><code>POST /pay</code>는 서비스도 <code>log.error</code>를 찍고 다시 던지는 요청이에요.</p>
+<figure>
+  <div class="seg" id="lMode">
+    <button data-v="a">(a) advice 없음</button>
+    <button data-v="b" aria-pressed="true">(b) 찍고 다시 던짐</button>
+    <button data-v="c">(c) 찍고 500 응답</button>
+    <button data-v="d">(d) ApiErrors</button>
+  </div>
+  <div class="seg" id="lReq">
+    <button data-v="boom" aria-pressed="true">GET /boom</button>
+    <button data-v="pay">POST /pay</button>
+  </div>
+  <div id="lSvg"></div>
+  <p class="readout" id="lNote"></p>
+  <figcaption><span class="tag real">실측</span> 모든 로그 줄에 스택 트레이스가 붙어 있었어요. (d)에서 업무 예외 <code>/sold-out</code>(409)은 0줄이었어요.</figcaption>
+</figure>
+<p>advice가 다시 던지면 예외는 리졸버를 빠져나가 Tomcat까지 가고, Tomcat이 한 번 더 찍어요. 서비스가 찍고 던지면 advice를 어떻게 짜도 한 줄이 더 붙어요. 같은 스택이 두세 번 찍히면 로그 양이 늘고(<a href="../observability/concept.md#5-예외-로그--스택-트레이스-한-번">관측 비용 노트 5절</a>) 알람이 같은 장애를 두세 건으로 세요.</p>
+<p><span class="mark">예외는 처리하는 곳 한 곳에서 한 번 찍어요. 던질 거면 찍지 않고, 찍었으면 던지지 않아요.</span> 웹 요청에서 "처리하는 곳"은 대개 advice예요.</p>
+<p class="small muted">실무에서는 — <code>log.error(…, e); throw e;</code>가 보이면 "위에서 또 찍지 않나?"를 물어요. <a href="concept.md#7-찍고-다시-던지면-로그는-몇-줄인가">노트 7절</a> · <a href="runbook.md#-로그-줄-수--log">런북 ⑩</a></p>
+
+<!-- 정리 -->
+<h2 id="wrap" data-short="정리"><span class="step">정리</span>이제 할 수 있는 것</h2>
+<ul class="take">
+  <li><b>리졸버 셋(advice → <code>@ResponseStatus</code> → MVC 기본)이 모르는 예외는 Tomcat까지 가서 500이 돼요.</b> <code>IllegalArgumentException</code>도 500이에요.</li>
+  <li><b>기본 오류 본문은 <code>/error</code> 바퀴가 써요.</b> 네 칸뿐이고 메시지는 로그에만 있어요. MockMvc에는 이 바퀴가 없어요.</li>
+  <li><b>검증 실패도 길이 셋이에요.</b> 본문 400 + WARN, 경로 변수 400 + 0줄, 클래스 <code>@Validated</code>면 500.</li>
+  <li><b><code>Exception</code> 처리기 하나는 4xx를 500으로 바꾸고, 메시지를 흘리고, 로그를 지워요.</b> <code>ResponseEntityExceptionHandler</code>를 상속하고 업무 / 시스템 예외를 나눠요.</li>
+  <li><b>advice는 필터 앞 · 응답 커밋 뒤 · 다른 스레드에는 닿지 않아요.</b> 약 8KB를 쓴 뒤의 실패는 200 + 파싱되는 JSON이에요.</li>
+  <li><b>409 응답과 트랜잭션 커밋은 따로 정해져요.</b> 체크 예외면 행이 남아요.</li>
+  <li><b>예외는 한 곳에서 한 번 찍어요.</b> 찍고 다시 던지면 2 ~ 3줄이에요.</li>
+</ul>
+<p>PR에서 이런 코드를 보면 물어봐요.</p>
+<table>
+  <thead><tr><th>코드</th><th>물어볼 것</th></tr></thead>
+  <tbody>
+    <tr><td><code>@ExceptionHandler<wbr>(Exception.class)</code>, <code>extends</code> 없음</td><td>없는 주소 · 깨진 JSON이 500이 되지 않나요? 로그는 누가 찍나요?(3장)</td></tr>
+    <tr><td>같은 처리기 + 메서드 보안</td><td><code>AccessDeniedException</code>이 500이 되지 않나요? Security로 다시 던지나요?(3장)</td></tr>
+    <tr><td>본문에 <code>e.getMessage()</code> · <code>include-message<wbr>=always</code></td><td>SQL · 내부 주소가 나가지 않나요?(1 · 3장)</td></tr>
+    <tr><td>컨트롤러 클래스의 <code>@Validated</code></td><td>지우나요? 못 지우면 <code>ConstraintViolation<wbr>Exception</code>을 400으로 바꾸나요?(2장)</td></tr>
+    <tr><td><code>Content-Type</code>으로 오류를 가르는 클라이언트</td><td>응답을 쓰다 실패한 500은 <code>application/json</code>이에요. 상태 코드로 먼저 가르나요?(4장)</td></tr>
+    <tr><td>큰 목록을 그대로 반환, getter에서 계산 · 지연 로딩</td><td>약 8KB를 넘긴 뒤 실패하면 200 + 뒷부분이 빠진 JSON이에요(4장)</td></tr>
+    <tr><td><code>@Transactional</code> 서비스의 체크 업무 예외</td><td>advice가 4xx로 바꿔도 트랜잭션은 커밋돼요(5장)</td></tr>
+    <tr><td><code>log.error(…, e); throw e;</code></td><td>위에서 또 찍지 않나요?(6장)</td></tr>
+  </tbody>
+</table>
+<p>손으로 해 볼 체크리스트와 PR 질문 전체는 <a href="concept.md#8-할-수-있다--pr에서-물어볼-것">노트 8절</a>에 있어요.</p>
+<details><summary>실측 원본 표</summary>
+  <div id="rawTables"></div>
+</details>
+<details><summary>그림이 보여 주는 것과 안 보여 주는 것</summary>
+  <ul>
+    <li>이 페이지에는 시뮬레이션 모형이 없어요. 길 그림은 <b>요청이 어느 자리를 어떤 순서로 거쳤는지</b>만 보여 줘요. 선의 길이 · 간격은 시간이 아니에요.</li>
+    <li>실험이 직접 찍은 것은 상태 · <code>Content-Type</code> · 본문 · 그 요청 동안의 WARN 이상 로그 · 디스패처 서블릿이 받은 예외 이름이에요. 리졸버 셋의 순서와 "물었지만 모름"은 소스(<code>WebMvcConfigurationSupport</code>)를 읽고 그린 설명이에요.</li>
+    <li>"호출 전 ×"는 컨트롤러 메서드가 불리기 전, 인자를 만들거나 검증하는 단계에서 던졌다는 뜻이에요. 4xx의 WARN 줄은 240자에서 잘라 모은 요약이에요.</li>
+    <li>4장의 290 · 291번째는 상태만 찍었어요. 그래서 길은 옅게, 로그 수는 비워 뒀어요. 막대의 바이트 수는 사실 검토가 센 값이고, 약 8KB는 기본 버퍼일 때예요. 압축(gzip) · 버퍼 설정을 바꾸면 달라질 수 있어요.</li>
+    <li>확인하지 못한 것 — 리버스 프록시(nginx 등)가 5xx 본문을 바꾸는 경우, HTTP/2, WebFlux, <code>HttpClient</code> 말고 다른 클라이언트의 반응. <a href="review.md">검토 기록</a></li>
+  </ul>
+</details>
+<div class="links"><a class="chip" href="concept.md">노트 본문</a><a class="chip" href="runbook.md">런북 · 원본 출력</a><a class="chip" href="review.md">검토 기록</a><a class="chip" href="../security-chain/visual.html">이전 — Security 필터 체인</a><a class="chip" href="../thread-model/visual.html">다음 — 스레드 모델</a></div>
+
+</main>
+<script src="../../visual-kit/kit.js"></script>
+<script>
+'use strict';
+/* 실측 값은 여기 한곳에 — concept.md · runbook.md 와 같은 값 (SPEC 6절) */
+const M = {
+  env: 'MacBook Pro 2018(Intel i5-8259U) · macOS 15.8.3 · JDK 21.0.10(Corretto) · Spring Boot 3.5.15 · Spring Framework 6.2.19 · Spring Security 6.5.11 · Tomcat 10.1.55 · Jackson 2.21.4 · Hibernate Validator 8.0.3 · H2 2.3.232 · 2026-12-25 · 시나리오마다 2 ~ 5회, 상태 코드 · 본문 모양 · 로그 줄 수가 매번 같았어요',
+  /* 본문 요약에 쓰는 이름 */
+  B: {
+    err: '/error JSON — timestamp · status · error · path',
+    pd: 'ProblemDetail',
+  },
+  /* runbook ① basic — 상태 · Content-Type · 로그 */
+  basic: {
+    bad: { req: 'GET /bad', sub: null, route: 'none', status: 500, ct: 'application/json', logs: 1,
+      log: [['c1', '→ 500 application/json'], ['quiet', '본문: {"timestamp":"…","status":500,"error":"Internal Server Error","path":"/bad"}'],
+        ['bad', 'ERROR [dispatcherServlet] | Servlet.service() … threw exception [Request processing failed: java.lang.IllegalArgumentException: 수량은 1 이상이어야 한다] with root cause [스택]']] },
+    boom: { req: 'GET /boom', route: 'none', status: 500, ct: 'application/json', logs: 1,
+      log: [['c1', '→ 500 application/json'], ['quiet', '본문: {"timestamp":"…","status":500,"error":"Internal Server Error","path":"/boom"}'],
+        ['bad', 'ERROR [dispatcherServlet] | … threw exception [… java.lang.RuntimeException: 결제 서버 10.0.3.7:9000 연결 실패] with root cause [스택]']],
+      note: '<code>RuntimeException</code>도 리졸버 셋이 몰라요. 본문에 내부 주소 <code>10.0.3.7:9000</code>은 없고, 로그에만 있어요.' },
+    sql: { req: 'GET /sql', route: 'none', status: 500, ct: 'application/json', logs: 1,
+      log: [['c1', '→ 500 application/json'], ['quiet', '본문: {"timestamp":"…","status":500,"error":"Internal Server Error","path":"/sql"}'],
+        ['bad', 'ERROR [dispatcherServlet] | … threw exception [… BadSqlGrammarException: PreparedStatementCallback; bad SQL grammar [SELECT secret FROM member WHE… [스택]']],
+      note: '<code>BadSqlGrammarException</code>도 같아요. SQL은 본문에 없고 로그에만 있어요.' },
+    nope: { req: 'GET /nope', sub: ['정적 리소스', '처리기'], route: 'send', hit: 2, status: 404, ct: 'application/json', logs: 0,
+      log: [['c1', '→ 404 application/json'], ['quiet', '본문: {"timestamp":"…","status":404,"error":"Not Found","path":"/nope"}'], ['quiet', '로그: 없음']],
+      note: '없는 주소는 정적 리소스 처리기가 마지막에 받아 <code>NoResourceFoundException</code>을 던져요(Spring 6.1부터). ③이 404를 정하고 <b>로그는 남기지 않아요</b>.' },
+    json: { req: 'POST /items (깨진 JSON)', sub: ['컨트롤러', '호출 전'], route: 'send', hit: 2, warn: 2, status: 400, ct: 'application/json', logs: 1,
+      log: [['c1', '→ 400 application/json'], ['quiet', '본문: {"timestamp":"…","status":400,"error":"Bad Request","path":"/items"}'],
+        ['wait', 'WARN DefaultHandlerExceptionResolver | Resolved [HttpMessageNotReadableException: JSON parse error: Unexpected end-of-input …]']],
+      note: '닫히지 않은 JSON <code>{"name":"A","qty":</code>을 보냈어요. 본문을 객체로 바꾸는 단계에서 실패해 컨트롤러는 불리지 않았어요. ③이 400과 WARN 한 줄(스택 없음)을 남겨요.' },
+    abc: { req: 'GET /items/abc', sub: ['컨트롤러', '호출 전'], route: 'send', hit: 2, warn: 2, status: 400, ct: 'application/json', logs: 1,
+      log: [['c1', '→ 400 application/json'], ['quiet', '본문: {"timestamp":"…","status":400,"error":"Bad Request","path":"/items/abc"}'],
+        ['wait', "WARN DefaultHandlerExceptionResolver | Resolved [MethodArgumentTypeMismatchException: Method parameter 'id': Failed to convert value of type 'java.lang.String' to required type 'long' …]"]],
+      note: '숫자 자리에 글자를 넣었어요. 타입 변환에서 실패해 ③이 400 + WARN 한 줄이에요.' },
+    search: { req: 'GET /search (q 없음)', sub: ['컨트롤러', '호출 전'], route: 'send', hit: 2, warn: 2, status: 400, ct: 'application/json', logs: 1,
+      log: [['c1', '→ 400 application/json'], ['quiet', '본문: {"timestamp":"…","status":400,"error":"Bad Request","path":"/search"}'],
+        ['wait', "WARN DefaultHandlerExceptionResolver | Resolved [MissingServletRequestParameterException: Required request parameter 'q' … is not present]"]],
+      note: '필수 파라미터 <code>q</code>를 뺐어요. ③이 400 + WARN 한 줄이에요.' },
+    html: { req: 'GET /boom (Accept: text/html)', route: 'none', status: 500, ct: 'text/html;charset=UTF-8', body: 'Whitelabel HTML 오류 페이지', logs: 1,
+      log: [['c1', '→ 500 text/html;charset=UTF-8'], ['quiet', '본문: <html><body><h1>Whitelabel Error Page</h1><p>This application has no explicit mapping for /error, …'],
+        ['bad', 'ERROR [dispatcherServlet] | … RuntimeException: 결제 서버 10.0.3.7:9000 연결 실패 … [스택]']],
+      note: '같은 오류인데 <code>/error</code> 컨트롤러가 <code>Accept</code>를 보고 HTML(Whitelabel 오류 페이지)을 썼어요.' },
+  },
+  /* runbook ①-3 mock */
+  mock: {
+    httpBad: { req: 'HTTP · GET /bad', route: 'none', status: 500, ct: 'application/json', logs: 1,
+      note: '실제 HTTP는 1장과 같아요. Tomcat이 찍고, <code>/error</code>가 본문을 써요.' },
+    mockBad: { req: 'MockMvc · GET /bad', route: 'none', mock: true, status: null, ct: '', body: 'perform()이 ServletException을 던짐', logs: 0,
+      note: '<code>perform()</code>이 <code>ServletException: Request processing failed: java.lang.IllegalArgumentException: …</code>을 던졌어요. 500 응답이 아니에요.' },
+    httpNope: { req: 'HTTP · GET /nope', sub: ['정적 리소스', '처리기'], route: 'send', hit: 2, status: 404, ct: 'application/json', logs: 0,
+      note: '본문 <code>{"timestamp":"…","status":404,"error":"Not Found","path":"/nope"}</code>' },
+    mockNope: { req: 'MockMvc · GET /nope', sub: ['정적 리소스', '처리기'], route: 'send', hit: 2, mock: true, status: 404, ct: 'null', body: '(비어 있음)', logs: 0,
+      note: '상태는 404로 맞지만 <code>Content-Type</code>은 <code>null</code>, 본문은 비어 있어요. <code>/items/abc</code>도 400 · <code>null</code> · 빈 본문이었어요.' },
+  },
+  /* runbook ② valid */
+  valid: {
+    members: { req: 'POST /members', sub: ['컨트롤러', '호출 전'], route: 'send', hit: 2, warn: 2, status: 400, ct: 'application/json', logs: 1,
+      log: [['c1', '→ 400 application/json'], ['quiet', '본문: {"timestamp":"…","status":400,"error":"Bad Request","path":"/members"}'],
+        ['wait', 'WARN DefaultHandlerExceptionResolver | Resolved [MethodArgumentNotValidException: Validation failed for argument [0] … with 3 errors: [Fi…']],
+      note: '<code>MethodArgumentNotValidException</code> — ③이 400 + WARN 한 줄. 본문에 <code>name</code> · <code>email</code> · <code>age</code>는 없어요.' },
+    m0: { req: 'GET /members/0', sub: ['컨트롤러', '호출 전'], route: 'send', hit: 1, status: 400, ct: 'application/json', logs: 0,
+      log: [['c1', '→ 400 application/json'], ['quiet', '본문: {"timestamp":"…","status":400,"error":"Bad Request","path":"/members/0"}'], ['quiet', '로그: 없음']],
+      note: '<code>HandlerMethodValidationException</code> — ②가 받아 400. <b>로그는 0줄</b>이에요.' },
+    v0: { req: 'GET /v/members/0', sub: ['@Validated', '프록시'], route: 'none', status: 500, ct: 'application/json', logs: 1,
+      log: [['c1', '→ 500 application/json'], ['quiet', '본문: {"timestamp":"…","status":500,"error":"Internal Server Error","path":"/v/members/0"}'],
+        ['bad', 'ERROR [dispatcherServlet] | … jakarta.validation.ConstraintViolationException: get.id: must be greater than or equal to 1] with root cause [스택]']],
+      note: '<code>ConstraintViolationException</code> — 프록시가 던졌고 셋 다 몰라요. Tomcat이 ERROR, 500이에요.' },
+  },
+  /* runbook ① · ③ · ④ — advice 비교 */
+  adv: {
+    none: {
+      nope: { req: 'GET /nope', sub: ['정적 리소스', '처리기'], route: 'send', hit: 2, status: 404, ct: 'application/json', logs: 0,
+        log: [['quiet', '본문: {"timestamp":"…","status":404,"error":"Not Found","path":"/nope"}'], ['quiet', '로그: 없음']] },
+      search: { req: 'GET /search (q 없음)', sub: ['컨트롤러', '호출 전'], route: 'send', hit: 2, warn: 2, status: 400, ct: 'application/json', logs: 1,
+        log: [['quiet', '본문: {"timestamp":"…","status":400,"error":"Bad Request","path":"/search"}'], ['wait', 'WARN DefaultHandlerExceptionResolver | Resolved [MissingServletRequestParameterException …]']] },
+      sql: { req: 'GET /sql', route: 'none', status: 500, ct: 'application/json', logs: 1,
+        log: [['quiet', '본문: {"timestamp":"…","status":500,"error":"Internal Server Error","path":"/sql"}'], ['bad', 'ERROR [dispatcherServlet] | … BadSqlGrammarException … [스택]']] },
+    },
+    naive: {
+      nope: { req: 'GET /nope', sub: ['정적 리소스', '처리기'], route: 'advice', status: 500, ct: 'application/json', body: '{message, code} — 예외 메시지 그대로', logs: 0,
+        log: [['bad', '본문: {"message":"No static resource nope.","code":"ERROR"}'], ['quiet', '로그: 없음']] },
+      search: { req: 'GET /search (q 없음)', sub: ['컨트롤러', '호출 전'], route: 'advice', status: 500, ct: 'application/json', body: '{message, code} — 예외 메시지 그대로', logs: 0,
+        log: [['bad', "본문: {\"message\":\"Required request parameter 'q' for method parameter type String is not present\",\"code\":\"ERROR\"}"], ['quiet', '로그: 없음']] },
+      sql: { req: 'GET /sql', route: 'advice', status: 500, ct: 'application/json', body: '{message, code} — SQL까지 그대로', logs: 0,
+        log: [['bad', '본문: {"message":"PreparedStatementCallback; bad SQL grammar [SELECT secret FROM member WHERE email = ?]","code":"ERROR"}'], ['quiet', '로그: 없음']] },
+    },
+    handler: {
+      nope: { req: 'GET /nope', sub: ['정적 리소스', '처리기'], route: 'advice', status: 404, ct: 'application/problem+json', body: 'ProblemDetail — code 없음', logs: 0,
+        log: [['quiet', '본문: {"title":"Not Found","status":404,"detail":"No static resource nope."}'], ['quiet', '로그: 없음']] },
+      search: { req: 'GET /search (q 없음)', sub: ['컨트롤러', '호출 전'], route: 'advice', status: 400, ct: 'application/problem+json', body: 'ProblemDetail — code 없음', logs: 0,
+        log: [['quiet', "본문: {\"title\":\"Bad Request\",\"status\":400,\"detail\":\"Required parameter 'q' is not present.\"}"], ['quiet', '로그: 없음']] },
+      sql: { req: 'GET /sql', route: 'advice', err: 0, status: 500, ct: 'application/problem+json', body: 'ProblemDetail — 메시지 없이 errorId', logs: 1,
+        log: [['quiet', '본문: {"title":"Internal Server Error","status":500,"detail":"서버 오류. 문의할 때 errorId를 알려 준다","code":"INTERNAL","errorId":"7aacc5c7"}'],
+          ['bad', 'ERROR Advices$ApiErrors | 처리하지 못한 예외 errorId=7aacc5c7 [스택: BadSqlGrammarException ← JdbcSQLSyntaxErrorException]']] },
+    },
+  },
+  /* runbook ⑦ outside — 커밋 문턱 */
+  rows: {
+    r20: { req: 'GET /rows?n=20&failAt=10', sub: ['컨트롤러', '쓰는 중'], route: 'advice', err: 0, status: 500, ct: 'application/json', body: 'ProblemDetail — "Failed to write request"', logs: 1,
+      buf: 230, bufLabel: '약 230바이트',
+      log: [['c1', '→ 500 application/json'], ['quiet', '본문: {"type":"about:blank","title":"Internal Server Error","status":500,"detail":"Failed to write request","instance":"/rows","errorId":"a1b44cbb"}'],
+        ['bad', 'ERROR Advices$ApiErrors | Spring MVC 가 500로 처리한 예외 errorId=a1b44cbb [스택: HttpMessageNotWritableException ← JsonMappingException ← IllegalStateException]']],
+      note: '약 230바이트를 쓴 뒤의 실패라 버퍼 안이었어요. <b>커밋 전</b>이라 부모 처리기가 500 ProblemDetail로 바꿨어요. 그런데 <code>Content-Type</code>은 <code>application/json</code>이에요.' },
+    r290: { req: 'GET /rows?n=5000&failAt=290', route: 'unknown', status: 500, ct: '', body: '(이 줄은 상태만 찍었어요)', logs: null,
+      buf: 8166, bufLabel: '약 8,166바이트', log: [['c1', 'failAt=290 → 500']],
+      note: '실패 전까지 쓴 JSON이 약 8,166바이트 — 버퍼 8KB를 아직 넘지 않았어요. <b>500</b>이에요.' },
+    r291: { req: 'GET /rows?n=5000&failAt=291', route: 'unknown', status: 200, ct: '', body: '(이 줄은 상태만 찍었어요)', logs: null,
+      buf: 8195, bufLabel: '약 8,195바이트', log: [['c1', 'failAt=291 → 200']],
+      note: '한 행 더 쓴 뒤의 실패예요. 약 8,195바이트 — 버퍼를 넘겨 이미 커밋됐어요. <b>200</b>이에요.' },
+    r4000: { req: 'GET /rows?n=5000&failAt=4000', sub: ['컨트롤러', '쓰는 중'], route: 'late', err: 0, warn: 0, status: 200, ct: 'application/json', body: '배열 4,000개 — JSON으로 읽힘', logs: 2,
+      buf: 121768, bufLabel: '약 12만 바이트',
+      log: [['c1', '→ 200 application/json · Transfer-Encoding: chunked'], ['quiet', '받은 본문 121,768바이트 · 행 4000개, 그중 3999개에 name'],
+        ['quiet', '끝: o":3999,"name":"item-3999"},{"no":4000}]'], ['ok', '읽기: 정상 종료 · JSON 으로 읽기: 된다 (배열 길이 4000)'],
+        ['wait', 'WARN Advices$ApiErrors | Response already committed. Ignoring: … Could not write JSON: 4000번째 행에서 실패'],
+        ['bad', 'ERROR Advices$ApiErrors | Spring MVC 가 500로 처리한 예외 errorId=8fb80bd9 [스택: …]']],
+      note: '약 12만 바이트를 쓴 뒤라 상태 200은 이미 나갔어요. advice는 로그만 남기고 응답을 바꾸지 못했어요(점선). 마지막 행은 <code>name</code>이 없고, 4,001 ~ 5,000번째 행은 없어요.' },
+  },
+  /* runbook ⑦ · ⑪ — 필터 */
+  filt: {
+    filt: { req: 'GET /filtered/x · ApiErrors', route: 'filter', status: 500, ct: 'application/json', logs: 1,
+      note: '<code>MVC 예외: (없음)</code> — 디스패처 서블릿은 이 예외를 못 봤어요. 본문이 <code>ApiErrors</code>의 ProblemDetail이 아니라 1장의 <code>/error</code> JSON이에요.' },
+    filtSec: { req: 'GET /filtered/x · 로그인 X', route: 'filter', sec: true, status: 401, ct: '(없음)', body: '(비어 있음) · WWW-Authenticate: Basic', logs: 1,
+      note: '<code>/error</code> 바퀴에서 보안 필터가 "로그인부터"라며 막았어요. 500이 <b>401 빈 본문</b>으로 바뀌었어요. ERROR 로그는 그대로 1줄이에요.' },
+    filtOpen: { req: 'GET /filtered/x · 로그인 X', route: 'filter', status: 500, ct: 'application/json', logs: 1,
+      note: '오류 디스패치만 누구나 통과하게 열면 원래의 500 <code>/error</code> JSON이 보여요.' },
+  },
+  /* runbook ⑨ tx */
+  tx: {
+    unchecked: { req: 'POST /orders/unchecked', rows: [0, 0], verdict: '롤백' },
+    checked: { req: 'POST /orders/checked', rows: [0, 1], verdict: '커밋' },
+    rbf: { req: 'POST /orders/checked-rollback-for', rows: [1, 1], verdict: '롤백' },
+  },
+  /* runbook ⑩ log — [서비스, advice, Tomcat] 이 찍었나 · 응답 */
+  log: {
+    a: { boom: [0, 0, 1], pay: [1, 0, 1], route: 'none', status: 500, ct: 'application/json', body: null },
+    b: { boom: [0, 1, 1], pay: [1, 1, 1], route: 'rethrow', status: 500, ct: 'application/json', body: null },
+    c: { boom: [0, 1, 0], pay: [1, 1, 0], route: 'advice', status: 500, ct: 'application/json', body: '{"code":"INTERNAL"}' },
+    d: { boom: [0, 1, 0], pay: [1, 1, 0], route: 'advice', status: 500, ct: 'application/problem+json', body: 'ProblemDetail — errorId' },
+  },
+};
+
+const $ = (id) => document.getElementById(id);
+$('envNote').textContent = M.env;
+const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const logInto = (id, rows) => { $(id).innerHTML = rows.map(([k, t]) => `<li data-k="${k}">${esc(t)}</li>`).join(''); };
+
+/* ── 무대: 요청이 지나는 길 (viewBox 폭 320) ──
+   위 줄 = 요청, 가운데 = 리졸버 셋, 아래 줄 = 오류 디스패치(/error), 맨 아래 = 응답 */
+const VW = 320;
+const GEO = {
+  tom: [0, 22, 46, 166],
+  f1: [54, 22, 48, 34], d1: [110, 22, 86, 34], c1: [204, 22, 68, 34],
+  f2: [54, 154, 48, 34], d2: [110, 154, 86, 34], e2: [204, 154, 68, 34],
+};
+const LBL = { f1: ['필터'], d1: ['디스패처', '서블릿'], c1: ['컨트롤러'], f2: ['필터'], d2: ['디스패처', '서블릿'], e2: ['/error', '컨트롤러'] };
+const PILL = { x: 118, w: 172, h: 18, y: [66, 88, 110], lbl: ['① advice', '② @ResponseStatus', '③ MVC 기본 처리기'] };
+const RAIL = 112, YOUT = 134, BAND = 200, ADV_X = 306;
+const CLS = { pass: 'er-pass', cur: 'er-cur', bad: 'er-bad', idle: 'er-idle', skip: 'er-skip', map: 'er-map' };
+/* 글자 폭 어림(한글 1em, 그 밖 0.62em) — 배지 크기용 */
+const estW = (s, px = 12) => [...String(s)].reduce((w, ch) => w + (/[\uac00-\ud7a3]/.test(ch) ? px : ch === ' ' ? px * 0.3 : px * 0.66), 0);
+const T = (x, y, s, cls = '', a = '') => `<text x="${x}" y="${y}"${a ? ` text-anchor="${a}"` : ''}${cls ? ` class="${cls}"` : ''}>${s}</text>`;
+const P = (d, cls) => `<path d="${d}" class="er-ln ${cls}"/>`;
+const muted = (st) => st === 'idle' || st === 'skip';
+
+function boxSvg(k, st, lines) {
+  const [x, y, w, h] = GEO[k];
+  let s = `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="6" class="${CLS[st]}"/>`;
+  const L = lines || LBL[k];
+  const tc = muted(st) ? 'er-m' : '';
+  const cx = x + w / 2;
+  const ys = L.length === 1 ? [y + h / 2 + 4] : [y + 14, y + 28];
+  L.forEach((t, i) => {
+    const last = i === L.length - 1;
+    const xm = st === 'bad' && last ? ' <tspan class="er-x">×</tspan>' : '';
+    s += T(cx, ys[i], esc(t) + xm, tc, 'middle');
+  });
+  return s;
+}
+function badgeSvg(xRight, y, text, kind) {
+  const w = Math.ceil(estW(text) + 6);
+  const x = xRight - w;
+  return `<rect x="${x}" y="${y}" width="${w}" height="18" rx="4" class="er-badge ${kind}"/>` +
+    T(x + w / 2, y + 13, esc(text), kind === 'bad' ? 'er-badtx' : 'er-waittx', 'middle');
+}
+
+/* 장면 하나를 그림 상태로 바꿔요. upto: 0 요청 · 1 던짐 · 2 리졸버 · 3 그다음 · 4 /error 바퀴 · 5 응답 */
+function scene(o, upto = 5) {
+  const S = { tom: 'pass', f1: 'pass', d1: 'pass', c1: 'pass', f2: 'idle', d2: 'idle', e2: 'idle', pills: ['idle', 'idle', 'idle'], lines: [], badges: [], band: null };
+  const r = o.route;
+  if (r === 'unknown') {
+    Object.assign(S, { tom: 'idle', f1: 'idle', d1: 'idle', c1: 'idle' });
+    S.band = o; return S;
+  }
+  /* 위 줄: 요청이 들어가요 */
+  S.lines.push(['M46 39H54', 'c1']);
+  if (r === 'filter') {
+    S.d1 = 'skip'; S.c1 = 'skip'; S.pills = ['skip', 'skip', 'skip'];
+    if (upto === 0) S.f1 = 'cur';
+  } else {
+    S.lines.push(['M102 39H110', 'c1'], ['M196 39H204', 'c1']);
+    if (upto === 0) S.c1 = 'cur';
+  }
+  if (upto >= 1) {
+    if (r === 'filter') S.f1 = 'bad'; else S.c1 = 'bad';
+  }
+  /* 리졸버 셋에게 물어요 */
+  const toTomcat = r === 'none' || r === 'send' || r === 'rethrow' || r === 'filter';
+  if (upto >= 2 && r !== 'filter') {
+    const hit = r === 'send' ? o.hit : (r === 'advice' || r === 'late' || r === 'rethrow') ? 0 : -1;
+    S.pills = S.pills.map((_, i) => hit < 0 ? 'idle' : i < hit ? 'idle' : i === hit ? 'cur' : 'skip');
+    if (r === 'rethrow') S.pills = ['cur', 'idle', 'idle'];
+    const yEnd = hit >= 0 && r !== 'rethrow' ? PILL.y[hit] + 9 : YOUT;
+    S.lines.push([`M238 56V61H${RAIL}V${yEnd}` + (hit >= 0 && r !== 'rethrow' ? `H${PILL.x}` : ''), 'bad']);
+    if (r === 'rethrow') S.lines.push([`M${RAIL} ${PILL.y[0] + 9}H${PILL.x}`, 'bad']);
+  }
+  /* 그다음: Tomcat으로 · 또는 advice가 응답을 써요 */
+  if (upto >= 3) {
+    if (r === 'none' || r === 'rethrow') S.lines.push([`M${RAIL} ${YOUT}H46`, 'bad']);
+    if (r === 'send') S.lines.push([`M${RAIL} ${PILL.y[o.hit] + 9}H46`, 'c1']);
+    if (r === 'filter') S.lines.push([`M78 56V${YOUT}H46`, 'bad']);
+    if (r === 'advice') S.lines.push([`M${PILL.x + PILL.w} ${PILL.y[0] + 9}H${ADV_X}V${BAND}`, 'c1']);
+    if (r === 'late') S.lines.push([`M${PILL.x + PILL.w} ${PILL.y[0] + 9}H${ADV_X}V${BAND}`, 'c1 dash']);
+    if (o.tomLog && !o.mock && (r === 'none' || r === 'rethrow' || r === 'filter')) S.badges.push([46, 92, 'ERROR', 'bad']);
+    if (o.svcLog) S.badges.push([320, 30, 'ERROR', 'bad']);
+    if (o.warn === 2) S.badges.push([PILL.x + PILL.w - 4, PILL.y[2], 'WARN', 'wait']);
+    if (o.err === 0 && o.warn === 0) S.badges.push([PILL.x + PILL.w - 4, PILL.y[0], 'ERROR', 'bad'], [PILL.x + PILL.w - 8 - Math.ceil(estW('ERROR') + 6), PILL.y[0], 'WARN', 'wait']);
+    else if (o.err === 0) S.badges.push([PILL.x + PILL.w - 4, PILL.y[0], 'ERROR', 'bad']);
+  }
+  if (o.mock) S.tom = 'skip';
+  /* 아래 줄: /error 바퀴 */
+  if (toTomcat && !o.mock) {
+    if (upto >= 4) {
+      S.lines.push(['M46 171H54', 'c1']);
+      if (o.sec) {
+        S.f2 = 'bad'; S.d2 = 'skip'; S.e2 = 'skip';
+        if (upto >= 5) S.lines.push(['M78 188V200', 'c1']);
+      } else {
+        S.f2 = 'pass'; S.d2 = 'pass'; S.e2 = upto === 4 ? 'cur' : 'pass';
+        S.lines.push(['M102 171H110', 'c1'], ['M196 171H204', 'c1']);
+        if (upto >= 5) S.lines.push(['M238 188V200', 'c1']);
+      }
+    }
+  } else {
+    S.f2 = 'skip'; S.d2 = 'skip'; S.e2 = 'skip';
+  }
+  if (upto >= 5) S.band = o;
+  return S;
+}
+
+function bandSvg(o, H) {
+  let s = `<rect x="0" y="${BAND}" width="${VW}" height="${H - BAND - 2}" rx="8" class="er-band"/>`;
+  if (!o) return s + T(12, BAND + 30, '응답 — 아직 없음', 'er-m');
+  const st = o.status;
+  s += T(12, BAND + 26, st == null ? '—' : String(st), 'er-big' + (st >= 500 ? ' er-badtx' : ''));
+  if (o.ct) s += T(54, BAND + 24, esc(o.ct), 'er-mono');
+  const logs = o.logs == null ? '' : o.logs === 0 ? '로그 0줄' : `로그 ${o.logs}줄`;
+  if (logs) s += T(VW - 10, BAND + 24, logs, '', 'end');
+  const body = o.body !== undefined && o.body !== null ? o.body : (o.ct === 'application/json' && o.route !== 'advice' ? M.B.err : '');
+  if (body) s += T(12, BAND + 44, esc(body), 'er-m');
+  if (o.rowsLine) s += T(12, BAND + 44, o.rowsLine, '');
+  if (o.buf != null) {
+    const x0 = 12, x1 = 236, max = 10000, y = BAND + 56;
+    const bx = (v) => x0 + (x1 - x0) * Math.min(v, max) / max;
+    const kb8 = bx(8192);
+    s += `<rect x="${x0}" y="${y}" width="${x1 - x0}" height="10" rx="3" class="er-track"/>`;
+    s += `<rect x="${x0}" y="${y}" width="${Math.max(2, bx(o.buf) - x0)}" height="10" rx="3" class="er-fill${o.buf > 8192 ? ' over' : ''}"/>`;
+    s += `<line x1="${kb8}" y1="${y - 4}" x2="${kb8}" y2="${y + 14}" class="er-cut"/>`;
+    s += T(kb8, y + 28, '버퍼 8KB', '', 'middle');
+    s += T(VW - 10, y + 9, esc(o.bufLabel) + (o.buf > max ? ' →' : ''), o.buf > 8192 ? 'er-badtx' : '', 'end');
+  }
+  return s;
+}
+
+function stageSvg(S, opts = {}) {
+  const H = S.band && S.band.buf != null ? 300 : 256;
+  let s = `<svg class="er-svg" viewBox="0 0 ${VW} ${H}" role="img" aria-label="${esc(opts.label || '요청이 지나는 길')}">`;
+  /* 줄 이름 */
+  s += T(54, 14, esc(opts.req || ''), 'er-b');
+  s += T(54, 148, '/error로 한 번 더 — 오류 디스패치', muted(S.f2) && muted(S.e2) ? 'er-m' : '');
+  /* 기본 연결선(옅게) */
+  ['M46 39H54', 'M102 39H110', 'M196 39H204', 'M46 171H54', 'M102 171H110', 'M196 171H204', `M153 56V${PILL.y[0]}`].forEach((d) => { s += P(d, 'base'); });
+  /* Tomcat 기둥 */
+  const [tx, ty, tw, th] = GEO.tom;
+  s += `<rect x="${tx}" y="${ty}" width="${tw}" height="${th}" rx="6" class="${CLS[S.tom]}"/>`;
+  s += T(tx + tw / 2, ty + 21, 'Tomcat', muted(S.tom) ? 'er-m' : '', 'middle');
+  if (S.tom === 'skip') s += T(tx + tw / 2, ty + 39, '없음', 'er-m', 'middle');
+  ['f1', 'd1', 'c1', 'f2', 'd2', 'e2'].forEach((k) => { s += boxSvg(k, S[k], k === 'c1' ? opts.sub : null); });
+  /* 리졸버 셋 */
+  PILL.y.forEach((y, i) => {
+    const st = S.pills[i];
+    s += `<rect x="${PILL.x}" y="${y}" width="${PILL.w}" height="${PILL.h}" rx="5" class="${CLS[st]}"/>`;
+    s += T(PILL.x + 7, y + 13, esc(PILL.lbl[i]), (muted(st) ? 'er-m' : '') + (st === 'cur' ? ' er-b' : ''));
+  });
+  S.lines.forEach(([d, c]) => { s += P(d, c); });
+  S.badges.forEach(([xr, y, t, k]) => { s += badgeSvg(xr, y, t, k); });
+  s += bandSvg(S.band, H);
+  return s + '</svg>';
+}
+/* 장면 객체 → 그림 */
+const draw = (el, o, upto = 5) => {
+  const S = scene(o, upto);
+  $(el).innerHTML = stageSvg(S, { req: o.req, sub: o.sub, label: (o.req || '') + ' — 요청이 지나는 길' });
+};
+
+/* 무대 지도 */
+(function map() {
+  const S = { tom: 'map', f1: 'map', d1: 'map', c1: 'map', f2: 'map', d2: 'map', e2: 'map', pills: ['map', 'map', 'map'], lines: [], badges: [], band: null };
+  let svg = stageSvg(S, { req: '요청', label: '요청이 지나는 길 지도. 위 줄 요청, 가운데 리졸버 셋, 아래 줄 /error, 맨 아래 응답' });
+  svg = svg.replace('응답 — 아직 없음', '응답 — 상태 · Content-Type · 본문 · 로그 줄 수');
+  $('mapSvg').innerHTML = svg;
+})();
+
+/* 기호 */
+(function key() {
+  const rows = [
+    ['er-pass', '', '요청이 지나간 자리'],
+    ['er-bad', '×', '예외를 던진 곳'],
+    ['er-cur', '', '예외를 받은 처리기 · 지금 자리'],
+    ['er-idle', '', '물었지만 모름 · 이 장의 주인공이 아님(옅음)'],
+    ['er-skip', '', '이번 요청은 거치지 않음(점선 · 빈 칸)'],
+  ];
+  let s = `<svg class="er-svg" viewBox="0 0 ${VW} ${rows.length * 26 + 52}" role="img" aria-label="그림 기호 설명">`;
+  rows.forEach(([c, m, t], i) => {
+    const y = i * 26 + 2;
+    s += `<rect x="2" y="${y}" width="40" height="20" rx="5" class="${c}"/>`;
+    if (m) s += T(22, y + 15, m, 'er-x', 'middle');
+    s += T(52, y + 15, esc(t));
+  });
+  const y = rows.length * 26 + 2;
+  s += badgeSvg(46, y, 'ERROR', 'bad') + T(52, y + 13, '그 자리에서 찍힌 로그 한 줄(WARN은 갈색)');
+  s += P(`M2 ${y + 37}H42`, 'c1 dash') + T(52, y + 41, '끝까지 가지 않은 길(선의 점선)');
+  $('keySvg').innerHTML = s + '</svg>';
+})();
+
+/* ── 1장 ── */
+const q1 = Kit.predict('#p1', { answer: '500', note: '#p1n', picked: '좋아요. 보내 봐요.' });
+$('basicShow').addEventListener('click', () => q1.reveal('#r1',
+  'Spring은 <code>IllegalArgumentException</code>을 "요청이 잘못됐다"로 보지 않아요. 메서드 인자가 잘못됐다는 뜻일 뿐, 그 인자가 요청에서 왔는지 코드의 버그인지 모르거든요. 아래 장면에서 누가 500을 정했는지 봐요.'));
+const BAD = Object.assign({ tomLog: true }, M.basic.bad);
+const FLOW = [
+  'GET /bad가 Tomcat → 필터 → 디스패처 서블릿 → 컨트롤러로 들어가요',
+  '컨트롤러가 IllegalArgumentException을 던져요',
+  '디스패처 서블릿이 리졸버 셋에게 차례로 물어요. 셋 다 이 예외를 몰라요',
+  '예외가 서블릿 밖으로 나가 Tomcat이 받아요. Tomcat이 ERROR 한 줄을 찍고 500으로 정해요',
+  'Tomcat이 오류 상태를 보고 같은 요청을 /error로 한 번 더 보내요(오류 디스패치)',
+  '/error 컨트롤러(BasicErrorController)가 JSON 본문을 써요 → 500 application/json',
+];
+new Kit.Stepper('#flowFig', { steps: FLOW, auto: 2000, onStep(i) { draw('flowSvg', BAD, i); } });
+
+const bView = (v) => {
+  const o = Object.assign({ tomLog: true }, M.basic[v]);
+  draw('bSvg', o);
+  $('bNote').innerHTML = o.note || '';
+  logInto('bLog', o.log);
+};
+Kit.seg('#bSeg', { onChange: bView }).set('boom', true);
+bView('boom');
+
+const mView = (v) => {
+  const o = Object.assign({ tomLog: true }, M.mock[v]);
+  draw('mSvg', o);
+  $('mNote').innerHTML = o.note;
+};
+Kit.seg('#mSeg', { onChange: mView }).set('httpBad', true);
+mView('httpBad');
+
+/* ── 2장 ── */
+const q2 = Kit.predict('#p2', { answer: '500', note: '#p2n', picked: '좋아요. 보내 봐요.' });
+$('validShow').addEventListener('click', () => q2.reveal('#r2',
+  '같은 메서드인데 <code>@Validated</code>가 없는 <code>/members/0</code>은 400이었어요. 클래스에 붙은 <code>@Validated</code> 하나가 400을 500으로 바꿨어요. 왜 그런지 아래에서 세 갈래를 나란히 봐요.'));
+const vView = (v) => {
+  const o = Object.assign({ tomLog: true }, M.valid[v]);
+  draw('vSvg', o);
+  $('vNote').innerHTML = o.note;
+  logInto('vLog', o.log);
+};
+Kit.seg('#vSeg', { onChange: vView }).set('members', true);
+vView('members');
+
+/* ── 3장 ── */
+const q3 = Kit.predict('#p3', { answer: '500', note: '#p3n', picked: '좋아요. 불러 봐요.' });
+$('adviceShow').addEventListener('click', () => q3.reveal('#r3',
+  '본문은 <code>{"message":"No static resource nope.","code":"ERROR"}</code>, 로그는 0줄이었어요. 없는 주소의 예외 <code>NoResourceFoundException</code>도 <code>Exception</code>의 자식이라, 맨 앞의 advice가 ③보다 먼저 잡았어요.'));
+const aState = { mode: 'naive', req: 'nope' };
+const aView = () => {
+  const o = Object.assign({ tomLog: true }, M.adv[aState.mode][aState.req]);
+  draw('aSvg', o);
+  const why = {
+    none: o.route === 'none' ? '셋 다 몰라서 Tomcat이 찍고 500이에요.' : '③ 기본 처리기가 원래 상태를 정했어요.',
+    naive: '① advice의 <code>Exception</code> 처리기가 맨 앞에서 다 잡았어요. Tomcat까지 가지 않으니 로그가 없어요.',
+    handler: o.status >= 500 ? '부모가 모르는 예외는 <code>unknown</code> 처리기가 받아 메시지 없이 500 + errorId, 원인째 한 번 찍었어요.' : '① advice가 받았지만 부모 클래스가 원래 상태로 돌려줬어요. 4xx는 찍지 않아요.',
+  }[aState.mode];
+  $('aNote').innerHTML = why;
+  logInto('aLog', [['c1', `→ ${o.status} ${o.ct}`]].concat(o.log));
+};
+Kit.seg('#aMode', { onChange: (v) => { aState.mode = v; aView(); } }).set('naive', true);
+Kit.seg('#aReq', { onChange: (v) => { aState.req = v; aView(); } }).set('nope', true);
+aView();
+
+/* ── 4장 ── */
+const q4 = Kit.predict('#p4', { answer: 'ok', note: '#p4n', picked: '좋아요. 불러 봐요.' });
+$('outShow').addEventListener('click', () => q4.reveal('#r4',
+  '받은 본문은 121,768바이트, 끝은 <code>{"no":4000}]</code>로 괄호까지 닫혀 있었어요. 연결도 정상 종료였어요. 4,001 ~ 5,000번째 행은 없고 마지막 행은 <code>name</code>이 빠졌는데, 클라이언트는 정상 응답으로 읽어요.'));
+const oView = (v) => {
+  const o = M.rows[v];
+  draw('oSvg', o);
+  $('oNote').innerHTML = o.note;
+  logInto('oLog', o.log);
+};
+Kit.seg('#oSeg', { onChange: oView }).set('r4000', true);
+oView('r4000');
+const fView = (v) => {
+  const o = Object.assign({ tomLog: true }, M.filt[v]);
+  draw('fSvg', o);
+  $('fNote').innerHTML = o.note;
+};
+Kit.seg('#fSeg', { onChange: fView }).set('filt', true);
+fView('filt');
+
+/* ── 5장 ── */
+const q5 = Kit.predict('#p5', { answer: '1', note: '#p5n', picked: '좋아요. 보내 봐요.' });
+$('txShow').addEventListener('click', () => q5.reveal('#r5',
+  '응답은 409인데 행이 남았어요. 같은 모양에 <b>언체크</b> 예외를 던지면 0 → 0, 롤백이었어요. 아래에서 셋을 나란히 봐요.'));
+const tView = (v) => {
+  const t = M.tx[v];
+  const [a, b] = t.rows;
+  const o = { req: t.req, sub: ['컨트롤러', '서비스'], route: 'advice', status: 409, ct: 'application/problem+json', logs: 0, body: '',
+    rowsLine: `orders 행: 요청 전 ${a} → 뒤 ${b} (${t.verdict})` };
+  draw('tSvg', o);
+  $('tNote').innerHTML = `${esc(t.req)} → 409 · 본문 <code>"detail":"재고가 없다","code":"SOLD_OUT"</code> · orders 행 ${a} → <b class="${b > a ? 'bad' : ''}">${b}</b>, ${t.verdict}이에요.`;
+};
+Kit.seg('#tSeg', { onChange: tView }).set('checked', true);
+tView('checked');
+
+/* ── 6장 ── */
+const q6 = Kit.predict('#p6', { answer: '2', note: '#p6n', picked: '좋아요. 불러 봐요.' });
+$('logShow').addEventListener('click', () => q6.reveal('#r6',
+  'advice가 한 줄, 다시 던진 예외를 받은 Tomcat이 한 줄이에요. 응답은 advice가 없을 때와 같은 500 <code>/error</code> JSON이었어요. 찍기만 하고 응답은 바꾸지 못한 거예요.'));
+const lState = { mode: 'b', req: 'boom' };
+const lView = () => {
+  const L = M.log[lState.mode];
+  const [svc, adv, tom] = L[lState.req];
+  const pay = lState.req === 'pay';
+  const o = {
+    req: pay ? 'POST /pay' : 'GET /boom', sub: pay ? ['컨트롤러', '서비스'] : null, route: L.route,
+    status: L.status, ct: L.ct, body: L.body, logs: svc + adv + tom,
+    svcLog: !!svc, tomLog: !!tom, err: adv ? 0 : undefined,
+  };
+  draw('lSvg', o);
+  const who = [svc && '서비스 1', adv && 'advice 1', tom && 'Tomcat 1'].filter(Boolean).join(' · ');
+  $('lNote').innerHTML = `${who} = <b>${o.logs}줄</b> · 응답 ${L.status} ${esc(L.body || '/error JSON')}`;
+};
+Kit.seg('#lMode', { onChange: (v) => { lState.mode = v; lView(); } }).set('b', true);
+Kit.seg('#lReq', { onChange: (v) => { lState.req = v; lView(); } }).set('boom', true);
+lView();
+
+/* ── 원본 표 ── */
+const table = (head, rows, right = []) => '<table><thead><tr>' + head.map((h, i) => '<th' + (right.includes(i) ? ' class="r"' : '') + '>' + h + '</th>').join('') +
+  '</tr></thead><tbody>' + rows.map((r) => '<tr>' + r.map((c, i) => '<td' + (right.includes(i) ? ' class="r"' : '') + '>' + c + '</td>').join('') + '</tr>').join('') + '</tbody></table>';
+$('rawTables').innerHTML =
+  '<p class="small">advice 없음 — 요청 일곱 개 (런북 ①)</p>' +
+  table(['요청', '상태', '로그'], [
+    ['<code>/boom</code>', '500', 'ERROR 1줄 + 스택'], ['<code>/bad</code>', '500', 'ERROR 1줄 + 스택'], ['<code>/sql</code>', '500', 'ERROR 1줄 + 스택'],
+    ['<code>/nope</code>', '404', '없음'], ['깨진 JSON', '400', 'WARN 1줄'], ['<code>/items/abc</code>', '400', 'WARN 1줄'], ['<code>q</code> 없는 <code>/search</code>', '400', 'WARN 1줄'],
+  ], [1]) +
+  '<p class="small">스택이 붙은 ERROR 줄 수 (런북 ⑩)</p>' +
+  table(['advice', '/boom', '/pay', '응답'], Object.entries(M.log).map(([k, L]) => [
+    { a: '(a) 없음', b: '(b) 찍고 다시 던짐', c: '(c) 찍고 500 응답', d: '(d) ApiErrors' }[k],
+    L.boom.reduce((x, y) => x + y, 0), L.pay.reduce((x, y) => x + y, 0), L.status + ' ' + (L.body ? (k === 'c' ? 'advice 본문' : 'ProblemDetail') : '/error'),
+  ]), [1, 2]) +
+  '<p class="small">응답 커밋 문턱 — 5,000행 목록 (런북 ⑦)</p>' +
+  table(['실패한 행', '상태'], [['10번째 (20행 중)', '500'], ['290번째', '500'], ['291번째', '200'], ['4,000번째', '200']], [1]);
+</script>
+</body>
+</html>
