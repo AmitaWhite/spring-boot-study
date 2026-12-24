@@ -199,13 +199,13 @@ public boolean naive(long id) {
 
 <!-- ═══════════════ 장 3 ═══════════════ -->
 <h2 id="fix" data-short="막는 방법 여섯 가지"><span class="step">3장</span>그럼 무엇으로 막을까요</h2>
-<p>같은 "재고 하나 팔기"를 잠금 방법만 바꿔 여섯 가지로 짰어요.</p>
+<p>같은 "재고 하나 팔기"를 락 방법만 바꿔 여섯 가지로 짰어요.</p>
 <ol class="methods">
   <li>잠금 없음 — 장 1의 코드</li>
   <li><code>@Transactional</code> 메서드에 <code>synchronized</code>까지</li>
   <li>트랜잭션 <b>바깥</b> 메서드에 <code>synchronized</code></li>
-  <li>비관적 잠금 — <code>SELECT … FOR UPDATE</code></li>
-  <li>낙관적 잠금 — <code>@Version</code> + 부딪히면 재시도</li>
+  <li>비관적 락 — <code>SELECT … FOR UPDATE</code></li>
+  <li>낙관적 락 — <code>@Version</code> + 부딪히면 재시도</li>
   <li>원자적 UPDATE — <code>SET quantity = quantity - 1 WHERE quantity &gt; 0</code></li>
 </ol>
 <p>재고 50개에 주문 100건이에요. 정확히 50건만 판 방법은 몇 개일까요?</p>

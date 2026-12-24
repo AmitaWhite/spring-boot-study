@@ -474,7 +474,7 @@ COMMIT
 
 Spring에서는 `Propagation.NESTED`가 이 저장점을 쓴다. JPA에서는 안 되지만([트랜잭션 10-3](../transactions/concept.md#10-3-nested--jpa에서는-안-된다)), MyBatis가 쓰는 JDBC 트랜잭션 매니저(`JdbcTransactionManager`, `DataSourceTransactionManager`의 자식)에서는 된다.
 
-다른 DB 오류도 같은 질문이 걸린다. MySQL의 잠금 대기 타임아웃(1205)은 문장 하나만, 데드락은 트랜잭션 전체를 되돌린다([트랜잭션 7-2](../transactions/concept.md#7-2-잠금-대기-타임아웃--1205는-문장만-롤백한다-함정) · [7-3](../transactions/concept.md#7-3-데드락--mysql은-즉시-postgresql은-1초-뒤)).
+다른 DB 오류도 같은 질문이 걸린다. MySQL의 락 대기 타임아웃(1205)은 문장 하나만, 데드락은 트랜잭션 전체를 되돌린다([트랜잭션 7-2](../transactions/concept.md#7-2-락-대기-타임아웃--1205는-문장만-롤백한다-함정) · [7-3](../transactions/concept.md#7-3-데드락--mysql은-즉시-postgresql은-1초-뒤)).
 
 
 ### 6-3. PostgreSQL에서 Java로 — 삼킨 실패가 다음 단계에서 터진다
@@ -1018,7 +1018,7 @@ int saveLogs(long id, List<String> lines) {      // (다)
 | pgjdbc `autosave=conservative` · 저장점 비용                  | `autosave`를 운영에 켤지 정할 때(6-3은 `always`만 쟀다)                                                                                          |
 | 요청 ID(MDC)로 서비스 로그와 경계 로그 묶기                   | 삼킨 로그 한 줄이 어느 요청의 것인지 찾아야 할 때                                                                                                |
 | `@Async` · `@Scheduled` · 배치의 예외                         | 경계 핸들러가 없는 곳에서 예외가 사라질 때                                                                                                       |
-| `REQUIRES_NEW` + 외래 키 잠금 대기                            | 안쪽 새 트랜잭션이 바깥이 쥔 행을 기다리며 멈출 때 → [트랜잭션 10-2](../transactions/concept.md#10-2-requires_new--새-트랜잭션-그리고-새-커넥션) |
+| `REQUIRES_NEW` + 외래 키 락 대기                              | 안쪽 새 트랜잭션이 바깥이 쥔 행을 기다리며 멈출 때 → [트랜잭션 10-2](../transactions/concept.md#10-2-requires_new--새-트랜잭션-그리고-새-커넥션) |
 | 같은 트랜잭션에서 SIMPLE · BATCH 실행기 섞기                  | "Cannot change the ExecutorType" 예외를 만날 때                                                                                                  |
 | `<foreach>` 여러 행 INSERT                                    | 반복문 대신 한 문장으로 넣을 때. 한 행이 실패하면 문장 전체가 실패한다                                                                           |
 | `BatchExecutorException`의 성공 결과                          | BATCH에서 어디까지 성공했는지 알아야 할 때(`getSuccessfulBatchResults()`)                                                                        |

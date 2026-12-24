@@ -385,7 +385,7 @@ Files.move(tmp, conf, StandardCopyOption.ATOMIC_MOVE);  // 이름을 바꿔 덮�
 | `logrotate`의 `copytruncate` 대 `create`            | 서버의 `logrotate`가 앱 로그를 돌리는데 2절 증상이 날 때                                          | `man logrotate`                                                                                                      |
 | 정전에도 안전한 파일 바꾸기                         | 임시 파일 + 이름 바꾸기로도 정전 뒤 빈 파일이 남을 때                                             | [내구성 노트 6절](../durability/concept.md#6-파일시스템이-지켜-주는-것-안-지켜-주는-것)                              |
 | 컨테이너의 디스크와 한도                            | 컨테이너 안에서 2 ~ 4절 증상을 볼 때. 쓰기 계층 · 볼륨 · `--ulimit`                               | [10 1절](10-container.md#1-지우면-사라지는-파일--쓰기-계층과-볼륨), [컨테이너 JVM 노트](../container-jvm/concept.md) |
-| 파일 잠금(`FileLock`)                               | 서버 두 대 · 프로세스 둘이 같은 파일을 쓸 때                                                      | `FileChannel.lock` javadoc                                                                                           |
+| 파일 락(`FileLock`)                                 | 서버 두 대 · 프로세스 둘이 같은 파일을 쓸 때                                                      | `FileChannel.lock` javadoc                                                                                           |
 | 이름 바꾸기가 잃는 것                               | 덮은 뒤 권한 · 소유자가 바뀌었거나, 심볼릭 링크가 일반 파일이 됐을 때. 새 파일로 갈아 끼우기 때문 | `rename(2)`                                                                                                          |
 | 소켓을 처음 만들 때의 `ExceptionInInitializerError` | fd 한도에 걸린 상태에서 처음 소켓을 만들면 `Error`가 난다. 실험은 그래서 소켓을 미리 한 번 연다   | `FileDemo` 4절 주석                                                                                                  |
 

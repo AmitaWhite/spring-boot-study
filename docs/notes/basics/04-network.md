@@ -281,13 +281,13 @@ Spring의 `@GetMapping`, `@RequestHeader`, `@RequestBody`, `ResponseEntity`는 �
 
 네트워크 너머의 상대는 언제든 느려지거나 사라질 수 있다. **타임아웃이 없으면 스레드는 영원히 기다린다.** 그 스레드가 쥔 DB 커넥션 · 락도 영원히 안 풀린다.
 
-| 타임아웃                | 무엇을 기다리나                           | 예                                                    |
-| ----------------------- | ----------------------------------------- | ----------------------------------------------------- |
-| connect timeout         | TCP 연결이 맺어지기까지                   | 상대 서버가 죽었을 때 빨리 포기                       |
-| read(socket) timeout    | 연결 후 응답 바이트가 오기까지            | 외부 API가 30초째 대답이 없을 때                      |
-| 커넥션 풀 대기 timeout  | 풀에서 빈 커넥션이 나기까지               | HikariCP `connection-timeout` (기본 30초)             |
-| DB 락 대기 timeout      | 다른 트랜잭션이 잡은 행 잠금이 풀리기까지 | MySQL `innodb_lock_wait_timeout` (기본 50초)          |
-| 트랜잭션 · 쿼리 timeout | 쿼리 · 트랜잭션 전체                      | `@Transactional(timeout = 5)`, JDBC `setQueryTimeout` |
+| 타임아웃                | 무엇을 기다리나                         | 예                                                    |
+| ----------------------- | --------------------------------------- | ----------------------------------------------------- |
+| connect timeout         | TCP 연결이 맺어지기까지                 | 상대 서버가 죽었을 때 빨리 포기                       |
+| read(socket) timeout    | 연결 후 응답 바이트가 오기까지          | 외부 API가 30초째 대답이 없을 때                      |
+| 커넥션 풀 대기 timeout  | 풀에서 빈 커넥션이 나기까지             | HikariCP `connection-timeout` (기본 30초)             |
+| DB 락 대기 timeout      | 다른 트랜잭션이 잡은 행 락이 풀리기까지 | MySQL `innodb_lock_wait_timeout` (기본 50초)          |
+| 트랜잭션 · 쿼리 timeout | 쿼리 · 트랜잭션 전체                    | `@Transactional(timeout = 5)`, JDBC `setQueryTimeout` |
 
 **직접 해 보기** — curl로 단계별 시간을 잰다.
 

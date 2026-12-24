@@ -47,14 +47,14 @@ $J21/jfr --version
 
 옵션은 `-P`로 준다.
 
-| 옵션                      | 뜻                                                          |
-| ------------------------- | ----------------------------------------------------------- |
-| `-Pvariant=slow`          | 느린 판만 돌린다(`fast`는 고친 판만, 기본 `both`)           |
-| `-Pjfr=build/prof/x.jfr`  | JFR로 기록한다(`settings=profile`)                          |
-| `-Psock0` · `-Pmon0`      | `-Pjfr`와 함께. 소켓 읽기 · 잠금 대기 이벤트의 문턱을 0으로 |
-| `-Pap=cpu` · `-Pap=wall`  | async-profiler로 기록한다(아래에서 받는다)                  |
-| `-Pout=build/prof/x.html` | `-Pap`의 결과 파일. `.collapsed`면 텍스트                   |
-| `-Pjvm='...'`             | JVM 옵션을 더한다(시스템 속성 등)                           |
+| 옵션                      | 뜻                                                        |
+| ------------------------- | --------------------------------------------------------- |
+| `-Pvariant=slow`          | 느린 판만 돌린다(`fast`는 고친 판만, 기본 `both`)         |
+| `-Pjfr=build/prof/x.jfr`  | JFR로 기록한다(`settings=profile`)                        |
+| `-Psock0` · `-Pmon0`      | `-Pjfr`와 함께. 소켓 읽기 · 락 대기 이벤트의 문턱을 0으로 |
+| `-Pap=cpu` · `-Pap=wall`  | async-profiler로 기록한다(아래에서 받는다)                |
+| `-Pout=build/prof/x.html` | `-Pap`의 결과 파일. `.collapsed`면 텍스트                 |
+| `-Pjvm='...'`             | JVM 옵션을 더한다(시스템 속성 등)                         |
 
 **프로파일은 예열 뒤만 기록한다.** `-Pjfr` · `-Pap`을 주면 라운드가 늘고, 앞 몇 라운드는 기록하지 않고 흘려보낸다(`cpu` 3 + 기록 7, `db` 2 + 기록 2, `lock` 2 + 기록 4). JVM이 막 떴을 때는 같은 일이 몇 배 느려서(노트 3-1), 처음부터 기록하면 예열 구간이 그림을 차지한다. 프로파일러를 처음 켜는 비용(JFR은 CPU를 수 초 쓴다)도 시간을 재기 전에 미리 치른다. 코드는 `Recorder.java`다.
 
@@ -660,7 +660,7 @@ sh -c 'for f in build/prof/ldump-*.txt; do
  7 State: BLOCKED 1 State: RUNNABLE
 ```
 
-`WAITING` 하나는 일을 먼저 끝내고 풀에서 다음 일을 기다리던 스레드다(`LinkedBlockingQueue.take` ← `ThreadPoolExecutor.getTask`). 첫 장에서 잠금을 쥔 스레드(맨 위 몇 줄 생략, `java.base@21.0.10/` 줄임):
+`WAITING` 하나는 일을 먼저 끝내고 풀에서 다음 일을 기다리던 스레드다(`LinkedBlockingQueue.take` ← `ThreadPoolExecutor.getTask`). 첫 장에서 락을 쥔 스레드(맨 위 몇 줄 생략, `java.base@21.0.10/` 줄임):
 
 ```text
     at java.util.Formatter$FormatSpecifier.print(Formatter.java:3377)

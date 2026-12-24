@@ -13,7 +13,7 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 
 /**
- * version — 두 사람이 같은 상품을 고치면 (HTTP 요청 두 번 사이의 갱신 유실).
+ * version — 두 사람이 같은 상품을 고치면 (HTTP 요청 두 번 사이의 갱신 분실).
  *
  * 관리자 A · B 가 같은 상품 화면을 연다(GET). A 는 가격을, B 는 이름을 고쳐 저장(PUT)한다.
  * A 가 먼저 저장하고, B 는 A 가 저장한 "뒤에" 저장한다. 각 요청은 제 트랜잭션 안에서 정상 커밋된다.
