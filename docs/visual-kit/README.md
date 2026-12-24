@@ -1,6 +1,6 @@
 # visual-kit — 부품 목록과 사용법
 
-기본 노트 16개와 심화 노트 4개 · 실무 노트 3개, 모두 `docs/notes/<주제>/visual.html`이 함께 쓰는 디자인 킷이에요.
+기본 노트 16개와 심화 노트 5개 · 실무 노트 3개, 모두 `docs/notes/<주제>/visual.html`이 함께 쓰는 디자인 킷이에요.
 색 · 글꼴 · 레이아웃 · 부품 모양을 여기서 한 번만 정하고, 페이지는 불러다 쓰기만 해요.
 규칙은 [SPEC.md](SPEC.md), 실제 모습은 [example.html](example.html)에서 볼 수 있어요.
 

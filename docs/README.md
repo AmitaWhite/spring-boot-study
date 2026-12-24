@@ -72,6 +72,7 @@
 | 컨테이너 안의 JVM — 힙 비율 · GC 선택 · 자바 OOM과 137 · NMT · 페이지 캐시 · CPU 쿼터 절벽 · 시작 시간                         | [concept](notes/container-jvm/concept.md)    | [runbook](notes/container-jvm/runbook.md)    | [visual](notes/container-jvm/visual.html)    | `src/ctr/` · Docker (eclipse-temurin:21-jdk)                       |
 | 배치가 느릴 때 — CPU냐 기다림이냐 · self와 포함 · 불꽃 그래프 · wall 모드 · 스레드 덤프의 RUNNABLE · 잠금 · 떠 있는 JVM에 붙기 | [concept](notes/profiling/concept.md)        | [runbook](notes/profiling/runbook.md)        | [visual](notes/profiling/visual.html)        | `src/prof/` · JFR · Docker (mysql:8.0) · async-profiler(새로 받음) |
 | └ 심화: 10억 행 집계(1BRC) — JVM 최적화 · JIT · GC · mmap · SWAR · GraalVM                                                     | [concept](notes/one-billion-rows/concept.md) | [runbook](notes/one-billion-rows/runbook.md) | [visual](notes/one-billion-rows/visual.html) | `notes/obrc/`                                                      |
+| └ 심화: 거짓 공유 · 카운터 · JMH — 자기 칸만 썼는데 느려진다 · AtomicLong vs LongAdder · @Contended · nanoTime 0ns             | [concept](notes/false-sharing/concept.md)    | [runbook](notes/false-sharing/runbook.md)    | [visual](notes/false-sharing/visual.html)    | `src/fs` (`./gradlew fsLab`)                                       |
 
 **코드 · 테스트** — 테스트 없는 코드를 안전하게 고칠 때
 
@@ -87,12 +88,20 @@
 
 ## 새 주제 추가하는 법
 
+먼저 [LEARNING-DESIGN.md](LEARNING-DESIGN.md)를 읽는다. 노트 머리 · 끝의 형식은 거기에 있다.
+
 1. `docs/notes/<주제-이름>/` 폴더를 만든다 (kebab-case)
-2. 안에 필요한 것만 둔다
+2. 안에 둘 것
    - `concept.md` — 개념 정리
-   - `runbook.md` — 직접 실행해서 확인하는 절차. **기대 출력은 실제로 돌려서 받은 값**으로
-   - `visual.html` — 그림으로 봐야 이해되는 경우만
-3. 실행할 예제 코드가 있으면 `src/main/java/com/example/demo/notes/<패키지>/`에 둔다
-4. 위 표에 한 줄 추가한다
+   - `runbook.md` — 직접 실행해서 확인하는 절차. **기대 출력은 실제로 돌려서 받은 값**으로, 반복 횟수와 함께
+   - `visual.html` — 노트마다 하나. 형식은 [visual-kit/SPEC.md](visual-kit/SPEC.md)
+   - `review.md` — 검토자를 두었다면 받은 것 · 받지 않은 것
+3. 실행할 예제 코드는 별도 소스 세트 `src/<주제>/`에 두고, `build.gradle`에 `<주제>Lab` 태스크를 만든다(예: `src/sec` · `secLab`, `src/fs` · `fsLab`). 새 의존성은 그 소스 세트에만 넣어 레포 앱 클래스패스에 섞이지 않게 한다. 오래된 노트는 `src/main/java/com/example/demo/notes/<패키지>/`에 있다.
+4. 같이 고칠 곳
+   - 이 표와 루트 [README.md](../README.md)의 목차(심화 · 실무면 부모 바로 아래 `└` 줄)
+   - [basics/README.md](notes/basics/README.md)의 선행 표 · [용어집](notes/basics/glossary.md)
+   - 부모 노트에서 내려오는 링크(심화 · 실무)
+   - [visual-kit/shelf.py](visual-kit/shelf.py)의 `GROUPS` · `CHILDREN` · `APPLIED`, SPEC · 킷 README의 페이지 개수
+   - 앵커는 `gh api markdown -f mode=markdown -f text="## 제목"`의 `id`로 확인한다
 
 실무에서 나온 주제도 특정 회사의 코드·도메인 용어를 쓰지 않고 일반적인 예시로 새로 짠다.

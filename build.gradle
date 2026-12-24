@@ -619,3 +619,51 @@ tasks.register('secLab', JavaExec) {
 		args project.property('args').toString().trim().split(/\s+/)
 	}
 }
+
+// ---------------------------------------------------------------------------
+// 여러 코어가 한 캐시 라인을 쓸 때 — 거짓 공유 · 카운터 (docs/notes/false-sharing)
+// 2026-12-24에 이 실험 때문에 JMH 1.37(jmh-core, jmh-generator-annprocess)과 JOL 0.17을 새로 받았다.
+// JMH는 OpenJDK의 마이크로벤치마크 도구다. 예열 · 포크 · 결과 버리기 방지(Blackhole)를 대신 해 준다.
+// 이 소스 세트(src/fs)에만 넣는다.
+//   ./gradlew -q fsLab -Pbench=Pad -Pargs='-t 4'      (JMH 옵션은 -Pargs 로)
+//   ./gradlew -q fsLab -Pmain=Naive                   (JMH 없이 재면 — 1절)
+// ---------------------------------------------------------------------------
+sourceSets {
+	fs // src/fs/java
+}
+
+dependencies {
+	fsImplementation 'org.openjdk.jmh:jmh-core:1.37'
+	fsAnnotationProcessor 'org.openjdk.jmh:jmh-generator-annprocess:1.37'
+	// JOL 0.17: 객체 안 필드가 몇 바이트째에 놓이는지 보여 준다(4절 Layout). 같은 날 받았다
+	fsImplementation 'org.openjdk.jol:jol-core:0.17'
+}
+
+tasks.register('fsLab', JavaExec) {
+	group = 'notes'
+	description = 'docs/notes/false-sharing 의 실험 (-Pbench=정규식 또는 -Pmain=클래스)'
+	classpath = sourceSets.fs.runtimeClasspath
+	javaLauncher = javaToolchains.launcherFor(java.toolchain)
+	if (project.hasProperty('main')) {
+		mainClass = "com.example.demo.notes.fs.${project.property('main')}"
+		// -Prestrict 를 주면 -XX:-RestrictContended 를 빼고 띄운다(4-1: @Contended 가 무시되는지 보기)
+		if (!project.hasProperty('restrict')) {
+			jvmArgs '-XX:-RestrictContended'
+		}
+		jvmArgs '-Djol.magicFieldOffset=true',
+			'--add-exports', 'java.base/jdk.internal.vm.annotation=ALL-UNNAMED'
+	} else {
+		mainClass = 'org.openjdk.jmh.Main'
+		args providers.gradleProperty('bench').getOrElse('.*')
+		// 기본: 포크 1번, 예열 3번 × 1초, 측정 5번 × 1초. 결과는 초당 연산 수
+		args '-f', '1', '-wi', '3', '-w', '1s', '-i', '5', '-r', '1s', '-foe', 'true'
+	}
+	if (project.hasProperty('args')) {
+		args project.property('args').toString().trim().split(/\s+/)
+	}
+}
+
+// Fields 실험의 @Contended(jdk.internal) 를 컴파일하려면 모듈을 열어야 한다
+tasks.named('compileFsJava') {
+	options.compilerArgs += ['--add-exports', 'java.base/jdk.internal.vm.annotation=ALL-UNNAMED']
+}
