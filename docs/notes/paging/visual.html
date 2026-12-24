@@ -1,0 +1,890 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>페이지를 넘길수록 느려질 때 — OFFSET · keyset · 중복과 누락 · COUNT</title>
+<link rel="stylesheet" href="../../visual-kit/kit.css">
+<style>
+  /* 이 페이지 고유: 인덱스 띠 · 테이블 띠 그림 (SVG, viewBox 폭 320 — 폰 그림 칸에 거의 1:1, SPEC 8-2) */
+  .pg-svg { display: block; width: 100%; height: auto; }
+  .pg-svg text { font-size: 12px; }
+  .pg-svg .pg-b { font-weight: 700; }
+  .pg-svg .pg-m { fill: var(--muted); }
+  .pg-svg .pg-x { fill: var(--bad); font-weight: 700; font-size: 14px; }
+  .pg-un { fill: var(--surface-2); }
+  .pg-ghost { opacity: .25; }
+  .pg-hol { fill: none; stroke: var(--quiet); stroke-width: 1.5; stroke-dasharray: 3 2; } /* 점선 빈 칸 = 아무것도 차지하지 않음 · 건너뜀 (SPEC 7-1) */
+  .pg-chk { fill: none; stroke: var(--surface); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .pg-hop { stroke: var(--c2); stroke-opacity: .55; stroke-width: 1; }
+  .pg-bound { stroke: var(--text); stroke-width: 1.5; stroke-dasharray: 4 3; } /* 선의 점선 = 경계 (SPEC 7-1) */
+  .pg-grp { fill: none; stroke: var(--muted); stroke-width: 1.2; }
+  .pg-grp.pg-cut { stroke: var(--bad); stroke-width: 2; }
+  .pg-arw { stroke: var(--c1); stroke-width: 1.5; fill: none; }
+  .pg-bgr { fill: var(--surface); }
+  .sw.line.pg-dline { background: none; height: 0; border-top: 2px dashed currentColor; }
+  .sw.pg-dash { background: transparent; border: 2px dashed currentColor; border-radius: 4px; }
+</style>
+</head>
+<body>
+<main>
+
+<header class="cover">
+  <h1>페이지를 넘길수록<br>느려질 때</h1>
+  <p class="lede">게시판 목록 API를 <code>LIMIT 20 OFFSET ?</code>로 만들면 1페이지는 2ms 안팎이에요. 그런데 뒤 페이지로 갈수록 느려지고, 가끔은 본 글이 다음 페이지에 또 나와요. 모두 <b>페이지 하나를 만들려고 DB가 몇 행을 거치는가</b>의 문제예요. 인덱스 띠 하나 위에서 서버가 읽고 버리는 행과 돌려주는 20행을 따라가요.</p>
+  <nav class="chips" data-auto></nav>
+  <p class="readtime" data-readtime></p>
+  <p class="small muted" id="envNote"></p>
+  <p class="small muted"><b>실무 노트</b>예요. 목록 · 게시판 · 검색 결과 API를 만들거나 리뷰할 때, "뒤 페이지가 느리다", "같은 글이 두 번 보인다"는 말을 들었을 때 봐요. 먼저 보면 좋은 것: <a href="../mysql-query-tuning/visual.html#stage">MySQL 쿼리 튜닝 visual — 그림 읽는 법</a>(인덱스 띠 · 테이블 띠 · 왕복) · <a href="../mysql-query-tuning/labs/02-innodb-index.md#2-커버링-인덱스--테이블에-안-간다">labs/02 2절 — 커버링 인덱스</a></p>
+</header>
+
+<!-- ═════════════ 무대 ═════════════ -->
+<h2 id="stage" data-short="그림 읽기"><span class="step">먼저</span>그림 하나로 따라가요</h2>
+<p><code>posts</code> 표 하나에 글이 100만 행 있어요. 게시판이 다섯 개인데, 게시판 1에만 60만 행이 있어요. 목록 쿼리는 이 꼴이에요.</p>
+<pre>SELECT * FROM posts WHERE board_id = 1
+ ORDER BY created_at DESC
+ LIMIT 20 OFFSET n;</pre>
+<p><b class="c1">인덱스</b> <code>(board_id, created_at)</code>는 게시판 1의 글을 작성 시각 순서로 정렬해 둔 사본이에요. 항목마다 그 행의 PK(<code>id</code>)가 붙어 있어요. <b class="c2">테이블</b>은 행 전체가 PK 순서로 놓인 것이에요. 아래 그림은 두 띠를 위아래로 놓았어요. 두 띠 모두 <b>왼쪽이 오래된 글, 오른쪽이 최신 글</b>이에요. 최신 글부터 보여 주는 목록이라 서버는 인덱스를 <b>오른쪽 끝에서 왼쪽으로</b> 읽어요(계획의 <code>Backward index scan</code>).</p>
+
+<figure id="figStage">
+  <div id="stageSvg"></div>
+  <figcaption>칸 하나는 게시판 1의 글 약 2.5만 행이에요. 칸 수는 비율만 보여 줘요. <span class="tag fig">그림</span></figcaption>
+</figure>
+
+<div class="legend">
+  <span class="sw box c1"></span><span><b class="c1">인덱스 띠</b> — 정렬된 사본(시각 + PK). 위의 작은 나무는 "첫 자리 찾아 들어가기"예요</span>
+  <span class="sw box c2"></span><span><b class="c2">테이블 띠</b> — 행 전체. 두 띠를 잇는 선은 인덱스에서 찾은 PK를 들고 <b>테이블에 한 번 더 가는 것</b>이에요</span>
+  <span class="sw box ok"></span><span><b class="ok">✓ 돌려주는 20행</b> (칸 안에 ✓)</span>
+  <span class="sw box bad"></span><span><b class="bad">읽고 버린 행</b> — 서버가 거쳤지만 결과에 넣지 않은 칸</span>
+  <span class="sw box quiet"></span><span><b>회색 칸</b> — 읽지 않은 곳</span>
+</div>
+<p>3장부터는 <b>확대</b>해서 칸 하나 = 글 하나로 그려요. 이때는 띠가 <b>목록에 보이는 순서</b>(왼쪽이 먼저)예요. 칸 아래 숫자는 id 끝자리예요.</p>
+<div class="legend">
+  <span class="sw box c1"></span><span><b class="c1">파란 칸</b> — 목록에 보인 글. 옅으면 이 요청이 돌려주지 않은 자리예요</span>
+  <span class="sw line pg-dline"></span><span><b>점선 세로선</b> — 페이지 경계</span>
+  <span class="sw cell quiet"></span><span><b>테두리 상자</b> — 작성 시각이 같은 글 묶음</span>
+  <span class="sw pg-dash quiet"></span><span><b>점선 빈 칸</b> — 어디에도 안 나온 글(누락) · 지운 글. 아무것도 차지하지 않아요</span>
+  <span class="bad"><b>×</b></span><span><b class="bad">×</b> — 이미 본 글이 또 나옴(중복)</span>
+</div>
+<p class="small muted">"읽은 행"은 쿼리 앞에서 <code>FLUSH STATUS</code>로 세션 카운터를 0으로 만들고, 뒤에서 <code>SHOW SESSION STATUS LIKE 'Handler_read%'</code>로 읽은 값이에요. <code>key</code>는 첫 자리를 찾은 횟수, <code>next</code> · <code>prev</code>는 다음 · 이전 항목으로 간 횟수라 20행이면 <code>key=1 prev=19</code>예요. <a href="concept.md#3-offset-n--뒤-페이지에서-서버는-무엇을-하나">노트 3절</a> · <a href="../mysql-query-tuning/labs/01-explain.md#4-일한-양을-세는-법--handler-카운터">labs/01 4절 — Handler 카운터</a></p>
+
+<!-- ═════════════ 1장 ═════════════ -->
+<h2 id="offset" data-short="OFFSET n"><span class="step">1장</span>3만 페이지째도 2ms일까요?</h2>
+<p>게시판 1의 1페이지(<code>OFFSET 0</code>)는 <span id="off0"></span>ms였어요 <span class="tag real">실측</span>. 사용자가 맨 뒤 페이지 버튼을 누르거나, 크롤러가 <code>?page=29501</code>을 부르면 어떻게 될까요?</p>
+<h3><span class="step">질문</span></h3>
+<p><code>OFFSET 590000</code>이면 서버가 거치는 행은 몇 개일까요?</p>
+<div class="choices" id="p1">
+  <button data-v="20">20행 — 인덱스로 바로 가니까요</button>
+  <button data-v="59">약 59만 행</button>
+  <button data-v="60">60만 행 전부 — 풀 스캔이에요</button>
+</div>
+<p class="readout" id="p1n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+
+<h3><span class="step">장면</span>n을 키워 봐요</h3>
+<figure id="figOff">
+  <div class="actions"><button class="primary" id="offPlay">▶ 끝까지 넘겨 보기</button></div>
+  <div class="seg" id="offN">
+    <button data-v="0" aria-pressed="true">0</button><button data-v="10000">1만</button><button data-v="100000">10만</button><button data-v="300000">30만</button><button data-v="500000">50만</button><button data-v="590000">59만</button>
+  </div>
+  <div id="offSvg"></div>
+  <p class="readout" id="offR"></p>
+  <figcaption>단추의 숫자가 <code>OFFSET n</code>이에요. 읽은 행과 시간은 실험 출력이고, 칸은 그 비율을 그린 것이에요. <span class="tag real">실측 · 예열 뒤 3회</span> <span class="tag fig">그림</span></figcaption>
+</figure>
+
+<div class="reveal" id="r1">
+  <div class="kicker"><code>OFFSET 590000</code>에서 서버가 거친 행 · <code>Handler_read_*</code> <span class="tag real">실측</span></div>
+  <div class="big"><span class="bad">590,020행</span></div>
+  <p data-verdict></p>
+</div>
+
+<p><span class="mark"><code>OFFSET</code>은 "n번째로 바로 가기"가 아니라 "앞에서부터 세며 n개 지나가기"예요.</span> <code>LIMIT</code> · <code>OFFSET</code>은 MySQL 서버 층(SQL 층)이 처리해요. 스토리지 엔진(InnoDB)은 인덱스 순서대로 행을 넘겨줄 뿐, 그게 몇 번째인지 몰라요. 그래서 서버는 행을 하나씩 받아 세다가 n개가 지나야 내보내기 시작해요. B+Tree에는 "n번째 항목"으로 바로 가는 길이 없어요 <span class="tag est" data-conf="높음">추정</span>.</p>
+
+<h3><span class="step">비교</span>같은 10만 행을 버려도</h3>
+<div class="multiples cols-2">
+  <figure>
+    <h3>PK 순서 — <code>ORDER BY id</code></h3>
+    <p class="sub">테이블 띠 자체를 왼쪽(id 1)부터 읽어요. 전체 100만 행이에요.</p>
+    <div id="m1a"></div>
+    <div class="result"><div><strong id="m1aR"></strong>OFFSET 100000 <span class="tag real">실측</span></div></div>
+    <p class="cost"><b>모양</b> — 버릴 행도 테이블에서 바로 읽어요. 따로 가는 길이 없어요.</p>
+  </figure>
+  <figure>
+    <h3>보조 인덱스 순서 — 게시판 1</h3>
+    <p class="sub">인덱스를 오른쪽 끝부터 읽고, 행마다 테이블에 한 번 더 가요.</p>
+    <div id="m1b"></div>
+    <div class="result"><div><strong id="m1bR"></strong>OFFSET 100000 <span class="tag real">실측</span></div></div>
+    <p class="cost"><b>모양</b> — 버릴 행인데도 행 전체를 꺼내러 테이블에 가요. 읽은 행은 둘 다 100,020이에요.</p>
+  </figure>
+</div>
+<p>테이블에 가는 길은 InnoDB 안에서 일어나서 <code>Handler_read_*</code>에 <b>잡히지 않아요</b>. 보조 인덱스 쪽은 테이블에 10만 번 갔는데도 <code>key=1</code>이에요. 그 값은 시간으로 봐요. 같은 10만 행인데 3.6 ~ 3.8배 <span class="tag calc">계산</span> 느렸던 이 차이가 2장의 출발점이에요.</p>
+<p class="small muted">실무에서는 — 페이지 번호에 상한이 있는지 봐요. Spring의 웹 인자 해석기는 음수 page를 0으로, size를 최대 2000으로 막지만 page 상한은 없어요(소스). <a href="concept.md#3-offset-n--뒤-페이지에서-서버는-무엇을-하나">노트 3절</a> · <a href="runbook.md#-offset-n--offset">런북 ②</a></p>
+
+<!-- ═════════════ 2장 ═════════════ -->
+<h2 id="deferred" data-short="지연 조인"><span class="step">2장</span>건너뛰기를 인덱스에서만 하면?</h2>
+<p>1장 보조 인덱스 쪽 그림의 비용 대부분은 <b>버릴 행의 테이블 방문</b>이었어요. 그럼 건너뛰기는 PK만 담긴 인덱스에서 하고, 행 전체는 남은 20개만 읽으면 돼요. 이게 <b>지연 조인</b>(deferred join)이에요. 안쪽 쿼리가 <code>id</code>만 고르면 인덱스만으로 답할 수 있어요. 이렇게 인덱스만으로 답하는 것을 <b>커버링 인덱스</b>라고 해요.</p>
+<pre>SELECT p.* FROM posts p
+  JOIN (SELECT id FROM posts
+        WHERE board_id = 1
+        ORDER BY created_at DESC,
+                 id DESC
+        LIMIT 20 OFFSET n) t
+    ON t.id = p.id
+ ORDER BY p.created_at DESC,
+          p.id DESC;</pre>
+<p>안쪽은 "어느 20개를 고르나"를, 바깥은 조인 결과의 순서를 다시 세워요. 조인 결과의 순서는 보장되지 않아서 바깥 <code>ORDER BY</code>는 지울 수 없어요. <code>id DESC</code>를 왜 붙이는지는 4장에서 봐요.</p>
+<h3><span class="step">질문</span></h3>
+<p><code>OFFSET 590000</code>은 1장의 <span id="off59"></span>ms보다 몇 배 빨라질까요?</p>
+<div class="choices" id="p2">
+  <button data-v="1">거의 그대로</button>
+  <button data-v="5">약 5배</button>
+  <button data-v="2ms">첫 페이지처럼 2ms 근처</button>
+</div>
+<p class="readout" id="p2n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+
+<h3><span class="step">장면</span>선을 걷어 내면</h3>
+<figure id="figDef">
+  <div class="actions"><button class="primary" id="defPlay">▶ 지연 조인으로 바꿔 보기</button></div>
+  <div class="seg" id="defWay">
+    <button data-v="off" aria-pressed="true">OFFSET 그대로</button><button data-v="def">지연 조인</button>
+  </div>
+  <div class="seg" id="defN">
+    <button data-v="100000">10만</button><button data-v="590000" aria-pressed="true">59만</button>
+  </div>
+  <div id="defSvg"></div>
+  <p class="readout" id="defR"></p>
+  <figcaption>지연 조인은 테이블에 20번만 가요(<code>Single-row index lookup on p using PRIMARY</code>, <code>loops=20</code>). 결과 20행은 1장과 순서까지 같았어요. <span class="tag real">실측 · 예열 뒤 3회</span> <span class="tag fig">그림</span></figcaption>
+</figure>
+
+<div class="reveal" id="r2">
+  <div class="kicker"><code>OFFSET 590000</code> · 지연 조인 · 3회 <span class="tag real">실측</span></div>
+  <div class="big"><span class="ok" id="r2big"></span></div>
+  <p data-verdict></p>
+</div>
+
+<p><span class="mark">읽은 행은 그대로 n + 20이에요.</span> 빨간 칸은 그대로고, 선만 사라졌어요. 지연 조인은 건너뛰기를 없애지 않고, 한 행을 건너뛰는 값을 싸게 만들 뿐이에요. 그래서 시간은 여전히 n에 비례해요. 59만 행을 넘기는 데 0.16초면, 600만 행 게시판에서는 1초대예요 <span class="tag calc">계산 · 비례</span>.</p>
+<p class="small muted">실무에서는 — 쿼리만 바꾸면 되고 화면의 페이지 번호를 그대로 둘 수 있어요. 대신 갈 수 있는 페이지 수에 상한을 같이 둬요. <a href="concept.md#4-지연-조인--건너뛰기를-인덱스에서">노트 4절</a> · <a href="runbook.md#-지연-조인--deferred">런북 ③</a></p>
+
+<details>
+  <summary>PK 순서도 약 1.9배 빨라졌어요 — 옮겨 적는 칸 수</summary>
+  <p>PK 순서(1장 왼쪽)는 테이블 방문이 원래 없는데도 지연 조인으로 <span id="pkDef"></span>가 됐어요 <span class="tag real">실측</span>. 같은 실행에서 99만 20행을 PK 순서로 읽는 쿼리의 <code>SELECT</code> 목록만 바꿔 쟀어요. 읽은 행은 모두 같아요.</p>
+  <div id="selBars"></div>
+  <p>칸 수에 따라 시간이 늘었어요. 150자 <code>content</code> 하나보다 숫자 · 시각 세 칸이 비쌌어요. 바이트 수보다 <b>칸 수</b>가 컸던 거예요. InnoDB가 버릴 행에서도 요청받은 칸을 하나씩 서버 층 형식으로 옮겨 적기 때문으로 봐요 <span class="tag est">추정 · 소스는 보지 않음</span>.</p>
+  <p>테이블이 버퍼 풀보다 크면 이득은 더 커져요. 버퍼 풀을 32MB(테이블의 약 1/7)로 줄인 별도 서버에서 <code>OFFSET 590000</code>은 2.1 ~ 3.0초, 지연 조인은 165 ~ 177ms였어요 <span class="tag real">검토 실측</span>. 건너뛰는 인덱스는 작아서 버퍼 풀에 남기 때문으로 봐요.</p>
+  <p><code>WHERE p.id IN (SELECT … LIMIT 20)</code>이 더 짧아 보이지만 MySQL은 받지 않아요.</p>
+  <pre class="err">ERROR 1235 (42000): This version of MySQL doesn't yet support 'LIMIT &amp; IN/ALL/ANY/SOME subquery'</pre>
+</details>
+
+<!-- ═════════════ 3장 ═════════════ -->
+<h2 id="keyset" data-short="keyset"><span class="step">3장</span>앞 페이지 마지막 글 다음부터 읽으면?</h2>
+<p>건너뛰기를 아예 없애려면 질문을 바꿔요. "앞에서 n개를 지나간 다음 20개"가 아니라 <b>"앞 페이지 마지막 글보다 뒤에 오는 20개"</b>를 물어요. 앞 페이지 마지막 행의 정렬 키 값(<b>커서</b>)을 다음 요청에 실어 보내요. 이것을 <b>keyset 페이징</b>이라고 해요.</p>
+<p>커서는 <code>(created_at, id)</code> 둘이에요. 같은 뜻의 조건을 세 꼴로 써요. 모두 앞에 <code>board_id = 1 AND</code>, 뒤에 <code>ORDER BY created_at DESC, id DESC LIMIT 20</code>이 붙어요.</p>
+<pre>-- A: 행 생성자(괄호로 묶어 한 번에 비교)
+(created_at, id) &lt; (?, ?)
+-- B: OR로 풀어 쓴 꼴
+created_at &lt; ?
+  OR (created_at = ? AND id &lt; ?)
+-- C: B 앞에 범위 조건을 하나 더
+created_at &lt;= ?
+  AND (created_at &lt; ? OR id &lt; ?)</pre>
+<p><code>(a, b) &lt; (x, y)</code>는 "a &lt; x이거나, a = x이면서 b &lt; y"라는 뜻이에요. 세 꼴은 같은 행을 골라요.</p>
+<h3><span class="step">질문</span></h3>
+<p><code>OFFSET 590000</code> 자리의 커서로 세 꼴을 돌려요. 1 ~ 2ms에 끝나는 것은?</p>
+<div class="choices" id="p3">
+  <button data-v="abc">셋 다 — 같은 뜻이니까요</button>
+  <button data-v="bc">B · C만</button>
+  <button data-v="a">A만 — 가장 짧으니까요</button>
+</div>
+<p class="readout" id="p3n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+
+<h3><span class="step">장면</span>꼴만 바꿔 봐요</h3>
+<figure id="figKs">
+  <div class="actions"><button class="primary" id="ksPlay">▶ 59만 자리에서 셋 다</button></div>
+  <div class="seg" id="ksForm">
+    <button data-v="A" aria-pressed="true">A 행 생성자</button><button data-v="B">B OR 꼴</button><button data-v="C">C 범위 + OR</button>
+  </div>
+  <div class="seg" id="ksN">
+    <button data-v="10000">1만</button><button data-v="100000">10만</button><button data-v="500000">50만</button><button data-v="590000" aria-pressed="true">59만</button>
+  </div>
+  <div id="ksSvg"></div>
+  <p class="readout" id="ksR"></p>
+  <figcaption>단추의 숫자는 커서가 가리키는 자리(<code>OFFSET n</code>과 같은 자리)예요. 세 꼴 모두 <code>OFFSET n</code>과 같은 20행을 순서까지 돌려줬어요. <span class="tag real">실측 · 예열 뒤 3회</span> <span class="tag fig">그림</span></figcaption>
+</figure>
+
+<div class="reveal" id="r3">
+  <div class="kicker">같은 59만 자리, 같은 20행 · 거친 행 <span class="tag real">실측</span></div>
+  <div class="big"><span class="ok">20</span> 대 <span class="bad">590,020</span>행</div>
+  <p data-verdict></p>
+</div>
+
+<p>A는 계획의 <code>type</code>이 <code>ref</code>였어요. 인덱스는 <code>board_id = 1</code>까지만 쓰고, 최신 글부터 거꾸로 읽으며 한 행씩 조건을 걸렀어요(<code>Using where</code>). B · C는 <code>range</code>로 커서 자리를 바로 찾았어요. 인덱스 앞 열까지 넣은 <code>(board_id, created_at, id) &lt; (1, ?, ?)</code>도 여전히 <code>ref</code>였어요. 행 생성자를 손보지 말고 OR 꼴로 써요. MySQL 8.0 문서도 OR로 풀어 쓰라고 권해요 <span class="tag lit">문헌 · Row Constructor Expression Optimization</span>.</p>
+
+<h3><span class="step">비교</span>커서에서 id를 빼면</h3>
+<p>커서가 <b>같은 초 묶음의 중간</b>에 걸린 자리예요(게시판 1의 <code>OFFSET 100000</code>, 커서 id 833339). 같은 초에 글이 다섯 개 있어요.</p>
+<div class="multiples cols-2">
+  <figure>
+    <h3>B — <code>(created_at, id)</code> 커서</h3>
+    <p class="sub">같은 초의 남은 글(333 · 332 · 331)부터 이어서 읽어요.</p>
+    <div id="m3a"></div>
+    <div class="result"><div><strong>같다</strong>OFFSET과 20행 비교 <span class="tag real">실측</span></div></div>
+    <p class="cost"><b>모양</b> — <code>range</code>, 20행만 거쳐요.</p>
+  </figure>
+  <figure>
+    <h3>W — <code>created_at &lt; ?</code>만</h3>
+    <p class="sub">"그 초보다 이전"만 물어서 다음 초로 건너뛰어요.</p>
+    <div id="m3b"></div>
+    <div class="result"><div><strong class="bad">3행 빠짐</strong>OFFSET과 20행 비교 <span class="tag real">실측</span></div></div>
+    <p class="cost"><b>대가</b> — 이것도 <code>range</code>라 빨라요. <code>EXPLAIN</code>만 보면 통과해요.</p>
+  </figure>
+</div>
+<p><span class="mark">빠른지는 <code>type</code>으로, 맞는지는 같은 자리의 <code>OFFSET</code> 결과와 순서까지 비교해서 봐요.</span> 커서가 같은 초 묶음 중간에 걸린 자리에서 봐야 W 같은 꼴이 걸려요.</p>
+<p><b>keyset으로 못 하는 것</b>도 있어요. keyset은 "다음 · 이전"만 알아요. 37페이지로 바로 가려면 36페이지의 마지막 행을 알아야 하는데, 그걸 알려면 앞을 다 읽어야 해요. 그래서 페이지 번호 줄과 "마지막 페이지" 버튼을 둘 수 없어요. 무한 스크롤 · "더 보기" · 피드 · 내보내기 배치처럼 순서대로만 넘기는 화면에 맞아요.</p>
+<details>
+  <summary>커서를 API로 넘길 때 · 필터가 인덱스와 안 맞을 때</summary>
+  <ul>
+    <li>커서는 서버가 만든 <b>불투명한 문자열 하나</b>로 응답에 실어요(값을 JSON으로 묶어 Base64URL로). 안에 <code>created_at</code> · <code>id</code>와 함께 정렬 · 필터를 넣고, 다음 요청에서 정렬 · 필터가 다르면 거절해요.</li>
+    <li>시각은 DB 값 그대로(마이크로초까지) 넣어요. 마이크로초가 다른 5행으로 재 보니, 밀리초로 잘린 커서는 다음 페이지가 0행, 반올림한 커서는 이미 본 행을 다시 줬어요 <span class="tag real">검토 실측</span>. 이 노트의 데이터는 마이크로초가 0이라 드러나지 않아요.</li>
+    <li><code>board_id IN (1, 2)</code>처럼 정렬 순서로 읽을 수 없는 필터가 붙으면 OR 꼴이어도 커서 아래를 다 읽어 정렬해요. 0.6초였어요 <span class="tag real">검토 실측</span>. <code>EXPLAIN</code>에 <code>Using filesort</code>가 있으면 keyset의 이득이 없어요.</li>
+    <li>PK 순서의 keyset(<code>WHERE id &gt; ? ORDER BY id LIMIT 20</code>)은 어느 자리든 <code>next=19</code>, <span id="pkKs"></span>ms였어요 <span class="tag real">실측</span>.</li>
+    <li>이 데이터는 id 순서 = 시간 순서라 <code>created_at &lt;= ? AND id &lt; ?</code>처럼 틀린 조건도 같은 20행을 줬어요 <span class="tag real">검토 실측</span>. 이관한 글처럼 순서가 어긋나는 행이 있으면 빠져요. B · C 꼴 그대로 써요.</li>
+  </ul>
+  <p><a href="concept.md#5-keyset--건너뛰지-않고-이어서-읽기">노트 5절</a> · <a href="runbook.md#-keyset--keyset">런북 ④</a></p>
+</details>
+
+<!-- ═════════════ 4장 ═════════════ -->
+<h2 id="ties" data-short="동률과 중복"><span class="step">4장</span>게시판을 둘 고르면 페이지가 겹칠까요?</h2>
+<p>이번에는 같은 값이 많은 열(<code>created_at</code>)로<b>만</b> 정렬해요. 이 데이터는 1초에 10행씩 시각이 같아요. 게시판 1만 보면 같은 초에 5 ~ 8행이에요. 일괄 이관이나 배치로 들어온 글이 같은 초를 갖는 경우를 흉내 냈어요. 앞 1,000행을 페이지로 넘기며 id를 모아요.</p>
+<pre>SELECT * FROM posts
+ WHERE board_id IN (:ids)
+ ORDER BY created_at DESC
+ LIMIT 20 OFFSET k;</pre>
+<p>"여러 게시판 모아 보기", "구독한 카테고리", <code>status IN ('OPEN', 'PENDING')</code> 같은 목록이 이 꼴이에요.</p>
+<h3><span class="step">질문</span></h3>
+<p><code>IN (1)</code>은 size 10 · 20 · 50 모두 중복이 0개였어요. 같은 코드에 <code>(1, 2)</code>를 넘겨 size 20으로 50페이지 넘기면 중복은?</p>
+<div class="choices" id="p4">
+  <button data-v="0">0개 — 같은 코드니까요</button>
+  <button data-v="10">1 ~ 10개</button>
+  <button data-v="20">20개 넘게</button>
+</div>
+<p class="readout" id="p4n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+
+<h3><span class="step">장면</span>16페이지와 17페이지 사이</h3>
+<figure id="figTie">
+  <div class="seg" id="tieSeg">
+    <button data-v="in1" aria-pressed="true">IN (1)</button><button data-v="in12">IN (1, 2)</button><button data-v="id">IN (1, 2) + id</button>
+  </div>
+  <div id="tieSvg"></div>
+  <p class="readout" id="tieR"></p>
+  <figcaption>a ~ f는 작성 시각이 같은 글 여섯 개예요. 실제 중복도 16 · 17페이지에서 났어요(id 999647). 묶음 안의 순서는 그림으로 꾸민 예예요. <span class="tag fig">그림</span></figcaption>
+</figure>
+
+<div class="reveal" id="r4">
+  <div class="kicker"><code>IN (1, 2)</code> · size 20 · 앞 1,000행에서 중복(누락도 같은 수) <span class="tag real">실측</span></div>
+  <div class="big"><span class="bad">27개</span></div>
+  <p data-verdict></p>
+</div>
+
+<p>값이 하나면 옵티마이저가 <code>=</code>로 바꿔 인덱스를 거꾸로 읽어요(<code>ref</code>). 같은 초 안에서도 늘 인덱스 순서(id 역순)라 겹치지 않아요. 값이 둘이면 두 게시판의 범위를 정렬 순서로 이어 읽을 수 없어 서버가 따로 정렬해요(<code>Using filesort</code>). <span class="mark"><code>ORDER BY</code> 값이 같은 행은 아무 순서로나 나와도 돼요.</span> 계획에 따라, <code>LIMIT</code>에 따라 달라질 수 있어요 <span class="tag lit">문헌 · LIMIT Query Optimization</span>.</p>
+<p>같은 페이지를 두 번 요청하면 10페이지 모두 같은 순서였어요 <span class="tag real">실측</span>. 그래서 새로 고침으로는 재현이 안 돼요. 같은 초 안의 순서는 <code>OFFSET + LIMIT</code>이 바뀔 때 달라졌어요.</p>
+
+<h3><span class="step">비교</span>경계가 묶음을 자를 때만</h3>
+<p>게시판 조건 없이 전체를 같은 쿼리로 넘겼어요. 정렬 계획인 것은 같아요. 1초에 정확히 10행이에요.</p>
+<div class="multiples cols-2">
+  <figure>
+    <h3>size 20</h3>
+    <p class="sub">경계가 늘 묶음과 묶음 사이에 떨어져요.</p>
+    <div id="m4a"></div>
+    <div class="result"><div><strong>0개</strong>중복 <span class="tag real">실측</span></div></div>
+    <p class="cost"><b>모양</b> — 데이터의 우연이에요. 멀쩡해 보여도 규칙이 지켜진 게 아니에요.</p>
+  </figure>
+  <figure>
+    <h3>size 25</h3>
+    <p class="sub">경계가 묶음 한가운데를 잘라요(×).</p>
+    <div id="m4b"></div>
+    <div class="result"><div><strong class="bad">30개</strong>중복 <span class="tag real">실측</span></div></div>
+    <p class="cost"><b>처방</b> — <code>ORDER BY</code>에 <code>, id DESC</code>를 더하면 size 25도 0개였어요.</p>
+  </figure>
+</div>
+<p><b>페이징하는 <code>ORDER BY</code>의 마지막에는 유일한 열을 둬요.</b> InnoDB 보조 인덱스는 끝에 PK를 품고 있어서, <code>(board_id, created_at)</code> 인덱스로 <code>ORDER BY created_at DESC, id DESC</code>도 정렬 없이 읽혀요. 지금 인덱스 순서로 읽혀 멀쩡한 쿼리도, 필터 값이 늘거나 계획이 바뀌는 날 위처럼 돼요.</p>
+<p class="small muted">실무에서는 — <code>Sort.by("createdAt")</code> · <code>IN (:ids)</code> · <code>&lt;foreach&gt;</code>로 고른 목록에 페이징이 붙으면 "정렬 키가 유일한가?"를 물어요. Spring Data라면 <code>Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id"))</code>로 써요.</p>
+<details>
+  <summary>size마다 · 정렬 방법마다 달라요</summary>
+  <p>같은 <code>IN (1, 2)</code>에서 size 10 · 20 · 50의 중복은 <span id="tieSizes"></span>개였어요 <span class="tag real">실측</span>. 옵티마이저 트레이스로 정렬 방법을 보면, 앞 몇 페이지(<code>OFFSET + LIMIT</code> 100까지)는 상위 몇 개만 담는 우선순위 큐로, 그 뒤는 정렬 버퍼에 107행씩 정렬해 디스크에 쓴 조각 733개를 합쳐서 골랐어요. 16 · 17페이지 중복은 큐가 아닌 쪽에서 났어요.</p>
+  <pre>OFFSET+LIMIT  우선순위 큐  조각
+40            골랐다       0
+100           골랐다       0
+120           안 골랐다    733
+1000          안 골랐다    733</pre>
+  <p>왜 그 순서가 되는지는 정렬 구현의 몫이고, 문서는 보장하지 않아요. 이 노트도 조각 병합 안의 순서가 왜 그렇게 되는지는 닫지 못했어요. <a href="concept.md#6-정렬-키가-유일하지-않으면">노트 6절</a> · <a href="runbook.md#-동률과-중복--ties">런북 ⑤</a></p>
+</details>
+
+<!-- ═════════════ 5장 ═════════════ -->
+<h2 id="shift" data-short="넘기는 사이 새 글"><span class="step">5장</span>넘기는 사이에 글이 들어오면?</h2>
+<p>4장은 데이터가 그대로일 때의 사고예요. 이번에는 정렬을 <code>(created_at DESC, id DESC)</code>로 고정하고, 사용자 A가 1페이지(20행)를 본 뒤 <b>다른 연결 B</b>가 게시판 1에 새 글 3개를 쓰거나 A가 본 글 하나를 지워요. 그다음 A가 2페이지를 읽어요.</p>
+<h3><span class="step">질문</span></h3>
+<p><code>OFFSET 20</code> 방식에서, 새 글 3개가 들어온 뒤 2페이지 맨 앞 3개는 무엇일까요?</p>
+<div class="choices" id="p5">
+  <button data-v="same">원래 2페이지 그대로예요</button>
+  <button data-v="again">1페이지 끝 3개가 또 나와요</button>
+  <button data-v="new">새 글 3개예요</button>
+</div>
+<p class="readout" id="p5n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+
+<h3><span class="step">장면</span>B가 쓰고 지운 뒤 A의 2페이지</h3>
+<figure id="figShift">
+  <div class="seg" id="shEv">
+    <button data-v="none" aria-pressed="true">아무 일 없음</button><button data-v="ins">새 글 3개</button><button data-v="del">1페이지 글 삭제</button>
+  </div>
+  <div class="seg" id="shWay">
+    <button data-v="off" aria-pressed="true">OFFSET 20</button><button data-v="ks">keyset</button>
+  </div>
+  <div id="shSvg"></div>
+  <p class="readout" id="shR"></p>
+  <figcaption>칸 아래 숫자는 id 끝 두 자리예요(999973 → 73). 숫자가 없는 칸은 출력에 찍히지 않은 글이에요. 지운 글은 1페이지 5번째 글(999996)이에요. <span class="tag real">실측</span> <span class="tag fig">그림</span></figcaption>
+</figure>
+
+<div class="reveal" id="r5">
+  <div class="kicker"><code>OFFSET 20</code> · 새 글 3개 뒤의 2페이지 맨 앞 <span class="tag real">실측</span></div>
+  <div class="big"><span class="bad">3개 중복</span></div>
+  <p data-verdict></p>
+</div>
+
+<p><b>keyset</b>은 세 경우 모두 원래 2페이지와 같았어요. 커서는 "몇 번째"가 아니라 "이 값보다 뒤"라서 앞쪽의 쓰기 · 지우기에 밀리지 않아요. 커서로 쓴 행(999971) 자체를 지워도 값 비교라 그대로였어요 <span class="tag real">실측</span>. 대신 새 글 3개는 A가 처음부터 다시 읽기 전까지 보이지 않아요. 피드에서는 보통 그게 맞아요.</p>
+<p class="small muted">실무에서는 — 화면의 중복은 사용자가 참을 만해요. 사고는 <b>전체를 훑는 배치</b>에서 나요. <code>OFFSET</code>으로 1,000행씩 넘기며 처리하는 동안 앞쪽 행이 지워지면 몇 행을 건너뛰어요. 배치는 <code>WHERE id &gt; ? ORDER BY id LIMIT 1000</code>으로 넘겨요. <a href="concept.md#7-넘기는-사이에-글이-들어오면">노트 7절</a> · <a href="runbook.md#-넘기는-사이의-쓰기--shift">런북 ⑥</a></p>
+
+<!-- ═════════════ 6장 ═════════════ -->
+<h2 id="count" data-short="COUNT · Page · Slice"><span class="step">6장</span>전체 건수는 얼마나 비쌀까요?</h2>
+<p>페이지 번호 줄을 그리려면 전체 건수가 필요해요. Spring Data JPA의 <code>Page&lt;T&gt;</code>는 목록과 함께 전체 건수 · 전체 페이지 수를 줘요. <code>Slice&lt;T&gt;</code>는 목록과 "다음 페이지가 있나"(<code>hasNext()</code>)만 줘요.</p>
+<pre>SELECT COUNT(*) FROM posts
+ WHERE board_id = 1;</pre>
+<h3><span class="step">질문</span></h3>
+<p>게시판 1(60만 행)에서 <code>COUNT(*)</code>는 목록 1페이지보다 몇 배 느릴까요?</p>
+<div class="choices" id="p6">
+  <button data-v="1">비슷해요 — 인덱스만 읽으니까요</button>
+  <button data-v="5">약 5배</button>
+  <button data-v="50">50배 넘게</button>
+</div>
+<p class="readout" id="p6n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+
+<h3><span class="step">장면</span>목록 · 건수 · 상한까지만 세기</h3>
+<figure id="figCnt">
+  <div class="seg" id="cntSeg">
+    <button data-v="list" aria-pressed="true">목록 1페이지</button><button data-v="count">COUNT(*)</button><button data-v="cap">10,001까지만</button>
+  </div>
+  <div id="cntSvg"></div>
+  <p class="readout" id="cntR"></p>
+  <figcaption>파란 칸은 센 행이에요. 건수는 인덱스만으로 답해서(<code>Using index</code>) 테이블에 가지 않아요. <span class="tag real">실측 · 예열 뒤 3회</span> <span class="tag fig">그림</span></figcaption>
+</figure>
+
+<div class="reveal" id="r6">
+  <div class="kicker">게시판 1 · <code>COUNT(*)</code> ÷ 목록 1페이지 <span class="tag calc">계산 · 실측에서</span></div>
+  <div class="big"><span class="bad" id="r6big"></span></div>
+  <p data-verdict></p>
+</div>
+
+<p>목록 1페이지는 게시판 크기와 상관없이 2ms 안팎인데, 건수는 행 수에 비례했어요. InnoDB는 트랜잭션마다 보이는 행이 달라서(MVCC) 행 수를 따로 들고 있지 않아요. 그래서 <code>COUNT(*)</code>는 매번 세요 <span class="tag lit">문헌 · MySQL 문서</span>. 화면에 "10,000+"까지만 그리면 된다면 그만큼만 세요.</p>
+
+<h3><span class="step">비교</span><code>Page</code>와 <code>Slice</code></h3>
+<p>반환 타입만 다른 리포지토리 메서드 둘을 부르고, 서버가 받은 SQL을 general log로 봤어요. 정렬은 <code>createdAt DESC, id DESC</code>예요.</p>
+<div class="multiples cols-2">
+  <figure>
+    <h3><code>Page&lt;Post&gt;</code></h3>
+    <p class="sub">목록 <code>limit 20</code> + <code>select count(…)</code>, SELECT 2개</p>
+    <div id="m6a"></div>
+    <div class="result"><div><strong id="m6aR"></strong>첫 페이지, 호출 한 번 <span class="tag real">실측</span></div></div>
+    <p class="cost"><b>대가</b> — 꽉 찬 페이지는 매번 count를 보내요. 건너뛰는 것은 덜 찬 페이지(전체가 한 페이지도 안 되는 첫 페이지, 또는 마지막 페이지)뿐이에요.</p>
+  </figure>
+  <figure>
+    <h3><code>Slice&lt;Post&gt;</code></h3>
+    <p class="sub">목록 <code>limit 21</code>만, SELECT 1개. 21번째가 오면 다음이 있어요</p>
+    <div id="m6b"></div>
+    <div class="result"><div><strong id="m6bR"></strong>첫 페이지, 호출 한 번 <span class="tag real">실측</span></div></div>
+    <p class="cost"><b>대가</b> — count만 없애요. 여전히 <code>OFFSET</code>이라 25000페이지에서 <span id="slice25k"></span>ms였고, 넘기는 사이 새 글이 들어오면 5장처럼 겹쳐요.</p>
+  </figure>
+</div>
+<p><b>고르는 법.</b> 새 글이 자주 들어오는 피드 · 무한 스크롤 · 알림은 keyset(3장)으로 읽고, 응답 꼴만 <code>Slice</code>처럼 "목록 + 다음이 있나"로 만들어요(<code>size + 1</code>개를 달라고 해서). 검색 · 관리자 목록처럼 페이지 번호가 필요하면 <code>Page</code>를 쓰되, 갈 수 있는 페이지에 상한을 두고(예: 100페이지까지) 큰 결과의 count는 상한까지만 세요.</p>
+<details>
+  <summary>서버가 받은 SQL · count를 건너뛰는 규칙</summary>
+  <pre>-- Page: findByBoardId(1, of(0, 20))
+select … from posts p1_0
+ where p1_0.board_id=1
+ order by p1_0.created_at desc,
+          p1_0.id desc limit 20
+select count(p1_0.id)
+  from posts p1_0
+ where p1_0.board_id=1
+-- Slice: findSliceByBoardId(…)
+select … order by … limit 21</pre>
+  <p>Spring Data Commons 3.5.12의 <code>PageableExecutionUtils.getPage</code>는 내용이 size보다 적으면 전체 건수를 계산할 수 있으니 count를 건너뛰어요. 첫 페이지면 내용 수가, 뒤 페이지면 <code>offset + 내용 수</code>가 전체 건수예요. 끝을 넘어 내용이 0행인 뒤 페이지는 계산할 수 없어 count를 보내요(1,000행 게시판의 <code>of(60, 20)</code>) <span class="tag real">실측 · 소스</span>.</p>
+  <p>상한 count는 <code>SELECT COUNT(*) FROM (SELECT 1 FROM posts WHERE board_id = 1 LIMIT 10001) t</code>예요. 결과가 10001이면 "10,000+"를 그리고, 페이지 번호는 500페이지(size 20)까지만 그려요. <a href="concept.md#8-전체-건수--count--page--slice">노트 8절</a> · <a href="runbook.md#-count--count">런북 ⑦</a> · <a href="runbook.md#-page와-slice--spring">런북 ⑧</a></p>
+</details>
+
+<!-- ═════════════ 정리 ═════════════ -->
+<h2 id="wrap" data-short="정리"><span class="step">정리</span>이제 할 수 있는 것</h2>
+<ul class="take">
+  <li><b><code>OFFSET n</code>은 n + 20행을 거쳐요.</b> 앞에서부터 세며 지나가요. 뒤 페이지의 시간은 n에 비례해요.</li>
+  <li><b>지연 조인은 테이블 방문만 20번으로 줄여요.</b> 거친 행은 그대로라 뒤로 갈수록 여전히 느려져요.</li>
+  <li><b>keyset은 커서 자리로 바로 가요.</b> 단, MySQL에서 행 생성자 <code>(a, b) &lt; (?, ?)</code>는 <code>ref</code>로 OFFSET만큼 읽어요. OR 꼴로 쓰고 <code>type</code>이 <code>range</code>인지 봐요.</li>
+  <li><b>정렬 키 마지막에는 유일한 열(<code>id</code>)을 둬요.</b> 동률 묶음이 페이지 경계에 걸치면 겹치고 빠져요. <code>IN</code>의 값 개수만 바뀌어도 그래요.</li>
+  <li><b>넘기는 사이의 쓰기 · 지우기에 <code>OFFSET</code>은 밀리고, keyset은 안 밀려요.</b> 전체를 훑는 배치는 <code>WHERE id &gt; ?</code>로 넘겨요.</li>
+  <li><b><code>Page</code>는 SELECT 2개, <code>Slice</code>는 1개예요.</b> 큰 게시판에서는 count가 목록보다 비싸요. <code>Slice</code>도 <code>OFFSET</code>이에요.</li>
+</ul>
+<p>PR에서 이런 코드를 보면 물어봐요.</p>
+<table>
+  <thead><tr><th>코드</th><th>물어볼 것</th></tr></thead>
+  <tbody>
+    <tr><td>게시판 · 검색 목록의 <code>OFFSET</code> 페이징</td><td>페이지 번호에 상한이 있나요?(1장)</td></tr>
+    <tr><td><code>ORDER BY created_at DESC LIMIT ? OFFSET ?</code> · <code>Sort.by("createdAt")</code></td><td>정렬 키가 유일한가요? <code>, id DESC</code>를 더했나요?(4장)</td></tr>
+    <tr><td><code>IN (:ids)</code> · <code>&lt;foreach&gt;</code>로 고른 목록 + 페이징</td><td>값이 둘 이상이면 정렬(filesort)로 바뀌어요. 정렬 키가 유일한가요?(4장)</td></tr>
+    <tr><td>keyset 커서 조건 <code>(a, b) &lt; (?, ?)</code></td><td><code>EXPLAIN</code>의 <code>type</code>이 <code>range</code>인가요? <code>ref</code>면 OFFSET만큼 읽어요(3장)</td></tr>
+    <tr><td>커서에 <code>created_at</code>만 담음</td><td>같은 시각의 글이 빠져요. 서버가 만든 불투명 커서에 <code>id</code>까지 담나요?(3장)</td></tr>
+    <tr><td>피드 · 무한 스크롤에 <code>Slice</code></td><td>count만 없앨 뿐 <code>OFFSET</code>이라 새 글이 들어오면 겹쳐요. keyset으로 되나요?(5 · 6장)</td></tr>
+    <tr><td>큰 테이블의 <code>Page&lt;T&gt;</code></td><td>전체 건수가 꼭 필요한가요? 상한 count는요?(6장)</td></tr>
+    <tr><td>전체를 훑는 배치가 <code>OFFSET</code>으로 넘김</td><td>도는 동안 행이 지워지면 건너뛰어요. <code>WHERE id &gt; ?</code>로 넘기나요?(5장)</td></tr>
+  </tbody>
+</table>
+<p>손으로 해 볼 체크리스트와 PR 질문 전체는 <a href="concept.md#9-할-수-있다--pr에서-물어볼-것">노트 9절</a>, 지금은 건너뛰어도 되는 것은 <a href="concept.md#10-핵심-정리--지금은-건너뛰어도-되는-것">노트 10절</a>에 있어요.</p>
+<details><summary>실측 원본 표</summary>
+  <div id="rawTables"></div>
+</details>
+<details><summary>그림이 보여 주는 것과 안 보여 주는 것</summary>
+  <ul>
+    <li>이 페이지에는 시뮬레이션 모형이 없어요. 띠 그림은 <b>어느 칸을 거치고, 어느 칸을 돌려주고, 테이블에 몇 번 가는지</b>의 비율만 보여 줘요. 칸 수 · 선 수는 정확한 행 수가 아니에요. 테이블로 가는 선은 칸마다 하나로 줄여 그렸어요.</li>
+    <li>읽은 행 · 시간 · 계획 · 중복 수 · id는 실험 출력 그대로예요. 4장 그림의 a ~ f 순서는 꾸민 예이고, 같은 초 안의 실제 순서는 런북의 <code>LIMIT</code> 비교에 있어요.</li>
+    <li>게시판 1의 글은 id 전체에 고르게 흩어져 있어서(<code>(id × 7919) % 1000</code>로 나눔), 인덱스 칸과 테이블 칸을 거의 위아래로 이었어요.</li>
+    <li>앱과 MySQL이 같은 맥 안에 있고, 테이블 전체(약 240MB)가 버퍼 풀에 들어 있어요. 시간은 디스크가 아니라 거친 행 수를 반영해요. 실제 서버에서는 쿼리마다 네트워크 시간이 더해져요.</li>
+    <li>"검토 실측"은 노트를 검토하며 따로 잰 값이에요(버퍼 풀 32MB 서버, 커서 시각 잘림, keyset + <code>IN</code>). 이 레포의 시나리오로 다시 돌릴 수 있는 것은 아니에요.</li>
+    <li>확인하지 못한 것 — 옵티마이저가 통계로 계획을 바꾸는 경우, 정렬 조각 병합에서 순서가 바뀌는 이유, 뒤 페이지 요청 여럿이 한꺼번에 올 때 다른 요청이 얼마나 느려지는지. <a href="review.md">검토 기록</a></li>
+  </ul>
+</details>
+<div class="links"><a class="chip" href="concept.md">노트 본문</a><a class="chip" href="runbook.md">런북 · 원본 출력</a><a class="chip" href="review.md">검토 기록</a><a class="chip" href="../mysql-query-tuning/visual.html">이전 — MySQL 쿼리 튜닝</a><a class="chip" href="../ddl/visual.html">다음 — DDL</a></div>
+
+</main>
+<script src="../../visual-kit/kit.js"></script>
+<script>
+'use strict';
+// ───────── 실측 숫자 (SPEC 6절) — concept.md · runbook.md 와 대조. 시간은 예열 1회 뒤 3회 그대로 ─────────
+const M = {
+  env: 'MacBook Pro 2018 · Docker · MySQL 8.0.46 · 버퍼 풀 512MB · posts 100만 행(게시판 1 = 60만) · Spring Data JPA 3.5.12 · 2026-12-25',
+  // runbook ② (2) 게시판 1, ORDER BY created_at DESC — n: [ms 3회]
+  off2: { 0: '1.3 / 1.9 / 1.5', 10000: '14.5 / 14.5 / 14.1', 100000: '133 / 130 / 131', 300000: '440 / 428 / 433', 500000: '775 / 801 / 776', 590000: '976 / 957 / 956' },
+  // runbook ② (1) ORDER BY id
+  off1: { 0: '2.8 / 2.3 / 2.1', 10000: '5.2 / 5.1 / 5.0', 100000: '36.3 / 35.3 / 35.6', 500000: '168 / 189 / 169', 990000: '328 / 330 / 336' },
+  // runbook ③ (1) 지연 조인, 보조 인덱스 순서
+  def1: { 0: '2.5 / 2.2 / 2.0', 10000: '5.2 / 4.6 / 4.6', 100000: '29.2 / 29.6 / 30.4', 300000: '84.0 / 83.9 / 84.7', 500000: '139 / 139 / 141', 590000: '163 / 163 / 163' },
+  // runbook ③ (2) 지연 조인, PK 순서
+  def2: { 0: '1.6 / 1.5 / 1.5', 10000: '3.1 / 3.2 / 3.0', 100000: '19.7 / 19.2 / 19.1', 500000: '87.6 / 90.6 / 87.5', 990000: '177 / 166 / 164' },
+  // runbook ③ (3) PK 순서 99만 20행, SELECT 목록만
+  sel: [['*', '324 / 328 / 327'], ['id', '173 / 167 / 207'], ['id, content', '212 / 211 / 213'], ['id, title, content', '235 / 238 / 237'], ['id, board_id, author_id, created_at', '270 / 269 / 268']],
+  // runbook ④ n 자리마다
+  ks: {
+    10000: { A: '15.9 / 15.4 / 15.0', B: '2.4 / 1.6 / 1.7', C: '1.6 / 1.6 / 1.5' },
+    100000: { A: '135 / 137 / 135', B: '1.8 / 1.6 / 1.4', C: '1.4 / 1.3 / 1.3' },
+    500000: { A: '798 / 795 / 801', B: '1.4 / 1.2 / 1.2', C: '1.2 / 1.2 / 1.3' },
+    590000: { A: '987 / 1009 / 1000', B: '1.4 / 1.3 / 1.3', C: '1.3 / 1.2 / 1.2' },
+  },
+  ksPlan: { A: 'ref', B: 'range', C: 'range' },
+  pkKs: ['1.0 / 1.0 / 1.0', '1.4 / 1.5 / 1.1', '1.4 / 1.5 / 1.2', '1.6 / 1.2 / 1.1'],   // runbook ④ PK keyset 1만 · 10만 · 50만 · 99만
+  // runbook ⑤ 중복 · 누락 (앞 1000행)
+  ties: [['IN (1), created_at 만', 10, 0, 0], ['IN (1), created_at 만', 20, 0, 0], ['IN (1), created_at 만', 50, 0, 0],
+    ['IN (1, 2), created_at 만', 10, 41, 41], ['IN (1, 2), created_at 만', 20, 27, 27], ['IN (1, 2), created_at 만', 50, 12, 12],
+    ['IN (1, 2), + id', 20, 0, 0], ['전체, created_at 만', 20, 0, 0], ['전체, created_at 만', 25, 30, 30], ['전체, + id', 25, 0, 0]],
+  // runbook ⑥ shift — 게시판 1, (created_at DESC, id DESC)
+  shift: {
+    page1End: [999973, 999972, 999971],
+    page2: [999970, 999969, 999968, 999962, 999961],
+    offIns: [999973, 999972, 999971, 999970, 999969],
+    offDel: [999969, 999968, 999962, 999961, 999960],
+    deleted: 999996,
+  },
+  // runbook ⑦ 게시판(행 수): [목록 ms, 건수 ms]
+  count: [[5, 1000, '2.8 / 2.6 / 2.1', '1.3 / 1.4 / 1.4'], [4, 9000, '2.5 / 2.4 / 1.9', '2.8 / 2.8 / 2.5'], [3, 90000, '1.7 / 1.8 / 1.6', '15.7 / 15.5 / 15.6'],
+    [2, 300000, '1.9 / 1.8 / 1.7', '49.1 / 48.8 / 50.7'], [1, 600000, '1.7 / 1.6 / 1.4', '98.8 / 100 / 95.9']],
+  countAll: '160 / 144 / 141',
+  cap: { 1001: '3.3 / 2.9 / 2.6', 10001: '3.9 / 3.9 / 3.7' },
+  // runbook ⑧ (6) 게시판 1 — [페이지, Page ms, Slice ms]
+  spring: [['0 (OFFSET 0)', '113 / 115 / 114', '5.4 / 5.0 / 4.4'], ['5000 (OFFSET 100000)', '283 / 240 / 252', '135 / 136 / 135'], ['25000 (OFFSET 500000)', '918 / 912 / 891', '779 / 782 / 782']],
+};
+const N = Kit.num, $ = Kit.$;
+// "a / b / c" → "최소 ~ 최대" (셋이 같으면 하나)
+const rng = (s) => { const v = s.split('/').map((x) => x.trim()); const n = v.map(Number); const lo = v[n.indexOf(Math.min(...n))], hi = v[n.indexOf(Math.max(...n))]; return lo === hi ? lo : `${lo} ~ ${hi}`; };
+const lo = (s) => Math.min(...s.split('/').map(Number)), hi = (s) => Math.max(...s.split('/').map(Number));
+const med = (s) => s.split('/').map(Number).sort((a, b) => a - b)[1];
+
+$('#envNote').textContent = '측정 환경: ' + M.env + '. 시간은 예열 1회 뒤 3회를 모두 봤어요. 읽은 행은 실행마다 같았어요.';
+$('#off0').textContent = rng(M.off2[0]);
+$('#off59').textContent = rng(M.off2[590000]);
+
+// ───────── SVG 띠 그림 ─────────
+const VW = 320, SH = 18, GAPW = 14;
+const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+const T = (x, y, s, cls = '', a = 'start') => `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" class="${cls}" text-anchor="${a}">${esc(s)}</text>`;
+const R = (x, y, w, h, cls, extra = '') => `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${Math.max(0, w).toFixed(1)}" height="${h}" rx="2" class="${cls}"${extra}/>`;
+const svg = (h, body, label) => `<svg class="pg-svg" viewBox="0 0 ${VW} ${Math.ceil(h)}" role="img" aria-label="${esc(label)}">${body}</svg>`;
+
+// 칸 하나. k: un(안 읽음) · skip(읽고 버림) · read(읽음) · ok(돌려줌 ✓) · ghost(옅음) · hollow(점선 빈 칸) · new(새 글, c2) · none · gap(…)
+function cell(c, x, y, w, base) {
+  const part = (cls) => {
+    const f = c.f == null ? 1 : c.f; let s = f < 1 ? R(x, y, w, SH, 'pg-un') : '';
+    const pw = w * f; s += R(c.dir < 0 ? x + w - pw : x, y, pw, SH, cls); return s;
+  };
+  switch (c.k) {
+    case 'none': return '';
+    case 'gap': return c.blank ? '' : T(x + GAPW / 2, y + 13, '…', 'pg-m', 'middle');
+    case 'skip': return part('f-bad');
+    case 'read': return part('f-' + (c.color || base));
+    case 'ok': {
+      const cx = x + w / 2, cy = y + SH / 2, r = Math.min(w, SH) * 0.3;
+      return R(x, y, w, SH, 'f-ok') + (w >= 7 ? `<path class="pg-chk" d="M${(cx - r).toFixed(1)} ${cy}L${(cx - r * 0.3).toFixed(1)} ${(cy + r * 0.7).toFixed(1)}L${(cx + r).toFixed(1)} ${(cy - r * 0.7).toFixed(1)}"/>` : '');
+    }
+    case 'ghost': return R(x, y, w, SH, 'f-' + (c.color || base) + ' pg-ghost');
+    case 'hollow': return R(x + 0.75, y + 0.75, w - 1.5, SH - 1.5, 'pg-hol');
+    case 'new': return R(x, y, w, SH, 'f-c2');
+    default: return R(x, y, w, SH, 'pg-un');
+  }
+}
+
+// 띠 하나. o = { cells, label, labelCls, note, base, tree(칸 번호), sweep:[x0, x1], bounds:[칸 번호…], groups:[[i0, i1, cut]], axis:[왼쪽, 오른쪽] }
+function band(o, y0) {
+  const cells = o.cells, gp = cells.length > 30 ? 1 : 2;
+  const nG = cells.filter((c) => c.k === 'gap').length, nC = cells.length - nG;
+  const cw = (VW - nG * GAPW - (cells.length - 1) * gp) / nC;
+  const wOf = (c) => (c.k === 'gap' ? GAPW : cw);
+  const xs = []; let x = 0;
+  for (const c of cells) { xs.push(x); x += wOf(c) + gp; }
+  const cx = (i) => xs[i] + wOf(cells[i]) / 2;
+  const hasMarks = cells.some((c) => c.mark), hasLab = cells.some((c) => c.lab) || o.axis;
+  const base = o.base || 'c1';
+  let y = y0, s = '';
+  if (o.label) {
+    s += T(0, y + 13, o.label, 'pg-b ' + (o.labelCls || 'f-' + base));
+    if (o.note) s += T(VW, y + 13, o.note, 'pg-m', 'end');
+    y += 20;
+  }
+  if (hasMarks) y += 16;
+  const markY = y - 6;
+  if (o.tree != null) {
+    const tx = cx(o.tree), rx = VW / 2, ry = y + 3, bx = (rx + tx) / 2, by = y + 12;
+    s += `<path class="pg-arw" d="M${rx} ${ry}L${bx.toFixed(1)} ${by}L${tx.toFixed(1)} ${y + 25}"/>`;
+    for (const [a, b] of [[rx, ry], [bx, by]]) s += R(a - 8, b - 3, 16, 6, 'f-c1');
+    y += 26;
+  }
+  const top = y;
+  cells.forEach((c, i) => {
+    s += cell(c, xs[i], y, wOf(c), base);
+    if (c.mark) s += T(cx(i), markY, c.mark, 'pg-x', 'middle');
+  });
+  for (const [a, b, cut] of o.groups || []) s += R(xs[a] - 1.5, y - 2.5, xs[b] + cw - xs[a] + 3, SH + 5, 'pg-grp' + (cut ? ' pg-cut' : ''));
+  y += SH;
+  s += `<rect class="f-${base}" x="0" y="${y + 1}" width="${VW}" height="2"/>`;
+  y += 3;
+  for (const i of o.bounds || []) { const bx = (xs[i] - gp / 2).toFixed(1); s += `<line class="pg-bound" x1="${bx}" x2="${bx}" y1="${top - (hasMarks ? 15 : 5)}" y2="${y + 4}"/>`; }
+  if (o.sweep) {
+    const [a, b] = o.sweep, d = Math.sign(b - a) || -1, ya = y + 7;
+    s += `<path class="pg-arw" d="M${a.toFixed(1)} ${ya}L${b.toFixed(1)} ${ya}"/>` +
+      `<path class="f-c1" d="M${b.toFixed(1)} ${ya}L${(b - d * 6).toFixed(1)} ${ya - 4}L${(b - d * 6).toFixed(1)} ${ya + 4}Z"/>`;
+    y += 12;
+  }
+  if (hasLab) {
+    cells.forEach((c, i) => { if (c.lab) s += T(cx(i), y + 14, c.lab, 'pg-m', 'middle'); });
+    if (o.axis) { s += T(0, y + 14, o.axis[0], 'pg-m') + T(VW, y + 14, o.axis[1], 'pg-m', 'end'); }
+    y += 18;
+  }
+  return { s, h: y - y0, cx, xs, cw, top, bot: top + SH + 3 };
+}
+
+// ── 큰 그림: 인덱스 띠(게시판 1, 60만 행) + 테이블 띠. 칸 0 = 가장 오래된 글, 칸 23 = 최신 글 ──
+const NC = 24, PER = 600000 / NC;
+const okCell = (n) => Math.max(0, NC - 1 - Math.floor(n / PER));
+// o = { skip: 버린 행 수, ok: 돌려준 칸, tree, hop: 'all' | 'ok' | 'none', readAll, readFrac }
+function overview(o, label) {
+  const cells = [];
+  for (let i = 0; i < NC; i++) {
+    const j = NC - 1 - i;   // 최신부터 몇 번째 칸
+    let c = { k: 'un' };
+    if (o.readAll) c = { k: 'read' };
+    if (o.skip) { const f = Kit.clamp((o.skip - j * PER) / PER, 0, 1); if (f > 0) c = { k: 'skip', f, dir: -1 }; }
+    if (o.readFrac && j === 0) c = { k: 'read', f: o.readFrac, dir: -1 };
+    if (i === o.ok) c = { k: 'ok' };
+    cells.push(c);
+  }
+  // 띠 너비 계산을 미리 해서 쓸 화살표 위치를 정한다
+  const probe = band({ cells }, 0);
+  const right = probe.xs[NC - 1] + probe.cw;
+  let sweep = null;
+  if (o.readAll) sweep = [right, 0];
+  else if (o.skip && o.ok != null) sweep = [right, probe.cx(o.ok)];
+  const A = band({ cells, label: '인덱스 (board_id, created_at)', note: '칸 1개 ≈ 2.5만 행', tree: o.tree, sweep }, 0);
+  const from = [];
+  cells.forEach((c, i) => { if ((o.hop === 'all' && (c.k === 'skip' || c.k === 'ok')) || (o.hop === 'ok' && c.k === 'ok')) from.push(i); });
+  const to = from.slice();   // 게시판 1의 글은 id 전체에 고르게 흩어져 있어 거의 위아래로 잇는다
+  const tcells = Array.from({ length: NC }, (_, i) => (to.includes(i) ? { k: 'read' } : { k: 'un' }));
+  const ty = A.h + 34;
+  const B = band({ cells: tcells, base: 'c2', axis: ['← 오래된 글', '최신 글 →'] }, ty);
+  let lines = '';
+  from.forEach((i, k) => { lines += `<line class="pg-hop" x1="${A.cx(i).toFixed(1)}" y1="${A.bot}" x2="${B.cx(to[k]).toFixed(1)}" y2="${B.top}"/>`; });
+  const tl = '테이블 (PK 순, 행 전체)';
+  const lab = R(0, ty - 17, 150, 15, 'pg-bgr') + T(0, ty - 6, tl, 'pg-b f-c2');
+  return svg(ty + B.h, lines + A.s + lab + B.s, label);
+}
+
+// ───────── 무대 ─────────
+let stageSp = null;
+const drawStage = () => {
+  const i = stageSp ? stageSp.i : 0;
+  $('#stageSvg').innerHTML = overview({ ok: i >= 1 ? NC - 1 : null, tree: i >= 1 ? NC - 1 : null, hop: i >= 2 ? 'ok' : 'none' },
+    '인덱스 띠와 테이블 띠, 첫 페이지 찾기와 테이블 왕복');
+};
+drawStage();
+stageSp = new Kit.Stepper('#figStage', {
+  steps: ['인덱스는 작성 시각 순, 테이블은 PK 순이에요',
+    '첫 페이지: 나무를 타고 게시판 1의 최신 끝을 찾아 20행을 읽어요',
+    'SELECT *라서 행 전체는 PK를 들고 테이블에서 꺼내요'],
+  onStep: drawStage, auto: 1800,
+});
+
+// 단추 묶음을 차례로 넘기기 (움직임 줄이기면 마지막으로 바로)
+function walk(seg, vals, done, ms = 650) {
+  if (Kit.reduced()) { seg.set(vals[vals.length - 1]); done?.(); return; }
+  let k = 0;
+  const tick = () => { seg.set(vals[k++]); if (k < vals.length) setTimeout(tick, ms); else done?.(); };
+  tick();
+}
+
+// ───────── 1장 ─────────
+const q1 = Kit.predict('#p1', { answer: '59', note: '#p1n', picked: '좋아요. 아래에서 n을 키워 보세요.' });
+let r1 = false;
+const offSeg = Kit.seg('#offN', { onChange: drawOff });
+function drawOff() {
+  const n = +offSeg.value;
+  $('#offSvg').innerHTML = overview({ skip: n, ok: okCell(n), tree: NC - 1, hop: 'all' }, `OFFSET ${n}: 인덱스에서 읽고 버린 칸과 테이블 방문`);
+  $('#offR').innerHTML = `OFFSET ${N(n)} · 읽은 행 <code>key=1 prev=${N(n + 19)}</code> = ${N(n + 20)}행 · <b>${rng(M.off2[n])}ms</b>`;
+  if (n === 590000 && !r1) {
+    r1 = true;
+    q1.reveal('#r1', `서버는 n개를 <b>읽고 버려요</b>. 읽은 행이 정확히 n + 20이었고(<code>EXPLAIN ANALYZE</code>의 <code>rows</code>도 같아요), 시간도 n에 거의 비례해 ${rng(M.off2[590000])}ms가 됐어요.`);
+  }
+}
+drawOff();
+$('#offPlay').addEventListener('click', () => walk(offSeg, ['0', '10000', '100000', '300000', '500000', '590000']));
+
+// PK 순서 카드: 테이블 띠만, 전체 100만 행을 왼쪽부터
+(function pkCard() {
+  const n = 100000, P1 = 1e6 / NC, cells = [];
+  for (let i = 0; i < NC; i++) {
+    const f = Kit.clamp((n - i * P1) / P1, 0, 1);
+    cells.push(i === Math.floor(n / P1) ? { k: 'ok' } : f > 0 ? { k: 'skip', f } : { k: 'un' });
+  }
+  const probe = band({ cells }, 0);
+  const B = band({ cells, base: 'c2', label: '테이블 (PK 순)', note: '칸 1개 ≈ 4.2만 행', sweep: [0, probe.cx(Math.floor(n / P1))], axis: ['← id 1', '최신 글 →'] }, 0);
+  $('#m1a').innerHTML = svg(B.h, B.s, 'PK 순서 OFFSET 100000: 테이블을 앞에서부터 읽고 버림');
+})();
+$('#m1b').innerHTML = overview({ skip: 100000, ok: okCell(100000), tree: NC - 1, hop: 'all' }, '보조 인덱스 순서 OFFSET 100000: 버릴 행마다 테이블 방문');
+$('#m1aR').textContent = rng(M.off1[100000]) + 'ms';
+$('#m1bR').textContent = rng(M.off2[100000]) + 'ms';
+
+// ───────── 2장 ─────────
+const q2 = Kit.predict('#p2', {
+  answer: '5', note: '#p2n', picked: '좋아요. 아래에서 지연 조인으로 바꿔 보세요.',
+  right: '예측한 “약 5배”가 가장 가까웠어요. 실제는 약 6배예요.',
+});
+let r2 = false;
+const defWay = Kit.seg('#defWay', { onChange: drawDef });
+const defN = Kit.seg('#defN', { onChange: drawDef });
+function drawDef() {
+  const n = +defN.value, def = defWay.value === 'def';
+  $('#defSvg').innerHTML = overview({ skip: n, ok: okCell(n), tree: NC - 1, hop: def ? 'ok' : 'all' }, def ? '지연 조인: 인덱스에서만 건너뛰고 테이블은 20번' : 'OFFSET: 버릴 행마다 테이블 방문');
+  const ms = def ? M.def1[n] : M.off2[n];
+  $('#defR').innerHTML = `${def ? '지연 조인' : 'OFFSET 그대로'} · OFFSET ${N(n)} · 읽은 행 ${N(n + 20)} · 테이블 방문 ${def ? '20번' : `${N(n + 20)}번`} · <b>${rng(ms)}ms</b>`;
+  if (def && n === 590000 && !r2) {
+    r2 = true;
+    q2.reveal('#r2', `원래 ${rng(M.off2[590000])}ms였어요. 10만 자리에서는 약 4.4배(${rng(M.off2[100000])} → ${rng(M.def1[100000])}ms)였어요. 뒤로 갈수록 버릴 행이 많아 이득이 커져요.`);
+  }
+}
+$('#r2big').textContent = rng(M.def1[590000]) + 'ms';
+drawDef();
+$('#defPlay').addEventListener('click', () => { defN.set('590000'); walk(defWay, ['off', 'def'], null, 900); });
+$('#pkDef').textContent = `99만 자리에서 ${rng(M.off1[990000])}ms → ${rng(M.def2[990000])}ms`;
+Kit.bars('#selBars', M.sel.map(([l, v]) => ({ label: 'SELECT ' + l, value: med(v), color: l === '*' ? 'c2' : 'c1', text: rng(v) + 'ms', lo: lo(v), hi: hi(v) })),
+  { min: 0, max: 360 });
+
+// ───────── 3장 ─────────
+const q3 = Kit.predict('#p3', { answer: 'bc', note: '#p3n', picked: '좋아요. 아래에서 꼴을 바꿔 보세요.' });
+let r3 = false;
+const ksForm = Kit.seg('#ksForm', { onChange: drawKs });
+const ksN = Kit.seg('#ksN', { onChange: drawKs });
+const bcAll = Object.values(M.ks).flatMap((r) => [r.B, r.C]);
+const ksBC = `${Math.min(...bcAll.map(lo)).toFixed(1)} ~ ${Math.max(...bcAll.map(hi)).toFixed(1)}`;
+function drawKs() {
+  const f = ksForm.value, n = +ksN.value, a = f === 'A';
+  $('#ksSvg').innerHTML = overview(a ? { skip: n, ok: okCell(n), tree: NC - 1, hop: 'all' } : { ok: okCell(n), tree: okCell(n), hop: 'ok' },
+    a ? '행 생성자: 최신 끝부터 거르며 읽음' : 'OR 꼴: 커서 자리로 바로 가서 20행');
+  const rows = a ? `key=1 prev=${N(n + 19)}` : f === 'B' ? 'key=2 prev=19' : 'key=1 prev=19';
+  $('#ksR').innerHTML = `${f} · <code>type=${M.ksPlan[f]}</code> · 읽은 행 <code>${rows}</code> · <b>${rng(M.ks[n][f])}ms</b>`;
+  if (!a && n === 590000 && !r3) {
+    r3 = true;
+    q3.reveal('#r3', `A(행 생성자)는 ${rng(M.ks[590000].A)}ms로 1장의 <code>OFFSET</code>과 같은 급이었어요. B · C는 어느 자리든 20행만 거쳐 ${ksBC}ms였어요. 결과는 셋 다 맞으니 기능 테스트로는 못 잡아요.`);
+  }
+}
+drawKs();
+$('#ksPlay').addEventListener('click', () => { ksN.set('590000'); walk(ksForm, ['A', 'B', 'C'], null, 1100); });
+$('#pkKs').textContent = `${Math.min(...M.pkKs.map(lo)).toFixed(1)} ~ ${Math.max(...M.pkKs.map(hi)).toFixed(1)}`;
+
+// 확대 그림: 칸 1개 = 글 1개, 목록 순서. 커서 833339, 같은 초 [833340, 833339, 833333, 833332, 833331]
+function cursorRow(w) {
+  const ids = [null, null, 340, 339, 333, 332, 331, null, null, null];
+  const cells = ids.map((id, i) => {
+    const lab = id ? String(id) : '';
+    if (i <= 3) return { k: 'ghost', lab };
+    if (w && i <= 6) return { k: 'hollow', lab };
+    return { k: 'ok', lab };
+  });
+  const B = band({ cells, label: '목록 순서 (확대)', note: 'id 8333xx 끝 세 자리', bounds: [4], groups: [[2, 6]] }, 0);
+  return svg(B.h, B.s, w ? 'created_at만 쓴 커서: 같은 초 3행이 빠짐' : '(created_at, id) 커서: 같은 초 남은 3행부터 이어서');
+}
+$('#m3a').innerHTML = cursorRow(false);
+$('#m3b').innerHTML = cursorRow(true);
+
+// ───────── 4장 ─────────
+const q4 = Kit.predict('#p4', { answer: '20', note: '#p4n', picked: '좋아요. 아래에서 IN (1, 2)를 눌러 보세요.' });
+let r4 = false;
+const tieSeg = Kit.seg('#tieSeg', { onChange: drawTie });
+// 12칸(앞 페이지 끝 6 + 다음 페이지 앞 6) + … + 끝 칸. 같은 초 묶음은 칸 3 ~ 8
+function tieRow(label, order, show, extra) {
+  const cells = [];
+  for (let i = 0; i < 12; i++) {
+    const g = i >= 3 && i <= 8, lab = g ? order[i - 3] : '';
+    const on = show === 'all' || (show === 'left' ? i < 6 : i >= 6);
+    cells.push({ k: on ? 'read' : 'ghost', lab, mark: extra?.marks?.[i] });
+  }
+  cells.push({ k: 'gap', blank: !extra?.tail || extra.tail.k === 'none' });
+  cells.push(extra?.tail || { k: 'none' });
+  return band({ cells, label, bounds: [6], groups: [[3, 8]] }, 0);
+}
+function drawTie() {
+  const v = tieSeg.value, base = ['a', 'b', 'c', 'd', 'e', 'f'];
+  const second = v === 'in12' ? ['b', 'a', 'd', 'c', 'e', 'f'] : base;
+  const r1b = tieRow('16페이지를 달라고 할 때의 순서', base, 'left');
+  const r2b = tieRow('17페이지를 달라고 할 때의 순서', second, 'right');
+  const got = base.slice(0, 3).concat(second.slice(3));
+  const dupAt = got.findIndex((x, i) => got.indexOf(x) !== i);
+  const miss = base.filter((x) => !got.includes(x));
+  const r3b = tieRow('모은 목록 (16 + 17페이지)', got, 'all', {
+    marks: dupAt >= 0 ? { [dupAt + 3]: '×' } : {},
+    tail: miss.length ? { k: 'hollow', lab: miss[0] } : { k: 'none' },
+  });
+  const gap = 10;
+  $('#tieSvg').innerHTML = svg(r1b.h + r2b.h + r3b.h + gap * 2,
+    r1b.s + `<g transform="translate(0 ${r1b.h + gap})">${r2b.s}</g><g transform="translate(0 ${r1b.h + r2b.h + gap * 2})">${r3b.s}</g>`,
+    '같은 초 묶음이 페이지 경계에 걸칠 때 두 요청의 순서와 모은 목록');
+  $('#tieR').innerHTML = {
+    in1: '<code>type=ref</code> · 인덱스 순서 그대로(같은 초 안에서도 id 역순). 두 요청의 순서가 같아 겹치지 않아요 · 중복 0',
+    in12: '<code>type=ALL · Using filesort</code> · 요청마다 같은 초 안의 순서가 달라졌어요. c는 두 번(×), d는 어디에도 없어요',
+    id: '<code>Using filesort</code>지만 <code>, id DESC</code>로 순서가 하나로 정해져요 · 중복 0',
+  }[v];
+  if (v === 'in12' && !r4) {
+    r4 = true;
+    q4.reveal('#r4', '같은 코드인데 파라미터 개수만 바뀌어 0개에서 27개가 됐어요. 한 글(id 999647)이 16 · 17페이지에 둘 다 나왔고, 그만큼 다른 글은 어디에도 안 나왔어요.');
+  }
+}
+drawTie();
+$('#tieSizes').textContent = M.ties.filter((t) => t[0].startsWith('IN (1, 2), created')).map((t) => t[2]).join(' · ');
+// 전체 목록 앞 50행, 1초 10행 묶음
+function sizeStrip(size) {
+  const cells = Array.from({ length: 50 }, () => ({ k: 'read' }));
+  const bounds = [], groups = [];
+  for (let b = size; b < 50; b += size) { bounds.push(b); if (b % 10) cells[b].mark = '×'; }
+  for (let g = 0; g < 50; g += 10) groups.push([g, g + 9, bounds.some((b) => b > g && b <= g + 9)]);
+  const B = band({ cells, label: `size ${size} · 앞 50행`, note: '상자 = 같은 초 10행', bounds, groups }, 0);
+  return svg(B.h, B.s, `size ${size}일 때 페이지 경계와 같은 초 묶음`);
+}
+$('#m4a').innerHTML = sizeStrip(20);
+$('#m4b').innerHTML = sizeStrip(25);
+
+// ───────── 5장 ─────────
+const q5 = Kit.predict('#p5', { answer: 'again', note: '#p5n', picked: '좋아요. 아래에서 "새 글 3개"를 눌러 보세요.' });
+let r5 = false;
+const shEv = Kit.seg('#shEv', { onChange: drawShift });
+const shWay = Kit.seg('#shWay', { onChange: drawShift });
+// 목록 자리 15 ~ 27의 원래 id 끝 두 자리 (출력에 찍힌 것만)
+const ORIG = { 17: 73, 18: 72, 19: 71, 20: 70, 21: 69, 22: 68, 23: 62, 24: 61, 25: 60 };
+const POS = Array.from({ length: 13 }, (_, k) => 15 + k);
+function drawShift() {
+  const ev = shEv.value, ks = shWay.value === 'ks';
+  const sh = ev === 'ins' ? 3 : ev === 'del' ? -1 : 0;      // 앞쪽 변화로 밀린 칸 수
+  const idAt = (p) => ORIG[p - sh];
+  // 1행: A가 1페이지를 볼 때
+  const c1 = [{ k: 'read' }, { k: 'read' }, { k: 'read' }, { k: 'gap' }]
+    .concat(POS.map((p) => ({ k: p < 20 ? 'read' : 'un', lab: ORIG[p] ? String(ORIG[p]) : '' })));
+  const A = band({ cells: c1, label: 'A가 1페이지를 볼 때', note: '점선 = OFFSET 20', bounds: [4 + 5] }, 0);
+  // 2행: B가 쓰고 지운 뒤, A의 2페이지 요청
+  const cut = ks ? POS.findIndex((p) => idAt(p) === 71) + 1 : 5;   // 경계: OFFSET 20은 자리 20, keyset은 커서(71) 다음
+  const seen = new Set([73, 72, 71]);
+  const head = ev === 'ins' ? [{ k: 'new', lab: '새' }, { k: 'new', lab: '새' }, { k: 'new', lab: '새' }]
+    : ev === 'del' ? [{ k: 'ghost' }, { k: 'hollow', lab: '96' }, { k: 'ghost' }] : [{ k: 'ghost' }, { k: 'ghost' }, { k: 'ghost' }];
+  let got = [];
+  const c2 = head.concat([{ k: 'gap' }]).concat(POS.map((p, k) => {
+    const id = idAt(p), lab = id ? String(id) : '';
+    if (k < cut) {
+      if (!ks && ev === 'del' && id === 70) return { k: 'hollow', lab };   // A가 못 본 채 지나간 글
+      return { k: 'ghost', lab };
+    }
+    if (got.length < 5 && id) got.push(id);
+    return { k: 'ok', lab, mark: seen.has(id) ? '×' : undefined };
+  }));
+  const label2 = ev === 'none' ? 'A의 2페이지 요청' : ev === 'ins' ? 'B가 새 글 3개를 쓴 뒤 2페이지' : 'B가 1페이지 글 하나를 지운 뒤 2페이지';
+  const B = band({ cells: c2, label: label2, bounds: [4 + cut] }, 0);
+  const gap = 12;
+  $('#shSvg').innerHTML = svg(A.h + B.h + gap, A.s + `<g transform="translate(0 ${A.h + gap})">${B.s}</g>`, label2);
+  const real = ks ? M.shift.page2 : ev === 'ins' ? M.shift.offIns : ev === 'del' ? M.shift.offDel : M.shift.page2;
+  const tail = ks ? '원래 2페이지 그대로예요' : ev === 'ins' ? '1페이지 끝 3개가 또 나와요(×)' : ev === 'del' ? '999970은 어디에도 안 나와요(점선 빈 칸)' : '원래 2페이지예요';
+  $('#shR').innerHTML = `${ks ? 'keyset' : 'OFFSET 20'} · 2페이지 앞 5개: ${real.map((x) => String(x).slice(-2)).join(' · ')} — ${tail}`;
+  console.assert(got.slice(0, 3).join() === real.slice(0, 3).map((x) => x % 100).join(), 'shift 그림과 출력이 다름', ev, ks, got, real);
+  if (ev === 'ins' && !ks && !r5) {
+    r5 = true;
+    q5.reveal('#r5', `1페이지 끝 3개(${M.shift.page1End.join(' · ')})가 2페이지 맨 앞에 다시 나왔어요. 새 글 3개가 앞에 끼어 모두 세 칸씩 밀렸고, <code>OFFSET 20</code>은 "20개 지나가기"라서요. 반대로 1페이지 글 하나를 지우면 한 칸씩 당겨져 원래 2페이지 첫 글(999970)을 건너뛰어요.`);
+  }
+}
+drawShift();
+
+// ───────── 6장 ─────────
+const b1 = M.count.find((c) => c[0] === 1);
+const q6 = Kit.predict('#p6', { answer: '50', note: '#p6n', picked: '좋아요. 아래에서 COUNT(*)를 눌러 보세요.' });
+let r6 = false;
+const cntSeg = Kit.seg('#cntSeg', { onChange: drawCnt });
+function drawCnt() {
+  const v = cntSeg.value;
+  const o = v === 'list' ? { ok: NC - 1, tree: NC - 1, hop: 'ok' } : v === 'count' ? { readAll: true, tree: NC - 1, hop: 'none' } : { readFrac: 10001 / PER, tree: NC - 1, hop: 'none' };
+  $('#cntSvg').innerHTML = overview(o, v === 'count' ? 'COUNT: 게시판 1의 모든 항목을 셈' : v === 'cap' ? '상한 count: 10,001개까지만 셈' : '목록 1페이지: 20행');
+  $('#cntR').innerHTML = {
+    list: `목록 1페이지 · 20행 · <b>${rng(b1[2])}ms</b>`,
+    count: `COUNT(*) · <code>key=1 next=${N(600000)}</code>(끝 확인 1 포함) · <b>${rng(b1[3])}ms</b>`,
+    cap: `<code>SELECT COUNT(*) FROM (… LIMIT 10001) t</code> · 결과 10001 → "10,000+" · <b>${rng(M.cap[10001])}ms</b>`,
+  }[v];
+  if (v === 'count' && !r6) {
+    r6 = true;
+    q6.reveal('#r6', `계획은 <code>Using index</code>(커버링)였지만 게시판의 모든 행을 셌어요. ${rng(b1[3])}ms 대 ${rng(b1[2])}ms예요. 10,001까지만 세면 ${rng(M.cap[10001])}ms로 "10,000건 넘음"을 알아요.`);
+  }
+}
+$('#r6big').textContent = `${Math.round(lo(b1[3]) / hi(b1[2]))} ~ ${Math.round(hi(b1[3]) / lo(b1[2]))}배`;
+drawCnt();
+$('#m6a').innerHTML = overview({ ok: NC - 1, tree: NC - 1, readAll: true, hop: 'ok' }, 'Page: 목록 20행과 count가 모든 항목을 셈');
+$('#m6b').innerHTML = overview({ ok: NC - 1, tree: NC - 1, hop: 'ok' }, 'Slice: 목록 21행만');
+$('#m6aR').textContent = rng(M.spring[0][1]) + 'ms';
+$('#m6bR').textContent = rng(M.spring[0][2]) + 'ms';
+$('#slice25k').textContent = rng(M.spring[2][2]);
+
+// ───────── 실측 원본 표 ─────────
+(function raw() {
+  const tb = (cap, head, rows) => `<table><caption>${cap}</caption><thead><tr>${head.map((h, i) => `<th${i ? ' class="r"' : ''}>${h}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c, i) => `<td${i ? ' class="r"' : ''}>${c}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+  const nOf = (o) => Object.keys(o).map(Number);
+  $('#rawTables').innerHTML =
+    tb('OFFSET n — 게시판 1, <code>created_at DESC</code> (ms, 3회)', ['n', 'ms', '읽은 행'], nOf(M.off2).map((n) => [N(n), M.off2[n], N(n + 20)])) +
+    tb('OFFSET n — <code>ORDER BY id</code> (ms, 3회)', ['n', 'ms', '읽은 행'], nOf(M.off1).map((n) => [N(n), M.off1[n], N(n + 20)])) +
+    tb('지연 조인 — 게시판 1 · PK 순서 (ms, 3회)', ['n', '게시판 1', 'PK 순서'], [...new Set([...nOf(M.def1), ...nOf(M.def2)])].sort((a, b) => a - b).map((n) => [N(n), M.def1[n] || '-', M.def2[n] || '-'])) +
+    tb('keyset — 세 꼴 (ms, 3회)', ['n 자리', 'A', 'B', 'C'], nOf(M.ks).map((n) => [N(n), M.ks[n].A, M.ks[n].B, M.ks[n].C])) +
+    tb('동률 — 앞 1,000행의 중복 · 누락', ['계획', 'size', '중복', '누락'], M.ties.map((t) => [t[0], t[1], t[2], t[3]])) +
+    tb('COUNT — 게시판 크기별 (ms, 3회)', ['게시판(행 수)', '목록', '건수'], M.count.map((c) => [`${c[0]} (${N(c[1])})`, c[2], c[3]]).concat([['전체 (1,000,000)', '-', M.countAll]])) +
+    tb('Page와 Slice — 게시판 1, 호출 한 번 (ms, 3회)', ['페이지', 'Page', 'Slice'], M.spring);
+})();
+</script>
+</body>
+</html>

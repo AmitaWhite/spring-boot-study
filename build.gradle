@@ -845,3 +845,31 @@ tasks.register('errLab', JavaExec) {
 		args project.property('args').toString().trim().split(/\s+/)
 	}
 }
+
+// ---------------------------------------------------------------------------
+// docs/notes/paging: 페이지를 넘길수록 느려질 때 — OFFSET · keyset · 중복과 누락 · COUNT
+// 새 다운로드 없음. 메인이 이미 쓰는 spring-boot-starter-data-jpa · MySQL 드라이버를 같은 버전으로 이 소스 세트(src/page)에만 둔다.
+// 받아 둔 mysql:8.0 이미지로 page-lab-mysql(127.0.0.1:18310)을 띄운다 (docker 필요).
+// ---------------------------------------------------------------------------
+sourceSets {
+	page // src/page/java · src/page/resources
+}
+
+dependencies {
+	pageImplementation 'org.springframework.boot:spring-boot-starter-data-jpa'
+	pageRuntimeOnly 'com.mysql:mysql-connector-j'
+}
+
+//   ./gradlew -q pageLab -Pscenario=offset   (data · offset · deferred · keyset · ties · shift · count · spring · down)
+tasks.register('pageLab', JavaExec) {
+	group = 'notes'
+	description = 'docs/notes/paging 의 실험을 실행한다 (-Pscenario=...)'
+	classpath = sourceSets.page.runtimeClasspath
+	mainClass = 'com.example.demo.notes.page.PageLab'
+	javaLauncher = javaToolchains.launcherFor(java.toolchain)
+	args "--page.scenario=${providers.gradleProperty('scenario').getOrElse('offset')}"
+	// 그 밖의 설정: -Pargs='--page.reps=3' (공백으로 여럿)
+	if (project.hasProperty('args')) {
+		args project.property('args').toString().trim().split(/\s+/)
+	}
+}

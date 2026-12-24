@@ -61,6 +61,7 @@ book-practice/  책을 따라 직접 쓰는 별도 Gradle 프로젝트
 | ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | MySQL 8 쿼리 튜닝 — 실행 계획 · 인덱스 · LATERAL · CTE · 통계 (Docker)                          | [README](docs/notes/mysql-query-tuning/README.md) · [concept](docs/notes/mysql-query-tuning/concept.md) · [labs](docs/notes/mysql-query-tuning/labs/) · [visual](docs/notes/mysql-query-tuning/visual.html) |
 | └ 심화: 쓰기 경로 — PK 설계 · 페이지 분할 · 버퍼 풀의 벽 · doublewrite · 저장소                 | [concept](docs/notes/write-path/concept.md) · [runbook](docs/notes/write-path/runbook.md) · [visual](docs/notes/write-path/visual.html)                                                                     |
+| └ 실무: 페이지를 넘길수록 느려질 때 — OFFSET · 지연 조인 · keyset · 중복과 누락 · COUNT         | [concept](docs/notes/paging/concept.md) · [runbook](docs/notes/paging/runbook.md) · [visual](docs/notes/paging/visual.html)                                                                                 |
 | DDL — 메타데이터 락 대기열 · INSTANT · INPLACE · COPY · 배포 중 매퍼 · expand/contract · 채우기 | [concept](docs/notes/ddl/concept.md) · [runbook](docs/notes/ddl/runbook.md) · [visual](docs/notes/ddl/visual.html)                                                                                          |
 
 **배포 · 운영** — 프로세스가 뜨고 지고, 컨테이너 안에서 돌고, 느려졌을 때
