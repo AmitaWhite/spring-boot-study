@@ -21,9 +21,9 @@ docs/
 book-practice/  책을 따라 직접 쓰는 별도 Gradle 프로젝트
 ```
 
-| 주제                                                                                                                 | 문서                                                                            |
-| -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| **기초 개념** — 컴퓨터 구조 · OS · JVM · 네트워크 · DB · 동시성 · 웹(서블릿) · 예외 · 용어집 (다른 노트의 선수 지식) | [README](docs/notes/basics/README.md) · [용어집](docs/notes/basics/glossary.md) |
+| 주제                                                                                                                                 | 문서                                                                            |
+| ------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------- |
+| **기초 개념** — 컴퓨터 구조 · OS · JVM · 네트워크 · DB · 동시성 · 웹(서블릿) · 예외 · 파일과 디스크 · 용어집 (다른 노트의 선수 지식) | [README](docs/notes/basics/README.md) · [용어집](docs/notes/basics/glossary.md) |
 
 **요청 처리** — 요청 하나가 서버를 지나가는 길: 스레드 · 외부 호출 · 측정 · 관측
 
@@ -239,7 +239,7 @@ com.example.demo
     ├── replication 복제 지연 실험 — MySQL 원본 · 레플리카 두 대 (Docker)
     ├── writepath   쓰기 경로 실험 — PK · 페이지 분할 · 쓰기 증폭 · flush_method (Docker)
     ├── deploy      배포 생명주기 실험 — graceful · 드레인 지연 · @Async · 시작 시간
-    └── basics      기초 개념 데모 — 캐시 · GC · 데드락 · 서블릿 · 예외 (순수 자바 main)
+    └── basics      기초 개념 데모 — 캐시 · GC · 데드락 · 서블릿 · 예외 · 파일 (순수 자바 main)
 ```
 
 관측 비용 실험(`notes.obs`)은 별도 소스 세트 `src/obs`에 있다. 트레이싱(brave) · Prometheus 의존성을 `build.gradle`의 `obsImplementation`에만 넣어서 레포 앱 클래스패스에 섞이지 않게 했다. 컨테이너 JVM 실험(`notes.ctr`)도 별도 소스 세트 `src/ctr`에 있다. 컨테이너 안에 넣을 클래스만 따로 모으려고 나눴고, 새 의존성은 없다. 캐시 실험(`notes.cache`)도 별도 소스 세트 `src/cache`에 있다. Redis(`spring-boot-starter-data-redis`) · MyBatis 의존성을 `cacheImplementation`에만 넣었다. DDL 실험(`notes.ddl`)도 별도 소스 세트 `src/ddl`에 있다. MyBatis(`org.mybatis:mybatis`)를 `ddlImplementation`에만 넣었다. SIEVE 실험(`notes.sieve`)도 별도 소스 세트 `src/sieve`에 있다. 비교 대상 Caffeine을 `sieveImplementation`에만 넣었고, 로컬 Maven 저장소에 있으면 그것을 쓴다. 실패 신호 실험(`notes.fail`)도 별도 소스 세트 `src/fail`에 있다. MyBatis(`mybatis-spring-boot-starter`)를 `failImplementation`에만 넣었다.
