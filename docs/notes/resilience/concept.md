@@ -1,6 +1,6 @@
 # 외부 호출과 장애 전파 — 타임아웃 · 커넥션 풀 · 재시도 · 서킷 브레이커
 
-우리 서비스가 결제 API를 부른다. 어느 날 그 API가 3초씩 걸리기 시작했다. 그런데 결제와 아무 상관 없는 **상품 목록 API까지** 응답을 못 한다.
+주문 서비스가 결제 API를 부른다. 어느 날 그 API가 3초씩 걸리기 시작했다. 그런데 결제와 아무 상관 없는 **상품 목록 API까지** 응답을 못 한다.
 장애가 "번진" 것이다. 이 노트는 그 과정을 이 맥 한 대에서 그대로 재현하고, 막는 장치(타임아웃 · 커넥션 풀 · 재시도 · 서킷 브레이커 · 벌크헤드 · 부하 차단)를 하나씩 붙여 가며 숫자로 확인한다.
 
 외부 네트워크는 쓰지 않는다. **가짜 외부 서버**를 같은 JVM 안의 `127.0.0.1` 빈 포트에 띄우고, 그 서버를 일부러 느리게 · 죽게 · 멈추게 만든다.
@@ -290,7 +290,7 @@ RestClient payClient = RestClient.builder()
 
 "3초가 적당한가?"에 대한 정답은 없지만, 근거를 갖고 정하는 방법은 있다.
 
-1. **상대의 지연 분포에서 출발한다.** (지연을 빠른 순으로 줄 세웠을 때 가운데 값이 **p50**, 100건 중 99건이 그보다 빠른 값이 **p99**다. 평균은 느린 몇 건을 숨기므로 타임아웃은 백분위로 본다. → [측정 노트 2-2절](../latency/concept.md#2-2-백분위수를-세는-법)) AWS의 글은 "타임아웃으로 잘못 끊어도 되는 비율(예: 0.1%)을 정하고, 상대 지연의 그 백분위(p99.9)를 타임아웃으로 삼는다"고 제안한다 ([Timeouts, retries, and backoff with jitter](https://aws.amazon.com/builders-library/timeouts-retries-and-backoff-with-jitter/)).
+1. **상대의 지연 분포에서 출발한다.** (지연을 빠른 순으로 줄 세웠을 때 가운데 값이 **p50**, 100건 중 99건이 그보다 빠른 값이 **p99**다. 평균은 느린 몇 건을 숨기므로 타임아웃은 백분위수로 본다. → [측정 노트 2-2절](../latency/concept.md#2-2-백분위수를-세는-법)) AWS의 글은 "타임아웃으로 잘못 끊어도 되는 비율(예: 0.1%)을 정하고, 상대 지연의 그 백분위수(p99.9)를 타임아웃으로 삼는다"고 제안한다 ([Timeouts, retries, and backoff with jitter](https://aws.amazon.com/builders-library/timeouts-retries-and-backoff-with-jitter/)).
 2. **위에서 받은 시간 안에 들어가야 한다.** 사용자의 요청이 우리 서버에서 3초 안에 끝나야 한다면, 그 안에서 부르는 외부 API 두 개의 타임아웃 합은 3초보다 작아야 한다. Google SRE 책은 이를 **마감 시간 전파**라고 부른다 — 30초짜리 요청에서 7초를 썼으면 다음 호출에는 23초만 준다 ([Addressing Cascading Failures](https://sre.google/sre-book/addressing-cascading-failures/)). gRPC는 이것을 기본으로 해 준다 ([gRPC Deadlines](https://grpc.io/docs/guides/deadlines/)).
 3. **아래층일수록 짧게.** 위층의 타임아웃이 아래층보다 짧으면, 위는 이미 포기했는데 아래는 계속 일한다 — 8-2절의 "헛일"이 이것이다.
 4. **리틀의 법칙으로 검산한다** (7-1절). "타임아웃 × 초당 요청 수"가 그 호출에 쓸 수 있는 스레드 · 연결 수보다 작아야 한다.
@@ -710,7 +710,7 @@ CLOSED ──(최근 20건 중 실패 ≥ 50%, 최소 10건)──▶ OPEN
 
 | 자료                                                                                                                                                                        | 무엇을 배우나                                                                                                 |
 | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| Marc Brooker, [Timeouts, retries, and backoff with jitter](https://aws.amazon.com/builders-library/timeouts-retries-and-backoff-with-jitter/) (AWS Builders' Library, 2019) | 타임아웃을 지연 백분위로 정하기, 층별 재시도 증폭(3^5 = 243), 토큰 통 재시도 제한, 멱등성                     |
+| Marc Brooker, [Timeouts, retries, and backoff with jitter](https://aws.amazon.com/builders-library/timeouts-retries-and-backoff-with-jitter/) (AWS Builders' Library, 2019) | 타임아웃을 지연 백분위수로 정하기, 층별 재시도 증폭(3^5 = 243), 토큰 통 재시도 제한, 멱등성                     |
 | Marc Brooker, [Exponential Backoff And Jitter](https://aws.amazon.com/blogs/architecture/exponential-backoff-and-jitter/) (AWS Architecture Blog, 2015)                     | 전체 · 균등 · 비상관 지터의 시뮬레이션 비교 — 8-1절의 공식                                                    |
 | Mike Ulrich, [Addressing Cascading Failures](https://sre.google/sre-book/addressing-cascading-failures/) (Google SRE Book 22장)                                             | 장애 전파의 메커니즘, 재시도 예산, 마감 시간 전파, 작은 대기열, 부하 차단                                     |
 | Martin Fowler, [CircuitBreaker](https://martinfowler.com/bliki/CircuitBreaker.html) (2014)                                                                                  | 서킷 브레이커의 세 상태와 동기                                                                                |

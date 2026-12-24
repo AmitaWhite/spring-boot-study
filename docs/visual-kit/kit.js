@@ -684,6 +684,9 @@ K.page = () => {
     const min = Math.max(1, Math.round(chars / 500 + figs * 0.5));
     $$('[data-readtime]').forEach((e) => { e.textContent = `읽는 데 약 ${min}분`; });
   }
+  // 코드 블록: 들여쓴 줄이 있으면 코드로 보고 줄을 지켜 옆으로 밀어 봐요.
+  // 들여쓰기가 없는 블록(로그 · 한 줄 JSON · 안내 글)은 .flow 를 붙여 띄어쓰기 자리에서 감싸요
+  $$('main pre:not(.nowrap)').forEach((p) => { if (!/^[ \t]{2,}\S/m.test(p.textContent)) p.classList.add('flow'); });
   // 상단 막대
   if (heads.length && document.body.dataset.topbar !== 'off') {
     const bar = document.createElement('nav');

@@ -128,9 +128,9 @@ public Product find(long id) {
 
 대신 써 주는 방법이 중요하다. Spring은 이 메서드를 가진 빈을 **프록시**로 감싼다. 다른 빈이 `find(7)`을 부르면 먼저 프록시가 받아 캐시를 보고, 없을 때만 진짜 메서드를 부른다. 그래서 프록시를 지나지 않는 호출(같은 클래스 안에서 `this.find()`, `private` 메서드)에는 캐시가 붙지 않는다. `@Transactional`과 같은 구조다([트랜잭션 노트](../transactions/concept.md)). 3절에서 잰다.
 
-캐시를 지우고 바꾸는 애너테이션도 있다.
+캐시를 지우고 바꾸는 어노테이션도 있다.
 
-| 애너테이션                | 하는 일                                        |
+| 어노테이션                | 하는 일                                        |
 | ------------------------- | ---------------------------------------------- |
 | `@Cacheable`              | 있으면 캐시 값을 돌려주고, 없으면 실행 뒤 넣음 |
 | `@CacheEvict`             | 메서드가 끝난 뒤 키를 지움(`DEL`)              |
@@ -224,7 +224,7 @@ final 메서드 (바깥에서 프록시로)                   0  NullPointerExce
 
 - **자기 호출 · `private`은 100번.** 오류도 경고도 없다. 조회는 정상으로 끝나고, 캐시만 조용히 안 걸린다. "캐시를 달았는데 DB 부하가 그대로"인 가장 흔한 이유다.
 - **자기 자신을 주입받으면 1번.** `@Lazy`로 자기 빈을 받아 `self.pub()`으로 부르면 프록시를 지난다. 다만 고치는 방법으로는 캐시 메서드를 **다른 빈으로 빼는** 쪽이 읽기 쉽다.
-- **`protected` · package-private은 걸린다.** Spring 6.0부터 캐시 애너테이션이 `public`이 아닌 메서드에도 적용된다(CGLIB 프록시일 때. 코드 기준: `ProxyCachingConfiguration`이 "public만"을 끄고 만든다). 바깥에서 프록시를 거쳐 부르기만 하면 된다. Spring 5 시절 글에는 "public만 된다"고 적힌 것이 많다.
+- **`protected` · package-private은 걸린다.** Spring 6.0부터 캐시 어노테이션이 `public`이 아닌 메서드에도 적용된다(CGLIB 프록시일 때. 코드 기준: `ProxyCachingConfiguration`이 "public만"을 끄고 만든다). 바깥에서 프록시를 거쳐 부르기만 하면 된다. Spring 5 시절 글에는 "public만 된다"고 적힌 것이 많다.
 - **`final` 메서드는 NPE.** 예상은 "캐시가 안 걸려 100번"이었는데, 실제로는 **0번 조회하고 예외**였다. CGLIB는 `final` 메서드를 덮어쓸 수 없다. 그래서 호출이 프록시 객체 자신의 메서드로 바로 간다. 프록시 객체는 생성자를 거치지 않고 만들어져서 필드(`mapper`)가 `null`이다. Kotlin 클래스는 기본이 `final`이라, `kotlin-spring`(all-open) 플러그인이 없으면 이 실수가 생긴다.
 
 ### 3-3. 덤 — MyBatis 1차 캐시
@@ -481,7 +481,7 @@ public void on(Changed e) {
 
 ### 8-3. 실험 1 — 만료 한 번에 DB 조회가 몇 개
 
-방어 없는 `@Cacheable`(Redis)이다. 만료 5번의 평균이다. 지연은 그 실행 전체 요청의 백분위다.
+방어 없는 `@Cacheable`(Redis)이다. 만료 5번의 평균이다. 지연은 그 실행 전체 요청의 백분위수다.
 
 ```text
 λ(회/초)       T    λ×T  조회/만료      p50      p99     최대  동시 DB  풀 대기
@@ -512,7 +512,7 @@ sync=true, lockingRedisCacheWriter       1.0    218ms    235ms   217ms       0
 sync=true, 로컬, 서버 2대                2.0    175ms    203ms       -       -
 ```
 
-- **이 버전(Spring Data Redis 3.5)에서 `sync = true`를 Redis 캐시에 달면 막지 못한다.** 방어 없음과 똑같이 102번이었다. 3.4부터 Redis 캐시는 `sync = true`에서도 잠그지 않고 "없으면 부른다"만 한다. 로컬 캐시(`ConcurrentHashMap.computeIfAbsent`)에서는 1번으로 막혔다. **같은 애너테이션이 캐시 구현과 버전에 따라 다르게 동작한다.**
+- **이 버전(Spring Data Redis 3.5)에서 `sync = true`를 Redis 캐시에 달면 막지 못한다.** 방어 없음과 똑같이 102번이었다. 3.4부터 Redis 캐시는 `sync = true`에서도 잠그지 않고 "없으면 부른다"만 한다. 로컬 캐시(`ConcurrentHashMap.computeIfAbsent`)에서는 1번으로 막혔다. **같은 어노테이션이 캐시 구현과 버전에 따라 다르게 동작한다.**
 - **3.3까지는 달랐다(소스 기준, 재지 않았다).** 2.7 · 3.1은 `synchronized`, 3.2 · 3.3은 `ReentrantLock`으로 **캐시 객체 하나를 통째로** 잠갔다. JVM 하나 안에서는 1번으로 막히지만, 같은 캐시 이름의 다른 키 조회도 기다린다. 아래 `lockingRedisCacheWriter`와 비슷한 모양이고, 서버마다 따로다. 쓰는 버전은 `spring-data-redis` jar 버전으로 확인한다(Boot 3.3 이하면 3.3 이하).
 - **로컬 캐시는 서버마다 따로 막는다.** 서버 2대면 만료 한 번에 2번이다. 서버 N대면 N번이다. 100번보다는 훨씬 적다.
 - **`lockingRedisCacheWriter`는 막지만 옆 요청까지 붙잡는다.** 이 writer는 키가 아니라 **캐시 이름 하나 전체**를 잠근다. 인기 키를 다시 만드는 200ms 동안, 캐시에 잘 들어 있던 다른 키 100개의 조회도 기다렸다(옆 p99 0.9 → 217ms).

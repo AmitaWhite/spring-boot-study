@@ -355,7 +355,7 @@ const D5 = {
 Kit.bars('#bars5', M.defense.map(([label, q, p99]) => ({ label, sub: D5[label], value: q, color: q > 50 ? 'bad' : 'ok', text: `${Kit.num(q, 1)}번 · p99 ${p99 >= 100 ? Kit.num(p99, 0) : Kit.num(p99, 2)}ms`, hl: label === 'sync=true, Redis' })), { max: 110 });
 const q5 = Kit.predict('#p5', { answer: '100', note: '#p5n', ...pick });
 $$('#p5 button').forEach((b) => b.addEventListener('click', () => q5.reveal('#r5', 'Spring Data Redis 3.4부터 Redis 캐시는 <code>sync = true</code>에서도 잠그지 않고 "없으면 부른다"만 해요. 3.3까지는 JVM 하나 안에서 캐시 객체를 통째로 잠갔어요(소스 기준). 쓰는 버전을 먼저 봐요.')));
-$('#t5text').innerHTML = '<b>같은 애너테이션이 캐시 구현 · 버전마다 달라요.</b> 로컬 캐시에서는 1번으로 막혔어요. <code>lockingRedisCacheWriter</code>는 막지만 <b>캐시 이름 전체</b>를 잠가서, 잘 들어 있던 다른 키의 조회까지 217ms를 기다렸어요. 논리적 만료는 기다림이 없는 대신 만료 한 번에 약 100번 옛 값을 돌려줬어요(5번 합 505).';
+$('#t5text').innerHTML = '<b>같은 어노테이션이 캐시 구현 · 버전마다 달라요.</b> 로컬 캐시에서는 1번으로 막혔어요. <code>lockingRedisCacheWriter</code>는 막지만 <b>캐시 이름 전체</b>를 잠가서, 잘 들어 있던 다른 키의 조회까지 217ms를 기다렸어요. 논리적 만료는 기다림이 없는 대신 만료 한 번에 약 100번 옛 값을 돌려줬어요(5번 합 505).';
 table('#t5', ['조건', '조회/만료', 'p99', '옆 요청 p99', '옛 값'], M.defense.map(([l, q, p, o, s]) => [l, Kit.num(q, 1), `${p}ms`, o === null ? '-' : `${o}ms`, s === null ? '-' : s]));
 $('#t5note').innerHTML = '같이 채운 키 1,000개는 TTL이 같으면 1초 안에 954개가 같이 비었어요. TTL에 ±20% 무작위 폭을 주자 최대가 265로 줄었어요. <code>lockingRedisCacheWriter</code>의 잠금 키에는 TTL이 없어서, 잠근 앱이 죽으면 그 캐시의 조회가 모두 멈춰요. <a href="concept.md#8-스탬피드--인기-키가-비는-순간">노트 8절</a>';
 

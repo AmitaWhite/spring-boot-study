@@ -715,7 +715,7 @@ B: PUT  /products/1  ← {이름: 원두 1kg (에티오피아), 가격: 10,000, 
 | ⑤ 바꾼 필드만 보내기 (PATCH)        | 200                                             |     12,000 |    2 | 남음       |
 | ⑥ ②와 같은 코드, 트랜잭션이 겹칠 때 | 409 (`ObjectOptimisticLockingFailureException`) |     12,000 |    1 | 남음       |
 
-④ · ⑥의 409는 실험 코드가 예외를 응답 코드로 바꾼 것이다. ⑥의 예외는 커밋할 때 Hibernate가 낸 낙관적 잠금 실패를 Spring이 자기 예외로 바꾼 것이다. MySQL로 돌려도 여섯 줄 모두 같았다.
+④ · ⑥의 409는 실험 코드가 예외를 응답 코드로 바꾼 것이다. ⑥의 예외는 커밋할 때 Hibernate가 낸 낙관적 락 실패를 Spring이 자기 예외로 바꾼 것이다. MySQL로 돌려도 여섯 줄 모두 같았다.
 
 ([`lab/VersionLab`](../../../src/main/java/com/example/demo/notes/dualwrite/lab/VersionLab.java))
 
@@ -728,7 +728,7 @@ B: PUT  /products/1  ← {이름: 원두 1kg (에티오피아), 가격: 10,000, 
 
 ### 7-3. 왜 사라졌나 — 다시 읽은 엔티티의 버전은 늘 최신이다
 
-`@Version`은 JPA의 **낙관적 잠금(낙관적 락, optimistic locking)** 이다. 미리 잠그지 않고 "저장할 때 누가 먼저 바꿨는지 확인"하는 방식이라 낙관적이라고 부른다. 이렇게 동작한다.
+`@Version`은 JPA의 **낙관적 락(optimistic locking)** 이다. 미리 잠그지 않고 "저장할 때 누가 먼저 바꿨는지 확인"하는 방식이라 낙관적이라고 부른다. 이렇게 동작한다.
 
 ```sql
 -- 엔티티를 읽을 때의 버전(v)을 기억해 두었다가, 저장할 때
@@ -806,7 +806,7 @@ Kafka와 Redis는 둘 다 다운로드(이미지 · 의존성)가 필요해서 �
 | [RFC 9110](https://www.rfc-editor.org/rfc/rfc9110) 9.2.2절 · 13절, [RFC 6585](https://www.rfc-editor.org/rfc/rfc6585) 3절                                                                                                                                                                        | 멱등 메서드의 정의, 조건부 요청(ETag · If-Match · 412), 428 Precondition Required                            |
 | [KIP-98 — Exactly Once Delivery and Transactional Messaging](https://cwiki.apache.org/confluence/display/KAFKA/KIP-98+-+Exactly+Once+Delivery+and+Transactional+Messaging)                                                                                                                       | Kafka의 멱등 프로듀서와 트랜잭션. 무엇을 거르고 무엇은 못 거르는지                                           |
 | [MySQL 8.0 — Locking Read Concurrency with NOWAIT and SKIP LOCKED](https://dev.mysql.com/doc/refman/8.0/en/innodb-locking-reads.html)                                                                                                                                                            | SKIP LOCKED의 공식 설명. "일관되지 않은 결과를 돌려주므로 일반 트랜잭션 작업에는 맞지 않는다"는 경고도 있다  |
-| [Hibernate ORM User Guide — Optimistic locking](https://docs.hibernate.org/orm/6.6/userguide/html_single/Hibernate_User_Guide.html#locking-optimistic)                                                                                                                                           | `@Version`의 동작, 버전 타입, 버전 없는 낙관적 잠금                                                          |
+| [Hibernate ORM User Guide — Optimistic locking](https://docs.hibernate.org/orm/6.6/userguide/html_single/Hibernate_User_Guide.html#locking-optimistic)                                                                                                                                           | `@Version`의 동작, 버전 타입, 버전 없는 낙관적 락                                                           |
 
 ---
 

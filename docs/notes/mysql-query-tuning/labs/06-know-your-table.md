@@ -211,7 +211,7 @@ EXPLAIN → Select tables optimized away  (인덱스 양 끝만 보고 즉시)
 
 - **Oracle**: `DESC 테이블`, `DBMS_METADATA.GET_DDL`, 통계는 `USER_TABLES.NUM_ROWS`(마지막 통계 수집 시점 값), `USER_TAB_COL_STATISTICS.NUM_DISTINCT`.
 - **PostgreSQL**: `\d+ 테이블`, 추정 건수는 `pg_class.reltuples`, 컬럼 분포는 `pg_stats`(`n_distinct`, `most_common_vals`). 분포를 쿼리 없이 볼 수 있어 편하다.
-- **Impala / Hive**: `DESCRIBE FORMATTED`, `SHOW PARTITIONS`(파티션별 행 수·파일 수), `SHOW TABLE STATS`, `SHOW COLUMN STATS`.
+- **Impala / Hive**: `DESCRIBE FORMATTED`, `SHOW PARTITIONS`(파티션별 행 수 · 파일 수), `SHOW TABLE STATS`, `SHOW COLUMN STATS`.
   **파티션 컬럼이 무엇인지**가 가장 중요하다. 파티션 조건 없이 조회하면 테이블 전체(수 TB일 수 있음)를 읽는다. `COMPUTE STATS`를 하지 않은 테이블은 행 수가 `-1`로 나온다.
 - 1:N 뻥튀기는 **엔진과 상관없이** 똑같이 난다. SQL의 조인 의미 자체이기 때문이다. SQLD에서 배운 "카티션 곱"의 부분 버전이다.
 

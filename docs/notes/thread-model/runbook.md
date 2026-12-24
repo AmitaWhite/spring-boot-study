@@ -46,7 +46,8 @@
 가상 스레드 때문에 `build.gradle`의 toolchain을 **17 → 21**로 올렸다. Gradle을 띄우는 JDK는 여전히 17이어도 되고, 컴파일 · 실행은 Gradle이 SDKMAN의 21을 찾아 쓴다.
 
 ```bash
-env JAVA_HOME=$HOME/.sdkman/candidates/java/17.0.18-amzn ./gradlew -q javaToolchains
+env JAVA_HOME=$HOME/.sdkman/candidates/java/17.0.18-amzn \
+  ./gradlew -q javaToolchains
 ```
 
 목록에 `Amazon Corretto JDK 21.0.10` · `Detected by: SDKMAN!`이 보이면 된다.
@@ -93,7 +94,7 @@ docs/notes/thread-model/load.sh 'URL' 동시요청수 [curl 옵션…]
   ≈  6s    2  ██
 ```
 
-`█` 성공, `x` 실패. 막대가 **계단**이면 스레드가 모자라서 줄을 선 것이다. URL에 `?`가 들어가니 **작은따옴표로 감싼다**(fish는 안 감싸면 와일드카드로 읽는다).
+`█` 성공, `x` 실패. 막대가 **계단**이면 스레드가 모자라서 줄을 선 것이다. 이 문서에서는 30칸이 넘는 막대를 `…`로 잘랐다. 실제 개수는 막대 앞 숫자다. URL에 `?`가 들어가니 **작은따옴표로 감싼다**(fish는 안 감싸면 와일드카드로 읽는다).
 
 ---
 
@@ -102,7 +103,8 @@ docs/notes/thread-model/load.sh 'URL' 동시요청수 [curl 옵션…]
 **무엇을 확인하나** — 스레드 만드는 법, 6가지 상태, `synchronized`가 왜 필요한가.
 
 ```bash
-./gradlew -q runMain -Pmain=com.example.demo.notes.threads.basics.ThreadCreationDemo
+./gradlew -q runMain \
+  -Pmain=com.example.demo.notes.threads.basics.ThreadCreationDemo
 ```
 
 ```text
@@ -114,11 +116,13 @@ Runnable 구현                            → 실행 스레드: implements-Runn
 run() 직접 호출                            → 실행 스레드: main
 wrong.getState() = NEW  (start() 한 적이 없으니 여전히 NEW)
 ---- 같은 Thread 를 두 번 start() 하면? ----
-IllegalThreadStateException — 스레드는 한 번만 시작할 수 있다 (t1 상태: TERMINATED)
+IllegalThreadStateException — 스레드는 한 번만 시작할 수 있다
+  (t1 상태: TERMINATED)
 ```
 
 ```bash
-./gradlew -q runMain -Pmain=com.example.demo.notes.threads.basics.ThreadStateDemo
+./gradlew -q runMain \
+  -Pmain=com.example.demo.notes.threads.basics.ThreadStateDemo
 ```
 
 ```text
@@ -132,7 +136,8 @@ run() 종료 후               waiter   → TERMINATED
 ```
 
 ```bash
-./gradlew -q runMain -Pmain=com.example.demo.notes.threads.basics.RaceConditionDemo
+./gradlew -q runMain \
+  -Pmain=com.example.demo.notes.threads.basics.RaceConditionDemo
 ```
 
 ```text
@@ -167,7 +172,9 @@ run() 종료 후               waiter   → TERMINATED
 > 플랫폼 스레드 실험은 일부러 OS 한도까지 스레드를 만든다. 이 JVM 프로세스만 실패하고(맥 전체 한도 `kern.num_threads=10240`은 여유) 바로 정리되니 안전하다.
 
 ```bash
-./gradlew -q runMain -Pmain=com.example.demo.notes.threads.c10k.PlatformVsVirtualDemo -Pargs='platform 10000'
+./gradlew -q runMain \
+  -Pmain=com.example.demo.notes.threads.c10k.PlatformVsVirtualDemo \
+  -Pargs='platform 10000'
 ```
 
 ```text
@@ -176,23 +183,29 @@ run() 종료 후               waiter   → TERMINATED
    1,000개 생성 (JVM 스레드 1,006)
    1,500개 생성 (JVM 스레드 1,506)
    2,000개 생성 (JVM 스레드 2,006)
-[0.341s][warning][os,thread] Failed to start thread "Unknown thread" - pthread_create failed (EAGAIN) for attributes: stacksize: 1024k, guardsize: 4k, detached.
+[0.341s][warning][os,thread] Failed to start thread "Unknown thread" -
+  pthread_create failed (EAGAIN) for attributes:
+  stacksize: 1024k, guardsize: 4k, detached.
 실패: 2,021개째에서 OutOfMemoryError
-  → unable to create native thread: possibly out of memory or process/resource limits reached
+  → unable to create native thread: possibly out of memory
+    or process/resource limits reached
   그 순간 JVM 스레드 수 2,026 (macOS 프로세스당 한도 kern.num_taskthreads=2048)
 ```
 
 (경고 아래로 JVM이 찍는 스택 트레이스가 몇 줄 더 나온다.)
 
 ```bash
-./gradlew -q runMain -Pmain=com.example.demo.notes.threads.c10k.PlatformVsVirtualDemo -Pargs='virtual 100000'
+./gradlew -q runMain \
+  -Pmain=com.example.demo.notes.threads.c10k.PlatformVsVirtualDemo \
+  -Pargs='virtual 100000'
 ```
 
 ```text
 모드=virtual, 목표 동시 작업 수=100,000, CPU 코어=8
 성공: 가상 스레드 100,000개 (생성 421ms, 전부 끝날 때까지 1491ms)
   그동안 JVM 의 플랫폼(OS) 스레드 수 15, 실제로 쓰인 캐리어 스레드 8개
-  실행 중인 가상 스레드의 toString() 예: VirtualThread[#23]/runnable@ForkJoinPool-1-worker-3
+  실행 중인 가상 스레드의 toString() 예:
+    VirtualThread[#23]/runnable@ForkJoinPool-1-worker-3
 ```
 
 더 해 볼 것: `-Pargs='platform 1000'`(성공, 99ms), `-Pargs='virtual 1000000'`(성공, 생성 1,362ms · 완료 12,228ms, OS 스레드 여전히 15).
@@ -259,7 +272,10 @@ docs/notes/thread-model/load.sh 'localhost:8081/threads/slow?ms=2000' 6
 요청이 도는 동안(4초 여유를 주려고 `ms=3000`) 터미널 B에서:
 
 ```bash
-docs/notes/thread-model/load.sh 'localhost:8081/threads/slow?ms=3000' 4 & sleep 1; ~/.sdkman/candidates/java/21.0.10-amzn/bin/jstack $(lsof -tiTCP:8081 -sTCP:LISTEN) | grep -A5 '^"http-nio-8081-exec'
+docs/notes/thread-model/load.sh 'localhost:8081/threads/slow?ms=3000' 4 &
+sleep 1
+~/.sdkman/candidates/java/21.0.10-amzn/bin/jstack \
+  $(lsof -tiTCP:8081 -sTCP:LISTEN) | grep -A5 '^"http-nio-8081-exec'
 ```
 
 ```text
@@ -267,11 +283,11 @@ docs/notes/thread-model/load.sh 'localhost:8081/threads/slow?ms=3000' 4 & sleep 
    java.lang.Thread.State: TIMED_WAITING (sleeping)
     at java.lang.Thread.sleep0(java.base@21.0.10/Native Method)
     at java.lang.Thread.sleep(java.base@21.0.10/Thread.java:509)
-    at com.example.demo.notes.threads.web.SlowController.slow(SlowController.java:36)
+    at …threads.web.SlowController.slow(SlowController.java:36)
 "http-nio-8081-exec-2" #38 [35331] daemon prio=5 … waiting on condition
    java.lang.Thread.State: TIMED_WAITING (sleeping)
     …
-    at com.example.demo.notes.threads.web.SlowController.slow(SlowController.java:36)
+    at …threads.web.SlowController.slow(SlowController.java:36)
 ```
 
 **왜 이런 결과인가**
@@ -292,8 +308,11 @@ docs/notes/thread-model/load.sh 'localhost:8081/threads/slow?ms=3000' 4 & sleep 
 연결 한도를 2, 커널 대기열을 2로 줄여 띄운다. 터미널 A:
 
 ```bash
-./gradlew bootRun --args='--spring.profiles.active=threads --server.tomcat.max-connections=2 --server.tomcat.accept-count=2'
+./gradlew bootRun --args='--spring.profiles.active=threads '\
+'--server.tomcat.max-connections=2 --server.tomcat.accept-count=2'
 ```
+
+두 줄이지만 명령은 하나다. 줄 끝 `\`가 줄을 잇고, 작은따옴표 두 조각이 `--args` 값 하나로 붙는다(fish · zsh 둘 다).
 
 터미널 B — 먼저 커널 대기열 확인:
 
@@ -311,7 +330,9 @@ Listen         Local Address
 4초짜리 요청 10개를 **connect timeout 3초**로 쏘면서, 0.5초마다 대기열을 찍는다:
 
 ```bash
-docs/notes/thread-model/load.sh 'localhost:8081/threads/slow?ms=4000' 10 --connect-timeout 3 -m 30 & seq 10 | xargs -I{} sh -c "netstat -Lan | grep '\.8081 '; sleep 0.5"
+docs/notes/thread-model/load.sh 'localhost:8081/threads/slow?ms=4000' 10 \
+  --connect-timeout 3 -m 30 &
+seq 10 | xargs -I{} sh -c "netstat -Lan | grep '\.8081 '; sleep 0.5"
 ```
 
 ```text
@@ -329,7 +350,8 @@ docs/notes/thread-model/load.sh 'localhost:8081/threads/slow?ms=4000' 10 --conne
   ≈  3s    6  xxxxxx
   ≈  4s    2  ██
   ≈  8s    2  ██
-  실패 원인: Failed to connect to localhost port 8081 after N ms: Timeout was reached (6건)
+  실패 원인: Failed to connect to localhost port 8081 after N ms:
+             Timeout was reached (6건)
 ```
 
 터미널 A:
@@ -369,7 +391,7 @@ docs/notes/thread-model/load.sh 'localhost:8081/threads/slow?ms=4000' 10 -m 60
 23:31:19.492 slow start   ← 4s
 23:31:23.508 slow start   ← 8s
 23:31:27.522 slow start   ← 12s
-23:31:31.560 [pool] busy=0/2  queued=0  connections=1/2      ← 16s: 서버가 놀기 시작
+23:31:31.560 [pool] busy=0/2  queued=0  connections=1/2 ← 16s: 서버가 놀기 시작
 23:31:34.452 slow start   ← 19s: 3초 동안 아무도 안 들어왔다
 ```
 
@@ -399,7 +421,11 @@ docs/notes/thread-model/load.sh 'localhost:8081/threads/slow?ms=4000' 10 -m 60
 터미널 B — 느린 본문 2개(1초에 1바이트, 10바이트)를 먼저 보내고, 1.5초 뒤 빠른 요청 하나:
 
 ```bash
-python3 docs/notes/thread-model/slowclient.py body & python3 docs/notes/thread-model/slowclient.py body & sleep 1.5; curl -s -o /dev/null -w "[fast] %{time_total}s\n" 'localhost:8081/threads/slow?ms=0'
+python3 docs/notes/thread-model/slowclient.py body &
+python3 docs/notes/thread-model/slowclient.py body &
+sleep 1.5
+curl -s -o /dev/null -w "[fast] %{time_total}s\n" \
+  'localhost:8081/threads/slow?ms=0'
 ```
 
 ```text
@@ -414,7 +440,7 @@ python3 docs/notes/thread-model/slowclient.py body & python3 docs/notes/thread-m
 upload start (본문 읽는 중) on http-nio-8081-exec-2
 upload start (본문 읽는 중) on http-nio-8081-exec-1
 [pool] busy=2/2  queued=0  connections=3/8192
-[pool] busy=2/2  queued=1  connections=4/8192          ← 빠른 요청이 큐에서 대기
+[pool] busy=2/2  queued=1  connections=4/8192   ← 빠른 요청이 큐에서 대기
 upload end   10 bytes, 본문 읽기에 10032ms 묶여 있었음
 upload end   10 bytes, 본문 읽기에 10032ms 묶여 있었음
 slow   start  0ms  on http-nio-8081-exec-1             ← 이제야 빠른 요청 처리
@@ -423,7 +449,11 @@ slow   start  0ms  on http-nio-8081-exec-1             ← 이제야 빠른 요�
 같은 실험을 **헤더**를 느리게 보내는 클라이언트로:
 
 ```bash
-python3 docs/notes/thread-model/slowclient.py header & python3 docs/notes/thread-model/slowclient.py header & sleep 1.5; curl -s -o /dev/null -w "[fast] %{time_total}s\n" 'localhost:8081/threads/slow?ms=0'
+python3 docs/notes/thread-model/slowclient.py header &
+python3 docs/notes/thread-model/slowclient.py header &
+sleep 1.5
+curl -s -o /dev/null -w "[fast] %{time_total}s\n" \
+  'localhost:8081/threads/slow?ms=0'
 ```
 
 ```text
@@ -478,7 +508,11 @@ nginx: http://localhost:8090  https://localhost:8443
 5-1과 똑같이, 포트만 8090:
 
 ```bash
-python3 docs/notes/thread-model/slowclient.py body 8090 & python3 docs/notes/thread-model/slowclient.py body 8090 & sleep 1.5; curl -s -o /dev/null -w "[fast] %{time_total}s\n" 'localhost:8090/threads/slow?ms=0'
+python3 docs/notes/thread-model/slowclient.py body 8090 &
+python3 docs/notes/thread-model/slowclient.py body 8090 &
+sleep 1.5
+curl -s -o /dev/null -w "[fast] %{time_total}s\n" \
+  'localhost:8090/threads/slow?ms=0'
 ```
 
 ```text
@@ -487,14 +521,14 @@ python3 docs/notes/thread-model/slowclient.py body 8090 & python3 docs/notes/thr
 [slow-body] 10.1s 후 응답: read 10 bytes in 2ms
 ```
 
-Spring 로그(8081 · 8083에 하나씩 갔다):
+Spring 로그(8081 · 8083에 하나씩 갔다, `[nio-…]` 스레드 칸은 뺐다):
 
 ```text
-23:17:39.221 [nio-8081-exec-2] slow   start  0ms  on http-nio-8081-exec-2      ← 빠른 요청 즉시
-23:17:47.869 [nio-8081-exec-1] upload start (본문 읽는 중) on http-nio-8081-exec-1
-23:17:47.870 [nio-8081-exec-1] upload end   10 bytes, 본문 읽기에 1ms 묶여 있었음
-23:17:47.873 [nio-8083-exec-1] upload start (본문 읽는 중) on http-nio-8083-exec-1
-23:17:47.875 [nio-8083-exec-1] upload end   10 bytes, 본문 읽기에 2ms 묶여 있었음
+23:17:39.221 slow   start  0ms  on http-nio-8081-exec-2    ← 빠른 요청 즉시
+23:17:47.869 upload start (본문 읽는 중) on http-nio-8081-exec-1
+23:17:47.870 upload end   10 bytes, 본문 읽기에 1ms 묶여 있었음
+23:17:47.873 upload start (본문 읽는 중) on http-nio-8083-exec-1
+23:17:47.875 upload end   10 bytes, 본문 읽기에 2ms 묶여 있었음
 ```
 
 업로드 요청은 10초 뒤에야 Tomcat에 **도착**했다 — nginx가 본문을 다 받을 때까지 쥐고 있었다(`proxy_request_buffering on`).
@@ -508,10 +542,14 @@ seq 4 | xargs -I{} curl -s localhost:8090/threads/whoami
 ```
 
 ```text
-instance=:8081  tomcatSaw=http://localhost  remoteAddr=127.0.0.1  X-Forwarded-For=192.168.215.1  X-Forwarded-Proto=http
-instance=:8083  tomcatSaw=http://localhost  remoteAddr=127.0.0.1  X-Forwarded-For=192.168.215.1  X-Forwarded-Proto=http
-instance=:8081  tomcatSaw=http://localhost  remoteAddr=127.0.0.1  X-Forwarded-For=192.168.215.1  X-Forwarded-Proto=http
-instance=:8083  tomcatSaw=http://localhost  remoteAddr=127.0.0.1  X-Forwarded-For=192.168.215.1  X-Forwarded-Proto=http
+instance=:8081  tomcatSaw=http://localhost  remoteAddr=127.0.0.1
+  X-Forwarded-For=192.168.215.1  X-Forwarded-Proto=http
+instance=:8083  tomcatSaw=http://localhost  remoteAddr=127.0.0.1
+  X-Forwarded-For=192.168.215.1  X-Forwarded-Proto=http
+instance=:8081  tomcatSaw=http://localhost  remoteAddr=127.0.0.1
+  X-Forwarded-For=192.168.215.1  X-Forwarded-Proto=http
+instance=:8083  tomcatSaw=http://localhost  remoteAddr=127.0.0.1
+  X-Forwarded-For=192.168.215.1  X-Forwarded-Proto=http
 ```
 
 `remoteAddr`는 nginx(컨테이너 → 호스트)라 127.0.0.1, 진짜 클라이언트 주소는 `X-Forwarded-For`로 온다. 처리량 차이:
@@ -545,11 +583,13 @@ curl -sk https://localhost:8443/threads/whoami
 ```
 
 ```text
-instance=:8081  tomcatSaw=http://localhost  remoteAddr=127.0.0.1  X-Forwarded-For=192.168.215.1  X-Forwarded-Proto=https
+instance=:8081  tomcatSaw=http://localhost  remoteAddr=127.0.0.1
+  X-Forwarded-For=192.168.215.1  X-Forwarded-Proto=https
 ```
 
 ```bash
-curl -skv https://localhost:8443/threads/whoami 2>&1 | grep -E 'SSL connection|subject:|Server:'
+curl -skv https://localhost:8443/threads/whoami 2>&1 \
+  | grep -E 'SSL connection|subject:|Server:'
 ```
 
 ```text
@@ -596,11 +636,18 @@ static file served by nginx — Tomcat 은 이 요청을 모른다
 ### 6-1. MVC — Tomcat 워커 200개 (기본값)
 
 ```bash
-./gradlew bootRun --args='--spring.profiles.active=threads --server.tomcat.threads.max=200'
+./gradlew bootRun \
+  --args='--spring.profiles.active=threads --server.tomcat.threads.max=200'
 ```
 
 ```bash
-curl -s 'localhost:8081/threads/stats?reset=true' > /dev/null; docs/notes/thread-model/load.sh 'localhost:8081/threads/slow?ms=1000' 100 & sleep 0.7; ~/.sdkman/candidates/java/21.0.10-amzn/bin/jstack $(lsof -tiTCP:8081 -sTCP:LISTEN) | grep '^"' | sed -E 's/^"([^"]*)".*/\1/; s/[0-9]+$/*/' | sort | uniq -c | sort -rn | head -3
+curl -s 'localhost:8081/threads/stats?reset=true' > /dev/null
+docs/notes/thread-model/load.sh 'localhost:8081/threads/slow?ms=1000' 100 &
+sleep 0.7
+~/.sdkman/candidates/java/21.0.10-amzn/bin/jstack \
+  $(lsof -tiTCP:8081 -sTCP:LISTEN) | grep '^"' \
+  | sed -E 's/^"([^"]*)".*/\1/; s/[0-9]+$/*/' \
+  | sort | uniq -c | sort -rn | head -3
 ```
 
 ```text
@@ -608,7 +655,7 @@ curl -s 'localhost:8081/threads/stats?reset=true' > /dev/null; docs/notes/thread
    8 GC Thread#*
    2 G1 Conc#*
 요청 100개 동시 발사 → 성공 100, 실패 0, 전체 1.4s
-  ≈  1s  100  ████████████████████████████████████████████████████████████████████████████████████████████████████
+  ≈  1s  100  ██████████████████████████████…
 ```
 
 ```bash
@@ -624,7 +671,8 @@ platformThreads=116 peak=116
 ### 6-2. MVC — 워커 20개
 
 ```bash
-./gradlew bootRun --args='--spring.profiles.active=threads --server.tomcat.threads.max=20'
+./gradlew bootRun \
+  --args='--spring.profiles.active=threads --server.tomcat.threads.max=20'
 ```
 
 같은 부하 명령:
@@ -644,7 +692,8 @@ platformThreads=116 peak=116
 ### 6-3. MVC — 가상 스레드
 
 ```bash
-./gradlew bootRun --args='--spring.profiles.active=threads --spring.threads.virtual.enabled=true'
+./gradlew bootRun --args='--spring.profiles.active=threads '\
+'--spring.threads.virtual.enabled=true'
 ```
 
 같은 부하 명령:
@@ -654,19 +703,26 @@ platformThreads=116 peak=116
    7 ForkJoinPool-1-worker-*
    2 G1 Conc#*
 요청 100개 동시 발사 → 성공 100, 실패 0, 전체 1.4s
-  ≈  1s  100  ████████████████████████████████████████████████████████████████████████████████████████████████████
+  ≈  1s  100  ██████████████████████████████…
 ```
 
 `platformThreads=25 peak=25`. 캐리어 수(5~8)는 실행마다 다르다. jstack에 `http-nio-*-exec`가 하나도 없고 캐리어 `ForkJoinPool-1-worker-*`만 보인다. 서버 로그:
 
 ```text
-slow   start  1000ms  on VirtualThread[#258,tomcat-handler-206]/runnable@ForkJoinPool-1-worker-3
+slow   start  1000ms  on
+  VirtualThread[#258,tomcat-handler-206]/runnable@ForkJoinPool-1-worker-3
 ```
 
 **가상 스레드는 jstack에 안 나온다** — `jcmd`로 본다(요청이 도는 3초 동안 덤프):
 
 ```bash
-docs/notes/thread-model/load.sh 'localhost:8081/threads/slow?ms=3000' 100 > /dev/null & sleep 1; ~/.sdkman/candidates/java/21.0.10-amzn/bin/jcmd $(lsof -tiTCP:8081 -sTCP:LISTEN) Thread.dump_to_file -format=text /tmp/vt-dump.txt; grep -c '" virtual' /tmp/vt-dump.txt
+docs/notes/thread-model/load.sh 'localhost:8081/threads/slow?ms=3000' 100 \
+  > /dev/null &
+sleep 1
+~/.sdkman/candidates/java/21.0.10-amzn/bin/jcmd \
+  $(lsof -tiTCP:8081 -sTCP:LISTEN) \
+  Thread.dump_to_file -format=text /tmp/vt-dump.txt
+grep -c '" virtual' /tmp/vt-dump.txt
 ```
 
 ```text
@@ -684,7 +740,7 @@ grep -m1 -A6 '" virtual' /tmp/vt-dump.txt
       java.base/java.lang.VirtualThread.parkNanos(VirtualThread.java:635)
       java.base/java.lang.VirtualThread.sleepNanos(VirtualThread.java:807)
       java.base/java.lang.Thread.sleep(Thread.java:507)
-      com.example.demo.notes.threads.web.SlowController.slow(SlowController.java:36)
+      …threads.web.SlowController.slow(SlowController.java:36)
       …
 ```
 
@@ -717,7 +773,13 @@ delayed 500ms (accepted on reactor-http-nio-4, resumed on parallel-1)
 부하 명령은 MVC와 같고 포트 · 경로만 바꾼다(`/reactive/stats`, `/reactive/{delay|blocking|offload}`):
 
 ```bash
-curl -s 'localhost:8082/reactive/stats?reset=true' > /dev/null; docs/notes/thread-model/load.sh 'localhost:8082/reactive/delay?ms=1000' 100 & sleep 0.7; ~/.sdkman/candidates/java/21.0.10-amzn/bin/jstack $(lsof -tiTCP:8082 -sTCP:LISTEN) | grep '^"' | sed -E 's/^"([^"]*)".*/\1/; s/[0-9]+$/*/' | sort | uniq -c | sort -rn | head -3
+curl -s 'localhost:8082/reactive/stats?reset=true' > /dev/null
+docs/notes/thread-model/load.sh 'localhost:8082/reactive/delay?ms=1000' 100 &
+sleep 0.7
+~/.sdkman/candidates/java/21.0.10-amzn/bin/jstack \
+  $(lsof -tiTCP:8082 -sTCP:LISTEN) | grep '^"' \
+  | sed -E 's/^"([^"]*)".*/\1/; s/[0-9]+$/*/' \
+  | sort | uniq -c | sort -rn | head -3
 ```
 
 **delay** (논블로킹 `Mono.delay`):
@@ -727,7 +789,7 @@ curl -s 'localhost:8082/reactive/stats?reset=true' > /dev/null; docs/notes/threa
    8 parallel-*
    8 GC Thread#*
 요청 100개 동시 발사 → 성공 100, 실패 0, 전체 1.5s
-  ≈  1s  100  ████████████████████████████████████████████████████████████████████████████████████████████████████
+  ≈  1s  100  ██████████████████████████████…
 ```
 
 `platformThreads=26`, 덤프에서 `Thread.sleep` 중인 스레드 **0개**.
@@ -750,7 +812,7 @@ curl -s 'localhost:8082/reactive/stats?reset=true' > /dev/null; docs/notes/threa
    8 reactor-http-nio-*
    8 parallel-*
 요청 100개 동시 발사 → 성공 100, 실패 0, 전체 2.1s
-  ≈  1s   80  ████████████████████████████████████████████████████████████████████████████████
+  ≈  1s   80  ██████████████████████████████…
   ≈  2s   20  ████████████████████
 ```
 
@@ -788,7 +850,10 @@ curl -s 'localhost:8082/reactive/stats?reset=true' > /dev/null; docs/notes/threa
 ```
 
 ```bash
-~/.sdkman/candidates/java/21.0.10-amzn/bin/java -Djdk.tracePinnedThreads=short -jar build/libs/demo-0.0.1-SNAPSHOT.jar --spring.profiles.active=threads --spring.threads.virtual.enabled=true
+~/.sdkman/candidates/java/21.0.10-amzn/bin/java \
+  -Djdk.tracePinnedThreads=short \
+  -jar build/libs/demo-0.0.1-SNAPSHOT.jar \
+  --spring.profiles.active=threads --spring.threads.virtual.enabled=true
 ```
 
 터미널 B — `synchronized`(요청마다 **다른** 락 객체라 서로 기다릴 이유가 없다):
@@ -818,8 +883,9 @@ docs/notes/thread-model/load.sh 'localhost:8081/threads/locked?ms=1000' 20
 터미널 A에 범인이 찍혀 있다:
 
 ```text
-VirtualThread[#47,tomcat-handler-2]/runnable@ForkJoinPool-1-worker-4 reason:MONITOR
-    com.example.demo.notes.threads.web.SlowController.pinned(SlowController.java:49) <== monitors:1
+VirtualThread[#47,tomcat-handler-2]/runnable@ForkJoinPool-1-worker-4
+  reason:MONITOR
+    …threads.web.SlowController.pinned(SlowController.java:49) <== monitors:1
 ```
 
 pinned 요청이 탄 캐리어를 세 보면 `ForkJoinPool-1-worker-1` ~ `-8`, 딱 8개다.
