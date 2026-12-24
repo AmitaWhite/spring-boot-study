@@ -479,7 +479,7 @@ PR에서 이런 코드를 보면 물어볼 것.
 | 빈 필드(`long p1 … p7`)나 상속 계층으로 손수 패딩하기           | `@Contended`를 쓸 수 없는 라이브러리 코드를 고칠 때(JCTools · Disruptor 방식) |
 | 하이퍼스레드 · 스레드를 코어에 묶기(affinity)                   | 같은 측정이 실행마다 크게 다르고, 배열 위치로도 설명이 안 될 때               |
 | JMH의 `@State` 범위 · `@Group` · 프로파일러(`-prof`)            | 이 노트의 코드를 고쳐 자기 실험을 만들 때                                     |
-| Java 메모리 모델 · `volatile`의 순서 보장                       | 락 없이 여러 스레드가 값을 주고받는 코드를 짤 때                              |
+| [Java 메모리 모델](../jmm/concept.md) · `volatile`의 순서 보장  | 락 없이 여러 스레드가 값을 주고받는 코드를 짤 때                              |
 | NUMA(소켓이 여럿인 서버)에서 메모리 위치                        | 코어 수십 개짜리 서버에서 스레드를 늘려도 안 빨라질 때                        |
 | `ConcurrentHashMap.size()`의 `CounterCell`, `ThreadLocalRandom` | JDK가 같은 "칸 나누기"를 어디에 쓰는지 궁금할 때                              |
 

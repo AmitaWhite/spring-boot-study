@@ -667,3 +667,42 @@ tasks.register('fsLab', JavaExec) {
 tasks.named('compileFsJava') {
 	options.compilerArgs += ['--add-exports', 'java.base/jdk.internal.vm.annotation=ALL-UNNAMED']
 }
+
+// ---------------------------------------------------------------------------
+// Java 메모리 모델 노트 (docs/notes/jmm) — 두 스레드가 같은 변수를 볼 때
+// 2026-12-24에 이 실험 때문에 JCStress 0.16(jcstress-core)을 새로 받았다.
+// JCStress는 OpenJDK의 동시성 테스트 도구다. 두 스레드를 수백만 번 동시에 출발시키고
+// 나온 결과 조합을 센다. 이 소스 세트(src/jmm)에만 넣는다.
+//   ./gradlew -q jmmLab -Ptest=StoreBuffer          (테스트 이름 정규식)
+//   ./gradlew -q jmmLab -Ptest=MessagePassing -Pargs='-v'   (컴파일 설정마다 결과)
+// 결과 HTML은 build/jmm/results/ 에 남는다.
+// ---------------------------------------------------------------------------
+sourceSets {
+	jmm // src/jmm/java
+}
+
+dependencies {
+	jmmImplementation 'org.openjdk.jcstress:jcstress-core:0.16'
+	jmmAnnotationProcessor 'org.openjdk.jcstress:jcstress-core:0.16'
+}
+
+tasks.register('jmmLab', JavaExec) {
+	group = 'notes'
+	description = 'docs/notes/jmm 의 실험 (-Ptest=정규식 또는 -Pmain=클래스)'
+	classpath = sourceSets.jmm.runtimeClasspath
+	javaLauncher = javaToolchains.launcherFor(java.toolchain)
+	def out = layout.buildDirectory.dir('jmm').get().asFile
+	workingDir = out
+	doFirst { out.mkdirs() }
+	if (project.hasProperty('main')) {
+		mainClass = "com.example.demo.notes.jmm.${project.property('main')}"
+	} else {
+		mainClass = 'org.openjdk.jcstress.Main'
+		args '-t', providers.gradleProperty('test').getOrElse('.*')
+		// 기본: quick 모드(테스트마다 짧게). 더 오래 돌리려면 -Pargs='-m default'
+		args '-m', 'quick'
+	}
+	if (project.hasProperty('args')) {
+		args project.property('args').toString().trim().split(/\s+/)
+	}
+}
