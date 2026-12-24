@@ -633,4 +633,7 @@ new Kit.Stepper('#bootFig', {
 - 색 값 직접 쓰지 않기: `grep -nE '#[0-9a-fA-F]{3,6}\b|rgb\(' visual.html`이 비어야 해요.
 - 스크립트 문법: 페이지 `<script>`를 파일로 빼서 `node --check`.
 - 브라우저에서 콘솔 에러 0, 라이트 · 다크 · 375px 폭 확인.
+- 소스 검사: `python3 docs/visual-kit/layoutlint.py docs/notes/<주제>/visual.html` 0건.
+- 그려 보는 검사: `node docs/visual-kit/rendercheck.mjs docs/notes/<주제>/visual.html --dark` [오류] 0건. 폰 폭 375px로 실제로 그려서 가로 넘침 · 12px 미만 글자 · 화면에서 11px 미만인 SVG 글자 · 32px 미만 누르는 영역 · 대비 · 본문 열 가장자리 · 콘솔 오류 · 네트워크 요청을 재요. `--all`은 모든 노트, `--shots <폴더>`는 폰 화면 조각 PNG를 남겨요. Node 22 이상과 설치된 Chrome만 있으면 돼요(SPEC 8-2절).
+- SVG는 viewBox 폭 340 이하로 그려요. 폰 본문 열(343px)에 1:1로 들어가요.
 - 킷에 필요한 부품이 없으면 킷 파일을 고치지 말고 PM에게 `[제안]`을 보내요.
