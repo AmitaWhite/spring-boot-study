@@ -115,5 +115,48 @@ final class Extras {
         String pay() { pay.pay(); return "ok"; }
     }
 
+    // ---- -Pscenario=sec: Spring Security 와 함께일 때 (4-1 · 5-1) ---------------------------
+
+    /**
+     * HTTP Basic, user/pw(ROLE_USER). /pub/** · /filtered/** · /nope 는 누구나, 나머지는 로그인.
+     * err.error-open=true 면 오류 디스패치(/error 로 다시 들어오는 요청)도 누구나 — Security 노트 4-1의 처방.
+     */
+    @Configuration
+    @Profile("sec")
+    @org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity
+    static class SecConfig {
+        @Bean
+        org.springframework.security.core.userdetails.UserDetailsService users() {
+            return new org.springframework.security.provisioning.InMemoryUserDetailsManager(
+                    org.springframework.security.core.userdetails.User.withUsername("user")
+                            .password("{noop}pw").roles("USER").build());
+        }
+
+        @Bean
+        org.springframework.security.web.SecurityFilterChain chain(
+                org.springframework.security.config.annotation.web.builders.HttpSecurity http,
+                org.springframework.core.env.Environment env) throws Exception {
+            boolean errorOpen = env.getProperty("err.error-open", Boolean.class, false);
+            http.csrf(c -> c.disable())
+                .httpBasic(org.springframework.security.config.Customizer.withDefaults())
+                .authorizeHttpRequests(a -> {
+                    if (errorOpen) a.dispatcherTypeMatchers(jakarta.servlet.DispatcherType.ERROR).permitAll();
+                    a.requestMatchers("/pub/**", "/filtered/**", "/nope").permitAll().anyRequest().authenticated();
+                });
+            return http.build();
+        }
+    }
+
+    @RestController
+    @Profile("sec")
+    static class SecApi {
+        @GetMapping("/pub/boom")
+        String pubBoom() { throw new RuntimeException("공개 주소에서 실패"); }
+
+        @GetMapping("/admin")
+        @org.springframework.security.access.prepost.PreAuthorize("hasRole('ADMIN')")
+        String admin() { return "admin ok"; }
+    }
+
     private Extras() {}
 }

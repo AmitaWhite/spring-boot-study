@@ -36,6 +36,10 @@ import org.springframework.web.bind.annotation.RestController;
  *   GET  /members/{id}    @PathVariable @Min(1)            (클래스에 @Validated 없음)
  *   GET  /members?size=   @RequestParam @Min(1) @Max(100)
  *   ... /v/members ...    위 셋과 같고, 클래스에 @Validated 가 있다
+ *   GET  /rs-annot        @ResponseStatus(NOT_FOUND) 를 단 예외
+ *   GET  /rs-ex           ResponseStatusException(NOT_FOUND)
+ *   GET  /mpv/{id}        경로 변수 이름 오타 → MissingPathVariableException(500)
+ *   GET  /rows · /flushed · /stream · /async · /async-future   5절
  */
 @SpringBootApplication
 public class ErrApp {
@@ -50,6 +54,12 @@ public class ErrApp {
     public static class CheckedBusinessException extends Exception {
         public final String code;
         public CheckedBusinessException(String code, String message) { super(message); this.code = code; }
+    }
+
+    /** @ResponseStatus 를 단 예외(옛 코드에 흔하다). advice 가 없으면 404 로 나간다 */
+    @org.springframework.web.bind.annotation.ResponseStatus(org.springframework.http.HttpStatus.NOT_FOUND)
+    public static class MemberNotFound extends RuntimeException {
+        public MemberNotFound() { super("회원 없음 id=42 (member 테이블)"); }
     }
 
     public record ItemForm(String name, int qty) {}
@@ -89,6 +99,19 @@ public class ErrApp {
 
         @PostMapping("/items")
         String create(@RequestBody ItemForm f) { return "created " + f.name(); }
+
+        @GetMapping("/rs-annot")
+        String rsAnnot() { throw new MemberNotFound(); }
+
+        @GetMapping("/rs-ex")
+        String rsEx() {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.NOT_FOUND, "회원 없음");
+        }
+
+        /** 매핑 오타: 경로에는 {id}, 인자는 other — Spring 이 500 으로 처리한다 */
+        @GetMapping("/mpv/{id}")
+        String mpv(@PathVariable("other") long other) { return "x"; }
     }
 
     @RestController
@@ -148,6 +171,16 @@ public class ErrApp {
             res.getWriter().write("앞부분\n");
             res.flushBuffer();
             throw new IllegalStateException("flush 뒤에 실패");
+        }
+
+        /** 스트리밍 응답: 조금 쓰고 flush 한 뒤 던진다(Content-Type 을 정하지 않는다) */
+        @GetMapping("/stream")
+        org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody stream() {
+            return out -> {
+                out.write("앞부분\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                out.flush();
+                throw new IllegalStateException("스트리밍 도중 실패");
+            };
         }
 
         @GetMapping("/async")

@@ -27,15 +27,17 @@ import org.springframework.web.context.WebApplicationContext;
  * 시나리오를 골라 실험 앱을 127.0.0.1 의 빈 포트에 띄우고, 실제 HTTP 요청을 보내
  * "요청 → 상태 · Content-Type · 본문 · 그동안 찍힌 WARN 이상 로그"를 찍는다.
  *   basic    아무것도 안 했을 때 Boot 의 기본 응답          (2절)
- *   mock     같은 요청을 MockMvc 로                          (2-3)
+ *   mock     같은 요청을 MockMvc 로                          (2-4)
  *   valid    @Valid · 메서드 검증 · @Validated               (3절)
  *   advice   흔한 첫 advice — Exception 을 다 잡는다          (4절)
  *   handler  ResponseEntityExceptionHandler + ProblemDetail  (4-1)
  *   problem  spring.mvc.problemdetails.enabled=true 만        (4-2)
  *   order    처리기 둘이 같은 예외를 잡을 수 있으면           (4-3)
- *   outside  필터 · 커밋된 응답 · @Async                      (5절)
+ *   outside  필터 · 응답 커밋 전후의 실패                     (5-1 · 5-2)
+ *   async    @Async 안의 예외                                (5-3)
  *   tx       @Transactional 서비스의 업무 예외               (6절)
  *   log      같은 예외가 로그에 몇 번                        (7절)
+ *   sec      Spring Security 와 함께 — /error 막힘 · @PreAuthorize (4-1 · 5-1)
  */
 public final class ErrLab {
 
@@ -60,9 +62,11 @@ public final class ErrLab {
             case "problem" -> problem();
             case "order" -> order();
             case "outside" -> outside();
+            case "async" -> async();
+            case "sec" -> sec();
             case "tx" -> tx();
             case "log" -> log();
-            default -> System.out.println("basic | mock | valid | advice | handler | problem | order | outside | tx | log");
+            default -> System.out.println("basic | mock | valid | advice | handler | problem | order | outside | async | tx | log | sec");
         }
         System.exit(0);
     }
@@ -163,6 +167,10 @@ public final class ErrLab {
             show(post("/items", BROKEN_JSON));
             show(get("/bad"));
             show(get("/sql"));
+            show(post("/members", BAD_MEMBER).header("Accept-Language", "ko-KR,ko;q=0.9"));
+            show(get("/rs-annot"));
+            show(get("/rs-ex"));
+            show(get("/mpv/1"));
         }
     }
 
@@ -210,6 +218,27 @@ public final class ErrLab {
             show(get("/rows?n=20&failAt=10"));
             raw(get("/rows?n=5000&failAt=4000"));
             raw(get("/flushed"));
+            raw(get("/stream"));
+            System.out.println("---- 응답 커밋 문턱: 몇 번째 행에서 실패하면 200 이 되나 ----");
+            for (int k : new int[]{290, 291}) {
+                var r = send(get("/rows?n=5000&failAt=" + k));
+                System.out.printf("  failAt=%d → %d%n", k, r.statusCode());
+            }
+            Thread.sleep(150);
+            LogTap.drain();
+            ExceptionSpy.SEEN.clear();
+            System.out.println();
+        }
+        System.out.println("---- unknown 의 응답 커밋 검사를 끄면 (err.commit-check=off) ----");
+        try (var ctx = start(new String[]{"handler", "outside"}, "err.commit-check=off")) {
+            raw(get("/stream"));
+        }
+    }
+
+    // ---- 5-3 -----------------------------------------------------------------------
+
+    static void async() throws Exception {
+        try (var ctx = start(new String[]{"handler", "outside"})) {
             show(get("/async"));
             Thread.sleep(500);
             System.out.println("(0.5초 뒤)");
@@ -219,6 +248,35 @@ public final class ErrLab {
             Thread.sleep(500);
             System.out.println("(0.5초 뒤)");
             logs();
+        }
+    }
+
+    // ---- 4-1 · 5-1: Security 와 함께 ------------------------------------------------
+
+    static final String USER = "Basic " + java.util.Base64.getEncoder().encodeToString("user:pw".getBytes(StandardCharsets.UTF_8));
+
+    static void sec() throws Exception {
+        System.out.println("---- (a) advice 없음 · /error 를 열지 않음 ----");
+        try (var ctx = start(new String[]{"sec", "outside"})) {
+            show(get("/pub/boom"));
+            show(get("/pub/boom").header("Authorization", USER));
+            show(get("/filtered/x"));
+            show(get("/nope"));
+        }
+        System.out.println("---- (b) advice 없음 · 오류 디스패치만 누구나 (err.error-open=true) ----");
+        try (var ctx = start(new String[]{"sec", "outside"}, "err.error-open=true")) {
+            show(get("/pub/boom"));
+            show(get("/filtered/x"));
+        }
+        System.out.println("---- (c) ApiErrors · Security 예외도 unknown 으로 (err.sec-rethrow=off) ----");
+        try (var ctx = start(new String[]{"sec", "handler"}, "err.sec-rethrow=off")) {
+            show(get("/admin").header("Authorization", USER));
+        }
+        System.out.println("---- (d) ApiErrors · Security 예외를 다시 던짐 (4-1의 코드) ----");
+        try (var ctx = start(new String[]{"sec", "handler"})) {
+            show(get("/admin").header("Authorization", USER));
+            show(get("/admin"));
+            show(get("/pub/boom"));
         }
     }
 
@@ -268,9 +326,27 @@ public final class ErrLab {
                 "server.port=0", "server.address=127.0.0.1", "spring.main.banner-mode=off",
                 "logging.level.root=WARN", "logging.threshold.console=OFF", "spring.main.log-startup-info=false",
                 "spring.datasource.url=jdbc:h2:mem:" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1"));
+        if (!List.of(profiles).contains("sec")) {
+            // spring-security 가 클래스패스에 있어도 sec 시나리오가 아니면 켜지 않는다
+            all.add("spring.autoconfigure.exclude="
+                    + "org.springframework.boot.autoconfigure.security.servlet.SecurityAutoConfiguration,"
+                    + "org.springframework.boot.autoconfigure.security.servlet.SecurityFilterAutoConfiguration,"
+                    + "org.springframework.boot.autoconfigure.security.servlet.UserDetailsServiceAutoConfiguration");
+        }
         all.addAll(List.of(props));
         all.addAll(EXTRA);
-        var ctx = new SpringApplicationBuilder(ErrApp.class).profiles(profiles).properties(all.toArray(String[]::new)).run();
+        ConfigurableApplicationContext ctx;
+        try {
+            ctx = new SpringApplicationBuilder(ErrApp.class).profiles(profiles).properties(all.toArray(String[]::new)).run();
+        } catch (RuntimeException ex) {
+            // 콘솔 로그를 꺼 두었으니 시작 실패의 맨 안쪽 원인을 직접 찍는다
+            Throwable root = ex;
+            while (root.getCause() != null && root.getCause() != root) root = root.getCause();
+            System.out.println(wrap("앱 시작 실패: " + root.getClass().getSimpleName() + ": " + firstLine(root.getMessage()), "  "));
+            System.out.println("  (전체 로그: -Pargs='--logging.threshold.console=ERROR')");
+            System.exit(1);
+            throw ex;
+        }
         int port = ((WebServerApplicationContext) ctx).getWebServer().getPort();
         base = "http://127.0.0.1:" + port;
         LogTap.install();
@@ -300,9 +376,10 @@ public final class ErrLab {
 
     static void showNoBlank(HttpRequest.Builder b) throws Exception {
         HttpRequest req = b.build();
-        System.out.println(title(req));
+        System.out.println(wrap(title(req), "    "));
         HttpResponse<String> r = client.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
         System.out.printf("  → %d %s%n", r.statusCode(), r.headers().firstValue("content-type").orElse("(Content-Type 없음)"));
+        r.headers().firstValue("www-authenticate").ifPresent(h -> System.out.println("  WWW-Authenticate: " + h));
         String body = r.body() == null ? "" : r.body().strip();
         System.out.println(wrap("  본문: " + (body.isEmpty() ? "(비어 있음)" : clip(body)), "        "));
         Thread.sleep(150);   // 응답 뒤에 찍히는 로그를 기다린다
@@ -312,7 +389,7 @@ public final class ErrLab {
     /** 본문을 스트림으로 끝까지 읽는다. 중간에 끊기면 받은 만큼과 예외를 찍는다 */
     static void raw(HttpRequest.Builder b) throws Exception {
         HttpRequest req = b.build();
-        System.out.println(title(req));
+        System.out.println(wrap(title(req), "    "));
         HttpResponse<InputStream> r = client.send(req, HttpResponse.BodyHandlers.ofInputStream());
         System.out.printf("  → %d %s · Transfer-Encoding: %s%n", r.statusCode(),
                 r.headers().firstValue("content-type").orElse("(Content-Type 없음)"),
@@ -348,6 +425,8 @@ public final class ErrLab {
     static String title(HttpRequest req) {
         String t = req.method() + " " + req.uri().getRawPath() + (req.uri().getRawQuery() == null ? "" : "?" + req.uri().getRawQuery());
         return req.headers().firstValue("accept").map(a -> t + "  (Accept: " + a + ")").orElse(t)
+                + req.headers().firstValue("accept-language").map(a -> "  (Accept-Language: " + a + ")").orElse("")
+                + (req.headers().firstValue("authorization").isPresent() ? "  (user 로그인)" : "")
                 + (req.method().equals("POST") && req.bodyPublisher().map(p -> p.contentLength() > 0).orElse(false) ? "  " + bodyLabel(req) : "");
     }
 
