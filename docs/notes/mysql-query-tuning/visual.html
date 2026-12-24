@@ -68,7 +68,7 @@
 <details>
   <summary>페이지 · 버퍼 풀 · 첫 실행이 느린 이유</summary>
   <p>InnoDB는 행 하나가 필요해도 그 행이 든 <b>16KB 페이지</b>를 통째로 읽어요. 한 번 읽은 페이지는 메모리(버퍼 풀)에 남아서, 같은 쿼리도 두 번째가 빨라요. 2장의 FORCE INDEX도 첫 실행은 0.49초, 그다음부터는 0.17~0.20초였어요. <span class="tag real">실측</span> 그래서 시간은 두세 번 재서 봐요.</p>
-  <p><code>EXPLAIN ANALYZE</code>는 진짜로 실행해요. <code>SLEEP(1)</code>이 든 3행 쿼리는 3.01초가 걸렸고, 조인 UPDATE에 걸면 데이터는 안 바뀌어도 64행에 잠금을 잡았어요. 운영 DB에서는 가벼운 SELECT에만 써요. (labs/01 §5)</p>
+  <p><code>EXPLAIN ANALYZE</code>는 진짜로 실행해요. <code>SLEEP(1)</code>이 든 3행 쿼리는 3.01초가 걸렸고, 조인 UPDATE에 걸면 데이터는 안 바뀌어도 64행에 락을 잡았어요. 운영 DB에서는 가벼운 SELECT에만 써요. (labs/01 §5)</p>
   <p>기초: <a href="../basics/05-database.md">05. 데이터베이스 4~6절</a> · <a href="../basics/01-computer.md#5-순차-읽기-vs-무작위-읽기--이-레포를-관통하는-원리">01. 순차 vs 무작위</a></p>
 </details>
 

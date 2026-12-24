@@ -748,8 +748,8 @@ public class ProductRepository { ... }
 - [visual.html](visual.html) — 그림으로 보기 (브라우저로 열기)
 - [`notes/lifecycle` 코드](../../../src/main/java/com/example/demo/notes/lifecycle/README.md) — 생명주기 · 스코프 실습용 빈
 - 이전 노트 → [기초 노트](../basics/README.md) — 요청 처리 줄기는 이 노트에서 시작한다. 기대는 곳은 07 웹 · 03 JVM · 06 동시성
+- 실무 노트 → [Spring Security 필터 체인](../security-chain/concept.md) — 목차에서 바로 아래. 5절 흐름도 ②에 Security가 끼면 무엇이 몇 개 도는지. 1년 차 범위 안이니 이 노트를 끝낸 뒤 이어서 본다
 - 다음 노트 → [스레드 모델](../thread-model/concept.md) — 요청 하나를 Tomcat의 어느 스레드가 받고, 몰리면 어떻게 되나
 - 추천 경로로 이어 가면: [트랜잭션 · 동시성](../transactions/concept.md) — 3절의 프록시가 `@Transactional`을 어떻게 동작시키는지
-- 실무 노트: [Spring Security 필터 체인](../security-chain/concept.md) — 5절 흐름도 ②에 Security가 끼면 무엇이 몇 개 도는지. 이 노트를 끝낸 뒤 이어서 본다
 - 심화 노트: [Java 메모리 모델 5절](../jmm/concept.md#5-만들어-건-객체가-비어-보일까--객체-공개) — 8절의 `final` 필드가 스레드 사이에서 무엇을 보장하나. 1년 차 범위 밖이다
 - 용어가 헷갈리면 [용어집](../basics/glossary.md)

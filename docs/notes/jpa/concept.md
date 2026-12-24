@@ -926,7 +926,9 @@ OSIV 켜짐 (기본값)
 - [visual.html](visual.html) — 그림으로
 - 이전 노트 → [트랜잭션 · 동시성](../transactions/concept.md) — 영속성 컨텍스트가 묶여 있는 트랜잭션과 커넥션 풀
 - 다음 노트 → [두 번 쓰기와 중복](../dual-write/concept.md) — 저장과 발송 사이에서 죽으면
+- 추천 경로로 이어 가면: [스레드 모델](../thread-model/concept.md) — 데이터 정합성 줄기를 잠시 떠나, 요청 하나를 Tomcat의 어느 스레드가 받는지로 간다. [10-2절](#10-2-osiv--spring-boot가-기본으로-켜-두는-것) OSIV가 커넥션을 쥔 채 붙잡는 그 스레드다
 - 실무 노트: [MyBatis는 DB에 무엇을 보내나](../mybatis/concept.md) — 같은 N+1 · 1만 행 넣기를 MyBatis로 쟀다. `#{}` · `${}`와 1차 캐시도
+- 실무 노트: [시각이 9시간 어긋날 때](../datetime/concept.md) — `LocalDateTime` · `Instant`가 드라이버 설정과 JPA를 지나 어떤 글자로 적히는지(4-5 JPA)
 - 심화 노트: [내구성과 fsync](../durability/concept.md) — 8-5절의 "커밋 200번"이 디스크에서 무슨 일을 하는지
 - [MySQL 쿼리 튜닝 노트](../mysql-query-tuning/README.md) — 줄인 SQL 하나하나를 빠르게 만드는 법
 - [쓰기 경로 노트](../write-path/concept.md) — PK 방식(IDENTITY · UUID · TSID)이 배치 · SELECT · 디스크에 남기는 것

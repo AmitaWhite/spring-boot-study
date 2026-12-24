@@ -509,7 +509,7 @@ $J21/jcmd
 - [runbook.md](runbook.md) — 직접 돌리는 절차와 원본 출력
 - [visual.html](visual.html) — 그림으로
 - 이전 노트 → [컨테이너 안의 JVM](../container-jvm/concept.md) — 같은 JVM이 컨테이너 안에서 무엇을 보나
-- 다음 노트 → [테스트 없는 코드 바꾸기](../legacy-seams/concept.md) — 배포 · 운영 줄기는 여기서 끝나고, 코드 · 테스트 줄기의 첫 노트다. 이 노트는 1년 차 추천 경로 밖이다
+- 다음 노트 → 심화 [10억 행 집계(1BRC)](../one-billion-rows/concept.md) · [거짓 공유 · 카운터 · JMH](../false-sharing/concept.md) — 아래 두 줄. 1년 차 범위 밖이니 이 노트를 끝낸 뒤 궁금할 때만 연다. 줄기의 다음 기본 노트는 [테스트 없는 코드 바꾸기](../legacy-seams/concept.md) — 배포 · 운영 줄기는 여기서 끝나고, 코드 · 테스트 줄기의 첫 노트다. 이 노트는 1년 차 추천 경로 밖이다
 - 심화 노트: [10억 행 집계(1BRC)](../one-billion-rows/concept.md) — 3절에서 찾은 CPU 몫을 JIT · GC 수준에서 줄이기
 - 심화 노트: [거짓 공유 · 카운터 · JMH](../false-sharing/concept.md) — 스레드를 늘렸는데 CPU만 쓰고 안 빨라질 때, 작은 코드 한 조각을 정확히 재기
 - 용어가 헷갈리면 [용어집](../basics/glossary.md)
