@@ -29,6 +29,8 @@
 - [MyBatis](#mybatis)
 - [날짜 · 시간](#날짜--시간)
 - [예외 · 실패 신호](#예외--실패-신호)
+- [오류 응답](#오류-응답)
+- [페이징](#페이징)
 - [테스트 없는 코드 바꾸기](#테스트-없는-코드-바꾸기)
 - [보안 필터 체인](#보안-필터-체인)
 
@@ -618,6 +620,30 @@ PK가 행을 디스크 어디에 두는지, 그리고 그 쓰기가 디스크에
 | 영향받은 행 수 · `useAffectedRows` | mapper가 돌려주는 INSERT · UPDATE 행 수. MySQL 드라이버는 기본으로 "조건에 맞은 행"을 세고, 이 설정을 켜면 "실제로 바뀐 행"을 센다                                          | [실패 신호 7](../failure-signals/concept.md#7-mapper-반환값을-믿을-수-있나)                                                                                                                |
 | BATCH 실행기                       | MyBatis가 SQL을 모았다가 다음 flush(커밋 · `flushStatements()` · 조회) 때 한꺼번에 보내는 방식. 반환값은 숫자가 아니고 실패는 flush에서 난다                                | [실패 신호 7-1](../failure-signals/concept.md#7-1-batch-실행기--숫자도-실패-위치도-달라진다)                                                                                               |
 | `autosave` (pgjdbc)                | PostgreSQL 드라이버가 문장마다 저장점을 찍어, 실패한 문장만 되돌리고 트랜잭션을 살리는 설정. `always`면 MySQL처럼 동작한다                                                  | [실패 신호 6-3](../failure-signals/concept.md#6-3-postgresql에서-java로--삼킨-실패가-다음-단계에서-터진다)                                                                                 |
+
+## 오류 응답
+
+예외가 어떤 HTTP 상태 · 본문이 되는지. 예외 자체는 [예외 · 실패 신호](#예외--실패-신호)에 있다.
+
+| 용어                            | 뜻                                                                                                                                                                                             | 나오는 곳                                                                                        |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `/error` (BasicErrorController) | 처리되지 않은 예외나 `sendError`를 Tomcat이 `/error`로 다시 보내면 Boot가 `timestamp · status · error · path` 본문을 쓴다. 메시지 · 스택은 기본으로 빠진다(`server.error.include-*` = `never`) | [오류 응답 2](../error-response/concept.md#2-아무것도-안-했을-때--boot의-기본-응답)              |
+| Bean Validation (`@Valid`)      | `@NotBlank` · `@Email` · `@Min` 같은 제약을 객체에 붙여 검사하는 표준. 구현체는 hibernate-validator(`spring-boot-starter-validation`)                                                          | [오류 응답 3](../error-response/concept.md#3-valid-실패--본문--경로-변수--validated)             |
+| `@RestControllerAdvice`         | 여러 컨트롤러의 예외를 한곳에서 응답으로 바꾸는 클래스. 디스패처 서블릿 안에서 난 예외만 받는다(필터 · 응답 커밋 뒤 · 다른 스레드는 못 받는다)                                                 | [오류 응답 4](../error-response/concept.md#4-restcontrolleradvice로-한-형식-만들기)              |
+| ProblemDetail                   | HTTP API 오류 본문의 표준 모양(RFC 9457). `type · title · status · detail · instance`, `Content-Type: application/problem+json`. Boot에서는 `spring.mvc.problemdetails.enabled`(기본 false)    | [오류 응답 4-2](../error-response/concept.md#4-2-problemdetail과-springmvcproblemdetailsenabled) |
+| 응답 커밋 (committed response)  | 상태 줄과 헤더가 이미 클라이언트로 나간 상태. 그 뒤에 난 예외는 상태 코드를 바꿀 수 없다. 트랜잭션 커밋과는 다른 말이다                                                                        | [오류 응답 5-2](../error-response/concept.md#5-2-응답-커밋-전과-뒤)                              |
+
+## 페이징
+
+목록을 페이지로 나눠 읽기. 실행 계획 용어는 [데이터베이스](#데이터베이스)에 있다.
+
+| 용어                      | 뜻                                                                                                                                          | 나오는 곳                                                                     |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| OFFSET 페이징             | `LIMIT 20 OFFSET n`. 앞 n행을 읽고 버린 뒤 20행을 준다. 뒤 페이지일수록 읽는 행이 n + 20으로 는다                                           | [페이징 3](../paging/concept.md#3-offset-n--뒤-페이지에서-서버는-무엇을-하나) |
+| 지연 조인 (deferred join) | 건너뛰기는 보조 인덱스에서 id만으로 하고, 남은 20개 id로 테이블 행을 가져오는 꼴                                                            | [페이징 4](../paging/concept.md#4-지연-조인--건너뛰기를-인덱스에서)           |
+| keyset (커서) 페이징      | 지난 페이지 마지막 행의 정렬 키(+ id)를 받아 "그 다음부터" 읽는 꼴. 페이지 번호로 건너뛸 수는 없다                                          | [페이징 5](../paging/concept.md#5-keyset--건너뛰지-않고-이어서-읽기)          |
+| 정렬 키 동률 (tie)        | `ORDER BY`의 값이 같은 행들. 그들끼리의 순서는 정해지지 않아 페이지 사이에 중복 · 누락이 생긴다. 끝에 id를 더해 막는다                      | [페이징 6](../paging/concept.md#6-정렬-키가-유일하지-않으면)                  |
+| `Page` · `Slice`          | Spring Data의 페이지 결과. `Page`는 전체 건수 COUNT를 한 번 더 보내고, `Slice`는 `size + 1`행만 읽어 다음이 있는지만 안다. 둘 다 OFFSET이다 | [페이징 8](../paging/concept.md#8-전체-건수--count--page--slice)              |
 
 ## 테스트 없는 코드 바꾸기
 

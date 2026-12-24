@@ -149,6 +149,15 @@ const MEASURE = String.raw`(() => {
     if (n.matches('figure, .multiples, .cols-2, .cols-4') || n.querySelector('canvas, svg, figure')) return false; n = n.nextElementSibling; } return true; })
     .map((h) => '"' + h.textContent.trim().slice(0, 24) + '"');
   add('note', '그림이 없는 장', noFig, 6);
+  // 기호 사전(SPEC 7-1절): 실패 글자는 × 하나, 점선 모양은 '아무것도 차지하지 않음'(속이 빈 것)에만
+  const odd = (main.textContent.match(/[✗✕]/g) || []).length;
+  if (odd) out.note.push('기호 사전: ✗ · ✕ ' + odd + '개 (× 하나만 써요)');
+  const bgs = ['--surface', '--bg', '--surface-2'].map((v) => { const d = document.createElement('i'); d.style.color = 'var(' + v + ')'; document.body.append(d); const c = getComputedStyle(d).color; d.remove(); return c; });
+  const dashedFilled = [...main.querySelectorAll('svg rect, svg circle, svg ellipse')].filter((el) => {
+    const cs = getComputedStyle(el); const da = cs.strokeDasharray;   // 바탕색으로 채운 것은 '빈 것'으로 본다
+    return da && da !== 'none' && cs.fill !== 'none' && parseFloat(cs.fillOpacity) > 0 && !/^rgba\(.*,\s*0\)$/.test(cs.fill) && !bgs.includes(cs.fill);
+  });
+  add('note', '기호 사전: 속이 찬 점선 모양(점선은 빈 것 · 잠듦에만)', dashedFilled.map((el) => el.tagName + (el.getAttribute('class') ? '.' + el.getAttribute('class').split(' ')[0] : '')), 4);
   const predicts = main.querySelectorAll('.choices').length;
   out.stats = { column: Math.round(R - L), chapters: chapters.length, predicts, canvas: main.querySelectorAll('canvas').length,
     svg: main.querySelectorAll('svg').length, height: document.documentElement.scrollHeight };

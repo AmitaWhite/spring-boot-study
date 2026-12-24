@@ -853,6 +853,6 @@ JPA에서 id를 직접 주면 → Persistable(또는 @Version)로 "새 행"이�
 - [review.md](review.md) — 기획 · 검토 기록. 원인이 읽기에서 바뀐 과정
 - [`notes/writepath` 코드](../../../src/main/java/com/example/demo/notes/writepath/README.md)
 - 이전 노트 → [MySQL 8 쿼리 튜닝](../mysql-query-tuning/concept.md) — 부모 노트. 이 노트는 그 [5 · 6절](../mysql-query-tuning/concept.md#5-페이지와-버퍼-풀)(페이지 · 버퍼 풀 · 클러스터드 인덱스)의 쓰기 쪽이다
-- 다음 노트 → [DDL](../ddl/concept.md) — `ALTER TABLE` 한 줄이 서비스를 세우는 때
+- 다음 노트 → 목차 순서로는 같은 부모의 실무 노트 [페이지를 넘길수록 느려질 때](../paging/concept.md). 줄기의 다음 기본 노트는 [DDL](../ddl/concept.md) — `ALTER TABLE` 한 줄이 서비스를 세우는 때
 - 관련: [JPA](../jpa/concept.md) · [내구성](../durability/concept.md) · [복제 지연](../replication/concept.md)
 - 용어가 헷갈리면 [용어집](../basics/glossary.md)
