@@ -543,4 +543,6 @@ public class CommitOrder {
 - [ ] `VisibilityDemo`의 일반 필드 판이 왜 안 멈추는지 JIT 최적화로 설명하고, `volatile`이 무엇은 보장하고 무엇은 보장하지 않는지 말할 수 있다
 - [ ] `CommitOrder.java`를 돌려 id 순서와 커밋 순서가 어긋나는 것을 보이고, `WHERE id > 마지막 id`로 퍼 가는 배치가 무엇을 놓치는지 말할 수 있다
 
-다음: [트랜잭션 · 동시성 노트](../transactions/concept.md)에서 이 모든 것을 DB 위에서 실측한다.
+다음: [07. 웹](07-web.md) — 요청 하나가 Tomcat의 스레드 하나에 올라타는 곳. 이 장의 `ThreadLocal` · 공유 필드가 거기서 다시 나온다.
+
+이 장의 락 · 갱신 분실을 DB 위에서 실측하는 곳은 [트랜잭션 노트](../transactions/concept.md)다.
