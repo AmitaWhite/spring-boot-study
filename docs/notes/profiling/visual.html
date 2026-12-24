@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>배치가 느릴 때 — CPU를 쓰나, 기다리나 · 포함으로 세기 · wall 모드 · 잠금</title>
+<link rel="stylesheet" href="../../visual-kit/kit.css">
+<style>
+  /* 이 페이지 고유: 시간 띠(SVG) */
+  .pf-svg { display: block; width: 100%; height: auto; }
+  .pf-svg text { font-size: 14px; }
+  .pf-flame text { font-size: 13px; }
+</style>
+</head>
+<body>
+<main>
+
+<header class="cover">
+  <h1>배치가 느릴 때</h1>
+  <p class="lede">어제 10분이던 배치가 오늘 40분 걸려요. 메서드마다 시간 로그를 찍기 전에, 숫자 두 개로 먼저 갈라 봐요. 이 프로그램은 <b>CPU를 쓰느라</b> 느린가요, <b>무언가를 기다리느라</b> 느린가요? 갈린 뒤에는 도구가 달라져요.</p>
+  <nav class="chips" data-auto></nav>
+  <p class="readtime" data-readtime></p>
+  <p class="small muted" id="envNote"></p>
+</header>
+
+<h2 id="stage" data-short="무대"><span class="step">무대</span>걸린 시간과 쓴 CPU 시간</h2>
+<p>같은 7초라도 속은 달라요. 하나는 7초 내내 계산하고, 하나는 잠깐 계산하고 오래 기다리기를 반복해요. 벽시계로 잰 시간은 같은데 <b>CPU가 실제로 일한 시간</b>이 달라요.</p>
+<figure>
+  <svg class="pf-svg" viewBox="0 0 360 112" role="img" aria-label="정규식 배치는 띠가 CPU로 꽉 차 있고, N+1 배치는 짧은 일과 긴 기다림이 번갈아 나온다">
+    <text x="0" y="22">정규식 배치</text>
+    <rect class="f-c1" x="88" y="8" width="270" height="22" rx="4"/>
+    <text x="0" y="68">N+1 배치</text>
+    <g id="waitStripe"></g>
+    <text x="88" y="104" class="f-muted">← 벽시계 →</text>
+  </svg>
+  <figcaption><span class="tag fig">그림</span> <b class="c1">파랑</b>은 CPU가 일한 시간, <b class="wait">갈색</b>은 기다린 시간이에요. 1장의 정규식 배치와 2장의 N+1 배치를 그렸어요(비율은 아래 막대).</figcaption>
+</figure>
+<p>그래서 처음 재는 건 둘이에요. <span class="mark">CPU 시간 ÷ 벽시계 시간</span>이 일하는 스레드 수와 비슷하면 CPU, 1보다 한참 작으면 기다림이에요. zsh의 <code>time</code>이 찍는 <code>% cpu</code>가 곧 이 값(× 100)이고, 스레드 덤프 두 장의 <code>cpu=… elapsed=…</code> 차이로도 볼 수 있어요.</p>
+<figure>
+  <div id="ratioBars"></div>
+  <figcaption><span class="tag real">실측 · 실행 3번 범위</span> 두 배치 모두 일하는 스레드는 하나예요. 몇 번 돌려 JIT가 자리 잡은 뒤의 값이에요.</figcaption>
+</figure>
+
+<!-- 1장 -->
+<h2 id="cpu" data-short="CPU"><span class="step">1장</span>CPU라면, 어디에 쓰나요?</h2>
+<p>주문 줄 20만 개를 검사하고 보고서 한 줄씩 만드는 배치예요. 줄마다 <code>line.matches(정규식)</code>을 부르고(부를 때마다 정규식을 새로 컴파일해요), <code>String.format("%,d원")</code>으로 금액을 찍어요. 둘 다 흔히 "느리다"고 하는 코드죠.</p>
+<p>프로파일러를 붙여 "가장 바쁜 메서드"를 보면 1등이 이래요.</p>
+<figure>
+  <div id="selfBars"></div>
+  <figcaption><span class="tag real">실측 · JFR 실행 1</span> <code>jfr view hot-methods</code>의 위쪽 다섯 줄이에요. 1등이 6%대이고, 실행마다 바뀌었어요(다른 실행은 <code>Pattern$BmpCharProperty.match</code> 11%).</figcaption>
+</figure>
+<p>이 목록만으로는 무엇을 고칠지 모르겠죠. <code>Pattern.atom</code>을 <b>누가</b> 불렀는지가 빠져 있어요. 그래서 세는 법을 바꿔요. 사진(스택) 맨 위만 세지 말고, <b>우리 코드에서 부른 것이 사진 어딘가에 있었나</b>를 세요. 이걸 <b>포함</b>이라고 해요.</p>
+<h3><span class="step">질문</span></h3>
+<p>정규식과 <code>String.format</code> 중 하나만 고친다면, 어느 쪽이 더 빨라질까요?</p>
+<div class="choices" id="p1">
+  <button data-v="regex">정규식 — 줄마다 컴파일하니까요</button>
+  <button data-v="format">String.format</button>
+  <button data-v="same">비슷해요</button>
+</div>
+<p class="readout" id="p1n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="fixShow">포함으로 세고, 반쪽씩 고쳐 보기</button></p>
+<figure>
+  <div id="inclBars"></div>
+  <figcaption><span class="tag real">실측 · 실행 3번 범위</span> 느린 판이 든 사진 중 그 메서드도 든 비율이에요(async-profiler, 예열 뒤 7라운드, 실행마다 242 ~ 247장).</figcaption>
+</figure>
+<figure>
+  <div id="fixBars"></div>
+  <figcaption><span class="tag real">실측 · 실행 3번 범위</span> 다섯 라운드 중 5라운드예요. 결과 해시는 네 판 모두 같았어요.</figcaption>
+</figure>
+<div class="reveal" id="r1">
+  <div class="kicker">실제로 고쳐 본 결과 <span class="tag real">실측</span></div>
+  <div class="big" id="r1big"></div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">원리</span>불꽃 그래프는 아래에서 위로, 넓은 것부터</h3>
+<p>async-profiler는 사진들을 <b>불꽃 그래프</b>로 그려요. 가로 폭이 포함 비율이에요. 우리 코드(아래)에서 올라가며 가장 넓은 칸을 찾으면 돼요. 맨 위의 뾰족한 봉우리는 self라서 흩어져 있어요. 돋보기(Search)로 메서드 이름을 찾으면 오른쪽 아래에 포함 비율이 떠요.</p>
+<figure>
+  <svg class="pf-svg pf-flame" viewBox="0 0 360 170" role="img" aria-label="불꽃 그래프 모양. 맨 아래 CpuBatch.slow가 가로 전체, 그 위에 String.format이 절반쯤, String.matches가 5분의 1쯤, 맨 위에는 가는 봉우리들">
+    <g class="f-quiet">
+      <rect x="14" y="8" width="10" height="22" rx="2"/><rect x="30" y="8" width="6" height="22" rx="2"/>
+      <rect x="64" y="8" width="14" height="22" rx="2"/><rect x="120" y="8" width="8" height="22" rx="2"/>
+      <rect x="150" y="8" width="12" height="22" rx="2"/><rect x="204" y="8" width="9" height="22" rx="2"/>
+      <rect x="236" y="8" width="6" height="22" rx="2"/>
+    </g>
+    <rect class="f-c2" x="10" y="36" width="180" height="26" rx="4"/>
+    <text x="18" y="54" class="f-text">Formatter.format …</text>
+    <rect class="f-c2" x="194" y="36" width="68" height="26" rx="4"/>
+    <text x="200" y="54" class="f-text">compile</text>
+    <rect class="f-c1" x="10" y="66" width="180" height="26" rx="4"/>
+    <text x="18" y="84" class="f-surface">String.format</text>
+    <rect class="f-c1" x="194" y="66" width="68" height="26" rx="4"/>
+    <text x="200" y="84" class="f-surface">matches</text>
+    <rect class="f-muted" x="266" y="66" width="84" height="26" rx="4"/>
+    <text x="272" y="84" class="f-surface">나머지</text>
+    <rect class="f-text" x="10" y="96" width="340" height="26" rx="4"/>
+    <text x="18" y="114" class="f-surface">CpuBatch.slow (우리 코드)</text>
+    <text x="10" y="146">format 44 ~ 62%</text>
+    <text x="194" y="146">정규식 17 ~ 23%</text>
+    <text x="10" y="166" class="f-muted">↑ 아래에서 위로 읽어요 · 가로 폭 = 포함 비율</text>
+  </svg>
+  <figcaption><span class="tag fig">그림</span> 모양만 그렸어요. 칸 폭은 노트 3절의 실측 범위(실행 3번) 가운데쯤이에요. 맨 위 회색 봉우리가 self 목록 1등들(6 ~ 11%)이고, 흩어져 있어서 하나만 고쳐서는 안 줄어요.</figcaption>
+</figure>
+<p class="small muted">실무에서는 — 반복문 안에서 매번 만드는 것(<code>Pattern</code> · <code>SimpleDateFormat</code> · <code>ObjectMapper</code> · <code>String.format</code>)부터 의심해요. 그래도 짐작으로 고치지 말고 포함 비율로 순서를 정해요. <a href="concept.md#3-주문-줄-검사-배치--정규식과-stringformat">노트 3절</a></p>
+
+<!-- 2장 -->
+<h2 id="wait" data-short="기다림"><span class="step">2장</span>기다린다면, 무엇을요?</h2>
+<p>주문 2만 건마다 고객 이름을 <code>SELECT</code> 한 번씩으로 가져오는 배치예요(N+1). 7초 넘게 걸렸는데 CPU는 1초 안팎만 썼어요. 쿼리 한 번은 <b id="perQuery"></b>로 짧지만, 2만 번이에요.</p>
+<h3><span class="step">질문</span></h3>
+<p>이 배치를 <b>CPU 프로파일러</b>로 보면, main 스레드 사진 중 소켓 읽기(DB 답 기다리기)는 몇 %쯤일까요?</p>
+<div class="choices" id="p2">
+  <button data-v="most">90% 가까이 — 거의 기다리니까요</button>
+  <button data-v="some">절반이 안 돼요</button>
+  <button data-v="none">0% — 안 보여요</button>
+</div>
+<p class="readout" id="p2n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="waitShow">결과 보기</button></p>
+<figure>
+  <div id="modeBars"></div>
+  <figcaption><span class="tag real">실측 · 실행 3번 범위</span> 같은 배치예요. 분모가 달라요. CPU 모드는 main이 CPU를 쓴 사진 중, wall 모드는 main의 벽시계 사진 중, JFR은 네이티브 안에 있던 사진 중이에요. "벽시계의 몇 %를 기다렸나"에 답하는 건 wall 모드예요.</figcaption>
+</figure>
+<div class="reveal" id="r2">
+  <div class="kicker">CPU 모드 vs wall 모드 <span class="tag real">실측</span></div>
+  <div class="big" id="r2big"></div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">함정</span>스레드 덤프의 RUNNABLE</h3>
+<p>스레드 덤프를 0.5초 간격으로 10장 찍었더니 10장 모두 이랬어요 <span class="tag real">실측 · 한 번</span>.</p>
+<ol class="log">
+  <li data-k="quiet">"main" … cpu=1905.48ms elapsed=7.56s</li>
+  <li data-k="c1" class="hl">java.lang.Thread.State: RUNNABLE</li>
+  <li data-k="wait">at sun.nio.ch.SocketDispatcher.read0(Native Method)</li>
+  <li data-k="quiet">… MySQL 드라이버 …</li>
+  <li data-k="quiet">at …DbBatch.slow(DbBatch.java:62)</li>
+</ol>
+<p>상태는 <b>RUNNABLE</b>인데 맨 위는 소켓 읽기예요. 자바는 네트워크를 기다리는 스레드도 RUNNABLE로 보여요. 상태 대신 맨 위 프레임을 보고, 두 장의 <code>cpu=</code> · <code>elapsed=</code> 차이를 나눠요(첫 장과 열째 장: 0.73초 ÷ 6.1초 = 0.12). 한 장의 값은 스레드가 생긴 뒤부터 쌓인 것이라 시작 시간이 섞여요.</p>
+<h3><span class="step">함정</span>JFR 소켓 이벤트가 비어 있어요</h3>
+<p>JFR은 소켓 읽기를 <b>10ms보다 오래 걸린 것만</b> 남겨요(<code>profile</code> 설정). 짧은 읽기 8만 번 중 남은 건 <b id="sockEv"></b>이었어요. 문턱을 0으로 내리면 <b id="sockAll"></b>이 다 남지만, 기록 파일이 0.45MB에서 3.8MB로 커지고 CPU도 20 ~ 30% 더 썼어요 <span class="tag real">실측 · 실행 3번</span>.</p>
+<p class="small muted">실무에서는 — "DB가 안 보이니 DB 문제는 아니다"가 가장 흔한 오판이에요. 반복문 안의 쿼리 · 외부 호출을 세고, 한 번 시간 × 횟수를 곱해 봐요. 고친 판(1,000개씩 <code>IN</code>)은 <b id="dbFixed"></b>이었어요. <a href="concept.md#4-고객-이름-붙이기-배치--주문마다-쿼리-한-번">노트 4절</a></p>
+
+<!-- 3장 -->
+<h2 id="lock" data-short="잠금"><span class="step">3장</span>스레드를 8개로 늘리면요?</h2>
+<p>1장의 주문 줄을 스레드 8개가 나눠 처리하고, 보고서 객체 하나에 모아요. 보고서의 <code>synchronized</code> 메서드 <b>안에서</b> <code>String.format</code>까지 해요.</p>
+<h3><span class="step">질문</span></h3>
+<p>1스레드로 230ms쯤 걸리는 일이에요. 8스레드면요?</p>
+<div class="choices" id="p3">
+  <button data-v="fast">30ms 안팎 — 8배요</button>
+  <button data-v="half">100ms 안팎 — 두세 배요</button>
+  <button data-v="same">비슷하거나 더 느려요</button>
+</div>
+<p class="readout" id="p3n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="lockShow">결과 보기</button></p>
+<figure>
+  <div id="lockBars"></div>
+  <figcaption><span class="tag real">실측 · 실행 3번 범위</span> 라운드마다 1스레드 → 느린 판 → 고친 판 순서로 돌린 3라운드예요. 1스레드 300ms는 실행 2에서 혼자 튄 값이에요.</figcaption>
+</figure>
+<div class="reveal" id="r3">
+  <div class="kicker">8스레드의 결과 <span class="tag real">실측</span></div>
+  <div class="big" id="r3big"></div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">원리</span>덤프에서는 쥔 쪽이 답이에요</h3>
+<p>느린 판을 길게 돌려 두고 덤프를 다섯 장 찍었어요. 다섯 장 모두 일곱이 같은 잠금을 기다렸어요(한 장은 여섯) <span class="tag real">실측 · 한 번</span>.</p>
+<ol class="log">
+  <li data-k="wait">pool-15-thread-1 · BLOCKED · waiting to lock &lt;…108&gt; (Report)</li>
+  <li data-k="wait">pool-15-thread-2 · BLOCKED · waiting to lock &lt;…108&gt; (Report)</li>
+  <li data-k="quiet">… BLOCKED 다섯 더 …</li>
+  <li data-k="c1" class="hl">RUNNABLE · locked &lt;…108&gt; · String.format ← addSlow</li>
+</ol>
+<p>잠금을 쥔 하나가 그 안에서 <code>String.format</code>을 하고 있었어요. 고친 판은 문자열을 잠금 밖에서 만들고, 안에서는 더하기만 해요. 그런데 JFR의 <code>contention-by-site</code>는 기본 설정(10ms 넘게 기다린 것만 남김)으로는 <b>0건</b>이었어요. 대기가 평균 0.1ms로 아주 짧고 아주 많아서요. 문턱을 0으로 내리면 <code>addSlow</code>에서 <b id="contEv"></b>이 나와요 <span class="tag real">실측 · 실행 3번</span>. 그래서 줄 서기는 덤프로 먼저 봐요.</p>
+<p class="small muted">주의 — 고친 판만 따로 돌리면 3라운드가 550ms 안팎이었고 12라운드에야 90 ~ 110ms로 내려왔어요. 앞의 판들이 데워 준 덕으로 보여요(왜 이렇게 늦게 데워지는지는 확인하지 않았어요). 비교할 때는 순서와 예열을 같게 해요. <a href="concept.md#5-스레드-8개로-나눈-배치--잠금">노트 5절</a></p>
+
+<!-- 정리 -->
+<h2 id="wrap" data-short="정리"><span class="step">정리</span>세 갈래로</h2>
+<ul class="take">
+  <li><b>CPU ÷ 벽시계 ≈ 스레드 수 → CPU예요.</b> 프로파일을 <b>포함</b>으로 세고, 가장 넓은 것 하나를 고친 뒤 다시 재요.</li>
+  <li><b>CPU ÷ 벽시계 ≪ 1 → 기다려요.</b> CPU 프로파일에는 안 보여요. wall 모드 · 스레드 덤프 여러 장으로 무엇을 기다리는지 봐요.</li>
+  <li><b>스레드를 늘려도 안 빨라지면 줄 서 있어요.</b> 덤프의 BLOCKED와, 잠금을 쥔 스레드가 하는 일을 봐요.</li>
+</ul>
+<p>운영 서버에서도 세 도구 모두 재시작 없이 붙어요. <code>jcmd &lt;pid&gt; JFR.start</code> · <code>asprof &lt;pid&gt;</code> · <code>jcmd &lt;pid&gt; Thread.print</code>. <a href="concept.md#6-운영-서버에서--재시작-없이-붙기">노트 6절</a></p>
+<details><summary>실측 원본 표 (세 번)</summary>
+  <div id="rawTables"></div>
+</details>
+<details><summary>그림이 보여 주는 것과 안 보여 주는 것</summary>
+  <ul>
+    <li>숫자는 이 맥(4코어 8스레드)의 값이에요. 절대값보다 비율과 모양을 봐요.</li>
+    <li>DB는 같은 맥의 컨테이너 MySQL이에요. 네트워크를 건너면 쿼리 한 번이 더 길어지고, N+1의 차이는 더 커져요.</li>
+    <li>스레드 덤프는 한 번씩만 찍었어요. 나머지 숫자는 세 번 잰 범위예요.</li>
+    <li>async-profiler는 맥에서만 확인했어요. 리눅스 · 컨테이너에서는 권한 설정이 필요할 수 있어요.</li>
+  </ul>
+</details>
+<div class="links"><a class="chip" href="concept.md">노트 본문</a><a class="chip" href="runbook.md">런북 · 원본 출력</a><a class="chip" href="../one-billion-rows/visual.html">└ 심화: 1BRC</a></div>
+
+</main>
+<script src="../../visual-kit/kit.js"></script>
+<script>
+'use strict';
+/* 실측 숫자는 여기 한곳에 — concept.md · runbook.md 와 같은 값 (SPEC 6절) */
+const M = {
+ "env": "MacBook Pro 2018 (Intel i5-8259U, 4코어 8스레드) · macOS 15 · JDK 21 · async-profiler 4.6 · MySQL 8.0 (컨테이너) · 시나리오마다 실행 3번 · 프로파일은 예열 뒤만 기록",
+ "cpu": {
+  "slow": [369, 359, 359], "regex": [287, 284, 289], "format": [162, 157, 159], "fixed": [88, 85, 86],
+  "slowCpu": [375, 363, 363],
+  "self": [["Pattern.atom", 6.42], ["Matcher.reset", 6.42], ["DecimalFormat.applyPattern", 5.35], ["String.indexOf", 5.35], ["Pattern$BmpCharProperty.match", 5.35]],
+  "inclFormat": [58.8, 57.4, 44.1], "inclCompile": [17.6, 17.4, 23.5]
+ },
+ "db": {
+  "slow": [7550, 9675, 7334], "slowCpu": [1013, 1327, 993], "fixed": [70, 73, 70], "queries": 20000,
+  "cpuRead0": [36.1, 41.7, 41.0], "wallRead0": [90.8, 92.2, 93.6], "jfrNative": [98.69, 98.80, 98.66],
+  "sockEvents": [0, 0, 0], "sockAll": 80000
+ },
+ "lock": {
+  "one": [226, 300, 230], "slow8": [283, 254, 271], "fixed": [61, 60, 59],
+  "ratioSlow": [1.94, 1.97, 1.93], "ratioFixed": [7.54, 7.15, 7.64], "contention10": [0, 0, 0], "contention0": [48823, 79607, 68510]
+ }
+};
+
+const fmt = (v) => v.toLocaleString('ko-KR');
+const mid = (a) => [...a].sort((x, y) => x - y)[1];
+const lo = (a) => Math.min(...a);
+const hi = (a) => Math.max(...a);
+const pct = (a) => ({ value: mid(a), lo: lo(a), hi: hi(a), text: mid(a).toFixed(0) + '%' });
+const ms = (a) => ({ value: mid(a), lo: lo(a), hi: hi(a), text: fmt(mid(a)) + 'ms' });
+const $ = (id) => document.getElementById(id);
+
+$('envNote').textContent = M.env;
+
+/* 무대 — 기다리는 배치의 띠: 일 1 : 기다림 7 */
+(function stripe() {
+  const g = $('waitStripe');
+  const ns = 'http://www.w3.org/2000/svg';
+  for (let i = 0; i < 8; i++) {
+    const x = 88 + i * 33.75;
+    [['f-c1', x, 4.5], ['f-wait', x + 4.5, 29.25]].forEach(([cls, rx, w]) => {
+      const r = document.createElementNS(ns, 'rect');
+      r.setAttribute('class', cls); r.setAttribute('x', rx); r.setAttribute('y', 54);
+      r.setAttribute('width', w - 1); r.setAttribute('height', 22); r.setAttribute('rx', 3);
+      if (cls === 'f-wait') r.setAttribute('opacity', '0.45');
+      g.appendChild(r);
+    });
+  }
+})();
+const rCpu = M.cpu.slowCpu.map((c, i) => c / M.cpu.slow[i]);
+const rDb = M.db.slowCpu.map((c, i) => c / M.db.slow[i]);
+Kit.bars('#ratioBars', [
+  { label: '정규식 배치', sub: '1장', value: mid(rCpu), lo: lo(rCpu), hi: hi(rCpu), color: 'c1', text: mid(rCpu).toFixed(2) },
+  { label: 'N+1 배치', sub: '2장', value: mid(rDb), lo: lo(rDb), hi: hi(rDb), color: 'wait', text: mid(rDb).toFixed(2) },
+], { max: 1.05, ref: { value: 1, label: '스레드 1개' } });
+
+/* 1장 */
+Kit.bars('#selfBars', M.cpu.self.map(([n, v], i) => ({ label: n, value: v, color: 'quiet', text: v.toFixed(1) + '%' })), { max: 70 });
+const q1 = Kit.predict('#p1', { answer: 'format', note: '#p1n', picked: '좋아요. 아래 막대와 반쪽 고침으로 확인해요.' });
+const inclRows = [['String.format', '', M.cpu.inclFormat, 'c1'], ['Pattern.compile', '정규식', M.cpu.inclCompile, 'c2']];
+const inclBars = Kit.bars('#inclBars', inclRows.map(([label, sub]) => ({ label, sub, value: 0, text: '?' })), { max: 70 });
+const fixRows = [
+  ['느린 판', M.cpu.slow, 'bad'], ['정규식만 고침', M.cpu.regex, 'c2'],
+  ['format만 고침', M.cpu.format, 'c1'], ['둘 다 고침', M.cpu.fixed, 'ok'],
+];
+const fixBars = Kit.bars('#fixBars', fixRows.map(([label]) => ({ label, value: 0, text: '?' })), { max: 400 });
+$('fixShow').addEventListener('click', () => {
+  inclBars.update(inclRows.map(([label, sub, a, color]) => Object.assign({ label, sub, color }, pct(a))));
+  fixBars.update(fixRows.map(([label, a, color]) => Object.assign({ label, color }, ms(a))));
+  const cut = (a) => Math.round(100 * (1 - mid(a) / mid(M.cpu.slow)));
+  $('r1big').innerHTML = '정규식 <span class="c2">−' + cut(M.cpu.regex) + '%</span> · format <span class="c1">−' + cut(M.cpu.format) + '%</span>';
+  q1.reveal('#r1', '포함 비율(format ' + mid(M.cpu.inclFormat).toFixed(0) + '% · 정규식 ' + mid(M.cpu.inclCompile).toFixed(0) +
+    '%)과 고친 뒤 줄어든 몫이 대략 맞았어요(사진 250장 안팎이라 몇 %p는 흔들려요). 반쪽 고침 둘이 줄인 시간을 더하면 둘 다 고친 판이 줄인 시간과 거의 같았어요. 이 배치에서는 String.format이 두세 배 더 비쌌어요.');
+});
+
+/* 2장 */
+$('perQuery').textContent = (mid(M.db.slow) / M.db.queries).toFixed(2) + 'ms';
+$('sockEv').textContent = hi(M.db.sockEvents) + '건';
+$('sockAll').textContent = fmt(M.db.sockAll) + '건';
+$('dbFixed').textContent = lo(M.db.fixed) + ' ~ ' + hi(M.db.fixed) + 'ms';
+const q2 = Kit.predict('#p2', { answer: 'some', note: '#p2n', picked: '좋아요. 아래에서 확인해요.' });
+const modeRows = [
+  ['CPU 모드', 'async-profiler', M.db.cpuRead0, 'quiet'],
+  ['wall 모드', 'async-profiler', M.db.wallRead0, 'wait'],
+  ['native-methods', 'JFR', M.db.jfrNative, 'wait'],
+];
+const modeBars = Kit.bars('#modeBars', modeRows.map(([label, sub]) => ({ label, sub, value: 0, text: '?' })), { max: 100 });
+$('waitShow').addEventListener('click', () => {
+  modeBars.update(modeRows.map(([label, sub, a, color]) => Object.assign({ label, sub, color }, pct(a))));
+  $('r2big').innerHTML = '<span class="quiet">' + mid(M.db.cpuRead0).toFixed(0) + '%</span> → <span class="wait">' + mid(M.db.wallRead0).toFixed(0) + '%</span>';
+  q2.reveal('#r2', 'CPU 모드는 "CPU를 쓴 1.9초"만 나눠요(기록한 두 라운드, 약 15초 동안). 그 안에서는 드라이버 코드가 커서 드라이버가 범인처럼 보여요. 기다린 13초는 wall 모드에서야 보여요.');
+});
+
+/* 3장 */
+const q3 = Kit.predict('#p3', { answer: 'same', note: '#p3n', picked: '좋아요. 아래에서 확인해요.' });
+const lockRows = [
+  ['1스레드', '', M.lock.one, 'quiet'],
+  ['8스레드', '잠금 안에서 format', M.lock.slow8, 'bad'],
+  ['8스레드', 'format은 밖에서', M.lock.fixed, 'ok'],
+];
+const lockBars = Kit.bars('#lockBars', lockRows.map(([label, sub]) => ({ label, sub, value: 0, text: '?' })), { max: 360 });
+$('contEv').textContent = fmt(lo(M.lock.contention0)) + ' ~ ' + fmt(hi(M.lock.contention0)) + '건';
+$('lockShow').addEventListener('click', () => {
+  lockBars.update(lockRows.map(([label, sub, a, color]) => Object.assign({ label, sub, color }, ms(a))));
+  $('r3big').innerHTML = '<span class="quiet">' + mid(M.lock.one) + 'ms</span> → <span class="bad">' + mid(M.lock.slow8) + 'ms</span>';
+  q3.reveal('#r3', '8스레드로 나눴는데 빨라지지 않았어요(세 번 중 두 번은 1스레드보다 느렸어요). CPU ÷ 벽시계가 8이 아니라 ' + mid(M.lock.ratioSlow).toFixed(1) +
+    ' 근처였어요. 한 번에 하나만 일하고 나머지는 차례를 기다렸다는 신호예요. 잠금 밖으로 빼니 ' + mid(M.lock.fixed) + 'ms(비율 ' + mid(M.lock.ratioFixed).toFixed(1) + ')예요.');
+});
+
+/* 원본 표 */
+(function raw() {
+  const t = (head, rows) => '<table><thead><tr>' + head.map((h, i) => '<th' + (i ? ' class="r"' : '') + '>' + h + '</th>').join('') +
+    '</tr></thead><tbody>' + rows.map((r) => '<tr>' + r.map((c, i) => '<td' + (i ? ' class="r"' : '') + '>' + c + '</td>').join('') + '</tr>').join('') + '</tbody></table>';
+  const row = (name, a, f = fmt) => [name].concat(a.map(f));
+  const p1 = (v) => v.toFixed(1);
+  $('rawTables').innerHTML =
+    '<p class="small">1장 — 5라운드 ms (실행 1 · 2 · 3)</p>' +
+    t(['판', '실행 1', '실행 2', '실행 3'], fixRows.map(([n, a]) => row(n, a))) +
+    '<p class="small">1장 — 포함 비율 % (async-profiler, slow() 안에서)</p>' +
+    t(['', '실행 1', '실행 2', '실행 3'], [row('String.format', M.cpu.inclFormat, p1), row('Pattern.compile', M.cpu.inclCompile, p1)]) +
+    '<p class="small">2장 — 3라운드 ms, main 스레드 소켓 읽기 %</p>' +
+    t(['', '실행 1', '실행 2', '실행 3'], [row('느린 판 벽시계', M.db.slow), row('느린 판 CPU', M.db.slowCpu), row('고친 판 벽시계', M.db.fixed),
+      row('CPU 모드 read0', M.db.cpuRead0, p1), row('wall 모드 read0', M.db.wallRead0, p1), row('JFR native read0', M.db.jfrNative, p1)]) +
+    '<p class="small">3장 — 3라운드 ms</p>' +
+    t(['', '실행 1', '실행 2', '실행 3'], lockRows.map(([n, s, a]) => row(n + (s ? ' · ' + s : ''), a)));
+})();
+</script>
+</body>
+</html>
