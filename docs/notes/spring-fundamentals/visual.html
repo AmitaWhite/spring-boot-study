@@ -146,12 +146,12 @@ public A(B b) { this.b = b; }</pre>
     <p class="cost"><b>대가</b> — 코드가 조금 길어요(Lombok <code>@RequiredArgsConstructor</code>로 줄여요).</p></figure>
   <figure><h3>② 필드</h3><p class="sub">일단 만든 <b>뒤</b>에 필드를 채워요(3장 ②).</p>
 <pre>@Autowired private B b;</pre>
-    <div class="result"><div><strong class="bad">✗</strong><code>final</code></div><div><strong class="bad">✗</strong>테스트에 리플렉션 필요</div></div>
+    <div class="result"><div><strong class="bad">×</strong><code>final</code></div><div><strong class="bad">×</strong>테스트에 리플렉션 필요</div></div>
     <p class="cost"><b>대가</b> — 의존이 열 개로 늘어도 티가 안 나요. 생성자에선 아직 <code>null</code>이에요.</p></figure>
   <figure><h3>③ 세터</h3><p class="sub">만든 뒤 세터로 넣어요.</p>
 <pre>@Autowired
 public void setB(B b) { this.b = b; }</pre>
-    <div class="result"><div><strong class="bad">✗</strong><code>final</code></div><div><strong class="wait">△</strong>테스트</div></div>
+    <div class="result"><div><strong class="bad">×</strong><code>final</code></div><div><strong class="wait">△</strong>테스트</div></div>
     <p class="cost"><b>대가</b> — 나중에 누가 바꿀 수 있어요.</p></figure>
 </div>
 <p>그래서 생성자 주입을 써요. 순환 참조처럼 설계가 꼬였을 때 끝까지 막아 주는 것도 생성자 주입이에요(펼침). <code>final</code>이면 만들어진 순간 의존이 정해지고 다시 바뀌지 않아요. 생성자가 하나뿐이면 <code>@Autowired</code>도 생략할 수 있어요(Spring 4.3+). <span class="tag fig">그림</span></p>

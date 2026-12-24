@@ -209,6 +209,7 @@ canvas { display: block; width: 100%; }
 .sw.cell { border-radius: 4px; background: transparent; border: 2px solid currentColor; }
 .sw.box { border-radius: 4px; }
 .sw.ring { background: transparent; border: 2px solid currentColor; }
+.sw.hatch { border-radius: 4px; border: 2px solid currentColor; background: repeating-linear-gradient(135deg, currentColor 0 2px, transparent 2px 5px); } /* 빗금 = 쥔 채 기다림 */
 .sw.line { height: 3px; width: 20px; border-radius: 2px; vertical-align: 3px; }
 .formula {
   font-size: 20px; text-align: center; margin: 18px 0 6px;

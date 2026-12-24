@@ -438,6 +438,12 @@ const ball = (g, x, y, r, c, hollow) => {
   } else { g.fillStyle = c; g.fill(); }
 };
 K.ball = ball;
+// × : 실패 · 포기 · 타임아웃 (기호 사전, SPEC 7-1). 색 기본은 bad
+const cross = (g, x, y, r, c = K.C.bad) => {
+  g.strokeStyle = c; g.lineWidth = 1.6; g.beginPath();
+  g.moveTo(x - r, y - r); g.lineTo(x + r, y + r); g.moveTo(x + r, y - r); g.lineTo(x - r, y + r); g.stroke();
+};
+K.cross = cross;
 // 빗금: (x, y, w, h) 상자 안에 간격 gap 으로 사선
 const hatch = (g, x, y, w, h, c, gap) => {
   g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip();
@@ -463,7 +469,8 @@ K.slots = (g, o) => {
       text(`${o.queueLabel ?? '대기열'}  ${q.length}`, x, y + 8, q.length ? K.C.wait : K.C.muted);
       q.slice(0, max).forEach((b, i) => {
         const s = typeof b === 'string' ? { color: b } : b;
-        ball(g, x + 4 + i * 10, y + 26, 4, s.gone ? K.C.quiet : col(s.color), s.hollow);
+        if (s.x) cross(g, x + 4 + i * 10, y + 26, 3.5, col(s.color || 'bad'));   // × = 이미 실패한 요청
+        else ball(g, x + 4 + i * 10, y + 26, 4, s.gone ? K.C.quiet : col(s.color), s.hollow);
       });
       if (q.length > max) text(`+${q.length - max}`, x + w, y + 26, K.C.muted, 'right');
       if (!q.length) text('비어 있음', x, y + 26, K.C.quiet);
@@ -486,7 +493,7 @@ K.slots = (g, o) => {
       g.fillStyle = K.alpha(k, 0.25); g.fillRect(cx + 2, cy + 2, s, s);
       const h = s * clamp(c.progress ?? 1, 0, 1);  // 아래에서 위로 차오르는 진행도
       g.fillStyle = k; g.fillRect(cx + 2, cy + 2 + s - h, s, h);
-      if (c.locked) {                              // 빗금 = 붙잡혀 못 놓는 칸(락 · 고정)
+      if (c.locked) {                              // 빗금 = 자리를 쥔 채 기다림(락 · I/O 블로킹 · 핀)
         hatch(g, cx + 2, cy + 2, s, s, K.C.surface, 5);
       }
     }
