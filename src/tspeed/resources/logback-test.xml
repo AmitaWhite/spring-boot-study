@@ -1,0 +1,17 @@
+<configuration>
+  <!-- 실험 출력만 보이게: 라이브러리 로그는 경고 이상만, 한 줄 72자까지.
+       -Pargs 로 cachelog 를 주면 Spring 테스트 컨텍스트 캐시의 로그를 자르지 않고 찍는다
+       (cachelog = DEBUG: 통계 줄, cachelog=trace = TRACE: 캐시 키 전체) -->
+  <appender name="OUT" class="ch.qos.logback.core.ConsoleAppender">
+    <encoder><pattern>  [log] %.-72msg%n</pattern></encoder>
+  </appender>
+  <appender name="FULL" class="ch.qos.logback.core.ConsoleAppender">
+    <encoder><pattern>  [log] %msg%n</pattern></encoder>
+  </appender>
+  <logger name="org.springframework.test.context.cache" level="${tspeed.cacheLog:-WARN}" additivity="false">
+    <appender-ref ref="FULL"/>
+  </logger>
+  <!-- 제약 위반 때 Hibernate 가 찍는 SQL 오류 로그. 테스트 결과 줄(✗)에 같은 내용이 나온다 -->
+  <logger name="org.hibernate.engine.jdbc.spi.SqlExceptionHelper" level="OFF"/>
+  <root level="WARN"><appender-ref ref="OUT"/></root>
+</configuration>

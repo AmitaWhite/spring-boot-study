@@ -873,3 +873,39 @@ tasks.register('pageLab', JavaExec) {
 		args project.property('args').toString().trim().split(/\s+/)
 	}
 }
+
+// ---------------------------------------------------------------------------
+// docs/notes/test-speed: 테스트가 느릴 때 — 컨텍스트 캐시 · @MockitoBean · @DirtiesContext · 슬라이스 · 테스트의 @Transactional
+// 새 다운로드 없음. web · data-jpa · starter-test · h2 · junit-platform-launcher 는 다른 소스 세트가 받아 둔 것이다.
+// 테스트 클래스 묶음(시나리오마다 패키지 하나)을 JUnit Platform 런처로 JVM 하나에서 돌리고,
+// 클래스마다 컨텍스트가 새로 떴는지 · 걸린 시간을 찍는다. 기본 test 태스크에는 들어가지 않는다.
+// 웹 테스트는 RANDOM_PORT(빈 포트)만 쓴다 (8080은 쓰지 않는다).
+//   ./gradlew -q tspeedLab -Pscenario=same
+//   (same · diff · mock · mockbase · dirty · dirtymethod · maxsize · slice · flush · lazy · http · order · fixtx · fix)
+//   -Porder=reverse · -Porder=random:7 (클래스 순서, 7절)  -Pargs='--cachelog' (Spring 캐시 DEBUG 로그)
+// ---------------------------------------------------------------------------
+sourceSets {
+	tspeed // src/tspeed/java · src/tspeed/resources
+}
+
+dependencies {
+	tspeedImplementation 'org.springframework.boot:spring-boot-starter-web'
+	tspeedImplementation 'org.springframework.boot:spring-boot-starter-data-jpa'
+	tspeedImplementation 'org.springframework.boot:spring-boot-starter-test'
+	tspeedImplementation 'org.junit.platform:junit-platform-launcher'   // 런처를 main 에서 직접 부른다
+	tspeedRuntimeOnly 'com.h2database:h2'
+}
+
+tasks.register('tspeedLab', JavaExec) {
+	group = 'notes'
+	description = 'docs/notes/test-speed 의 테스트 묶음을 돌린다 (-Pscenario=...)'
+	classpath = sourceSets.tspeed.runtimeClasspath
+	mainClass = 'com.example.demo.notes.tspeed.TspeedLab'
+	javaLauncher = javaToolchains.launcherFor(java.toolchain)
+	jvmArgs "-javaagent:${configurations.mockitoAgent.asPath}", '-Xshare:off'
+	args "--scenario=${providers.gradleProperty('scenario').getOrElse('same')}"
+	args "--order=${providers.gradleProperty('order').getOrElse('name')}"
+	if (project.hasProperty('args')) {
+		args project.property('args').toString().trim().split(/\s+/)
+	}
+}
