@@ -20,7 +20,7 @@
   .jm-svg .jm-hl { fill: var(--hl); }
   .jm-svg .jm-band { fill: var(--hl); opacity: .7; }
   .jm-svg .jm-ring { fill: none; stroke: var(--accent); stroke-width: 2.2; }
-  .jm-svg .jm-dash { fill: none; stroke: var(--bad); stroke-width: 1.6; stroke-dasharray: 4 3; }
+  .jm-svg .jm-dash { fill: none; stroke: var(--bad); stroke-width: 2; } /* 문제 지점 = 빨간 실선 테두리 (점선은 '빈 것'에만) */
   .jm-svg .jm-arrow { fill: none; stroke: var(--quiet); stroke-width: 1.4; }
   .jm-svg .jm-arrow.on { stroke: var(--accent); stroke-width: 2; }
   .jm-svg .jm-dot0 { fill: none; stroke: var(--quiet); stroke-width: 1.4; }
@@ -663,12 +663,12 @@ function drawGrid(el, test, hidden) {
   $(el).innerHTML = svg(ly + 26, s, hidden ? '컴파일 설정 격자가 아직 비어 있어요' : GRID_LABEL[test]);
 }
 const GRID_NOTE = {
-  Plain: '다섯 번 모두, 찬 점은 읽는 쪽이 C2인 열(점선)에만 있어요. 그 열의 빈 점은 모두 stress 칸이에요. 전체로는 약 0.01%예요.',
+  Plain: '다섯 번 모두, 찬 점은 읽는 쪽이 C2인 열(빨간 테두리)에만 있어요. 그 열의 빈 점은 모두 stress 칸이에요. 전체로는 약 0.01%예요.',
   ReaderLoadLoadFence: '읽는 쪽 C2 열이 네 번 모두 비었어요. 남은 찬 점 셋은 쓰는 쪽이 C2인 stress 칸이에요. C2가 드물게 두 쓰기도 바꾼다는 뜻이에요.',
   BothFences: '쓰는 쪽에 storeStoreFence까지 넣으니, 두 번 모두 14칸 전부 비었어요.',
   VolatileReady: '두 번 모두 14칸 전부 비었어요. 깃발 하나에만 붙여도 데이터까지 지켜져요.',
   FlagFirst: 'ready = 1; data = 42; 순서로 바꾸니 두 번 모두 14칸 전부 찼어요(전체 0.44%). 인터프리터끼리 칸도요.',
-  VolatileData: 'volatile을 데이터에 붙이면 Plain처럼 읽는 쪽 C2 열(점선) 6칸에서만 나왔어요.',
+  VolatileData: 'volatile을 데이터에 붙이면 Plain처럼 읽는 쪽 C2 열(빨간 테두리) 6칸에서만 나왔어요.',
 };
 const GRID_LABEL = {
   Plain: '(1, 0)은 읽는 쪽이 C2인 열에서만 나왔어요',

@@ -52,7 +52,7 @@
   <span class="sw c2"></span><span><b class="c2">분홍 공</b> — 외부와 상관없는 요청(/local)</span>
   <span class="sw cell quiet"></span><span><b>칸</b> — 일할 자리. 여기서는 Tomcat 워커 스레드 <b>20칸</b>이에요. 요청 하나가 처리되는 동안 칸 하나를 차지해요. 파랗게 차오르는 높이가 외부 응답을 기다린 만큼이에요</span>
   <span class="sw wait"></span><span><b class="wait">대기열</b> — 빈 칸이 없으면 요청은 도착한 순서대로 줄을 서요</span>
-  <span class="sw bad"></span><span><b class="bad">빨강</b> — 실패, 또는 클라이언트가 이미 떠난 요청. 클라이언트는 5초까지만 기다려요</span>
+  <span class="sw bad"></span><span><b class="bad">빨강 ×</b> — 실패, 또는 클라이언트가 이미 떠난 요청(칸에 남아 있으면 빨간 빗금). 클라이언트는 5초까지만 기다려요</span>
   <span class="sw quiet"></span><span><b class="quiet">회색</b> — 자원을 거의 쓰지 않고 바로 돌려보낸 요청</span>
 </div>
 <p>맨 아래 점 80개는 <b class="c2">/local</b>을 0.1초마다 한 번씩, 8초 동안 찔러 본 결과예요(<b class="ok">초록</b> 성공 · <b class="bad">빨강</b> 실패). 그동안 <b class="c1">/dep</b>에는 초당 40건이 들어와요.</p>
@@ -72,7 +72,7 @@
   <div class="actions"><button class="primary" data-play="slow">▶ 재생</button><button data-speed="slow">2배속</button></div>
   <canvas id="slow"></canvas>
   <div class="readout" id="slow-r"></div>
-  <figcaption>0.5초 만에 20칸이 전부 파랗게 차요. 그다음부터 <b class="c2">/local</b>도 <b class="c1">/dep</b> 뒤에 줄을 서요. 칸이나 줄의 공이 <b class="bad">빨갛게</b> 변하면, 클라이언트는 이미 떠났는데 서버는 아직 그 요청을 붙들고 있다는 뜻이에요. <span class="tag model">모형</span></figcaption>
+  <figcaption>0.5초 만에 20칸이 전부 파랗게 차요. 그다음부터 <b class="c2">/local</b>도 <b class="c1">/dep</b> 뒤에 줄을 서요. 칸이 <b class="bad">빨간 빗금</b>이 되거나 줄의 공이 <b class="bad">×</b>로 바뀌면, 클라이언트는 이미 떠났는데 서버는 아직 그 요청을 붙들고 있다는 뜻이에요. <span class="tag model">모형</span></figcaption>
 </figure>
 
 <div class="reveal" id="r1">
@@ -542,7 +542,7 @@ const tbl = (id, head, rows) => {
   $('#' + id).innerHTML = '<tr>' + head.map((h) => `<th>${h}</th>`).join('') + '</tr>'
     + rows.map((r) => '<tr>' + r.map((v) => `<td${typeof v === 'number' ? ' class="r"' : ''}>${v}</td>`).join('') + '</tr>').join('');
 };
-const cross = (g, x, y, r) => { g.strokeStyle = C.bad; g.lineWidth = 1.6; g.beginPath(); g.moveTo(x - r, y - r); g.lineTo(x + r, y + r); g.moveTo(x + r, y - r); g.lineTo(x - r, y + r); g.stroke(); };
+const cross = (g, x, y, r) => Kit.cross(g, x, y, r);
 const txt = (g, s, x, y, c = C.muted, a = 'left', f = 12, mw) => {
   const W = g.canvas.clientWidth; g.fillStyle = c; g.textAlign = a; g.textBaseline = 'middle';
   Kit.text(g, s, x, y, mw ?? (a === 'left' ? W - x : a === 'right' ? x : 2 * Math.min(x, W - x)), f);
@@ -614,7 +614,7 @@ class Cascade extends Kit.Stage {
     return {
       w: W, n,
       label: virt ? `가상 스레드  ${s.busy()}개 일하는 중` : `워커 칸  ${s.busy()} / ${p.workers}`,
-      queue: s.queue.map((r) => (r.gaveUp ? { color: 'bad', hollow: true } : r.type === 'dep' ? 'c1' : 'c2')),
+      queue: s.queue.map((r) => (r.gaveUp ? { color: 'bad', x: true } : r.type === 'dep' ? 'c1' : 'c2')),
       cells: s.workers.map((w) => w && {
         color: w.type === 'local' ? 'c2' : w.quick ? 'quiet' : w.gaveUp ? 'bad' : 'c1',
         progress: w.type === 'dep' && !w.quick ? (s.t - w.start) / Math.max(0.001, w.end - w.start) : 1, locked: w.gaveUp,
@@ -904,7 +904,7 @@ new Kit.Stage('#over', {
   dt: 0.001, rate: 1.5,
   init() { this.sim = new QSim(overP); },
   step() { this.sim.step(); }, done() { return this.sim.done(); },
-  o(W) { const s = this.sim; return { w: W, n: 10, queue: s.q.map((r) => (s.gone && s.gone(r) ? { color: 'bad', hollow: true } : 'c1')), label: `외부 서버 처리 자리  ${s.cells.filter(Boolean).length} / 10`, cells: s.cells.map((r) => cellOf(s, r)) }; },
+  o(W) { const s = this.sim; return { w: W, n: 10, queue: s.q.map((r) => (s.gone && s.gone(r) ? { color: 'bad', x: true } : 'c1')), label: `외부 서버 처리 자리  ${s.cells.filter(Boolean).length} / 10`, cells: s.cells.map((r) => cellOf(s, r)) }; },
   height(W) { return Kit.slots(null, { w: W, n: 10, queue: [], label: 'x' }).h + 50; },
   draw(g, W) {
     const s = this.sim, n = s.n, y = Kit.slots(g, this.opts.o.call(this, W)).h + 14, tot = 720;
@@ -988,7 +988,7 @@ new Kit.Stepper('#brFig', {
   },
 });
 tbl('t6', ['구간', '없음: 외부 호출', '없음: 평균 지연', '없음: 동시 대기', '있음: 외부 호출', '있음: 즉시 차단', '있음: 평균 지연'],
-  M.brNo.map((r, i) => [`${i}~${i + 1}초${i >= 2 && i < 7 ? ' ✕' : ''}`, ...r, ...M.brYes[i]]).concat([['합계', 500, '', '', 233, '', '']]));
+  M.brNo.map((r, i) => [`${i}~${i + 1}초${i >= 2 && i < 7 ? ' ×' : ''}`, ...r, ...M.brYes[i]]).concat([['합계', 500, '', '', 233, '', '']]));
 tbl('t6b', ['설정', '이 실험', 'Resilience4j 기본값'], M.brCfg);
 
 // -- 마무리: 모형 vs 실측 --
