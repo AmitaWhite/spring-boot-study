@@ -706,3 +706,35 @@ tasks.register('jmmLab', JavaExec) {
 		args project.property('args').toString().trim().split(/\s+/)
 	}
 }
+
+// ---------------------------------------------------------------------------
+// docs/notes/datetime: 시각이 9시간 어긋날 때 — JVM 시간대 · DATETIME과 TIMESTAMP · 드라이버 · JSON
+// 평범한 JDBC + MySQL 드라이버 + Boot 기본 Jackson 만 쓴다. 이미 받아 둔 jar 만 쓴다(새 다운로드 없음).
+// 받아 둔 mysql:8.0 이미지로 dt-lab-mysql(127.0.0.1:18309)을 띄운다 (docker 필요, json · now 는 필요 없음).
+// ---------------------------------------------------------------------------
+sourceSets {
+	dt // src/dt/java
+}
+
+dependencies {
+	dtImplementation 'org.springframework.boot:spring-boot-starter-json'
+	dtRuntimeOnly 'com.mysql:mysql-connector-j'
+}
+
+//   ./gradlew -q dtLab -Pscenario=now   (now · column · driver · combo · today · frac · json · down)
+tasks.register('dtLab', JavaExec) {
+	group = 'notes'
+	description = 'docs/notes/datetime 의 실험을 실행한다 (-Pscenario=...)'
+	classpath = sourceSets.dt.runtimeClasspath
+	mainClass = 'com.example.demo.notes.dt.DtLab'
+	javaLauncher = javaToolchains.launcherFor(java.toolchain)
+	args "--dt.scenario=${providers.gradleProperty('scenario').getOrElse('now')}"
+	// JVM 기본 시간대: -Ptz=UTC 면 -Duser.timezone=UTC 로 띄운다(맥의 시스템 설정은 건드리지 않는다)
+	if (project.hasProperty('tz')) {
+		jvmArgs "-Duser.timezone=${project.property('tz')}"
+	}
+	// 그 밖의 설정: -Pargs='--dt.reps=3' (공백으로 여럿)
+	if (project.hasProperty('args')) {
+		args project.property('args').toString().trim().split(/\s+/)
+	}
+}
