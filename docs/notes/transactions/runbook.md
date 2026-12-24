@@ -317,7 +317,8 @@ RC는 문장마다 새 스냅숏(100 → 50), RR은 트랜잭션 내내 같은 �
  0.22s  A │ 1 row in set (0.00 sec)
  0.53s      B │ INSERT INTO orders VALUES (3, 'NEW')
  0.53s      B │ Query OK, 1 row affected (0.02 sec)
- 1.52s  A │ SELECT count(*) AS new_orders_again FROM orders WHERE status = 'NEW'
+ 1.52s  A │ SELECT count(*) AS new_orders_again FROM orders
+          │   WHERE status = 'NEW'
  1.52s  A │ | new_orders_again |
  1.52s  A │ |                2 |
  1.52s  A │ 1 row in set (0.00 sec)
@@ -1357,7 +1358,7 @@ DB: MySQL 8.0.46, 기본 격리 수준 REPEATABLE READ
 | ⑥ 원자적 UPDATE | 16ms   | 90ms      |
 
 - ① · ②는 MySQL에서도 안 맞는다. ②는 재고 50개에 100건을 다 팔았다(한 번 돌린 값이라 돌릴 때마다 다르다).
-- ③~⑥은 MySQL에서도 정확하다. 시간만 2~6배 늘었다. 네트워크 왕복과 디스크 로그 쓰기가 생겨서다.
+- ③~⑥은 MySQL에서도 정확하다. 시간만 약 3~6배(2.7~6.4배) 늘었다. 네트워크 왕복과 디스크 로그 쓰기가 생겨서다.
 - ⑤의 재시도가 늘었다. 한 번의 시도가 길어진 만큼 그사이 남이 먼저 고칠 확률이 커진다.
 
 ### 8-3. 커넥션 풀 — H2에서는 없던 실패

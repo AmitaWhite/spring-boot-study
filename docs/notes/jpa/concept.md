@@ -851,7 +851,7 @@ OSIV 켜짐 (기본값)
 
 **조회**
 
-- [ ] 목록 화면은 SQL 수를 센다. 개발 중에 `spring.jpa.show-sql`이나 `org.hibernate.SQL=DEBUG` 로그를 켜고 목록 한 번에 몇 줄 찍히는지 본다(운영 프로필에는 남기지 않는다. [관측 비용 노트 11-1절](../observability/concept.md#11-1-로그-설정을-볼-때)). `spring.jpa.properties.hibernate.generate_statistics=true`를 켜면 세션이 끝날 때 `Session Metrics { … N JDBC statements … }`로 개수를 알려 준다
+- [ ] 목록 화면은 SQL 수를 센다. 개발 중에 `spring.jpa.show-sql`이나 `org.hibernate.SQL=DEBUG` 로그를 켜고 목록 한 번에 몇 줄 찍히는지 본다(운영 프로필에는 남기지 않는다. [관측 비용 노트 11절](../observability/concept.md#11-할-수-있다--pr에서-물어볼-것)). `spring.jpa.properties.hibernate.generate_statistics=true`를 켜면 세션이 끝날 때 `Session Metrics { … N JDBC statements … }`로 개수를 알려 준다
 - [ ] 연관을 쓰는 화면은 join fetch / `@EntityGraph` / 배치 페치 중 하나로 가져온다 (6)
 - [ ] 컬렉션 join fetch는 쿼리 하나에 **하나만**. `List`를 `Set`으로 바꿔 예외를 없애도 행 곱셈은 남는다 (7-2)
 - [ ] 컬렉션 join fetch에 페이징을 걸지 않는다. `fail_on_pagination_over_collection_fetch=true`로 실수를 예외로 만든다 (7-1)

@@ -42,8 +42,10 @@
 | **`study.md`**                 | 1년 차 학습판. 공부의 시작점 | 학습자가 **처음** 연다        |
 | **`src/practice/.../<주제>/`** | 직접 쳐 보는 연습 공간       | study.md의 "직접 해 보기"에서 |
 | `concept.md`                   | 참고서                       | 막히거나 더 깊이 볼 때        |
-| `runbook.md` · `visual.html`   | 실험 절차 · 그림             | 필요할 때                     |
+| `runbook.md` · `visual.html`   | 실험 절차 · 노트의 그림 하나 | 필요할 때 · 폰에서 복습할 때  |
 | `check-log.md`                 | 대화 점검 기록               | 점검 뒤 Claude가 쓴다         |
+
+visual은 노트의 핵심 모형을 그림 하나로 세우는 곳이다. 예측 → 실행은 study.md가 맡고, visual은 그 답을 그림으로 보여 준다(visual-kit/SPEC.md 1-1절).
 
 **study.md는 미리 모든 노트에 만들지 않는다.** 학습자가 그 노트를 공부하기 시작할 때 만든다. 모든 노트에 한꺼번에 만들면 과잉 생산이 study.md에서 되풀이된다.
 
