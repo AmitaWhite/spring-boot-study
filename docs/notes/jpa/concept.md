@@ -5,10 +5,10 @@ JPA를 쓰면 "SQL을 안 써도 된다"고 배우지만, 실제로는 **SQL이 
 이 노트는 그 "언제 · 몇 번"을 직접 세어 본다.
 
 - 영속성 컨텍스트가 무엇을 기억하고, 언제 SQL을 내보내는지 (1차 캐시, 변경 감지, 쓰기 지연, flush)
-- N+1 문제가 왜 생기고, 해결책 네 가지가 각각 SQL을 몇 번으로 줄이는지
+- N+1 문제(목록 1번 + 줄마다 1번씩 쿼리가 더 나가는 것)가 왜 생기고, 해결책 네 가지가 각각 SQL을 몇 번으로 줄이는지
 - fetch join의 함정 — 페이징이 메모리에서 일어나고, 컬렉션 두 개를 한 번에 못 가져오는 이유
-- 1만 건 INSERT가 방법에 따라 몇십 배 차이 나는 이유, 그리고 IDENTITY가 배치를 막는 이유
-- 벌크 UPDATE 뒤에 남는 옛 값, 트랜잭션이 끝난 뒤 생기는 `LazyInitializationException`과 OSIV
+- 1만 건 INSERT가 방법에 따라 몇십 배 차이 나는 이유, 그리고 IDENTITY(DB의 자동 증가 컬럼으로 id를 받는 전략, 4-4)가 배치를 막는 이유
+- 벌크 UPDATE 뒤에 남는 옛 값, 트랜잭션이 끝난 뒤 생기는 `LazyInitializationException`과 OSIV(요청이 끝날 때까지 영속성 컨텍스트를 열어 두는 Spring Boot 기본 설정, 10-2)
 
 모든 숫자는 이 프로젝트에서 H2와 Docker MySQL로 직접 돌려 얻은 값이다. 절차는 [runbook.md](runbook.md), 그림은 [visual.html](visual.html).
 
@@ -28,7 +28,7 @@ JPA를 쓰면 "SQL을 안 써도 된다"고 배우지만, 실제로는 **SQL이 
 | 순서 | 무엇을                                                 | 어디서                                     | 시간 |
 | ---- | ------------------------------------------------------ | ------------------------------------------ | ---- |
 | 0    | 기초가 불안하면 05 데이터베이스 7~8절부터              | [basics/05](../basics/05-database.md)      | 20분 |
-| 1    | 1절 한 장 요약 — 무엇을 셌나                           | 이 문서                                    | 5분  |
+| 1    | 1절 먼저 찍어 보기 (답은 적기만)                       | 이 문서                                    | 5분  |
 | 2    | 2~4절: ORM, 연관관계, 영속성 컨텍스트                  | 이 문서 + visual 「영속성 컨텍스트」 탭    | 35분 |
 | 3    | runbook ①: 영속성 컨텍스트 실험                        | [runbook.md](runbook.md)                   | 10분 |
 | 4    | 5~6절: N+1과 해결책                                    | 이 문서 + runbook ② + visual 「N+1」 탭    | 35분 |
@@ -36,13 +36,14 @@ JPA를 쓰면 "SQL을 안 써도 된다"고 배우지만, 실제로는 **SQL이 
 | 6    | 8절: 1만 건 INSERT                                     | 이 문서 + runbook ④ + visual 「INSERT」 탭 | 25분 |
 | 7    | 9~10절: 벌크 UPDATE, LazyInitializationException, OSIV | 이 문서 + runbook ⑤                        | 25분 |
 | 8    | runbook ⑥: 같은 실험을 MySQL로 — 왕복 비용이 보인다    | [runbook.md](runbook.md)                   | 20분 |
-| 9    | 11~12절: 실무 체크리스트, 핵심 정리                    | 이 문서                                    | 10분 |
+| 9    | 11절 할 수 있다 · PR에서 물어볼 것                     | 이 문서                                    | 10분 |
+| 10   | 12절 핵심 정리 — 1절 답 맞춰 보기                      | 이 문서                                    | 5분  |
 
-시간이 없으면 **1절 → 5절 → 6절 → 11절**만 봐도 뼈대는 잡힌다.
+시간이 없으면 **1절(답 적기) → 5절 → 6절 → 11절 → 12절(답 맞춰 보기)**만 봐도 뼈대는 잡힌다.
 
 ## 목차
 
-1. [한 장 요약 — 이 노트에서 센 것](#1-한-장-요약--이-노트에서-센-것)
+1. [먼저 찍어 보기](#1-먼저-찍어-보기)
 2. [왜 ORM인가 — 객체와 테이블은 생김새가 다르다](#2-왜-orm인가--객체와-테이블은-생김새가-다르다)
 3. [연관관계 매핑 — 화살표 한 줄의 뜻](#3-연관관계-매핑--화살표-한-줄의-뜻)
 4. [영속성 컨텍스트 — JPA의 작업용 메모장](#4-영속성-컨텍스트--jpa의-작업용-메모장)
@@ -52,34 +53,29 @@ JPA를 쓰면 "SQL을 안 써도 된다"고 배우지만, 실제로는 **SQL이 
 8. [1만 건 INSERT — 배치와 IDENTITY](#8-1만-건-insert--배치와-identity)
 9. [벌크 UPDATE는 메모장을 건너뛴다](#9-벌크-update는-메모장을-건너뛴다)
 10. [LazyInitializationException과 OSIV](#10-lazyinitializationexception과-osiv)
-11. [실무 체크리스트](#11-실무-체크리스트)
-12. [핵심 정리](#12-핵심-정리)
+11. [할 수 있다 · PR에서 물어볼 것](#11-할-수-있다--pr에서-물어볼-것)
+12. [핵심 정리 (복습용)](#12-핵심-정리-복습용)
 
 ---
 
-## 1. 한 장 요약 — 이 노트에서 센 것
+## 1. 먼저 찍어 보기
+
+읽기 전에 아래 열한 질문에 답을 적는다. 숫자는 "몇 번쯤", "몇 배쯤"으로 어림해도 된다. 맞혀야 하는 게 아니라, 틀린 곳이 이 노트에서 가장 오래 남는 곳이다. 답은 각 절의 결과에서 하나씩 나오고, [12절](#12-핵심-정리-복습용)에서 한 번에 맞춰 본다.
 
 데이터: 고객 100명, 고객마다 주문 2건(200건), 주문마다 상품 줄 3개(600개), 고객마다 쿠폰 2장(200장).
 "SQL"은 JDBC 드라이버에 실제로 넘어간 문장 수다(세는 방법은 [runbook](runbook.md#sql을-어떻게-세나)).
 
-| 무엇을                                    | 결과                                                              | 절  |
-| ----------------------------------------- | ----------------------------------------------------------------- | --- |
-| 같은 트랜잭션에서 같은 id를 두 번 `find`  | SQL **1번**, 두 객체가 `==`                                       | 4-2 |
-| 필드만 바꾸고 `save()` 안 부름            | 커밋 때 **UPDATE가 나간다** (모든 컬럼을 SET)                     | 4-3 |
-| `persist` 3번 직후                        | SEQUENCE는 INSERT 0번(커밋 때 3번), IDENTITY는 **바로 3번**       | 4-4 |
-| 주문 200건 + 고객 이름 (LAZY 그대로)      | SQL **101번** — MySQL 137ms                                       | 5-2 |
-| 주문 200건 + 상품 줄 수 (LAZY 그대로)     | SQL **201번** — MySQL 229ms                                       | 5-2 |
-| 위를 join fetch로                         | SQL **1번** — MySQL 11ms (약 20배)                                | 6   |
-| `@ManyToOne` EAGER                        | 연관을 **안 읽어도** SQL 101번                                    | 5-4 |
-| 컬렉션 fetch join + 페이징 (10명)         | limit 없이 **200행을 다 읽고** 자바에서 자름 + 경고 `HHH90003004` | 7-1 |
-| List 컬렉션 두 개를 fetch join            | `MultipleBagFetchException`                                       | 7-2 |
-| Set 두 개 + 상품 줄 fetch join            | 고객 100명을 얻으려고 **6,000행**을 읽음 (쿠폰 10장일 때)         | 7-2 |
-| 1만 건 INSERT, IDENTITY                   | 배치를 켜도 JDBC 호출 **10,000번** — MySQL 4.0~4.5초              | 8   |
-| 1만 건 INSERT, JdbcTemplate 배치 + 재작성 | 서버가 받은 INSERT **200개** — MySQL **0.22초** (약 20배)         | 8   |
-| JPQL 벌크 UPDATE 후 다시 조회             | DB를 읽고도 **옛 값**. `clear()`나 `clearAutomatically`가 필요    | 9   |
-| 트랜잭션 끝난 뒤 `getLines().size()`      | `LazyInitializationException` (단, `getCustomer().getId()`는 OK)  | 10  |
-
-한 줄로 줄이면: **JPA의 성능 문제는 대부분 "SQL 한 번이 느린 것"이 아니라 "SQL이 너무 많이 나가는 것"이다.** 그러니 먼저 세어야 한다.
+1. 한 트랜잭션에서 같은 id로 `find`를 두 번 하면 SQL은 몇 번 나갈까? 두 객체는 `==`일까? (4-2절)
+2. 엔티티의 필드만 바꾸고 `save()`를 안 부르면, 커밋 때 UPDATE가 나갈까? (4-3절)
+3. `persist`를 3번 한 직후, INSERT는 몇 번 나갔을까? id 전략이 SEQUENCE(DB 시퀀스에서 번호를 미리 받는 전략)일 때와 IDENTITY일 때 같을까? (4-4절)
+4. 연관을 LAZY(처음 쓸 때 가져오는 설정)로 둔 채 주문 200건을 읽고 줄마다 고객 이름을 찍으면 SQL은 몇 번일까? 상품 줄 수를 찍으면? (5-2절)
+5. 4번을 join fetch(연관까지 JOIN으로 한 번에 가져오는 쿼리 문법)로 바꾸면 SQL은 몇 번일까? H2와 MySQL에서 빨라지는 배수가 같을까? (5-3 · 6절)
+6. `@ManyToOne`을 EAGER(즉시 로딩)로 두면, 연관을 **안 읽는** 화면에서 SQL은 몇 번일까? (5-4절)
+7. 고객 목록을 주문 컬렉션과 함께 fetch join하고 첫 페이지 10명만 달라고 하면, SQL에 `limit`이 붙을까? (7-1절)
+8. `List` 컬렉션 두 개를 한 번에 fetch join하면? `Set`으로 바꾸면 읽는 행 수는? (7-2절)
+9. 1만 건 INSERT에서 IDENTITY에 JDBC 배치를 켜면 JDBC 호출은 몇 번일까? 가장 빠른 방법과 몇 배 차이 날까? (8절)
+10. JPQL(엔티티 이름으로 쓰는 JPA의 쿼리 언어, 4-5)로 벌크 UPDATE를 한 뒤 같은 트랜잭션에서 다시 조회하면 새 값이 보일까? (9절)
+11. 트랜잭션이 끝난 뒤 `order.getLines().size()`를 부르면? `order.getCustomer().getId()`는? (10-1절)
 
 ---
 
@@ -380,7 +376,7 @@ SQL 수가 LAZY와 똑같다. 게다가 **연관을 전혀 안 읽어도** 101�
 
 ## 6. N+1 해결책 네 가지
 
-같은 (A)·(B) 문제를 네 가지 방법으로 푼 결과다(MySQL, 중앙값 5회. H2 결과는 runbook ②).
+같은 (A)·(B) 문제를 네 가지 방법으로 푼 결과다(MySQL, 중앙값 5회. H2 결과는 runbook ②). ⑥의 DTO(Data Transfer Object)는 값만 담아 나르는 객체다(6-4).
 
 ```text
   (A) 주문마다 고객 이름 읽기 — 결과: 읽은 이름 수
@@ -834,14 +830,24 @@ OSIV 켜짐 (기본값)
 
 ---
 
-## 11. 실무 체크리스트
+## 11. 할 수 있다 · PR에서 물어볼 것
+
+**할 수 있다** — 이 노트를 끝내면 손으로 할 수 있는 것. 명령은 [runbook](runbook.md)에 있다.
+
+- [ ] `./gradlew -q jpaLab -Pscenario=pc`를 돌리고, (d)에서 IDENTITY만 persist 직후 INSERT가 3인 줄을 짚는다. 이유를 "id를 알려면 INSERT를 해 봐야 한다"로 설명한다(4-4절 · runbook ①).
+- [ ] `-Pscenario=nplus1` 출력 (A) · (B)의 ① 줄에서 101 · 201을 짚고, +N이 각각 무엇인지(서로 다른 고객 수 · 주문 수) 말한다. `PurchaseOrder.lines`에 `@BatchSize(size = 10)`을 붙여 (B) ①이 몇 번이 될지 먼저 적고 돌려 본다(5-2 · 6-3절 · runbook ② · 더 해 볼 것).
+- [ ] `-Pscenario=paging`을 `-Pargs=--jpa.strict-paging=true`로 다시 돌려 ①의 경고 `HHH90003004`가 예외로 바뀌는 걸 본다. ② · ③이 "읽은 행 30"으로 끝나는 이유를 limit이 붙은 SQL로 설명한다(7-1절 · runbook ③-1).
+- [ ] `-Pscenario=bulk` ① 출력에서 "JPQL 로 다시 조회"는 BASIC, "grade 컬럼만 조회"는 VIP인 이유를 1차 캐시로 설명한다(9절 · runbook ⑤).
+- [ ] Docker MySQL을 띄우고 `-Pscenario=batch -Pdb=mysql`을 `--jpa.rewrite=true` 없이 · 붙여 두 번 돌린다. ⑤의 서버I가 10000 → 200이 되는 걸 짚고, Hibernate SQL 로그로는 이 차이가 안 보이는 이유를 말한다(8-4절 · runbook ⑥-4).
+
+**PR에서 물어볼 것** — JPA 코드를 쓰거나 리뷰할 때.
 
 **매핑**
 
 - [ ] `@ManyToOne`, `@OneToOne`에 `fetch = FetchType.LAZY`를 적었다 (기본값 EAGER, 5-4)
 - [ ] 연관관계의 주인(외래 키를 가진 쪽)에 값을 넣는다. `mappedBy` 쪽만 고치면 DB가 안 바뀐다 (3)
 - [ ] `hibernate.default_batch_fetch_size`(100 전후)를 전역으로 켰다 (6-3)
-- [ ] 대량 INSERT가 있는 테이블은 IDENTITY가 배치를 막는다는 걸 안다 (8-3). PK를 무엇으로 할지는 [쓰기 경로 노트 10절](../write-path/concept.md#10-그래서-무엇을-고르나)
+- [ ] 대량 INSERT가 있는 테이블은 IDENTITY가 배치를 막는다는 걸 안다 (8-3). PK(기본 키)를 무엇으로 할지는 [쓰기 경로 노트 10절](../write-path/concept.md#10-그래서-무엇을-고르나)
 
 **조회**
 
@@ -867,7 +873,30 @@ OSIV 켜짐 (기본값)
 
 ---
 
-## 12. 핵심 정리
+## 12. 핵심 정리 (복습용)
+
+<details>
+<summary>1절 답 맞춰 보기 — 질문마다 센 것</summary>
+
+| 질문 (절)                                    | 센 것                                                                     |
+| -------------------------------------------- | ------------------------------------------------------------------------- |
+| 같은 id로 `find` 두 번? (4-2)                | SQL **1번**, 두 객체가 `==`                                               |
+| 필드만 바꾸고 `save()` 안 부르면? (4-3)      | 커밋 때 **UPDATE가 나간다** (모든 컬럼을 SET)                             |
+| `persist` 3번 직후 INSERT는? (4-4)           | SEQUENCE는 0번(커밋 때 3번), IDENTITY는 **바로 3번**                      |
+| 주문 200건 + 고객 이름 · 상품 줄 수? (5-2)   | SQL **101번**(MySQL 137ms) · **201번**(MySQL 229ms)                       |
+| join fetch로 바꾸면? (5-3 · 6)               | SQL **1번** — MySQL 11ms(약 20배). H2에서는 3배                           |
+| EAGER로 두고 연관을 안 읽으면? (5-4)         | 그래도 SQL **101번**                                                      |
+| 컬렉션 fetch join + 페이징(10명)? (7-1)      | limit 없이 **200행을 다 읽고** 자바에서 자름 + 경고 `HHH90003004`         |
+| 컬렉션 두 개를 fetch join하면? (7-2)         | List 두 개는 `MultipleBagFetchException`                                  |
+|                                              | Set 두 개 + 상품 줄은 고객 100명에 **6,000행** (쿠폰 10장일 때)           |
+| 1만 건 INSERT, IDENTITY + 배치? (8)          | JDBC 호출 **10,000번** — MySQL 4.0~4.5초                                  |
+|                                              | JdbcTemplate 배치 + 재작성은 서버 INSERT **200개** — **0.22초** (약 20배) |
+| 벌크 UPDATE 뒤 다시 조회하면? (9)            | DB를 읽고도 **옛 값**. `clear()`나 `clearAutomatically`가 필요            |
+| 트랜잭션 끝난 뒤 `getLines().size()`? (10-1) | `LazyInitializationException`. `getCustomer().getId()`는 OK               |
+
+</details>
+
+한 줄로 줄이면: **JPA의 성능 문제는 대부분 "SQL 한 번이 느린 것"이 아니라 "SQL이 너무 많이 나가는 것"이다.** 그러니 먼저 세어야 한다.
 
 1. **영속성 컨텍스트는 트랜잭션 하나짜리 메모장이다.** 같은 id는 한 번만 읽고(1차 캐시), 바뀐 필드는 스스로 찾아 UPDATE하고(변경 감지), INSERT는 모았다가 보낸다(쓰기 지연). **쓰기 SQL**(INSERT · UPDATE · DELETE)이 나가는 순간은 flush — 커밋 직전, 겹치는 JPQL 직전, 벌크 연산 직전이다(IDENTITY의 persist만 예외로 즉시).
 2. **N+1은 "목록 1번 + 연관 N번"이다.** 코드에 SQL이 안 보여서 위험하다. +N은 to-one이면 서로 다른 외래 키 수, 컬렉션이면 부모 수다. 비용은 **왕복 횟수 × 왕복 비용**이라 H2에서는 3배, MySQL에서는 20배였다.
@@ -878,12 +907,25 @@ OSIV 켜짐 (기본값)
 7. **벌크 연산은 메모장을 건너뛴다.** DB를 다시 읽어도 메모장의 옛 객체가 이긴다. `clearAutomatically = true`.
 8. **프록시는 영속성 컨텍스트가 살아 있을 때만 쓸 수 있다.** OSIV는 그 수명을 요청 끝까지 늘려서 예외를 숨기는 대신 커넥션을 오래 쥔다. 끄고, 서비스 안에서 DTO를 만들어 내보내자.
 
+## 지금은 건너뛰어도 되는 것
+
+| 지금은 건너뛰어도 되는 것                               | 언제 볼까                                                                                                                                                   |
+| ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@DynamicUpdate` — 바뀐 컬럼만 UPDATE                   | 컬럼이 아주 많은 테이블에서 UPDATE 문장이 무거울 때 → [4-3절](#4-3-변경-감지--save를-안-불러도-update가-나간다)                                             |
+| `save()`의 isNew 판단 · `Persistable`                   | id를 직접 넣는 엔티티를 저장할 때 INSERT 앞에 SELECT가 보이면 → [4-6절](#4-6-준영속--트랜잭션-밖에서-고치면-아무-일도-없다)                                 |
+| MySQL 시퀀스 흉내 테이블과 커밋의 fsync                 | MySQL에서 IDENTITY를 SEQUENCE로 바꿨는데 더 느릴 때 → [8-5절](#8-5-mysql에서-sequence가-identity보다-느렸던-이유) · [내구성 노트](../durability/concept.md) |
+| PK 방식 — UUID v4 · v7 · TSID                           | 대량 INSERT 테이블의 PK를 정할 때 → [쓰기 경로 노트](../write-path/concept.md)                                                                              |
+| `@Modifying(flushAutomatically = true)`                 | 벌크 대상과 다른 테이블에 아직 flush 안 된 변경이 있을 때 → [9절](#9-벌크-update는-메모장을-건너뛴다)                                                       |
+| 커넥션 확보 · 반환 모드(`DELAYED_ACQUISITION_AND_HOLD`) | OSIV를 켠 채 커넥션을 얼마나 쥐는지 따져야 할 때 → [10-2절](#10-2-osiv--spring-boot가-기본으로-켜-두는-것)                                                  |
+| PostgreSQL의 차이(`= any(?)`, `reWriteBatchedInserts`)  | PostgreSQL 프로젝트를 맡았을 때 → 6-3 · 8-4절                                                                                                               |
+| datasource-proxy · p6spy로 SQL 수 세기                  | 테스트에서 "SQL이 몇 번인가"를 단언하고 싶을 때 → [runbook "SQL을 어떻게 세나"](runbook.md#sql을-어떻게-세나)                                               |
+
 ## 더 보기
 
 - [runbook.md](runbook.md) — 직접 돌리는 절차와 전체 출력
 - [visual.html](visual.html) — 그림으로
-- [트랜잭션 · 동시성 노트](../transactions/concept.md) — 영속성 컨텍스트가 묶여 있는 트랜잭션과 커넥션 풀
-- 이전 노트: [트랜잭션 · 동시성](../transactions/concept.md) · 다음 노트: [두 번 쓰기와 중복](../dual-write/concept.md) — 저장과 발송 사이에서 죽으면
+- 이전 노트 → [트랜잭션 · 동시성](../transactions/concept.md) — 영속성 컨텍스트가 묶여 있는 트랜잭션과 커넥션 풀
+- 다음 노트 → [두 번 쓰기와 중복](../dual-write/concept.md) — 저장과 발송 사이에서 죽으면
 - 심화 노트: [내구성과 fsync](../durability/concept.md) — 8-5절의 "커밋 200번"이 디스크에서 무슨 일을 하는지
 - [MySQL 쿼리 튜닝 노트](../mysql-query-tuning/README.md) — 줄인 SQL 하나하나를 빠르게 만드는 법
 - [쓰기 경로 노트](../write-path/concept.md) — PK 방식(IDENTITY · UUID · TSID)이 배치 · SELECT · 디스크에 남기는 것

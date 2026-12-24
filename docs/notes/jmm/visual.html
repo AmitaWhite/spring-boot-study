@@ -1,0 +1,816 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>두 스레드가 같은 변수를 볼 때 — 재배치 · happens-before · 안전한 공개</title>
+<link rel="stylesheet" href="../../visual-kit/kit.css">
+<style>
+  /* 이 페이지 고유: 스레드 · 쓰기 대기열 · 설정 격자 · 시간 줄 (SVG, viewBox 폭 360) */
+  .jm-svg { display: block; width: 100%; height: auto; }
+  .jm-svg text { font-size: 13px; }
+  .jm-svg .jm-s { font-size: 12px; }
+  .jm-svg .jm-lg { font-size: 20px; }
+  .jm-svg .jm-b { font-weight: 700; }
+  .jm-svg .jm-mono { font-family: var(--mono); }
+  .jm-svg .jm-qt { fill: var(--quiet-text); }
+  .jm-svg .jm-box { fill: var(--surface-2); stroke: var(--line); }
+  .jm-svg .jm-frame { fill: var(--surface); stroke: var(--line); }
+  .jm-svg .jm-slot { fill: none; stroke: var(--quiet); stroke-dasharray: 3 3; }
+  .jm-svg .jm-hl { fill: var(--hl); }
+  .jm-svg .jm-band { fill: var(--hl); opacity: .7; }
+  .jm-svg .jm-ring { fill: none; stroke: var(--accent); stroke-width: 2.2; }
+  .jm-svg .jm-dash { fill: none; stroke: var(--bad); stroke-width: 1.6; stroke-dasharray: 4 3; }
+  .jm-svg .jm-arrow { fill: none; stroke: var(--quiet); stroke-width: 1.4; }
+  .jm-svg .jm-arrow.on { stroke: var(--accent); stroke-width: 2; }
+  .jm-svg .jm-dot0 { fill: none; stroke: var(--quiet); stroke-width: 1.4; }
+</style>
+</head>
+<body>
+<main>
+
+<header class="cover">
+  <h1>두 스레드가<br>같은 변수를 볼 때</h1>
+  <p class="lede">한 스레드가 쓴 값이 다른 스레드에게 <b>언제, 어떤 순서로</b> 보일까요? OpenJDK의 동시성 테스트 도구 <b>JCStress</b>로 두 스레드를 수억 번 겨루게 해서, 결과 조합이 몇 번 나오는지 세어 봤어요. 마지막에는 공유 필드에 <code>volatile</code> · <code>final</code> · <code>Atomic</code> · 락 중 무엇을 붙일지 고를 수 있게 돼요.</p>
+  <nav class="chips" data-auto></nav>
+  <p class="readtime" data-readtime></p>
+  <p class="small muted" id="envNote"></p>
+  <p class="small muted">먼저 읽으면 좋은 것: <a href="../basics/06-concurrency.md#8-가시성--바꾼-값이-다른-스레드에-보일까">기초 06 8절 — 가시성</a> · <a href="../basics/03-jvm.md#3-인터프리터와-jit--첫-요청이-느린-이유">기초 03 3절 — 인터프리터와 JIT</a> · <a href="../false-sharing/concept.md#2-2-캐시-라인에는-주인이-하나다">거짓 공유 2-2절 — 쓰기 대기열</a>(안 읽었어도 2장에서 필요한 만큼 풀어요)</p>
+</header>
+
+<!-- 1장 -->
+<h2 id="count" data-short="무엇을 세나"><span class="step">1장</span>JCStress는 무엇을 셀까요?</h2>
+<p>두 스레드가 각자 자기 변수에 1을 쓰고, <b>상대</b> 변수를 읽어요. 이것이 JCStress 테스트 하나예요(<code>StoreBuffer.Plain</code>).</p>
+<pre>int x, y;  // 판마다 새로 0
+
+// 스레드 a
+x = 1;  r.r1 = y;
+// 스레드 b
+y = 1;  r.r2 = x;</pre>
+<table>
+  <thead><tr><th>표시</th><th>뜻</th></tr></thead>
+  <tbody>
+    <tr><td><code>@State</code></td><td>두 스레드가 같이 만지는 객체. 한 판마다 새로 만들어요</td></tr>
+    <tr><td><code>@Actor</code></td><td>스레드 하나가 한 판에 한 번 돌아요. 둘을 동시에 출발시키려 애써요</td></tr>
+    <tr><td><code>@Outcome</code></td><td>결과 조합마다 붙이는 표. 정상 · 눈여겨볼 결과 · 나오면 실패</td></tr>
+    <tr><td><code>@Arbiter</code></td><td>두 actor가 다 끝난 뒤 한 번 돌아요(4장)</td></tr>
+  </tbody>
+</table>
+<p>한 판이 어떻게 흘러가는지 단계별로 넘겨 봐요.</p>
+<figure id="roundFig">
+  <div id="roundSvg"></div>
+  <p class="readout" id="roundNote"></p>
+  <figcaption><span class="tag fig">그림</span> 이번 판은 a가 조금 빨랐다고 치고 그렸어요. 코드에 적힌 순서대로만 돈다고 가정한 그림이에요.</figcaption>
+</figure>
+<h3><span class="step">질문</span></h3>
+<p>코드에 적힌 순서대로만 돈다면, 어느 쪽이 먼저든 한쪽은 이미 1을 썼으니 나중에 읽는 쪽은 1을 봐요. 그러면 <code>(0, 0)</code>은 정말 한 번도 안 나올까요?</p>
+<div class="choices" id="p1">
+  <button data-v="never">한 번도 안 나와요 — 누군가는 먼저 1을 쓰니까요</button>
+  <button data-v="some">가끔 나와요</button>
+</div>
+<p class="readout" id="p1n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<figure>
+  <div class="actions"><button class="primary" id="boardShow">▶ 수억 판 세어 보기</button></div>
+  <div id="boardSvg"></div>
+  <figcaption><span class="tag real">실측 · 1회차</span> <code>./gradlew -q jmmLab -Ptest=StoreBuffer.Plain -Pargs='-v'</code>의 <code>FREQ</code> 열이에요. 결과 조합마다 전체 판 중 몇 %였는지 세어요.</figcaption>
+</figure>
+<div class="reveal" id="r1">
+  <div class="kicker">"불가능한" (0, 0) <span class="tag real">실측</span></div>
+  <div class="big"><span class="bad">1.00%</span></div>
+  <p data-verdict></p>
+</div>
+<p>이 숫자는 <b>컴파일 설정 14가지</b>를 합친 값이에요. JCStress는 actor마다 <b>인터프리터</b>(바이트코드를 한 줄씩 해석) · <b>C1</b>(빨리 번역하는 JIT) · <b>C2</b>(공격적으로 최적화하는 JIT) 중 무엇으로 돌릴지 정해서, 조합마다 따로 돌려요. 보통 9가지에 stress 5가지예요. stress는 C2가 명령을 놓는 순서를 일부러 흔드는 설정이에요.</p>
+<p class="small muted">단서 하나 — JCStress는 두 스레드를 딱 붙여 출발시켜요. 이 글의 비율은 그 조건의 값이지 실제 서비스의 빈도가 아니에요. 가져갈 것은 <b>0이냐 아니냐</b>예요. <a href="concept.md#1-jcstress는-무엇을-세나">노트 1절</a> · <a href="runbook.md#컴파일-설정-14가지">런북 — 컴파일 설정 14가지</a></p>
+
+<!-- 2장 -->
+<h2 id="store" data-short="쓰고 나서 읽기"><span class="step">2장</span>(0, 0)은 누가 만들었을까요?</h2>
+<p>JIT가 <code>x = 1</code>과 <code>y</code> 읽기의 순서를 바꿨을 수도 있고, CPU가 바꿨을 수도 있어요. 두 actor를 <b>모두 인터프리터</b>로 돌린 설정이 있어요. JIT가 손대지 않은 코드예요.</p>
+<h3><span class="step">질문</span></h3>
+<p>인터프리터끼리 설정에서도 <code>(0, 0)</code>이 나올까요?</p>
+<div class="choices" id="p2">
+  <button data-v="no">안 나와요 — JIT가 손대지 않았으니까요</button>
+  <button data-v="yes">나와요</button>
+</div>
+<p class="readout" id="p2n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="interpShow">인터프리터끼리 결과 보기</button></p>
+<div class="reveal" id="r2">
+  <div class="kicker">인터프리터 / 인터프리터 · (0, 0) · 1회차 <span class="tag real">실측</span></div>
+  <div class="big"><span class="bad">1.32%</span></div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>쓰기 대기열</h3>
+<p>범인은 코어마다 있는 <b>쓰기 대기열</b>(store buffer)이에요. 코어는 쓸 값을 대기열에 넣고 <b>바로 다음 명령으로</b> 가요. 대기열에 있는 값은 아직 캐시에 안 갔으니 다른 코어에게 안 보여요. 한 단계씩 넘겨 봐요.</p>
+<figure id="sbFig">
+  <div id="sbSvg"></div>
+  <p class="readout" id="sbNote"></p>
+  <figcaption><span class="tag fig">그림</span> 위가 코어, 가운데가 그 코어의 쓰기 대기열, 아래가 모든 코어가 보는 캐시예요. 파란 테두리는 지금 읽는 칸이에요.</figcaption>
+</figure>
+<p>코드에 적은 순서와 다른 코어가 <b>보는</b> 순서가 다른 것을 <b>재배치</b>(reordering)라고 불러요. 코어 A는 "x 쓰기 → y 읽기"로 돌았지만, 코어 B의 눈에는 "y 읽기 → x 쓰기"로 보인 셈이에요.</p>
+<p>CPU마다 허락하는 재배치가 정해져 있어요. 이 맥의 x86 CPU는 <b>TSO</b>(Total Store Order)라는 규칙을 따르고, 바꾸는 순서는 하나뿐이에요.</p>
+<table>
+  <thead><tr><th>코드의 순서 (앞 → 뒤)</th><th>x86(TSO)이 바꾸나</th></tr></thead>
+  <tbody>
+    <tr><td>쓰기 → 읽기</td><td><b>바꿔요</b> (위 그림)</td></tr>
+    <tr><td>쓰기 → 쓰기</td><td>안 바꿔요</td></tr>
+    <tr><td>읽기 → 읽기</td><td>안 바꿔요</td></tr>
+    <tr><td>읽기 → 쓰기</td><td>안 바꿔요</td></tr>
+  </tbody>
+</table>
+<p class="small muted">ARM(애플 실리콘 맥, AWS Graviton 등)은 넷 다 바꿀 수 있어요. 이 노트는 x86에서만 쟀어요.</p>
+
+<h3><span class="step">질문</span>약속을 바꿔 보면</h3>
+<p>두 가지로 바꿔 봤어요. <b>release · acquire</b>는 <code>VarHandle</code>(필드 하나를 가리키는 손잡이)로 쓰는 약한 약속이에요. release 쓰기는 "앞에서 한 일이 이 쓰기 뒤로 못 가요", acquire 읽기는 "뒤에서 할 일이 이 읽기 앞으로 못 와요"예요. <b>volatile</b>은 <code>x</code>, <code>y</code>를 <code>volatile int</code>로 바꾼 판이에요.</p>
+<pre>// AcquireRelease (b도 같은 모양)
+X.setRelease(this, 1);
+r.r1 = (int) Y.getAcquire(this);
+
+// Volatile
+volatile int x, y;</pre>
+<p><code>Plain</code> · <code>AcquireRelease</code> · <code>Volatile</code> 중 <code>(0, 0)</code>이 0이 되는 건 무엇일까요?</p>
+<div class="choices" id="p3">
+  <button data-v="both">AcquireRelease와 Volatile 둘 다</button>
+  <button data-v="vol">Volatile만</button>
+  <button data-v="none">셋 다 남아요</button>
+</div>
+<p class="readout" id="p3n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="sbShow">세 가지 돌려 보기</button></p>
+<figure>
+  <div id="sbBars"></div>
+  <figcaption><span class="tag real">실측 · 두 회차</span> <code>(0, 0)</code>의 <code>FREQ</code>예요. 막대는 두 회차 중 작은 값, 수염과 숫자는 두 회차의 범위예요. <code>Volatile</code>의 1회차는 <code>-v</code> 없이 돌려 숫자 없이 통과했어요.</figcaption>
+</figure>
+<div class="reveal" id="r3">
+  <div class="kicker">(0, 0)이 0이 된 것 <span class="tag real">실측</span></div>
+  <div class="big">Volatile만</div>
+  <p data-verdict></p>
+</div>
+<p>release · acquire가 못 막는 이유는 규칙을 다시 보면 보여요.</p>
+<pre>X.setRelease(1)
+  ↑ 앞의 일은 아래로 못 와요
+Y.getAcquire()
+  ↓ 뒤의 일은 위로 못 가요
+→ 둘 사이는 아무도 안 묶어요</pre>
+<p>release는 <b>앞쪽</b>만, acquire는 <b>뒤쪽</b>만 묶어요. 둘 사이의 "쓰기 → 읽기"는 약속 밖이라 쓰기 대기열이 그대로 일해요. <code>volatile</code>은 달라요. 자바 메모리 모델(JMM)은 <code>volatile</code> 읽기 · 쓰기끼리는 모든 스레드가 <b>하나의 같은 순서</b>로 보게 약속하고, 그 약속을 지키려고 JVM은 <code>volatile</code> 쓰기 뒤에 쓰기 대기열을 <b>비워요</b>. 인터프리터끼리 설정에서도 0이었어요.</p>
+<details><summary>AcquireRelease가 절반쯤으로 줄어든 이유 — 설정별로 보면</summary>
+  <div id="sbConfTable"></div>
+  <p class="small">C2끼리는 <code>Plain</code>과 비슷하고, C2가 아닌 칸에서 거의 0이에요. JDK 21의 <code>Unsafe.java</code>를 보면 <code>putIntRelease</code>는 <code>putIntVolatile</code>을, <code>getIntAcquire</code>는 <code>getIntVolatile</code>을 불러요. C2가 아닌 경로에서는 사실상 <code>volatile</code>로 돈 것으로 봐요. 실제 서버의 뜨거운 코드는 C2로 도니, 기준은 C2 칸이에요. <span class="tag real">실측 · 2회차</span></p>
+</details>
+
+<h3><span class="step">해 볼 거리</span>(1, 1)은 왜 늘었을까요?</h3>
+<p>1장의 <code>Plain</code>에서 <code>(1, 1)</code>은 0.01%도 안 됐어요. 그런데 <code>Volatile</code>에서는 <b>1.16%</b>예요 <span class="tag real">실측 · 2회차</span>. 아래는 두 판이 <b>겹친</b> 경우, 즉 두 스레드가 둘 다 쓰기를 마친 뒤 읽는 경우예요. 단추로 바꿔 가며 넘겨 봐요.</p>
+<div class="choices" id="p4">
+  <button data-v="more">volatile이 두 스레드를 더 자주 겹치게 해서요</button>
+  <button data-v="same">겹친 판이 Plain에선 (0, 0)이, volatile에선 (1, 1)이 돼서요</button>
+</div>
+<p class="readout" id="p4n">하나를 골라 두고, 아래 그림을 넘겨 봐요.</p>
+<figure id="sb2Fig">
+  <div class="seg" id="sb2Seg">
+    <button data-v="plain" aria-pressed="true">Plain</button>
+    <button data-v="vol">volatile</button>
+  </div>
+  <div id="sb2Svg"></div>
+  <p class="readout" id="sb2Note"></p>
+  <figcaption><span class="tag fig">그림</span> 같은 겹친 판을 두 가지로 돌렸어요. 단추를 바꾸면 처음 단계부터예요.</figcaption>
+</figure>
+<p><button class="primary" id="p4Show">답 보기</button></p>
+<div class="reveal" id="r4">
+  <div class="kicker">겹친 판이 나오는 칸 <span class="tag est">추정</span></div>
+  <div class="big"><span class="bad">(0, 0)</span> → <span class="ok">(1, 1)</span></div>
+  <p data-verdict></p>
+</div>
+<details><summary>인터프리터끼리 설정에서도 크기가 비슷할까요?</summary>
+  <p id="oneOneInterp"></p>
+</details>
+<p class="small muted">실무에서는 — "각자 깃발을 세우고 상대 깃발을 본다"는 이 모양은 애플리케이션 코드에서 드물어요. 이런 코드를 직접 짜야 할 것 같으면 먼저 락을 써요. <a href="concept.md#2-0-0은-누가-만들었나--쓰고-나서-읽기">노트 2절</a> · <a href="concept.md#2-1-release--acquire로-바꾸면">2-1절</a> · <a href="concept.md#2-2-volatile로-바꾸면">2-2절</a></p>
+
+<!-- 3장 -->
+<h2 id="flag" data-short="채우고 깃발"><span class="step">3장</span>채우고 깃발 — 순서가 뒤집혀 보일까요?</h2>
+<p>실무에서 훨씬 자주 보는 모양이에요. 한 스레드가 데이터를 채우고 깃발을 켜요. 다른 스레드는 깃발을 보고 데이터를 읽어요(<code>MessagePassing.Plain</code>).</p>
+<pre>int data, ready;
+
+// writer
+data = 42;
+ready = 1;
+// reader
+r.r1 = ready;
+r.r2 = data;</pre>
+<p><code>(1, 0)</code> — 깃발은 켜졌는데 데이터는 비어 있다 — 이면 순서가 뒤집혀 보인 거예요.</p>
+<h3><span class="step">질문</span></h3>
+<p>2장 표를 다시 봐요. x86은 쓰기끼리(<code>data</code> → <code>ready</code>)도, 읽기끼리(<code>ready</code> → <code>data</code>)도 순서를 안 바꿔요. 이 맥에서 <code>(1, 0)</code>은 나올까요?</p>
+<div class="choices" id="p5">
+  <button data-v="zero">0건이에요 — x86이 안 바꾸니까요</button>
+  <button data-v="some">나와요</button>
+</div>
+<p class="readout" id="p5n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p>아래 격자는 컴파일 설정 14칸이에요. 줄이 쓰는 쪽(writer), 열이 읽는 쪽(reader)이 무엇으로 돌았는지예요. 점 하나가 한 번 돌린 회차예요.</p>
+<figure>
+  <div class="seg" id="gaSeg">
+    <button data-v="Plain" aria-pressed="true">Plain</button>
+    <button data-v="ReaderLoadLoadFence">읽는 쪽 펜스</button>
+    <button data-v="BothFences">양쪽 펜스</button>
+  </div>
+  <div class="actions"><button class="primary" id="gaShow">▶ 다섯 번 돌려 보기</button></div>
+  <div id="gaSvg"></div>
+  <p class="readout" id="gaNote"></p>
+  <figcaption><span class="tag real">실측</span> runbook ③ · ④의 설정별 <code>(1, 0)</code> 건수를 점으로 그렸어요. 찬 점은 그 회차에 1건 이상, 빈 점은 0건이에요. <code>s</code> 줄은 stress 설정이에요. 칸별 건수는 맨 아래 원본 표에 있어요.</figcaption>
+</figure>
+<div class="reveal" id="r5">
+  <div class="kicker">Plain · (1, 0)이 나온 칸 · 다섯 번 <span class="tag real">실측</span></div>
+  <div class="big">읽는 쪽이 C2일 때만</div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">원리</span>누가 뒤집었나 — 하나씩 지우기</h3>
+<ol>
+  <li><b>쓰는 쪽이 아니에요.</b> writer가 인터프리터여도 reader가 C2면 나왔어요(맨 윗줄 오른쪽 칸).</li>
+  <li><b>CPU가 아니에요.</b> x86은 두 읽기의 순서를 안 바꿔요. reader가 인터프리터 · C1이면 0이에요.</li>
+  <li><b>확인 실험.</b> reader의 두 읽기 사이에 <code>VarHandle.loadLoadFence()</code>를 넣었어요. x86에서 기계어를 하나도 내지 않고, <b>컴파일러만</b> 두 읽기의 순서를 못 바꾸게 묶는 펜스예요. 위 그림에서 "읽는 쪽 펜스"를 눌러 봐요.</li>
+</ol>
+<pre>int rd = ready;
+VarHandle.loadLoadFence();
+r.r1 = rd;
+r.r2 = data;</pre>
+<p>컴파일러만 묶었는데 읽는 쪽 C2 열이 비었어요. 읽는 쪽 재배치의 원인은 <b>JIT(C2)</b>예요. <code>ready</code>와 <code>data</code>는 다른 변수라서, 혼자 도는 프로그램이라면 어느 쪽을 먼저 읽어도 결과가 같아요. C2는 그 자유를 썼어요. 쓰는 쪽에 <code>storeStoreFence()</code>까지 넣은 "양쪽 펜스"는 두 번 모두 0이었어요. <a href="../basics/06-concurrency.md#8-2-왜">기초 06 8-2절</a>에서 JIT가 <code>stop</code>을 한 번만 읽은 것과 뿌리가 같아요. <b>한 스레드만 본다면 맞는 최적화</b>예요.</p>
+
+<h3><span class="step">질문</span>깃발을 volatile로</h3>
+<p><code>ready</code> 하나만 <code>volatile int</code>로 바꿨어요. <code>data</code>는 그대로 일반 필드예요(<code>VolatileReady</code>). <code>data</code>에는 아무것도 안 붙였는데, <code>(1, 0)</code>은 어떻게 될까요?</p>
+<div class="choices" id="p6">
+  <button data-v="zero">0이에요 — 데이터까지 지켜져요</button>
+  <button data-v="c2">Plain처럼 C2 열에서 나와요 — data엔 안 붙였으니까요</button>
+</div>
+<p class="readout" id="p6n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<figure>
+  <div class="seg" id="gbSeg">
+    <button data-v="VolatileReady" aria-pressed="true">깃발 volatile</button>
+    <button data-v="FlagFirst">깃발 먼저</button>
+    <button data-v="VolatileData">데이터 volatile</button>
+  </div>
+  <div class="actions"><button class="primary" id="gbShow">▶ 두 번 돌려 보기</button></div>
+  <div id="gbSvg"></div>
+  <p class="readout" id="gbNote"></p>
+  <figcaption><span class="tag real">실측</span> runbook ⑤의 두 회차예요. 위 격자와 같은 읽는 법이에요. <code>VolatileReady</code>의 1회차는 <code>-v</code> 없이 돌려 칸별 숫자 없이 통과(0건)했어요.</figcaption>
+</figure>
+<div class="reveal" id="r6">
+  <div class="kicker">VolatileReady · (1, 0) <span class="tag real">실측</span></div>
+  <div class="big"><span class="ok">0건</span></div>
+  <p data-verdict></p>
+</div>
+<p>기초 06의 8-3절은 "A가 한 일이 B에게 보인다"는 순서 보장을 <b>happens-before</b>라고 불렀어요. <code>volatile</code>에서는 이렇게 읽어요. <span class="mark"><code>volatile</code> 쓰기 전에 한 일은, 그 값을 읽은 <code>volatile</code> 읽기 뒤에 모두 보여요.</span></p>
+<pre>writer  data = 42
+        ready = 1   ← volatile 쓰기
+           ↓ 1을 읽으면 이어져요
+reader  ready 읽기  ← volatile 읽기
+        data 읽기 → 반드시 42</pre>
+<ul class="take">
+  <li><b>깃발은 volatile로, 마지막에 쓰고, 처음에 읽어요.</b> 위 그림의 "깃발 먼저"(<code>ready = 1; data = 42;</code>)는 14칸 전부에서 나왔어요. 재배치가 아니라 코드 순서 자체가 거꾸로라서예요.</li>
+  <li><b>volatile은 깃발에 붙여요.</b> "데이터 volatile"은 Plain처럼 읽는 쪽 C2 열에서 나왔어요. <code>volatile</code> 읽기는 acquire처럼 뒤의 일만 묶어서, 앞의 일반 읽기 <code>ready</code>는 그 뒤로 갈 수 있어요.</li>
+  <li><b>약속은 깃발을 봤을 때만 서요.</b> 깃발이 0이면 데이터에 대해서는 아무 약속이 없어요. <code>synchronized</code>와 스레드 <code>start()</code> · <code>join()</code>도 같은 모양의 다리예요.</li>
+</ul>
+<p>설정을 주기적으로 다시 읽는 코드도 같은 모양이에요. 필드를 하나씩 고치지 말고, 새 객체를 다 만든 뒤 <code>volatile</code> 참조 하나로 바꿔 끼워요.</p>
+<pre>volatile Config current;
+
+void reload() {  // 스케줄러
+  Config next = Config.load();
+  current = next;  // 마지막에
+}</pre>
+<p class="small muted">실무에서는 — 요청 하나에서 여러 값을 쓰면 <code>Config c = current;</code>로 한 번만 읽어요. 공개한 뒤에는 고치지 않아요(<code>record</code>나 <code>final</code> 필드). 옛 값을 보고 새 값을 만든다면 <code>AtomicReference</code>의 <code>updateAndGet</code>을 써요. <a href="concept.md#3-채우고-깃발--순서가-뒤집혀-보일까">노트 3절</a> · <a href="concept.md#3-1-깃발을-volatile로">3-1절</a> · <a href="concept.md#3-2-실무에서--준비됐나-깃발과-설정-새로고침">3-2절</a></p>
+
+<!-- 4장 -->
+<h2 id="chunk" data-short="++ · 지연 초기화"><span class="step">4장</span>두 스레드가 ++를 한 번씩 하면</h2>
+<p><code>volatile</code>로 순서와 가시성은 해결했어요. 그런데 기초 06의 8-3 표에는 "원자성은 보장 안 함"이라는 단서가 있었죠. 두 스레드가 <code>++</code>를 한 번씩 하고, 둘 다 끝난 뒤 <code>@Arbiter</code>가 값을 봐요. 2가 정답, 1이면 하나를 잃은 거예요(<code>LostUpdate</code>).</p>
+<pre>volatile int x;
+
+// 두 스레드가 한 번씩
+x++;
+// 둘 다 끝난 뒤 x를 봐요</pre>
+<h3><span class="step">질문</span></h3>
+<p>일반 <code>int</code>(<code>Plain</code>), <code>volatile int</code>(<code>Volatile</code>), <code>AtomicInteger</code>(<code>Atomic</code>)로 돌려요. <code>volatile</code>은 일반 필드보다 1(잃음)이 크게 줄어들까요?</p>
+<div class="choices" id="p7">
+  <button data-v="drop">크게 줄어요 — volatile이니까요</button>
+  <button data-v="leak">비슷하게 새요</button>
+</div>
+<p class="readout" id="p7n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="lostShow">두 번 돌려 보기</button></p>
+<figure>
+  <div id="lostBars"></div>
+  <figcaption><span class="tag real">실측 · 두 회차</span> 결과가 1(하나를 잃음)인 판의 비율이에요. 막대는 두 회차 중 작은 값, 수염과 숫자는 범위예요. <code>Atomic</code>의 1회차는 숫자 없이 통과했어요.</figcaption>
+</figure>
+<div class="reveal" id="r7">
+  <div class="kicker">Volatile · 하나를 잃은 판 <span class="tag real">실측</span></div>
+  <div class="big"><span class="bad">1.20 ~ 1.21%</span></div>
+  <p data-verdict></p>
+</div>
+<p><code>volatile</code>은 읽기 하나, 쓰기 하나를 각각 제때 보이게 해요. 그 <b>사이에 남이 끼어드는 것</b>은 막지 않아요. 재배치가 아니라 <b>덩어리</b>의 문제예요.</p>
+<figure>
+  <div class="seg" id="tlSeg">
+    <button data-v="inc" aria-pressed="true">++ 한 번씩</button>
+    <button data-v="lazy">없으면 만든다</button>
+  </div>
+  <div id="tlSvg"></div>
+  <figcaption><span class="tag fig">그림</span> 노란 띠가 A의 덩어리 안, 남이 끼어들 수 있는 틈이에요. 시간 길이는 그림용이에요.</figcaption>
+</figure>
+<h3><span class="step">질문</span>"없으면 만든다"</h3>
+<p>싱글톤 빈 안의 지연 초기화도 같은 덩어리 문제예요. 위 그림에서 "없으면 만든다"를 눌러 보면 모양이 같아요.</p>
+<pre>Config cache;
+
+Config get() {
+  if (cache == null) // ①
+    cache = new Config(); // ②
+  return cache;
+}</pre>
+<p>①에서 확인하고 ②에서 행동해요. 만든 스레드가 자기 필드에 표시만 하게 해서(<code>PlainFlag</code>) 두 스레드로 돌렸어요. 두 요청이 동시에 처음 <code>get()</code>을 부르면, 두 번 만드는 일은 얼마나 자주 있을까요?</p>
+<div class="choices" id="p8">
+  <button data-v="small">1% 안팎이에요 — ++와 비슷하게</button>
+  <button data-v="more">그보다 훨씬 많아요</button>
+</div>
+<p class="readout" id="p8n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="lazyShow">두 번 돌려 보기</button></p>
+<figure>
+  <div id="lazyBars"></div>
+  <figcaption><span class="tag real">실측</span> "두 번 만들었다"(<code>2, 0</code> + <code>2, 1</code>)의 비율이에요. <code>PlainFlag</code>는 두 회차, 공유 카운터로 센 <code>Plain</code>은 네 회차의 범위예요. 세로선은 위 <code>++</code>의 <code>Volatile</code>이에요.</figcaption>
+</figure>
+<div class="reveal" id="r8">
+  <div class="kicker">PlainFlag · 두 번 만든 판 <span class="tag real">실측</span></div>
+  <div class="big"><span class="bad">8.30 ~ 8.42%</span></div>
+  <p data-verdict></p>
+</div>
+<p>두 번 만들어도 값이 같고 싸면 넘어갈 수 있어요. 만들기가 비싸거나(외부 API 토큰, SDK 클라이언트), <b>하나여야만</b> 하는 것(커넥션 풀, 스케줄러)이면 버그예요. 그전에 먼저 물어봐요. <b>시작할 때 만들 수 있나요?</b> 싱글톤 빈이면 생성자에서 만들어 <code>final</code> 필드에 두는 게 가장 단순해요.</p>
+<table>
+  <thead><tr><th>모양</th><th>고치는 법</th><th>이 노트에서</th></tr></thead>
+  <tbody>
+    <tr><td>카운터 <code>++</code></td><td><code>AtomicInteger</code> · <code>LongAdder</code></td><td>쟀어요 (0)</td></tr>
+    <tr><td>필드 하나 지연 초기화</td><td><code>synchronized</code> 메서드</td><td>쟀어요 (0)</td></tr>
+    <tr><td>키마다 만드는 캐시</td><td><code>ConcurrentHashMap</code>의 <code>computeIfAbsent</code></td><td>재지 않음</td></tr>
+    <tr><td><code>static</code> 싱글톤</td><td>홀더 클래스 관용구</td><td>재지 않음</td></tr>
+  </tbody>
+</table>
+<p class="small muted">실무에서는 — 요청 수를 <code>volatile int count</code>에 <code>count++</code>로 세면 새요. 지표라면 Micrometer <code>Counter</code>를 써요. 키마다 만드는 캐시가 <code>HashMap</code>이면 맵부터 깨질 수 있어요. <a href="concept.md#4-순서가-아니라-덩어리--와-없으면-만든다">노트 4절</a> · <a href="concept.md#4-1-없으면-만든다">4-1절</a> · <a href="concept.md#4-2-고치는-법">4-2절</a></p>
+
+<!-- 5장 -->
+<h2 id="publish" data-short="객체 공개"><span class="step">5장</span>만들어 건 객체가 비어 보일까요?</h2>
+<p>3장의 "새 객체를 만들어 바꿔 끼우기"를 <b><code>volatile</code> 없이</b> 했을 때예요. 객체를 만들어 다른 스레드가 볼 수 있는 필드에 거는 일을 <b>공개</b>(publication)라고 불러요(<code>Publication</code>).</p>
+<pre>class PlainConfig {
+  int timeout;
+  PlainConfig() { timeout = 42; }
+}
+PlainConfig config;
+
+// 쓰는 스레드
+config = new PlainConfig();
+// 읽는 스레드
+c = config;
+r1 = (c == null) ? -1 : c.timeout;</pre>
+<figure>
+  <div id="pubSvg"></div>
+  <figcaption><span class="tag fig">그림</span> 읽는 스레드가 볼 수 있는 세 결과예요. <code>Final</code>은 <code>timeout</code>을 <code>final int</code>로 바꾼 판이에요.</figcaption>
+</figure>
+<h3><span class="step">질문</span></h3>
+<p>생성자 안의 <code>timeout = 42</code>와 <code>config = …</code>는 둘 다 쓰기예요. x86은 쓰기끼리 순서를 안 바꿨어요. 이 맥에서 <code>Plain</code>의 <code>0</code>은 나올까요? 자바 메모리 모델은 <code>0</code>을 허락할까요?</p>
+<div class="choices" id="p9">
+  <button data-v="safe">0건이고, JMM도 막아요</button>
+  <button data-v="allowed">0건이지만, JMM은 허락해요</button>
+  <button data-v="seen">가끔 나와요</button>
+</div>
+<p class="readout" id="p9n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="pubShow">두 번 돌려 보기</button></p>
+<div class="reveal" id="r9">
+  <div class="kicker">Plain · Final의 0 · 두 번 <span class="tag real">실측</span></div>
+  <div class="big"><span class="ok">0건</span></div>
+  <p data-verdict></p>
+</div>
+<div class="multiples cols-2">
+  <figure>
+    <h3>Plain</h3>
+    <p class="sub"><code>int timeout;</code></p>
+    <div class="result"><div><strong>0건</strong>이 맥 · 두 번</div><div><strong class="bad">허락</strong>JMM</div><span class="tag real">실측</span></div>
+    <p class="cost"><b>대가</b> — 테스트로는 안 잡혀요. 쓰는 스레드 안의 순서를 읽는 스레드까지 잇는 다리(<code>volatile</code> · 락 · <code>final</code>)가 없어서, 어떤 JVM · CPU에서든 나올 수 있다고 가정해요.</p>
+  </figure>
+  <figure>
+    <h3>Final</h3>
+    <p class="sub"><code>final int timeout;</code></p>
+    <div class="result"><div><strong>0건</strong>이 맥 · 두 번</div><div><strong class="ok">금지</strong>JMM (FORBIDDEN)</div><span class="tag real">실측</span></div>
+    <p class="cost"><b>대가</b> — 생성자가 끝난 뒤 그 객체를 본 스레드는 <code>final</code> 값을 반드시 봐요(JLS 17.5). 단, 생성자 안에서 <code>this</code>를 밖으로 내보내면 소용없어요.</p>
+  </figure>
+</div>
+<p><b>"이 맥에서 안 보인다"는 "보장된다"가 아니에요.</b> 3장에서 본 것처럼 JIT가 순서를 바꾸면 x86에서도 나올 수 있어요. 그래서 테스트가 아니라 <b>규칙</b>으로 막아요. <code>final</code>과 <code>volatile</code> 중에서는 이렇게 골라요.</p>
+<table>
+  <thead><tr><th>언제</th><th>무엇을</th></tr></thead>
+  <tbody>
+    <tr><td>한 번 만들어 계속 써요</td><td><code>final</code> 필드</td></tr>
+    <tr><td>참조를 나중에 바꿔 끼워요</td><td><code>volatile</code> 참조 + 필드는 <code>final</code></td></tr>
+  </tbody>
+</table>
+<p><b><code>final</code>은 불변이 아니에요.</b> 참조만 고정해요. <code>final List</code>에 <code>add</code>하면 리스트는 바뀌고, <code>static final SimpleDateFormat</code>을 여러 스레드가 쓰면 내부 상태가 깨져요(→ <code>DateTimeFormatter</code>). 같은 락 안에서 걸고 읽기, 스레드 안전한 컬렉션에 넣기도 안전한 공개예요.</p>
+<p class="small muted">실무에서는 — Spring 컨테이너가 시작할 때 주입한 의존성(생성자 주입의 <code>final</code> 필드 등)은 안전하게 공개돼요. 문제는 <b>실행 중에 바뀌는</b> 필드예요. <a href="concept.md#5-만들어-건-객체가-비어-보일까--객체-공개">노트 5절</a> · <a href="../basics/06-concurrency.md#8-3-보이게-하는-장치">기초 06 8-3절 장치 표</a></p>
+
+<!-- 정리 -->
+<h2 id="wrap" data-short="정리"><span class="step">정리</span>이제 할 수 있는 것</h2>
+<ul class="take">
+  <li><b>결과표에서 0인 것과 아닌 것을 가려요.</b> <code>-Pargs='-v'</code>로 돌려 <code>SAMPLES</code>를 읽고, release · acquire가 "쓰기 → 읽기"를 왜 못 막는지 한 문장으로 말해요.</li>
+  <li><b>"CPU가 아니라 JIT"의 근거 셋을 대요.</b> x86 TSO, 인터프리터 writer에서도 나옴, 컴파일러만 묶는 <code>loadLoadFence</code>로 사라짐.</li>
+  <li><b>깃발은 volatile로, 마지막에 쓰고 처음에 읽어요.</b> <code>volatile</code> 쓰기 전에 한 일은, 그 값을 읽은 <code>volatile</code> 읽기 뒤에 보여요.</li>
+  <li><b>덩어리는 volatile로 못 묶어요.</b> <code>++</code>와 "없으면 만든다"는 <code>Atomic</code> · <code>synchronized</code> · 시작할 때 만들기로 고쳐요.</li>
+  <li><b>객체 공개는 규칙으로 막아요.</b> 이 맥에서 0건이어도 JMM은 허락해요. 코드 모양에 따라 <code>final</code>과 <code>volatile</code>을 골라요.</li>
+</ul>
+<p>0번은 <b>공유하지 않는 것</b>이에요. 싱글톤 빈에 요청마다 다른 값을 필드로 두지 말고 지역 변수 · 파라미터로 넘겨요. 손으로 해 볼 명령과 체크리스트는 <a href="concept.md#6-할-수-있다--pr에서-물어볼-것">노트 6절</a>에 있어요.</p>
+<details><summary>실측 원본 표</summary>
+  <div id="rawTables"></div>
+</details>
+<details><summary>그림이 보여 주는 것과 안 보여 주는 것</summary>
+  <ul>
+    <li>숫자는 이 맥(Intel i5-8259U, x86)의 값이에요. ARM에서는 재지 않았어요. ARM은 x86이 안 바꾸는 순서도 바꿀 수 있어요.</li>
+    <li>비율은 JCStress가 두 스레드를 딱 붙여 출발시킨 조건의 값이에요. 실제 서비스의 빈도가 아니에요. 다만 카운터 유실은 부하가 걸리면 실제로 크게 새요(기초 06 2절).</li>
+    <li>쓰기 대기열 그림은 대기열 칸 수 · 비우는 시간 · 캐시 일관성 동작을 단순하게 그렸어요. 펜스 명령(<code>lock</code> 접두사 등)은 그리지 않았어요.</li>
+    <li>설정 격자의 stress 칸은 무작위 배치 시드가 회차마다 하나라, 건수가 크게 흔들려요. 격자는 건수가 아니라 0이냐 아니냐만 그렸어요.</li>
+    <li>시간 줄 그림의 길이는 그림용이에요. "없으면 만든다"가 <code>++</code>보다 잦은 건 틈이 넓어서로 보이지만, 따로 재지는 않았어요.</li>
+  </ul>
+</details>
+<div class="links"><a class="chip" href="concept.md">노트 본문</a><a class="chip" href="runbook.md">런북 · 원본 출력</a><a class="chip" href="../false-sharing/visual.html">거짓 공유</a><a class="chip" href="../thread-model/visual.html">스레드 모델</a></div>
+
+</main>
+<script src="../../visual-kit/kit.js"></script>
+<script>
+'use strict';
+/* 실측 숫자는 여기 한곳에 — concept.md · runbook.md 와 같은 값 (SPEC 6절) */
+const M = {
+  env: 'JDK 21.0.10(Amazon Corretto) · JCStress 0.16 · macOS · Intel i5-8259U(x86, 물리 코어 4개 · 논리 8개) · quick 모드 · 컴파일 설정 14가지 · 모든 테스트 두 번 이상',
+  /* runbook ① · concept 1절: StoreBuffer.Plain 1회차 결과표 (FREQ) */
+  board: [
+    { id: '0, 0', freq: '1.00%', exp: '눈여겨볼 결과', hot: true },
+    { id: '0, 1', freq: '49.61%', exp: '정상' },
+    { id: '1, 0', freq: '49.38%', exp: '정상' },
+    { id: '1, 1', freq: '&lt;0.01%', exp: '정상' },
+  ],
+  /* concept 2절 · runbook ②: 인터프리터끼리 (0, 0) 1 · 2회차 */
+  interp: ['1.32%', '1.44%'],
+  /* concept 2-1 · 2-2 · runbook ②: (0, 0) FREQ 두 회차 [작은 값, 큰 값], Volatile은 1회차 통과 · 2회차 0 */
+  zero: { Plain: [0.96, 1.00], AcquireRelease: [0.56, 0.59], Volatile: 0 },
+  /* runbook ②: 2회차 설정별 (0, 0) 비율 (보통 설정만) */
+  sbConf: [
+    ['C2/C2', '2.25%', '1.59%'],
+    ['C1/C2 · C2/C1', '0.95% · 0.87%', '0.13% · 0.08%'],
+    ['C1/C1', '0.43%', '0 (19,986,451판 중)'],
+    ['인터프리터/인터프리터', '1.44%', '0.03% (4,105건)'],
+  ],
+  /* concept 2-2: (1, 1) — Volatile 2회차, Plain 1회차 · 인터프리터끼리 */
+  oneOne: { vol: '1.16%', plain: '&lt;0.01%', interpPlain00: '1.32% · 1.44%', interpVol11: '1.29%' },
+  /* runbook ③ · ④ · ⑤: 설정별 (1, 0) 건수. 키 = writer/reader, s = stress. 없는 키는 모든 회차 0 */
+  mp: {
+    Plain: { runs: ['1회차', '2회차', 'MP 3회차', '확인 A', '확인 B'], cells: {
+      'I/C2': [1514, 991, 1238, 574, 911], 'I/C2s': [346, 0, 0, 487, 1949],
+      'C1/C2': [17300, 29017, 35914, 25312, 32470], 'C1/C2s': [10820, 8410, 8, 0, 4990],
+      'C2/C2': [10566, 18182, 27076, 7926, 21208], 'C2/C2s': [29271, 4, 0, 37, 1] } },
+    ReaderLoadLoadFence: { runs: ['확인 A', '확인 B', '확인 C', '확인 D'], cells: {
+      'C2/C1s': [11, 13, 0, 0], 'C2/C2s': [0, 0, 2, 0] } },
+    BothFences: { runs: ['확인 C', '확인 D'], cells: {} },
+    VolatileReady: { runs: ['1회차', '2회차'], cells: {} },
+    FlagFirst: { runs: ['변형 1', '변형 2'], all: true },
+    VolatileData: { runs: ['변형 1', '변형 2'], cells: {
+      'I/C2': [571, 75], 'I/C2s': [349, 54], 'C1/C2': [2130, 2545],
+      'C1/C2s': [520, 551], 'C2/C2': [1937, 1740], 'C2/C2s': [1314, 1709] } },
+  },
+  /* concept 4절 · runbook ⑥ · ⑦: 비율 [작은 값, 큰 값] (%) */
+  lost: { Plain: [1.14, 1.44], Volatile: [1.20, 1.21], Atomic: 0 },
+  lazy: { PlainFlag: [8.30, 8.42], Plain: [15.30, 17.15], Synchronized: 0 },
+  /* runbook ⑨ 모아 보기 그대로 */
+  summary: [
+    ['StoreBuffer.Plain', '0, 0', '1.00% · 0.96%'],
+    ['StoreBuffer.AcquireRelease', '0, 0', '0.56% · 0.59%'],
+    ['StoreBuffer.Volatile', '0, 0', '통과 · 0'],
+    ['MessagePassing.Plain', '1, 0', '69,817 · 56,604 · 64,236 · 34,336 · 61,529건'],
+    ['ReaderLoadLoadFence', '1, 0', '11 · 13 · 2 · 0건'],
+    ['BothFences', '1, 0', '0 · 0'],
+    ['MessagePassing.VolatileReady', '1, 0', '통과 · 0'],
+    ['FlagFirst', '1, 0', '0.44% · 0.44%'],
+    ['VolatileData', '1, 0', '6,821 · 6,674건'],
+    ['LostUpdate.Plain', '1', '1.44% · 1.14%'],
+    ['LostUpdate.Volatile', '1', '1.20% · 1.21%'],
+    ['LostUpdate.Atomic', '1', '통과 · 0'],
+    ['LazyInit.Plain', '두 번 만듦', '16.60% · 17.15% · 16.33% · 15.30%'],
+    ['LazyInit.PlainFlag', '두 번 만듦', '8.42% · 8.30%'],
+    ['LazyInit.Synchronized', '두 번 만듦', '통과 · 0'],
+    ['Publication.Plain', '0', '0 · 0'],
+    ['Publication.Final', '0', '0 · 0'],
+  ],
+};
+
+const $ = (id) => document.getElementById(id);
+$('envNote').textContent = M.env;
+const pct2 = (r) => (r[0] === r[1] ? r[0].toFixed(2) : r[0].toFixed(2) + ' ~ ' + r[1].toFixed(2)) + '%';
+
+/* ── 공통 SVG 도우미 (viewBox 폭 360) ── */
+const svg = (h, body, label) => `<svg class="jm-svg" viewBox="0 0 360 ${h}" role="img" aria-label="${label}">${body}</svg>`;
+const T = (x, y, s, cls = '', anchor = '') => `<text x="${x}" y="${y}"${anchor ? ` text-anchor="${anchor}"` : ''}${cls ? ` class="${cls}"` : ''}>${s}</text>`;
+const R = (x, y, w, h, cls, rx = 6) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}" class="${cls}"/>`;
+const ARROW = '<defs><marker id="jmArr" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path class="f-muted" d="M0 0 L8 4 L0 8 z"/></marker></defs>';
+
+/* 스레드 상자: 이름 · 코드 두 줄 · 읽은 값 */
+function threadBox(x, y, w, title, cls, lines, hl, result) {
+  let s = R(x + 0.5, y + 0.5, w - 1, 86, 'jm-frame', 10);
+  s += T(x + 12, y + 22, title, `jm-b ${cls}`);
+  lines.forEach((ln, i) => {
+    const ly = y + 48 + i * 26;
+    if (hl.includes(i)) s += R(x + 6, ly - 16, w - 12, 22, 'jm-hl', 5);
+    s += T(x + 14, ly, ln, 'jm-mono');
+  });
+  if (result != null) s += T(x + w - 12, y + 74, '→ ' + result, `jm-b ${result === '0' ? 'f-bad' : 'f-ok'}`, 'end');
+  return s;
+}
+
+/* ── 1장: 한 판 ── */
+const ROUND = [
+  { note: '새 판이에요. 공유 객체를 새로 만들어서 x = 0, y = 0이에요.', mem: [0, 0], ha: [], hb: [] },
+  { note: 'a와 b를 동시에 출발시켜요. 이번 판은 a가 조금 빨랐다고 쳐요.', mem: [0, 0], ha: [], hb: [] },
+  { note: 'a: x = 1을 쓰고 y를 읽어요. y는 아직 0이라 r1 = 0이에요.', mem: [1, 0], ha: [0, 1], hb: [], r1: '0' },
+  { note: 'b: y = 1을 쓰고 x를 읽어요. a가 쓴 1이 보여서 r2 = 1이에요.', mem: [1, 1], ha: [], hb: [0, 1], r1: '0', r2: '1' },
+  { note: '결과 (0, 1)이 나온 칸에 하나를 더해요. 이 판을 수억 번 되풀이해요.', mem: [1, 1], ha: [], hb: [], r1: '0', r2: '1', done: true },
+];
+function drawRound(i) {
+  const st = ROUND[i];
+  let s = R(60.5, 2.5, 239, 50, 'jm-box', 10);
+  s += T(180, 19, '공유 객체 · 판마다 새로', 'jm-s f-muted', 'middle');
+  [['x', 80], ['y', 190]].forEach(([n, x], k) => {
+    s += R(x, 26, 90, 20, 'jm-frame', 5);
+    s += T(x + 45, 41, `${n} = ${st.mem[k]}`, `jm-mono ${st.mem[k] ? 'jm-b' : ''}`, 'middle');
+  });
+  s += threadBox(0, 64, 172, '스레드 a', 'f-c1', ['x = 1;', 'r1 = y;'], st.ha, st.r1);
+  s += threadBox(188, 64, 172, '스레드 b', 'f-c2', ['y = 1;', 'r2 = x;'], st.hb, st.r2);
+  const res = `(${st.r1 ?? '?'}, ${st.r2 ?? '?'})`;
+  s += T(180, 176, `이번 판의 결과 (r1, r2) = ${res}${st.done ? ' → 그 칸에 +1' : ''}`, st.done ? 'jm-b' : 'f-muted', 'middle');
+  $('roundSvg').innerHTML = svg(186, s, '스레드 a와 b가 각자 1을 쓰고 상대 변수를 읽는 한 판이에요');
+  $('roundNote').textContent = st.note;
+}
+new Kit.Stepper('#roundFig', { steps: ROUND.length, onStep: drawRound, auto: 1600 });
+
+/* ── 1장: 결과 칸 ── */
+const q1 = Kit.predict('#p1', { answer: 'some', note: '#p1n', picked: '좋아요. 아래 단추로 수억 판을 세어 봐요.' });
+function drawBoard(shown) {
+  let s = T(0, 12, '결과 칸 (r1, r2)', 'jm-s f-muted');
+  M.board.forEach((c, i) => {
+    const x = i * 92, y = 22;
+    s += R(x + 1, y, 82, 70, c.hot && shown ? 'jm-frame' : 'jm-box', 8);
+    if (c.hot && shown) s += R(x + 1, y, 82, 70, 'jm-dash', 8);
+    s += T(x + 42, y + 22, `(${c.id})`, 'jm-mono jm-b', 'middle');
+    s += T(x + 42, y + 46, shown ? c.freq : '?', `jm-b ${c.hot && shown ? 'f-bad' : shown ? '' : 'jm-qt'}`, 'middle');
+    s += T(x + 42, y + 63, shown ? c.exp.replace('눈여겨볼 결과', '눈여겨볼') : '', 'jm-s f-muted', 'middle');
+  });
+  $('boardSvg').innerHTML = svg(96, s, shown
+    ? '(0, 0) 1.00%, (0, 1) 49.61%, (1, 0) 49.38%, (1, 1) 0.01% 미만이에요'
+    : '결과 칸 네 개가 아직 비어 있어요');
+}
+drawBoard(false);
+$('boardShow').addEventListener('click', () => {
+  drawBoard(true);
+  q1.reveal('#r1', '100판에 한 번꼴로 두 스레드가 <b>둘 다</b> 상대의 쓰기를 못 봤어요. 2회차는 0.96%예요. <code>(1, 1)</code>이 아주 드문 것도 눈여겨 둬요. 이유는 2장 끝에서 봐요.');
+});
+
+/* ── 2장: 인터프리터끼리 ── */
+const q2 = Kit.predict('#p2', { answer: 'yes', note: '#p2n', picked: '좋아요. 아래 단추로 확인해요.' });
+$('interpShow').addEventListener('click', () => q2.reveal('#r2',
+  `2회차는 ${M.interp[1]}예요. 14가지 설정 <b>모두</b>에서 나왔어요. JIT가 없어도 생기니, 순서를 바꾼 건 <b>CPU</b>예요.`));
+
+/* ── 2장: 쓰기 대기열 그림 ── */
+const SB = {
+  plain: [
+    { note: '출발: 캐시에는 x = 0, y = 0이 있어요.', qa: null, qb: null, mem: [0, 0] },
+    { note: '코어 A가 x = 1을 써요. 값은 A의 쓰기 대기열에 들어가고, A는 바로 다음 명령으로 가요.', qa: 'x = 1', qb: null, mem: [0, 0], ha: [0] },
+    { note: '코어 B도 y = 1을 써요. 이 값도 B의 대기열에만 있어요.', qa: 'x = 1', qb: 'y = 1', mem: [0, 0], hb: [0] },
+    { note: '코어 A가 y를 읽어요. B의 1은 아직 B의 대기열에 있어서, 캐시의 0을 읽어요.', qa: 'x = 1', qb: 'y = 1', mem: [0, 0], ha: [1], r1: '0', read: 1 },
+    { note: '코어 B가 x를 읽어요. A의 1도 아직 A의 대기열에 있어서 0이에요.', qa: 'x = 1', qb: 'y = 1', mem: [0, 0], hb: [1], r1: '0', r2: '0', read: 0 },
+    { note: '나중에 두 값 모두 캐시로 나가요. 하지만 이미 읽은 뒤라 결과는 (0, 0)이에요.', qa: null, qb: null, mem: [1, 1], r1: '0', r2: '0', flushA: true, flushB: true },
+  ],
+  vol: [
+    { note: '출발: 캐시에는 x = 0, y = 0이 있어요. 이번에는 x, y가 volatile이에요.', qa: null, qb: null, mem: [0, 0] },
+    { note: '코어 A가 x = 1을 써요. volatile 쓰기라 대기열을 비울 때까지 기다려요. x = 1이 캐시로 나가요.', qa: 'x = 1', qb: null, mem: [1, 0], ha: [0], flushA: true, waitA: true },
+    { note: '코어 B도 y = 1을 쓰고 대기열을 비워요. y = 1이 캐시로 나가요.', qa: null, qb: 'y = 1', mem: [1, 1], hb: [0], flushB: true, waitB: true },
+    { note: '코어 A가 y를 읽어요. 캐시에 B의 1이 있어서 r1 = 1이에요.', qa: null, qb: null, mem: [1, 1], ha: [1], r1: '1', read: 1 },
+    { note: '코어 B가 x를 읽어요. A의 1이 보여서 r2 = 1이에요.', qa: null, qb: null, mem: [1, 1], hb: [1], r1: '1', r2: '1', read: 0 },
+    { note: '같은 겹친 판이 이번에는 (1, 1)로 나와요. Plain이었다면 (0, 0)이 됐을 판이에요.', qa: null, qb: null, mem: [1, 1], r1: '1', r2: '1' },
+  ],
+};
+function drawSB(el, noteEl, mode, i) {
+  const st = SB[mode][i];
+  let s = ARROW;
+  s += threadBox(0, 2, 172, '코어 A · 스레드 a', 'f-c1', ['x = 1;', 'r1 = y;'], st.ha || [], st.r1);
+  s += threadBox(188, 2, 172, '코어 B · 스레드 b', 'f-c2', ['y = 1;', 'r2 = x;'], st.hb || [], st.r2);
+  [[0, st.qa, st.flushA, st.waitA, 'A', 'f-c1'], [188, st.qb, st.flushB, st.waitB, 'B', 'f-c2']].forEach(([x, item, flush, wait, n, cls]) => {
+    s += T(x + 16, 112, `${n}의 쓰기 대기열`, 'jm-s f-muted');
+    s += R(x + 16, 120, 140, 26, 'jm-slot', 5);
+    s += R(x + 16, 152, 140, 26, 'jm-slot', 5);
+    if (wait) s += T(x + 86, 138, '비울 때까지 기다려요', 'jm-s f-wait', 'middle');
+    if (item) {
+      s += R(x + 16, 152, 140, 26, cls, 5);
+      s += T(x + 86, 170, item, 'jm-mono jm-b f-surface', 'middle');
+    }
+    s += `<line x1="${x + 86}" y1="182" x2="${x + 86}" y2="208" class="jm-arrow${flush ? ' on' : ''}" marker-end="url(#jmArr)"/>`;
+  });
+  s += R(0.5, 212.5, 359, 54, 'jm-box', 10);
+  s += T(180, 229, '캐시 — 모든 코어가 보는 곳', 'jm-s f-muted', 'middle');
+  [['x', 36], ['y', 224]].forEach(([n, x], k) => {
+    s += R(x, 238, 100, 22, 'jm-frame', 5);
+    if (st.read === k) s += R(x - 2, 236, 104, 26, 'jm-ring', 6);
+    s += T(x + 50, 254, `${n} = ${st.mem[k]}`, `jm-mono ${st.mem[k] ? 'jm-b' : ''}`, 'middle');
+  });
+  $(el).innerHTML = svg(270, s, mode === 'vol'
+    ? 'volatile이면 쓰기 대기열을 비운 뒤 읽어서, 겹친 판이 (1, 1)로 나와요'
+    : '두 코어의 쓰기가 각자 대기열에 남아 있는 동안 서로 상대 값을 읽어서 (0, 0)이 나와요');
+  $(noteEl).textContent = st.note;
+}
+new Kit.Stepper('#sbFig', { steps: SB.plain.length, onStep: (i) => drawSB('sbSvg', 'sbNote', 'plain', i), auto: 1800 });
+
+/* ── 2장: 세 가지 약속 ── */
+const q3 = Kit.predict('#p3', { answer: 'vol', note: '#p3n', picked: '좋아요. 아래 단추로 돌려 봐요.' });
+const zeroRows = (hide) => [
+  ['Plain', '일반 필드', M.zero.Plain, 'bad'],
+  ['AcquireRelease', 'release 쓰기 · acquire 읽기', M.zero.AcquireRelease, 'wait'],
+  ['Volatile', 'volatile int', M.zero.Volatile, 'ok'],
+].map(([label, sub, r, color]) => {
+  if (hide) return { label, sub, value: 0, color, text: '?' };
+  if (!Array.isArray(r)) return { label, sub, value: 0, color, text: '0건', hl: true };
+  return { label, sub, value: r[0], lo: r[0], hi: r[1], color, text: pct2(r) };
+});
+const sbBars = Kit.bars('#sbBars', zeroRows(true), { max: 1.2 });
+$('sbShow').addEventListener('click', () => {
+  sbBars.update(zeroRows(false));
+  q3.reveal('#r3', 'release · acquire는 절반쯤 줄었지만 <b>사라지지 않았어요</b>. <code>volatile</code>만 0이에요.');
+});
+$('sbConfTable').innerHTML = '<table><thead><tr><th>설정</th><th class="r">Plain</th><th class="r">AcquireRelease</th></tr></thead><tbody>'
+  + M.sbConf.map((r) => `<tr><td>${r[0]}</td><td class="r">${r[1]}</td><td class="r">${r[2]}</td></tr>`).join('') + '</tbody></table>';
+
+/* ── 2장: (1, 1) 해 볼 거리 ── */
+const q4 = Kit.predict('#p4', { answer: 'same', note: '#p4n', picked: '좋아요. 그림을 넘겨 본 뒤 답을 확인해요.' });
+let sb2Mode = 'plain';
+const sb2 = new Kit.Stepper('#sb2Fig', { steps: SB.plain.length, onStep: (i) => drawSB('sb2Svg', 'sb2Note', sb2Mode, i), auto: 1800 });
+Kit.seg('#sb2Seg', { onChange: (v) => { sb2Mode = v; sb2.reset(); drawSB('sb2Svg', 'sb2Note', sb2Mode, 0); } });
+$('p4Show').addEventListener('click', () => q4.reveal('#r4',
+  `<code>(1, 1)</code>은 두 판이 <b>겹쳐서</b> 둘 다 쓰기를 마친 뒤 읽은 경우예요. <code>Plain</code>에서는 그렇게 겹친 판에서 두 쓰기가 아직 대기열에 있어, <code>(1, 1)</code> 대신 <code>(0, 0)</code>이 됐어요. <code>Volatile</code>은 대기열을 비운 뒤 읽으니 겹친 판이 그대로 <code>(1, 1)</code>로 나와요. <code>Plain</code>의 <code>(0, 0)</code>(약 1%)과 <code>Volatile</code>의 <code>(1, 1)</code>(${M.oneOne.vol})이 비슷한 크기인 것도 그래서로 봐요.`));
+$('oneOneInterp').innerHTML = `비슷해요. 인터프리터끼리 설정에서는 <code>Plain</code>의 <code>(0, 0)</code>이 ${M.oneOne.interpPlain00}, <code>Volatile</code>의 <code>(1, 1)</code>이 ${M.oneOne.interpVol11}예요. 1장의 "동시 출발"과 "<code>(1, 1)</code>이 드물다"는 이렇게 이어져요. <span class="tag real">실측</span>`;
+
+/* ── 3장: 설정 격자 ── */
+const KIND = ['I', 'C1', 'C2'], KIND_NAME = ['인터프리터', 'C1', 'C2'];
+const runsOf = (test, w, r, stress) => {
+  const d = M.mp[test], n = d.runs.length;
+  if (d.all) return Array(n).fill(1);
+  return d.cells[`${KIND[w]}/${KIND[r]}${stress ? 's' : ''}`] || Array(n).fill(0);
+};
+function drawGrid(el, test, hidden) {
+  const LX = 80, CW = 93, Y0 = 44, RH = 66;
+  let s = T(LX + 2, 12, '읽는 쪽(reader) →', 'jm-s f-muted');
+  s += T(0, 34, '쓰는 쪽 ↓', 'jm-s f-muted');
+  KIND_NAME.forEach((nm, c) => { s += T(LX + c * CW + CW / 2, 34, nm, 'jm-b', 'middle'); });
+  if (!hidden && (test === 'Plain' || test === 'VolatileData')) s += R(LX + 2 * CW, 20, CW, Y0 - 20 + 3 * RH + 2, 'jm-dash', 8);
+  for (let w = 0; w < 3; w++) {
+    const y = Y0 + w * RH;
+    s += T(0, y + 36, KIND_NAME[w], 'jm-b');
+    for (let r = 0; r < 3; r++) {
+      const x = LX + r * CW + 3, cx = x + (CW - 6) / 2;
+      s += R(x, y + 2, CW - 6, RH - 6, 'jm-box', 7);
+      if (hidden) { s += T(cx, y + 38, '?', 'jm-b jm-qt', 'middle'); continue; }
+      const rows = [[false, y + 22]];
+      if (w === 2 || r === 2) rows.push([true, y + 46]);
+      rows.forEach(([stress, dy]) => {
+        const runs = runsOf(test, w, r, stress), n = runs.length, gap = 13, x0 = cx - (n - 1) * gap / 2 + (stress ? 4 : 0);
+        if (stress) s += T(x0 - 10, dy + 4, 's', 'jm-s f-muted', 'end');
+        runs.forEach((v, k) => {
+          s += v ? `<circle cx="${x0 + k * gap}" cy="${dy}" r="5" class="f-bad"/>` : `<circle cx="${x0 + k * gap}" cy="${dy}" r="4.3" class="jm-dot0"/>`;
+        });
+      });
+    }
+  }
+  const ly = Y0 + 3 * RH + 22;
+  s += `<circle cx="6" cy="${ly - 4}" r="5" class="f-bad"/>` + T(16, ly, '(1, 0)이 나온 회차', 'jm-s');
+  s += `<circle cx="146" cy="${ly - 4}" r="4.3" class="jm-dot0"/>` + T(156, ly, '0건인 회차', 'jm-s');
+  s += T(236, ly, 's = stress 설정', 'jm-s');
+  $(el).innerHTML = svg(ly + 6, s, hidden ? '컴파일 설정 격자가 아직 비어 있어요' : GRID_LABEL[test]);
+}
+const GRID_NOTE = {
+  Plain: '다섯 번 모두, 찬 점은 읽는 쪽이 C2인 열(점선)에만 있어요. 그 열의 빈 점은 모두 stress 칸이에요. 전체로는 약 0.01%예요.',
+  ReaderLoadLoadFence: '읽는 쪽 C2 열이 네 번 모두 비었어요. 남은 찬 점 셋은 쓰는 쪽이 C2인 stress 칸이에요. C2가 드물게 두 쓰기도 바꾼다는 뜻이에요.',
+  BothFences: '쓰는 쪽에 storeStoreFence까지 넣으니, 두 번 모두 14칸 전부 비었어요.',
+  VolatileReady: '두 번 모두 14칸 전부 비었어요. 깃발 하나에만 붙여도 데이터까지 지켜져요.',
+  FlagFirst: 'ready = 1; data = 42; 순서로 바꾸니 두 번 모두 14칸 전부 찼어요(전체 0.44%). 인터프리터끼리 칸도요.',
+  VolatileData: 'volatile을 데이터에 붙이면 Plain처럼 읽는 쪽 C2 열(점선) 6칸에서만 나왔어요.',
+};
+const GRID_LABEL = {
+  Plain: '(1, 0)은 읽는 쪽이 C2인 열에서만 나왔어요',
+  ReaderLoadLoadFence: '읽는 쪽 펜스를 넣으니 읽는 쪽 C2 열이 비고, 쓰는 쪽 C2 stress 칸에 세 점만 남았어요',
+  BothFences: '양쪽 펜스를 넣으니 모든 칸이 비었어요',
+  VolatileReady: '깃발을 volatile로 하니 모든 칸이 비었어요',
+  FlagFirst: '깃발을 먼저 쓰니 모든 칸이 찼어요',
+  VolatileData: '데이터에 volatile을 붙이면 읽는 쪽 C2 열에서만 나왔어요',
+};
+function gridView(el, noteEl, segEl, first) {
+  const shown = new Set();
+  const draw = (v) => {
+    const hide = v === first && !shown.has(v);
+    drawGrid(el, v, hide);
+    $(noteEl).textContent = hide ? '위 단추를 눌러 돌려 봐요.' : `${M.mp[v].runs.join(' · ')} — ${GRID_NOTE[v]}`;
+  };
+  const seg = Kit.seg(segEl, { onChange: draw });
+  draw(seg.value);
+  return { show() { shown.add(first); if (seg.value === first) draw(first); else seg.set(first); } };
+}
+const q5 = Kit.predict('#p5', { answer: 'some', note: '#p5n', picked: '좋아요. 격자 위 단추로 돌려 봐요.' });
+const ga = gridView('gaSvg', 'gaNote', '#gaSeg', 'Plain');
+$('gaShow').addEventListener('click', () => {
+  ga.show();
+  q5.reveal('#r5', `다섯 번 모두 나왔어요(전체의 약 0.01%). 그런데 설정별로 나눠 보면 모양이 뚜렷해요. 다섯 번 모두 <b>읽는 쪽이 C2로 컴파일된 설정에서만</b> 나왔어요.`);
+});
+const q6 = Kit.predict('#p6', { answer: 'zero', note: '#p6n', picked: '좋아요. 격자 위 단추로 돌려 봐요.' });
+const gb = gridView('gbSvg', 'gbNote', '#gbSeg', 'VolatileReady');
+$('gbShow').addEventListener('click', () => {
+  gb.show();
+  q6.reveal('#r6', '깃발 하나에만 <code>volatile</code>을 붙여도 데이터까지 지켜져요. 격자의 다른 단추 둘("깃발 먼저", "데이터 volatile")도 눌러 보고 아래 규칙과 맞춰 봐요.');
+});
+
+/* ── 4장: 시간 줄 ── */
+const TL = {
+  inc: { band: [0, 246], bandLabel: 'A가 읽고 쓰는 사이', rows: [
+    ['A', 'f-c1', [[0, 96, '읽기 0', 1], [96, 150, '+1', 0], [150, 246, '쓰기 1', 1]]],
+    ['B', 'f-c2', [[40, 136, '읽기 0', 1], [136, 190, '+1', 0], [190, 286, '쓰기 1', 1]]]],
+    end: '둘 다 1을 썼어요. x = 1 — 하나가 사라졌어요', label: '두 스레드가 같은 0을 읽고 각자 1을 써서, x가 2가 아니라 1이 돼요' },
+  lazy: { band: [0, 190], bandLabel: 'A가 확인하고 거는 사이', rows: [
+    ['A', 'f-c1', [[0, 80, 'null? 예', 1], [80, 190, 'new Config()', 0], [190, 270, 'cache = A', 1]]],
+    ['B', 'f-c2', [[30, 110, 'null? 예', 1], [110, 220, 'new Config()', 0], [220, 300, 'cache = B', 1]]]],
+    end: '둘 다 비어 있는 걸 봤어요. 두 번 만들었어요', label: '두 스레드가 둘 다 cache가 비어 있는 걸 보고 각자 객체를 만들어요' },
+};
+function drawTL(v) {
+  const d = TL[v], X = (t) => 44 + t;
+  let s = R(X(d.band[0]), 18, d.band[1] - d.band[0], 92, 'jm-band', 4);
+  s += T(X(d.band[0]) + 4, 12, d.bandLabel, 'jm-s f-muted');
+  d.rows.forEach(([name, cls, segs], k) => {
+    const y = 26 + k * 44;
+    s += T(0, y + 19, name, `jm-b ${cls}`);
+    segs.forEach(([a, b, lab, solid]) => {
+      s += R(X(a) + 1, y, b - a - 2, 28, solid ? cls : 'jm-frame', 5);
+      s += T(X((a + b) / 2), y + 19, lab, `jm-s ${solid ? 'jm-b f-surface' : ''}`, 'middle');
+    });
+  });
+  s += T(180, 134, d.end, 'jm-b', 'middle');
+  $('tlSvg').innerHTML = svg(142, s, d.label);
+}
+Kit.seg('#tlSeg', { onChange: drawTL });
+drawTL('inc');
+
+/* ── 4장: 퍼센트 막대 ── */
+const rangeRows = (rows, hide) => rows.map(([label, sub, r, color]) => {
+  if (hide) return { label, sub, value: 0, color, text: '?' };
+  if (!Array.isArray(r)) return { label, sub, value: 0, color, text: '0건', hl: true };
+  return { label, sub, value: r[0], lo: r[0], hi: r[1], color, text: pct2(r) };
+});
+const LOST = [['Plain', '일반 int', M.lost.Plain, 'bad'], ['Volatile', 'volatile int', M.lost.Volatile, 'bad'], ['Atomic', 'AtomicInteger', M.lost.Atomic, 'ok']];
+const LAZY = [['PlainFlag', '자기 필드에 표시', M.lazy.PlainFlag, 'bad'], ['Plain', '공유 카운터로 셈', M.lazy.Plain, 'wait'], ['Synchronized', 'synchronized get()', M.lazy.Synchronized, 'ok']];
+const lostBars = Kit.bars('#lostBars', rangeRows(LOST, true), { max: 2 });
+Kit.bars('#lazyBars', rangeRows(LAZY, true), { max: 18 });
+const q7 = Kit.predict('#p7', { answer: 'leak', note: '#p7n', picked: '좋아요. 아래 단추로 돌려 봐요.' });
+$('lostShow').addEventListener('click', () => {
+  lostBars.update(rangeRows(LOST, false));
+  q7.reveal('#r7', '<code>volatile</code>이어도 1.2%가 새요. 일반 필드와 같은 숫자대예요. <code>Atomic</code>만 0이에요. 기초 06 2절에서 스레드 4개가 100만 번씩 더했더니 400만이 아니라 111만이었던 것과 같은 문제가 스레드 둘, 한 번씩으로 줄어든 모양이에요.');
+});
+const q8 = Kit.predict('#p8', { answer: 'more', note: '#p8n', picked: '좋아요. 아래 단추로 돌려 봐요.' });
+$('lazyShow').addEventListener('click', () => {
+  document.querySelector('#lazyBars').innerHTML = '';
+  Kit.bars('#lazyBars', rangeRows(LAZY, false), { max: 18, ref: { value: M.lost.Volatile[0], label: '++ · 1.2%' } });
+  q8.reveal('#r8', '열두 판에 한 번꼴이에요. 그중 대부분은 두 요청이 <b>서로 다른 객체</b>를 받은 경우예요. 공유 카운터로 센 <code>Plain</code>은 두 배쯤인데, 틈 안에서 카운터를 올리는 일이 틈을 넓힌 것으로 봐요. <code>synchronized</code>는 0이에요.');
+});
+
+/* ── 5장: 세 결과 ── */
+(function pub() {
+  const box = [['-1', '아직 안', '걸렸어요', ''], ['0', '객체는 보이는데', '값이 비었어요', 'bad'], ['42', '다 보여요', '', '']];
+  let s = '';
+  box.forEach(([v, a, b, k], i) => {
+    const x = i * 124;
+    s += R(x + 0.5, 2.5, 111, 100, 'jm-box', 10);
+    if (k) s += R(x + 0.5, 2.5, 111, 100, 'jm-dash', 10);
+    s += T(x + 56, 40, v, `jm-lg jm-mono jm-b ${k ? 'f-bad' : ''}`, 'middle');
+    s += T(x + 56, 68, a, 'jm-s', 'middle');
+    if (b) s += T(x + 56, 86, b, 'jm-s', 'middle');
+  });
+  $('pubSvg').innerHTML = svg(106, s, '읽는 스레드의 결과는 -1(아직 안 걸림), 0(객체는 보이는데 값이 비었음), 42(다 보임) 셋이에요');
+})();
+const q9 = Kit.predict('#p9', { answer: 'allowed', note: '#p9n', picked: '좋아요. 아래 단추로 돌려 봐요.' });
+$('pubShow').addEventListener('click', () => q9.reveal('#r9',
+  '두 번 돌려 <code>Plain</code> · <code>Final</code> 모두 <code>0</code>이 한 번도 안 나왔어요. 그런데 자바 메모리 모델은 <code>Plain</code>에서 <code>0</code>을 <b>허락해요</b>. 컴파일러나 CPU가 참조 쓰기를 먼저 내보내면, 읽는 쪽은 객체를 보고도 필드는 기본값 <code>0</code>을 봐요. 이 실험은 x86 HotSpot에서 구조적으로 0이 나오는 <b>음성 대조군</b>이에요.'));
+
+/* ── 원본 표 ── */
+(function raw() {
+  const t = (head, rows, ra) => '<table><thead><tr>' + head.map((h, i) => '<th' + (i >= ra ? ' class="r"' : '') + '>' + h + '</th>').join('')
+    + '</tr></thead><tbody>' + rows.map((r) => '<tr>' + r.map((c, i) => '<td' + (i >= ra ? ' class="r"' : '') + '>' + c + '</td>').join('') + '</tr>').join('') + '</tbody></table>';
+  const cfgs = [];
+  for (let r = 0; r < 3; r++) for (let w = 0; w < 3; w++) {
+    cfgs.push([w, r, false]);
+    if (w === 2 || r === 2) cfgs.push([w, r, true]);
+  }
+  const mpRows = (test) => cfgs.map(([w, r, st]) => [`${KIND_NAME[w]}/${KIND_NAME[r]}${st ? ' (stress)' : ''}`,
+    runsOf(test, w, r, st).map((v) => Kit.num(v)).join(' · ')]);
+  const mpTable = (test) => `<p class="small">${M.mp[test].runs.join(' · ')} 순서예요.</p>` + t(['설정', '회차별 건수'], mpRows(test), 9);
+  $('rawTables').innerHTML = '<p class="small">모아 보기 — 관심 결과의 비율이나 건수 (runbook ⑨). "통과"는 <code>-v</code> 없이 돌려 숫자 없이 <code>Forbidden</code>이 안 나왔다는 뜻이에요.</p>'
+    + t(['테스트', '결과', '회차별'], M.summary.map((r) => [`<code>${r[0].replace('.', '.<wbr>')}</code>`, `<code>${r[1]}</code>`, r[2]]), 9)
+    + '<p class="small">3장 — <code>MessagePassing.Plain</code> 설정별 <code>(1, 0)</code> 건수 (runbook ③). 1회차는 <code>-v</code> 없이 돌려, 찍히지 않은 설정을 0으로 적었어요.</p>'
+    + mpTable('Plain')
+    + '<p class="small">3장 — <code>ReaderLoadLoadFence</code> 설정별 <code>(1, 0)</code> 건수 (runbook ④)</p>'
+    + mpTable('ReaderLoadLoadFence')
+    + '<p class="small">3-1 — <code>VolatileData</code> 설정별 <code>(1, 0)</code> 건수 (runbook ⑤). <code>FlagFirst</code>는 두 번 모두 14칸 전부에서 나왔어요(칸별 숫자는 인터프리터끼리 52,279 · 53,743건만 실었어요).</p>'
+    + mpTable('VolatileData');
+})();
+</script>
+</body>
+</html>

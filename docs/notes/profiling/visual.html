@@ -9,6 +9,7 @@
   /* 이 페이지 고유: 시간 띠(SVG) */
   .pf-svg { display: block; width: 100%; height: auto; }
   .pf-svg text { font-size: 14px; }
+  .pf-flame text { font-size: 13px; }
 </style>
 </head>
 <body>
@@ -73,6 +74,32 @@
 </div>
 <h3><span class="step">원리</span>불꽃 그래프는 아래에서 위로, 넓은 것부터</h3>
 <p>async-profiler는 사진들을 <b>불꽃 그래프</b>로 그려요. 가로 폭이 포함 비율이에요. 우리 코드(아래)에서 올라가며 가장 넓은 칸을 찾으면 돼요. 맨 위의 뾰족한 봉우리는 self라서 흩어져 있어요. 돋보기(Search)로 메서드 이름을 찾으면 오른쪽 아래에 포함 비율이 떠요.</p>
+<figure>
+  <svg class="pf-svg pf-flame" viewBox="0 0 360 170" role="img" aria-label="불꽃 그래프 모양. 맨 아래 CpuBatch.slow가 가로 전체, 그 위에 String.format이 절반쯤, String.matches가 5분의 1쯤, 맨 위에는 가는 봉우리들">
+    <g class="f-quiet">
+      <rect x="14" y="8" width="10" height="22" rx="2"/><rect x="30" y="8" width="6" height="22" rx="2"/>
+      <rect x="64" y="8" width="14" height="22" rx="2"/><rect x="120" y="8" width="8" height="22" rx="2"/>
+      <rect x="150" y="8" width="12" height="22" rx="2"/><rect x="204" y="8" width="9" height="22" rx="2"/>
+      <rect x="236" y="8" width="6" height="22" rx="2"/>
+    </g>
+    <rect class="f-c2" x="10" y="36" width="180" height="26" rx="4"/>
+    <text x="18" y="54" class="f-text">Formatter.format …</text>
+    <rect class="f-c2" x="194" y="36" width="68" height="26" rx="4"/>
+    <text x="200" y="54" class="f-text">compile</text>
+    <rect class="f-c1" x="10" y="66" width="180" height="26" rx="4"/>
+    <text x="18" y="84" class="f-surface">String.format</text>
+    <rect class="f-c1" x="194" y="66" width="68" height="26" rx="4"/>
+    <text x="200" y="84" class="f-surface">matches</text>
+    <rect class="f-muted" x="266" y="66" width="84" height="26" rx="4"/>
+    <text x="272" y="84" class="f-surface">나머지</text>
+    <rect class="f-text" x="10" y="96" width="340" height="26" rx="4"/>
+    <text x="18" y="114" class="f-surface">CpuBatch.slow (우리 코드)</text>
+    <text x="10" y="146">format 44 ~ 62%</text>
+    <text x="194" y="146">정규식 17 ~ 23%</text>
+    <text x="10" y="166" class="f-muted">↑ 아래에서 위로 읽어요 · 가로 폭 = 포함 비율</text>
+  </svg>
+  <figcaption><span class="tag fig">그림</span> 모양만 그렸어요. 칸 폭은 노트 3절의 실측 범위(실행 3번) 가운데쯤이에요. 맨 위 회색 봉우리가 self 목록 1등들(6 ~ 11%)이고, 흩어져 있어서 하나만 고쳐서는 안 줄어요.</figcaption>
+</figure>
 <p class="small muted">실무에서는 — 반복문 안에서 매번 만드는 것(<code>Pattern</code> · <code>SimpleDateFormat</code> · <code>ObjectMapper</code> · <code>String.format</code>)부터 의심해요. 그래도 짐작으로 고치지 말고 포함 비율로 순서를 정해요. <a href="concept.md#3-주문-줄-검사-배치--정규식과-stringformat">노트 3절</a></p>
 
 <!-- 2장 -->

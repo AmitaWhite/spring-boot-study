@@ -15,7 +15,8 @@
   --ok: #1a8048;
   --bad: #cf3636;
   --wait: #9a6300;
-  --quiet: #8e8a81;     /* 비활성 · 지난 것 */
+  --quiet: #8e8a81;     /* 비활성 · 지난 것 (그림 · 테두리용, 글자에는 3:1뿐) */
+  --quiet-text: #706c64; /* 흐린 글자용 quiet — 바탕 · surface-2 위에서 4.5:1 이상 */
   --accent: #2563d6;    /* 버튼 · 끌 수 있는 숫자 · 링크 */
   --on-accent: #ffffff; /* accent 바탕 위 글자 */
   /* 유리(떠 있는 요소 전용) */
@@ -41,7 +42,7 @@
     --bg: #15171b; --surface: #1c1f24; --surface-2: #252930; --line: #2f343b;
     --text: #e8e6e1; --muted: #9ca2ab; --hl: #3d3520;
     --c1: #6d9bf1; --c2: #e07ab8; --ok: #4cc283; --bad: #f06b6b;
-    --wait: #e0a93a; --quiet: #6a6f77; --accent: #6d9bf1; --on-accent: #0f1115;
+    --wait: #e0a93a; --quiet: #6a6f77; --quiet-text: #8e939b; --accent: #6d9bf1; --on-accent: #0f1115;
     --glass: rgb(28 31 36 / .72);
     --glass-edge: rgb(255 255 255 / .14);
     --glass-line: rgb(255 255 255 / .08);
@@ -92,7 +93,7 @@ code {
 /* 색 이름 클래스: 글자색을 바꿉니다. .sw · .hbar-fill 은 이 색을 씁니다 */
 .c1 { color: var(--c1); } .c2 { color: var(--c2); }
 .ok { color: var(--ok); } .bad { color: var(--bad); }
-.wait { color: var(--wait); } .quiet { color: var(--quiet); }
+.wait { color: var(--wait); } .quiet { color: var(--quiet-text); } /* 글자는 4.5:1 되는 쪽 */
 .accent { color: var(--accent); }
 /* SVG용: fill · stroke */
 .f-c1 { fill: var(--c1); } .f-c2 { fill: var(--c2); } .f-ok { fill: var(--ok); }
@@ -144,9 +145,9 @@ svg text { font-family: var(--font); fill: var(--text); }
   width: min(var(--prose), 100vw - 16px); transform: translate(-50%, -140%);
   display: flex; align-items: center; gap: 10px; padding: 4px 6px 4px 14px;
   border-radius: 999px; font-size: 14px;
-  transition: transform .3s ease;
+  visibility: hidden; transition: transform .3s ease, visibility 0s .3s; /* 숨었을 때 그림자가 화면 위에 비치지 않게 */
 }
-.topbar.show { transform: translate(-50%, 0); }
+.topbar.show { transform: translate(-50%, 0); visibility: visible; transition: transform .3s ease; }
 .topbar .tb-now {
   flex: 1; min-width: 0; white-space: nowrap; overflow: hidden;
   text-overflow: ellipsis; font-weight: 600; color: var(--text); text-decoration: none;
@@ -197,7 +198,10 @@ canvas { display: block; width: 100%; }
   align-items: center; font-size: 15px; line-height: 1.6; margin: 0 0 18px;
 }
 .legend.row { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; }
-.legend.row > span { display: inline-flex; align-items: center; gap: 6px; }
+/* 항목 안 글 · 숫자가 한 흐름으로 이어지게 inline-block (inline-flex면 안쪽 span이 칸으로 흩어져요) */
+.legend.row > span { display: inline-block; }
+.legend.row > span > .sw:first-child { margin-right: 6px; }
+.legend.row > span:has(> .sw:first-child) { padding-left: 22px; text-indent: -22px; } /* 둘째 줄은 색 점 오른쪽에서 시작 */
 .sw {
   width: 16px; height: 16px; border-radius: 50%; display: inline-block;
   background: currentColor; flex: none; vertical-align: -2px;
@@ -225,7 +229,8 @@ canvas { display: block; width: 100%; }
   display: block; font-size: 22px; color: var(--text);
   font-variant-numeric: tabular-nums;
 }
-.result > .tag { align-self: flex-end; margin: 0 0 3px; } /* 태그는 숫자 줄의 아래선에 붙여요 */
+.result > .tag { align-self: flex-end; margin: 0 0 3px auto; } /* 태그는 숫자 줄의 아래선 · 오른쪽 끝에 붙여요 */
+.result > div:has(> .tag:only-child) { align-self: flex-end; margin-left: auto; } /* <div>로 감싼 태그도 같은 자리 */
 .cost { font-size: 14px; margin: 8px 0 0; line-height: 1.6; }
 
 /* ── 7. 버튼 ── */
@@ -247,7 +252,7 @@ button:disabled { opacity: .45; cursor: default; transform: none; }
 /* 조건 바꾸기 단추 묶음 (Kit.seg) */
 .seg {
   display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 3px; margin: 0 0 12px;
-  border-radius: 999px; background: var(--surface-2);
+  border-radius: 19px; background: var(--surface-2); /* 한 줄이면 알약, 여러 줄로 접히면 둥근 상자 */
 }
 .seg button { border-color: transparent; background: transparent; min-height: 32px; padding: 4px 14px; }
 .seg button[aria-pressed="true"] { background: var(--surface); border-color: var(--line); font-weight: 700; box-shadow: var(--shadow); }
@@ -281,11 +286,14 @@ button:disabled { opacity: .45; cursor: default; transform: none; }
 .tag.real { background: var(--text); border-color: var(--text); color: var(--bg); }
 .tag.calc { border-style: solid; }
 .tag.model { border-style: dashed; }
-.tag.fig { border-style: dotted; color: var(--quiet); }
+.tag.fig { border-style: dotted; color: var(--quiet-text); border-color: var(--quiet); }
 .tag.est { border-color: transparent; background: var(--surface-2); }
 .tag.est[data-conf]::after { content: " · 확신도 " attr(data-conf); font-weight: 600; }
 .tag.lit { border-color: var(--line); border-left: 3px solid var(--muted); border-radius: 3px 999px 999px 3px; }
 a.tag.lit::after { content: " ↗"; }
+/* 링크 태그는 보이는 크기는 그대로, 누르는 영역만 위아래로 넓혀요(32px 이상) */
+a.tag { position: relative; }
+a.tag::before { content: ""; position: absolute; inset: -8px -3px; }
 a.tag.lit:hover { color: var(--accent); }
 
 /* ── 10. 끌 수 있는 숫자 ── */
@@ -324,8 +332,17 @@ details {
 }
 summary {
   cursor: pointer; font-weight: 600; min-height: 40px;
-  display: flex; align-items: center; gap: 8px;
+  display: flex; align-items: center; gap: 8px; list-style: none;
 }
+/* flex 라 기본 ▸ 가 사라져요 → 오른쪽 끝에 펼침 화살표를 직접 그려요 */
+summary::-webkit-details-marker { display: none; }
+summary::after {
+  content: ""; flex: none; margin-left: auto; width: 7px; height: 7px; margin-right: 4px;
+  border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted);
+  transform: translateY(-2px) rotate(45deg); transition: transform .2s;
+}
+details[open] > summary::after { transform: translateY(2px) rotate(-135deg); }
+.topbar summary::after { content: none; }
 details[open] > summary { margin-bottom: 6px; }
 details > :last-child { margin-bottom: 12px; }
 .table-wrap { overflow-x: auto; margin: 8px 0 14px; }
@@ -350,12 +367,14 @@ ul.take li::marker { color: var(--accent); }
 }
 .stepper .sp-label { flex: 1 1 14em; font-size: 14px; color: var(--muted); line-height: 1.5; }
 ol.steps { list-style: none; padding: 0; margin: 10px 0 0; counter-reset: s; font-size: 14px; }
+/* li 는 block: flex 면 글 · code · b 가 따로 칸이 돼서 좁은 폭에서 세로로 쪼개져요. 번호는 왼쪽에 띄워요 */
 ol.steps li {
-  counter-increment: s; display: flex; gap: 10px; align-items: baseline;
-  padding: 5px 8px; margin: 0; border-radius: 8px; color: var(--muted); cursor: pointer;
+  counter-increment: s; display: block; position: relative;
+  padding: 5px 8px 5px 40px; margin: 0; border-radius: 8px; color: var(--muted); cursor: pointer;
 }
 ol.steps li::before {
-  content: counter(s); flex: none; width: 22px; height: 22px; border-radius: 50%;
+  content: counter(s); position: absolute; left: 8px; top: 7px;
+  width: 22px; height: 22px; border-radius: 50%;
   display: inline-grid; place-items: center; font-size: 12px; font-weight: 700;
   border: 1.5px solid currentColor;
 }
@@ -396,9 +415,13 @@ ol.steps li.now::before { background: var(--accent); border-color: var(--accent)
 /* ── 15. 날것의 글 (예외 · 경고 · 로그) ── */
 pre {
   font: 13px/1.6 var(--mono); background: var(--surface-2); border-radius: var(--r-in);
-  padding: 10px 14px; margin: 0 0 18px; overflow-x: auto; white-space: pre-wrap;
-  word-break: break-all;
+  padding: 10px 14px; margin: 0 0 18px; overflow-x: auto; white-space: pre;
+  word-break: normal; tab-size: 4;
 }
+/* 코드는 줄을 지키고 옆으로 밀어 봐요(break-all 이면 coffeeRepository 가 cof/fee… 로 끊겼어요).
+   감싸는 블록: 오류 · 경고 원문, .wrap, 그리고 들여쓰기가 없어 kit.js 가 .flow 를 붙인 블록(로그 · 안내 글).
+   띄어쓰기 자리에서 먼저 감싸고, 한 낱말이 칸보다 길 때만 그 안에서 끊어요. 늘 옆으로 밀 블록은 pre.nowrap */
+pre.err, pre.warn, pre.wrap, pre.flow { white-space: pre-wrap; overflow-wrap: anywhere; }
 pre mark, ol.log mark { background: var(--hl); color: inherit; border-radius: 3px; padding: 0 2px; box-shadow: inset 0 -2px 0 var(--wait); }
 pre.err { border-left: 4px solid var(--bad); }
 pre.warn { border-left: 4px solid var(--wait); }
@@ -445,7 +468,7 @@ ol.rail > li.on { color: var(--text); font-weight: 700; }
 ol.rail > li.on::before { border-color: var(--accent); background: var(--accent); box-shadow: 0 0 0 4px var(--hl); }
 ol.rail > li.bad { color: var(--bad); }
 ol.rail > li.bad::before { border-color: var(--bad); background: var(--bad); }
-ol.rail > li.quiet { color: var(--quiet); }
+ol.rail > li.quiet { color: var(--quiet-text); }
 ol.rail > li.quiet::before { border-style: dashed; }
 ol.rail:has(.rail-cut) { padding-top: 20px; }
 ol.rail > li.rail-cut { flex: 0 0 2px; padding: 0; margin: 0 12px; border-left: 2px dashed var(--muted); }

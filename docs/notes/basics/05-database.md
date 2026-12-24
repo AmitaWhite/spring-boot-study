@@ -127,7 +127,8 @@ MySQL InnoDB는 16KB(PostgreSQL은 8KB). 행이 100바이트라면 한 페이지
 ```text
 ① 내보낼 페이지를 고른다 (가장 오래 안 쓴 것)
 ② 더티면: 그 페이지를 고친 redo가 디스크에 있는지 확인(없으면 fsync)
-          → doublewrite에 사본을 먼저 쓰고 fsync → 데이터 파일 제자리에 쓰고 fsync
+          → doublewrite에 사본을 먼저 쓰고 fsync
+          → 데이터 파일 제자리에 쓰고 fsync
 ③ 비운 칸에 새 페이지를 읽어 온다
 ```
 
@@ -472,5 +473,13 @@ mysql> SELECT @@innodb_page_size, @@transaction_isolation,
 | 커넥션 풀         | 미리 열어 두고 빌려 쓴다. 크게 잡기보다 오래 쥐는 코드를 고친다 |
 | JPA 변경 감지     | 필드만 바꿔도 커밋 때 UPDATE. 편하지만 동시 요청에 약하다       |
 | ACID              | 원자성 · 일관성 · 격리성 · 지속성                               |
+
+### 할 수 있다
+
+- [ ] 5-3절대로 MySQL에 20만 행을 넣고, 인덱스 전후의 `EXPLAIN ANALYZE`에서 `Table scan`과 `Index lookup`, 읽은 행 수와 `actual time`을 비교할 수 있다
+- [ ] `EXPLAIN`의 `type` · `key` · `rows`를 보고 풀 스캔인지 인덱스를 썼는지 말할 수 있다
+- [ ] `SHOW GLOBAL STATUS LIKE 'Innodb_buffer_pool_pages_%'`에서 전체 · 빈 · 더티 페이지 수를 찾고, INSERT 직후와 1분 뒤의 `pages_dirty`를 비교해 설명할 수 있다
+- [ ] `SELECT @@innodb_page_size, @@transaction_isolation, @@autocommit`으로 페이지 크기 · 격리 수준 · autocommit을 확인하고, `@Transactional`이 autocommit을 어떻게 다루는지 말할 수 있다
+- [ ] 8-2절의 `sell()`처럼 "읽고 → 자바에서 빼고 → 커밋 때 쓰는" 코드를 보고, 동시 요청에서 갱신이 왜 사라지는지 `count++`와 이어서 짚을 수 있다
 
 다음: [06. 동시성](06-concurrency.md) — 여럿이 동시에 같은 걸 만질 때.

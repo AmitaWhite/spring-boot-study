@@ -321,7 +321,7 @@ public class DataLoader implements ApplicationRunner {   // 권하는 형태
 <div class="reveal" id="r3">
   <div class="kicker">생성자 안에서 찍은 로그 <span class="tag real">실측</span></div>
   <div class="big">생성자 안에서 이미 들어 있어요</div>
-  <pre>[LIFECYCLE] LifecycleDemoBean 1. 생성자 실행 — <mark>coffeeRepository = <span data-m="proxy"></span></mark></pre>
+  <pre class="wrap">[LIFECYCLE] LifecycleDemoBean 1. 생성자 실행 — <mark>coffeeRepository = <span data-m="proxy"></span></mark></pre>
   <p data-verdict></p>
 </div>
 <p>생성자 주입은 객체가 만들어지는 바로 그 순간에 끝나요. 필드 주입이었다면 ①에서는 아직 <code>null</code>이고 ②에서야 채워져요(이쪽은 돌려 보지 않은 그림이에요). 로그를 보면 <code>@PostConstruct</code>(3)가 <code>afterPropertiesSet</code>(4)보다 먼저라는 것도 알 수 있어요.</p>
@@ -406,7 +406,7 @@ public class DataLoader implements ApplicationRunner {   // 권하는 형태
     <tr><td>2</td><td><code>db.put(1, 노트)</code></td><td><code>db.put(1, 펜)</code></td></tr>
     <tr><td>3</td><td colspan="2" class="bad">1번 자리에 펜이 노트를 덮어써요</td></tr>
   </table>
-  <figcaption><code>ProductRepository</code>의 <code>db.put(idCounter++, product)</code>에 두 요청이 동시에 오면 생길 수 있는 일이에요. <code>++</code>는 한 번에 끝나는 동작이 아니에요(<a href="../basics/06-concurrency.md#2-경쟁-조건--400만-번-더했는데-111만">기초 06 · 경쟁 조건</a>). <span class="tag fig">그림</span></figcaption>
+  <figcaption><code>ProductRepository</code>의 <code>db.put(idCounter++, product)</code>에 두 요청이 동시에 오면 생길 수 있는 일이에요. <code>++</code>는 한 번에 끝나는 동작이 아니에요(<a href="../basics/06-concurrency.md#2-경쟁-조건--400만-번-더하면-몇이-나올까">기초 06 · 경쟁 조건</a>). <span class="tag fig">그림</span></figcaption>
 </figure>
 <div class="multiples">
   <figure><h3>싱글톤</h3><p class="sub">기본값이에요.</p>

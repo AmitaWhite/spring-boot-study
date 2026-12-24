@@ -289,7 +289,11 @@ import java.lang.foreign.*;
 import java.nio.ByteBuffer;
 
 public class OffHeap {
-    static long heapMB() { System.gc(); var r = Runtime.getRuntime(); return (r.totalMemory() - r.freeMemory()) >> 20; }
+    static long heapMB() {
+        System.gc();
+        var r = Runtime.getRuntime();
+        return (r.totalMemory() - r.freeMemory()) >> 20;
+    }
 
     public static void main(String[] args) {
         System.out.println("시작:           힙 " + heapMB() + " MB");
@@ -298,10 +302,11 @@ public class OffHeap {
         var direct = ByteBuffer.allocateDirect(32 << 20);    // 32MB
         System.out.println("allocateDirect: 힙 " + heapMB() + " MB");
         try (Arena arena = Arena.ofConfined()) {
-            MemorySegment seg = arena.allocate(16);          // 힙 밖 16바이트
-            seg.set(ValueLayout.JAVA_LONG, 8, 42L);          // 8..15번 바이트에 쓰기
+            MemorySegment seg = arena.allocate(16);  // 힙 밖 16바이트
+            seg.set(ValueLayout.JAVA_LONG, 8, 42L);  // 8..15번 바이트에 쓰기
             System.out.println("8번부터: " + seg.get(ValueLayout.JAVA_LONG, 8));
-            System.out.println("12번부터: " + seg.get(ValueLayout.JAVA_LONG, 12));
+            System.out.println("12번부터: "
+                    + seg.get(ValueLayout.JAVA_LONG, 12));
         } catch (IndexOutOfBoundsException e) {
             System.out.println("→ " + e.getClass().getSimpleName());
         }
@@ -310,7 +315,8 @@ public class OffHeap {
 ```
 
 ```bash
-# JDK 21에서 MemorySegment(FFM API)는 미리보기라 --enable-preview 가 필요하다 (JDK 22부터 정식)
+# JDK 21에서 MemorySegment(FFM API)는 미리보기라 --enable-preview 가 필요하다
+# (JDK 22부터 정식)
 java --enable-preview --source 21 -Xmx64m OffHeap.java
 ```
 
@@ -384,14 +390,16 @@ key.hashCode() → 섞기 h ^ (h >>> 16) → & (칸 수 - 1) = 칸 번호
 ```java
 public class MapLookup {
     static long allocated() {   // 이 스레드가 지금까지 힙에 할당한 바이트 수
-        return ((com.sun.management.ThreadMXBean) java.lang.management.ManagementFactory.getThreadMXBean())
+        return ((com.sun.management.ThreadMXBean)
+                java.lang.management.ManagementFactory.getThreadMXBean())
                 .getThreadAllocatedBytes(Thread.currentThread().threadId());
     }
 
     public static void main(String[] args) {
         for (String k : java.util.List.of("Seoul", "Busan", "Aa", "BB")) {
             int h = k.hashCode();
-            System.out.printf("%-6s hashCode=%9d  칸(16칸 기준)=%2d%n", k, h, (h ^ (h >>> 16)) & 15);
+            System.out.printf("%-6s hashCode=%9d  칸(16칸 기준)=%2d%n",
+                    k, h, (h ^ (h >>> 16)) & 15);
         }
         int n = 1_000_000;
         Object[] keep = new Object[n];
@@ -400,10 +408,12 @@ public class MapLookup {
         System.out.printf("new Object(): %d 바이트%n", (allocated() - a0) / n);
 
         var m = new java.util.HashMap<Object, Object>(2 * n);
-        m.put(keep[0], keep[0]);                                // 첫 put 때 칸 배열이 생긴다
+        m.put(keep[0], keep[0]);  // 첫 put 때 칸 배열이 생긴다
         long b0 = allocated();
-        for (int i = 1; i < n; i++) m.put(keep[i], keep[i]);    // 키 · 값은 이미 있는 객체
-        System.out.printf("put 한 번마다 새로 생기는 것: %d 바이트%n", (allocated() - b0) / (n - 1));
+        // 키 · 값은 이미 있는 객체
+        for (int i = 1; i < n; i++) m.put(keep[i], keep[i]);
+        System.out.printf("put 한 번마다 새로 생기는 것: %d 바이트%n",
+                (allocated() - b0) / (n - 1));
     }
 }
 ```
@@ -554,7 +564,8 @@ public class Alloc {
             long t0 = System.nanoTime();
             for (int i = 0; i < n; i++) sink = new byte[16];
             long ns = System.nanoTime() - t0;
-            System.out.printf("1억 번 new byte[16]: %,d ms (한 번에 %.1f ns)%n", ns / 1_000_000, ns / (double) n);
+            System.out.printf("1억 번 new byte[16]: %,d ms (한 번에 %.1f ns)%n",
+                    ns / 1_000_000, ns / (double) n);
         }
     }
 }
@@ -617,5 +628,13 @@ java -Xms256m -Xmx256m -Xlog:gc Alloc.java | grep -c 'Pause Young'
 | GC 루트 · 도달성 | 닿을 수 없으면 쓰레기. 자바의 누수 = 쓸데없이 계속 가리키는 것 |
 | Young · Old      | 대부분 금방 죽는다 → Young만 자주, 싸게 치운다                 |
 | Stop-the-world   | GC 중 앱 정지. Full GC가 잦으면 누수 의심                      |
+
+### 할 수 있다
+
+- [ ] `javap -c`로 `Counter.increment()`를 열어 `count++`가 어느 세 명령으로 나뉘는지 짚고, 두 스레드가 끼어드는 순서를 그릴 수 있다
+- [ ] `StackDepthDemo`를 `-Xint`로 돌리기 전에 세 숫자가 늘지 줄지 맞히고, 결과를 프레임 크기로 설명할 수 있다
+- [ ] `Hot.java`를 `-XX:+PrintCompilation`으로 돌려 레벨 3 → 4, OSR(`%`), `made not entrant` 줄을 찾아 읽을 수 있다
+- [ ] `jshell`에서 `Integer` 127끼리와 128끼리를 `==`로 비교한 결과를 돌리기 전에 맞히고, 이유를 말할 수 있다
+- [ ] `GarbageDemo`를 기본과 `leak`으로 돌려 GC 로그의 `38M->1M`과 `63M->63M`이 뜻하는 차이를 읽고, 누수를 의심할 신호를 말할 수 있다
 
 다음: [04. 네트워크](04-network.md) — 서버와 클라이언트, DB와 앱이 말을 주고받는 길.
