@@ -234,7 +234,7 @@ final 메서드 (바깥에서 프록시로)                   0  NullPointerExce
 트랜잭션 안: DB 조회 1번, 같은 객체(==)? true
 ```
 
-트랜잭션 안에서는 두 번째 조회가 DB에 가지 않고, **같은 객체**를 돌려준다. 그래서 첫 결과를 고치면(`p.setPrice(0)`) 두 번째 결과도 바뀌어 있다. 다만 같은 트랜잭션에서 MyBatis로 INSERT · UPDATE · DELETE를 실행하면 1차 캐시가 통째로 비워진다(코드 기준: `BaseExecutor.update()`가 먼저 `clearLocalCache()`를 부른다. 재지는 않았다). 그래서 흔한 "조회 → 매퍼로 수정 → 다시 조회"는 새 값을 읽는다. 낡은 값이 남는 것은 **MyBatis를 거치지 않은 변경**(JdbcTemplate · 네이티브 JDBC · 다른 트랜잭션의 커밋)을 다시 읽으려 할 때와, 받은 객체를 직접 고친 경우다. 이때는 매퍼에 `@Options(flushCache = Options.FlushCachePolicy.TRUE)`를 달거나 `localCacheScope=STATEMENT`로 끈다.
+트랜잭션 안에서는 두 번째 조회가 DB에 가지 않고, **같은 객체**를 돌려준다. 그래서 첫 결과를 고치면(`p.setPrice(0)`) 두 번째 결과도 바뀌어 있다. 다만 같은 트랜잭션에서 MyBatis로 INSERT · UPDATE · DELETE를 실행하면 1차 캐시가 통째로 비워진다(코드 기준: `BaseExecutor.update()`가 먼저 `clearLocalCache()`를 부른다. [MyBatis 노트 5절](../mybatis/concept.md#5-1차-캐시--다른-커넥션이-바꾸면) ④에서 쟀다. 바꾼 행이 달라도 비워졌다). 그래서 흔한 "조회 → 매퍼로 수정 → 다시 조회"는 새 값을 읽는다. 낡은 값이 남는 것은 **MyBatis를 거치지 않은 변경**(JdbcTemplate · 네이티브 JDBC · 다른 트랜잭션의 커밋)을 다시 읽으려 할 때와, 받은 객체를 직접 고친 경우다. 이때는 매퍼에 `@Options(flushCache = Options.FlushCachePolicy.TRUE)`를 달거나 `localCacheScope=STATEMENT`로 끈다. 다만 **다른 트랜잭션의 커밋**은 캐시를 꺼도 MySQL 기본 격리 수준(REPEATABLE READ)에서는 보이지 않는다. 서버에 다시 가도 트랜잭션의 스냅숏이 옛 값을 준다([MyBatis 노트 5-1절](../mybatis/concept.md#5-1-옛-값의-이유는-둘이다)).
 
 ## 4. 키 실수
 
