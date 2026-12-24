@@ -14,7 +14,7 @@ import com.example.demo.notes.mb.common.Counter;
 import com.example.demo.notes.mb.common.Text;
 
 /**
- * 2절: 1만 행 넣기 — 반복문 · foreach · BATCH · BATCH + rewriteBatchedStatements.
+ * 3절: 1만 행 넣기 — 반복문 · foreach · BATCH · BATCH + rewriteBatchedStatements.
  * 방식마다 예열 1회 뒤 reps 회. 회마다 테이블을 비우고(TRUNCATE) 새 객체 목록으로 넣는다.
  */
 public final class InsertLab {

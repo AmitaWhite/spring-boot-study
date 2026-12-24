@@ -396,6 +396,8 @@ try (Connection con = dataSource.getConnection();
 
 `?` 자리표시자(`PreparedStatement`)를 쓰는 이유: 사용자 입력을 SQL 문자열에 이어 붙이면 입력값에 SQL을 섞어 넣는 공격(**SQL 인젝션**)이 가능해진다. 자리표시자는 값을 "값으로만" 보낸다.
 
+"값으로만"이 서버가 `?`를 받는다는 뜻인지, 드라이버가 서버에 실제로 무엇을 보내는지는 실무 노트 [MyBatis 2절](../mybatis/concept.md#2-와---서버는-무엇을-받나)에서 잰다.
+
 ### 8-2. JPA · Hibernate — 객체로 다루기
 
 JPA는 테이블 행을 자바 객체(**엔티티**)로 다루게 해 준다. 알아 둘 핵심 두 가지:

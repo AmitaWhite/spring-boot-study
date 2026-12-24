@@ -2,7 +2,7 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.example.demo.notes.mb.app.MemberMapper">
 
-  <!-- 1절: 같은 검색, 두 방식 -->
+  <!-- 2절: 같은 검색, 두 방식 -->
   <select id="findByNameSafe" resultType="com.example.demo.notes.mb.app.Member">
     SELECT id, name, age FROM member WHERE name = #{name}
   </select>
@@ -25,7 +25,18 @@
     SELECT id, name, age FROM member ORDER BY ${column}
   </select>
 
-  <!-- 4절: 1차 캐시 -->
+  <!-- 2-4절: IN 목록. 쉼표 문자열 하나를 #{} 로 넘기면 / <foreach> 로 펼치면 -->
+  <select id="findByIdsCsv" resultType="com.example.demo.notes.mb.app.Member">
+    SELECT id, name, age FROM member WHERE id IN (#{csv}) ORDER BY id
+  </select>
+
+  <select id="findByIds" resultType="com.example.demo.notes.mb.app.Member">
+    SELECT id, name, age FROM member WHERE id IN
+    <foreach collection="ids" item="i" open="(" separator="," close=")">#{i}</foreach>
+    ORDER BY id
+  </select>
+
+  <!-- 5절: 1차 캐시 -->
   <select id="findById" resultType="com.example.demo.notes.mb.app.Member">
     SELECT id, name, age FROM member WHERE id = #{id}
   </select>

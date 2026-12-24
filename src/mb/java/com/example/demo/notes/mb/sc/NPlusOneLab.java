@@ -15,7 +15,7 @@ import com.example.demo.notes.mb.common.Counter;
 import com.example.demo.notes.mb.common.Text;
 
 /**
- * 3절: 주문 100개 + 주문마다 상품 3개. 중첩 select · 조인 · lazy 가 select 를 몇 번 보내나.
+ * 4절: 주문 100개 + 주문마다 상품 3개. 중첩 select · 조인 · lazy 가 select 를 몇 번 보내나.
  * 경우마다 예열 1회 뒤 reps 회. select 수는 Com_select 증가분이다.
  */
 public final class NPlusOneLab {

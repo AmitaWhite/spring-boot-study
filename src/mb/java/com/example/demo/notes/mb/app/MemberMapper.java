@@ -5,7 +5,7 @@ import java.util.List;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
-/** 1절(#{} · ${})과 4절(1차 캐시)의 매퍼. SQL 은 resources/mb/MemberMapper.xml */
+/** 2절(#{} · ${})과 5절(1차 캐시)의 매퍼. SQL 은 resources/mb/MemberMapper.xml */
 @Mapper
 public interface MemberMapper {
 
@@ -18,6 +18,10 @@ public interface MemberMapper {
     List<Member> sortedSafe(@Param("column") String column);
 
     List<Member> sortedUnsafe(@Param("column") String column);
+
+    List<Member> findByIdsCsv(@Param("csv") String csv);
+
+    List<Member> findByIds(@Param("ids") List<Long> ids);
 
     Member findById(@Param("id") long id);
 

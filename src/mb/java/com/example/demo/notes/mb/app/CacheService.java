@@ -5,7 +5,7 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 4절: 같은 select 두 번 사이에 between 을 끼운다.
+ * 5절: 같은 select 두 번 사이에 between 을 끼운다.
  * 돌려주는 것: [첫 번째 이름, 두 번째 이름, 두 객체가 같은 인스턴스인가]
  */
 @Service
@@ -37,6 +37,17 @@ public class CacheService {
     /** 트랜잭션 안에서 두 select 사이에 같은 세션으로 다른 행(id=2)을 update */
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public Object[] updateBetween(Runnable between) {
+        Member a = mapper.findById(1);
+        String first = a.getName();
+        between.run();
+        mapper.rename(2, "lee-x");
+        Member b = mapper.findById(1);
+        return new Object[] {first, b.getName(), a == b};
+    }
+
+    /** 위와 같은데 기본 격리 수준(REPEATABLE READ) */
+    @Transactional
+    public Object[] updateBetweenRr(Runnable between) {
         Member a = mapper.findById(1);
         String first = a.getName();
         between.run();

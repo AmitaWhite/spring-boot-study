@@ -8,7 +8,7 @@ import org.mybatis.spring.SqlSessionTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 2절: 1만 행을 넣는 네 가지 방법. 모두 트랜잭션 하나다. */
+/** 3절: 1만 행을 넣는 네 가지 방법. 모두 트랜잭션 하나다. */
 @Service
 public class InsertService {
 

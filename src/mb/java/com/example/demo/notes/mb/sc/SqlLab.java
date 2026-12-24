@@ -13,7 +13,8 @@ import com.example.demo.notes.mb.common.Box;
 import com.example.demo.notes.mb.common.Text;
 
 /**
- * 1절: #{} 와 ${} — 서버가 실제로 받은 SQL(general log)과 돌아온 행.
+ * 2절: #{} 와 ${} — 서버가 실제로 받은 SQL(general log)과 돌아온 행.
+ * (1) 2절 · (2) 2-1 · (3)(4) 2-2 · (5) 2-3 · (6) 2-4 · (7) 서버 쪽 준비문 · (8) MyBatis 로그(2절).
  */
 public final class SqlLab {
 
@@ -77,11 +78,29 @@ public final class SqlLab {
                     System.out.println("   " + Text.l("입력 " + in, 18) + "→ 거절: " + e.getMessage());
                 }
             }
+
+            System.out.println();
+            System.out.println("## (6) IN 목록 — 쉼표 문자열 하나를 #{} 로, <foreach> 로");
+            System.out.println("IN (#{csv}), csv = \"1,2,3\"");
+            show("#{}", () -> m.findByIdsCsv("1,2,3"));
+            System.out.println("<foreach>, ids = [1, 2, 3]");
+            show("#{}", () -> m.findByIds(List.of(1L, 2L, 3L)));
+            System.out.println("<foreach>, ids = [] (빈 목록)");
+            show("#{}", () -> m.findByIds(List.of()));
         }
 
         System.out.println();
-        System.out.println("## (6) 드라이버 설정 useServerPrepStmts=true 로 같은 #{} 검색");
+        System.out.println("## (7) 드라이버 설정 useServerPrepStmts=true 로 같은 #{} 검색");
         try (ConfigurableApplicationContext ctx = MbApp.start("useServerPrepStmts=true")) {
+            MemberMapper m = ctx.getBean(MemberMapper.class);
+            System.out.println("입력: " + INJECT);
+            show("#{}", () -> m.findByNameSafe(INJECT));
+        }
+
+        System.out.println();
+        System.out.println("## (8) MyBatis 로그(DEBUG)와 서버가 받은 SQL — 같은 #{} 검색");
+        try (ConfigurableApplicationContext ctx = MbApp.start(null,
+                "logging.level.com.example.demo.notes.mb.app.MemberMapper", "DEBUG")) {
             MemberMapper m = ctx.getBean(MemberMapper.class);
             System.out.println("입력: " + INJECT);
             show("#{}", () -> m.findByNameSafe(INJECT));
@@ -100,7 +119,8 @@ public final class SqlLab {
             err = Text.root(e);
         }
         Box.logOff();
-        System.out.println("   " + label + " → " + (err != null ? "예외 " + err : rows.size() + "행 " + rows));
+        System.out.println("   " + label + " → " + (err != null ? Text.wrap("예외 " + err, 66, "      ")
+                : rows.size() + "행 " + rows));
         for (String s : Box.logged("FROM member")) {
             System.out.println("      서버: " + Text.wrap(s, 64, "            "));
         }

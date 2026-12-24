@@ -5,7 +5,7 @@ import java.util.List;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
-/** 3절(N+1)의 매퍼. SQL 은 resources/mb/OrderMapper.xml */
+/** 4절(N+1)의 매퍼. SQL 은 resources/mb/OrderMapper.xml */
 @Mapper
 public interface OrderMapper {
 

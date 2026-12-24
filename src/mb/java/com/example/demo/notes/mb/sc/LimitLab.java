@@ -17,7 +17,7 @@ import com.example.demo.notes.mb.common.Counter;
 import com.example.demo.notes.mb.common.Text;
 
 /**
- * 2절: foreach 한 문장의 한도 — 자리표시자 65,535개, max_allowed_packet.
+ * 3-3절: foreach 한 문장의 한도 — 자리표시자 65,535개, max_allowed_packet.
  */
 public final class LimitLab {
 

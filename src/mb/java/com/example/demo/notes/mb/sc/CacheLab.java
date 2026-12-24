@@ -16,7 +16,7 @@ import com.example.demo.notes.mb.common.Counter;
 import com.example.demo.notes.mb.common.Text;
 
 /**
- * 4절: 1차 캐시(SqlSession 로컬 캐시). 같은 select 두 번 사이에 다른 커넥션이 id=1 의 이름을
+ * 5절: 1차 캐시(SqlSession 로컬 캐시). 같은 select 두 번 사이에 다른 커넥션이 id=1 의 이름을
  * kim → kim-2 로 바꾸고 커밋한다. 두 번째 select 는 무엇을 보나, 서버로 select 가 몇 번 갔나.
  */
 public final class CacheLab {
@@ -46,6 +46,7 @@ public final class CacheLab {
                 new Case("트랜잭션 안 (READ COMMITTED)", c -> c.inTxRc(OTHER)),
                 new Case("트랜잭션 없음", c -> c.noTx(OTHER)),
                 new Case("RC + 사이에 같은 세션 update", c -> c.updateBetween(OTHER)),
+                new Case("RR + 사이에 같은 세션 update", c -> c.updateBetweenRr(OTHER)),
                 new Case("첫 결과의 이름을 바꾸고 다시", CacheService::mutate));
         List<Case> statement = List.of(
                 new Case("트랜잭션 안 (REPEATABLE READ)", c -> c.inTx(OTHER)),
