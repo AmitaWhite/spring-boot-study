@@ -115,7 +115,7 @@
    - 이 표와 루트 [README.md](../README.md)의 목차(심화 · 실무면 부모 바로 아래 `└` 줄)
    - [basics/README.md](notes/basics/README.md)의 선행 표 · [용어집](notes/basics/glossary.md)
    - 부모 노트에서 내려오는 링크(심화 · 실무)
-   - [visual-kit/shelf.py](visual-kit/shelf.py)의 `GROUPS` · `CHILDREN` · `APPLIED`, SPEC · 킷 README의 페이지 개수
+   - [visual-kit/shelf.py](visual-kit/shelf.py)의 `GROUPS` · `CHILDREN` · `APPLIED`(개수는 책장이 저절로 센다)
    - 앵커는 `gh api markdown -f mode=markdown -f text="## 제목"`의 `id`로 확인한다
 
 실무에서 나온 주제도 특정 회사의 코드·도메인 용어를 쓰지 않고 일반적인 예시로 새로 짠다.
