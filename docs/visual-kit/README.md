@@ -105,7 +105,8 @@ const C = Kit.C;   // 캔버스 색은 여기서 읽어요
 | `--on-accent` | `#ffffff` | `#0f1115` | accent · c1 바탕 위 글자 |
 
 - 글자색 대비: `--quiet`를 뺀 모든 색이 바탕 위에서 4.5:1 이상이에요.
-  `--quiet`는 3:1 정도라 그림(테두리 · 지난 것)에만 써요.
+  `--quiet`는 3:1 정도라 그림(테두리 · 지난 것)에만 써요. 흐린 **글자**는 `--quiet-text`(4.5:1)를 써요.
+  `.quiet` 클래스 · 레일의 `.quiet` 줄 · `.tag.fig`는 이미 `--quiet-text`예요.
 - `--accent`는 지금 `--c1`과 같은 파랑이에요(기준 시안 그대로).
   끌 수 있는 숫자는 점선 밑줄로, c1 대상은 모양(공 · 칸)으로 구분해요.
 - `--c2`(자홍)와 `--ok`(초록)는 색상이 확실히 달라요(기준 시안의 “/local도 초록,
@@ -542,7 +543,17 @@ Kit.line('#chart', [
 <pre>-> Index lookup on o  (rows=1 <mark>loops=1700</mark>)</pre>
 ```
 
-`pre`는 375px에서도 가로 스크롤 없이 줄을 바꿔요. `<mark>`는 형광펜 + 밑줄.
+`<mark>`는 형광펜 + 밑줄.
+
+`pre`가 줄을 바꾸는지는 내용에 따라 달라요.
+
+| 블록 | 375px에서 |
+| --- | --- |
+| `pre.err` · `pre.warn` · `pre.wrap` | 띄어쓰기에서 줄을 바꿔요(긴 낱말만 안에서 끊음) |
+| 들여쓰기 없는 `pre` (로그 · 안내 글) | kit.js가 `.flow`를 붙여 위와 같이 바꿔요 |
+| 들여쓰기 있는 `pre` (코드) | 줄을 지키고 옆으로 밀어요. 늘 밀게 하려면 `pre.nowrap` |
+
+코드 줄은 40자 안팎으로 써야 폰에서 덜 밀려요(SPEC 8-2절).
 
 **여러 줄 로그** — 줄마다 왼쪽 색 막대(`data-k`), 강조 줄 `.hl`.
 
@@ -635,7 +646,7 @@ new Kit.Stepper('#bootFig', {
 - 색 값 직접 쓰지 않기: `grep -nE '#[0-9a-fA-F]{3,6}\b|rgb\(' visual.html`이 비어야 해요.
 - 스크립트 문법: 페이지 `<script>`를 파일로 빼서 `node --check`.
 - 브라우저에서 콘솔 에러 0, 라이트 · 다크 · 375px 폭 확인.
-- 소스 검사: `python3 docs/visual-kit/layoutlint.py docs/notes/<주제>/visual.html` 0건.
-- 그려 보는 검사: `node docs/visual-kit/rendercheck.mjs docs/notes/<주제>/visual.html --dark` [오류] 0건. 폰 폭 375px로 실제로 그려서 가로 넘침 · 12px 미만 글자 · 화면에서 11px 미만인 SVG 글자 · 32px 미만 누르는 영역 · 대비 · 본문 열 가장자리 · 콘솔 오류 · 네트워크 요청을 재요. `--all`은 모든 노트, `--shots <폴더>`는 폰 화면 조각 PNG를 남겨요. Node 22 이상과 설치된 Chrome만 있으면 돼요(SPEC 8-2절).
+- 소스 검사: `python3 docs/visual-kit/layoutlint.py docs/notes/<주제>/visual.html` 0건. 경고는 실패가 아니에요: `WARN-SVG-VIEWBOX`(viewBox 폭 400 초과) · `WARN-MIXED-INLINE`(범례 한 칸에 요소가 여럿 — 줄바꿈이 어긋나는지 스크린숏으로 봐요).
+- 그려 보는 검사: `node docs/visual-kit/rendercheck.mjs docs/notes/<주제>/visual.html --dark` [오류] 0건. 폰 폭 375px로 실제로 그려서 가로 넘침 · 12px 미만 글자 · 화면에서 11px 미만인 SVG 글자 · 32px 미만 누르는 영역 · 대비 · 본문 열 가장자리 · 콘솔 오류 · 네트워크 요청을 재요. `--all`은 모든 노트, `--shots <폴더>`는 폰 화면 조각 PNG를 남겨요. Node 22 이상과 설치된 Chrome만 있으면 돼요(SPEC 8-2절). [참고]에는 기호 사전(SPEC 7-1절)과 어긋날 수 있는 곳도 나와요: ✗ · ✕ 글자, 속이 찬 점선 모양.
 - SVG는 viewBox 폭 340 이하로 그려요. 폰 본문 열(343px)에 1:1로 들어가요.
-- 킷에 필요한 부품이 없으면 킷 파일을 고치지 말고 PM에게 `[제안]`을 보내요.
+- 킷에 필요한 부품이 없으면 페이지에서 따로 만들지 말고 킷 PR을 먼저 올려요(SPEC 11절).
