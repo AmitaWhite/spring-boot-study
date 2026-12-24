@@ -725,7 +725,7 @@ function serverRow(name, c, s) {
 segView('#s5', (v) => {
   const d = M.twice[v];
   const lock = d.lock ? [{ a: d.lock[0], b: d.lock[1], c: 'c1', t: d.lock[2] }]
-    : d.rows ? [{ k: 'txt', at: 0.3, t: '주문 행을 10건씩 잠금 (묶음마다)' }]
+    : d.rows ? [{ k: 'txt', at: 0.3, t: '주문 행을 10건씩 잠가요 (묶음마다)' }]
       : [{ k: 'hollow', a: 0.25, b: 3.6, t: '아무도 안 잡음' }];
   $('v5').innerHTML = lanesSvg({ t0: 0, t1: 3.8, ticks: [0, 1, 2, 3], label: '서버 A · B 정산과 DB 락의 시간 줄',
     rows: [serverRow('서버 A', 'c1', d.A), serverRow('서버 B', 'c2', d.B), { name: 'DB 락', items: lock }],
