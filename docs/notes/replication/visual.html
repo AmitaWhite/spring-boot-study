@@ -212,7 +212,7 @@
     <p class="cost"><b>대가</b> — 사용자는 "이미 가입된 이메일" 대신 500 오류를 봐요. 유니크 제약이 <b>없으면</b> 중복 가입이 <span id="k1dup"></span>건 생겨요.</p>
   </figure>
   <figure>
-    <h3>낙관적 잠금 재시도</h3>
+    <h3>낙관적 락 재시도</h3>
     <p class="sub">버전 충돌 → 레플리카에서 다시 읽고 재시도</p>
     <div class="result"><div><strong id="k2v"></strong>3번 재시도해도 실패 <span class="tag real">실측</span></div></div>
     <p class="cost"><b>대가</b> — 레플리카는 계속 같은 옛 버전을 줘요. 원본에서 다시 읽어야 성공해요.</p>
@@ -296,7 +296,7 @@ SELECT WAIT_FOR_EXECUTED_GTID_SET('서버UUID:번호', 1);  -- 0 이면 적용�
     <h3>적용 스레드 멈춤</h3>
     <p class="sub">받기는 하지만 반영은 안 해요</p>
     <div class="result"><div><strong id="s2v"></strong>옛 값 · 커밋은 정상 <span class="tag real">실측</span></div></div>
-    <p class="cost">레플리카는 매번 "받았어요"라고 답했어요. 보장하는 건 <b>내구성</b>(원본이 죽어도 어딘가 있음)이지 최신성이 아니에요.</p>
+    <p class="cost">레플리카는 매번 "받았어요"라고 답했어요. 보장하는 건 <b>내구성</b>(지속성이라고도 해요. 원본이 죽어도 어딘가 있음)이지 최신성이 아니에요.</p>
   </figure>
   <figure>
     <h3>받는 스레드 멈춤</h3>
