@@ -79,23 +79,23 @@
 <h3><span class="step">질문</span></h3>
 <p><b>CLOCK</b>은 SIEVE와 한 군데 달라요. 살린 객체를 제자리에 두지 않고 head로 <b>다시 넣어요</b>. s = 1.0, 크기 1%에서 CLOCK은 LRU보다 미스를 몇 % 줄일까요? (SIEVE는 18%)</p>
 <div class="choices" id="p2">
-  <button data-v="2">약 2% — 제자리에 두는 게 거의 전부예요</button>
-  <button data-v="10">약 10% — 절반쯤</button>
-  <button data-v="18">약 18% — 거의 같아요</button>
+  <button data-v="2">약 2%</button>
+  <button data-v="10">약 10%</button>
+  <button data-v="18">약 18%</button>
 </div>
 <p class="readout" id="p2n">하나를 골라 두면, 실제 결과를 보여 드려요.</p>
 <div class="reveal" id="r2">
   <div class="kicker">LRU 대비 미스 감소, s = 1.0 · 크기 1% <span class="tag real">실측 · seed 3개 중앙값</span></div>
   <div class="big">CLOCK <span class="wait">2.3%</span> · SIEVE <span class="ok">18.0%</span></div>
   <p data-verdict></p>
+  <figure>
+    <div class="seg" id="seg2s"><button data-v="0.6">s = 0.6</button><button data-v="0.8">0.8</button><button data-v="1.0" aria-pressed="true">1.0</button><button data-v="1.2">1.2</button></div>
+    <div class="seg" id="seg2z"><button data-v="0.1%">크기 0.1%</button><button data-v="1%" aria-pressed="true">1%</button><button data-v="10%">10%</button></div>
+    <div id="bars2"></div>
+    <figcaption>미스 비율(낮을수록 좋아요) <span class="tag real">실측 · 시뮬레이션 · seed 3개 중앙값</span></figcaption>
+  </figure>
+  <p id="t2text"></p>
 </div>
-<figure>
-  <div class="seg" id="seg2s"><button data-v="0.6">s = 0.6</button><button data-v="0.8">0.8</button><button data-v="1.0" aria-pressed="true">1.0</button><button data-v="1.2">1.2</button></div>
-  <div class="seg" id="seg2z"><button data-v="0.1%">크기 0.1%</button><button data-v="1%" aria-pressed="true">1%</button><button data-v="10%">10%</button></div>
-  <div id="bars2"></div>
-  <figcaption>미스 비율(낮을수록 좋아요) <span class="tag real">실측 · 시뮬레이션 · seed 3개 중앙값</span></figcaption>
-</figure>
-<p id="t2text"></p>
 
 <!-- 3장 -->
 <h2 id="hand" data-short="hand"><span class="step">3장</span>hand는 거의 언제나 head 바로 앞에 있어요</h2>
