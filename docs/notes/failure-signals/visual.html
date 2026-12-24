@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>실패는 어떻게 위로 올라가나 — 예외 · 실패 신호 · 트랜잭션 경계</title>
+<link rel="stylesheet" href="../../visual-kit/kit.css">
+<style>
+  /* 이 페이지 고유: 테이블 다섯 칸 줄, 상품 다섯 칸 줄 */
+  .fs-row { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+  .fs-cell { border: 1px solid var(--line); border-radius: var(--r-in); text-align: center; padding: 6px 2px; }
+  .fs-cell small { display: block; color: var(--muted); }
+  .fs-cell b { display: block; }
+  .fs-cell.on { border-color: var(--ok); }
+  .fs-cell.on b { color: var(--ok); }
+  .fs-cell.off b { color: var(--quiet); }
+  .fs-cell.half { border-color: var(--wait); }
+  .fs-cell.half b { color: var(--wait); }
+  .fs-cell.fail { border-color: var(--bad); }
+  .fs-cell.fail b { color: var(--bad); }
+</style>
+</head>
+<body>
+<main>
+
+<header class="cover">
+  <h1>실패는 어떻게 위로 올라가나<br>예외 · 실패 신호 · 트랜잭션 경계</h1>
+  <p class="lede"><code>@Transactional</code> 통합 저장 메서드가 서비스 다섯을 불러요. 서비스마다 실패를 알리는 방식이 달라요. 예외를 그대로 올리거나, <code>false</code>를 돌려주거나, 행 수를 보거나요. "실패하면 롤백되겠지"가 어디서 깨지는지 MyBatis로 직접 돌려 봐요.</p>
+  <nav class="chips" data-auto></nav>
+  <p class="readtime" data-readtime></p>
+  <p class="small muted">모든 결과는 MacBook Pro 2018에서 H2와 MySQL 8.0으로 한 번씩 돌렸고, 이 실험의 실패(중복 키 · 빈 값 · 없는 쿠폰)에서는 두 DB가 같았어요. MySQL에서 네 번 돌려도 글자 하나 다르지 않았어요. 시간을 재는 실험이 아니라서 흔들릴 곳이 없어요. PostgreSQL은 결과가 달라서 3장과 6장에 따로 적었어요.</p>
+</header>
+
+<h2 id="setup" data-short="상황"><span class="step">먼저</span>서비스 다섯, 실패 처리는 제각각이에요</h2>
+<p>주문서 하나를 테이블 다섯에 나눠 저장해요. 통합 메서드는 다섯을 차례로 부르고, <b>돌려받은 값은 보지 않아요</b>. 고치기 전 코드가 흔히 그렇듯이요.</p>
+<table>
+  <thead><tr><th>서비스</th><th>실패하면</th></tr></thead>
+  <tbody>
+    <tr><td><b>주문</b></td><td>아무것도 안 해요. 예외가 그대로 올라가요</td></tr>
+    <tr><td><b>상품</b> (List, for 문)</td><td>안 잡거나, 반복문 안 · 밖에서 잡아요</td></tr>
+    <tr><td><b>배송지</b></td><td>메서드에 <code>throws Exception</code></td></tr>
+    <tr><td><b>포인트</b></td><td><code>try-catch</code> 하고 <code>false</code></td></tr>
+    <tr><td><b>쿠폰</b></td><td>바뀐 행 수가 0이면 <code>false</code></td></tr>
+  </tbody>
+</table>
+<p class="small muted">실패는 데이터로 일으켜요. 같은 키를 미리 넣어 두면 중복 키, 없는 쿠폰을 주면 0행이에요. 트랜잭션이 처음이면 <a href="../transactions/study.md">트랜잭션 학습판</a> 장면 3 ~ 5, 예외가 처음이면 <a href="../basics/08-exceptions.md">기초 08</a>을 먼저 봐요. <a href="concept.md#2-상황--통합-저장-하나-서비스-다섯-실패-처리-일곱-가지">노트 2절</a></p>
+
+<!-- 1장 -->
+<h2 id="map" data-short="실패 신호 지도"><span class="step">1장</span>서비스 하나가 실패하면, 전부 롤백될까요?</h2>
+<p>서비스 하나만 실패하게 해 두고 통합 메서드를 불렀어요. 실패를 다루는 방식은 일곱 가지예요.</p>
+<h3><span class="step">질문</span></h3>
+<p>일곱 경우 중 <b>전부 롤백</b>되는 건 몇 개일까요?</p>
+<div class="choices" id="p1">
+  <button data-v="7">일곱 다요 — <code>@Transactional</code>이니까요</button>
+  <button data-v="4">절반쯤이요</button>
+  <button data-v="2">두 개뿐이에요</button>
+</div>
+<p class="readout" id="p1n">하나를 골라 두면, 뒤에서 실제 결과와 비교해 드려요.</p>
+<div class="seg" id="seg1">
+  <button data-v="0" aria-pressed="true">대조군</button>
+  <button data-v="1">① 그대로</button>
+  <button data-v="2">② throws·중복</button>
+  <button data-v="3">③ throws·체크</button>
+  <button data-v="4">④ catch→false</button>
+  <button data-v="5">⑤ 0행→false</button>
+  <button data-v="6">⑥ 반복문 안</button>
+  <button data-v="7">⑦ 반복문 밖</button>
+</div>
+<figure>
+  <div class="fs-row" id="tables1"></div>
+  <div class="readout" id="tables1r"></div>
+  <figcaption>통합 메서드가 끝난 뒤 테이블마다 새로 생긴 행(쿠폰은 "쓴 것으로 바뀐 수"). 정상이면 1 · 3 · 1 · 1 · 1이에요. 실패했는데 커밋된 행은 노란색, 실패한 칸은 ×예요. <span class="tag real">실측 · H2 · MySQL 같음</span></figcaption>
+</figure>
+<div class="reveal" id="r1">
+  <div class="kicker">일곱 중 전부 롤백된 경우 <span class="tag real">실측</span></div>
+  <div class="big"><span class="bad">2</span> / 7</div>
+  <p data-verdict></p>
+</div>
+<p><b>코드가 롤백을 일으키는 길은 둘뿐이에요.</b> 트랜잭션 경계(<code>@Transactional</code> 메서드) 밖까지 나간 <b>언체크 예외</b>, 그리고 rollback-only 표시요. ①과 ②만 MyBatis의 <code>DuplicateKeyException</code>(언체크)이 그대로 나갔어요. <code>false</code> · 0 · 체크 예외 · 로그 한 줄은 트랜잭션에게 전부 "성공"이에요.</p>
+<p><b>③은 같은 <code>throws Exception</code> 메서드인데 커밋됐어요.</b> 서비스가 직접 <code>new Exception(…)</code>(체크 예외)을 던졌거든요. 롤백을 정하는 건 선언이 아니라 실제로 던진 예외의 타입이에요. 호출자는 예외를 받는데 DB에는 주문 · 상품 4행이 남아요.</p>
+<p><b>④ ~ ⑦은 예외가 아예 안 왔어요.</b> <code>false</code>와 0은 트랜잭션에게 "성공"이에요. 특히 ⑦은 <code>false</code>를 돌려줬지만 실패 앞의 A · B 두 행이 커밋됐어요. <code>catch</code>는 예외를 멈출 뿐, 이미 실행한 SQL을 되돌리지 않아요.</p>
+<details><summary><code>rollbackFor = Exception.class</code>를 달면</summary>
+  <p>③은 롤백으로 바뀌고, ④는 그대로 커밋이에요. <code>rollbackFor</code>는 "어떤 예외에서 롤백할까"를 바꾸는 설정이라, 예외가 오지 않으면 할 일이 없어요. <a href="concept.md#3-4-rollbackfor는-체크-예외만-고친다">노트 3-4절</a></p>
+</details>
+<p class="small muted"><b>참여</b> — 서비스 다섯에는 <code>@Transactional</code>이 없는데도 전부 통합 메서드의 트랜잭션 안이었어요. 트랜잭션은 스레드에 붙어 있어서, 같은 스레드의 mapper 호출은 같은 커넥션을 써요. 같은 서비스를 트랜잭션 없이 부르면 3번째 실패에도 앞의 2행이 남았어요. <a href="concept.md#4-참여--transactional이-없는-서비스도-같은-트랜잭션인가">노트 4절</a></p>
+
+<!-- 2장 -->
+<h2 id="catch" data-short="바깥 catch"><span class="step">2장</span>바깥에서 잡으면, 주문은 살아남을까요?</h2>
+<p>"상품 저장은 실패해도 주문은 살리자"며 통합 메서드가 상품 저장을 <code>try-catch</code>로 감쌌어요. 상품 3건 중 3번째가 중복이에요. 바꾼 건 <b>안쪽 서비스</b>뿐이에요.</p>
+<h3><span class="step">질문</span></h3>
+<p>안쪽 상품 서비스에 <code>@Transactional</code>을 <b>달면</b>, 주문 행은요?</p>
+<div class="choices" id="p2">
+  <button data-v="same">달기 전과 같아요</button>
+  <button data-v="all">주문까지 전부 롤백돼요</button>
+  <button data-v="items">상품만 롤백되고 주문은 남아요</button>
+</div>
+<p class="readout" id="p2n">하나를 골라 두면, 뒤에서 실제 결과와 비교해 드려요.</p>
+<div class="multiples">
+  <figure><h3>(a) 안쪽 어노테이션 없음</h3><p class="sub">예외를 던져요</p>
+    <div class="result"><div><strong class="ok">✓ 커밋</strong>주문 1 · 상품 2</div></div>
+    <p class="cost"><b>대가</b> — 상품이 반쪽만 들어간 주문이에요</p></figure>
+  <figure><h3>(b) 안쪽 <code>@Transactional</code></h3><p class="sub">예외를 던져요</p>
+    <div class="result"><div><strong class="bad">× 전부 롤백</strong>주문 0 · 상품 0</div></div>
+    <p class="cost"><b>대가</b> — 호출자는 <code>UnexpectedRollbackException</code>을 받아요</p></figure>
+  <figure><h3>(c) 안쪽 <code>@Transactional</code></h3><p class="sub">스스로 잡고 <code>false</code></p>
+    <div class="result"><div><strong class="ok">✓ 커밋</strong>주문 1 · 상품 2</div></div>
+    <p class="cost"><b>대가</b> — (a)와 같아요</p></figure>
+</div>
+<div class="reveal" id="r2">
+  <div class="kicker">(b) 안쪽에 어노테이션을 달면 <span class="tag real">실측</span></div>
+  <div class="big"><span class="bad">UnexpectedRollbackException</span></div>
+  <p data-verdict></p>
+</div>
+<p><b>rollback-only는 예외가 참여 중인 트랜잭션 경계를 빠져나갈 때 찍혀요.</b> 경계는 <code>@Transactional</code> 프록시(또는 <code>TransactionTemplate</code>)예요. 언체크 예외가 그 프록시를 <b>지나가는 순간</b> "참여 중인 트랜잭션이 실패했다"고 표시해요. 바깥이 잡아도 표시는 남고, 커밋하려는 순간 롤백돼요. mapper는 경계가 아니라서 예외를 바꿔 올려 줄 뿐 표시하지 않아요. 그래서 (a)와 (c)는 표시가 없고 커밋돼요.</p>
+<p>두 경우를 더 돌려 봤어요. <span class="tag real">실측</span></p>
+<ul>
+  <li><b>(d) 안쪽 <code>@Transactional</code>이 체크 예외(<code>new Exception</code>)를 던지면</b> — 주문 1 · 상품 2로 <b>커밋</b>돼요. 체크 예외는 기본 롤백 규칙에 안 걸려서 프록시를 지나가도 표시가 안 찍혀요.</li>
+  <li><b>(e) (c)의 <code>false</code>를 보고 바깥이 <code>setRollbackOnly()</code>를 부르고 정상으로 끝나면</b> — 주문 0 · 상품 0인데 호출자는 <b>정상 반환</b>을 받아요. 예외 없이 조용히 롤백돼요. "주문 완료"라고 응답했는데 주문이 없는 버그가 돼요. 실패를 알리려면 예외를 던져요.</li>
+</ul>
+<p>같은 바깥 코드가 <b>안쪽 어노테이션 하나</b>에 따라 뒤집혀요. 부분 실패를 정말 허용하려면 경계를 명시적으로 나눠요(<code>REQUIRES_NEW</code>는 커넥션을 하나 더 쓰고, <code>NESTED</code>는 저장점을 써요). <a href="concept.md#5-바깥에서-catch하면--안쪽의-transactional이-가른다">노트 5절</a> · <a href="../transactions/concept.md#10-1-required-안쪽이-실패했는데-바깥이-catch하면--unexpectedrollbackexception">트랜잭션 10-1(JPA판)</a></p>
+
+<!-- 3장 -->
+<h2 id="loop" data-short="반복문 중간 실패"><span class="step">3장</span>5건 중 3번째가 실패하면, 몇 행이 남을까요?</h2>
+<p>트랜잭션 하나 안에서 상품 A · B · A · C · D를 for 문으로 저장해요. 3번째 A가 중복이에요. 실패를 잡는 곳과 DB를 바꿔 봐요.</p>
+<div class="seg" id="seg3s">
+  <button data-v="none" aria-pressed="true">안 잡음</button>
+  <button data-v="each">반복문 안에서 잡고 계속</button>
+  <button data-v="all">반복문 밖에서 잡고 false</button>
+</div>
+<div class="seg" id="seg3d">
+  <button data-v="my" aria-pressed="true">MySQL · H2</button>
+  <button data-v="pg">PostgreSQL</button>
+  <button data-v="pga">PostgreSQL + autosave</button>
+</div>
+<figure>
+  <div class="fs-row" id="items3"></div>
+  <div class="readout" id="items3r"></div>
+  <figcaption>✓ 커밋된 행, × 실패한 문장, – 남지 않은 행. 세 DB 모두 같은 Java 코드로 돌렸어요(PostgreSQL은 드라이버 pgjdbc 42.7.11). <span class="tag real">실측</span></figcaption>
+</figure>
+<p><b>어디서 잡느냐가 남는 행을 정해요.</b> 반복문 안이면 실패 한 건만 빼고 4행, 밖이면 실패 <b>앞</b>까지 2행이에요. 밖에서 잡으면 <code>false</code>라서 "아무것도 안 들어갔겠지"로 읽히기 쉬운데, 실제로는 A · B가 남아요.</p>
+<p><b>PostgreSQL에서는 "잡고 계속"이 통하지 않아요.</b> 한 문장이 실패하면 트랜잭션 전체가 실패 상태가 돼요. 다음 문장은 전부 거부되고, <code>COMMIT</code>을 보내면 서버가 <code>ROLLBACK</code>이라고 답해요. MySQL · H2는 실패한 문장만 취소하고 계속해요. 같은 Java 코드가 DB에 따라 4행과 0행으로 갈려요. 더 무서운 건 <b>호출자가 받은 값</b>이에요. 반복문 안에서 잡은 코드는 <code>true</code>를, 밖에서 잡은 코드는 <code>false</code>를 받고, <code>commit()</code>도 예외 없이 돌아왔어요. 행은 0이에요.</p>
+<pre class="err">INSERT INTO t VALUES (2);
+ERROR:  current transaction is aborted, commands ignored until end of transaction block
+COMMIT;
+<mark>ROLLBACK</mark></pre>
+<p class="small muted">PostgreSQL에서 한 건만 건너뛰려면 실패할 문장 앞에 저장점(<code>SAVEPOINT</code>)을 찍고 실패하면 거기로 되돌려요. 같은 순서로 2행이 남았어요. Spring에서는 <code>NESTED</code> 전파가 이걸 써요(MyBatis에서는 되고, JPA에서는 안 돼요). 드라이버 설정 <code>autosave=always</code>는 문장마다 저장점을 찍어서, 위 그림처럼 MySQL과 같아져요. <a href="concept.md#6-list-저장-중간에-실패하면--그리고-postgresql">노트 6절</a></p>
+
+<!-- 4장 -->
+<h2 id="zero" data-short="반환값"><span class="step">4장</span>insert가 실패하면, mapper는 0을 돌려줄까요?</h2>
+<p>"행 수가 0이면 실패"로 판단하는 코드가 많아요. 같은 mapper를 여러 상황에서 불러 숫자를 찍었어요.</p>
+<h3><span class="step">질문</span></h3>
+<p>이미 있는 키로 <code>INSERT</code>하면 mapper가 돌려주는 값은요?</p>
+<div class="choices" id="p4">
+  <button data-v="0">0</button>
+  <button data-v="-1">-1</button>
+  <button data-v="ex">숫자가 아니라 예외가 나요</button>
+</div>
+<p class="readout" id="p4n">하나를 골라 두면, 뒤에서 실제 결과와 비교해 드려요.</p>
+<div class="reveal" id="r4">
+  <div class="kicker">중복 키 INSERT의 결과 <span class="tag real">실측</span></div>
+  <div class="big"><span class="bad">DuplicateKeyException</span></div>
+  <p data-verdict></p>
+</div>
+<p><b>0은 "실패"가 아니라 "조건에 맞는 행 없음"이에요.</b> 평범한 INSERT는 1 아니면 예외라서, <code>if (insert(…) == 0)</code>은 절대 실행되지 않는 줄이에요. 0은 없는 행을 UPDATE하거나 <code>INSERT … WHERE NOT EXISTS</code>가 건너뛸 때 나와요. 그리고 같은 값으로 UPDATE하면 MySQL 기본 설정은 1, <code>useAffectedRows=true</code>면 0이에요. 숫자가 접속 문자열 하나로 바뀌어요.</p>
+<details><summary>여덟 가지 상황의 반환값 표</summary>
+  <table id="t4"></table>
+  <p class="small muted">위의 여섯 줄은 쿠폰 WELCOME(used=0) 하나가 있는 상태에서 위에서부터 차례로 불렀어요. <code>useAffectedRows</code> 줄은 같은 UPDATE를 접속 설정만 바꿔 JDBC로, BATCH 줄은 상품 insert로 따로 쟀어요. <span class="tag real">실측 · MySQL</span></p>
+</details>
+<p class="small muted"><b>BATCH 실행기</b>는 더 달라요. 반환값이 <code>-2147482646</code>("아직 안 보냈다")이고, 중복이 있어도 insert 줄에서는 예외가 안 나요. 모아 둔 SQL은 다음 flush 때 한꺼번에 가요. 메서드 안에서 flush하지 않으면 그게 커밋 직전이라, 예외가 트랜잭션 매니저의 <code>commit</code> 안에서 터지고 스택에 서비스 메서드가 없어요. 메서드 끝에서 <code>flushStatements()</code>를 부르면 그 줄에서 터졌어요. <a href="concept.md#7-mapper-반환값을-믿을-수-있나">노트 7절</a></p>
+
+<!-- 5장 -->
+<h2 id="where" data-short="어디서"><span class="step">5장</span>로그만 보고 어디서 실패했는지 알 수 있을까요?</h2>
+<p>상품 5건 중 3번째가 중복인 실패 하나를 네 가지로 다뤘어요. 남는 로그를 비교해요.</p>
+<div class="seg" id="seg5">
+  <button data-v="a" aria-pressed="true">ⓐ catch → false</button>
+  <button data-v="b">ⓑ 메시지만 로그</button>
+  <button data-v="c">ⓒ 그대로 던짐</button>
+  <button data-v="d">ⓓ 감싸 던짐</button>
+</div>
+<figure>
+  <pre id="log5"></pre>
+  <div class="readout" id="log5r"></div>
+  <figcaption>로그 원문을 줄여 옮겼어요(…가 줄인 곳). 실험은 실제 로거 대신 출력으로 흉내 냈고, 실제 로그에는 프레임워크 줄이 수십 줄 더 있어요. <span class="tag real">실측 · MySQL</span></figcaption>
+</figure>
+<p><b>MyBatis는 mapper 이름과 SQL을 공짜로 붙여 줘요.</b> 그래서 메시지만 찍어도(ⓑ) 어느 mapper인지는 보여요. ⓑ의 진짜 문제는 정보가 아니라 <b>삼켰다</b>는 거예요. 롤백이 안 되고, 어느 서비스의 어느 줄에서 불렀는지도 안 남아요.</p>
+<p><b>"몇 번째 무엇"은 반복문을 도는 코드만 알아요.</b> DB는 키 값만 알거든요. 그래서 ⓓ처럼 감쌀 때 순번과 상품 코드를 붙이고, 원래 예외를 cause로 넘겨요. 개인정보는 넣지 않아요. DB 오류 메시지에도 키 값이 들어가니(<code>Duplicate entry '1-A'</code>), 키가 이메일 같은 값이면 로그 한 줄로 새요.</p>
+<p><b>로그는 한 번만 남겨요.</b> 던지면 경계에서 한 번, 삼키면 그 자리에서 예외 객체(<code>e</code>)를 통째로요. <code>-Inline</code>이나 "while setting parameters" 같은 문구에 끌려가지 말고 <code>Cause:</code> 줄을 먼저 봐요.</p>
+<details><summary>트랜잭션 로그를 켰는데 아무것도 안 나와요</summary>
+  <p><code>org.springframework.transaction=DEBUG</code>로는 한 줄도 안 나왔어요. 로거 이름이 실제 매니저 클래스라서, Spring Boot가 만든 매니저면 <code>org.springframework.jdbc.support.JdbcTransactionManager</code>예요(직접 <code>DataSourceTransactionManager</code> 빈을 만들었다면 그 이름). 이걸 켜고 <code>transaction.interceptor</code>를 TRACE로 두면, 2장 (b)가 이렇게 보여요(줄여 옮겼어요).</p>
+  <ol class="log">
+    <li data-k="quiet">Creating new transaction with name [CatchingFacade.tx]</li>
+    <li data-k="c1">Participating in existing transaction</li>
+    <li data-k="c1">Completing transaction for [TxItemService.saveAll] after exception: DuplicateKeyException</li>
+    <li data-k="bad" class="hl">Participating transaction failed - marking existing transaction as rollback-only</li>
+    <li data-k="quiet">(바깥이 잡고 정상 종료)</li>
+    <li data-k="bad" class="hl">Global transaction is marked as rollback-only but transactional code requested commit</li>
+    <li data-k="bad">Rolling back JDBC transaction</li>
+  </ol>
+  <p class="small muted"><a href="concept.md#8-2-트랜잭션-로그--로거-이름-함정">노트 8-2절</a></p>
+</details>
+
+<!-- 6장 -->
+<h2 id="fix" data-short="고치기"><span class="step">6장</span>통합 메서드만 고치면 될까요?</h2>
+<p>서비스는 남이 만든 거라 그대로 두고, <b>통합 메서드에서 신호를 하나로 번역</b>해요. 예외는 단계 이름을 붙여 감싸고(cause 유지), <code>false</code>는 예외로 바꿔요. 실패는 언제나 언체크 예외 하나로 나가요.</p>
+<pre>step("배송지", () -> delivery.save(o.id(), o.addr()));  // 예외 → 감싸기
+require("포인트", () -> points.save(o.id(), o.point())); // false → 예외</pre>
+<p class="small muted"><code>require</code>도 람다를 받아요. 값(<code>points.save(…)</code>)을 그대로 받게 짜면, 그 서비스가 던진 예외는 <code>require</code>의 <code>try</code>에 들어가기 전에 터져서 단계 이름 없이 나가요. 이 노트의 첫 초안이 그랬고, 검토에서 실험(⑧)으로 잡혔어요.</p>
+<p>단, 이건 <b>"전부 아니면 전무"가 요구일 때</b>의 고치기예요. 서비스의 <code>false</code>가 일부러 넣은 선택 단계였다면 예외로 바꾸는 순간 업무 동작이 바뀌어요. 바꾸기 전에 의도부터 확인해요.</p>
+<div class="seg" id="seg6">
+  <button data-v="before" aria-pressed="true">고치기 전</button>
+  <button data-v="after">고친 뒤</button>
+</div>
+<figure>
+  <div id="bars6"></div>
+  <figcaption>일곱 경우마다 커밋된 행 수(다섯 테이블 합). 0이면 전부 롤백이에요. <span class="tag real">실측</span></figcaption>
+</figure>
+<div class="reveal" id="r6">
+  <div class="kicker">고친 뒤 전부 롤백된 경우 <span class="tag real">실측</span></div>
+  <div class="big"><span class="ok">6</span> / 7</div>
+  <p>⑥만 그대로예요. 상품 서비스가 반복문 안에서 실패를 삼키고 <code>true</code>를 돌려줬거든요. 통합 메서드가 받은 신호는 "성공" 하나뿐이라 번역할 게 없어요. PostgreSQL에서는 더 나빠요. 다음 단계(배송지)의 SQL이 "트랜잭션이 이미 실패했다"로 거부돼서, <b>"배송지 단계 실패"라는 틀린 이름</b>으로 롤백됐어요. 진짜 원인(상품 중복 키)은 원인 사슬 맨 아래에 있었어요.</p>
+</div>
+<p><b>삼킨 실패는 바깥에서 못 고쳐요.</b> 그 서비스를 고쳐야 해요. 한 건이라도 실패하면 무효라면 잡아서 순번을 붙여 다시 던지고, 정말 "되는 것만 저장"이 요구라면 실패 목록을 반환값으로 드러내요. 그리고 통합 메서드가 그 결과를 반드시 봐요. <a href="concept.md#9-고치기--통합-메서드에서-실패-신호를-하나로">노트 9절</a></p>
+
+<!-- 정리 -->
+<h2 id="end" data-short="정리"><span class="step">정리</span>세 줄로</h2>
+<ul class="take">
+  <li><b>코드가 롤백을 일으키는 길은 둘뿐이에요.</b> 경계 밖까지 나간 언체크 예외, rollback-only 표시요. <code>false</code> · 0 · 체크 예외 · 로그 한 줄은 전부 "성공"이에요. 그리고 <code>setRollbackOnly()</code>만 하면 호출자는 성공으로 알아요.</li>
+  <li><b><code>catch</code>는 SQL을 되돌리지 않아요.</b> 실패 앞까지 저장한 건 롤백만 되돌려요. 그리고 "잡고 계속"은 PostgreSQL 기본 설정에서 통하지 않고, 호출자는 그걸 모른 채 정상 반환을 받아요.</li>
+  <li><b>신호는 통합 메서드에서 하나로 모아요.</b> 단계 이름 + cause를 담은 언체크 예외 하나로요. 단, 서비스 안에서 삼킨 실패는 서비스를 고쳐야 해요.</li>
+</ul>
+<details><summary>그림이 보여 주는 것과 안 보여 주는 것</summary>
+  <p>결론에 쓰는 숫자는 <span class="tag real">실측</span> 표시가 붙은 것뿐이에요.</p>
+  <ul>
+    <li><b>모든 장</b> — 실험용으로 만든 테이블 다섯과 서비스 다섯이에요. 실제 코드의 모양을 흉내 냈지만 실제 코드는 아니에요.</li>
+    <li><b>3장 · 6장</b> — PostgreSQL은 pgjdbc 42.7.11 한 버전으로만 돌렸어요. 실패 상태의 <code>commit()</code>이 예외 없이 돌아온 건 이 버전 · 기본 설정의 결과예요. <code>autosave</code>의 비용은 재지 않았어요.</li>
+    <li><b>5장</b> — 로그는 실제 로거 대신 출력으로 흉내 냈고, 스택 트레이스는 실험 패키지 줄만 남겼어요. 화면의 로그는 원문을 줄인 것이에요.</li>
+  </ul>
+</details>
+<details><summary>실험 환경 · 출처</summary>
+  <p>MacBook Pro 2018 (Intel i5-8259U, RAM 8GB, macOS 15) · Docker(OrbStack) · MySQL 8.0.46 · PostgreSQL 16.14 · Spring Boot 3.5.15 · MyBatis 3.5.19 · mybatis-spring 3.0.5 · H2 2.3.232 · Connector/J 9.7.0 · pgjdbc 42.7.11 · JDK 21. 측정일 2026-12-23. 모든 시나리오를 H2 · MySQL에서 한 번씩, <code>signals</code>는 MySQL에서 네 번 돌렸어요. PostgreSQL은 <code>signals</code> · <code>catch</code> · <code>loop</code> · <code>fix</code> · <code>where</code>를 기본 설정과 <code>autosave=always</code>로 한 번씩 돌렸어요.</p>
+</details>
+<div class="links"><a class="chip" href="concept.md">노트 본문 (concept)</a><a class="chip" href="runbook.md">실험 따라 하기 (runbook)</a></div>
+</main>
+<script src="../../visual-kit/kit.js"></script>
+<script>
+'use strict';
+// -- 실측 (concept.md 3 · 6 · 7 · 8 · 9절, runbook.md 원본 출력) --
+const M = {
+  tables: ['주문', '상품', '배송지', '포인트', '쿠폰'],
+  normal: [1, 3, 1, 1, 1],
+  // 노트 3절 signals: [이름, 실패 지점, 새 행 5개, 호출자가 받은 것]
+  signals: [
+    ['대조군', '실패 없음', [1, 3, 1, 1, 1], '정상 반환'],
+    ['① 그대로 던짐', '주문 중복 키', [0, 0, 0, 0, 0], 'DuplicateKeyException'],
+    ['② throws Exception', '배송지 중복 키', [0, 0, 0, 0, 0], 'DuplicateKeyException'],
+    ['③ throws Exception', '배송지 빈 값 → new Exception', [1, 3, 0, 0, 0], 'Exception (체크)'],
+    ['④ catch → false', '포인트 중복 키', [1, 3, 1, 0, 1], '정상 반환'],
+    ['⑤ 0행 → false', '없는 쿠폰', [1, 3, 1, 1, 0], '정상 반환'],
+    ['⑥ 반복문 안 catch', '상품 3번째 중복', [1, 2, 1, 1, 1], '정상 반환'],
+    ['⑦ 반복문 밖 catch', '상품 3번째 중복', [1, 2, 1, 1, 1], '정상 반환'],
+  ],
+  failAt: [-1, 0, 2, 2, 3, 4, 1, 1],   // 실패한 서비스 칸
+  // 노트 9절 fix: 커밋된 행 합
+  fixed: [7, 0, 0, 0, 0, 0, 6, 0],
+  // 노트 6절: 상품 A B A C D, 상태 ok · fail · gone
+  loop: {
+    none: { my: ['gone', 'gone', 'fail', 'gone', 'gone'], text: '예외, 롤백 — 남은 행 0' },
+    each: { my: ['ok', 'ok', 'fail', 'ok', 'ok'], text: 'true, 커밋 — 남은 행 4' },
+    all: { my: ['ok', 'ok', 'fail', 'gone', 'gone'], text: 'false, 커밋 — 남은 행 2 (C · D는 시도도 안 함)' },
+  },
+  // 노트 6-3: PostgreSQL 기본 설정. autosave=always 는 MySQL 과 같았다
+  loopPg: {
+    none: { cells: ['gone', 'gone', 'fail', 'gone', 'gone'], text: '예외, 롤백 — 남은 행 0' },
+    each: { cells: ['gone', 'gone', 'fail', 'fail', 'fail'], text: 'true, 커밋 예외 없음 — 남은 행 0 (C · D도 거부, COMMIT은 ROLLBACK)' },
+    all: { cells: ['gone', 'gone', 'fail', 'gone', 'gone'], text: 'false, 커밋 예외 없음 — 남은 행 0 (COMMIT은 ROLLBACK)' },
+  },
+  // 노트 7절 zero (MySQL)
+  zero: [
+    ['INSERT 새 코드', '1'],
+    ['INSERT 이미 있는 코드', 'DuplicateKeyException'],
+    ['INSERT … WHERE NOT EXISTS (이미 있음)', '0'],
+    ['UPDATE 없는 코드', '0'],
+    ['UPDATE used 0 → 1', '1'],
+    ['UPDATE used 1 → 1 (같은 값, 기본 설정)', '1'],
+    ['UPDATE 같은 값, useAffectedRows=true', '0'],
+    ['BATCH 실행기 insert', '-2147482646'],
+  ],
+  // 노트 8-1절 trace (MySQL), 줄인 원문
+  logs: {
+    a: ['(로그 없음. 서비스는 false 를 돌려주고, 경계까지 예외가 안 왔어요)'],
+    b: ['[서비스 로그] ### Error updating database.  Cause: …',
+        "  Duplicate entry '1-A' for key 'order_item.PRIMARY'",
+        '### The error may involve …ItemMapper.insert-Inline',
+        '### SQL: INSERT INTO order_item (order_id, sku) VALUES (?, ?)',
+        '(경계까지 예외가 안 왔어요. 롤백도 안 돼요)'],
+    c: ['[경계 로그] DuplicateKeyException:',
+        "  ### … Duplicate entry '1-A' …",
+        '  ### The error may involve …ItemMapper.insert-Inline',
+        '  ### SQL: INSERT INTO order_item (order_id, sku) VALUES (?, ?)',
+        '    at …TraceLab.saveWith(TraceLab.java:73)',
+        'Caused by: SQLIntegrityConstraintViolationException: Duplicate entry …'],
+    d: ['[경계 로그] OrderSaveException: 상품 단계 실패: 3번째 sku=A',
+        '    at …TraceLab.saveWith(TraceLab.java:84)',
+        'Caused by: DuplicateKeyException:',
+        '  ### The error may involve …ItemMapper.insert-Inline',
+        '  ### SQL: INSERT INTO order_item (order_id, sku) VALUES (?, ?)',
+        'Caused by: SQLIntegrityConstraintViolationException: Duplicate entry …'],
+  },
+  logNote: {
+    a: '무엇이 · 어디서 · 몇 번째 — 셋 다 없어요. 롤백도 안 돼요.',
+    b: 'mapper · SQL · 키 값은 있어요. 코드 줄과 순번은 없고, 롤백이 안 돼요.',
+    c: 'mapper · SQL · 코드 줄이 있어요. 순번은 없어요. 롤백돼요.',
+    d: '단계 · 순번 · 상품 코드 · mapper · SQL · 코드 줄이 다 있어요. 롤백돼요.',
+  },
+};
+const $ = Kit.$;
+const $$ = Kit.$$;
+const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+
+// ---------- 1장 ----------
+function show1(i) {
+  const [name, where, rows, caller] = M.signals[i];
+  $('#tables1').innerHTML = rows.map((n, k) => {
+    const sum0 = rows.reduce((a, b) => a + b, 0);
+    const kept = i > 0 && sum0 > 0 ? 'half' : 'on';   // 실패했는데 남은 행은 대기색
+    const cls = k === M.failAt[i] ? 'fail' : (n > 0 ? kept : 'off');
+    const mark = n > 0 ? '✓' : (k === M.failAt[i] ? '×' : '–');
+    return `<div class="fs-cell ${cls}"><small>${M.tables[k]}</small><b>${mark} ${n}</b></div>`;
+  }).join('');
+  const sum = rows.reduce((a, b) => a + b, 0);
+  const verdict = i === 0 ? '정상' : (sum === 0 ? '<span class="bad">전부 롤백</span>' : `<span class="wait">반쪽 커밋 (${sum}행)</span>`);
+  $('#tables1r').innerHTML = `${name} · ${where} → ${verdict} · 호출자: <code>${caller}</code>`;
+}
+Kit.seg('#seg1', { onChange(v) { show1(Number(v)); } });
+show1(0);
+const q1 = Kit.predict('#p1', { answer: '2', note: '#p1n', picked: '좋아요. 결과를 열어 볼게요.' });
+$$('#p1 button').forEach((b) => b.addEventListener('click', () => q1.reveal('#r1', '①과 ②만 전부 롤백됐어요. 위의 버튼으로 일곱 경우를 하나씩 눌러 보세요.')));
+
+// ---------- 2장 ----------
+const q2 = Kit.predict('#p2', { answer: 'all', note: '#p2n', picked: '좋아요. 결과를 열어 볼게요.' });
+$$('#p2 button').forEach((b) => b.addEventListener('click', () => q2.reveal('#r2', '주문까지 0행이에요. 바깥은 예외를 잡고 정상으로 끝났는데, 커밋하려는 순간 롤백되고 이 예외를 받았어요.')));
+
+// ---------- 3장 ----------
+let style3 = 'none';
+let db3 = 'my';
+function show3() {
+  const L = M.loop[style3];
+  let cells = L.my;
+  let text = L.text;
+  if (db3 === 'pg') {
+    cells = M.loopPg[style3].cells;
+    text = M.loopPg[style3].text;
+  } else if (db3 === 'pga') {
+    text += ' (MySQL과 같아요)';
+  }
+  const sku = ['A', 'B', 'A', 'C', 'D'];
+  $('#items3').innerHTML = cells.map((c, k) => {
+    const cls = c === 'ok' ? 'on' : (c === 'fail' ? 'fail' : 'off');
+    const mark = c === 'ok' ? '✓' : (c === 'fail' ? '×' : '–');
+    return `<div class="fs-cell ${cls}"><small>${k + 1}번째</small><b>${mark} ${sku[k]}</b></div>`;
+  }).join('');
+  $('#items3r').textContent = text;
+}
+Kit.seg('#seg3s', { onChange(v) { style3 = v; show3(); } });
+Kit.seg('#seg3d', { onChange(v) { db3 = v; show3(); } });
+show3();
+
+// ---------- 4장 ----------
+const q4 = Kit.predict('#p4', { answer: 'ex', note: '#p4n', picked: '좋아요. 결과를 열어 볼게요.' });
+$$('#p4 button').forEach((b) => b.addEventListener('click', () => q4.reveal('#r4', 'INSERT 실패는 숫자로 오지 않아요. 반환값을 확인하는 줄에 오기 전에 예외가 지나가요.')));
+$('#t4').innerHTML = '<thead><tr><th>상황</th><th class="r">반환값</th></tr></thead><tbody>'
+  + M.zero.map(([a, b]) => `<tr><td>${a}</td><td class="r"><code>${b}</code></td></tr>`).join('') + '</tbody>';
+
+// ---------- 5장 ----------
+function show5(k) {
+  $('#log5').innerHTML = M.logs[k].map(esc).join('\n');
+  $('#log5r').textContent = M.logNote[k];
+}
+Kit.seg('#seg5', { onChange(v) { show5(v); } });
+show5('a');
+
+// ---------- 6장 ----------
+function rows6(which) {
+  return M.signals.map(([name], i) => {
+    const v = which === 'after' ? M.fixed[i] : M.signals[i][2].reduce((a, b) => a + b, 0);
+    const color = i === 0 ? 'c1' : (v === 0 ? 'ok' : 'bad');
+    return { label: name, value: v, color, text: i === 0 ? `${v}행 (정상)` : (v === 0 ? '0 · 롤백' : `${v}행 커밋`), hl: i === 6 };
+  });
+}
+const bars6 = Kit.bars('#bars6', rows6('before'), { max: 7 });
+Kit.seg('#seg6', { onChange(v) { bars6.update(rows6(v)); if (v === 'after') Kit.reveal('#r6'); } });
+</script>
+</body>
+</html>

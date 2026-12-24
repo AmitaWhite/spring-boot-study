@@ -1,7 +1,7 @@
 # 용어집
 
 이 레포의 노트에 나오는 용어를 한 줄로 풀고, 어디서 자세히 설명하는지 연결해 둔다.
-"자세히" 칸의 `01`~`07`은 [기초 개념](README.md) 문서 번호다.
+"자세히" 칸의 `01`~`08`은 [기초 개념](README.md) 문서 번호다.
 
 > 찾는 법: 브라우저 · 에디터에서 `Ctrl+F`(Mac은 `Cmd+F`)로 용어를 검색한다.
 
@@ -26,6 +26,7 @@
 - [컨테이너 JVM](#컨테이너-jvm)
 - [캐시](#캐시)
 - [DDL](#ddl)
+- [예외 · 실패 신호](#예외--실패-신호)
 
 ## 컴퓨터 · 운영체제
 
@@ -537,3 +538,25 @@ PK가 행을 디스크 어디에 두는지, 그리고 그 쓰기가 디스크에
 | expand/contract                | 스키마를 늘리고(새 열) → 옮기고 → 줄이는(옛 열 삭제) 순서로 나눠, 배포 중 옛 · 새 버전이 모두 돌게 하는 방법                        | [DDL 5-4](../ddl/concept.md#5-4-expandcontract--memo를-note로-일곱-단계)                                                                    |
 | 백필 (backfill)                | 새 열 · 새 테이블에 옛 데이터를 채우는 일. PK 범위로 나눠 한다                                                                      | [DDL 6](../ddl/concept.md#6-새-열-채우기--update-한-번이-읽기까지-세운다)                                                                   |
 | 마이그레이션                   | 스키마 변경을 파일로 적어 차례로 적용하는 것. Flyway · Liquibase 같은 도구가 있다                                                   | [DDL 9-1](../ddl/concept.md#9-1-운영-db에-alter를-걸기-전에)                                                                                |
+
+## 예외 · 실패 신호
+
+자바 예외의 기본과, 여러 서비스를 한 트랜잭션으로 묶을 때 실패가 어떻게 전달되는가. 롤백 규칙 · rollback-only는 위의 Spring 절에 있다.
+
+| 용어                               | 뜻                                                                                                                                                                          | 자세히                                                                                                                                                                                     |
+| ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 스택 트레이스                      | 예외가 난 곳부터 호출한 쪽으로 거슬러 올라가는 메서드 목록. 첫 `at` 줄이 던진 곳                                                                                            | [08 1](08-exceptions.md#1-예외는-흐름을-끊고-위로-올라간다)                                                                                                                                |
+| 체크 예외 · 언체크 예외            | `Exception` 아래인데 `RuntimeException` 아래가 아닌 것은 체크(잡거나 `throws`로 선언해야 컴파일됨), `RuntimeException` 아래는 언체크                                        | [08 2](08-exceptions.md#2-예외의-족보--throwable-아래-두-갈래) · [08 3](08-exceptions.md#3-체크-예외와-언체크-예외--컴파일러가-강제하느냐)                                                 |
+| `throws`                           | "이 메서드는 이 예외를 던질 수 있다"는 선언. 실제로 무엇을 던지는지는 정하지 않는다                                                                                         | [08 3](08-exceptions.md#3-체크-예외와-언체크-예외--컴파일러가-강제하느냐) · [실패 신호 3-2](../failure-signals/concept.md#3-2-throws-exception은-선언일-뿐이다)                            |
+| try-with-resources · suppressed    | `try (자원)`은 끝나면 `close()`를 부른다. 본문과 `close()`가 둘 다 던지면 본문 예외가 남고 `close()` 예외는 suppressed로 붙는다                                             | [08 4](08-exceptions.md#4-try--catch--finally--무엇이-언제-도나)                                                                                                                           |
+| cause (원인 예외)                  | 예외를 감쌀 때 넘기는 원래 예외. 스택 트레이스의 `Caused by:` 줄. 안 넘기면 원래 위치가 사라진다                                                                            | [08 5](08-exceptions.md#5-감쌀-때-cause를-넘긴다)                                                                                                                                          |
+| 예외 삼키기                        | `catch`에서 아무것도 안 하거나 로그만 남기고 계속하는 것. 실패가 엉뚱한 곳(null → NPE)이나 데이터로 드러난다                                                                | [08 6](08-exceptions.md#6-삼키면-엉뚱한-곳에서-터진다)                                                                                                                                     |
+| 예외 번역 · `DataAccessException`  | DB마다 다른 `SQLException`(체크)을 Spring이 공통 언체크 예외로 바꾸는 것. 중복 키는 `DuplicateKeyException`                                                                 | [08 7](08-exceptions.md#7-예외-번역--sqlexception이-dataaccessexception이-되기까지)                                                                                                        |
+| 실패 신호                          | 호출자에게 실패를 알리는 방법(예외 · `false` · 0 · null · 로그). 코드가 롤백을 일으키는 건 경계 밖까지 나간 언체크 예외와 rollback-only뿐                                   | [실패 신호 3](../failure-signals/concept.md#3-실패-신호-지도--무엇이-남나)                                                                                                                 |
+| 트랜잭션 참여                      | `@Transactional`이 없는 메서드도 같은 스레드에서 불리면 바깥 트랜잭션의 커넥션을 쓰는 것                                                                                    | [실패 신호 4](../failure-signals/concept.md#4-참여--transactional이-없는-서비스도-같은-트랜잭션인가)                                                                                       |
+| `UnexpectedRollbackException`      | 바깥이 커밋하려는데 rollback-only가 붙어 있어 롤백했다는 예외. 안쪽 `@Transactional`을 지난 예외를 바깥이 잡으면 난다                                                       | [실패 신호 5](../failure-signals/concept.md#5-바깥에서-catch하면--안쪽의-transactional이-가른다)                                                                                           |
+| 트랜잭션 중단 (25P02)              | PostgreSQL에서 한 문장이 실패하면 트랜잭션 전체가 실패 상태가 되어 다음 문장을 거부하는 것. COMMIT은 ROLLBACK이 된다. 삼킨 실패가 다음 단계의 엉뚱한 mapper 예외로 드러난다 | [실패 신호 6-2](../failure-signals/concept.md#6-2-postgresql에서는-잡고-계속이-안-된다) · [6-3](../failure-signals/concept.md#6-3-postgresql에서-java로--삼킨-실패가-다음-단계에서-터진다) |
+| 저장점 (`SAVEPOINT`) · `NESTED`    | 트랜잭션 중간에 찍어 그 지점까지만 되돌리는 표시. Spring의 `NESTED` 전파가 이걸 쓴다                                                                                        | [실패 신호 6-2](../failure-signals/concept.md#6-2-postgresql에서는-잡고-계속이-안-된다)                                                                                                    |
+| 영향받은 행 수 · `useAffectedRows` | mapper가 돌려주는 INSERT · UPDATE 행 수. MySQL 드라이버는 기본으로 "조건에 맞은 행"을 세고, 이 설정을 켜면 "실제로 바뀐 행"을 센다                                          | [실패 신호 7](../failure-signals/concept.md#7-mapper-반환값을-믿을-수-있나)                                                                                                                |
+| BATCH 실행기                       | MyBatis가 SQL을 모았다가 다음 flush(커밋 · `flushStatements()` · 조회) 때 한꺼번에 보내는 방식. 반환값은 숫자가 아니고 실패는 flush에서 난다                                | [실패 신호 7-1](../failure-signals/concept.md#7-1-batch-실행기--숫자도-실패-위치도-달라진다)                                                                                               |
+| `autosave` (pgjdbc)                | PostgreSQL 드라이버가 문장마다 저장점을 찍어, 실패한 문장만 되돌리고 트랜잭션을 살리는 설정. `always`면 MySQL처럼 동작한다                                                  | [실패 신호 6-3](../failure-signals/concept.md#6-3-postgresql에서-java로--삼킨-실패가-다음-단계에서-터진다)                                                                                 |

@@ -1,0 +1,40 @@
+# 실패 신호 실습 환경 — docs/notes/failure-signals
+#
+#   docker compose up -d --wait        둘 다 띄우기
+#   ./sql/after-error.sh               실패한 문장 뒤에 계속하면? (MySQL vs PostgreSQL)
+#   ../../../gradlew -q failLab -Pscenario=loop -Pargs='--fl.db=mysql'
+#   docker compose down -v             내리고 데이터까지 지우기
+#
+# 이미지는 mysql:8.0 · postgres:16-alpine (트랜잭션 노트와 같은 것).
+# 포트는 3309 · 5434. 다른 노트의 실습 컨테이너와 겹치지 않게 했다.
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: fail-lab-mysql
+    environment:
+      # 로컬 실습 전용 비밀번호. 실제 서버에는 절대 이렇게 두지 않는다.
+      MYSQL_ROOT_PASSWORD: fail
+      MYSQL_DATABASE: fail
+      TZ: Asia/Seoul
+    ports:
+      - "127.0.0.1:3309:3306"
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-pfail"]
+      interval: 2s
+      retries: 60
+    mem_limit: 1g
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: fail-lab-postgres
+    environment:
+      POSTGRES_PASSWORD: fail
+      POSTGRES_DB: fail
+      TZ: Asia/Seoul
+    ports:
+      - "127.0.0.1:5434:5432"
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres"]
+      interval: 2s
+      retries: 60
+    mem_limit: 512m

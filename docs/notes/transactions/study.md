@@ -518,4 +518,6 @@ concept.md에는 있지만 1년 차에게 급하지 않은 것들이다. **이�
 
 </details>
 
+다 했다면 이어서: [실패 신호](../failure-signals/concept.md) — 장면 4 · 5를 MyBatis 통합 저장 코드로. 서비스마다 `false` · 0 · `throws Exception`으로 실패를 알리면 무엇이 남는가.
+
 [← 트랜잭션 개념 노트](concept.md) · [목차](../../README.md)
