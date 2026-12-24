@@ -706,3 +706,42 @@ tasks.register('jmmLab', JavaExec) {
 		args project.property('args').toString().trim().split(/\s+/)
 	}
 }
+
+// ── docs/notes/tcp : TCP 연결이 느릴 때 (Nagle · TIME_WAIT · accept 대기열) ──
+// 다운로드 없음. 이미 받아 둔 eclipse-temurin:21-jdk 이미지에서 돌린다(docker 필요).
+// 맥 루프백은 Linux와 타이머가 달라서, 숫자는 Linux 컨테이너에서 잰다.
+// 컨테이너마다 네트워크 공간이 따로라 --sysctl 로 바꾼 값은 그 컨테이너 안에서만 산다. 포트는 밖으로 열지 않는다.
+//   ./gradlew -q tcpLab -Pmain=Nagle -Pargs=split
+//   ./gradlew -q tcpLab -Pmain=Churn -Pargs='5000 new client' -Psysctl='net.ipv4.ip_local_port_range=50000 50999'
+//   ./gradlew -q tcpLocal -Pmain=Nagle -Pargs=split      (같은 코드를 맥에서)
+sourceSets {
+	tcp // src/tcp/java
+}
+
+tasks.register('tcpLab', Exec) {
+	group = 'notes'
+	description = 'docs/notes/tcp 의 실험을 Linux 컨테이너에서 (-Pmain · -Pargs · -Psysctl)'
+	dependsOn 'tcpClasses'
+	def classes = sourceSets.tcp.output.classesDirs.singleFile
+	def main = providers.gradleProperty('main').getOrElse('Nagle')
+	def cmd = ['docker', 'run', '--rm', '--name', "tcp-lab-${main.toLowerCase()}"]
+	providers.gradleProperty('sysctl').getOrElse('').split(',').each {
+		if (it.trim()) cmd += ['--sysctl', it.trim()]
+	}
+	cmd += ['-v', "${classes}:/app:ro", 'eclipse-temurin:21-jdk',
+		'java', '-cp', '/app', "com.example.demo.notes.tcp.${main}"]
+	def extra = providers.gradleProperty('args').getOrElse('').trim()
+	if (extra) cmd += extra.split(/\s+/).toList()
+	commandLine cmd
+}
+
+tasks.register('tcpLocal', JavaExec) {
+	group = 'notes'
+	description = 'docs/notes/tcp 의 실험을 이 컴퓨터에서 바로 (-Pmain · -Pargs)'
+	classpath = sourceSets.tcp.runtimeClasspath
+	javaLauncher = javaToolchains.launcherFor(java.toolchain)
+	mainClass = "com.example.demo.notes.tcp.${providers.gradleProperty('main').getOrElse('Nagle')}"
+	if (project.hasProperty('args')) {
+		args project.property('args').toString().trim().split(/\s+/)
+	}
+}
