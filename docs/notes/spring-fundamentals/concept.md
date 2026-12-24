@@ -3,14 +3,18 @@
 이 프로젝트(`com.example.demo`)의 실제 코드를 예제로 삼아 정리한 문서다.
 따라 하며 확인하는 절차는 [runbook.md](runbook.md), 그림으로 보려면 [visual.html](visual.html)을 브라우저로 열면 된다.
 
-> **먼저 읽으면 좋은 것**
+> **먼저 읽으면 좋은 것** — 이 노트는 아래 기초를 안다고 치고 진행한다. 낯선 단어가 나오면 건너가 보자.
 >
-> - [기초 07. 웹](../basics/07-web.md) — 서블릿 · 필터 · 세션. 5절 `DispatcherServlet`이 그 위에 선다
-> - [기초 03. JVM](../basics/03-jvm.md) — 힙과 스택. 빈 객체가 어디에 사는가
-> - [기초 06. 동시성](../basics/06-concurrency.md) — 싱글톤 빈 하나를 여러 요청 스레드가 같이 쓴다(9절)
+> - [07. 웹 3절](../basics/07-web.md#3-요청이-서블릿에-닿기까지) — Tomcat → 필터 → 서블릿. 5절 `DispatcherServlet`이 그 위에 선다 (**가장 중요**)
+> - [03. JVM 4절](../basics/03-jvm.md#4-jvm-메모리-구조--힙--스택--그-밖) — 힙과 스택. 빈 객체가 어디에 사는가
+> - [06. 동시성 9절](../basics/06-concurrency.md#9-스레드-안전하게-짜는-습관) — 싱글톤 빈 하나를 여러 요청 스레드가 같이 쓴다. 7절에서 다시 만난다
+> - 용어가 막히면 [용어집](../basics/glossary.md)
+
+처음이라면 [0절](#0-먼저-찍어-보기)의 질문에 답을 먼저 적고, 본문을 읽으며 [runbook](runbook.md)을 돌린 뒤, [10절 할 수 있다](#10-할-수-있다--pr에서-물어볼-것)와 [11절 핵심 정리](#11-핵심-정리-복습용)로 끝낸다.
 
 ## 목차
 
+0. [먼저 찍어 보기](#0-먼저-찍어-보기)
 1. [IoC와 DI — 왜 내가 `new` 하지 않는가](#1-ioc와-di--왜-내가-new-하지-않는가)
 2. [애플리케이션 부팅 순서](#2-애플리케이션-부팅-순서)
 3. [Bean 생명주기 전 단계](#3-bean-생명주기-전-단계)
@@ -20,6 +24,26 @@
 7. [스코프](#7-스코프)
 8. [주입 방식 3종 비교](#8-주입-방식-3종-비교)
 9. [이 프로젝트 코드 진단](#9-이-프로젝트-코드-진단)
+10. [할 수 있다 · PR에서 물어볼 것](#10-할-수-있다--pr에서-물어볼-것)
+11. [핵심 정리 (복습용)](#11-핵심-정리-복습용)
+
+---
+
+## 0. 먼저 찍어 보기
+
+읽기 전에 아래 아홉 질문에 답을 적는다. 맞혀야 하는 게 아니라, 틀린 곳이 이 노트에서 가장 오래 남는 곳이다. 답은 괄호 속 절과 runbook 실습에서 하나씩 나오고, [11절](#11-핵심-정리-복습용)에서 한 번에 맞춰 본다.
+
+예제는 이 프로젝트의 코드다. `DataLoader`는 생성자로 `CoffeeRepository`를 받아 `final` 필드에 두고, `@PostConstruct` 메서드에서 커피 세 잔을 저장한다.
+
+1. `DataLoader` 생성자의 인자를 지우면 어디서 실패할까? 필드에 `final`을 둔 채라면, `final`까지 뗐다면? 컴파일 · 기동 · 첫 요청 중에서 고른다. ([1절](#1-ioc와-di--왜-내가-new-하지-않는가) · runbook 실습 1)
+2. `com.example.demo` 밖의 패키지(예: `com.other.something`)에 둔 클래스에 `@Component`를 붙이면 빈이 될까? ([2절](#2-애플리케이션-부팅-순서))
+3. 생성자로 의존성을 받는 빈이 있다. 생성자 **안에서** 그 의존성을 찍으면 값이 있을까, `null`일까? 필드 주입이었다면? ([3절](#3-bean-생명주기-전-단계) · runbook 실습 2)
+4. `@PostConstruct` 메서드 안에서 같은 클래스의 `@Transactional` 메서드를 부르면 트랜잭션이 걸릴까? ([3절](#이-왜-중요한가--프록시))
+5. `ApplicationReadyEvent` 리스너에서 예외가 났다. 이미 `Started DemoApplication` 로그가 찍힌 뒤라면 앱은 계속 돌까? ([4절](#applicationreadyevent에서-예외가-나면))
+6. `@RestController`의 메서드가 `Iterable<Coffee>`를 돌려주면 누가 JSON으로 바꿀까? `@Controller`만 붙이고 `String`을 돌려주면 그 문자열은 어떻게 될까? ([5절](#5-요청-처리-흐름--dispatcherservlet) · [6절](#6-어노테이션-지도--무엇--무엇--무엇))
+7. `@Service`를 붙인 `ProductService`와 `@Repository`를 붙인 `ProductRepository`는 컨테이너 안에서 똑같은 모습일까? `/actuator/beans`의 `type`이 같을까? ([6절](#스테레오타입-4형제--진짜-차이) · runbook 실습 4)
+8. prototype 스코프 빈을 싱글톤 컨트롤러에 `@Autowired`로 주입했다. 요청마다 새 객체를 받을까? ([7절](#prototype의-함정))
+9. A와 B가 서로를 생성자로 받는다(순환 참조). 기동될까? `spring.main.allow-circular-references=true`를 켜면? 둘 다 필드 주입이었다면? ([8절](#순환-참조) · runbook 실습 9)
 
 ---
 
@@ -62,7 +86,7 @@ error: variable coffeeRepository might not have been initialized
 
 `final` 필드는 **생성자가 끝나는 시점까지 반드시 값이 할당돼야 한다**는 Java 언어 규칙이 있다. Spring과 무관하게 컴파일러가 먼저 막는다.
 
-**(2) `final`을 떼고 인자를 없앤 경우 → 런타임 NPE**
+**(2) `final`을 떼고 인자를 없앤 경우 → 런타임 NPE(`NullPointerException`)**
 
 ```java
 private CoffeeRepository coffeeRepository;   // final 제거
@@ -124,18 +148,18 @@ public class DemoApplication {
 
 이 한 줄 뒤에서 벌어지는 일:
 
-| 단계 | 하는 일                            | 이 프로젝트에서                                                                                          |
-| ---- | ---------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| 1    | **애플리케이션 타입 판단**         | classpath에 `spring-boot-starter-web`이 있음 → 서블릿 웹 애플리케이션으로 결정                           |
-| 2    | **`Environment` 준비**             | `application.properties` 로드 → `greeting-name=amita`, CLI 인자, 환경변수를 우선순위대로 병합            |
-| 3    | **`ApplicationContext` 생성**      | `AnnotationConfigServletWebServerApplicationContext`                                                     |
-| 4    | **컴포넌트 스캔**                  | `@ComponentScan`이 `com.example.demo` **하위 전체**를 뒤져 `@Component` 계열을 찾음                      |
-| 5    | **BeanDefinition 등록**            | 아직 **객체 생성 전**. "이런 빈을 만들 것"이라는 설계도만 등록                                           |
-| 6    | **자동 설정 적용**                 | `@EnableAutoConfiguration`이 classpath를 보고 DataSource, JPA, DispatcherServlet, Jackson 등을 자동 등록 |
-| 7    | **`refresh()` — 싱글톤 미리 생성** | 여기서 실제로 객체가 만들어지고 주입된다. **3장의 생명주기가 이 안에서 일어난다**                        |
-| 8    | **내장 Tomcat 기동**               | 8080 포트 리스닝 시작                                                                                    |
-| 9    | **Runner 실행**                    | `ApplicationRunner` / `CommandLineRunner` 호출                                                           |
-| 10   | **`ApplicationReadyEvent` 발행**   | 완전히 준비됨                                                                                            |
+| 단계 | 하는 일                            | 이 프로젝트에서                                                                                                                |
+| ---- | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| 1    | **애플리케이션 타입 판단**         | classpath에 `spring-boot-starter-web`이 있음 → 서블릿 웹 애플리케이션으로 결정                                                 |
+| 2    | **`Environment` 준비**             | `application.properties` 로드 → `greeting-name=amita`, CLI 인자, 환경변수를 우선순위대로 병합                                  |
+| 3    | **`ApplicationContext` 생성**      | `AnnotationConfigServletWebServerApplicationContext`                                                                           |
+| 4    | **컴포넌트 스캔**                  | `@ComponentScan`이 `com.example.demo` **하위 전체**를 뒤져 `@Component` 계열을 찾음                                            |
+| 5    | **BeanDefinition 등록**            | 아직 **객체 생성 전**. "이런 빈을 만들 것"이라는 설계도만 등록                                                                 |
+| 6    | **자동 설정 적용**                 | `@EnableAutoConfiguration`이 classpath를 보고 DataSource, JPA, DispatcherServlet, Jackson(JSON 변환 라이브러리) 등을 자동 등록 |
+| 7    | **`refresh()` — 싱글톤 미리 생성** | 여기서 실제로 객체가 만들어지고 주입된다. **3장의 생명주기가 이 안에서 일어난다**                                              |
+| 8    | **내장 Tomcat 기동**               | 8080 포트 리스닝 시작                                                                                                          |
+| 9    | **Runner 실행**                    | `ApplicationRunner` / `CommandLineRunner` 호출                                                                                 |
+| 10   | **`ApplicationReadyEvent` 발행**   | 완전히 준비됨                                                                                                                  |
 
 이 단계들이 실제로 몇 초씩 걸리는지는 [배포 생명주기 노트 7절](../deploy/concept.md#7-시작은-어디서-어디까지--5초의-내역)에서 쟀다. 이 앱은 ready까지 약 5초이고, 그중 7번 `refresh()`가 4.4초다(4회 기록).
 
@@ -192,6 +216,7 @@ com.example.demo          ← DemoApplication (스캔 시작점)
 
 ### ⑧이 왜 중요한가 — 프록시
 
+프록시는 진짜 객체 앞에 서서 호출을 가로채는 대리 객체다. `@Transactional` · `@Async`는 프록시가 메서드 호출 앞뒤에 공통 기능을 끼워 넣는 방식(AOP, 관점 지향 프로그래밍)으로 동작한다.
 `@PostConstruct`(⑤)는 **프록시가 씌워지기 전(⑧ 이전)**에 실행된다.
 그래서 `@PostConstruct` 안에서 자기 자신의 `@Transactional` 메서드를 호출해도 **트랜잭션이 걸리지 않는다.**
 
@@ -649,7 +674,7 @@ public class ProductRepository { ... }
 
 ### 💡 5. `Product`는 빈이 아니다
 
-`Product`에는 어노테이션이 없다. **이건 올바르다.** `Product`는 데이터를 담는 값 객체(DTO/도메인)이지 컨테이너가 관리할 서비스가 아니다.
+`Product`에는 어노테이션이 없다. **이건 올바르다.** `Product`는 데이터를 담는 값 객체(DTO · 도메인 객체. DTO는 계층 사이에 데이터를 옮기기만 하는 객체다)이지 컨테이너가 관리할 서비스가 아니다.
 
 > **빈으로 만들 것 vs 만들지 말 것**
 >
@@ -658,27 +683,73 @@ public class ProductRepository { ... }
 
 ---
 
-## 할 수 있다
+## 10. 할 수 있다 · PR에서 물어볼 것
 
-이 노트를 끝내면 손으로 할 수 있는 것. 명령은 [runbook.md](runbook.md)에 있다.
+**할 수 있다** — 이 노트를 끝내면 손으로 할 수 있는 것. 명령은 [runbook.md](runbook.md)에 있다.
 
 - [ ] `./gradlew bootRun | grep -E "LIFECYCLE|STARTUP"` 출력에서 빈 하나의 생명주기 순서(생성자 → Aware → `@PostConstruct` → `afterPropertiesSet`)를 짚고, 생성자 줄에 이미 `coffeeRepository` 값이 찍힌 이유를 설명한다(3 · runbook 실습 2).
 - [ ] `./gradlew bootRun | grep -E "STARTUP|Tomcat started|Started DemoApplication"` 출력에서 초기화 훅 세 개가 웹 서버 기동 앞뒤 어디에 찍히는지 짚는다(4 · runbook 실습 3).
-- [ ] `curl -s localhost:8080/actuator/beans`에서 `productRepository` · `productService`의 `type`을 뽑아, `@Repository` 쪽에만 `$$SpringCGLIB$$` 프록시가 붙은 것을 확인한다(6 · runbook 실습 4).
+- [ ] `curl -s localhost:8080/actuator/beans`에서 `productRepository` · `productService`의 `type`을 뽑아, `@Repository` 쪽에만 `$$SpringCGLIB$$` 프록시(CGLIB — 클래스를 상속해 프록시를 만드는 도구)가 붙은 것을 확인한다(6 · runbook 실습 4).
 - [ ] `/actuator/mappings`로 우리 컨트롤러의 URL 표를 뽑고, DEBUG 로그에서 `/nope`이 컨트롤러가 아니라 정적 파일 처리기까지 가서 404가 되는 길을 짚는다(5 · runbook 실습 5 · 6).
 - [ ] `CycleDemo.java`로 생성자 주입끼리의 순환 참조를 만들어 기동 실패를 재현하고, `--args='--spring.main.allow-circular-references=true'`를 줘도 생성자 주입은 실패하는 것을 확인한다(8 · runbook 실습 9).
+- [ ] 노트를 닫고, `@Autowired` 필드와 생성자가 함께 있는 서비스(9절 "정리 전"의 `ProductService` 모양)를 생성자 주입 + `final`로 고쳐 쓴다. `@Autowired`를 지워도 주입되는 이유를 말한다(8 · 9절).
+
+**PR에서 물어볼 것** — 빈 · 설정 코드를 쓰거나 리뷰할 때.
+
+- [ ] 의존성을 생성자로 받고 `final` 필드에 두었나? `@Autowired` 필드 주입과 섞여 있지 않나? (8 · 9절)
+- [ ] 싱글톤 빈(`@Service` · `@Repository` · `@Controller`)에 요청마다 바뀌는 값을 필드로 두지 않았나? (7절)
+- [ ] `@PostConstruct` 안에서 자기 `@Transactional` 메서드를 부르거나, 앱 차원의 시작 작업(초기 데이터 적재)을 하지 않나? 그런 일은 `ApplicationRunner`로 옮길 수 있다 (3 · 4절)
+- [ ] 실패해도 앱이 살아 있어야 하는 시작 작업(알림 · 워밍업)의 리스너가 예외를 `try`/`catch`로 잡나? (4절)
+- [ ] `spring.main.allow-circular-references=true`나 `@Lazy`로 순환 참조를 덮지 않았나? 공통 로직을 제3의 빈으로 나눌 수 있나? (8절)
 
 ---
 
+## 11. 핵심 정리 (복습용)
+
+<details>
+<summary>0절 답 맞춰 보기 — 질문마다 확인한 것</summary>
+
+| 질문 (어디서)                                  | 확인한 것                                                                                                                               |
+| ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| 1. 생성자 인자를 지우면? (1절 · 실습 1)        | `final`을 둔 채면 **컴파일 에러**(`might not have been initialized`). `final`을 떼면 컴파일은 되고 **기동 중** `@PostConstruct`에서 NPE |
+| 2. 패키지 밖의 `@Component` (2절)              | **등록되지 않는다.** 스캔 범위는 `DemoApplication`이 있는 `com.example.demo`와 그 하위 전체                                             |
+| 3. 생성자 안에서 의존성은? (3절 · 실습 2)      | **이미 들어 있다**(`coffeeRepository = $Proxy146`). 필드 주입이었다면 생성자 안에서는 아직 `null`                                       |
+| 4. `@PostConstruct`에서 `@Transactional` (3절) | **안 걸린다.** ⑤ `@PostConstruct`는 프록시가 씌워지는 ⑧보다 앞이다. 같은 클래스 안의 `this.` 호출도 같은 이유로 안 걸린다               |
+| 5. ready 리스너의 예외 (4절)                   | **기동 실패.** `Started` 뒤라도 `Application run failed` → 컨텍스트를 닫고 종료 코드 1                                                  |
+| 6. 반환값은 누가 JSON으로? (5 · 6절)           | `@ResponseBody`(= `@RestController`)면 `HttpMessageConverter`(Jackson). `@Controller`만이면 `String`이 **뷰 이름**으로 해석된다         |
+| 7. `@Service` vs `@Repository` (6절 · 실습 4)  | 빈 등록은 같다. `@Repository` 쪽에만 `$$SpringCGLIB$$0` 프록시(예외 변환)가 씌워지고, `@Service`는 원본 클래스 그대로                   |
+| 8. 싱글톤에 주입한 prototype (7절)             | **아니다.** 주입할 때 한 번 만든 객체를 계속 쓴다. 매번 새로 받으려면 `ObjectProvider.getObject()`                                      |
+| 9. 생성자 주입끼리 순환 참조 (8절 · 실습 9)    | **기동 실패**, 설정을 켜도 실패. 필드 주입은 기본값(`false`)에서 실패하고, 켜면 **기동 성공** — 고리가 숨는다                           |
+
+</details>
+
+한 줄로 줄이면: **객체를 만들고 연결하는 일은 컨테이너가 하고, 내 코드는 "무엇이 필요한가"만 생성자로 선언한다.**
+
+1. **생성자 인자는 컨테이너를 향한 선언이다.** 인터페이스인 리포지토리는 내가 `new` 할 클래스가 없고, Spring Data JPA가 런타임에 만든 구현체를 넣어 준다(1절).
+2. **빈은 `refresh()` 안에서 하나씩 만들어진다.** 생성자 → 주입 → Aware → `@PostConstruct` → … → 프록시(⑧) 순서다. 그래서 `@PostConstruct` 안에는 아직 프록시가 없다(2 · 3절).
+3. **초기화 훅은 성격으로 고른다.** 빈 자신의 준비는 `@PostConstruct`, 앱 차원의 시작 작업은 `ApplicationRunner`. 세 훅 모두 예외를 그냥 던지면 앱이 죽는다(4절).
+4. **요청은 필터 → `DispatcherServlet` → 핸들러 매핑 → 컨트롤러 → 반환값 처리로 간다.** `@ResponseBody`가 뷰 대신 `HttpMessageConverter`로 보낸다(5 · 6절).
+5. **빈은 기본이 싱글톤이라 모든 요청 스레드가 하나를 같이 쓴다.** 필드에는 다른 빈만 두고 데이터를 두지 않는다(7절).
+6. **생성자 주입 + `final`.** 의존성이 만들어진 순간 고정되고, 순환 참조는 설정을 꺼도 기동 때 잡힌다(8절).
+
+## 지금은 건너뛰어도 되는 것
+
+아래는 이런 일이 생기면 그때 펼친다.
+
+| 지금은 건너뛰어도 되는 것                                                                                        | 언제 볼까                                                                                                                                     |
+| ---------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| [배포 생명주기](../deploy/concept.md) — 앱이 올라오고 내려가는 시간과 순서                                       | 기동이 느릴 때, 배포 · 재시작 중에 요청이 끊길 때                                                                                             |
+| [Spring Security 필터 체인](../security-chain/concept.md) — 필터 16개 · 401과 403 · CSRF · 지금 사용자가 사는 곳 | Security를 넣고 요청이 401 · 403으로 막힐 때                                                                                                  |
+| 생성자 주입의 `final` 필드가 다른 스레드에도 안전하게 보이는 이유 (심화)                                         | 싱글톤 빈의 필드를 실행 중에 바꿔 끼우는 코드를 만날 때 → [Java 메모리 모델 5절](../jmm/concept.md#5-만들어-건-객체가-비어-보일까--객체-공개) |
+
 ## 더 보기
 
-- 직접 실행하며 확인 → [runbook.md](runbook.md)
-- 그림으로 보기 → [visual.html](visual.html) (브라우저로 열기)
+- [runbook.md](runbook.md) — 직접 실행하며 확인하는 절차와 실제 출력
+- [visual.html](visual.html) — 그림으로 보기 (브라우저로 열기)
+- [`notes/lifecycle` 코드](../../../src/main/java/com/example/demo/notes/lifecycle/README.md) — 생명주기 · 스코프 실습용 빈
+- 이전 노트 → [기초 노트](../basics/README.md) — 요청 처리 줄기는 이 노트에서 시작한다. 기대는 곳은 07 웹 · 03 JVM · 06 동시성
 - 다음 노트 → [스레드 모델](../thread-model/concept.md) — 요청 하나를 Tomcat의 어느 스레드가 받고, 몰리면 어떻게 되나
-
-아래는 **지금은 건너뛰어도 되는 것**이다. 이런 일이 생기면 그때 펼친다.
-
-| 지금은 건너뛰어도 되는 것                                                                                        | 언제 볼까                                         |
-| ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
-| [배포 생명주기](../deploy/concept.md) — 앱이 올라오고 내려가는 시간과 순서                                       | 기동이 느릴 때, 배포 · 재시작 중에 요청이 끊길 때 |
-| [Spring Security 필터 체인](../security-chain/concept.md) — 필터 16개 · 401과 403 · CSRF · 지금 사용자가 사는 곳 | Security를 넣고 요청이 401 · 403으로 막힐 때      |
+- 추천 경로로 이어 가면: [트랜잭션 · 동시성](../transactions/concept.md) — 3절의 프록시가 `@Transactional`을 어떻게 동작시키는지
+- 실무 노트: [Spring Security 필터 체인](../security-chain/concept.md) — 5절 흐름도 ②에 Security가 끼면 무엇이 몇 개 도는지. 이 노트를 끝낸 뒤 이어서 본다
+- 심화 노트: [Java 메모리 모델 5절](../jmm/concept.md#5-만들어-건-객체가-비어-보일까--객체-공개) — 8절의 `final` 필드가 스레드 사이에서 무엇을 보장하나. 1년 차 범위 밖이다
+- 용어가 헷갈리면 [용어집](../basics/glossary.md)
