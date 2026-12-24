@@ -134,7 +134,7 @@ MySQL InnoDB는 16KB(PostgreSQL은 8KB). 행이 100바이트라면 한 페이지
 
 디스크와 같은 깨끗한 페이지였다면 ②가 없다. 버리기만 하면 된다. ②에서 redo가 먼저인 이유는 4-4절의 WAL 규칙이다.
 
-쓰기 경로 노트에서 이 값을 쟀다. 무작위 PK로 표가 버퍼 풀을 넘자 행 하나당 디스크 읽기가 0.67번 생겼는데, 행당 기다린 시간은 데이터 파일 읽기 7.8µs, 데이터 파일 fsync 320.5µs였다(배경 스레드까지 포함한 대기의 합이라 행 하나의 실제 시간보다 클 수 있다)([쓰기 경로 4-6](../write-path/concept.md#4-6-무엇이-시간을-먹나--읽기가-아니라-내보낼-때의-fsync)). **느린 건 읽기가 아니라 읽을 자리를 만드는 쓰기였다.** fsync 한 번이 약 1.1ms인 장치의 값이라, 장치마다 크기는 다르다.
+쓰기 경로 노트에서 이 값을 쟀다. 무작위 PK로 표가 버퍼 풀을 넘자 행 하나당 디스크 읽기가 0.67번 생겼는데, 행당 기다린 시간은 데이터 파일 읽기 7.8µs, 데이터 파일 fsync 320.5µs였다(배경 스레드까지 포함한 대기의 합이라 행 하나의 실제 시간보다 클 수 있다)([쓰기 경로 4-6](../write-path/concept.md#4-6-무엇이-시간을-먹나--파일마다-기다린-시간)). **느린 건 읽기가 아니라 읽을 자리를 만드는 쓰기였다.** fsync 한 번이 약 1.1ms인 장치의 값이라, 장치마다 크기는 다르다.
 
 </details>
 
@@ -147,7 +147,7 @@ MySQL InnoDB는 16KB(PostgreSQL은 8KB). 행이 100바이트라면 한 페이지
 SHOW GLOBAL STATUS LIKE 'Innodb_buffer_pool_pages_%';
 ```
 
-> 이 개념은 [쓰기 경로 2-3](../write-path/concept.md#2-3-버퍼-풀보다-표가-커지면) · [2-4](../write-path/concept.md#2-4-insert-하나가-디스크에-닿기까지) · [4-6절](../write-path/concept.md#4-6-무엇이-시간을-먹나--읽기가-아니라-내보낼-때의-fsync)에서 쓴다.
+> 이 개념은 [쓰기 경로 2-3](../write-path/concept.md#2-3-버퍼-풀보다-표가-커지면) · [2-4](../write-path/concept.md#2-4-insert-하나가-디스크에-닿기까지) · [4-6절](../write-path/concept.md#4-6-무엇이-시간을-먹나--파일마다-기다린-시간)에서 쓴다.
 
 ### 4-4. WAL을 조금 더 — 체크포인트와 재시작 복구
 
@@ -176,7 +176,7 @@ redo 용량이 차 가면 InnoDB는 체크포인트를 앞으로 밀려고 더�
 - **깨진다**: 로그로도 못 고친다. 로그 레코드는 변경분이라 원본 페이지가 멀쩡해야 적용할 수 있는데, 16KB 페이지를 쓰다가 전원이 나가면 반만 쓰인 페이지(찢어진 페이지)가 남을 수 있다. InnoDB의 doublewrite가 사본을 먼저 써 두는 이유다([내구성 8-2](../durability/concept.md#8-2-찢어진-페이지를-막는-두-방법)). doublewrite나 fsync 자체를 끄는 설정이 이쪽이다.
 - 앞의 것은 업무 판단으로 고를 수 있고, 뒤의 것은 거의 언제나 잘못이다([내구성 10절](../durability/concept.md#10-손실을-허용하는-설정--정확히-무엇을-잃나)).
 
-> 이 개념은 [내구성 7](../durability/concept.md#7-fsync가-실패하면--fsyncgate-2018) · [8](../durability/concept.md#8-1-wal--커밋--로그-flush-한-번) · [10절](../durability/concept.md#10-손실을-허용하는-설정--정확히-무엇을-잃나)과 [쓰기 경로 2-6](../write-path/concept.md#2-6-실험-장치와-고정한-설정) · [4-6](../write-path/concept.md#4-6-무엇이-시간을-먹나--읽기가-아니라-내보낼-때의-fsync) · [9절](../write-path/concept.md#9-postgresql에서는)에서 쓴다.
+> 이 개념은 [내구성 7](../durability/concept.md#7-fsync가-실패하면--fsyncgate-2018) · [8](../durability/concept.md#8-1-wal--커밋--로그-flush-한-번) · [10절](../durability/concept.md#10-손실을-허용하는-설정--정확히-무엇을-잃나)과 [쓰기 경로 2-6](../write-path/concept.md#2-6-실험-장치와-고정한-설정) · [4-6](../write-path/concept.md#4-6-무엇이-시간을-먹나--파일마다-기다린-시간) · [9절](../write-path/concept.md#9-postgresql에서는)에서 쓴다.
 
 ---
 

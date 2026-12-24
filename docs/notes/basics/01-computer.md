@@ -432,7 +432,7 @@ DB의 **그룹 커밋**이 이 원리다. PostgreSQL 실측에서 클라이언�
 
 ### 4-6. 측정 숫자 읽기 — 한 번 잰 값은 믿지 않는다
 
-> 이 개념은 세 심화 노트 모두에서 쓴다. [1BRC 2-3절](../one-billion-rows/concept.md#2-3-시간-재는-법) · [내구성 5-3절](../durability/concept.md#5-3-실측--이-맥에서-세-단계의-비용) · [쓰기 경로 11-3절](../write-path/concept.md#11-3-숫자를-읽거나-잴-때).
+> 이 개념은 세 심화 노트 모두에서 쓴다. [1BRC 2-3절](../one-billion-rows/concept.md#2-3-시간-재는-법) · [내구성 5-3절](../durability/concept.md#5-3-실측--이-맥에서-세-단계의-비용) · [쓰기 경로 8-3절](../write-path/concept.md#8-3-결과-읽기--숫자를-옮길-때-주의할-점).
 
 맞혀 보자. 같은 일을 여섯 번 연달아 재면 여섯 번이 비슷할까? 그리고 `time`이 보여 주는 프로그램 전체 시간(real)은 여섯 번의 합과 비슷할까? 아래를 `Warm.java`로 저장하고 `time java Warm.java`를 세 번 돌린다(bash · zsh의 `time`).
 
