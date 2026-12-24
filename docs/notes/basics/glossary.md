@@ -16,6 +16,7 @@
 - [Spring](#spring)
 - [JPA](#jpa)
 - [MyBatis](#mybatis)
+- [날짜 · 시간](#날짜--시간)
 - [내구성 · fsync](#내구성--fsync)
 - [외부 호출 · 장애 전파](#외부-호출--장애-전파)
 - [지연 측정](#지연-측정)
@@ -582,6 +583,20 @@ PK가 행을 디스크 어디에 두는지, 그리고 그 쓰기가 디스크에
 | `ExecutorType.BATCH`                           | MyBatis BATCH 실행기. 트랜잭션 안에서 SQL을 모았다가 flush 때 보낸다. 서버가 실행하는 문장 수를 줄이려면 `rewriteBatchedStatements=true`가 따로 필요하다                                        | [MyBatis 3](../mybatis/concept.md#3-1만-행-넣기--반복문--foreach--batch)         |
 | `lazyLoadTriggerMethods`                       | 이 메서드(기본 `equals` · `clone` · `hashCode` · `toString`)를 부르면 lazy 연관을 모두 읽게 하는 MyBatis 설정                                                                                   | [MyBatis 4-1](../mybatis/concept.md#4-1-상품을-안-쓰는-tostring도-상품을-읽었다) |
 | `localCacheScope`                              | 1차 캐시 범위. `SESSION`(기본)이면 같은 SqlSession에서 같은 조회를 다시 하지 않는다. `STATEMENT`로 바꿔도 MySQL 기본 격리 수준(RR)에서는 스냅숏 때문에 옛 값이 보인다                           | [MyBatis 5](../mybatis/concept.md#5-1차-캐시--다른-커넥션이-바꾸면)              |
+
+## 날짜 · 시간
+
+같은 순간이 자바 · 드라이버 · MySQL · JSON을 지나며 어떤 글자로 적히는지. 드라이버 자체는 [데이터베이스](#데이터베이스)에 있다.
+
+| 용어                                                         | 뜻                                                                                                                                                                                          | 나오는 곳                                                                               |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| 순간 · 벽시계 · 오프셋 · 시간대                              | 순간은 세계 어디서나 하나인 시점(`Instant`), 벽시계는 어느 지역인지 없는 날짜 · 시각 글자(`LocalDateTime`), 오프셋은 UTC와의 차(`+09:00`), 시간대는 오프셋을 정하는 지역 규칙(`Asia/Seoul`) | [날짜 · 시간 2](../datetime/concept.md#2-jvm-시간대와-now--무엇이-따라-바뀌나)          |
+| JVM 기본 시간대                                              | `ZoneId.systemDefault()`. `-Duser.timezone` > `TZ` > OS 순으로 정해진다. 시간대 없이 뜬 컨테이너는 `Etc/UTC`였다                                                                            | [날짜 · 시간 2](../datetime/concept.md#2-jvm-시간대와-now--무엇이-따라-바뀌나)          |
+| `DATETIME` · `TIMESTAMP`                                     | MySQL 시각 열 타입. `DATETIME`은 글자 그대로 적고, `TIMESTAMP`는 세션 시간대로 읽어 순간으로 적은 뒤 꺼낼 때 다시 세션 시간대로 보여 준다. `TIMESTAMP`는 2038-01-19 03:14:07 UTC까지        | [날짜 · 시간 3](../datetime/concept.md#3-datetime과-timestamp--서버는-무엇을-적어-두나) |
+| 세션 시간대 (`@@session.time_zone`)                          | 그 연결의 시간대. `TIMESTAMP` 변환과 `NOW()` · `CURDATE()`가 이것을 따른다. 내 클라이언트의 세션은 앱 연결의 세션과 다를 수 있다                                                            | [날짜 · 시간 3-1](../datetime/concept.md#3-1-now--curdate도-세션을-따른다)              |
+| 연결 시간대 (`connectionTimeZone`, 옛 이름 `serverTimezone`) | Connector/J가 "서버가 이 시간대"라고 믿는 값. 순간 타입을 이 시간대의 글자로 바꿔 보낸다. 기본값 `LOCAL`은 JVM 시간대                                                                       | [날짜 · 시간 4-2](../datetime/concept.md#4-2-접속-문자열의-시간대-설정)                 |
+| `hibernate.jdbc.time_zone`                                   | Hibernate가 `LocalDateTime` · `Instant`를 드라이버에 넘길 때 쓰는 시간대. JPA에서는 이 설정과 연결 시간대가 `LocalDateTime` 열의 글자까지 바꾼다                                            | [날짜 · 시간 4-5](../datetime/concept.md#4-5-jpa로-넣으면)                              |
+| `TIME_TRUNCATE_FRACTIONAL`                                   | `sql_mode` 값. 열 정밀도보다 긴 소수 초를 반올림하지 않고 버린다. 덮어쓰지 말고 덧붙인다                                                                                                    | [날짜 · 시간 6](../datetime/concept.md#6-소수-초--버릴까-올릴까)                        |
 
 ## 예외 · 실패 신호
 
