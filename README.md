@@ -21,31 +21,34 @@ docs/
 book-practice/  책을 따라 직접 쓰는 별도 Gradle 프로젝트
 ```
 
-| 주제                                                                                             | 문서                                                                            |
-| ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------- |
-| **기초 개념** — 컴퓨터 구조 · OS · JVM · 네트워크 · DB · 동시성 · 웹(서블릿) · 용어집 (다른 노트의 선수 지식) | [README](docs/notes/basics/README.md) · [용어집](docs/notes/basics/glossary.md) |
+| 주제                                                                                                                                            | 문서                                                                            |
+| ----------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| **기초 개념** — 컴퓨터 구조 · OS · JVM · 네트워크 · DB · 동시성 · 웹(서블릿) · 예외 · 파일과 디스크 · 컨테이너 · 용어집 (다른 노트의 선수 지식) | [README](docs/notes/basics/README.md) · [용어집](docs/notes/basics/glossary.md) |
 
 **요청 처리** — 요청 하나가 서버를 지나가는 길: 스레드 · 외부 호출 · 측정 · 관측
 
-| 주제                                                                         | 문서                                                                                                                                                               |
-| ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Spring 기초 — IoC/DI, 빈 생명주기, DispatcherServlet, 어노테이션             | [concept](docs/notes/spring-fundamentals/concept.md) · [runbook](docs/notes/spring-fundamentals/runbook.md) · [visual](docs/notes/spring-fundamentals/visual.html) |
-| 스레드 모델 — Tomcat 풀 · acceptCount · nginx · WebFlux · 가상 스레드 · C10K | [concept](docs/notes/thread-model/concept.md) · [runbook](docs/notes/thread-model/runbook.md) · [visual](docs/notes/thread-model/visual.html)                      |
-| 외부 호출과 장애 전파 — 타임아웃 · 커넥션 풀 · 재시도 · 서킷 브레이커        | [concept](docs/notes/resilience/concept.md) · [runbook](docs/notes/resilience/runbook.md) · [visual](docs/notes/resilience/visual.html)                            |
-| 측정을 믿을 수 있나 — 백분위수 · 조정된 누락 · 이용률의 벽 · 헤지 요청       | [concept](docs/notes/latency/concept.md) · [runbook](docs/notes/latency/runbook.md) · [visual](docs/notes/latency/visual.html)                                     |
-| 관측 비용 — 로그 한 줄 · 비동기 큐 · 메트릭 · 카디널리티 · 트레이싱          | [concept](docs/notes/observability/concept.md) · [runbook](docs/notes/observability/runbook.md) · [visual](docs/notes/observability/visual.html)                   |
+| 주제                                                                                                            | 문서                                                                                                                                                               |
+| --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Spring 기초 — IoC/DI, 빈 생명주기, DispatcherServlet, 어노테이션                                                | [concept](docs/notes/spring-fundamentals/concept.md) · [runbook](docs/notes/spring-fundamentals/runbook.md) · [visual](docs/notes/spring-fundamentals/visual.html) |
+| └ 실무: Spring Security 필터 체인 — 401 · 403 · CSRF가 401로 덮일 때 · 내 필터 두 번 · 스레드와 사용자 · bcrypt | [concept](docs/notes/security-chain/concept.md) · [runbook](docs/notes/security-chain/runbook.md) · [visual](docs/notes/security-chain/visual.html)                |
+| 스레드 모델 — Tomcat 풀 · acceptCount · nginx · WebFlux · 가상 스레드 · C10K                                    | [concept](docs/notes/thread-model/concept.md) · [runbook](docs/notes/thread-model/runbook.md) · [visual](docs/notes/thread-model/visual.html)                      |
+| 외부 호출과 장애 전파 — 타임아웃 · 커넥션 풀 · 재시도 · 서킷 브레이커                                           | [concept](docs/notes/resilience/concept.md) · [runbook](docs/notes/resilience/runbook.md) · [visual](docs/notes/resilience/visual.html)                            |
+| 측정을 믿을 수 있나 — 백분위수 · 조정된 누락 · 이용률의 벽 · 헤지 요청                                          | [concept](docs/notes/latency/concept.md) · [runbook](docs/notes/latency/runbook.md) · [visual](docs/notes/latency/visual.html)                                     |
+| 관측 비용 — 로그 한 줄 · 비동기 큐 · 메트릭 · 카디널리티 · 트레이싱                                             | [concept](docs/notes/observability/concept.md) · [runbook](docs/notes/observability/runbook.md) · [visual](docs/notes/observability/visual.html)                   |
 
 **데이터 정합성** — 같은 데이터를 여러 곳에서 만질 때: 트랜잭션 · JPA · 두 번 쓰기 · 복제 · 캐시
 
-| 주제                                                                                         | 문서                                                                                                                                          |
-| -------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| 트랜잭션 · 동시성 — 격리 수준 · MVCC · 락 · `@Transactional` · 재고 · 커넥션 풀 · Redis 락   | [concept](docs/notes/transactions/concept.md) · [runbook](docs/notes/transactions/runbook.md) · [visual](docs/notes/transactions/visual.html) |
-| └ 심화: 내구성 · fsync — 커밋이 디스크에 닿기까지 · macOS F_FULLFSYNC · 그룹 커밋 · 컨테이너 | [concept](docs/notes/durability/concept.md) · [runbook](docs/notes/durability/runbook.md) · [visual](docs/notes/durability/visual.html)       |
-| JPA 성능 — 영속성 컨텍스트 · N+1 · fetch join · 페이징 · 배치 INSERT · 벌크 · OSIV           | [concept](docs/notes/jpa/concept.md) · [runbook](docs/notes/jpa/runbook.md) · [visual](docs/notes/jpa/visual.html)                            |
-| 두 번 쓰기와 중복 — 아웃박스 · 멱등 키 · 낙관적 락                                           | [concept](docs/notes/dual-write/concept.md) · [runbook](docs/notes/dual-write/runbook.md) · [visual](docs/notes/dual-write/visual.html)       |
-| 복제 지연 — readOnly 라우팅 · 옛 값 곡선 · GTID 대기 · 세미 동기                             | [concept](docs/notes/replication/concept.md) · [runbook](docs/notes/replication/runbook.md) · [visual](docs/notes/replication/visual.html)    |
-| 캐시 — `@Cacheable` 함정 · 키 · 직렬화 · 지우는 순서 · 스탬피드 · Redis 장애 · 교체 정책     | [concept](docs/notes/cache/concept.md) · [runbook](docs/notes/cache/runbook.md) · [visual](docs/notes/cache/visual.html)                      |
-| └ 심화: SIEVE — LRU보다 단순한 교체 알고리즘 · 약한 곳 · 여러 스레드                         | [concept](docs/notes/sieve/concept.md) · [runbook](docs/notes/sieve/runbook.md) · [visual](docs/notes/sieve/visual.html)                      |
+| 주제                                                                                               | 문서                                                                                                                                                   |
+| -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 트랜잭션 · 동시성 — 격리 수준 · MVCC · 락 · `@Transactional` · 재고 · 커넥션 풀 · Redis 락         | [concept](docs/notes/transactions/concept.md) · [runbook](docs/notes/transactions/runbook.md) · [visual](docs/notes/transactions/visual.html)          |
+| └ 실무: 실패 신호 — 통합 저장의 반쪽 커밋 · false · 0행 · 체크 예외 · catch · PostgreSQL · MyBatis | [concept](docs/notes/failure-signals/concept.md) · [runbook](docs/notes/failure-signals/runbook.md) · [visual](docs/notes/failure-signals/visual.html) |
+| └ 실무: 커밋은 무엇을 기다리나 — 반복문 커밋 · 큰 트랜잭션 · 그룹 커밋 · 커밋 뒤 메일              | [concept](docs/notes/commit/concept.md) · [runbook](docs/notes/commit/runbook.md) · [visual](docs/notes/commit/visual.html)                            |
+| └ 심화: 내구성 · fsync — 커밋이 디스크에 닿기까지 · macOS F_FULLFSYNC · 그룹 커밋 · 컨테이너       | [concept](docs/notes/durability/concept.md) · [runbook](docs/notes/durability/runbook.md) · [visual](docs/notes/durability/visual.html)                |
+| JPA 성능 — 영속성 컨텍스트 · N+1 · fetch join · 페이징 · 배치 INSERT · 벌크 · OSIV                 | [concept](docs/notes/jpa/concept.md) · [runbook](docs/notes/jpa/runbook.md) · [visual](docs/notes/jpa/visual.html)                                     |
+| 두 번 쓰기와 중복 — 아웃박스 · 멱등 키 · 낙관적 락                                                 | [concept](docs/notes/dual-write/concept.md) · [runbook](docs/notes/dual-write/runbook.md) · [visual](docs/notes/dual-write/visual.html)                |
+| 복제 지연 — readOnly 라우팅 · 옛 값 곡선 · GTID 대기 · 세미 동기                                   | [concept](docs/notes/replication/concept.md) · [runbook](docs/notes/replication/runbook.md) · [visual](docs/notes/replication/visual.html)             |
+| 캐시 — `@Cacheable` 함정 · 키 · 직렬화 · 지우는 순서 · 스탬피드 · Redis 장애 · 교체 정책           | [concept](docs/notes/cache/concept.md) · [runbook](docs/notes/cache/runbook.md) · [visual](docs/notes/cache/visual.html)                               |
+| └ 심화: SIEVE — LRU보다 단순한 교체 알고리즘 · 약한 곳 · 여러 스레드                               | [concept](docs/notes/sieve/concept.md) · [runbook](docs/notes/sieve/runbook.md) · [visual](docs/notes/sieve/visual.html)                               |
 
 **DB 운영** — 쿼리 · 저장 구조 · 스키마 변경
 
@@ -55,18 +58,21 @@ book-practice/  책을 따라 직접 쓰는 별도 Gradle 프로젝트
 | └ 심화: 쓰기 경로 — PK 설계 · 페이지 분할 · 버퍼 풀의 벽 · doublewrite · 저장소                 | [concept](docs/notes/write-path/concept.md) · [runbook](docs/notes/write-path/runbook.md) · [visual](docs/notes/write-path/visual.html)                                                                     |
 | DDL — 메타데이터 락 대기열 · INSTANT · INPLACE · COPY · 배포 중 매퍼 · expand/contract · 채우기 | [concept](docs/notes/ddl/concept.md) · [runbook](docs/notes/ddl/runbook.md) · [visual](docs/notes/ddl/visual.html)                                                                                          |
 
-**배포 · 운영** — 프로세스가 뜨고 지고, 컨테이너 안에서 돌 때
+**배포 · 운영** — 프로세스가 뜨고 지고, 컨테이너 안에서 돌고, 느려졌을 때
 
-| 주제                                                                             | 문서                                                                                                                                             |
-| -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 배포 생명주기 — graceful · 드레인 지연 · 종료 예산 · @Async 유실 · AppCDS        | [concept](docs/notes/deploy/concept.md) · [runbook](docs/notes/deploy/runbook.md) · [visual](docs/notes/deploy/visual.html)                      |
-| 컨테이너 안의 JVM — 힙 비율 · GC 선택 · 자바 OOM과 137 · 힙 밖 메모리 · CPU 쿼터 | [concept](docs/notes/container-jvm/concept.md) · [runbook](docs/notes/container-jvm/runbook.md) · [visual](docs/notes/container-jvm/visual.html) |
+| 주제                                                                                                                                  | 문서                                                                                                                                                      |
+| ------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 배포 생명주기 — graceful · 드레인 지연 · 종료 예산 · @Async 유실 · AppCDS                                                             | [concept](docs/notes/deploy/concept.md) · [runbook](docs/notes/deploy/runbook.md) · [visual](docs/notes/deploy/visual.html)                               |
+| 컨테이너 안의 JVM — 힙 비율 · GC 선택 · 자바 OOM과 137 · 힙 밖 메모리 · CPU 쿼터                                                      | [concept](docs/notes/container-jvm/concept.md) · [runbook](docs/notes/container-jvm/runbook.md) · [visual](docs/notes/container-jvm/visual.html)          |
+| 배치가 느릴 때 — CPU냐 기다림이냐 · self와 포함 · 불꽃 그래프 · wall 모드 · 잠금 · 떠 있는 JVM에 붙기                                 | [concept](docs/notes/profiling/concept.md) · [runbook](docs/notes/profiling/runbook.md) · [visual](docs/notes/profiling/visual.html)                      |
+| └ 심화: 10억 행 집계(1BRC) — JVM 최적화 · JIT · GC · mmap · SWAR · GraalVM                                                            | [concept](docs/notes/one-billion-rows/concept.md) · [runbook](docs/notes/one-billion-rows/runbook.md) · [visual](docs/notes/one-billion-rows/visual.html) |
+| └ 심화: 거짓 공유 · 카운터 · JMH — 자기 칸만 썼는데 느려진다 · AtomicLong vs LongAdder · @Contended가 조용히 무시될 때 · nanoTime 0ns | [concept](docs/notes/false-sharing/concept.md) · [runbook](docs/notes/false-sharing/runbook.md) · [visual](docs/notes/false-sharing/visual.html)          |
 
-**부모 없는 심화** — 부모가 될 기본 노트가 아직 없다. basics 03(JVM) 다음에 읽는다
+**코드 · 테스트** — 테스트 없는 코드를 안전하게 고칠 때
 
-| 주제                                                                       | 문서                                                                                                                                                      |
-| -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| └ 심화: 10억 행 집계(1BRC) — JVM 최적화 · JIT · GC · mmap · SWAR · GraalVM | [concept](docs/notes/one-billion-rows/concept.md) · [runbook](docs/notes/one-billion-rows/runbook.md) · [visual](docs/notes/one-billion-rows/visual.html) |
+| 주제                                                                                              | 문서                                                                                                                                          |
+| ------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| 테스트 없는 코드 바꾸기 — 이음매 · 동작 고정 테스트 · 골든 마스터 · 리팩터링 판 일곱으로 시험하기 | [concept](docs/notes/legacy-seams/concept.md) · [runbook](docs/notes/legacy-seams/runbook.md) · [visual](docs/notes/legacy-seams/visual.html) |
 
 시각화 페이지는 의존성이 없는 단일 HTML이라 클론 후 바로 열면 된다.
 
@@ -95,6 +101,10 @@ open docs/notes/jpa/visual.html
 ```
 
 ```bash
+open docs/notes/commit/visual.html
+```
+
+```bash
 open docs/notes/durability/visual.html
 ```
 
@@ -110,9 +120,11 @@ open docs/notes/write-path/visual.html
 open docs/notes/deploy/visual.html
 open docs/notes/observability/visual.html
 open docs/notes/container-jvm/visual.html
+open docs/notes/profiling/visual.html
 open docs/notes/cache/visual.html
 open docs/notes/sieve/visual.html
 open docs/notes/ddl/visual.html
+open docs/notes/failure-signals/visual.html
 ```
 
 ---
@@ -237,10 +249,12 @@ com.example.demo
     ├── replication 복제 지연 실험 — MySQL 원본 · 레플리카 두 대 (Docker)
     ├── writepath   쓰기 경로 실험 — PK · 페이지 분할 · 쓰기 증폭 · flush_method (Docker)
     ├── deploy      배포 생명주기 실험 — graceful · 드레인 지연 · @Async · 시작 시간
-    └── basics      기초 개념 데모 — 캐시 · GC · 데드락 · 서블릿 (순수 자바 main)
+    └── basics      기초 개념 데모 — 캐시 · GC · 데드락 · 서블릿 · 예외 · 파일 · 컨테이너 (순수 자바 main)
 ```
 
-관측 비용 실험(`notes.obs`)은 별도 소스 세트 `src/obs`에 있다. 트레이싱(brave) · Prometheus 의존성을 `build.gradle`의 `obsImplementation`에만 넣어서 레포 앱 클래스패스에 섞이지 않게 했다. 컨테이너 JVM 실험(`notes.ctr`)도 별도 소스 세트 `src/ctr`에 있다. 컨테이너 안에 넣을 클래스만 따로 모으려고 나눴고, 새 의존성은 없다. 캐시 실험(`notes.cache`)도 별도 소스 세트 `src/cache`에 있다. Redis(`spring-boot-starter-data-redis`) · MyBatis 의존성을 `cacheImplementation`에만 넣었다. DDL 실험(`notes.ddl`)도 별도 소스 세트 `src/ddl`에 있다. MyBatis(`org.mybatis:mybatis`)를 `ddlImplementation`에만 넣었다. SIEVE 실험(`notes.sieve`)도 별도 소스 세트 `src/sieve`에 있다. 비교 대상 Caffeine을 `sieveImplementation`에만 넣었고, 로컬 Maven 저장소에 있으면 그것을 쓴다.
+거짓 공유 실험(`notes.fs`)은 소스 세트 `src/fs`에 있고, JMH · JOL을 `fsImplementation`에만 넣었다(`./gradlew fsLab`).
+
+관측 비용 실험(`notes.obs`)은 별도 소스 세트 `src/obs`에 있다. 트레이싱(brave) · Prometheus 의존성을 `build.gradle`의 `obsImplementation`에만 넣어서 레포 앱 클래스패스에 섞이지 않게 했다. 컨테이너 JVM 실험(`notes.ctr`)도 별도 소스 세트 `src/ctr`에 있다. 컨테이너 안에 넣을 클래스만 따로 모으려고 나눴고, 새 의존성은 없다. 캐시 실험(`notes.cache`)도 별도 소스 세트 `src/cache`에 있다. Redis(`spring-boot-starter-data-redis`) · MyBatis 의존성을 `cacheImplementation`에만 넣었다. DDL 실험(`notes.ddl`)도 별도 소스 세트 `src/ddl`에 있다. MyBatis(`org.mybatis:mybatis`)를 `ddlImplementation`에만 넣었다. SIEVE 실험(`notes.sieve`)도 별도 소스 세트 `src/sieve`에 있다. 비교 대상 Caffeine을 `sieveImplementation`에만 넣었고, 로컬 Maven 저장소에 있으면 그것을 쓴다. 실패 신호 실험(`notes.fail`)도 별도 소스 세트 `src/fail`에 있다. MyBatis(`mybatis-spring-boot-starter`)를 `failImplementation`에만 넣었다. 커밋 실험(`notes.commit`)도 별도 소스 세트 `src/commit`에 있다. 이미 받아 둔 JDBC 스타터 · MySQL 드라이버만 쓰고 새로 받은 것은 없다. 프로파일링 실험(`notes.prof`)도 별도 소스 세트 `src/prof`에 있다. Spring 없이 순수 Java로 짜서 프로파일에 프레임워크가 섞이지 않게 했고, 의존성은 MySQL 드라이버(`profRuntimeOnly`)뿐이다. 불꽃 그래프에 쓰는 async-profiler는 `build/tools/`에 따로 받는다(커밋하지 않는다). 테스트 없는 코드 실험(`notes.legacy`)은 별도 소스 세트 `src/legacy` · `src/legacyTest`에 있다. 순수 Java + JUnit이고 새 의존성은 없다. Spring Security 실험(`notes.sec`)은 별도 소스 세트 `src/sec`에 있다. `spring-boot-starter-security`를 `secImplementation`에만 넣어서 레포 앱에는 보안이 켜지지 않는다.
 
 `notes/` 아래 패키지는 각각 독립적이라 하나씩 지워도 나머지는 동작한다.
-패키지별 자세한 내용은 [lifecycle README](src/main/java/com/example/demo/notes/lifecycle/README.md) · [threads README](src/main/java/com/example/demo/notes/threads/README.md) · [obrc README](src/main/java/com/example/demo/notes/obrc/README.md) · [tx README](src/main/java/com/example/demo/notes/tx/README.md) · [jpa README](src/main/java/com/example/demo/notes/jpa/README.md) · [durability README](src/main/java/com/example/demo/notes/durability/README.md) · [resilience README](src/main/java/com/example/demo/notes/resilience/README.md) · [latency README](src/main/java/com/example/demo/notes/latency/README.md) · [dualwrite README](src/main/java/com/example/demo/notes/dualwrite/README.md) · [replication README](src/main/java/com/example/demo/notes/replication/README.md) · [writepath README](src/main/java/com/example/demo/notes/writepath/README.md) · [deploy README](src/main/java/com/example/demo/notes/deploy/README.md) · [obs README](src/obs/java/com/example/demo/notes/obs/README.md) · [ctr README](src/ctr/java/com/example/demo/notes/ctr/README.md) · [cache README](src/cache/java/com/example/demo/notes/cache/README.md) · [ddl README](src/ddl/java/com/example/demo/notes/ddl/README.md) · [sieve README](src/sieve/java/com/example/demo/notes/sieve/README.md) · [basics README](src/main/java/com/example/demo/notes/basics/README.md) 참고.
+패키지별 자세한 내용은 [lifecycle README](src/main/java/com/example/demo/notes/lifecycle/README.md) · [threads README](src/main/java/com/example/demo/notes/threads/README.md) · [obrc README](src/main/java/com/example/demo/notes/obrc/README.md) · [tx README](src/main/java/com/example/demo/notes/tx/README.md) · [jpa README](src/main/java/com/example/demo/notes/jpa/README.md) · [durability README](src/main/java/com/example/demo/notes/durability/README.md) · [resilience README](src/main/java/com/example/demo/notes/resilience/README.md) · [latency README](src/main/java/com/example/demo/notes/latency/README.md) · [dualwrite README](src/main/java/com/example/demo/notes/dualwrite/README.md) · [replication README](src/main/java/com/example/demo/notes/replication/README.md) · [writepath README](src/main/java/com/example/demo/notes/writepath/README.md) · [deploy README](src/main/java/com/example/demo/notes/deploy/README.md) · [obs README](src/obs/java/com/example/demo/notes/obs/README.md) · [ctr README](src/ctr/java/com/example/demo/notes/ctr/README.md) · [cache README](src/cache/java/com/example/demo/notes/cache/README.md) · [ddl README](src/ddl/java/com/example/demo/notes/ddl/README.md) · [sieve README](src/sieve/java/com/example/demo/notes/sieve/README.md) · [fail README](src/fail/java/com/example/demo/notes/fail/README.md) · [commit README](src/commit/java/com/example/demo/notes/commit/README.md) · [prof README](src/prof/java/com/example/demo/notes/prof/README.md) · [legacy README](src/legacy/java/com/example/demo/notes/legacy/README.md) · [basics README](src/main/java/com/example/demo/notes/basics/README.md) 참고.

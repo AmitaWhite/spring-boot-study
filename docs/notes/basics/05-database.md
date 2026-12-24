@@ -454,7 +454,7 @@ mysql> SELECT @@innodb_page_size, @@transaction_isolation,
 
 `autocommit = 1`이 기본이라 `BEGIN` 없이 보낸 SQL은 **문장 하나가 곧 트랜잭션 하나**다. Spring의 `@Transactional`은 메서드 시작에 autocommit을 끄고(`BEGIN`), 끝나면 `COMMIT`(예외면 `ROLLBACK`)한다.
 
-여기서 가장 어려운 건 **I(격리성)** 다. 완벽하게 격리하면 느려지고, 덜 격리하면 이상한 일이 생긴다. 그 줄다리기가 [트랜잭션 노트](../transactions/concept.md)의 본론이다.
+여기서 가장 어려운 건 **I(격리성)** 다. 완벽하게 격리하면 느려지고, 덜 격리하면 이상한 일이 생긴다. 그 줄다리기가 [트랜잭션 노트](../transactions/concept.md)의 본론이다. 처음이면 1시간짜리 [학습판(study.md)](../transactions/study.md)부터 한다. 예외가 나면 왜 롤백되고 왜 안 되는지는 [기초 08](08-exceptions.md)이 먼저다.
 
 ---
 

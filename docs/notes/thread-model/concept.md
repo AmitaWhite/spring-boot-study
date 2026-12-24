@@ -17,16 +17,16 @@
 
 ## 보는 순서 (추천)
 
-| 순서 | 무엇을                                                  | 어디서                                       | 시간 |
-| ---- | ------------------------------------------------------- | -------------------------------------------- | ---- |
-| 1    | 그림으로 전체 감 잡기 — 시뮬레이터 프리셋 ⓐ~ⓓ 눌러 보기 | `open docs/notes/thread-model/visual.html`   | 10분 |
-| 2    | 1~4절: 스레드 기초 → Tomcat 구조 → 대기열 세 개         | 이 문서                                      | 15분 |
-| 3    | 직접 돌리기 ①②③④ — 계단과 Timeout 을 내 터미널에서      | [runbook.md](runbook.md)                     | 20분 |
-| 4    | 5~6절: 커널이 SYN 을 버리는 이유, nginx 의 역할         | 이 문서 + visual 「nginx 역할」 탭           | 10분 |
-| 5    | 직접 돌리기 ⑤ — OrbStack 으로 nginx 띄워 비교           | runbook ⑤                                    | 15분 |
-| 6    | 7~9절: MVC vs WebFlux vs 가상 스레드, C10K              | 이 문서 + visual 「MVC · 가상 · WebFlux」 탭 | 15분 |
-| 7    | 직접 돌리기 ⑥⑦ — jstack/jcmd 로 스레드 수 세기, pinning | runbook ⑥⑦                                   | 25분 |
-| 8    | 10절 핵심 정리 표로 복습                                | 이 문서                                      | 5분  |
+| 순서 | 무엇을                                                                                        | 어디서                                       | 시간 |
+| ---- | --------------------------------------------------------------------------------------------- | -------------------------------------------- | ---- |
+| 1    | 그림으로 전체 감 잡기 — 시뮬레이터 프리셋 ⓐ~ⓓ 눌러 보기                                       | `open docs/notes/thread-model/visual.html`   | 10분 |
+| 2    | 1~4절: 스레드 기초 → Tomcat 구조 → 대기열 세 개                                               | 이 문서                                      | 15분 |
+| 3    | 직접 돌리기 ①②③④ — 계단과 Timeout 을 내 터미널에서                                            | [runbook.md](runbook.md)                     | 20분 |
+| 4    | 5~6절: 커널이 SYN 을 버리는 이유, nginx 의 역할                                               | 이 문서 + visual 「nginx 역할」 탭           | 10분 |
+| 5    | 직접 돌리기 ⑤ — OrbStack 으로 nginx 띄워 비교                                                 | runbook ⑤                                    | 15분 |
+| 6    | 7~9절: MVC vs WebFlux vs 가상 스레드, C10K(동시 연결 1만 개 문제)                             | 이 문서 + visual 「MVC · 가상 · WebFlux」 탭 | 15분 |
+| 7    | 직접 돌리기 ⑥⑦ — jstack/jcmd 로 스레드 수 세기, pinning(가상 스레드가 OS 스레드를 못 놓는 것) | runbook ⑥⑦                                   | 25분 |
+| 8    | 10절 핵심 정리 표로 복습, 끝의 「할 수 있다」 해 보기                                         | 이 문서                                      | 5분  |
 
 시간이 없으면 **1 → 10절 → runbook ③④⑥** 만 봐도 뼈대는 잡힌다.
 
@@ -52,8 +52,8 @@
     │  SYN
     ▼
 ┌─ OS 커널 ─────────────────────────────────────────────┐
-│  listen 대기열 (backlog = server.tomcat.accept-count) │  ← 3-way handshake 끝났지만
-│  [conn][conn]                                         │    아직 accept() 안 된 연결
+│  listen 대기열 (backlog = server.tomcat.accept-count) │
+│  [conn][conn]  ← handshake는 끝, accept() 전인 연결   │
 └────────────────────┬──────────────────────────────────┘
                      │ accept()  ← 연결 수가 max-connections 미만일 때만
 ┌─ Tomcat (NIO) ─────▼──────────────────────────────────┐
@@ -72,6 +72,7 @@
 ```
 
 이 그림의 세 칸(커널 대기열 · executor 큐 · 워커 풀)이 각각 다른 설정으로 조절되고, **꽉 찼을 때 증상이 전부 다르다**는 것이 이 문서의 뼈대다.
+그림의 NIO는 논블로킹 I/O(Non-blocking I/O)다. 연결마다 스레드를 붙이지 않고, 스레드 하나(Poller)가 많은 연결을 한꺼번에 지켜본다(3절).
 
 ---
 
@@ -96,8 +97,8 @@ Tomcat의 워커 풀도, WebFlux의 스케줄러도, 가상 스레드 executor�
 ### 생명주기 6상태
 
 ```text
-        start()                       run() 끝
-NEW ───────────▶ RUNNABLE ─────────────────────▶ TERMINATED
+        start()                run() 끝
+NEW ───────────▶ RUNNABLE ──────────────▶ TERMINATED
                   │  ▲
  synchronized     │  │  락 획득
  진입 대기  ──────┤  ├────── BLOCKED
@@ -206,7 +207,8 @@ t+4.0s  0/0/2        ← 첫 2개가 끝나자 Tomcat 이 대기열의 2개를 a
   ≈  3s    6  xxxxxx
   ≈  4s    2  ██
   ≈  8s    2  ██
-  실패 원인: Failed to connect to localhost port 8081 after N ms: Timeout was reached (6건)
+  실패 원인: Failed to connect to localhost port 8081 after N ms:
+             Timeout was reached (6건)
 ```
 
 10개가 정확히 세 부류로 나뉜다.
@@ -223,7 +225,7 @@ macOS는 `kern.ipc.somaxconn`(기본 128)보다 큰 값은 잘라 버리니, acc
 ### 그래서 어떤 값을 만지나
 
 - **대부분은 `threads.max`만 본다.** 대기열 두 개(executor 큐, 커널 대기열)는 "느려진 걸 버티는" 장치지 처리량을 늘리지 않는다.
-- `threads.max`를 무작정 올리면 스레드 하나당 스택 메모리(기본 1MB 예약) · 컨텍스트 스위칭 비용이 늘고, 무엇보다 **뒷단(DB 커넥션 풀)이 먼저 바닥난다.** 스레드 200개가 커넥션 10개를 두고 줄 서면 병목만 옮겨 간 것이다.
+- `threads.max`를 무작정 올리면 스레드 하나당 스택 메모리(기본 1MB 예약) · 컨텍스트 스위치 비용이 늘고, 무엇보다 **뒷단(DB 커넥션 풀)이 먼저 바닥난다.** 스레드 200개가 커넥션 10개를 두고 줄 서면 병목만 옮겨 간 것이다.
 - 응답이 느려지면 executor 큐가 무제한이라 **요청이 거절되지 않고 계속 쌓인다** → 클라이언트 타임아웃이 먼저 터진다. 빠르게 실패시키고 싶으면 `max-queue-capacity`를 줄이거나 앞단(nginx, 게이트웨이)에서 제한한다.
 
 ---
@@ -338,7 +340,8 @@ nginx는 기본값 `proxy_request_buffering on`이라 **본문을 끝까지 다 
  worker-1 ─ [VT#1 실행] ─ [VT#9 실행] ─ [VT#1 재개] ─ …
  worker-2 ─ [VT#2 실행] ─ [VT#10 실행] ─ …
                  │
-                 └─ VT#1 이 sleep → unmount (스택은 힙으로), 캐리어는 바로 다음 VT 를 태움
+                 └─ VT#1 이 sleep → unmount (스택은 힙으로)
+                    캐리어는 바로 다음 VT 를 태움
 ```
 
 - **코드는 MVC 그대로**다. `spring.threads.virtual.enabled=true` 한 줄이면 Tomcat이 요청마다 가상 스레드를 새로 만든다(`tomcat-handler-N`). 풀이 없으니 `threads.max`도 의미가 없어진다.
@@ -362,8 +365,9 @@ JDK 21에서는 **`synchronized` 블록 안에서 블로킹하면** 가상 스�
 락 경쟁이 없는데도 8개씩 줄을 선다 = 원인은 pinning. `-Djdk.tracePinnedThreads=short`로 띄우면 범인이 찍힌다:
 
 ```text
-VirtualThread[#47,tomcat-handler-2]/runnable@ForkJoinPool-1-worker-4 reason:MONITOR
-    com.example.demo.notes.threads.web.SlowController.pinned(SlowController.java:49) <== monitors:1
+VirtualThread[#47,tomcat-handler-2]/runnable@ForkJoinPool-1-worker-4
+  reason:MONITOR
+    …threads.web.SlowController.pinned(SlowController.java:49) <== monitors:1
 ```
 
 해결은 `ReentrantLock`으로 바꾸거나 **JDK 24 이상**으로 올리는 것(JEP 491로 `synchronized` pinning 제거). 내 코드보다 **라이브러리 안의 `synchronized`**(오래된 JDBC 드라이버 등)가 더 흔한 원인이다.
@@ -404,7 +408,7 @@ VirtualThread[#47,tomcat-handler-2]/runnable@ForkJoinPool-1-worker-4 reason:MONI
 | 경량 스레드                | Go 고루틴, **Java 가상 스레드** | 스레드를 OS가 아니라 런타임이 관리해 싸게      | pinning, 뒷단 한도는 여전                  |
 | 앞단에서 흡수              | nginx 앞에 + Tomcat 뒤에        | 연결 · 느린 클라이언트는 nginx, 처리만 Tomcat  | 처리 중 블로킹 자체는 그대로               |
 
-Tomcat의 NIO 커넥터(Poller) 자체가 이미 첫 번째 답의 일부다 — 연결 8192개를 스레드 200개로 받는다. 남은 문제는 **처리 단계의 블로킹**이고, 거기에 대한 Java의 최신 답이 가상 스레드다.
+Tomcat의 NIO 커넥터(Poller) 자체가 이미 첫 번째 답의 일부다 — 연결 8192개를 스레드 200개로 받는다. 남은 문제는 **처리 단계의 블로킹**이고, Java가 내놓은 최신 답이 가상 스레드다.
 
 ---
 
@@ -428,11 +432,37 @@ Tomcat의 NIO 커넥터(Poller) 자체가 이미 첫 번째 답의 일부다 —
 1. **기본은 Spring MVC.** 대부분의 서비스는 스레드 200개로 충분하고, 병목은 보통 DB다.
 2. 동시 대기 요청이 많아 스레드가 모자라면(외부 API 호출 위주 등) **먼저 가상 스레드**(`spring.threads.virtual.enabled=true`). 코드 변경이 거의 없다. JDK 21이면 `synchronized` + 블로킹 지점을 점검.
 3. **WebFlux**는 스트리밍 · SSE · 게이트웨이처럼 논블로킹이 본질인 곳, 그리고 의존 라이브러리까지 전부 리액티브로 갈 수 있을 때.
-4. 어느 쪽이든 운영에서는 **nginx(또는 로드밸런서)를 앞에** 둔다.
+4. 어느 쪽이든 운영에서는 **nginx(또는 로드 밸런서)를 앞에** 둔다.
+
+---
+
+## 할 수 있다
+
+이 노트를 끝내면 손으로 할 수 있는 것. 명령은 [runbook.md](runbook.md)에 있다.
+
+- [ ] 워커 2개로 띄운 서버에 `load.sh`로 2초짜리 요청 6개를 보내 계단 세 개를 만들고, 모니터 로그의 `queued=4`를 보고 나머지 4개가 커널 대기열이 아니라 executor 큐에 있다고 짚는다(3 · 4절 · runbook ③).
+- [ ] `max-connections=2`, `accept-count=2`로 띄워 `netstat -Lan`에서 `2/0/2`를 보고, 실패 6건이 `Connection refused`가 아니라 `Timeout was reached`인 이유를 설명한다(4 · 5절 · runbook ④).
+- [ ] `slowclient.py body` 두 개와 빠른 `curl` 하나로 빠른 요청이 8초 넘게 기다리는 것을 재현하고, `header`로 바꾸면 바로 끝나는 차이를 Poller로 설명한다(3 · 6절 · runbook 5-1).
+- [ ] 부하 중 `jstack` 출력을 스레드 이름별로 세어 MVC(`http-nio-8081-exec-*` 100개)와 가상 스레드(캐리어 `ForkJoinPool-1-worker-*`만)를 구분하고, 가상 스레드 수는 `jcmd … Thread.dump_to_file`로 센다(7 · 8절 · runbook ⑥).
+- [ ] `/threads/pinned`와 `/threads/locked`에 20개씩 보내 8 → 8 → 4 계단과 한 번에 끝나는 차이를 재현하고, `-Djdk.tracePinnedThreads=short` 출력에서 범인 줄을 찾는다(8절 · runbook ⑦).
 
 ---
 
 ## 더 보기
 
+- 직접 실행하며 확인 → [runbook.md](runbook.md)
+- 그림으로 보기 → [visual.html](visual.html) (브라우저로 열기)
+- 이전 노트 → [Spring 기초](../spring-fundamentals/concept.md) — 싱글톤 빈 하나를 여러 요청 스레드가 같이 쓴다
+- 다음 노트 → [외부 호출과 장애 전파](../resilience/concept.md) — 느린 외부 API 하나가 워커 풀을 비우고 장애가 번지는 길
 - [측정을 믿을 수 있나 노트 6절](../latency/concept.md#6-이용률의-벽--바쁠수록-기다림은-곡선으로-는다) — 스레드가 바쁠수록 기다림이 곡선으로 느는 이유
 - [배포 생명주기 노트](../deploy/concept.md) — 내려갈 때 처리 중 요청을 마치는 graceful(3절), 가상 스레드의 `@Async` 작업이 소리 없이 사라지는 문제([6-3절](../deploy/concept.md#6-3-가상-스레드--소리-없이-0개))
+
+아래는 **지금은 건너뛰어도 되는 것**이다. 이런 일이 생기면 그때 펼친다.
+
+| 지금은 건너뛰어도 되는 것                                                                                   | 언제 볼까                                                                                 |
+| ----------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| SYN 재전송 간격 · `tcp_abort_on_overflow` · `somaxconn` ([5절](#5-acceptcount까지-차면--os-커널이-하는-일)) | 서버가 `Connection refused` 없이 수 초씩 응답을 안 할 때                                  |
+| SSL 종료 · `X-Forwarded-*` 헤더 ([6절](#6-nginx--tomcat-앞에-세우는-이유) ③, runbook 5-4)                   | 프록시 뒤에서 리다이렉트 URL이 http로 나오거나 클라이언트 IP가 127.0.0.1로 찍힐 때        |
+| WebFlux `boundedElastic` · R2DBC ([7절](#7-블로킹-vs-논블로킹--spring-mvc와-webflux))                       | WebFlux 프로젝트를 맡았을 때, 이벤트 루프에서 블로킹하는 코드를 찾아야 할 때              |
+| JEP 491 — JDK 24의 `synchronized` pinning 제거 ([8절](#8-가상-스레드--java-21))                             | JDK 버전을 올릴지 정할 때, 가상 스레드를 켠 서비스에 `synchronized` 블로킹이 남아 있을 때 |
+| 프로세스당 스레드 한도 `kern.num_taskthreads` · `ulimit -u` ([9절](#9-c10k--문제와-세-가지-답))             | `unable to create native thread`를 만났을 때                                              |

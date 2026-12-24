@@ -21,15 +21,20 @@ GROUPS = [
     ("요청 처리", ["spring-fundamentals", "thread-model", "resilience", "latency", "observability"]),
     ("데이터 정합성", ["transactions", "jpa", "dual-write", "replication", "cache"]),
     ("DB 운영", ["mysql-query-tuning", "ddl"]),
-    ("배포 · 운영", ["deploy", "container-jvm"]),
+    ("배포 · 운영", ["deploy", "container-jvm", "profiling"]),
+    ("코드 · 테스트", ["legacy-seams"]),
 ]
 ORDER = [t for _, ts in GROUPS for t in ts]
 
 # 심화 노트: 부모 → [폴더]. 번호를 매기지 않고 부모 카드 바로 아래에 들여 써요.
-CHILDREN = {"transactions": ["durability"], "cache": ["sieve"], "mysql-query-tuning": ["write-path"]}
+CHILDREN = {"spring-fundamentals": ["security-chain"], "transactions": ["failure-signals", "commit", "durability"], "cache": ["sieve"], "mysql-query-tuning": ["write-path"],
+            "profiling": ["one-billion-rows", "false-sharing"]}
+
+# 더 깊이 가는 게 아니라 부모 주제를 실무 코드에 적용한 노트. 들여 쓰는 건 같고 이름표만 "실무"예요.
+APPLIED = {"failure-signals", "commit", "security-chain"}
 
 # 부모가 될 기본 노트가 아직 없는 심화 노트. 맨 끝 "부모 없는 심화"에 들여 써요.
-ORPHANS = ["one-billion-rows"]
+ORPHANS = []   # 1BRC는 2026-12-23 프로파일링 노트 아래로 옮겼다
 
 
 def md_link(page_dir: pathlib.Path):
@@ -51,7 +56,7 @@ def build():
     cards = []
     pages = []
     i = 0
-    for group, topics in GROUPS + [("부모 없는 심화", [])]:
+    for group, topics in GROUPS + ([("부모 없는 심화", [])] if ORPHANS else []):
         pages.append((group, None))
         for topic in topics:
             i += 1
@@ -76,7 +81,8 @@ def build():
         lede = re.search(r'<p class="lede">(.*?)</p>', h, re.S).group(1)
         lede = html.escape(re.sub(r"<[^>]+>", "", lede))
         sub_note = no == "└"
-        label = f"심화: {html.escape(name)}" if sub_note else html.escape(name)
+        tag = "실무" if topic in APPLIED else "심화"
+        label = f"{tag}: {html.escape(name)}" if sub_note else html.escape(name)
         cards.append(f"""  <a class="note{' sub' if sub_note else ''}" href="notes/{topic}/visual.html">
     <span class="no">{no}</span>
     <span class="body"><strong>{label}</strong>

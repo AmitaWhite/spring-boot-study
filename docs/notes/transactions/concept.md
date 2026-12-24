@@ -681,6 +681,8 @@ public void inner(String message) {
 
 실무 습관: 비즈니스 예외는 `RuntimeException`을 상속해 만들거나, 체크 예외를 쓴다면 `rollbackFor`를 명시한다. 그리고 트랜잭션 안에서 예외를 삼킬 때는 "이 시점까지 한 변경이 커밋돼도 되는가"를 따져 본다.
 
+> 서비스 여러 개를 한 `@Transactional`에 묶었는데 서비스마다 실패를 `false` · 행 수 0 · `throws Exception`으로 알린다면, 어느 것이 롤백되고 어느 것이 반쪽 커밋되는지 MyBatis로 돌려 본 [실패 신호 노트](../failure-signals/concept.md)가 있다. 체크 · 언체크 예외 자체가 처음이면 [기초 08](../basics/08-exceptions.md)부터.
+
 ---
 
 ## 10. 전파 — 트랜잭션 안에서 트랜잭션을 부르면
@@ -820,7 +822,7 @@ NESTED는 JDBC 저장점(savepoint)으로 구현되는데, `JpaTransactionManage
 
 주의할 점:
 
-- AFTER_COMMIT 리스너 안에서 DB에 쓰려면 **새 트랜잭션**(`REQUIRES_NEW`)이 필요하다. 원래 트랜잭션은 이미 커밋돼서 끝났다.
+- AFTER_COMMIT 리스너 안에서 DB에 쓰려면 **새 트랜잭션**(`REQUIRES_NEW`)이 필요하다. 원래 트랜잭션은 이미 커밋돼서 끝났다. 없으면 어떻게 되는지(오류 없이 사라질 수 있다)는 [커밋 노트 6-1절](../commit/concept.md#6-1-함정-둘--트랜잭션이-없을-때-리스너-안에서-db에-쓸-때)이 MySQL로 쟀다.
 - 리스너가 실패해도 원래 트랜잭션은 이미 커밋됐다. "주문은 됐는데 메일은 안 나갔다"를 어떻게 다룰지(재시도, 나중에 보내기)는 따로 설계해야 한다. 정말 둘 다 보장해야 하면 **트랜잭셔널 아웃박스** 패턴(같은 트랜잭션에서 "보낼 메시지" 테이블에 기록 → 별도 작업이 읽어 발송)을 쓴다. AFTER_COMMIT 발송은 커밋 직후에 죽으면 메시지를 잃는다(`kill -9` 60번에 12번). 실험과 구조는 [두 번 쓰기 노트 4절](../dual-write/concept.md#4-트랜잭셔널-아웃박스--사라지지-않게)에 있다.
 
 ---
@@ -1263,6 +1265,7 @@ A의 해제는 `0`(내 락이 아니라 안 지움), B의 락은 그대로다. R
 
 - 용어가 헷갈리면 [용어집](../basics/glossary.md)
 - 다음 노트: [JPA 성능](../jpa/concept.md) — 트랜잭션에 묶인 영속성 컨텍스트가 SQL을 언제 · 몇 번 보내는지, OSIV가 커넥션을 쥐는 이유
+- 실패를 예외 대신 `false` · 0으로 알리는 서비스들을 묶을 때: [실패 신호](../failure-signals/concept.md) — 반쪽 커밋 · 바깥 catch · 반복문 중간 실패 · PostgreSQL · mapper 반환값 (MyBatis)
 - 트랜잭션 밖(브로커 · 외부 API)에도 쓸 때: [두 번 쓰기와 중복](../dual-write/concept.md) — 아웃박스 · 멱등 키 · 요청을 건너는 `@Version`
 - `readOnly`와 레플리카: [복제 지연](../replication/concept.md) — 라우팅이 실제로 어디로 가는지, 방금 쓴 걸 못 읽는 문제
 - MySQL 잠금을 더 깊게: MySQL 8.0 Reference Manual — "InnoDB Locking", "Locks Set by Different SQL Statements in InnoDB"

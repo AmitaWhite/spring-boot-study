@@ -321,7 +321,7 @@ public class DataLoader implements ApplicationRunner {   // 권하는 형태
 <div class="reveal" id="r3">
   <div class="kicker">생성자 안에서 찍은 로그 <span class="tag real">실측</span></div>
   <div class="big">생성자 안에서 이미 들어 있어요</div>
-  <pre>[LIFECYCLE] LifecycleDemoBean 1. 생성자 실행 — <mark>coffeeRepository = <span data-m="proxy"></span></mark></pre>
+  <pre class="wrap">[LIFECYCLE] LifecycleDemoBean 1. 생성자 실행 — <mark>coffeeRepository = <span data-m="proxy"></span></mark></pre>
   <p data-verdict></p>
 </div>
 <p>생성자 주입은 객체가 만들어지는 바로 그 순간에 끝나요. 필드 주입이었다면 ①에서는 아직 <code>null</code>이고 ②에서야 채워져요(이쪽은 돌려 보지 않은 그림이에요). 로그를 보면 <code>@PostConstruct</code>(3)가 <code>afterPropertiesSet</code>(4)보다 먼저라는 것도 알 수 있어요.</p>
