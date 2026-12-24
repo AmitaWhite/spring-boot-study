@@ -21,7 +21,7 @@
   - [4-4. 데드락 원인 확인](#4-4-데드락-원인-확인)
 - [5. consumer — 받는 쪽에서 중복 거르기](#5-consumer--받는-쪽에서-중복-거르기)
 - [6. idem — 결제 API 멱등 키](#6-idem--결제-api-멱등-키)
-- [7. version — 요청을 건너는 갱신 유실](#7-version--요청을-건너는-갱신-유실)
+- [7. version — 요청을 건너는 갱신 분실](#7-version--요청을-건너는-갱신-분실)
 - [8. 한 번에 전부 돌리기 · 3회 반복](#8-한-번에-전부-돌리기--3회-반복)
 - [9. 결과가 흔들릴 때](#9-결과가-흔들릴-때)
 - [10. 정리](#10-정리)
@@ -119,7 +119,7 @@ docker compose -f docs/notes/dual-write/docker-compose.yml up -d
 docker exec dw-mysql mysqladmin -uroot -pdw ping
 ```
 
-`mysqld is alive`가 나오면 준비됐다. 처음 띄우면 10 ~ 30초쯤 걸린다. 설정(`my.cnf`)은 노트북에서 가볍게 돌도록 버퍼 풀 128MB, 컨테이너 메모리 1GB로 줄였고, 잠금 대기 제한(`innodb_lock_wait_timeout`)은 10초다.
+`mysqld is alive`가 나오면 준비됐다. 처음 띄우면 10 ~ 30초쯤 걸린다. 설정(`my.cnf`)은 노트북에서 가볍게 돌도록 버퍼 풀 128MB, 컨테이너 메모리 1GB로 줄였고, 락 대기 제한(`innodb_lock_wait_timeout`)은 10초다.
 
 ---
 
@@ -419,7 +419,7 @@ DB: H2 2.3.232 · CPU 8개
 
 ---
 
-## 7. version — 요청을 건너는 갱신 유실
+## 7. version — 요청을 건너는 갱신 분실
 
 ```bash
 ./gradlew -q dualWriteLab -Pscenario=version
@@ -498,6 +498,6 @@ docker compose -f docs/notes/dual-write/docker-compose.yml down -v
 ## 11. 더 해 볼 것
 
 - **릴레이 묶음 크기 바꾸기** — `RelayLab.BATCH`를 1 · 50으로. FOR UPDATE의 줄서기와 SKIP LOCKED의 순서 뒤바뀜이 어떻게 바뀌나.
-- **잠금 순서를 맞춰 데드락 없애기** — 릴레이의 `UPDATE … WHERE id IN (…)`을 `… WHERE status = 'NEW' AND id IN (…)`으로 바꾸면 MySQL이 보조 인덱스로 먼저 찾을까? `EXPLAIN`과 데드락 수로 확인.
+- **락 순서를 맞춰 데드락 없애기** — 릴레이의 `UPDATE … WHERE id IN (…)`을 `… WHERE status = 'NEW' AND id IN (…)`으로 바꾸면 MySQL이 보조 인덱스로 먼저 찾을까? `EXPLAIN`과 데드락 수로 확인.
 - **임대 넘겨받기를 동시에** — (C)에서 재시도를 하나가 아니라 셋을 동시에 보내면, 조건부 UPDATE가 정말 한 명만 넘겨받게 하나.
 - **PostgreSQL로** — `postgres:16-alpine` 이미지로 4절을 다시. 4-4절의 데드락이 나는지(이 노트에서는 하지 않았다).

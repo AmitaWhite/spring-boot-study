@@ -1,6 +1,6 @@
 # 쓰기 경로 — PK 하나가 디스크에 남기는 것
 
-> **심화 노트** — [MySQL 튜닝 노트 4 · 5절](../mysql-query-tuning/concept.md#4-페이지와-버퍼-풀)(페이지 · 버퍼 풀 · 클러스터드 인덱스)의 **쓰기 쪽**을 판다. 튜닝 노트가 읽기를 다뤘다면 이 노트는 같은 구조에 넣을 때 무슨 일이 생기는지 잰다. 튜닝 노트를 끝내기 전이라면 전체를 건너뛰어도 된다.
+> **심화 노트** — [MySQL 튜닝 노트 5 · 6절](../mysql-query-tuning/concept.md#5-페이지와-버퍼-풀)(페이지 · 버퍼 풀 · 클러스터드 인덱스)의 **쓰기 쪽**을 판다. 튜닝 노트가 읽기를 다뤘다면 이 노트는 같은 구조에 넣을 때 무슨 일이 생기는지 잰다. 튜닝 노트를 끝내기 전이라면 전체를 건너뛰어도 된다.
 
 표를 만들 때 PK(기본 키)를 무엇으로 할지는 금방 정한다. `BIGINT AUTO_INCREMENT`, 아니면 요즘 많이 쓰는 UUID(128비트 식별자, 2-5절). 그런데 InnoDB(MySQL의 기본 저장 엔진)에서는 **PK가 곧 행이 디스크에 놓이는 순서**다. 그래서 PK를 고르는 순간 INSERT 하나가 디스크에 무엇을 얼마나 쓰는지, 표가 메모리를 넘었을 때 얼마나 느려지는지가 같이 정해진다.
 
@@ -22,7 +22,7 @@
 >
 > - [05. 데이터베이스](../basics/05-database.md) — 4절 페이지 · 버퍼 풀, 5절 B+Tree · 클러스터드 인덱스 (**가장 중요**)
 > - [02. 운영체제 7절](../basics/02-os.md#7-페이지-캐시--두-번째-실행이-빠른-이유) — 페이지 캐시. 7절에서 다시 만난다
-> - [MySQL 튜닝 노트 4 · 5절](../mysql-query-tuning/concept.md#4-페이지와-버퍼-풀) — 버퍼 풀과 클러스터드 인덱스를 읽기 쪽에서
+> - [MySQL 튜닝 노트 5 · 6절](../mysql-query-tuning/concept.md#5-페이지와-버퍼-풀) — 버퍼 풀과 클러스터드 인덱스를 읽기 쪽에서
 > - [JPA 노트 8절](../jpa/concept.md#8-1만-건-insert--배치와-identity) — 배치와 IDENTITY. 6절에서 이어진다
 > - [내구성 노트](../durability/concept.md) — 8-2절 찢어진 페이지, 11절 컨테이너 위의 fsync
 > - 용어가 막히면 [용어집](../basics/glossary.md)
@@ -852,7 +852,7 @@ JPA에서 id를 직접 주면 → Persistable(또는 @Version)로 "새 행"이�
 - [visual.html](visual.html) — 그림으로 보기
 - [review.md](review.md) — 기획 · 검토 기록. 원인이 읽기에서 바뀐 과정
 - [`notes/writepath` 코드](../../../src/main/java/com/example/demo/notes/writepath/README.md)
-- 이전 노트 → [MySQL 8 쿼리 튜닝](../mysql-query-tuning/concept.md) — 부모 노트. 이 노트는 그 [4 · 5절](../mysql-query-tuning/concept.md#4-페이지와-버퍼-풀)(페이지 · 버퍼 풀 · 클러스터드 인덱스)의 쓰기 쪽이다
+- 이전 노트 → [MySQL 8 쿼리 튜닝](../mysql-query-tuning/concept.md) — 부모 노트. 이 노트는 그 [5 · 6절](../mysql-query-tuning/concept.md#5-페이지와-버퍼-풀)(페이지 · 버퍼 풀 · 클러스터드 인덱스)의 쓰기 쪽이다
 - 다음 노트 → [DDL](../ddl/concept.md) — `ALTER TABLE` 한 줄이 서비스를 세우는 때
 - 관련: [JPA](../jpa/concept.md) · [내구성](../durability/concept.md) · [복제 지연](../replication/concept.md)
 - 용어가 헷갈리면 [용어집](../basics/glossary.md)

@@ -1,6 +1,6 @@
 # 02. InnoDB 인덱스 구조
 
-> SQL 파일: [`sql/02_innodb_index.sql`](../sql/02_innodb_index.sql) · 배경: [concept.md §4~5](../concept.md#4-페이지와-버퍼-풀)
+> SQL 파일: [`sql/02_innodb_index.sql`](../sql/02_innodb_index.sql) · 배경: [concept.md §5~6](../concept.md#5-페이지와-버퍼-풀)
 >
 > "인덱스를 타면 빠르다"는 절반만 맞다.
 > 인덱스로 몇 건을 찾는지, 찾은 뒤 테이블에 몇 번 다시 가야 하는지가 속도를 정한다.
@@ -203,7 +203,7 @@ idx_status_date       13.5
   대신 InnoDB는 행이 옮겨져도 보조 인덱스를 고칠 필요가 없다.
 - 그래서 InnoDB에서는 **PK가 짧을수록 좋다.** 모든 보조 인덱스에 PK가 복사되기 때문이다.
   UUID 문자열 PK가 인덱스 크기를 크게 키우는 이유다([쓰기 경로 노트 10절](../../write-path/concept.md#10-그래서-무엇을-고르나)).
-- Impala(Parquet)에는 B+Tree 인덱스가 없다. 대신 **파티션 프루닝**(폴더 단위로 건너뛰기)과 파일 안 **min/max 통계**로 읽을 블록을 줄인다. [concept.md §8](../concept.md#8-엔진-지도--oltp-dbms와-하둡-계열은-무엇이-다른가)
+- Impala(Parquet)에는 B+Tree 인덱스가 없다. 대신 **파티션 프루닝**(폴더 단위로 건너뛰기)과 파일 안 **min/max 통계**로 읽을 블록을 줄인다. [concept.md §9](../concept.md#9-엔진-지도--oltp-dbms와-하둡-계열은-무엇이-다른가)
 
 ## 실제로 쓸 때
 

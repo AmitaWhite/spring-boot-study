@@ -44,7 +44,7 @@
 - **Java 메모리 모델 · happens-before**: → 2026-12-24 [Java 메모리 모델 노트](notes/jmm/concept.md)로 썼어요. 걱정과 달리 x86에서도 두 가지(쓰고 나서 읽기, JIT의 읽기 순서)가 실제로 보였어요. 처음 메모: x86에서는 재배치가 거의 안 보여요. 그래서 결과 대부분이 "안 터짐"이고 시각 자료도 빈약해요. JCStress 다운로드도 필요해요.
 - **거짓 공유 · 메모리 계층**: JMH 다운로드가 필요하고, 열 · 전원의 영향이 커요. → 2026-12-24 [거짓 공유 노트](notes/false-sharing/concept.md)로 썼어요(JMH 1.37 · JOL 0.17).
 - (2026-12-24 씀 → [notes/security-chain](notes/security-chain/concept.md), 실험 소스 세트 `src/sec`에만 의존성을 넣어 기존 엔드포인트와 격리했다. JWT는 그 노트의 "건너뛰어도 되는 것") **Spring Security 필터 체인 · JWT**: 기존 엔드포인트를 막지 않도록 격리해야 하고, 의존성 승인도 필요해요.
-- **TCP (SYN 재전송 · TIME_WAIT · Nagle · 지연 ACK)**: macOS 루프백은 Linux와 타이머가 달라요. 그래서 Linux 컨테이너가 필요하고, netem 모듈이 있는지 · sudo가 필요한지도 걸려요. 하나로 묶어 부록으로 다루는 쪽이 맞아 보여요.
+- **TCP (SYN 재전송 · TIME_WAIT · Nagle · 지연 ACK)**: → 2026-12-24 [TCP 연결이 느릴 때](notes/tcp/concept.md)로. netem 없이 Linux 컨테이너 루프백 · `--sysctl`만으로 쟀다.
 - **B-트리 vs LSM 직접 구현 · 부하 분산 수학(두 번 고르기 · 일관된 해싱)**: 흥미롭지만 분량이 커요. 기존 노트와의 연결도 약해요.
 
 ## 실측할 때 주의할 점 (교차 검토)

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>배치가 느릴 때 — CPU를 쓰나, 기다리나 · 포함으로 세기 · wall 모드 · 잠금</title>
+<title>배치가 느릴 때 — CPU를 쓰나, 기다리나 · 포함으로 세기 · wall 모드 · 락</title>
 <link rel="stylesheet" href="../../visual-kit/kit.css">
 <style>
   /* 이 페이지 고유: 시간 띠(SVG) */
@@ -138,7 +138,7 @@
 <p class="small muted">실무에서는 — "DB가 안 보이니 DB 문제는 아니다"가 가장 흔한 오판이에요. 반복문 안의 쿼리 · 외부 호출을 세고, 한 번 시간 × 횟수를 곱해 봐요. 고친 판(1,000개씩 <code>IN</code>)은 <b id="dbFixed"></b>이었어요. <a href="concept.md#4-고객-이름-붙이기-배치--주문마다-쿼리-한-번">노트 4절</a></p>
 
 <!-- 3장 -->
-<h2 id="lock" data-short="잠금"><span class="step">3장</span>스레드를 8개로 늘리면요?</h2>
+<h2 id="lock" data-short="락"><span class="step">3장</span>스레드를 8개로 늘리면요?</h2>
 <p>1장의 주문 줄을 스레드 8개가 나눠 처리하고, 보고서 객체 하나에 모아요. 보고서의 <code>synchronized</code> 메서드 <b>안에서</b> <code>String.format</code>까지 해요.</p>
 <h3><span class="step">질문</span></h3>
 <p>1스레드로 230ms쯤 걸리는 일이에요. 8스레드면요?</p>
@@ -159,22 +159,22 @@
   <p data-verdict></p>
 </div>
 <h3><span class="step">원리</span>덤프에서는 쥔 쪽이 답이에요</h3>
-<p>느린 판을 길게 돌려 두고 덤프를 다섯 장 찍었어요. 다섯 장 모두 일곱이 같은 잠금을 기다렸어요(한 장은 여섯) <span class="tag real">실측 · 한 번</span>.</p>
+<p>느린 판을 길게 돌려 두고 덤프를 다섯 장 찍었어요. 다섯 장 모두 일곱이 같은 락을 기다렸어요(한 장은 여섯) <span class="tag real">실측 · 한 번</span>.</p>
 <ol class="log">
   <li data-k="wait">pool-15-thread-1 · BLOCKED · waiting to lock &lt;…108&gt; (Report)</li>
   <li data-k="wait">pool-15-thread-2 · BLOCKED · waiting to lock &lt;…108&gt; (Report)</li>
   <li data-k="quiet">… BLOCKED 다섯 더 …</li>
   <li data-k="c1" class="hl">RUNNABLE · locked &lt;…108&gt; · String.format ← addSlow</li>
 </ol>
-<p>잠금을 쥔 하나가 그 안에서 <code>String.format</code>을 하고 있었어요. 고친 판은 문자열을 잠금 밖에서 만들고, 안에서는 더하기만 해요. 그런데 JFR의 <code>contention-by-site</code>는 기본 설정(10ms 넘게 기다린 것만 남김)으로는 <b>0건</b>이었어요. 대기가 평균 0.1ms로 아주 짧고 아주 많아서요. 문턱을 0으로 내리면 <code>addSlow</code>에서 <b id="contEv"></b>이 나와요 <span class="tag real">실측 · 실행 3번</span>. 그래서 줄 서기는 덤프로 먼저 봐요.</p>
-<p class="small muted">주의 — 고친 판만 따로 돌리면 3라운드가 550ms 안팎이었고 12라운드에야 90 ~ 110ms로 내려왔어요. 앞의 판들이 데워 준 덕으로 보여요(왜 이렇게 늦게 데워지는지는 확인하지 않았어요). 비교할 때는 순서와 예열을 같게 해요. <a href="concept.md#5-스레드-8개로-나눈-배치--잠금">노트 5절</a></p>
+<p>락을 쥔 하나가 그 안에서 <code>String.format</code>을 하고 있었어요. 고친 판은 문자열을 락 밖에서 만들고, 안에서는 더하기만 해요. 그런데 JFR의 <code>contention-by-site</code>는 기본 설정(10ms 넘게 기다린 것만 남김)으로는 <b>0건</b>이었어요. 대기가 평균 0.1ms로 아주 짧고 아주 많아서요. 문턱을 0으로 내리면 <code>addSlow</code>에서 <b id="contEv"></b>이 나와요 <span class="tag real">실측 · 실행 3번</span>. 그래서 줄 서기는 덤프로 먼저 봐요.</p>
+<p class="small muted">주의 — 고친 판만 따로 돌리면 3라운드가 550ms 안팎이었고 12라운드에야 90 ~ 110ms로 내려왔어요. 앞의 판들이 데워 준 덕으로 보여요(왜 이렇게 늦게 데워지는지는 확인하지 않았어요). 비교할 때는 순서와 예열을 같게 해요. <a href="concept.md#5-스레드-8개로-나눈-배치--락">노트 5절</a></p>
 
 <!-- 정리 -->
 <h2 id="wrap" data-short="정리"><span class="step">정리</span>세 갈래로</h2>
 <ul class="take">
   <li><b>CPU ÷ 벽시계 ≈ 스레드 수 → CPU예요.</b> 프로파일을 <b>포함</b>으로 세고, 가장 넓은 것 하나를 고친 뒤 다시 재요.</li>
   <li><b>CPU ÷ 벽시계 ≪ 1 → 기다려요.</b> CPU 프로파일에는 안 보여요. wall 모드 · 스레드 덤프 여러 장으로 무엇을 기다리는지 봐요.</li>
-  <li><b>스레드를 늘려도 안 빨라지면 줄 서 있어요.</b> 덤프의 BLOCKED와, 잠금을 쥔 스레드가 하는 일을 봐요.</li>
+  <li><b>스레드를 늘려도 안 빨라지면 줄 서 있어요.</b> 덤프의 BLOCKED와, 락을 쥔 스레드가 하는 일을 봐요.</li>
 </ul>
 <p>운영 서버에서도 세 도구 모두 재시작 없이 붙어요. <code>jcmd &lt;pid&gt; JFR.start</code> · <code>asprof &lt;pid&gt;</code> · <code>jcmd &lt;pid&gt; Thread.print</code>. <a href="concept.md#6-운영-서버에서--재시작-없이-붙기">노트 6절</a></p>
 <details><summary>실측 원본 표 (세 번)</summary>
@@ -287,7 +287,7 @@ $('waitShow').addEventListener('click', () => {
 const q3 = Kit.predict('#p3', { answer: 'same', note: '#p3n', picked: '좋아요. 아래에서 확인해요.' });
 const lockRows = [
   ['1스레드', '', M.lock.one, 'quiet'],
-  ['8스레드', '잠금 안에서 format', M.lock.slow8, 'bad'],
+  ['8스레드', '락 안에서 format', M.lock.slow8, 'bad'],
   ['8스레드', 'format은 밖에서', M.lock.fixed, 'ok'],
 ];
 const lockBars = Kit.bars('#lockBars', lockRows.map(([label, sub]) => ({ label, sub, value: 0, text: '?' })), { max: 360 });
@@ -296,7 +296,7 @@ $('lockShow').addEventListener('click', () => {
   lockBars.update(lockRows.map(([label, sub, a, color]) => Object.assign({ label, sub, color }, ms(a))));
   $('r3big').innerHTML = '<span class="quiet">' + mid(M.lock.one) + 'ms</span> → <span class="bad">' + mid(M.lock.slow8) + 'ms</span>';
   q3.reveal('#r3', '8스레드로 나눴는데 빨라지지 않았어요(세 번 중 두 번은 1스레드보다 느렸어요). CPU ÷ 벽시계가 8이 아니라 ' + mid(M.lock.ratioSlow).toFixed(1) +
-    ' 근처였어요. 한 번에 하나만 일하고 나머지는 차례를 기다렸다는 신호예요. 잠금 밖으로 빼니 ' + mid(M.lock.fixed) + 'ms(비율 ' + mid(M.lock.ratioFixed).toFixed(1) + ')예요.');
+    ' 근처였어요. 한 번에 하나만 일하고 나머지는 차례를 기다렸다는 신호예요. 락 밖으로 빼니 ' + mid(M.lock.fixed) + 'ms(비율 ' + mid(M.lock.ratioFixed).toFixed(1) + ')예요.');
 });
 
 /* 원본 표 */

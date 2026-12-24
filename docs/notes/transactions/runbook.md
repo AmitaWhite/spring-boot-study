@@ -68,7 +68,7 @@ docker compose exec mysql mysqladmin ping -uroot -ptx
 ./db.sh redis
 ```
 
-MySQL 설정(`my.cnf`)에서 실습을 위해 바꾼 것: `performance_schema=ON`(잠금을 들여다보려고), `innodb_lock_wait_timeout=10`(기본 50초는 너무 길어서), `innodb_print_all_deadlocks=ON`, `max_connections=30`.
+MySQL 설정(`my.cnf`)에서 실습을 위해 바꾼 것: `performance_schema=ON`(락을 들여다보려고), `innodb_lock_wait_timeout=10`(기본 50초는 너무 길어서), `innodb_print_all_deadlocks=ON`, `max_connections=30`.
 
 ---
 
@@ -584,7 +584,7 @@ ENGINE=pg ./lab.sh sql/x06_for_update.sh
 
 psql은 문장을 보낼 때 찍으니, B의 `FOR UPDATE`(0.51초)와 그 결과(2.01초) 사이가 기다린 시간이다.
 
-### ③-2. 잠금 대기 타임아웃 1205 — 문장만 롤백된다 (MySQL)
+### ③-2. 락 대기 타임아웃 1205 — 문장만 롤백된다 (MySQL)
 
 A가 1번 행을 잠그고 3초 뒤 롤백한다. B는 타임아웃을 1초로 줄이고, ① 2번에 +10 ② 1번에 -10(막힘) ③ COMMIT.
 
@@ -710,7 +710,7 @@ UPDATE account SET balance = balance + 30 WHERE id = 1
 
 ### ③-4. 갭 락 — 행 사이의 틈도 잠근다 (MySQL)
 
-좌석 10 · 20 · 30. A가 10~20을 `FOR UPDATE`로 잠그고, B가 `performance_schema.data_locks`로 A의 잠금을 본 뒤 15 · 25 · 35를 넣는다(타임아웃 1초).
+좌석 10 · 20 · 30. A가 10~20을 `FOR UPDATE`로 잠그고, B가 `performance_schema.data_locks`로 A의 락을 본 뒤 15 · 25 · 35를 넣는다(타임아웃 1초).
 
 ```bash
 ./lab.sh sql/m01_gap_lock.sh

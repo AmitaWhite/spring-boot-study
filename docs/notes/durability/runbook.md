@@ -558,7 +558,7 @@ wal_records=245482 wal_write=3917 wal_sync=3890 wal_sync_time_ms=7383.2 ↩
 
 ## 7. E6 · MySQL 커밋 TPS
 
-이미지에 `mysqlslap`이 없어서, 클라이언트마다 `yes "UPDATE t SET v=v+1 WHERE id=<자기 행>;"`를 `mysql` 클라이언트에 흘려 넣고 15초 뒤 `timeout`으로 끊는다. autocommit이라 `UPDATE` 1개가 커밋 1회다. 클라이언트마다 다른 행을 고치니 행 잠금 경합이 없고, 남는 병목은 커밋 때의 로그 flush다.
+이미지에 `mysqlslap`이 없어서, 클라이언트마다 `yes "UPDATE t SET v=v+1 WHERE id=<자기 행>;"`를 `mysql` 클라이언트에 흘려 넣고 15초 뒤 `timeout`으로 끊는다. autocommit이라 `UPDATE` 1개가 커밋 1회다. 클라이언트마다 다른 행을 고치니 행 락 경합이 없고, 남는 병목은 커밋 때의 로그 flush다.
 
 binlog를 켠 MySQL(8.0 기본값)과 끈 MySQL을 차례로 돈다. 두 컨테이너가 동시에 돌면 디스크 카운터가 섞이므로, 스크립트가 다른 쪽을 먼저 멈추고 시작한다.
 
