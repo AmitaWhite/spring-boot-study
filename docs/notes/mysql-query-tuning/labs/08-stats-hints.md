@@ -1,6 +1,6 @@
 # 08. 통계와 힌트 — 옵티마이저는 추정으로 고른다
 
-> SQL 파일: [`sql/08_stats_hints.sql`](../sql/08_stats_hints.sql) · 배경: [concept.md §7](../concept.md#7-옵티마이저--비용-통계-추정)
+> SQL 파일: [`sql/08_stats_hints.sql`](../sql/08_stats_hints.sql) · 배경: [concept.md §8](../concept.md#8-옵티마이저--비용-통계-추정)
 >
 > 원래 요청에 없던 보충 실습이다. 01~07에서 "옵티마이저가 왜 이걸 골랐지?"가 여러 번 나왔다.
 > 그 답이 **추정(통계)과 비용**이다. 추정이 틀리면 결과는 맞지만 **느려진다.**

@@ -265,7 +265,7 @@ DROP TABLE members;
 
 InnoDB는 **테이블 자체가 기본 키 순서의 B+Tree**다. 잎 노드에 행 전체가 들어 있다(클러스터드 인덱스).
 다른 인덱스(보조 인덱스)의 잎에는 행 대신 **기본 키 값**이 들어 있어서, 보조 인덱스로 찾은 뒤 기본 키로 한 번 더 찾아간다.
-→ 자세히는 [MySQL 튜닝 5절](../mysql-query-tuning/concept.md#5-btree와-클러스터드-인덱스).
+→ 자세히는 [MySQL 튜닝 6절](../mysql-query-tuning/concept.md#6-btree와-클러스터드-인덱스).
 
 트랜잭션 노트에서 중요한 연결고리: **InnoDB의 행 잠금은 실은 인덱스 항목에 거는 잠금이다.** 인덱스가 없는 열로 `UPDATE ... WHERE`를 하면 훑고 지나간 모든 행이 잠긴다(트랜잭션 runbook에서 실측).
 

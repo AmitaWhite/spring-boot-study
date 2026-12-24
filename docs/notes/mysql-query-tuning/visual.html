@@ -139,7 +139,7 @@
 <details>
   <summary>세부 — 숫자의 출처와 다른 패턴</summary>
   <ul>
-    <li><b>"약 50만 항목"</b>: <code>type=index</code>, EXPLAIN rows 498,138(짐작)이에요. 실제 테이블은 500,000건이에요. 고친 쿼리는 range 475(짐작)이고 실제 시간은 0.15초 → 0.01초예요. (labs/03 패턴 1, concept §1)</li>
+    <li><b>"약 50만 항목"</b>: <code>type=index</code>, EXPLAIN rows 498,138(짐작)이에요. 실제 테이블은 500,000건이에요. 고친 쿼리는 range 475(짐작)이고 실제 시간은 0.15초 → 0.01초예요. (labs/03 패턴 1, concept §13)</li>
     <li>"하루"의 rows가 곳곳에서 달라요. 위 type 그림의 471은 2025-12-01, 이 장의 475는 06-15, 2장의 441은 06-01이에요.</li>
     <li><b>함수 인덱스</b>(8.0.13+): <code>CREATE INDEX … ((DATE(order_date)))</code>를 만들면 ref 475가 돼요. 쿼리 식과 인덱스 식이 글자 그대로 같아야 쓰여요. <code>LIKE '%@kakao.com'</code>은 ALL 20,091이고, 인덱스와 같은 식은 ref 5,000이에요.</li>
     <li><b>형 변환</b>: 문자 컬럼 <code>phone = 01071974160</code>(숫자)은 ALL 20,091, <code>'01071974160'</code>(문자)은 ref 1이에요. 결과도 틀릴 수 있어요(<code>'010-1234-5678' = 10</code>이 참). 경고는 이렇게 나와요.
@@ -524,7 +524,7 @@ WHERE o.order_date &gt;= '2025-12-01' AND o.order_date &lt; '2026-01-01';</pre>
 <details>
   <summary>측정 환경과 출처</summary>
   <p>MacBook(Intel i5-8259U) · macOS 15 · OrbStack · MySQL 8.0.46(Docker <code>mysql:8.0</code>) · 버퍼 풀 256MB · <code>performance_schema</code> OFF · product 2,000 / customer 20,000 / customer_address 40,047 / orders 500,000. 데이터는 <code>CRC32</code>로 만들어서 누가 만들어도 건수 · 분포가 같아요. 시간은 캐시가 데워진 뒤 2~3회 잰 값이에요.</p>
-  <p>출처: <a href="concept.md">concept.md</a> §1 · §4 · §7, labs 01 · 02 · 03 · 04 · 05 · 06 · 08.</p>
+  <p>출처: <a href="concept.md">concept.md</a> §2 · §5 · §8 · §13, labs 01 · 02 · 03 · 04 · 05 · 06 · 08.</p>
 </details>
 
 <div class="links">
