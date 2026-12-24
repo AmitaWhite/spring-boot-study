@@ -488,7 +488,7 @@ Spring 앱 두 개를 띄운다(로드밸런싱용). 터미널 A, 그리고 터�
 ./gradlew bootRun --args='--spring.profiles.active=threads --server.port=8083'
 ```
 
-> 두 번째 `bootRun`이 Gradle 잠금으로 기다리면 jar로 띄운다:
+> 두 번째 `bootRun`이 Gradle 락으로 기다리면 jar로 띄운다:
 > `./gradlew -q bootJar` 후 `~/.sdkman/candidates/java/21.0.10-amzn/bin/java -jar build/libs/demo-0.0.1-SNAPSHOT.jar --spring.profiles.active=threads --server.port=8083`
 
 터미널 B — nginx 컨테이너(처음 한 번 `nginx:alpine` 이미지를 받고, self-signed 인증서를 만든다):
