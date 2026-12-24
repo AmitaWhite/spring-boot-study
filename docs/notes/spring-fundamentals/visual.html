@@ -406,7 +406,7 @@ public class DataLoader implements ApplicationRunner {   // 권하는 형태
     <tr><td>2</td><td><code>db.put(1, 노트)</code></td><td><code>db.put(1, 펜)</code></td></tr>
     <tr><td>3</td><td colspan="2" class="bad">1번 자리에 펜이 노트를 덮어써요</td></tr>
   </table>
-  <figcaption><code>ProductRepository</code>의 <code>db.put(idCounter++, product)</code>에 두 요청이 동시에 오면 생길 수 있는 일이에요. <code>++</code>는 한 번에 끝나는 동작이 아니에요(<a href="../basics/06-concurrency.md#2-경쟁-조건--400만-번-더했는데-111만">기초 06 · 경쟁 조건</a>). <span class="tag fig">그림</span></figcaption>
+  <figcaption><code>ProductRepository</code>의 <code>db.put(idCounter++, product)</code>에 두 요청이 동시에 오면 생길 수 있는 일이에요. <code>++</code>는 한 번에 끝나는 동작이 아니에요(<a href="../basics/06-concurrency.md#2-경쟁-조건--400만-번-더하면-몇이-나올까">기초 06 · 경쟁 조건</a>). <span class="tag fig">그림</span></figcaption>
 </figure>
 <div class="multiples">
   <figure><h3>싱글톤</h3><p class="sub">기본값이에요.</p>
