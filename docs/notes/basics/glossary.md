@@ -564,7 +564,7 @@ PK가 행을 디스크 어디에 두는지, 그리고 그 쓰기가 디스크에
 | 온라인 변경 로그               | 온라인 DDL 도중의 쓰기를 적어 두는 곳. 한도는 `innodb_online_alter_log_max_size`(기본 128MB)                                        | [DDL 8](../ddl/concept.md#8-온라인-ddl이-도중에-실패하는-경우--변경-로그-한도)                                                              |
 | expand/contract                | 스키마를 늘리고(새 열) → 옮기고 → 줄이는(옛 열 삭제) 순서로 나눠, 배포 중 옛 · 새 버전이 모두 돌게 하는 방법                        | [DDL 5-4](../ddl/concept.md#5-4-expandcontract--memo를-note로-일곱-단계)                                                                    |
 | 백필 (backfill)                | 새 열 · 새 테이블에 옛 데이터를 채우는 일. PK 범위로 나눠 한다                                                                      | [DDL 6](../ddl/concept.md#6-새-열-채우기--update-한-번이-읽기까지-세운다)                                                                   |
-| 마이그레이션                   | 스키마 변경을 파일로 적어 차례로 적용하는 것. Flyway · Liquibase 같은 도구가 있다                                                   | [DDL 9-1](../ddl/concept.md#9-1-운영-db에-alter를-걸기-전에)                                                                                |
+| 마이그레이션                   | 스키마 변경을 파일로 적어 차례로 적용하는 것. Flyway · Liquibase 같은 도구가 있다                                                   | [DDL 9](../ddl/concept.md#9-할-수-있다--pr에서-물어볼-것)                                                                                   |
 
 ## 예외 · 실패 신호
 
