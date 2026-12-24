@@ -33,7 +33,7 @@ CHILDREN = {"resilience": ["tcp"], "spring-fundamentals": ["security-chain"], "t
             "profiling": ["one-billion-rows", "false-sharing"]}
 
 # 더 깊이 가는 게 아니라 부모 주제를 실무 코드에 적용한 노트. 들여 쓰는 건 같고 이름표만 "실무"예요.
-APPLIED = {"failure-signals", "commit", "security-chain"}
+APPLIED = {"failure-signals", "commit", "security-chain", "mybatis", "datetime"}
 
 # 부모가 될 기본 노트가 아직 없는 심화 노트. 맨 끝 "부모 없는 심화"에 들여 써요.
 ORPHANS = []   # 1BRC는 2026-12-23 프로파일링 노트 아래로 옮겼다
@@ -142,8 +142,10 @@ def build():
       <span class="sum">{lede}</span></span>
   </a>""")
 
-    n_sub = sum(1 for _, no in pages if no == "└")
-    n = f"{len(ORDER)}개(심화 {n_sub}개 더)" if n_sub else f"{len(ORDER)}개"
+    n_app = sum(1 for t, no in pages if no == "└" and t in APPLIED)
+    n_sub = sum(1 for _, no in pages if no == "└") - n_app
+    more = " · ".join(f"{k} {v}" for k, v in (("심화", n_sub), ("실무", n_app)) if v)
+    n = f"{len(ORDER)}개({more} 더)" if more else f"{len(ORDER)}개"
     (OUT / "index.html").write_text(INDEX.replace("{board}", board(rows))
                                     .replace("{cards}", "\n".join(cards))
                                     .replace("{n}", n))

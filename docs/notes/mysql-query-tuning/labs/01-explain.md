@@ -257,7 +257,7 @@ EXPLAIN ANALYZE
 UPDATE orders o JOIN customer c ON c.customer_id = o.customer_id
 SET o.amount = o.amount + 1
 WHERE c.customer_id = 777 AND o.order_date >= '2025-07-01';
--- 잠금 수 확인 (information_schema.innodb_trx)
+-- 락 수 확인 (information_schema.innodb_trx)
 ROLLBACK;
 ```
 
@@ -276,7 +276,7 @@ trx_rows_modified                  0         0
 - 데이터는 바뀌지 않았다(`rows_modified 0`).
 - 그런데 **읽는 부분을 실제로 실행하면서 64행에 락을 잡았다.**
   자동 커밋이면 문장이 끝날 때 풀리지만, 그동안 같은 행을 고치려는 다른 트랜잭션은 기다린다.
-- 그냥 EXPLAIN도 1행을 잠갔다. 옵티마이저는 `customer_id = 777`(PK 상수 조건)인 테이블을 계획 단계에서 미리 읽어 상수로 바꾸는데(`const`), 그 읽기가 잠금 읽기였기 때문이다.
+- 그냥 EXPLAIN도 1행을 잠갔다. 옵티마이저는 `customer_id = 777`(PK 상수 조건)인 테이블을 계획 단계에서 미리 읽어 상수로 바꾸는데(`const`), 그 읽기가 잠그는 읽기(locking read)였기 때문이다.
 
 > **정리: 운영 DB에서 `EXPLAIN ANALYZE`는 가벼운 SELECT에만 쓴다.**
 > 무거운 쿼리는 그냥 `EXPLAIN`(+ `FORMAT=TREE`)까지만 보고, ANALYZE는 개발 · 검증 DB에서 한다.

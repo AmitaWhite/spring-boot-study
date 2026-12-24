@@ -74,7 +74,7 @@ public boolean naive(long id) {
 ./gradlew -q txLab -Pscenario=stock
 ```
 
-결과 표에서 **① 잠금 없음** 줄만 보면 된다(나머지 줄은 장면 2와 연습에서 쓴다).
+결과 표에서 **① 잠금 없음** 줄만 보면 된다(나머지 줄은 장면 2와 연습에서 쓴다). "잠금 없음"은 실험 코드가 찍는 라벨 그대로이고, 아무 락도 걸지 않은 판(= 락 없음)이다.
 
 <details>
 <summary>답 펼치기</summary>

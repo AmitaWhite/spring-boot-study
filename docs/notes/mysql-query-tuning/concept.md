@@ -500,7 +500,7 @@ MySQL에서 드라이빙 테이블을 잘못 고르면 느려지는 것(08)과 �
 - [labs/](labs/) — 실습 01 ~ 08 해설. SQL은 [sql/](sql/)
 - [checklist.md](checklist.md) — 실무 체크리스트(인쇄용)
 - [visual.html](visual.html) — 그림으로 보기
-- 이전 노트 → 목차 순서로는 데이터 정합성 줄기의 [캐시](../cache/concept.md). DB 운영 줄기는 이 노트에서 시작한다
+- 이전 노트 → 목차 순서로는 데이터 정합성 줄기의 [캐시](../cache/concept.md)(바로 위는 그 아래 심화 [SIEVE](../sieve/concept.md)). DB 운영 줄기는 이 노트에서 시작한다
 - 다음 노트 → 심화 [쓰기 경로](../write-path/concept.md) — 5 · 6절(페이지 · 버퍼 풀 · 클러스터드 인덱스)의 쓰기 쪽. 1년 차 범위 밖이니 이 노트를 끝낸 뒤 궁금할 때만 연다. 줄기의 다음 기본 노트는 [DDL](../ddl/concept.md) — 인덱스를 추가하는 `ALTER` 한 줄이 서비스를 세우는 때
 - 이 노트는 1년 차 추천 경로 밖이다. 추천 경로로 이어 가면: 캐시 다음은 [배포 생명주기](../deploy/concept.md)
 - 관련: [JPA](../jpa/concept.md) — SQL 수를 줄이는 쪽. 이 노트는 줄인 SQL 하나하나를 빠르게 만드는 쪽이다

@@ -51,7 +51,7 @@
 <pre>서울;12.3            →   서울=-36.1/12.5/62.8
 Zürich;-4.5
 São Paulo;21.0</pre>
-<p>관측소는 159곳이고, 한 줄은 평균 13.28바이트예요. 1억 줄이면 <b>1.33GB</b>입니다. <span class="tag real">실측</span></p>
+<p>관측소는 159곳이고, 한 줄은 평균 13.28바이트예요. 1억 줄이면 <b>1.33GB</b>예요. <span class="tag real">실측</span></p>
 <p>버전은 V0부터 V6까지 있어요. 번호 대신 별명으로 기억하면 쉬워요.</p>
 <div class="nick">
   <b>V0</b><span>편한 API — <code>Files.lines</code> · <code>split</code> · <code>Double.parseDouble</code></span>
@@ -111,7 +111,7 @@ São Paulo;21.0</pre>
   <p class="say" id="intSay"></p>
   <figcaption>V1의 기온 파싱이에요. <code>-</code>면 부호만 기억하고, <code>.</code>은 건너뛰어요. <span class="tag calc">계산</span></figcaption>
 </figure>
-<p><code>Double.parseDouble</code>은 <code>"1.23e1"</code>, <code>"NaN"</code>, 16진 소수까지 다 받아야 하고, 정확히 반올림된 이진 소수를 만들어야 해요. 우리 입력엔 그런 게 없죠. <b>형식을 알면 일반 라이브러리보다 빨리 할 수 있습니다.</b></p>
+<p><code>Double.parseDouble</code>은 <code>"1.23e1"</code>, <code>"NaN"</code>, 16진 소수까지 다 받아야 하고, 정확히 반올림된 이진 소수를 만들어야 해요. 우리 입력엔 그런 게 없죠. <b>형식을 알면 일반 라이브러리보다 빨리 할 수 있어요.</b></p>
 
 <h3>CPU를 어디에 썼을까요?</h3>
 <p>JFR(JDK에 들어 있는 프로파일러)로 CPU 시간을 어디에 썼는지 봤어요.</p>
@@ -159,7 +159,7 @@ São Paulo;21.0</pre>
   <figcaption>회색 = real(벽시계), 파랑 = user(모든 코어 합). 수염은 여러 번 잰 범위예요. <span class="tag real">실측</span></figcaption>
 </figure>
 <p>real은 줄었는데 user는 7.9초에서 16~17초로 <b>두 배</b>가 됐어요. 같은 일에 CPU를 두 배 쓴 거예요. 한 코어의 두 스레드가 실행 장치를 나눠 쓰고(하이퍼스레딩), 8스레드가 동시에 String을 쏟아내며 메모리를 두고 다투거든요.</p>
-<p><code>user ÷ real</code>은 동시에 일한 코어 수와 비슷해요. V1은 0.95, V2는 6.5예요. <span class="tag calc">계산</span> <span class="mark">병렬화는 일을 나눌 뿐 줄이지 않습니다.</span></p>
+<p><code>user ÷ real</code>은 동시에 일한 코어 수와 비슷해요. V1은 0.95, V2는 6.5예요. <span class="tag calc">계산</span> <span class="mark">병렬화는 일을 나눌 뿐 줄이지 않아요.</span></p>
 
 <h3>스레드 수만 바꿔 보면</h3>
 <p>나중 버전(V5 8바이트씩)으로 스레드 수만 바꿔 잰 값이에요. 코어 판에서 스레드 수를 골라 보세요.</p>
@@ -173,7 +173,7 @@ São Paulo;21.0</pre>
 <p><b>실무에서는</b> CPU만 쓰는 일이라면 스레드 풀을 코어 수보다 크게 잡아도 빨라지지 않아요(I/O를 기다리는 일은 달라요).</p>
 <details><summary>스레드 수 표 · 조각 나누기</summary>
   <table><tr><th>스레드</th><th class="r">real (V5)</th><th class="r">1스레드 대비</th></tr><tbody id="thTab"></tbody></table>
-  <p>스레드마다 <code>FileChannel.read(buffer, position)</code>으로 자기 조각을 읽어요. 위치를 지정하는 read라 잠금이 필요 없어요. HashMap도 스레드마다 따로 두고 끝에 합쳐요. 공유 맵 + 잠금이면 1억 번 다퉈야 하거든요. 기초: <a href="../basics/06-concurrency.md#1-동시성과-병렬성">06 동시성 vs 병렬성</a> · <a href="../basics/01-computer.md#3-2-코어와-하이퍼스레딩">01 코어와 하이퍼스레딩</a></p>
+  <p>스레드마다 <code>FileChannel.read(buffer, position)</code>으로 자기 조각을 읽어요. 위치를 지정하는 read라 락이 필요 없어요. HashMap도 스레드마다 따로 두고 끝에 합쳐요. 공유 맵 + 락이면 1억 번 다퉈야 하거든요. 기초: <a href="../basics/06-concurrency.md#1-동시성과-병렬성">06 동시성 vs 병렬성</a> · <a href="../basics/01-computer.md#3-2-코어와-하이퍼스레딩">01 코어와 하이퍼스레딩</a></p>
 </details>
 
 <!-- ───────── 3장 ───────── -->

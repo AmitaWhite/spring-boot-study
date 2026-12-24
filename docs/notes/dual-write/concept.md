@@ -341,7 +341,7 @@ CDC가 읽는 binlog는 MySQL 복제가 레플리카로 보내는 바로 그 일
 
 릴레이가 하나면 느리다. 메시지 하나에 브로커 왕복이 있으니 2,000건이면 몇 초가 걸린다. 그래서 여러 개를 띄우고 싶어진다. 그런데 여러 워커가 같은 outbox 표를 읽으면 **같은 행을 두 번 집을** 수 있다.
 
-outbox에 2,000건을 쌓아 두고, 워커 1 · 4 · 8개가 10건씩 집어 보냈다(브로커 왕복 1ms). 집는 방식은 세 가지다([`common/Relay`](../../../src/main/java/com/example/demo/notes/dualwrite/common/Relay.java)).
+outbox에 2,000건을 쌓아 두고, 워커 1 · 4 · 8개가 10건씩 집어 보냈다(브로커 왕복 1ms). 집는 방식은 세 가지다([`common/Relay`](../../../src/main/java/com/example/demo/notes/dualwrite/common/Relay.java)). 아래 표와 출력의 "잠금 없음"은 실험 코드가 찍는 라벨 그대로다(= 락 없음, 아무 행도 잠그지 않고 읽는다).
 
 ```sql
 -- 잠금 없음

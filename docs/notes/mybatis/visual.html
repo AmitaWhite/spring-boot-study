@@ -467,7 +467,7 @@ function drawIntro(i) {
     drv: { min: 1, rows: [i >= 2 ? sx('받은 것을 서버로 보내요') : qt('기본 설정')] },
     g2: i >= 2 ? [down('무엇을 보낼까요? → 1장')] : [],
     db: { min: 2, counter: i >= 3 ? 'Com_select +1' : '', rows: i >= 3 ? [sx('general log — 받은 문장을 그대로 남겨요'), sx('Com_select — 실행한 SELECT 수')] : [] },
-  }, '코드가 매퍼를 부르면 MyBatis가 물음표가 든 SQL과 값을 드라이버에 넘기고, 드라이버가 서버로 보내요. 서버는 general log와 카운터로 받은 문장을 셉니다');
+  }, '코드가 매퍼를 부르면 MyBatis가 물음표가 든 SQL과 값을 드라이버에 넘기고, 드라이버가 서버로 보내요. 서버는 general log와 카운터로 받은 문장을 세요');
   $('introNote').textContent = INTRO[i];
 }
 new Kit.Stepper('#introFig', { steps: INTRO.length, onStep: drawIntro, auto: 1800 });
