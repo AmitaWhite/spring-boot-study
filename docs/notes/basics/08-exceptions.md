@@ -194,7 +194,7 @@ void top() {
 **그래서 실제 코드에서 생기는 일.** 서비스 하나가 `throws Exception`이면 그걸 부르는 메서드도 전부 `throws Exception`이 되거나, 귀찮아서 `catch (Exception e) { log… }`로 덮게 된다. 후자가 6절의 "삼키기"다.
 Spring이 자기 예외(`DataAccessException` 등)를 전부 언체크로 만든 이유가 이것이다. 대부분의 DB 오류는 그 자리에서 할 수 있는 게 없는데, 체크 예외면 모든 층이 선언하거나 잡아야 한다.
 
-**트랜잭션과 이어지는 곳.** Spring의 `@Transactional`은 이 분류를 그대로 빌려 쓴다. 기본으로 **언체크 예외에서만 롤백**하고, 체크 예외는 커밋한다. [트랜잭션 9절](../transactions/concept.md#9-롤백-규칙--체크-예외는-커밋된다)이 그 실험이다.
+**트랜잭션과 이어지는 곳.** Spring의 `@Transactional`은 이 분류를 그대로 빌려 쓴다. 기본으로 **언체크 예외에서만 롤백**하고, 체크 예외는 커밋한다. [트랜잭션 9절](../transactions/concept.md#9-롤백-규칙--체크-예외가-나도-롤백될까)이 그 실험이다.
 
 </details>
 
