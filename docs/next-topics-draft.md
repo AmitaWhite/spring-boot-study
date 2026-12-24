@@ -36,8 +36,10 @@
 ### 학습 중에 나온 후보
 
 - ✅ **[실패 신호 — 통합 저장에서 실패는 어떻게 위로 올라가나](notes/failure-signals/concept.md)** (2026-12-23): 실무 코드에서 나온 질문이에요. 서비스 여러 개를 부르는 `@Transactional` 통합 저장 메서드에서, 서비스마다 실패를 `throws Exception` · `false` · 행 수 0 · try-catch로 다르게 알리면 무엇이 롤백되고 무엇이 반쪽 커밋되나. MyBatis · H2 · MySQL · PostgreSQL로 재요. 기초 쪽 바탕으로 [기초 08. 예외](notes/basics/08-exceptions.md)를 같이 만들었어요.
+- ✅ **[커밋은 무엇을 기다리나](notes/commit/concept.md)** (2026-12-23): 실패 신호 노트와 같은 트랜잭션 아래 실무 노트예요. 같은 1,000행을 커밋 횟수만 바꿔 넣고, 큰 트랜잭션이 옆 커밋을 세우는 시간 · 그룹 커밋 · 커밋 뒤에 보내는 메일을 MySQL로 쟀어요.
 - ✅ **[MyBatis는 DB에 무엇을 보내나](notes/mybatis/concept.md)** (2026-12-24): 실패 신호 노트와 같은 실무 코드에서 나왔어요. 매퍼 한 줄이 서버에 보내는 문장과 횟수를 general log · 상태 카운터로 셌어요(`#{}` · `${}`, 1만 행 넣기 4가지, N+1, 1차 캐시). JPA 노트 아래 실무 노트예요.
 - ✅ **[시각이 9시간 어긋날 때](notes/datetime/concept.md)** (2026-12-24): 같은 순간 하나가 자바 · JDBC 드라이버 · MySQL · JSON을 지나며 어떤 글자로 적히는지 쟀어요(JVM 시간대, `DATETIME`과 `TIMESTAMP`, 드라이버 설정 조합, JPA, "오늘"의 경계, 소수 초 반올림). MyBatis 노트 다음 JPA 아래 실무 노트예요.
+- ✅ **[배치가 느릴 때](notes/profiling/concept.md)** (2026-12-24): 느린 배치가 CPU를 쓰는지 기다리는지 가르는 법을 쟀어요(self와 포함, 불꽃 그래프, wall 모드, 스레드 덤프의 RUNNABLE, 락, 떠 있는 JVM에 붙기). 이 노트가 생겨 1BRC 노트가 그 아래 심화로 옮겨 갔어요.
 - (2026-12-24 씀 → [notes/legacy-seams](notes/legacy-seams/concept.md)) **테스트 없는 코드 바꾸기 — 이음매 · 동작 고정 테스트** (2026-12-18): 단위 테스트가 하나도 없는 코드에서, 참조가 수백 곳인 유틸을 고쳐야 할 때 어디서부터 테스트를 쌓나. Feathers의 이음매(seam)와 고치기 전 동작을 고정하는 테스트(characterization test)가 중심이에요. 맛보기는 [기초 07. 웹 8절](notes/basics/07-web.md#8-직접-해-보기--세션-값-덮어쓰기)의 연습이에요. LEARNING-DESIGN 원칙 1(소화가 병목)에 따라 학습자가 이 줄기를 시작할 때 만들어요.
 
 ### 후순위 (이유)
