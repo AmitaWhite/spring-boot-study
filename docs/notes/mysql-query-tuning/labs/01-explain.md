@@ -101,7 +101,7 @@ order_date 하루 범위 SELECT *              Using index condition
 | `Using where`           | 읽은 뒤 서버에서 조건으로 거름                | 보통 (rows와 같이 봄) |
 | `Using index condition` | 조건 일부를 스토리지 엔진에서 미리 거름 (ICP) | 좋음                  |
 | `Using filesort`        | 인덱스 순서를 쓰지 못해 따로 정렬             | 건수가 많으면 나쁨    |
-| `Using temporary`       | GROUP BY·DISTINCT 등에 임시 테이블을 씀       | 건수가 많으면 나쁨    |
+| `Using temporary`       | GROUP BY · DISTINCT 등에 임시 테이블을 씀     | 건수가 많으면 나쁨    |
 | `Backward index scan`   | 인덱스를 거꾸로 읽음 (DESC 정렬)              | 좋음                  |
 
 > **filesort ≠ 파일.** 이름만 그럴 뿐, 메모리(`sort_buffer_size`)에 들어가면 메모리에서 정렬한다.
@@ -205,7 +205,7 @@ Handler_read_rnd_next           500001                 0
 | 카운터                  | 뜻                                                  |
 | ----------------------- | --------------------------------------------------- |
 | `Handler_read_key`      | 인덱스로 "첫 위치 찾기" 횟수                        |
-| `Handler_read_next`     | 인덱스를 따라 **다음 항목** 읽기 (range·ref)        |
+| `Handler_read_next`     | 인덱스를 따라 **다음 항목** 읽기 (range · ref)      |
 | `Handler_read_prev`     | 인덱스를 거꾸로 읽기 (DESC)                         |
 | `Handler_read_rnd_next` | 테이블을 **순서대로 한 행씩** 읽기 (풀 스캔의 증거) |
 
@@ -279,7 +279,7 @@ trx_rows_modified                  0         0
 - 그냥 EXPLAIN도 1행을 잠갔다. 옵티마이저는 `customer_id = 777`(PK 상수 조건)인 테이블을 계획 단계에서 미리 읽어 상수로 바꾸는데(`const`), 그 읽기가 잠금 읽기였기 때문이다.
 
 > **정리: 운영 DB에서 `EXPLAIN ANALYZE`는 가벼운 SELECT에만 쓴다.**
-> 무거운 쿼리는 그냥 `EXPLAIN`(+ `FORMAT=TREE`)까지만 보고, ANALYZE는 개발·검증 DB에서 한다.
+> 무거운 쿼리는 그냥 `EXPLAIN`(+ `FORMAT=TREE`)까지만 보고, ANALYZE는 개발 · 검증 DB에서 한다.
 
 ---
 
@@ -296,11 +296,11 @@ trx_rows_modified                  0         0
 
 ## 다른 엔진에서는
 
-| 엔진       | 실행 계획 보기                               | 실제 실행 통계                                    |
-| ---------- | -------------------------------------------- | ------------------------------------------------- |
-| Oracle     | `EXPLAIN PLAN FOR` + `DBMS_XPLAN.DISPLAY`    | `DBMS_XPLAN.DISPLAY_CURSOR(..., 'ALLSTATS LAST')` |
-| PostgreSQL | `EXPLAIN`                                    | `EXPLAIN (ANALYZE, BUFFERS)` — 역시 진짜 실행     |
-| Impala     | `EXPLAIN` (fragment·exchange 단위 분산 계획) | 실행 후 `PROFILE`, `SUMMARY`                      |
+| 엔진       | 실행 계획 보기                                 | 실제 실행 통계                                    |
+| ---------- | ---------------------------------------------- | ------------------------------------------------- |
+| Oracle     | `EXPLAIN PLAN FOR` + `DBMS_XPLAN.DISPLAY`      | `DBMS_XPLAN.DISPLAY_CURSOR(..., 'ALLSTATS LAST')` |
+| PostgreSQL | `EXPLAIN`                                      | `EXPLAIN (ANALYZE, BUFFERS)` — 역시 진짜 실행     |
+| Impala     | `EXPLAIN` (fragment · exchange 단위 분산 계획) | 실행 후 `PROFILE`, `SUMMARY`                      |
 
 - PostgreSQL의 `EXPLAIN ANALYZE`도 진짜로 실행한다. 그래서 DML은 `BEGIN; EXPLAIN ANALYZE ...; ROLLBACK;`으로 감싸는 것이 관례다.
 - Oracle의 `EXPLAIN PLAN`은 "예상"이다. 실제로 쓰인 계획은 커서 캐시(`DISPLAY_CURSOR`)에서 본다. MySQL에서 이와 비슷한 것이 `EXPLAIN ANALYZE`다.
@@ -311,5 +311,5 @@ trx_rows_modified                  0         0
 
 - [ ] 느린 쿼리를 받으면 **EXPLAIN부터**. `type` · `key` · `rows` · `Extra`를 먼저 본다
 - [ ] `ALL`, `index`, `Using filesort`, `Using temporary`가 나오면 그 테이블의 `rows`부터 확인한다
-- [ ] 운영에서 `EXPLAIN ANALYZE`는 가벼운 SELECT에만. **DML·함수 호출이 섞인 쿼리에는 쓰지 않는다**
+- [ ] 운영에서 `EXPLAIN ANALYZE`는 가벼운 SELECT에만. **DML · 함수 호출이 섞인 쿼리에는 쓰지 않는다**
 - [ ] 도움을 청할 때는 EXPLAIN 결과를 **텍스트로**(캡처 말고) 붙인다. 전체 목록은 [checklist.md](../checklist.md)
