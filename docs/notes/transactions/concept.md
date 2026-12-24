@@ -1276,15 +1276,20 @@ A의 해제는 `0`(내 락이 아니라 안 지움), B의 락은 그대로다. R
 
 ## 더 보기
 
+**이전 / 다음** (줄기 순서)
+
+- 이전 노트 → [관측 비용](../observability/concept.md) — 요청 처리 줄기의 끝. 데이터 정합성 줄기는 이 노트에서 시작한다. 1년 차 추천 경로에서는 [Spring 기초](../spring-fundamentals/concept.md) 다음이다
+- 다음 노트 → └ 실무 [실패 신호](../failure-signals/concept.md) · [커밋은 무엇을 기다리나](../commit/concept.md) — 8 ~ 10절(프록시 · 롤백 규칙 · 전파)과 커밋 한 번의 비용이 실제 코드에서 터지는 장면. 1년 차 범위 안이니 이 노트를 끝낸 뒤 이어서 본다. 줄기의 다음 기본 노트는 [JPA 성능](../jpa/concept.md)
+- 추천 경로로 이어 가면: [JPA 성능](../jpa/concept.md) — 트랜잭션에 묶인 영속성 컨텍스트가 SQL을 언제 · 몇 번 보내는지, OSIV가 커넥션을 쥐는 이유
+
 용어가 헷갈리면 [용어집](../basics/glossary.md)을 본다. 아래는 **지금은 건너뛰어도 되는 것**이다. 이런 일이 생기면 그때 펼친다.
 
-| 지금은 건너뛰어도 되는 것                                                                                                | 언제 볼까                                                               |
-| ------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------- |
-| [JPA 성능](../jpa/concept.md) — 트랜잭션에 묶인 영속성 컨텍스트가 SQL을 언제 · 몇 번 보내는지, OSIV가 커넥션을 쥐는 이유 | 이 노트를 끝내고 다음 노트로 갈 때                                      |
-| [실패 신호](../failure-signals/concept.md) — 반쪽 커밋 · 바깥 catch · 반복문 중간 실패 · mapper 반환값 (MyBatis)         | 실패를 예외 대신 `false` · 0으로 알리는 서비스들을 묶을 때              |
-| [두 번 쓰기와 중복](../dual-write/concept.md) — 아웃박스 · 멱등 키 · 요청을 건너는 `@Version`                            | 트랜잭션 밖(브로커 · 외부 API)에도 같이 써야 할 때                      |
-| [복제 지연](../replication/concept.md) — `readOnly` 라우팅이 실제로 어디로 가는지, 방금 쓴 걸 못 읽는 문제               | 읽기를 레플리카로 보내기 시작할 때                                      |
-| MySQL 8.0 Reference Manual — "InnoDB Locking", "Locks Set by Different SQL Statements in InnoDB"                         | 7절보다 락을 더 깊게 봐야 할 때. 운영 로그에 `Deadlock found`가 잦을 때 |
-| PostgreSQL Documentation — "Transaction Isolation" (13장)                                                                | PostgreSQL에서 RR · SERIALIZABLE을 쓰게 될 때                           |
-| Berenson 외, "A Critique of ANSI SQL Isolation Levels" (1995) — 갱신 분실 · 쓰기 왜곡 · 스냅숏 격리를 정의한 논문        | 4-2절의 "표준 표의 빈틈"을 원문으로 확인하고 싶을 때                    |
-| HikariCP Wiki — "About Pool Sizing" (풀 데드락 공식의 출처)                                                              | 운영 서버의 풀 크기를 정해야 할 때                                      |
+| 지금은 건너뛰어도 되는 것                                                                                         | 언제 볼까                                                               |
+| ----------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| [실패 신호](../failure-signals/concept.md) — 반쪽 커밋 · 바깥 catch · 반복문 중간 실패 · mapper 반환값 (MyBatis)  | 실패를 예외 대신 `false` · 0으로 알리는 서비스들을 묶을 때              |
+| [두 번 쓰기와 중복](../dual-write/concept.md) — 아웃박스 · 멱등 키 · 요청을 건너는 `@Version`                     | 트랜잭션 밖(브로커 · 외부 API)에도 같이 써야 할 때                      |
+| [복제 지연](../replication/concept.md) — `readOnly` 라우팅이 실제로 어디로 가는지, 방금 쓴 걸 못 읽는 문제        | 읽기를 레플리카로 보내기 시작할 때                                      |
+| MySQL 8.0 Reference Manual — "InnoDB Locking", "Locks Set by Different SQL Statements in InnoDB"                  | 7절보다 락을 더 깊게 봐야 할 때. 운영 로그에 `Deadlock found`가 잦을 때 |
+| PostgreSQL Documentation — "Transaction Isolation" (13장)                                                         | PostgreSQL에서 RR · SERIALIZABLE을 쓰게 될 때                           |
+| Berenson 외, "A Critique of ANSI SQL Isolation Levels" (1995) — 갱신 분실 · 쓰기 왜곡 · 스냅숏 격리를 정의한 논문 | 4-2절의 "표준 표의 빈틈"을 원문으로 확인하고 싶을 때                    |
+| HikariCP Wiki — "About Pool Sizing" (풀 데드락 공식의 출처)                                                       | 운영 서버의 풀 크기를 정해야 할 때                                      |

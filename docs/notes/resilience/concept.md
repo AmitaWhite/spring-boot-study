@@ -794,6 +794,6 @@ CLOSED ──(최근 20건 중 실패 ≥ 50%, 최소 10건)──▶ OPEN
 - [visual.html](visual.html) — 그림으로 보기
 - [`notes/resilience` 코드](../../../src/main/java/com/example/demo/notes/resilience/README.md)
 - 이전 노트 → [스레드 모델](../thread-model/concept.md) — Tomcat 워커 풀과 세 개의 대기열. 7절의 장애 전파가 이 위에서 벌어진다
-- 다음 노트 → [측정을 믿을 수 있나](../latency/concept.md) — 꼬리 지연 · 조정된 누락 · 이용률의 벽 · 헤지 요청
+- 다음 노트 → 심화 [TCP 연결이 느릴 때](../tcp/concept.md) — 5절(keep-alive · TIME_WAIT)의 아래층. 1년 차 범위 밖이니 이 노트를 끝낸 뒤 궁금할 때만 연다. 줄기의 다음 기본 노트는 [측정을 믿을 수 있나](../latency/concept.md) — 꼬리 지연 · 조정된 누락 · 이용률의 벽 · 헤지 요청
 - 관련: [트랜잭션 노트 14절](../transactions/concept.md#14-커넥션-풀과-트랜잭션) — DB 커넥션 풀이 마를 때 · [두 번 쓰기 노트 6절](../dual-write/concept.md#6-api-멱등-키--같은-결제-요청이-두-번-오면) — 멱등성 키의 서버 쪽 구현
 - 용어가 헷갈리면 [용어집](../basics/glossary.md)
