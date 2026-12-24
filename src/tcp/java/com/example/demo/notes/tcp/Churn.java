@@ -5,7 +5,7 @@ import java.net.*;
 import java.nio.file.*;
 
 // 짧은 요청을 n번 보낸다. 요청마다 연결을 새로 열고 닫으면 무엇이 쌓이나
-//   args: n  [new|keep]  [client|server]  [지켜볼 초]
+//   args: n  [new|keep]  [client|server]  [지켜볼 초]  [초당 요청 수(0 = 최대한 빨리)]
 //   new    : 요청마다 연결을 열고 닫는다     keep : 연결 하나로 n번
 //   client : 클라이언트가 먼저 닫는다         server : 서버가 먼저 닫는다
 public class Churn {
@@ -17,12 +17,17 @@ public class Churn {
             Thread server = new Thread(() -> serve(ss, keep, serverCloses));
             server.setDaemon(true);
             server.start();
+            int perSec = args.length > 4 ? Integer.parseInt(args[4]) : 0;
             long t0 = System.nanoTime();
             int ok = 0;
             String stop = null;
             Socket c = null;
             try {
                 for (int i = 0; i < n; i++) {
+                    if (perSec > 0) {                    // 초당 perSec번 속도로 맞춘다
+                        long due = t0 + i * 1_000_000_000L / perSec;
+                        while (System.nanoTime() < due) Thread.onSpinWait();
+                    }
                     if (c == null) c = new Socket("127.0.0.1", 9090);
                     c.getOutputStream().write(1);
                     if (c.getInputStream().read() < 0) throw new EOFException();
