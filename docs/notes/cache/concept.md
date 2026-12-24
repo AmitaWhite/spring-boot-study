@@ -2,7 +2,7 @@
 
 흔한 Spring 서비스의 조회 API는 대개 "MyBatis로 읽고, 자주 읽는 것은 Redis에 넣어 둔다"로 되어 있다. `@Cacheable` 한 줄이면 빨라진다. 그런데 그 한 줄 뒤에는 Boot가 대신 정한 값이 여럿 있고, 그 값들이 조용히 사고를 낸다. 캐시가 안 걸리는데 오류가 없고, 남의 결과를 받는데 오류가 없고, 고친 가격이 안 바뀌는데 오류가 없다. 반대로 캐시 하나가 망가지면 DB는 멀쩡한데 서비스가 멈춘다.
 
-이 노트는 그런 일을 직접 일으켜 잰다. 다루는 질문은 아홉 가지다(2절은 기초, 12절은 정리).
+이 노트는 그런 일을 직접 일으켜 잰다. 다루는 질문은 아홉 가지다(1절은 먼저 찍어 보기, 2절은 기초, 12 · 13절은 정리).
 
 - **3절 안 걸리는 호출** — `@Cacheable`을 달았는데 DB 조회가 그대로인 경우
 - **4절 키 실수** — 남의 값을 받거나, 전혀 안 걸리거나
@@ -18,23 +18,23 @@
 
 > **먼저 읽으면 좋은 것**
 >
-> - [트랜잭션 노트](../transactions/concept.md) — 프록시와 `@Transactional`. 3 · 7절이 같은 구조 위에 서 있다 (**가장 중요**)
-> - [외부 호출 · 장애 전파 노트](../resilience/concept.md) — 타임아웃 · 스레드 고갈. 9절에서 Redis가 그 "외부"가 된다
-> - [지연 측정 노트](../latency/concept.md) — 열린 루프 부하 · p99. 8 · 9절의 측정 방법
-> - [두 번 쓰기 노트](../dual-write/concept.md) — DB와 다른 저장소에 함께 쓸 때의 순서 문제. 7절의 친척이다
-> - [기초 05. 데이터베이스](../basics/05-database.md) — 커넥션 풀. 8절에서 Hikari 풀 10이 결과를 바꾼다
+> - [트랜잭션 노트 8절](../transactions/concept.md#8-spring-transactional은-어떻게-동작하나--프록시) — 프록시와 `@Transactional`. 3 · 7절이 같은 구조 위에 서 있다 (**가장 중요**)
+> - [외부 호출 · 장애 전파 노트 7절](../resilience/concept.md#7-장애는-어떻게-번지나--리틀의-법칙과-tomcat) — 타임아웃 · 스레드 고갈. 9절에서 Redis가 그 "외부"가 된다
+> - [지연 측정 노트 5절](../latency/concept.md#5-조정된-누락--측정기가-서버를-봐주면) — 열린 루프 부하 · p99(느린 쪽 1%가 시작되는 값). 8 · 9절의 측정 방법
+> - [두 번 쓰기 노트 2절](../dual-write/concept.md#2-왜-두-번-쓰기가-문제인가) — DB와 다른 저장소에 함께 쓸 때의 순서 문제. 7절의 친척이다
+> - [기초 05. 데이터베이스 7절](../basics/05-database.md#7-커넥션과-커넥션-풀) — 커넥션 풀. 8절에서 Hikari(Spring Boot 기본 커넥션 풀) 풀 10이 결과를 바꾼다
 > - 용어가 막히면 [용어집](../basics/glossary.md#캐시)
 
 **실험 환경** (측정일 2026-12-15)
 
 - MacBook Pro 2018 — Intel i5-8259U(4코어 8스레드), RAM 8GB, macOS 15.8.3, 전원 연결
-- 앱은 맥에서 직접 돈다. JDK 21.0.10 (Corretto) · Spring Boot 3.5.15 · Spring 6.2.19 · Spring Data Redis 3.5.12 · Lettuce 6.6.0 · MyBatis 3.5.19 (mybatis-spring 3.0.5)
+- 앱은 맥에서 직접 돈다. JDK 21.0.10 (Corretto) · Spring Boot 3.5.15 · Spring 6.2.19 · Spring Data Redis 3.5.12 · Lettuce 6.6.0(Boot가 기본으로 쓰는 Redis 클라이언트) · MyBatis 3.5.19 (mybatis-spring 3.0.5)
 - Redis · MySQL은 OrbStack(맥 위의 리눅스 VM)의 컨테이너다. `redis:7-alpine` = Redis 7.4.9, `mysql:8.0` = MySQL 8.0.46. 장치는 2-5절에 모았다
 - 반복 횟수는 표마다 적었다. 셈(DB 조회 수 · 낡은 값 수)은 대부분 1번이다
 
 ## 목차
 
-- [1. 한 장 요약](#1-한-장-요약)
+- [1. 먼저 찍어 보기](#1-먼저-찍어-보기)
 - [2. 기초 — 캐시가 하는 일](#2-기초--캐시가-하는-일)
   - [2-1. cache-aside와 `@Cacheable`](#2-1-cache-aside와-cacheable)
   - [2-2. Boot가 정해 주는 것 — 키 · 값 · TTL](#2-2-boot가-정해-주는-것--키--값--ttl)
@@ -67,7 +67,7 @@
   - [8-3. 실험 1 — 만료 한 번에 DB 조회가 몇 개](#8-3-실험-1--만료-한-번에-db-조회가-몇-개)
   - [8-4. 실험 2 — 막는 법](#8-4-실험-2--막는-법)
   - [8-5. 실험 3 — 같이 채운 키는 같이 만료된다](#8-5-실험-3--같이-채운-키는-같이-만료된다)
-  - [8-6. 덤 — 잠금 키가 남으면](#8-6-덤--잠금-키가-남으면)
+  - [8-6. 덤 — 락 키가 남으면](#8-6-덤--락-키가-남으면)
 - [9. Redis가 죽으면 서비스도 죽나](#9-redis가-죽으면-서비스도-죽나)
   - [9-1. 장치](#9-1-장치)
   - [9-2. 결과](#9-2-결과)
@@ -76,29 +76,27 @@
   - [10-1. 시뮬레이션 — 크기 · 몰림 · 정책](#10-1-시뮬레이션--크기--몰림--정책)
   - [10-2. 진짜 Redis — `maxmemory`와 정책](#10-2-진짜-redis--maxmemory와-정책)
 - [11. Redis 명령의 값 — "Redis는 빠르다"의 범위](#11-redis-명령의-값--redis는-빠르다의-범위)
-- [12. 체크리스트와 열린 질문](#12-체크리스트와-열린-질문)
-  - [12-1. 실제 코드에서 `@Cacheable`을 보면](#12-1-실제-코드에서-cacheable을-보면)
-  - [12-2. 이 노트가 재지 못한 것](#12-2-이-노트가-재지-못한-것)
-  - [12-3. 처음 읽을 때 건너뛰어도 되는 곳](#12-3-처음-읽을-때-건너뛰어도-되는-곳)
-- [13. 참고 자료](#13-참고-자료)
+- [12. 할 수 있다 · PR에서 물어볼 것](#12-할-수-있다--pr에서-물어볼-것)
+- [13. 핵심 정리 (복습용)](#13-핵심-정리-복습용)
+- [지금은 건너뛰어도 되는 것](#지금은-건너뛰어도-되는-것)
+- [이 노트가 확인하지 못한 것](#이-노트가-확인하지-못한-것)
 - [더 보기](#더-보기)
 
-## 1. 한 장 요약
+## 1. 먼저 찍어 보기
 
-처음 보는 용어(cache-aside, TTL, 적중률, 스탬피드 등)는 2절과 [용어집](../basics/glossary.md#캐시)에 있다. 오른쪽 칸의 절 번호로 가면 실험이 있다.
+읽기 전에 아래 열한 질문에 답을 적는다. 숫자는 "몇 번쯤", "어느 쪽"으로 어림해도 된다. 맞혀야 하는 게 아니라, 틀린 곳이 이 노트에서 가장 오래 남는 곳이다. 답은 괄호 속 절의 실험에서 나오고, [13절](#13-핵심-정리-복습용)에서 한 번에 맞춰 본다. 처음 보는 용어(cache-aside, TTL, 적중률, 스탬피드 등)는 2절과 [용어집](../basics/glossary.md#캐시)에 있다.
 
-| 질문                       | 잰 값                                                                                                                                              | 기억할 것                                                                                                                   |
-| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| 같은 클래스 안에서 부르면? | 100번 호출에 DB 100번. 오류 없음. `final`은 NPE                                                                                                    | 캐시 메서드는 다른 빈이 부르게 한다 (3절)                                                                                   |
-| 키에 사용자가 빠지면?      | 100명 중 99명이 남의 목록을 받음. 오류 없음                                                                                                        | 결과가 사람마다 다르면 그 값을 `key`에 넣는다 (4절)                                                                         |
-| 없는 id는?                 | Boot 기본은 `null`도 캐시. TTL이 없으면 "없음"이 영원히(`TTL` −1)                                                                                  | TTL은 꼭 준다 (5절)                                                                                                         |
-| JSON이 더 작나?            | 상품 하나는 161 대 350바이트, 100개 목록은 16,955 대 7,911바이트(JSON이 2.1배)                                                                     | 기본 JSON은 `LocalDateTime`을 못 넣는다 (6절)                                                                               |
-| 클래스를 고친 채 배포하면? | UID 없는 JDK는 필드 하나만 바뀌어도 실패, 읽기 실패 시 조회 100번 모두 실패                                                                        | 오류 처리기 · 캐시 이름에 버전 (6절)                                                                                        |
-| 지우는 순서는?             | 먼저 지우기: 300번 중 181번 낡음. 바깥 `@Transactional` 안에서 지우기: 지연 주입 시 236번. 커밋 뒤로 미루면(`transactionAware` · `AFTER_COMMIT`) 0 | 지우기는 커밋 뒤, 설정으로 보장 (7절)                                                                                       |
-| 인기 키 하나가 비면?       | 초당 500번 × 200ms = DB 102번, 풀 10 때문에 최대 2초 대기                                                                                          | `sync = true`는 캐시 구현 · 버전마다 다르다. 이 버전의 Redis 캐시에서는 소용없었다. 로컬 `sync`, 키별 락, 논리적 만료 (8절) |
-| Redis가 20초 멈추면?       | 기본(60초)은 상품 p99 19.9초, Redis를 안 쓰는 `/ping`도 15.8초                                                                                     | 타임아웃 + 오류 처리기. 그래도 요청마다 타임아웃 × 2 (9절)                                                                  |
-| Redis가 꽉 차면?           | `noeviction`(기본)은 쓰기 실패 → 요청 실패. 키 5%가 들어갈 때 LFU 71% · LRU 63%, 20%면 83% · 80%                                                   | 캐시 전용이면 `allkeys-lfu` · `allkeys-lru`. 정책보다 상한이 먼저 (10절)                                                    |
-| `KEYS`는?                  | 키 100만 개에서 다른 연결이 367ms 멈춤. `SCAN`은 2.8ms                                                                                             | `KEYS` · 큰 키 `DEL` 대신 `SCAN` · `UNLINK` (11절)                                                                          |
+1. `@Cacheable`을 단 메서드를 같은 클래스 안에서 `this.find(7)`로 100번 부르면 DB 조회는 몇 번일까? 1번 · 100번 · 예외 중 무엇일까? 그 메서드가 `final`이면? (3절)
+2. "내 주문 목록"을 `@Cacheable(value = "mine", key = "#category")`로 캐시했다. 사용자 100명이 같은 카테고리를 조회하면 남의 목록을 받는 사람은 몇 명일까? 오류는 날까? (4절)
+3. 없는 상품 id를 조회하면, Boot 기본 설정은 그 "없음"(`null`)도 캐시할까? 캐시한다면 그 id로 상품을 새로 등록했을 때 조회에 언제 보일까 — 바로 · 몇 분 뒤 · 누가 지울 때까지? (5절)
+4. 상품 하나와 상품 100개 목록을 JDK 직렬화와 JSON으로 담아 크기를 견주면, 두 경우 모두 JSON이 더 작을까? (6-1절)
+5. 캐시에 옛 값이 남은 채 필드 하나를 추가한 클래스로 배포했다. `serialVersionUID`를 안 적은 JDK 직렬화는 옛 값을 읽을까? 못 읽으면 그 조회는 DB로 넘어갈까, 실패할까? (6-2 · 6-3절)
+6. 가격을 고칠 때 동시에 읽는 사람이 있다. "캐시를 먼저 지우고 DB를 고친다"로 300번 고치면 낡은 값이 남는 것은 몇 번쯤일까 — 0 · 10번 안팎 · 절반 넘게? (7-3절)
+7. 서비스의 `@Transactional` 메서드 안에서 다른 빈의 `@CacheEvict`를 부르면, 지우기는 커밋 전에 나갈까 뒤에 나갈까? (7-3 · 7-4절)
+8. 인기 키 하나를 초당 500번 조회하고, 캐시가 비면 다시 만드는 데 200ms가 걸린다. 만료 한 번에 DB 조회는 몇 번쯤일까 — 1 · 10 · 100? Redis 캐시에 `@Cacheable(sync = true)`를 달면 1번으로 줄까? (8-3 · 8-4절)
+9. Boot 기본 설정에서 Redis가 20초 동안 답을 멈추면, Redis를 쓰지 않는 `/ping` API도 느려질까? (9절)
+10. Redis에 메모리 상한(`maxmemory`)을 걸고 기본 정책 그대로 꽉 차면, Redis는 옛 키를 지울까, 새 쓰기를 거절할까? (10-2절)
+11. 키 100만 개인 Redis에 `KEYS k:*`를 한 번 보내면, 다른 연결의 `PING`은 얼마나 기다릴까 — 1ms 안 · 수십 ms · 수백 ms? (11절)
 
 ## 2. 기초 — 캐시가 하는 일
 
@@ -224,8 +222,8 @@ final 메서드 (바깥에서 프록시로)                   0  NullPointerExce
 
 - **자기 호출 · `private`은 100번.** 오류도 경고도 없다. 조회는 정상으로 끝나고, 캐시만 조용히 안 걸린다. "캐시를 달았는데 DB 부하가 그대로"인 가장 흔한 이유다.
 - **자기 자신을 주입받으면 1번.** `@Lazy`로 자기 빈을 받아 `self.pub()`으로 부르면 프록시를 지난다. 다만 고치는 방법으로는 캐시 메서드를 **다른 빈으로 빼는** 쪽이 읽기 쉽다.
-- **`protected` · package-private은 걸린다.** Spring 6.0부터 캐시 어노테이션이 `public`이 아닌 메서드에도 적용된다(CGLIB 프록시일 때. 코드 기준: `ProxyCachingConfiguration`이 "public만"을 끄고 만든다). 바깥에서 프록시를 거쳐 부르기만 하면 된다. Spring 5 시절 글에는 "public만 된다"고 적힌 것이 많다.
-- **`final` 메서드는 NPE.** 예상은 "캐시가 안 걸려 100번"이었는데, 실제로는 **0번 조회하고 예외**였다. CGLIB는 `final` 메서드를 덮어쓸 수 없다. 그래서 호출이 프록시 객체 자신의 메서드로 바로 간다. 프록시 객체는 생성자를 거치지 않고 만들어져서 필드(`mapper`)가 `null`이다. Kotlin 클래스는 기본이 `final`이라, `kotlin-spring`(all-open) 플러그인이 없으면 이 실수가 생긴다.
+- **`protected` · package-private은 걸린다.** Spring 6.0부터 캐시 어노테이션이 `public`이 아닌 메서드에도 적용된다(CGLIB 프록시일 때. CGLIB는 클래스를 상속한 하위 클래스를 실행 중에 만들어 프록시로 쓴다. 코드 기준: `ProxyCachingConfiguration`이 "public만"을 끄고 만든다). 바깥에서 프록시를 거쳐 부르기만 하면 된다. Spring 5 시절 글에는 "public만 된다"고 적힌 것이 많다.
+- **`final` 메서드는 NPE(NullPointerException).** 예상은 "캐시가 안 걸려 100번"이었는데, 실제로는 **0번 조회하고 예외**였다. CGLIB는 `final` 메서드를 덮어쓸 수 없다. 그래서 호출이 프록시 객체 자신의 메서드로 바로 간다. 프록시 객체는 생성자를 거치지 않고 만들어져서 필드(`mapper`)가 `null`이다. Kotlin 클래스는 기본이 `final`이라, `kotlin-spring`(all-open) 플러그인이 없으면 이 실수가 생긴다.
 
 ### 3-3. 덤 — MyBatis 1차 캐시
 
@@ -353,6 +351,8 @@ UID는 `serialVersionUID`다.
 
 ### 6-3. 읽기가 실패하면 요청은
 
+1번 돌렸다(6-1 · 6-2절과 같은 실행).
+
 ```text
 캐시 값이 새 코드로 안 읽힐 때 100번 조회:
   실패 100번, DB 조회 0번
@@ -362,6 +362,8 @@ UID는 `serialVersionUID`다.
 `@Cacheable`은 캐시 읽기 실패를 "없음"으로 바꿔 주지 않는다. **DB는 멀쩡한데 그 키를 쓰는 조회가 모두 실패한다.** TTL이 없으면(2-2절) 키를 지울 때까지 계속이다. 9절의 오류 처리기(`LoggingCacheErrorHandler`)를 달면 읽기 실패도 "없음"처럼 DB로 넘어간다. 배포할 때 캐시 이름에 버전을 붙이는 방법(`product:v2`)도 쓴다.
 
 ### 6-4. 그 밖에 보인 것
+
+같은 실행에서 본 것이다(1번).
 
 - **타입 정보 없는 JSON**(`Jackson2JsonRedisSerializer<Object>`)으로 읽으면 `Product`가 아니라 `LinkedHashMap`이 나온다. 쓰는 곳에서 `ClassCastException`이다.
 - **`RedisTemplate`과 `StringRedisTemplate`은 서로의 키를 못 읽는다.** 기본 `RedisTemplate`은 키까지 JDK 직렬화해서, `user:1`이 Redis에 `"\xac\xed\x00\x05t\x00\x06user:1"`로 들어간다. `redis-cli`로 `GET user:1`을 하면 없다고 나온다.
@@ -432,7 +434,7 @@ T5 상품 7을 고치고 상품 캐시만 지움
 
 ① 캐시 order 0 < 트랜잭션 order 100. ② 캐시 order 200 > 트랜잭션 order 100. 순서 값이 작은 쪽이 바깥이다.
 
-`@CachePut`도 하나 쟀다. 바깥 `@Transactional`이 `@CachePut` 메서드를 부른 뒤 10번에 1번 꼴로 예외를 던져 롤백한다. **롤백 33번 중 33번**, 커밋된 적 없는 값이 캐시에 남았다.
+`@CachePut`도 같은 실행에서 하나 쟀다. 바깥 `@Transactional`이 `@CachePut` 메서드를 부른 뒤 10번에 1번 꼴로 예외를 던져 롤백한다. **롤백 33번 중 33번**, 커밋된 적 없는 값이 캐시에 남았다.
 
 ### 7-4. 읽는 법
 
@@ -475,13 +477,13 @@ public void on(Changed e) {
 
 - 인기 키 하나에 열린 루프로 초당 λ번 요청한다. 캐시가 비면 `SELECT … SLEEP(T)`로 T만큼 걸린다.
 - 만료는 0.5초에 처음, 그 뒤 3초마다 **같은 시각에 직접 일으킨다.** 로컬 캐시(`simple`)에는 TTL이 없어서, 모든 조건을 같은 방법으로 맞추려고 TTL 대신 `evict`(직접 만든 cache-aside는 `DEL`)를 쓴다.
-- 서버 스레드는 플랫폼 스레드 200개로 흉내 낸다(Tomcat 기본 최대). Hikari 커넥션 풀은 기본 10개다. 8-4절의 "옆 요청"은 따로 스레드 200개를 쓴다(합 400). 그래서 "옆 p99"는 스레드 고갈이 아니라 잠금 경쟁만 잰다.
+- 서버 스레드는 플랫폼 스레드 200개로 흉내 낸다(Tomcat 기본 최대). Hikari 커넥션 풀은 기본 10개다. 8-4절의 "옆 요청"은 따로 스레드 200개를 쓴다(합 400). 그래서 "옆 p99"는 스레드 고갈이 아니라 락 경쟁만 잰다.
 - 만료(`evict`)는 부하기의 송신 스레드에서 일으킨다. 그 순간 송신이 조금 밀려서, λ = 500 줄들의 송신 지연 최대가 8 ~ 9ms로 버리는 문턱(10ms)에 가까웠다.
 - "동시 DB"는 동시에 실행 중이던 쿼리 수의 최대, "풀 대기"는 커넥션을 기다리던 스레드 수의 최대다.
 
 ### 8-3. 실험 1 — 만료 한 번에 DB 조회가 몇 개
 
-방어 없는 `@Cacheable`(Redis)이다. 만료 5번의 평균이다. 지연은 그 실행 전체 요청의 백분위수다.
+방어 없는 `@Cacheable`(Redis)이다. 1번 돌려 만료 5번을 평균했다. 지연은 그 실행 전체 요청의 백분위수다.
 
 ```text
 λ(회/초)       T    λ×T  조회/만료      p50      p99     최대  동시 DB  풀 대기
@@ -498,7 +500,7 @@ public void on(Changed e) {
 
 ### 8-4. 실험 2 — 막는 법
 
-λ = 500 · T = 200ms. 만료 5번. 인기 키와 함께 **다른 키 100개**에 초당 200번을 보내 "옆 요청"이 휘말리는지 본다. "옛 값"은 만료된 값을 돌려준 횟수(만료 5번 합)다.
+λ = 500 · T = 200ms. 1번 돌려 만료 5번(XFetch 줄은 아래 설명). 인기 키와 함께 **다른 키 100개**에 초당 200번을 보내 "옆 요청"이 휘말리는지 본다. "옛 값"은 만료된 값을 돌려준 횟수(만료 5번 합)다.
 
 ```text
 조건                               조회/만료      p99     최대  옆 p99   옛 값
@@ -516,7 +518,7 @@ sync=true, 로컬, 서버 2대                2.0    175ms    203ms       -     
 - **3.3까지는 달랐다(소스 기준, 재지 않았다).** 2.7 · 3.1은 `synchronized`, 3.2 · 3.3은 `ReentrantLock`으로 **캐시 객체 하나를 통째로** 잠갔다. JVM 하나 안에서는 1번으로 막히지만, 같은 캐시 이름의 다른 키 조회도 기다린다. 아래 `lockingRedisCacheWriter`와 비슷한 모양이고, 서버마다 따로다. 쓰는 버전은 `spring-data-redis` jar 버전으로 확인한다(Boot 3.3 이하면 3.3 이하).
 - **로컬 캐시는 서버마다 따로 막는다.** 서버 2대면 만료 한 번에 2번이다. 서버 N대면 N번이다. 100번보다는 훨씬 적다.
 - **`lockingRedisCacheWriter`는 막지만 옆 요청까지 붙잡는다.** 이 writer는 키가 아니라 **캐시 이름 하나 전체**를 잠근다. 인기 키를 다시 만드는 200ms 동안, 캐시에 잘 들어 있던 다른 키 100개의 조회도 기다렸다(옆 p99 0.9 → 217ms).
-- **키별 락(직접 만든 `SET NX`)은 막으면서 옆을 붙잡지 않는다.** 다만 기다리는 요청은 재계산이 끝날 때까지 기다린다(p99 189ms).
+- **키별 락(직접 만든 `SET NX` — 키가 없을 때만 넣는 명령)은 막으면서 옆을 붙잡지 않는다.** 다만 기다리는 요청은 재계산이 끝날 때까지 기다린다(p99 189ms).
 - **논리적 만료는 기다림을 없앤다.** 값을 지우지 않고, 만료가 지났으면 한 명만 다시 만들고 나머지는 **옛 값**을 바로 돌려준다. p99가 1.02ms다. 대신 만료 한 번에 약 100번(λ × T) 옛 값이 나갔다. 가격 · 재고처럼 틀리면 안 되는 값에는 쓰기 어렵다.
 - **XFetch는 만료 전에 확률적으로 미리 다시 만든다.** 만료가 가까울수록, 재계산이 오래 걸릴수록 "지금 미리 만들자"에 걸릴 확률이 커진다. 옛 값을 내보내지 않았고 p99도 1.07ms였다. 대신 DB 조회가 늘었다. 표의 3.6은 15초 동안의 DB 조회 18번을 5로 나눈 값이다. XFetch는 3초 만료보다 일찍 갱신하므로 15초에 갱신이 5번보다 많고(검토자 셈으로 6 ~ 7번), 갱신 한 번에 200ms 동안 여러 요청이 함께 "미리 만들자"에 걸려 몇 번씩 겹친다(셈, 나눠 재지 않았다). 그래서 다른 줄의 "만료 한 번에"와 똑같이 비교하지는 않는다. 미리 만들기에 걸린 요청은 그 자리에서 200ms를 기다린다(최대 206ms). 이 줄은 처음 실행에서 부하기가 밀려(송신 지연 최대 15.5ms) 버리고, 이 조건만 다시 돌린 값이다. 검토 뒤 3번 더 돌렸다(runbook 14절). 1번은 다시 부하기가 밀려 버렸고, 나머지 2번은 만료당 조회 3.6 · 3.6, 최대 206 · 207ms로 같았다. p99는 2.62 · 1.49ms로 흔들렸는데, 미리 만들기에 걸린 요청 몇 개가 p99 근처에 걸리는지에 달려서다. **"3.6번 · 최대 약 206ms"는 다시 나오고, p99 1.07ms는 그중 좋은 쪽이다.**
 
@@ -535,9 +537,9 @@ sync=true, 로컬, 서버 2대                2.0    175ms    203ms       -     
 - **TTL이 같으면 1초 안에 거의 다 같이 비었다(954개).** 그리고 거의 같이 다시 채워져서 10초 뒤에 또 몰렸다(370 + 630).
 - **±20% 무작위 폭(지터)을 주면 최대가 265로 3.6분의 1이 됐다.** 7초부터 12초까지 흩어졌다. 두 번째 만료는 16 ~ 23초로 더 넓게 퍼졌다. 다시 채우는 시각이 흩어진 데다 TTL도 다시 무작위로 뽑기 때문이다.
 
-### 8-6. 덤 — 잠금 키가 남으면
+### 8-6. 덤 — 락 키가 남으면
 
-`lockingRedisCacheWriter`는 Redis에 잠금 키(`p~lock`)를 만들고, 끝나면 지운다. 그 사이 앱이 죽으면?
+`lockingRedisCacheWriter`는 Redis에 락 키(`p~lock`)를 만들고, 끝나면 지운다. 그 사이 앱이 죽으면? 1번 돌렸다. 출력의 "잠금 키"는 실험 코드가 찍는 말 그대로다.
 
 ```text
 잠금 키 TTL: -1 (−1 = 만료 없음)
@@ -545,7 +547,7 @@ sync=true, 로컬, 서버 2대                2.0    175ms    203ms       -     
 잠금 키를 지우자 41ms 뒤 끝남
 ```
 
-이 실험은 잠금 키를 손으로 만들어(TTL 없이) 그 상황을 흉내 냈다. 그래서 위의 "TTL −1"은 손으로 만든 키의 값이다. Spring이 만드는 잠금 키에 TTL이 없다는 것은 코드로 확인했다. `lockingRedisCacheWriter(cf)` 기본형은 잠금 키를 만료 없이 넣고, 읽을 때마다 잠금 키가 있으면 50ms씩 쉬며 **시간 제한 없이** 다시 본다(41ms 뒤 끝난 것도 이 50ms 간격과 맞는다). 그래서 **잠금을 쥔 앱이 죽으면 그 캐시 이름의 모든 조회가 기다린다**(캐시에 있는 키도). 누가 잠금 키를 지울 때까지다. 잠금 키에 TTL을 주는 팩토리(`lockingRedisCacheWriter(cf, sleepTime, TtlFunction, BatchStrategy)`)가 있다(재지 않았다).
+이 실험은 락 키를 손으로 만들어(TTL 없이) 그 상황을 흉내 냈다. 그래서 위의 "TTL −1"은 손으로 만든 키의 값이다. Spring이 만드는 락 키에 TTL이 없다는 것은 코드로 확인했다. `lockingRedisCacheWriter(cf)` 기본형은 락 키를 만료 없이 넣고, 읽을 때마다 락 키가 있으면 50ms씩 쉬며 **시간 제한 없이** 다시 본다(41ms 뒤 끝난 것도 이 50ms 간격과 맞는다). 그래서 **락을 쥔 앱이 죽으면 그 캐시 이름의 모든 조회가 기다린다**(캐시에 있는 키도). 누가 락 키를 지울 때까지다. 락 키에 TTL을 주는 팩토리(`lockingRedisCacheWriter(cf, sleepTime, TtlFunction, BatchStrategy)`)가 있다(재지 않았다).
 
 ## 9. Redis가 죽으면 서비스도 죽나
 
@@ -692,7 +694,7 @@ volatile-lru, 모든 키 TTL 1시간 62.1%  4741  111,535         0   49,253
 - **`allkeys-lru`는 시뮬레이션 LRU(66.3%)보다 3.6%p 낮았다**(62.7%). 초당 약 5만 요청이 들어오는데 Redis의 LRU 시계는 1초 단위라서, 같은 1초 안에 쓴 키는 "최근"을 구별하지 못한다. 시뮬레이션의 "1초 시계"는 초당 1만 요청을 가정했다. 시계 한 칸을 5만 요청으로 바꿔 다시 돌리면(크기 4.9%) 63.2%로 내려가 Redis 값(62.7%)과 0.5%p 차이다(씨앗 3개, 범위 0.1%p 안). 그러니 차이의 대부분은 시계로 설명된다. 남은 0.5%p는 가르지 않았다.
 - **캐시가 작을 때만 이 차이가 크다.** 상한을 키 약 2만 개(20%)로 늘려 다시 돌렸더니 `allkeys-lru` 80.4%, 시뮬레이션 LRU 81.2% · 시계 5만 요청 80.5%로 차이가 1%p 안이었다. `allkeys-lfu`(82.9%)도 LRU보다 2.5%p 높을 뿐이었다(5%일 때는 8.5%p). 작은 캐시에서는 키가 금방 갈려 나가서 무엇을 버리는지가 크게 갈리고, 넉넉한 캐시에서는 어느 정책이든 인기 키가 남는다. **정책을 고르기 전에 상한부터 본다.**
 
-**덤 — `noeviction`에서 꽉 찬 Redis와 `@Cacheable`.** 상한을 지금 쓰는 양보다 낮게 걸고 새 상품 100개를 조회했다.
+**덤 — `noeviction`에서 꽉 찬 Redis와 `@Cacheable`.** 상한을 지금 쓰는 양보다 낮게 걸고 새 상품 100개를 조회했다. 1번 돌렸다.
 
 ```text
 성공 0 · 실패 100 · DB 조회 100번
@@ -722,85 +724,104 @@ DEL 원소 100만 개 set                           121ms         120ms
 UNLINK 원소 100만 개 set                       0.94ms        1.08ms
 ```
 
-- **작은 GET 한 번은 0.29ms다.** 거의 다 왕복(네트워크 · VM 경계)이다. 그래서 **키 100개를 하나씩 GET하면 29.9ms, MGET 한 번이면 0.66ms**다. 45배다. 목록 화면에서 상품마다 캐시를 따로 조회하는 코드(`for` 안의 `@Cacheable`)는 이 29.9ms 쪽이다. 실서버처럼 왕복이 1ms면 100ms가 된다.
+- **작은 GET 한 번은 0.29ms다.** 거의 다 왕복(네트워크 · VM 경계)이다. 그래서 **키 100개를 하나씩 GET하면 29.9ms, MGET(여러 키를 한 번에 읽는 명령) 한 번이면 0.66ms**다. 45배다. 목록 화면에서 상품마다 캐시를 따로 조회하는 코드(`for` 안의 `@Cacheable`)는 이 29.9ms 쪽이다. 실서버처럼 왕복이 1ms면 100ms가 된다.
 - **`KEYS`는 옆 연결을 붙잡는다.** 키 100만 개면 옆 `PING`이 367ms 기다렸다. 그동안 그 Redis를 쓰는 **모든 서버의 모든 요청**이 멈춘다는 뜻이다. "걸린 시간"(610ms)이 더 긴 것은 Redis가 다 찾은 뒤 키 100만 개를 보내고 받는 시간이 더해져서다. `@CacheEvict(allEntries = true)`도 Boot 기본 설정에서는 안에서 `KEYS`를 쓴다(코드 기준: 기본 `BatchStrategies.keys()`). 바꾸려면 writer를 `RedisCacheWriter.nonLockingRedisCacheWriter(cf, BatchStrategies.scan(1000))`로 만든다(재지 않았다).
 - **`SCAN`은 더 오래 걸리지만 옆을 붙잡지 않는다.** 1,000개씩 1,000번 나눠 묻기 때문에 전체 시간은 1.9배지만 옆 `PING` 최대는 2.81ms였다.
 - **큰 키를 `DEL`하면 지우는 동안 멈춘다.** 원소 100만 개 set을 지우는 120ms 동안 옆도 120ms 기다렸다. `UNLINK`는 키만 떼고 메모리 해제를 뒤의 스레드에 넘겨서 1ms 안에 끝났다.
 - **큰 값(1MB)은 한 번에 2.6ms다.** 작은 값의 9배다. 옆을 붙잡는 시간은 짧았지만(3.36ms), 이런 값을 요청마다 읽으면 네트워크와 역직렬화(6절)가 쌓인다.
 
-## 12. 체크리스트와 열린 질문
+## 12. 할 수 있다 · PR에서 물어볼 것
 
-### 12-1. 실제 코드에서 `@Cacheable`을 보면
+**할 수 있다** — 이 노트를 끝내면 손으로 할 수 있는 것. 명령은 [runbook](runbook.md)에 있고, Docker 컨테이너 둘이 떠 있어야 한다([runbook 0절](runbook.md#0-준비)).
 
-항목마다 "볼 곳"을 붙였다. 코드를 읽기 전에 먼저 **걸리는지 눈으로 보는** 방법이 있다. 로컬에서 `logging.level.org.springframework.cache=TRACE`를 켜고 같은 API를 두 번 부른다. 두 번째에 캐시에서 찾았다는 로그가 없으면 안 걸린 것이다.
+- [ ] `./gradlew -q cacheLab -Pscenario=proxy`를 돌려 자기 호출 · `private`이 DB 조회 100, `final`이 0과 NPE인 줄을 짚는다. `final`이 왜 NPE가 되는지 CGLIB 프록시로 설명한다(3절 · [runbook 3절](runbook.md#3-proxy--안-걸리는-호출--mybatis-1차-캐시)).
+- [ ] `-Pscenario=key` 출력에서 (c) "남의 결과 받음 99명"을 짚는다. **노트를 닫고** 사용자별 결과의 `@Cacheable`에 맞는 `key`를 쓴다(4절 · [runbook 4절](runbook.md#4-key--키-실수)).
+- [ ] 개발 Redis에서 `redis-cli --scan --pattern '<캐시 이름>::*' | head -3` 뒤 `TTL <키>`로 TTL이 걸렸는지 본다. −1이 나오면 무슨 뜻이고, null 캐싱과 만나면 무슨 일이 생기는지 말한다(2-2 · 5절).
+- [ ] `-Pscenario=evict -Pargs='--ca.part=stats --ca.writes=40'`을 돌려 ① · ⑥ · ⑦ 줄을 짚는다. **노트를 닫고** ⑥을 ⑦로 바꾸는 설정(`transactionAware()`)이나 `AFTER_COMMIT` 리스너를 쓴다(7절 · [runbook 7절](runbook.md#7-evict--지우는-순서)).
+- [ ] λ = 500 · T = 200ms의 만료 한 번 DB 조회 수를 λ × T로 먼저 셈한 뒤, `-Pscenario=stampede -Pargs='--ca.part=grid'` 출력과 맞춰 본다. 마지막 요청이 약 2초를 기다리는 이유를 Hikari 풀 10으로 설명한다(8-3절 · [runbook 8절](runbook.md#8-stampede--스탬피드)).
+- [ ] `-Pscenario=outage -Pargs='--ca.only=1,3'`을 돌려 ①의 `/ping` p99가 15초를 넘고 ③이 약 620ms인 것을 짚는다. 620ms가 왜 "타임아웃 × 2"인지 설명한다(9절 · [runbook 10절](runbook.md#10-outage--redis-장애)).
+
+**PR에서 물어볼 것** — `@Cacheable`이 든 코드를 쓰거나 리뷰할 때. 걸리는지부터 눈으로 보려면 로컬에서 `logging.level.org.springframework.cache=TRACE`를 켜고 같은 API를 두 번 부른다. 두 번째에 캐시에서 찾았다는 로그가 없으면 안 걸린 것이다.
 
 **걸리긴 하나**
 
-- [ ] 캐시 메서드를 **다른 빈**이 부르나? 같은 클래스 안의 호출 · `private`이면 조용히 안 걸리고, `final`이면 NPE다(3절). Kotlin이면 `kotlin-spring` 플러그인이 있는지 본다.
-      볼 곳: 메서드에서 Find Usages, 위의 TRACE 로그.
-- [ ] 트랜잭션 안에서 같은 매퍼 조회를 두 번 하는데, 그 사이에 **MyBatis 밖에서**(JdbcTemplate · 다른 트랜잭션) 값이 바뀌기를 기대하나? 1차 캐시가 첫 결과를 돌려준다(3-3절).
+- [ ] 캐시 메서드를 **다른 빈**이 부르나? 같은 클래스 안의 호출 · `private`은 조용히 안 걸리고, `final`은 NPE다(3절). 볼 곳: 메서드에서 Find Usages. Kotlin이면 `kotlin-spring` 플러그인
+- [ ] 트랜잭션 안에서 같은 매퍼 조회를 두 번 하면서, 그 사이 **MyBatis 밖에서**(JdbcTemplate · 다른 트랜잭션) 바뀐 값을 기대하나? 1차 캐시가 첫 결과를 돌려준다(3-3절)
 
 **키가 맞나**
 
-- [ ] 같은 캐시 이름을 쓰는 메서드가 둘 이상인데 인자가 없거나 같은 모양인가(4절 a)?
-      볼 곳: `@Cacheable("이름")`으로 검색해 이름이 겹치는지.
-- [ ] 결과가 사용자 · 권한 · 언어 · 회사마다 다른데, 그 값이 `key`에 들어 있나(4절 c)? 인자뿐 아니라 메서드 **본문**이 `SecurityContextHolder` · 헤더 · `LocaleContextHolder`를 읽는지도 본다. 가장 먼저 본다.
-- [ ] 키로 쓰는 객체가 `record`이거나 `toString`이 필드로 만들어지나? 시각 · 요청 id 같은 매번 바뀌는 값이 키에 섞이지 않나(4절 b)?
+- [ ] 결과가 사용자 · 권한 · 언어 · 고객사마다 다른데, 그 값이 `key`에 들어 있나(4절 c)? 인자뿐 아니라 본문이 `SecurityContextHolder` · 헤더 · `LocaleContextHolder`를 읽는지도 본다. 가장 먼저 본다
+- [ ] 같은 캐시 이름을 쓰는 메서드가 둘 이상인데, 인자가 없거나 같은 모양인가(4절 a)? 볼 곳: `@Cacheable("이름")` 검색
+- [ ] 키로 쓰는 객체가 `record`이거나 필드로 만든 `toString`이 있고, 시각 · 요청 id처럼 매번 바뀌는 값은 빠져 있나(4절 b)?
 
 **값이 언제 사라지나**
 
-- [ ] TTL이 걸려 있나? 없으면 키가 영원히 남는다(2-2 · 5절).
-      볼 곳: `spring.cache.redis.time-to-live` 프로퍼티, 그리고 `CacheManager|RedisCacheConfiguration|entryTtl|RedisCacheManagerBuilderCustomizer` 검색(빈을 직접 만들면 프로퍼티는 무시된다). 확실하게는 개발 Redis에서 `redis-cli --scan --pattern '이름::*' | head -3` 뒤 `TTL <키>`.
-- [ ] 목록 · 검색 결과 캐시는 짧은 TTL인가? 상품 하나를 고쳐도 목록 캐시는 안 지워진다(7-2절 T5).
-- [ ] 같이 채워지는 키(배포 직후 · 전체 갱신 배치)의 TTL이 모두 같은가? 같이 만료된다(8-5절). TTL에 무작위 폭을 준다.
-- [ ] 캐시에 넣는 클래스를 고치는 배포에서, 옛 값을 어떻게 하나(캐시 이름에 버전 · 배포 때 지우기 · 오류 처리기)? 6절.
+- [ ] TTL이 걸려 있나(2-2 · 5절)? 볼 곳: `spring.cache.redis.time-to-live`, 그리고 `CacheManager|RedisCacheConfiguration|entryTtl|RedisCacheManagerBuilderCustomizer` 검색. 빈을 직접 만들면 프로퍼티는 무시된다
+- [ ] 목록 · 검색 결과 캐시의 TTL이 짧은가? 상품 하나를 고쳐도 목록 캐시는 안 지워진다(7-2절 T5)
+- [ ] 같이 채워지는 키(배포 직후 · 전체 갱신 배치)의 TTL에 무작위 폭이 있나? 같으면 같이 만료된다(8-5절)
+- [ ] 캐시에 넣는 클래스를 고치는 배포에서 옛 값을 어떻게 하나 — 캐시 이름에 버전 · 배포 때 지우기 · 오류 처리기(6절)?
 
 **고칠 때 지우는 순서**
 
-- [ ] `DEL`이 커밋 **뒤에** 나가나? 바깥 `@Transactional` 안에서 다른 빈의 `@CacheEvict`를 부르면 커밋 전이다(7절). `transactionAware()`나 `AFTER_COMMIT` 이벤트로 미룬다(코드는 7-4절).
-- [ ] `@CachePut`을 쓰는 메서드가 더 큰 트랜잭션 안에서 불리나? 롤백돼도 캐시에는 남는다(7절).
+- [ ] `DEL`이 커밋 **뒤에** 나가나? 바깥 `@Transactional` 안에서 다른 빈의 `@CacheEvict`를 부르면 커밋 전이다. `transactionAware()`나 `AFTER_COMMIT` 이벤트로 미룬다(7-4절)
+- [ ] `@CachePut` 메서드가 더 큰 트랜잭션 안에서 불리나? 롤백돼도 캐시에는 남는다(7-3 · 7-4절)
 
 **캐시가 비거나 죽을 때**
 
-- [ ] 인기 키를 다시 만드는 데 얼마나 걸리고(T), 초당 몇 번 불리나(λ)? λ × T가 커넥션 풀 크기보다 크면 막을 방법을 고른다(8절). `sync = true`가 막아 주는지는 캐시 구현과 버전에 달렸다(8-4절).
-      볼 곳: APM의 API별 초당 호출 수, 캐시가 빈 직후의 응답 시간 · slow query log.
-- [ ] Redis 응답 대기 시간이 있나? 없으면 60초다(9절).
-      볼 곳: `spring.data.redis.timeout`, 또는 `LettuceClientConfiguration`의 `commandTimeout`.
-- [ ] 캐시 오류 처리기가 있나? 없으면 Redis 오류가 요청 실패가 된다(6 · 9절).
-      볼 곳: `CachingConfigurer|CacheErrorHandler` 검색.
-- [ ] Redis `maxmemory-policy`가 무엇인가? `noeviction`이거나, `volatile-*`인데 키에 TTL이 없으면 꽉 찼을 때 쓰기가 실패한다(10절). 캐시 전용이면 `allkeys-lru` · `allkeys-lfu`다.
-      볼 곳: `redis-cli CONFIG GET maxmemory-policy`. 관리형 Redis(예: ElastiCache)는 파라미터 그룹에 있고, 기본이 `noeviction`이 아닐 수 있다.
-- [ ] 코드나 운영 스크립트에 `KEYS`가 있나? `allEntries = true`도 기본 설정에서는 안에서 `KEYS`를 쓴다(11절).
-- [ ] 목록을 만들 때 항목마다 캐시를 따로 부르나(`for` 안의 `@Cacheable`)? 100개면 GET 100번이다. MGET 한 번과 45배 차이였다(11절).
+- [ ] 인기 키의 초당 호출 수(λ) × 다시 만드는 시간(T)이 커넥션 풀 크기보다 큰가? 그렇다면 막을 방법을 골랐나 — `sync = true`가 막는지는 캐시 구현 · 버전에 달렸다(8절). 볼 곳: APM(애플리케이션 성능 모니터링 도구)의 API별 초당 호출 수, 캐시가 빈 직후의 응답 시간 · slow query log
+- [ ] Redis가 멈추면 요청이 DB로 넘어가게 돼 있나? 짧은 응답 타임아웃(기본 60초)과 캐시 오류 처리기가 **둘 다** 있어야 한다(6 · 9절). 볼 곳: `spring.data.redis.timeout` 또는 `LettuceClientConfiguration`의 `commandTimeout`, 그리고 `CachingConfigurer|CacheErrorHandler` 검색
+- [ ] 코드나 운영 스크립트에 `KEYS`가 있나? `@CacheEvict(allEntries = true)`도 기본 설정에서는 안에서 `KEYS`를 쓴다(11절)
+- [ ] 목록을 만들 때 항목마다 캐시를 따로 부르나(`for` 안의 `@Cacheable`)? 100개면 GET 100번, MGET 한 번과 45배였다(11절)
 
-### 12-2. 이 노트가 재지 못한 것
+## 13. 핵심 정리 (복습용)
 
-- **진짜 네트워크.** Redis 왕복이 0.3ms인 같은 맥이다. 왕복이 1ms를 넘는 환경에서는 6 · 11절의 비율(직렬화 대 왕복, GET 100번 대 MGET)이 더 벌어진다.
-- **Redis 클러스터 · 센티널 · 복제.** 장애 조치(failover) 동안의 동작은 9절의 stop과 다를 수 있다.
-- **로컬 캐시 라이브러리(Caffeine).** `simple`(`ConcurrentHashMap`)만 썼다. 크기 제한 · TTL · 비동기 갱신이 있는 Caffeine에서는 8 · 10절의 결과가 다를 수 있다. 교체 정책(W-TinyLFU)의 적중률만은 [SIEVE 심화 노트](../sieve/concept.md) 4 · 5절에서 Caffeine 라이브러리를 직접 불러 쟀다.
-- **2단 캐시(로컬 + Redis)와 서버 여러 대의 로컬 캐시 무효화.** pub/sub로 지우는 방법은 재지 않았다.
-- **실제 데이터의 분포.** 10절의 Zipf s는 가정이다. 실제 적중률은 운영 지표(`cache.gets`의 hit · miss)로 본다. Redis 캐시는 `spring.cache.redis.enable-statistics=true`를 켜야 이 지표가 나온다.
+<details>
+<summary>1절 답 맞춰 보기 — 질문마다 잰 값</summary>
 
-### 12-3. 처음 읽을 때 건너뛰어도 되는 곳
+| 질문                       | 잰 값                                                                                                                                              | 기억할 것                                                                                                                   |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| 같은 클래스 안에서 부르면? | 100번 호출에 DB 100번. 오류 없음. `final`은 NPE(NullPointerException)                                                                              | 캐시 메서드는 다른 빈이 부르게 한다 (3절)                                                                                   |
+| 키에 사용자가 빠지면?      | 100명 중 99명이 남의 목록을 받음. 오류 없음                                                                                                        | 결과가 사람마다 다르면 그 값을 `key`에 넣는다 (4절)                                                                         |
+| 없는 id는?                 | Boot 기본은 `null`도 캐시. TTL이 없으면 "없음"이 영원히(`TTL` −1)                                                                                  | TTL은 꼭 준다 (5절)                                                                                                         |
+| JSON이 더 작나?            | 상품 하나는 161 대 350바이트, 100개 목록은 16,955 대 7,911바이트(JSON이 2.1배)                                                                     | 기본 JSON은 `LocalDateTime`을 못 넣는다 (6절)                                                                               |
+| 클래스를 고친 채 배포하면? | UID 없는 JDK는 필드 하나만 바뀌어도 실패, 읽기 실패 시 조회 100번 모두 실패                                                                        | 오류 처리기 · 캐시 이름에 버전 (6절)                                                                                        |
+| 지우는 순서는?             | 먼저 지우기: 300번 중 181번 낡음. 바깥 `@Transactional` 안에서 지우기: 지연 주입 시 236번. 커밋 뒤로 미루면(`transactionAware` · `AFTER_COMMIT`) 0 | 지우기는 커밋 뒤, 설정으로 보장 (7절)                                                                                       |
+| 인기 키 하나가 비면?       | 초당 500번 × 200ms = DB 102번, 풀 10 때문에 최대 2초 대기                                                                                          | `sync = true`는 캐시 구현 · 버전마다 다르다. 이 버전의 Redis 캐시에서는 소용없었다. 로컬 `sync`, 키별 락, 논리적 만료 (8절) |
+| Redis가 20초 멈추면?       | 기본(60초)은 상품 p99 19.9초, Redis를 안 쓰는 `/ping`도 15.8초                                                                                     | 타임아웃 + 오류 처리기. 그래도 요청마다 타임아웃 × 2 (9절)                                                                  |
+| Redis가 꽉 차면?           | `noeviction`(기본)은 쓰기 실패 → 요청 실패. 키 5%가 들어갈 때 LFU 71% · LRU 63%, 20%면 83% · 80%                                                   | 캐시 전용이면 `allkeys-lfu` · `allkeys-lru`. 정책보다 상한이 먼저 (10절)                                                    |
+| `KEYS`는?                  | 키 100만 개에서 다른 연결이 367ms 멈춤. `SCAN`은 2.8ms                                                                                             | `KEYS` · 큰 키 `DEL` 대신 `SCAN` · `UNLINK` (11절)                                                                          |
+
+</details>
+
+## 지금은 건너뛰어도 되는 것
 
 조회 · 저장 API를 만드는 데 먼저 필요한 것은 3 · 4 · 5 · 9절과 7절의 ① ⑥ ⑦이다. 아래는 그 문제를 직접 풀어야 할 때 돌아와 읽어도 된다.
 
-- 7-2절의 T2 lease · T4 버전 비교(Lua 스크립트) — 서버 여러 대에서 낡은 값을 직접 막아야 할 때
-- 8-4절의 논리적 만료 · XFetch — 인기 키 하나가 DB를 흔들 때
-- 10-1절의 시뮬레이션 표와 10-2절의 LRU 시계 이야기 — 캐시 크기 · 정책을 정할 때. 교체 정책을 더 파고 싶으면 [SIEVE 심화 노트](../sieve/concept.md)
-- 11절의 `SCAN` · `UNLINK` — 운영 스크립트를 짜거나 큰 키를 지울 때
+| 지금은 건너뛰어도 되는 것                                                                                                                                                                                                                            | 언제 볼까                                                                                                   |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| 7-2절의 T2 lease · T4 버전 비교(Lua 스크립트)                                                                                                                                                                                                        | 서버 여러 대에서 낡은 값을 직접 막아야 할 때 → [7-2절](#7-2-실험-1--순서를-강제로-만든-타임라인)            |
+| 8-4절의 논리적 만료 · XFetch                                                                                                                                                                                                                         | 인기 키 하나가 DB를 흔들 때 → [8-4절](#8-4-실험-2--막는-법)                                                 |
+| 10-1절의 시뮬레이션 표와 10-2절의 LRU 시계 이야기                                                                                                                                                                                                    | 캐시 크기 · 교체 정책을 정할 때 → [10절](#10-얼마나-담아야-하나--적중률과-교체-정책)                        |
+| 심화: [SIEVE 노트](../sieve/concept.md) — LRU보다 단순한데 덜 놓치는 교체 알고리즘과 그 약한 곳 (10절에서 갈라짐)                                                                                                                                    | 이 노트를 끝낸 뒤, 로컬 캐시의 크기 · 정책을 정하거나 캐시를 직접 짜야 할 때                                |
+| Redis `maxmemory-policy` 확인 — `redis-cli CONFIG GET maxmemory-policy`. 관리형 Redis(예: ElastiCache)는 파라미터 그룹에 있고, 기본이 `noeviction`이 아닐 수 있다. 캐시 전용이면 `allkeys-lru` · `allkeys-lfu`                                       | Redis 설정을 직접 맡거나 `OOM command not allowed`를 봤을 때 → [10-2절](#10-2-진짜-redis--maxmemory와-정책) |
+| 11절의 `SCAN` · `UNLINK`                                                                                                                                                                                                                             | 운영 스크립트를 짜거나 큰 키를 지울 때 → [11절](#11-redis-명령의-값--redis는-빠르다의-범위)                 |
+| Spring Framework 레퍼런스 [Cache Abstraction](https://docs.spring.io/spring-framework/reference/integration/cache.html) — `@Cacheable` · `sync` · 기본 키 생성기 · 프록시 한계                                                                       | 어노테이션의 정확한 규칙을 원문으로 확인할 때                                                               |
+| Spring Boot 레퍼런스 [Caching](https://docs.spring.io/spring-boot/reference/io/caching.html) — `spring.cache.redis.*`와 `RedisCacheManager` 기본값                                                                                                   | 캐시 설정 프로퍼티를 찾을 때                                                                                |
+| Spring Data Redis 레퍼런스 [Redis Cache](https://docs.spring.io/spring-data/redis/reference/redis/redis-cache.html) — `lockingRedisCacheWriter` · `transactionAware`                                                                                 | `RedisCacheManager` · writer 설정을 고칠 때                                                                 |
+| MyBatis 레퍼런스 [설정: localCacheScope](https://mybatis.org/mybatis-3/configuration.html#settings)                                                                                                                                                  | 1차 캐시를 끌지 정할 때                                                                                     |
+| Redis 문서 [Key eviction](https://redis.io/docs/latest/develop/reference/eviction/) — `maxmemory` · 정책 · 근사 LRU · LFU                                                                                                                            | 교체 정책을 고를 때                                                                                         |
+| Redis 문서 [CLIENT PAUSE](https://redis.io/docs/latest/commands/client-pause/) · [KEYS](https://redis.io/docs/latest/commands/keys/) · [SCAN](https://redis.io/docs/latest/commands/scan/) · [UNLINK](https://redis.io/docs/latest/commands/unlink/) | 명령의 정확한 동작을 확인할 때                                                                              |
+| Lettuce 위키 [Client Options](https://github.com/redis/lettuce/wiki/Client-Options) — `disconnectedBehavior` · `timeoutOptions`                                                                                                                      | Redis 연결이 끊겼을 때의 동작 · 타임아웃을 바꿀 때                                                          |
+| Nishtala 외, [Scaling Memcache at Facebook](https://www.usenix.org/conference/nsdi13/technical-sessions/presentation/nishtala) (NSDI 2013) — lease로 낡은 채우기 · 스탬피드 막기                                                                     | lease를 직접 만들 때                                                                                        |
+| Vattani 외, [Optimal Probabilistic Cache Stampede Prevention](https://www.vldb.org/pvldb/vol8/p886-vattani.pdf) (VLDB 2015) — XFetch                                                                                                                 | XFetch를 직접 만들 때                                                                                       |
 
-## 13. 참고 자료
+## 이 노트가 확인하지 못한 것
 
-- Spring Framework 레퍼런스 — [Cache Abstraction](https://docs.spring.io/spring-framework/reference/integration/cache.html). `@Cacheable` · `sync` · 기본 키 생성기 · 프록시 한계
-- Spring Boot 레퍼런스 — [Caching](https://docs.spring.io/spring-boot/reference/io/caching.html). `spring.cache.redis.*` 설정과 `RedisCacheManager` 기본값
-- Spring Data Redis 레퍼런스 — [Redis Cache](https://docs.spring.io/spring-data/redis/reference/redis/redis-cache.html). `lockingRedisCacheWriter` · `transactionAware`
-- MyBatis 레퍼런스 — [설정: localCacheScope](https://mybatis.org/mybatis-3/configuration.html#settings)
-- Redis 문서 — [Key eviction](https://redis.io/docs/latest/develop/reference/eviction/). `maxmemory` · 정책 · 근사 LRU · LFU
-- Redis 문서 — [CLIENT PAUSE](https://redis.io/docs/latest/commands/client-pause/) · [KEYS](https://redis.io/docs/latest/commands/keys/) · [SCAN](https://redis.io/docs/latest/commands/scan/) · [UNLINK](https://redis.io/docs/latest/commands/unlink/)
-- Lettuce 위키 — [Client Options](https://github.com/redis/lettuce/wiki/Client-Options). `disconnectedBehavior` · `timeoutOptions`
-- Nishtala 외, [Scaling Memcache at Facebook](https://www.usenix.org/conference/nsdi13/technical-sessions/presentation/nishtala) (NSDI 2013). lease로 낡은 채우기 · 스탬피드 막기
-- Vattani 외, [Optimal Probabilistic Cache Stampede Prevention](https://www.vldb.org/pvldb/vol8/p886-vattani.pdf) (VLDB 2015). XFetch
+- **진짜 네트워크.** Redis 왕복이 0.3ms인 같은 맥이다. 왕복이 1ms를 넘으면 6 · 11절의 비율(직렬화 대 왕복, GET 100번 대 MGET)이 더 벌어진다.
+- **Redis 클러스터 · 센티널 · 복제.** 장애 조치(failover) 동안의 동작은 9절의 stop과 다를 수 있다.
+- **로컬 캐시 라이브러리(Caffeine).** `simple`(`ConcurrentHashMap`)만 썼다. 크기 제한 · TTL · 비동기 갱신이 있는 Caffeine에서는 8 · 10절의 결과가 다를 수 있다. 교체 정책(W-TinyLFU)의 적중률만은 [SIEVE 심화 노트](../sieve/concept.md) 4 · 5절에서 Caffeine을 직접 불러 쟀다.
+- **2단 캐시(로컬 + Redis)와 서버 여러 대의 로컬 캐시 무효화.** pub/sub(발행 · 구독)로 지우는 방법은 재지 않았다.
+- **실제 데이터의 분포.** 10절의 Zipf s는 가정이다. 실제 적중률은 운영 지표(`cache.gets`의 hit · miss)로 본다. Redis 캐시는 `spring.cache.redis.enable-statistics=true`를 켜야 이 지표가 나온다.
 
 ## 더 보기
 
@@ -808,6 +829,9 @@ UNLINK 원소 100만 개 set                       0.94ms        1.08ms
 - [visual](visual.html) — 그림으로 보는 요약
 - [검토 기록](review.md) — 3인 검토와 확인 실험
 - 실험 코드: [`src/cache/java/com/example/demo/notes/cache/`](../../../src/cache/java/com/example/demo/notes/cache/README.md)
-- 이전 노트: [복제 지연](../replication/concept.md) — `readOnly = true`가 약속하지 않는 것
-- 데이터 정합성 줄기의 끝이다. 다른 줄기는 [목차](../../README.md)에서 고른다. 관련: [DDL](../ddl/concept.md) — `ALTER TABLE` 한 줄이 서비스를 세우는 때
+- 이전 노트 → [복제 지연](../replication/concept.md) — `readOnly = true`가 약속하지 않는 것
+- 다음 노트 → 데이터 정합성 줄기는 여기서 끝난다. 목차 순서로는 DB 운영 줄기의 [MySQL 8 쿼리 튜닝](../mysql-query-tuning/concept.md) — 실행 계획 · 인덱스
+- 추천 경로로 이어 가면: [배포 생명주기](../deploy/concept.md) — 앱이 내려갈 때와 올라올 때
 - 심화 노트: [SIEVE](../sieve/concept.md) — 10절에서 갈라짐. LRU보다 단순한데 덜 놓치는 교체 알고리즘과 그 약한 곳
+- 관련: [DDL](../ddl/concept.md) — `ALTER TABLE` 한 줄이 서비스를 세우는 때
+- 용어가 헷갈리면 [용어집](../basics/glossary.md#캐시)
