@@ -823,4 +823,4 @@ PR에서 이런 코드를 보면 물어볼 것.
 **이전 / 다음**
 
 - 이전: [Spring Security 필터 체인](../security-chain/concept.md) — 같은 부모(Spring 기초)의 실무 노트. 디스패처 서블릿 앞의 필터에서 정해지는 401 · 403
-- 다음: [스레드 모델](../thread-model/concept.md) — 요청 하나를 누가(어느 스레드가) 처리하나
+- 다음: [검증 규칙을 직접 만들 때](../validation-custom/concept.md) — 색인에서 바로 다음 실무 노트. 3절의 `@Valid`에 내 제약을 붙일 때
