@@ -60,6 +60,7 @@
 | [└ 심화: 1BRC (JVM 최적화)](../one-billion-rows/concept.md)       | 01 (캐시 · 바이트) → 02 (가상 메모리 · 페이지 캐시) → 03 (JIT · GC) → 배치가 느릴 때 노트 3절                                                                                                      |
 | [└ 심화: 거짓 공유 · 카운터 · JMH](../false-sharing/concept.md)   | 01 4-2절 (캐시 라인) · 6절 (코어가 여러 개일 때) → 06 1-1절 · 5절 (CAS) · 8절 (`volatile`) → 배치가 느릴 때 노트                                                                                   |
 | [테스트 없는 코드 바꾸기](../legacy-seams/concept.md)             | 07 8절 (세션 값 덮어쓰기 연습 · 이음매 맛보기) → 06 9절 (static · ThreadLocal)                                                                                                                     |
+| [└ 실무: 테스트가 느릴 때](../test-speed/concept.md)              | Spring 기초 4절 (빈 · 컨테이너) → JPA 노트 (영속성 컨텍스트 · flush · 지연 로딩)                                                                                                                   |
 
 ## 직접 해 보기 — 코드 위치
 
