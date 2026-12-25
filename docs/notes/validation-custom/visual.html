@@ -97,7 +97,7 @@ public @interface Phone {
   <figcaption><span class="tag real">실측</span> 런북 ① (4)의 요청 둘이에요. 앱 시작은 "성공"으로 찍혔어요.</figcaption>
 </figure>
 <pre class="err">ConstraintDefinitionException: HV000074: Broken$PhoneNoGroups contains Constraint annotation, but does not contain a groups parameter.</pre>
-<p><span class="mark">검증 실패가 아니라 검증기의 <b>설정 오류</b>예요.</span> 그래서 400이 아니라 500이고, 요청마다 다시 터졌어요. <code>message()</code> · <code>payload()</code>를 뺀 제약도 같은 HV000074에 낱말만 달랐어요 <span class="tag real">실측</span>.</p>
+<p><span class="mark">검증 실패가 아니라 검증기의 <b>설정 오류</b>예요.</span> 그래서 400이 아니라 500이고, 요청마다 다시 터졌어요. <code>message()</code> · <code>payload()</code>를 뺀 제약도 검증기를 직접 불러 보면 같은 HV000074에 낱말만 달랐어요 <span class="tag real">실측</span>. HTTP로는 <code>groups()</code>를 뺀 경우만 쟀어요.</p>
 <h3><span class="step">비교</span>타입이 안 맞을 때도 같은 길</h3>
 <p><code>PhoneValidator</code>는 <code>String</code>을 검사해요. 번호를 숫자로 받겠다고 <code>@Phone Long phone</code>을 썼어요.</p>
 <figure>
