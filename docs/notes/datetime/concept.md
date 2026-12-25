@@ -762,4 +762,4 @@ PR에서 이런 코드를 보면 물어볼 것.
 **이전 / 다음**
 
 - 이전: [MyBatis는 DB에 무엇을 보내나](../mybatis/concept.md) — 드라이버가 서버에 보내는 문장
-- 다음: [두 번 쓰기와 중복](../dual-write/concept.md) — DB와 브로커, 서로 다른 두 곳에 쓰는 틈
+- 다음: [같은 객체란](../same-object/concept.md) — 색인에서 바로 다음 JPA 실무 노트. 엔티티의 `equals` · `hashCode`가 프록시 · 저장 앞에서 깨지는 곳

@@ -904,7 +904,7 @@ static class Job {
 - ㄴ. 필드 앞에 붙여도 실제로는 타입에 붙는다. `field.getAnnotation`은 `null`이고 `field.getAnnotatedType()`에서 읽힌다([JLS 9.7.4](https://docs.oracle.com/javase/specs/jls/se21/html/jls-9.html#jls-9.7.4)).
 - ㄷ. 컨테이너의 `@Target`은 원래 것의 자리 안쪽으로, `@Retention`은 같거나 길게. 어기면 컴파일 에러다([JLS 9.6.3](https://docs.oracle.com/javase/specs/jls/se21/html/jls-9.html#jls-9.6.3)). 가장 쉬운 건 원래 것과 똑같이 쓰기다.
 - ㄹ. 실행 중 클래스패스에 그 어노테이션 클래스가 없으면 오류 없이 빠진다(검토 중 따로 확인했다).
-- ㅁ. Spring에서 내 어노테이션이 안 먹을 때(AOP와 보존 정책)와 Spring의 메타 어노테이션 합성(`@AliasFor`)은 실무 노트 [내 어노테이션이 안 먹을 때](../annotation-aop/concept.md)의 4 · 6절에 있다. 직접 만든 검증 제약(`@Constraint`)이 조용히 빠지는 곳은 [검증 규칙을 직접 만들 때](../validation-custom/concept.md)에 있다. Lombok이 남기는 것은 아직 없는 노트다. 그 전에는 Spring 문서 "Spring Annotation Programming Model"을 본다.
+- ㅁ. Spring에서 내 어노테이션이 안 먹을 때(AOP와 보존 정책)와 Spring의 메타 어노테이션 합성(`@AliasFor`)은 실무 노트 [내 어노테이션이 안 먹을 때](../annotation-aop/concept.md)의 4 · 6절에 있다. 직접 만든 검증 제약(`@Constraint`)이 조용히 빠지는 곳은 [검증 규칙을 직접 만들 때](../validation-custom/concept.md)에 있다. Lombok이 남기는 것(`@EqualsAndHashCode`는 `SOURCE`라 사라지고 생성된 메서드와 `CLASS`인 `@lombok.Generated`만 남는다)은 실무 노트 [같은 객체란 2-1](../same-object/concept.md#2-1-class에는-무엇이-남나)에 있다.
 
 다음: [Spring 기초](../spring-fundamentals/concept.md)의 3절(⑧ 프록시)과 6절(어노테이션 지도)을 이 장의 5 · 6절을 옆에 두고 다시 읽는다. "`@Service`가 곧 `@Component`"가 자바가 아니라 Spring의 규칙이라는 것이 보인다.
 

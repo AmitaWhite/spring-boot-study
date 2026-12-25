@@ -1054,3 +1054,45 @@ tasks.register('validLab', JavaExec) {
 		args project.property('args').toString().trim().split(/\s+/)
 	}
 }
+
+// ---------------------------------------------------------------------------
+// docs/notes/same-object: 같은 객체란 — equals · hashCode 약속 · Lombok @EqualsAndHashCode · callSuper · JPA 엔티티
+// 2026-12-25에 이 실험 때문에 org.projectlombok:lombok(버전은 Spring Boot가 관리, 1.18.46)을 새로 받았다(새로 받음).
+//   무엇: 컴파일 중에 equals · hashCode · canEqual 같은 메서드를 클래스에 심는 어노테이션 프로세서 jar 하나.
+//   왜:   "Lombok이 심은 equals 가 HashSet · 프록시 · persist 앞에서 어떻게 되나"를 생성 코드(delombok)와 실행으로 보려고.
+// compileOnly + annotationProcessor 로만 넣는다 — 실행 클래스패스(sameRuntimeClasspath)에는 lombok 이 없다(노트 2절).
+// data-jpa · h2 · junit-jupiter-api 는 캐시에 있던 것이다(새로 받지 않음).
+// 이 소스 세트(src/same)에만 넣는다 — 레포 앱(DemoApplication) 클래스패스는 그대로다. 기본 test 에 안 들어간다.
+// 서버는 띄우지 않는다. JPA 장면은 H2 메모리 DB + 웹 없는 작은 Boot 컨텍스트다.
+//   ./gradlew -q sameLab -Pscenario=contract
+//   (contract · lombok · warn · parent · include · loop · proxy · newid · fix · data)
+//   lombok · warn 은 lombok jar 경로를 -Dsame.lombokJar 로 받아 delombok · javac 를 따로 부른다(실행 클래스패스에는 안 넣는다).
+// ---------------------------------------------------------------------------
+sourceSets {
+	same // src/same/java · src/same/resources
+}
+
+dependencies {
+	sameCompileOnly 'org.projectlombok:lombok'          // (새로 받음) 컴파일 때만
+	sameAnnotationProcessor 'org.projectlombok:lombok'  // (새로 받음) 같은 jar 를 프로세서로
+	sameImplementation 'org.springframework.boot:spring-boot-starter-data-jpa'
+	sameImplementation 'org.junit.jupiter:junit-jupiter-api'   // contract 시나리오의 assertEquals 만
+	sameRuntimeOnly 'com.h2database:h2'
+}
+
+tasks.register('sameLab', JavaExec) {
+	group = 'notes'
+	description = 'docs/notes/same-object 의 실험을 실행한다 (-Pscenario=...)'
+	classpath = sourceSets.same.runtimeClasspath
+	mainClass = 'com.example.demo.notes.same.SameLab'
+	javaLauncher = javaToolchains.launcherFor(java.toolchain)
+	def lombokJar = configurations.named('sameAnnotationProcessor')
+	jvmArgumentProviders.add({ ["-Dsame.lombokJar=${lombokJar.get().singleFile}",
+	                            "-Dsame.srcDir=${file('src/same/java')}",
+	                            "-Dsame.workDir=${layout.buildDirectory.dir('same-work').get().asFile}"] } as CommandLineArgumentProvider)
+	args "--same.scenario=${providers.gradleProperty('scenario').getOrElse('contract')}"
+	// 그 밖의 앱 설정: -Pargs='--logging.level.org.hibernate.SQL=debug' (공백으로 여럿)
+	if (project.hasProperty('args')) {
+		args project.property('args').toString().trim().split(/\s+/)
+	}
+}

@@ -929,6 +929,7 @@ OSIV 켜짐 (기본값)
 - 추천 경로로 이어 가면: [스레드 모델](../thread-model/concept.md) — 데이터 정합성 줄기를 잠시 떠나, 요청 하나를 Tomcat의 어느 스레드가 받는지로 간다. [10-2절](#10-2-osiv--spring-boot가-기본으로-켜-두는-것) OSIV가 커넥션을 쥔 채 붙잡는 그 스레드다
 - 실무 노트: [MyBatis는 DB에 무엇을 보내나](../mybatis/concept.md) — 같은 N+1 · 1만 행 넣기를 MyBatis로 쟀다. `#{}` · `${}`와 1차 캐시도
 - 실무 노트: [시각이 9시간 어긋날 때](../datetime/concept.md) — `LocalDateTime` · `Instant`가 드라이버 설정과 JPA를 지나 어떤 글자로 적히는지(4-5 JPA)
+- 실무 노트: [같은 객체란](../same-object/concept.md) — 엔티티에 Lombok `@EqualsAndHashCode`를 붙이면 [5-1절](#5-1-지연-로딩은-가짜-객체로-한다)의 프록시 · `PersistentBag`과 만나 무엇이 깨지는지, [4-2절](#4-2-1차-캐시--같은-걸-두-번-읽으면)의 1차 캐시만으로 충분한 때
 - 심화 노트: [내구성과 fsync](../durability/concept.md) — 8-5절의 "커밋 200번"이 디스크에서 무슨 일을 하는지
 - [MySQL 쿼리 튜닝 노트](../mysql-query-tuning/README.md) — 줄인 SQL 하나하나를 빠르게 만드는 법
 - [쓰기 경로 노트](../write-path/concept.md) — PK 방식(IDENTITY · UUID · TSID)이 배치 · SELECT · 디스크에 남기는 것
