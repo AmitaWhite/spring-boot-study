@@ -16,7 +16,7 @@
 
 > **먼저 읽으면 좋은 것**
 >
-> - [기초 01. 컴퓨터 구조](../basics/01-computer.md) — 4-2절 캐시 라인, 6절 "코어가 여러 개일 때"
+> - [기초 01. 컴퓨터 구조](../basics/01-computer.md) **(가장 중요)** — 4-2절 캐시 라인, 6절 "코어가 여러 개일 때"
 > - [기초 06. 동시성](../basics/06-concurrency.md) — 1-1절 스레드를 늘려도 안 빨라지는 이유, 5절 CAS와 Atomic, 8절 `volatile`
 > - [배치가 느릴 때](../profiling/concept.md) — 큰 프로그램에서 "어디가 느린가"를 찾는 법. 이 노트는 그 반대쪽, **아주 작은 코드 한 조각**을 잰다
 
@@ -439,7 +439,7 @@ Instance size: 32 bytes
 
 이 노트를 끝내면 손으로 할 수 있는 것. 명령과 출력은 [runbook.md](runbook.md)에 있다. 3번은 runbook 맨 끝(⑪)에 답이 있으니, 예측을 적은 뒤에 연다.
 
-- [ ] `./gradlew -q fsLab -Pmain=Naive`를 돌려 "결과를 버리면"이 몇 라운드부터 0.00ns가 되는지 보고, 왜 그런지 한 문장으로 말한다(1).
+- [ ] `./gradlew -q fsLab -Pmain=Naive`를 돌려 "결과를 버리면"이 몇 라운드부터 0.00ns가 되는지 보고, **노트를 닫고** 왜 그런지 한 문장으로 말한다(1).
 - [ ] `Sqrt.java`의 `constant()`(상수를 넣은 벤치마크)가 `dropped`와 `returned` 중 어느 쪽 숫자일지 **먼저** 예측하고, `-Pbench=Sqrt`로 맞춰 본다(1).
 - [ ] `-Pbench=PadAtomic -Pargs='-t 4 -p stride=4'`(칸 사이 32바이트)를 돌리기 **전에** 결과가 stride 1과 8 중 어느 쪽에 가까울지 예측하고, 맞춰 본다(2).
 - [ ] `-Pbench=Counter`의 `-t 1`과 `-t 4` 결과를 보고, "요청 수 지표"와 "요청마다 새 값을 받아 쓰는 일"에 각각 `LongAdder` · `AtomicLong` 중 무엇을 쓸지 이유와 함께 고른다(3).
