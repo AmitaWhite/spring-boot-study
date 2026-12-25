@@ -942,3 +942,36 @@ tasks.register('tspeedLab', JavaExec) {
 		args project.property('args').toString().trim().split(/\s+/)
 	}
 }
+
+// ---------------------------------------------------------------------------
+// docs/notes/jwt: JWT로 로그인할 때 — 다 보이는 토큰 · 서명 · 만료 · 로그아웃 · 탈취
+// 2026-12-25에 이 실험 때문에 spring-boot-starter-oauth2-resource-server(버전은 Spring Boot가 관리)를 새로 받았다.
+//   무엇: JWT를 만들고(NimbusJwtEncoder) 검증하는(NimbusJwtDecoder · BearerTokenAuthenticationFilter) 라이브러리.
+//         spring-security-oauth2-resource-server · oauth2-jose · nimbus-jose-jwt 가 따라온다.
+//   왜:   토큰의 가운데 조각이 다 보이는지, 고친 토큰 · alg none · 짧은 키 · 만료 경계 · 로그아웃 뒤가
+//         실제로 어떻게 되는지 직접 재려고. web · security 는 sec 소스 세트가 받아 둔 것이다.
+// 이 소스 세트(src/jwt)에만 넣는다 — 레포 앱(DemoApplication)에는 보안이 켜지지 않는다. 기본 test 에 안 들어간다.
+// 실험 서버는 127.0.0.1:18320 (8080은 쓰지 않는다).
+//   ./gradlew -q jwtLab -Pscenario=see     (see · sign · exp · logout · where)
+// ---------------------------------------------------------------------------
+sourceSets {
+	jwt // src/jwt/java · src/jwt/resources
+}
+
+dependencies {
+	jwtImplementation 'org.springframework.boot:spring-boot-starter-web'
+	jwtImplementation 'org.springframework.boot:spring-boot-starter-security'
+	jwtImplementation 'org.springframework.boot:spring-boot-starter-oauth2-resource-server'
+}
+
+tasks.register('jwtLab', JavaExec) {
+	group = 'notes'
+	description = 'docs/notes/jwt 의 실험을 실행한다 (-Pscenario=...)'
+	classpath = sourceSets.jwt.runtimeClasspath
+	mainClass = 'com.example.demo.notes.jwt.JwtLab'
+	javaLauncher = javaToolchains.launcherFor(java.toolchain)
+	args "--jwt.scenario=${providers.gradleProperty('scenario').getOrElse('see')}"
+	if (project.hasProperty('args')) {
+		args project.property('args').toString().trim().split(/\s+/)
+	}
+}
