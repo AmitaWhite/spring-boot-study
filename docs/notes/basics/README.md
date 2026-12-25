@@ -86,6 +86,7 @@
 | `ExceptionDemo.java`     | 스택 트레이스 · 컴파일러가 막는 체크 예외 · `finally` · cause · 삼키기 · H2 예외 번역       | `-Pmain=com.example.demo.notes.basics.ExceptionDemo -Pargs=3` (1 · 3 ~ 7 그 절만 · 빼면 전부, 08 문서) |
 | `FileDemo.java`          | 희소 파일 · 열린 채 지운 파일 · 꽉 찬 디스크 · fd 한도 · 덮어쓰기 대 이름 바꾸기            | `-Pmain=com.example.demo.notes.basics.FileDemo -Pargs=1` (1 ~ 5 그 절만, 2 ~ 4는 docker, 09 문서)      |
 | `ContainerDemo.java`     | 컨테이너 안에서 로그 쓰기 · HTTP 서버와 호출 · 종료 신호 기다리기                           | docker 명령으로 돌린다 (10 문서)                                                                       |
+| `SecurityDemo.java`      | SQL 주입 · 솔트와 느린 해시 · `toString`으로 새는 비밀값                            | `-Pmain=com.example.demo.notes.basics.SecurityDemo -Pargs=2` (2 ~ 4 그 절, 11 문서)               |
 | `AnnotationDemo.java`    | 붙이기만 한 어노테이션 · 보존 정책 · `@Target` · 동적 프록시 · `@Inherited` · `@Repeatable` | `-Pmain=com.example.demo.notes.basics.AnnotationDemo -Pargs=3` (1 ~ 6 그 절만, 12 문서)                |
 
 `Unable to locate a Java Runtime`이 나오면 Gradle을 띄울 JDK를 지정한다(fish · zsh 공통).
