@@ -19,7 +19,7 @@
 >
 > - [기초 05. 데이터베이스](../basics/05-database.md) — 트랜잭션 맛보기 · 커넥션 풀
 > - [기초 02. 운영체제 7-2절](../basics/02-os.md#7-2-쓰기도-일단-캐시에--그래서-db는-fsync를-한다) — 쓰기는 일단 캐시에, 그래서 DB는 `fsync`를 한다
-> - [트랜잭션 학습판](../transactions/study.md) 장면 3 ~ 5 또는 [트랜잭션 8절](../transactions/concept.md#8-spring-transactional은-어떻게-동작하나--프록시) — `@Transactional` 프록시가 언제 커밋하나
+> - [트랜잭션 학습판](../transactions/study.md) 장면 3 ~ 5 또는 [트랜잭션 8절](../transactions/concept.md#8-spring-transactional은-어떻게-동작하나--프록시) **(가장 중요)** — `@Transactional` 프록시가 언제 커밋하나
 > - 용어가 막히면 [용어집](../basics/glossary.md)
 
 <!-- 인용 블록 구분 -->
@@ -425,7 +425,7 @@ public void importAll(List<Row> rows) {          // @Transactional 없음
 
 **할 수 있다** — 이 노트를 끝내면 손으로 할 수 있는 것. 명령은 runbook에 있다.
 
-- [ ] `./gradlew -q commitLab -Pscenario=loop`를 돌리고, 걸린 ms로 `(① − ②) ÷ 999`를 계산해 커밋 한 번의 값을 낸다. ②와 ④는 "INSERT 문(왕복)" 열로 차이를 설명한다(3절 · runbook ①).
+- [ ] `./gradlew -q commitLab -Pscenario=loop`를 돌리고, **노트를 닫고** 걸린 ms로 `(① − ②) ÷ 999`를 계산해 커밋 한 번의 값을 낸다. ②와 ④는 "INSERT 문(왕복)" 열로 차이를 설명한다(3절 · runbook ①).
 - [ ] `-Pscenario=big`의 (나) 표 100만 행 줄에서 `COMMIT`과 "겹친 것 최대"가 거의 같은 걸 짚는다. binlog를 끈 컨테이너(`--cm.port=3312`)로 다시 돌려 두 숫자가 몇 ms로 줄어드는 걸 본다(4절 · runbook ②).
 - [ ] `-Pscenario=threads` 출력의 16개 줄에서 "커밋당 binlog sync"로 sync 한 번에 묻어간 커밋 수를, 초당 커밋으로 커밋 1번의 ms를 계산한다(5절 · runbook ③).
 - [ ] `-Pscenario=order`의 (가) 실패 출력에서 "✉ 메일 발송" 줄이 "— 롤백 끝"보다 위에 있는 걸 짚는다. 풀 `auto-commit=false`로 다시 돌려 (라)의 mail_log가 0건이 되는 걸 본다(6 · 6-1절 · runbook ④).

@@ -15,7 +15,7 @@
 
 > **먼저 읽으면 좋은 것**
 >
-> - [기초 06. 동시성](../basics/06-concurrency.md) — 2절 경쟁 조건, 3절 원자성, 8절 가시성(특히 8-3 장치 표와 happens-before 한 줄)
+> - [기초 06. 동시성](../basics/06-concurrency.md) **(가장 중요)** — 2절 경쟁 조건, 3절 원자성, 8절 가시성(특히 8-3 장치 표와 happens-before 한 줄)
 > - [기초 03. JVM 3절](../basics/03-jvm.md#3-인터프리터와-jit--첫-요청이-느린-이유) — 인터프리터 · C1 · C2
 > - [거짓 공유 노트 2-2절](../false-sharing/concept.md#2-2-캐시-라인에는-주인이-하나다) — 쓰기 대기열(store buffer). 안 읽었어도 2절에서 필요한 만큼 풀어 둔다
 
@@ -608,7 +608,7 @@ Spring 컨테이너가 시작할 때 주입한 의존성(생성자 주입의 `fi
 
 - [ ] `-Ptest=StoreBuffer -Pargs='-v'`를 돌려 세 클래스의 `(0, 0)` 줄 `SAMPLES`를 읽고, 0인 것과 아닌 것을 가른 뒤, release · acquire가 왜 못 막는지 한 문장으로 말한다(1 · 2).
 - [ ] `-Ptest=MessagePassing.Plain -Pargs='-v'`를 돌려 `(1, 0)`이 나온 설정의 reader가 무엇인지 찾고, "CPU가 아니라 JIT"라고 보는 근거 셋(TSO, 인터프리터 writer, `loadLoadFence`)을 말한다(3).
-- [ ] `LostUpdate.java`의 `Atomic` 클래스를 가리고 직접 쓴다. `@JCStressTest` · `@State`, `@Actor` 둘 · `@Arbiter`, `@Outcome` 두 줄(`"2"`는 `Expect.ACCEPTABLE`, `"1"`은 `Expect.FORBIDDEN`, 이름을 줄이지 않는다). `-Ptest=LostUpdate -Pargs='-v'`로 돌려 출력에 그 클래스 이름과 표가 보이는지까지 확인한다(4).
+- [ ] `LostUpdate.java`의 `Atomic` 클래스를 가리고 **노트를 닫고** 직접 쓴다. `@JCStressTest` · `@State`, `@Actor` 둘 · `@Arbiter`, `@Outcome` 두 줄(`"2"`는 `Expect.ACCEPTABLE`, `"1"`은 `Expect.FORBIDDEN`, 이름을 줄이지 않는다). `-Ptest=LostUpdate -Pargs='-v'`로 돌려 출력에 그 클래스 이름과 표가 보이는지까지 확인한다(4).
 - [ ] 싱글톤 빈의 `if (cache == null) cache = load();`를 보고, 두 번 만들어지는 순서를 시간 줄로 그리고 고치는 법 둘을 고른다(4).
 - [ ] `Publication.Plain`이 이 맥에서 0건인데도 고쳐야 하는 이유를 말하고, 5절의 고르기 표로 `final`과 `volatile` 중 무엇을 쓸지 코드 모양에 따라 고른다(5).
 
