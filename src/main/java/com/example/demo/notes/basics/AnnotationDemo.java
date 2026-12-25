@@ -43,11 +43,13 @@ import org.springframework.stereotype.Service;
  * 1: 붙이기만 한 어노테이션 vs 읽는 쪽을 둔 호출, 컴파일러가 읽는 @Override
  * 2: 요소 규칙 — 안 되는 선언을 javac로 컴파일해 본다, value · 배열 축약
  * 3: 보존 정책 SOURCE · CLASS · RUNTIME · (안 쓰면?) — 실행 중에 무엇이 보이나
- * 4: @Target — 붙일 수 없는 자리에 붙이면, @Target을 안 쓰면
- * 5: getAnnotation이 돌려주는 객체(동적 프록시), 직접 만드는 프록시
- * 6: @Inherited · @Repeatable, 어노테이션 위의 어노테이션(JDK는 따라 올라가지 않는다)
+ * 4: @Target — 붙일 수 없는 자리에 붙이면, @Target을 안 쓰면, (3) TYPE_USE 맛보기
+ * 5: getAnnotation이 돌려주는 객체(동적 프록시), (2) · (3) equals · 캐시 · 배열 복사,
+ *    (4) 직접 만드는 프록시
+ * 6: @Inherited · @Repeatable, (4) 컨테이너 규칙, (5) 어노테이션 위의 어노테이션
  *
- * 2 · 4절은 javac를 코드 안에서 불러(javax.tools.JavaCompiler) 결과만 찍는다.
+ * 1 · 2 · 4 · 6절의 컴파일 실험은 javac를 코드 안에서 불러(javax.tools.JavaCompiler)
+ * 결과만 찍는다. 출력의 줄 번호는 조각 안에서 센 번호다.
  * 컴파일된 조각은 임시 폴더에 두었다가 끝나면 지운다.
  */
 public class AnnotationDemo {
@@ -257,11 +259,15 @@ public class AnnotationDemo {
                 @interface Any {}
 
                 @Any
-                class N<@Any T> {
+                class N {
                     @Any String name;
                     @Any N(@Any int n) {}
                     @Any void run() { @Any int local = 0; }
                 }
+                """);
+        compile("Q", """
+                @interface Any {}
+                class Q<@Any T> {}
                 """);
         compile("O", """
                 import java.util.List;
@@ -349,7 +355,7 @@ public class AnnotationDemo {
         System.out.println("  a.equals(b)  → " + a.equals(b));
         System.out.println("  a.equals(c)  → " + a.equals(c));
         System.out.println("  a.hashCode() == b.hashCode() → " + (a.hashCode() == b.hashCode()));
-        System.out.println("  a == P1.class.getAnnotation(Label.class) → "
+        System.out.println("  a == P1.class.getAnnotation(Label.class) (보장 아님) → "
                 + (a == P1.class.getAnnotation(Label.class)));
 
         System.out.println();
