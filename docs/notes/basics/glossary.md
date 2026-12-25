@@ -36,6 +36,7 @@
 - [테스트 속도](#테스트-속도)
 - [보안 기초](#보안-기초)
 - [어노테이션](#어노테이션)
+- [같은 객체 · Lombok](#같은-객체--lombok)
 - [보안 필터 체인](#보안-필터-체인)
 - [JWT](#jwt)
 
@@ -729,6 +730,21 @@ Spring 테스트 컨텍스트와 테스트 트랜잭션. 이음매 · 동작 고
 | 합성 어노테이션 · `@AliasFor` | 다른 어노테이션을 메타로 단 어노테이션(`@GetMapping` 위의 `@RequestMapping`). `@AliasFor`가 값을 위로 넘긴다. Spring의 `findMergedAnnotation`은 찾아 합치고, JDK `getAnnotation`과 `@annotation` 포인트컷은 못 본다 | [실무: 어노테이션 6](../annotation-aop/concept.md#6-합성-어노테이션--getmapping-위의-requestmapping) |
 | `AopUtils` | Spring AOP 도구 모음. `isAopProxy`(프록시인가 — 내 포인트컷이 걸렸는지는 아니다) · `getTargetClass`(프록시 뒤 진짜 클래스) · `getMostSpecificMethod`(인터페이스 메서드 → 구현 메서드) | [실무: 어노테이션 5-2](../annotation-aop/concept.md#5-2-값을-꺼낼-때--어느-method를-받았나) · [8-1](../annotation-aop/concept.md#8-1-안-먹을-때-보는-순서) |
 | `HandlerInterceptor` · `HandlerMethod` | Spring MVC 안에서 컨트롤러 앞뒤에 도는 가로채기. `handler`가 컨트롤러 메서드면 `HandlerMethod`이고 `getMethodAnnotation`으로 어노테이션을 읽는다. 없는 주소면 `HandlerMethod`가 아니다 | [실무: 어노테이션 7](../annotation-aop/concept.md#7-인터셉터에서-읽기--handlermethod) · [Spring 기초 5](../spring-fundamentals/concept.md#filter와-interceptor의-차이) |
+
+## 같은 객체 · Lombok
+
+"같다"를 누가 정하나 — 실무 노트 [같은 객체란](../same-object/concept.md).
+
+| 용어 | 뜻 | 자세히 |
+| --- | --- | --- |
+| `equals` · `hashCode` 약속 | `a.equals(b)`면 `hashCode`도 같아야 하고, 대칭 · 일관이어야 한다. 어기면 `HashSet` · `HashMap`이 못 찾는다(`List.contains`는 찾는다) | [같은 객체란 1절](../same-object/concept.md#1-약속-두-줄--어기면-무엇이-못-찾나) · [03](03-jvm.md#5-1-hashmap이-한-번-찾을-때--칸--해시--충돌) |
+| Lombok | 컴파일 중에 `equals` · getter 같은 메서드를 클래스에 직접 심는 어노테이션 프로세서. 어노테이션은 대부분 `SOURCE`라 `.class`에 안 남고, 실행 클래스패스에도 필요 없다 | [같은 객체란 2절](../same-object/concept.md#2-lombok이-심는-코드--delombok으로-연다) |
+| delombok | Lombok이 심은 코드를 보통 자바 소스로 보여 주는 명령(`java -jar lombok.jar delombok`). 무엇을 비교하는지 볼 때 쓴다 | [같은 객체란 2절](../same-object/concept.md#2-lombok이-심는-코드--delombok으로-연다) |
+| `canEqual` | Lombok이 `equals`와 함께 만드는 메서드. "상대도 나와 비교해도 되나"를 물어 부모 · 자식 사이의 대칭을 지킨다. `final` 클래스면 안 만든다 | [같은 객체란 3-3](../same-object/concept.md#3-3-canequal--대칭을-지키는-장치) |
+| `callSuper` | `@EqualsAndHashCode`가 부모의 `equals` · `hashCode`를 부르게 하는 속성. 기본 `false`라 부모 필드가 빠진다(경고 하나). 부모에 값 `equals`가 없으면 `true`가 늘 `false`를 만든다 | [같은 객체란 3절](../same-object/concept.md#3-부모와-자식--callsuper--canequal) |
+| `onlyExplicitlyIncluded` · `@Include` · `@Exclude` | 비교할 필드를 고르는 두 방식. 넣을 것만 표시(새 필드가 몰래 안 들어온다)와 전부 + 뺄 것 표시. `@Include`가 하나도 없으면 전부 같다 | [같은 객체란 4절](../same-object/concept.md#4-비교할-필드-고르기--exclude와-include) |
+| 비즈니스 키 · `@NaturalId` | id 말고 업무에서 겹치지 않고 바뀌지 않는 값(이메일 · 주문 번호). 엔티티 `equals`에 쓰면 새 엔티티끼리도 맞게 비교되지만 프록시에서는 SELECT가 나간다 | [같은 객체란 6절](../same-object/concept.md#6-그러면-어떻게-쓰나--세-가지를-대-본다) |
+| 클래스 상수 `hashCode` | 엔티티의 `hashCode`를 id 대신 클래스 하나의 값으로 두는 방법. 저장 전후로 안 바뀌는 대신 같은 클래스가 한 칸에 모인다 | [같은 객체란 6절](../same-object/concept.md#6-그러면-어떻게-쓰나--세-가지를-대-본다) |
 
 ## 보안 필터 체인
 
