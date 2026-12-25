@@ -146,8 +146,8 @@ ERROR [[dispatcherServlet]] … ConstraintDefinitionException: HV000074: …
 </details>
 
 - **앱은 뜨고, 그 DTO를 처음 검사할 때 터진다.** 값이 맞아도 터진다.
-- **HTTP로는 500이다.** 검증 실패가 아니라 검증기의 **설정 오류**라서다. 매번 다시 터졌다.
-- 4-1 advice 전체였다면 `Exception` 처리기가 받아 ProblemDetail 500 + `log.error`가 됐을 것이다. HV000074(`ConstraintDefinitionException`)는 `ConstraintViolationException`이 아니라 둘 다 `ValidationException`의 자식이라(jakarta.validation-api 3.0.2 javap), 400으로 바꾸는 `violation` 처리기에는 안 걸린다. 2-3의 HV000030도 같다.
+- **HTTP로는 500이다.** 검증 실패가 아니라 검증기의 **설정 오류**라서다. 매번 다시 터졌다. HTTP는 `groups()`를 뺀 제약(`/no-groups`)으로만 쟀다. `message()`를 뺀 것도 (2)에서 같은 예외(HV000074)라 500이 될 것이다(추론).
+- 4-1 advice 전체였다면 `Exception` 처리기가 받아 ProblemDetail 500 + `log.error`가 됐을 것이다(추론, 그 advice로는 재지 않았다). HV000074(`ConstraintDefinitionException`)는 `ConstraintViolationException`이 아니라 둘 다 `ValidationException`의 자식이라(jakarta.validation-api 3.0.2 javap), 400으로 바꾸는 `violation` 처리기에는 안 걸린다. 2-3의 HV000030도 같다.
 
 ### 2-2. `@Retention`을 빠뜨리면
 
@@ -725,7 +725,7 @@ Boot 2 시절 코드를 옮기다 `import javax.validation.constraints.NotBlank`
 
 - **Hibernate는 Validator가 있으면 저장 때도 검사한다**(설정 없이 켜져 있었다). 검사는 INSERT 직전에 돈다. SEQUENCE면 INSERT가 커밋까지 미뤄져 커밋에서 싸여 나오고, `IDENTITY` · `saveAndFlush`면 그 줄에서 바로 나왔다.
 - **빈을 주입받는 검사기는 여기서 NPE다.** 이 구성에서 Hibernate는 Spring의 Validator를 쓰지 않은 것으로 보인다(NPE에서 본 추론). 빈을 쓰는 제약은 요청 DTO에 둔다.
-- 4-1 advice와 만나면, 바로 나온 `ConstraintViolationException`은 `violation` 처리기가 **400**으로 바꾼다. 서버 쪽 엔티티 상태가 틀린 것도 클라이언트 잘못처럼 나간다([error-response 3-3](../error-response/concept.md#3-3-validated를-붙이면) 끝).
+- 4-1 advice와 만나면, 바로 나온 `ConstraintViolationException`은 `violation` 처리기가 **400**으로 바꿀 것이다(추론, 그 advice로는 재지 않았다). 서버 쪽 엔티티 상태가 틀린 것도 클라이언트 잘못처럼 나간다([error-response 3-3](../error-response/concept.md#3-3-validated를-붙이면) 끝).
 
 ### 11-3. `@ModelAttribute`로 받으면
 
@@ -798,7 +798,7 @@ Boot 2 시절 코드를 옮기다 `import javax.validation.constraints.NotBlank`
 <details>
 <summary>핵심 정리 (복습용, 1-2 답 맞춰 보기)</summary>
 
-1. **③** 컴파일 · 앱 시작은 되고, 그 DTO를 처음 검사할 때 `ConstraintDefinitionException`(HV000074). HTTP로는 500.
+1. **③** 컴파일 · 앱 시작은 되고, 그 DTO를 처음 검사할 때 `ConstraintDefinitionException`(HV000074). HTTP로는 500(`groups()`를 뺀 것으로 잼, `message()`도 같은 예외라 같다고 본다).
 2. **0건.** 오류도 경고도 없다.
 3. `null` 0건, `""` 1건(내 검사기가 `""`을 틀렸다고 봤다). `@NotBlank @Phone`에 `""`이면 2건.
 4. **`[]`.** 위반이 전역 오류가 되고, advice는 필드 오류만 옮긴다.

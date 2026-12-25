@@ -308,6 +308,8 @@ public static class Warmup {                     // 다른 빈
 
 </details>
 
+시나리오는 열 가지를 부른다. 캐시 노트와 겹치는 여섯((1) 바깥 · (2) `this.` · (3) `self` · (5) `protected` · (6) package-private · (7) `private`)은 위 문장으로 대신하고, 아래 표에는 나머지 넷과 시작 중 `@PostConstruct` 둘을 적는다.
+
 | 부르기                         | 줄          | 왜                                                                                                   |
 | ------------------------------ | ----------- | ---------------------------------------------------------------------------------------------------- |
 | `final` · 필드 씀              | 0 · **NPE** | 덮어쓸 수 없어서 호출이 **프록시 객체 자신**의 `fin()`으로 간다. 프록시 객체의 `repo`는 `null`이다   |
@@ -507,6 +509,8 @@ public interface OrderMapper {           // 구현 클래스가 없다 (5-1)
     [timed:매퍼] OrderMapper.find()
     [timed] OrderMapper.find()
     → "find 본문" · 찍힌 줄 2
+  mapper.other()  — @Timed 없음
+    → "other 본문" · 찍힌 줄 0
 ```
 
 </details>
