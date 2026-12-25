@@ -5,7 +5,7 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.Id;
 
-/** 10-3: 빈을 주입받는 검사기(7절의 @UniqueEmail)를 엔티티에 붙인다 */
+/** 11-2: 빈을 주입받는 검사기(7절의 @UniqueEmail)를 엔티티에 붙인다 */
 @Entity
 public class EmailEntity {
 

@@ -12,6 +12,7 @@ import com.example.demo.notes.valid.Pw.JoinA;
 import com.example.demo.notes.valid.Pw.JoinB;
 import com.example.demo.notes.valid.Pw.JoinC;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Size;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -37,10 +38,11 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.WebRequest;
+import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 
 /**
- * HTTP 장면(1-2 · 1-4 · 3 · 4 · 8절 · 10-4). 127.0.0.1:18340 에 실제 서버를 띄운다(8080 은 쓰지 않는다).
+ * HTTP 장면(2-1 · 2-3 · 4 · 5-1 · 9절 · 11-3). 127.0.0.1:18340 에 실제 서버를 띄운다(8080 은 쓰지 않는다).
  * advice 는 error-response 노트 4-1 의 ApiErrors 와 같은 방식으로 errors 를 만든다 — getFieldErrors 만 {field, message} 로.
  */
 public final class WebApp {
@@ -93,11 +95,31 @@ public final class WebApp {
             return "주문";
         }
 
-        /** 10-4: @ModelAttribute(쿼리 파라미터 · 폼)로 받을 때의 예외 */
+        /** 9-2: 본문이 목록 그 자체 */
+        @PostMapping("/bulk")
+        String bulk(@RequestBody @Valid List<Nested.Item> items) {
+            return "저장 " + items.size() + "건";
+        }
+
+        @PostMapping("/bulk-size")
+        String bulkSize(@RequestBody @Valid @Size(max = 2) List<Nested.Item> items) {
+            return "저장 " + items.size() + "건";
+        }
+
+        /** 9-2: 목록을 객체로 감쌌다 */
+        @PostMapping("/wrap")
+        String wrap(@RequestBody @Valid Wrap w) {
+            return "저장 " + w.items().size() + "건";
+        }
+
+        /** 11-3: @ModelAttribute(쿼리 파라미터 · 폼)로 받을 때의 예외 */
         @GetMapping("/model")
         String model(@Valid @ModelAttribute JoinReq r) {
             return "통과: " + r.phone();
         }
+    }
+
+    public record Wrap(@Valid @Size(max = 2) List<Nested.Item> items) {
     }
 
     /** 마지막으로 처리한 검증 예외(실험 출력용) */
@@ -123,6 +145,17 @@ public final class WebApp {
                 HttpStatusCode statusCode, WebRequest request) {
             if (last == null) {
                 last = "MVC 예외: " + ex.getClass().getSimpleName();
+                if (ex instanceof HandlerMethodValidationException h) {
+                    last += h.getParameterValidationResults().stream()
+                            .map(r -> "\n  매개변수 " + r.getMethodParameter().getParameterName() + " · "
+                                    + r.getClass().getSimpleName() + " · 원소 " + r.getContainerIndex() + " · "
+                                    + r.getResolvableErrors().stream()
+                                            .map(x -> x instanceof FieldError fe
+                                                    ? fe.getField() + ": " + fe.getDefaultMessage()
+                                                    : x.getDefaultMessage())
+                                            .sorted().collect(Collectors.joining(" | ", "[", "]")))
+                            .sorted().collect(Collectors.joining());
+                }
             }
             return super.handleExceptionInternal(ex, body, headers, statusCode, request);
         }

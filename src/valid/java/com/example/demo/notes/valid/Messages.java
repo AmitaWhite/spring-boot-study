@@ -116,6 +116,64 @@ public final class Messages {
         }
     }
 
+    // ---- 6-2: 기본 설정에서 위반 하나만 EL 을 켜면 — enableExpressionLanguage() ----
+
+    @Constraint(validatedBy = ConcatElValidator.class)
+    @Target(FIELD)
+    @Retention(RUNTIME)
+    public @interface NoAdminConcatEl {
+        String message() default "쓸 수 없는 이름";
+
+        Class<?>[] groups() default {};
+
+        Class<? extends Payload>[] payload() default {};
+    }
+
+    @Constraint(validatedBy = ParamElValidator.class)
+    @Target(FIELD)
+    @Retention(RUNTIME)
+    public @interface NoAdminParamEl {
+        String message() default "쓸 수 없는 이름";
+
+        Class<?>[] groups() default {};
+
+        Class<? extends Payload>[] payload() default {};
+    }
+
+    public static class ConcatElValidator implements ConstraintValidator<NoAdminConcatEl, String> {
+        @Override
+        public boolean isValid(String v, ConstraintValidatorContext ctx) {
+            if (allowed(v)) {
+                return true;
+            }
+            ctx.disableDefaultConstraintViolation();
+            ctx.unwrap(HibernateConstraintValidatorContext.class)
+                    .buildConstraintViolationWithTemplate("쓸 수 없는 이름: " + v)
+                    .enableExpressionLanguage()                                 // ← 이 위반만 EL 을 켠다
+                    .addConstraintViolation();
+            return false;
+        }
+    }
+
+    public static class ParamElValidator implements ConstraintValidator<NoAdminParamEl, String> {
+        @Override
+        public boolean isValid(String v, ConstraintValidatorContext ctx) {
+            if (allowed(v)) {
+                return true;
+            }
+            ctx.disableDefaultConstraintViolation();
+            ctx.unwrap(HibernateConstraintValidatorContext.class)
+                    .addMessageParameter("input", v)
+                    .buildConstraintViolationWithTemplate("쓸 수 없는 이름: {input}")
+                    .enableExpressionLanguage()
+                    .addConstraintViolation();
+            return false;
+        }
+    }
+
+    public record ElForm(@NoAdminConcatEl String concat, @NoAdminParamEl String param) {
+    }
+
     public record NameForm(@NoAdminConcat String concat, @NoAdminParam String param, @NoAdminVar String var) {
     }
 }

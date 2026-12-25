@@ -59,4 +59,34 @@ public final class Inject {
 
     public record JoinForm(@UniqueEmail String email) {
     }
+
+    // ---- 7절 끝: 같은 검사를 생성자로 받는 검사기 ----
+
+    @Constraint(validatedBy = CtorUniqueEmailValidator.class)
+    @Target(FIELD)
+    @Retention(RUNTIME)
+    public @interface CtorUniqueEmail {
+        String message() default "이미 가입한 이메일이다";
+
+        Class<?>[] groups() default {};
+
+        Class<? extends Payload>[] payload() default {};
+    }
+
+    public static class CtorUniqueEmailValidator implements ConstraintValidator<CtorUniqueEmail, String> {
+
+        private final MemberRepo repo;
+
+        public CtorUniqueEmailValidator(MemberRepo repo) {   // 생성자 주입 — 단위 테스트에서 new 로 만들 수 있다
+            this.repo = repo;
+        }
+
+        @Override
+        public boolean isValid(String email, ConstraintValidatorContext ctx) {
+            return email == null || !repo.exists(email);
+        }
+    }
+
+    public record CtorJoinForm(@CtorUniqueEmail String email) {
+    }
 }

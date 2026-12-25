@@ -6,7 +6,7 @@ import jakarta.validation.constraints.NotBlank;
 import java.util.List;
 
 /**
- * 9절: 안쪽 객체 · 목록. @Valid 가 붙은 것만 안으로 들어가 본다.
+ * 9-1: 안쪽 객체 · 목록. @Valid 가 붙은 것만 안으로 들어가 본다.
  */
 public final class Nested {
 
