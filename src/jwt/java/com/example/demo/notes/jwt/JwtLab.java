@@ -25,11 +25,12 @@ import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 
 /**
  * 시나리오를 골라 실험을 돌린다. 서버가 필요한 것만 127.0.0.1:18320 에 띄운다.
- *   see     토큰의 가운데 조각을 Base64 로 풀면                       (1절)
- *   sign    고친 토큰 · alg none · 다른 키 · 짧은 키                   (2절)
- *   exp     만료 경계 · nbf · 허용 시간                                (3절)
- *   logout  로그아웃 뒤 · 권한을 내린 뒤 · 막을 목록                   (4절)
- *   where   Authorization 헤더와 쿠키, 쿠키일 때의 CSRF                (5절)
+ *   see     토큰의 가운데 조각을 Base64 로 풀면                       (2절)
+ *   sign    고친 토큰 · alg none · 다른 키 · 짧은 키                   (3절)
+ *   exp     만료 경계 · nbf · 허용 시간                                (4절)
+ *   logout  로그아웃 뒤 · 권한을 내린 뒤 · 막을 목록                   (5절)
+ *   where   Authorization 헤더와 쿠키, 쿠키일 때의 CSRF                (6절)
+ *   serve   서버만 띄우고 토큰을 찍은 뒤 기다린다 (curl 용, runbook ⑥)
  */
 public final class JwtLab {
 
@@ -46,6 +47,7 @@ public final class JwtLab {
             case "exp" -> exp();
             case "logout" -> logout();
             case "where" -> where();
+            case "serve" -> serve(args);
             default -> throw new IllegalArgumentException(scenario);
         }
     }
@@ -88,6 +90,16 @@ public final class JwtLab {
         tryDecode(dec, "role 고침", forged);
         tryDecode(dec, "alg none", none);
         tryDecode(dec, "다른 키", otherKey);
+        // alg none 을 막은 것이 macAlgorithm 설정인지 가려 본다: HS512 만 받는 디코더, HS384 로 서명한 토큰
+        NimbusJwtDecoder hs512 = NimbusJwtDecoder.withSecretKey(new javax.crypto.spec.SecretKeySpec(JwtApp.SECRET, "HmacSHA512"))
+                .macAlgorithm(MacAlgorithm.HS512).build();
+        tryDecode(hs512, "alg none (HS512 디코더)", none);
+        byte[] k48 = (new String(JwtApp.SECRET, StandardCharsets.UTF_8) + "-0123456789abc").getBytes(StandardCharsets.UTF_8);
+        JwtClaimsSet c384 = JwtClaimsSet.builder().subject("kim").claim("role", "USER")
+                .issuedAt(Instant.now()).expiresAt(Instant.now().plusSeconds(900)).build();
+        String hs384 = new NimbusJwtEncoder(new ImmutableSecret<>(k48))
+                .encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS384).build(), c384)).getTokenValue();
+        tryDecode(JwtApp.decoder(k48), "HS384 토큰 (HS256 디코더)", hs384);
 
         System.out.println("## (2) 서버에 보내면 (GET /api/me, Authorization: Bearer)");
         try (ConfigurableApplicationContext ctx = start()) {
@@ -151,6 +163,16 @@ public final class JwtLab {
             Instant n = Instant.now();
             tryDecode(strict, "exp " + sign(d) + "s", token(enc, n.minusSeconds(900), n.plusSeconds(d), null));
         }
+        System.out.println("## (5) 시계를 고정하고 경계를 1초씩 (exp = T, 검증 시계 = T + s초)");
+        Instant t0 = Instant.now().truncatedTo(ChronoUnit.SECONDS);
+        String fixedTok = token(enc, t0.minusSeconds(900), t0, null);
+        for (int sec : new int[]{59, 60, 61}) {
+            NimbusJwtDecoder fixed = JwtApp.decoder(JwtApp.SECRET);
+            JwtTimestampValidator v = new JwtTimestampValidator();
+            v.setClock(java.time.Clock.fixed(t0.plusSeconds(sec), java.time.ZoneOffset.UTC));
+            fixed.setJwtValidator(v);
+            tryDecode(fixed, "T+" + sec + "s", fixedTok);
+        }
     }
 
     // ---- 4절 ---------------------------------------------------------------
@@ -202,6 +224,24 @@ public final class JwtLab {
             show("헤더 GET  /api/me      ", get("/api/me", "Authorization", "Bearer " + t));
             show("쿠키 POST /api/transfer", post("/api/transfer", "Cookie", "AT=" + t));
             System.out.println("  (위 POST 는 CSRF 토큰 없이 보냈다)");
+        }
+    }
+
+    // ---- runbook: curl 로 직접 보내 보기 -----------------------------------
+    /** 쿠키 모드 서버를 띄우고 토큰을 찍은 뒤 --jwt.wait 초(기본 60) 동안 기다린다. */
+    static void serve(String[] args) throws Exception {
+        int wait = 60;
+        java.util.List<String> extra = new java.util.ArrayList<>();
+        for (String a : args) {
+            if (a.startsWith("--jwt.wait=")) wait = Integer.parseInt(a.substring(11));
+            else if (a.startsWith("--jwt.") && !a.startsWith("--jwt.scenario=")) extra.add(a);
+        }
+        try (ConfigurableApplicationContext ctx = start(extra.toArray(String[]::new))) {
+            String t = post("/api/login?user=kim").body();
+            System.out.println("서버 " + BASE + " " + extra + " · " + wait + "초 뒤 내린다");
+            System.out.println("TOKEN=" + t);
+            System.out.flush();
+            Thread.sleep(wait * 1000L);
         }
     }
 
