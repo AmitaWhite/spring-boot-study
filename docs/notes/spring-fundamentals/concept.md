@@ -236,6 +236,8 @@ public class Foo {
 같은 이유로 **같은 클래스 내부에서 `this.someTransactionalMethod()`를 호출하면 트랜잭션이 안 걸린다**(자기호출 문제). 프록시를 거치지 않고 원본 객체 메서드를 직접 부르기 때문이다.
 
 > 실습으로 확인 → `runbook.md` 실습 2
+>
+> 직접 만든 어노테이션으로 같은 일을 재 보려면 → 실무 노트 [내 어노테이션이 안 먹을 때 3절](../annotation-aop/concept.md#3-호출이-프록시를-거치나--this--new--private--final--static). `this.` · `new` · `private` · `final` · `static` · `@PostConstruct`에서 애스펙트가 몇 줄 찍히는지 센다. `final`은 필드를 쓰면 NPE다
 
 ---
 
@@ -750,6 +752,7 @@ public class ProductRepository { ... }
 - 이전 노트 → [기초 노트](../basics/README.md) — 요청 처리 줄기는 이 노트에서 시작한다. 기대는 곳은 07 웹 · 03 JVM · 06 동시성
 - 실무 노트 → [Spring Security 필터 체인](../security-chain/concept.md) — 목차에서 바로 아래. 5절 흐름도 ②에 Security가 끼면 무엇이 몇 개 도는지. 1년 차 범위 안이니 이 노트를 끝낸 뒤 이어서 본다
 - 실무 노트 → [예외가 HTTP 응답이 될 때](../error-response/concept.md) — 5절 흐름에서 예외가 나면 응답이 어떻게 되나. 기본 /error · `@Valid` · `@RestControllerAdvice`
+- 실무 노트 → [내 어노테이션이 안 먹을 때](../annotation-aop/concept.md) — 3절 ⑧ 프록시와 6절 어노테이션 지도를 내 `@Timed`로 깨 본다. 애스펙트가 빈인가 · 포인트컷 오타 · 자기 호출 · `@Retention` · 인터페이스 · `@AliasFor` 합성 · 인터셉터
 - 다음 노트 → [스레드 모델](../thread-model/concept.md) — 요청 하나를 Tomcat의 어느 스레드가 받고, 몰리면 어떻게 되나
 - 추천 경로로 이어 가면: [트랜잭션 · 동시성](../transactions/concept.md) — 3절의 프록시가 `@Transactional`을 어떻게 동작시키는지
 - 심화 노트: [Java 메모리 모델 5절](../jmm/concept.md#5-만들어-건-객체가-비어-보일까--객체-공개) — 8절의 `final` 필드가 스레드 사이에서 무엇을 보장하나. 1년 차 범위 밖이다

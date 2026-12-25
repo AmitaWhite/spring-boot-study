@@ -975,3 +975,36 @@ tasks.register('jwtLab', JavaExec) {
 		args project.property('args').toString().trim().split(/\s+/)
 	}
 }
+
+// ---------------------------------------------------------------------------
+// docs/notes/annotation-aop: 내 어노테이션이 안 먹을 때 — 읽는 쪽 · 프록시를 거치나 · 보존 정책 · 붙인 자리 · 합성 · 인터셉터
+// 2026-12-25에 이 실험 때문에 spring-boot-starter-aop(버전은 Spring Boot가 관리)를 새로 받았다(새로 받음).
+//   무엇: @Aspect · @Around 를 켜는 스타터. spring-aop 와 aspectjweaver 를 끌어온다
+//         (aspectjweaver 1.9.25.1 · spring-aop 는 이미 캐시에 있었다 — 새로 받은 것은 스타터 pom · jar 뿐).
+//   왜:   "@Around("@annotation(…)") 애스펙트가 언제 안 도나"를 스타터가 있는 정상 상태에서 출발해 하나씩 깨 보려고.
+// 이 소스 세트(src/aop)에만 넣는다 — 레포 앱(DemoApplication) 클래스패스는 그대로다. 기본 test 에 안 들어간다.
+// 웹 실험(-Pscenario=web)은 127.0.0.1:18330 에 뜬다 (8080은 쓰지 않는다). 나머지는 웹 서버 없이 컨텍스트만 띄운다.
+//   ./gradlew -q aopLab -Pscenario=first
+//   (first · reader · call · retention · where · meta · web)
+// ---------------------------------------------------------------------------
+sourceSets {
+	aop // src/aop/java
+}
+
+dependencies {
+	aopImplementation 'org.springframework.boot:spring-boot-starter-web'
+	aopImplementation 'org.springframework.boot:spring-boot-starter-aop'
+}
+
+tasks.register('aopLab', JavaExec) {
+	group = 'notes'
+	description = 'docs/notes/annotation-aop 의 실험을 실행한다 (-Pscenario=...)'
+	classpath = sourceSets.aop.runtimeClasspath
+	mainClass = 'com.example.demo.notes.aop.AopLab'
+	javaLauncher = javaToolchains.launcherFor(java.toolchain)
+	args "--aop.scenario=${providers.gradleProperty('scenario').getOrElse('first')}"
+	// 그 밖의 앱 설정: -Pargs='--spring.aop.proxy-target-class=false' (공백으로 여럿)
+	if (project.hasProperty('args')) {
+		args project.property('args').toString().trim().split(/\s+/)
+	}
+}

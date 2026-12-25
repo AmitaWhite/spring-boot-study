@@ -705,7 +705,7 @@ Spring 테스트 컨텍스트와 테스트 트랜잭션. 이음매 · 동작 고
 
 ## 어노테이션
 
-붙이면 누가, 언제 읽나 — 기초 12.
+붙이면 누가, 언제 읽나 — 기초 12. Spring에서 읽는 쪽(애스펙트 · 인터셉터)은 [실무: 내 어노테이션이 안 먹을 때](../annotation-aop/concept.md).
 
 | 용어                                | 뜻                                                                                                                                                                                      | 자세히                                                                                                                   |
 | ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
@@ -719,6 +719,12 @@ Spring 테스트 컨텍스트와 테스트 트랜잭션. 이음매 · 동작 고
 | 동적 프록시 (dynamic proxy)         | 실행 중에 인터페이스 구현 클래스를 만들어, 모든 메서드 호출을 `InvocationHandler` 하나로 보내는 JDK 기능. `getAnnotation`이 돌려주는 객체가 이것이다                                    | [기초 12](12-annotations.md#5-getannotation이-돌려주는-객체의-정체)                                                      |
 | `@Inherited`                        | 부모 **클래스**에 붙인 어노테이션을 자식 클래스의 `getAnnotation`에서 보이게 한다. 인터페이스 · 재정의한 메서드에는 효과가 없다                                                         | [기초 12](12-annotations.md#6-1-inherited--클래스와-메서드)                                                              |
 | `@Repeatable` · 컨테이너 어노테이션 | 한 자리에 같은 어노테이션을 여러 번 붙이게 한다. 두 번 이상이면 컨테이너로 감싸 적으니 `getAnnotationsByType`으로 읽는다                                                                | [기초 12](12-annotations.md#6-2-repeatable--두-번-붙이면)                                                                |
+| 애스펙트 (aspect) · AOP | 어노테이션을 읽고 메서드 앞뒤에 일을 끼워 넣는 클래스(`@Aspect`). Spring AOP는 **빈인** 애스펙트만 읽고, 프록시로 끼워 넣는다 | [실무: 어노테이션 1-1](../annotation-aop/concept.md#1-1-정상일-때-한-줄) · [2-1](../annotation-aop/concept.md#2-1-애스펙트가-빈인가) |
+| 포인트컷 (pointcut) | "어느 메서드에 끼울까"를 고르는 식. `@annotation(패키지.Timed)`는 메서드에 붙은 것, `@within(…)`은 클래스에 붙은 것을 본다. 문자열이라 오타가 나도 앱은 뜨고 조용히 안 맞는다 | [실무: 어노테이션 2-2](../annotation-aop/concept.md#2-2-포인트컷을-잘못-적으면--조용하다) · [5-3](../annotation-aop/concept.md#5-3-클래스에-붙이면--annotation과-within) |
+| 어드바이스 (advice) · `@Around` | 포인트컷이 고른 메서드에 끼워 넣는 코드. `@Around`는 앞뒤를 감싸고, 안에서 `pjp.proceed()`가 진짜 메서드를 부른다. 값을 쓰려면 `@annotation(timed)`처럼 매개변수로 묶는다 | [실무: 어노테이션 1-1](../annotation-aop/concept.md#1-1-정상일-때-한-줄) · [5-2](../annotation-aop/concept.md#5-2-값을-꺼낼-때--어느-method를-받았나) |
+| 합성 어노테이션 · `@AliasFor` | 다른 어노테이션을 메타로 단 어노테이션(`@GetMapping` 위의 `@RequestMapping`). `@AliasFor`가 값을 위로 넘긴다. Spring의 `findMergedAnnotation`은 찾아 합치고, JDK `getAnnotation`과 `@annotation` 포인트컷은 못 본다 | [실무: 어노테이션 6](../annotation-aop/concept.md#6-합성-어노테이션--getmapping-위의-requestmapping) |
+| `AopUtils` | Spring AOP 도구 모음. `isAopProxy`(프록시인가) · `getTargetClass`(프록시 뒤 진짜 클래스) · `getMostSpecificMethod`(인터페이스 메서드 → 구현 메서드) | [실무: 어노테이션 5-2](../annotation-aop/concept.md#5-2-값을-꺼낼-때--어느-method를-받았나) · [5-4](../annotation-aop/concept.md#5-4-프록시-클래스에서-클래스-어노테이션-찾기) |
+| `HandlerInterceptor` · `HandlerMethod` | Spring MVC 안에서 컨트롤러 앞뒤에 도는 가로채기. `handler`가 컨트롤러 메서드면 `HandlerMethod`이고 `getMethodAnnotation`으로 어노테이션을 읽는다. 없는 주소면 `HandlerMethod`가 아니다 | [실무: 어노테이션 7](../annotation-aop/concept.md#7-인터셉터에서-읽기--handlermethod) · [Spring 기초 5](../spring-fundamentals/concept.md#filter와-interceptor의-차이) |
 
 ## 보안 필터 체인
 
