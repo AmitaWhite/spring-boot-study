@@ -1,6 +1,6 @@
 # 테스트가 느릴 때 — 런북
 
-[concept.md](concept.md)의 실험을 돌리는 절차와, 2026-12-25 새벽(04:24 ~ 04:33, 슬라이스는 출력 모양을 고친 뒤 04:38 ~ 04:40, `flush`는 F4를 더한 뒤 04:35)에 이 맥에서 얻은 출력이다. 시나리오마다 JVM을 새로 띄워 3회 돌렸다(순서를 섞는 실험은 seed마다 1회). 컨텍스트 수 · 통과 수 · 닫힘 · 메모 줄은 3회 모두 같았다. 달라진 것은 시간과 JVM 스레드 수(`diff` 19 · 20개, `order` 역순 24 · 28개)뿐이다. 아래에는 한 회의 출력을 그대로 옮기고, 시간은 3회 범위를 따로 적는다.
+[concept.md](concept.md)의 실험을 돌리는 절차와, 2026-12-25(04:24 ~ 04:33, 슬라이스는 출력 모양을 고친 뒤 04:38 ~ 04:40, 검토를 반영한 `mockbase` · `flush` · `http`와 풀을 줄인 `diff`는 09:28 ~ 09:31)에 이 맥에서 얻은 출력이다. 시나리오마다 JVM을 새로 띄워 3회 돌렸다(순서를 섞는 실험은 seed마다 1회). 컨텍스트 수 · 통과 수 · 닫힘 · 메모 줄은 3회 모두 같았다. 달라진 것은 시간과 JVM 스레드 수(`diff` 19 · 20개, `order` 역순 24 · 28개, `http` 29 · 30개)뿐이다. JVM은 `-Xshare:off`로 띄운다(`build.gradle`의 `tspeedLab`). 아래에는 한 회의 출력을 그대로 옮기고, 시간은 3회 범위를 따로 적는다.
 
 ## 목차
 
@@ -42,14 +42,14 @@ env JAVA_HOME=$HOME/.sdkman/candidates/java/17.0.18-amzn \
 | `same`        | 2-1  | `s1same`   | 같은 `@SpringBootTest` 10개                                       |
 | `diff`        | 2-2  | `s1diff`   | 프로필 · 속성 · `@TestPropertySource` · `@Import` · 안쪽 설정     |
 | `mock`        | 3-1  | `s2mock`   | 클래스마다 다른 `@MockitoBean`, 옛 `@MockBean` 하나               |
-| `mockbase`    | 3-2  | `s2base`   | 같은 테스트, 목은 공통 부모에                                     |
+| `mockbase`    | 3-2  | `s2base`   | 목을 쓰는 일곱은 공통 부모에, C07(진짜 가격)은 그대로             |
 | `dirty`       | 4-1  | `s3dirty`  | 6개 중 하나에 클래스 `@DirtiesContext`                            |
 | `dirtymethod` | 4-2  | `s3method` | `AFTER_EACH_TEST_METHOD` · 메서드 `@DirtiesContext`               |
 | `maxsize`     | 4-3  | `s3max`    | 캐시 상한 2에서 설정 셋을 a b c a b c로                           |
 | `slice`       | 5    | `s4slice`  | `@SpringBootTest` + MockMvc · `@WebMvcTest` · `@DataJpaTest`      |
-| `flush`       | 6-1  | `s5flush`  | 제약 위반 셋 × `@Transactional` · + `flush()` · 없음 · + `clear()` |
+| `flush`       | 6-1  | `s5flush`  | 제약 위반 × 트랜잭션 · `flush()` · 없음 · `clear()` · `findAll`   |
 | `lazy`        | 6-2  | `s5lazy`   | 트랜잭션 밖의 지연 로딩                                           |
-| `http`        | 6-3  | `s5http`   | MockMvc와 `RANDOM_PORT`, 둘 다 `@Transactional`                   |
+| `http`        | 6-3  | `s5http`   | MockMvc · `RANDOM_PORT` + `@Transactional`, 준비 데이터           |
 | `order`       | 7    | `s6order`  | 데이터 · static을 남기는 테스트와 읽는 테스트                     |
 | `fixtx`       | 7    | `s6fixtx`  | 뒷정리 `@AfterEach`, `@Transactional`은 그대로                    |
 | `fix`         | 7    | `s6fixed`  | 뒷정리 `@AfterEach`, `@Transactional`을 뺌                        |
@@ -185,6 +185,25 @@ Spring 캐시 통계: size=7 · maxSize=32 · hit=316 · miss=7
 
 3회 범위: B01이 뜨는 데 2589 ~ 3681ms, 새로 뜬 B03 ~ B09는 하나에 264 ~ 442ms, 재사용한 클래스는 8 ~ 13ms, 전체 6092 ~ 7990ms. 힙은 3회 모두 47MB(`same`은 26MB)다.
 
+연결 풀을 2개로 줄여 같은 `diff`를 3회 돌렸다(Spring 설정을 시스템 속성으로 준다).
+
+```bash
+./gradlew -q tspeedLab -Pscenario=diff \
+  -Pargs='--prop=spring.datasource.hikari.maximum-pool-size=2'
+```
+
+```text
+합계: 클래스 10개 · 테스트 20개(통과 20) · 컨텍스트 새로 뜸 7번 · 닫힘 0번
+전체 6068 ms · 그중 컨텍스트 뜨는 데 4435 ms
+Spring 캐시 통계: size=7 · maxSize=32 · hit=316 · miss=7
+열려 있는 컨텍스트 7개 · 그 DB 연결 합계 14개 · JVM 스레드 20개
+힙 사용(끝난 뒤 GC 한 번): 47 MB
+```
+
+(09:29:59 실행, 끝 5줄)
+
+컨텍스트 7번 · 통과 20/20은 같고, 열린 연결이 70개에서 14개가 됐다. 전체 6068 ~ 6181ms.
+
 TRACE 로그는 컨텍스트를 새로 넣을 때 `Storing ApplicationContext [...] in cache under key [...]`를 찍는다. 키 하나가 한 줄(약 2,000자)이다. 클래스마다 다른 칸만 골라 적는다(`classes`의 패키지와 customizer 목록은 줄였다).
 
 ```text
@@ -237,27 +256,45 @@ Spring 캐시 통계: size=6 · maxSize=32 · hit=171 · miss=6
 순서: 클래스 이름순 · 캐시 최대 크기: 32(기본)
 
 테스트 클래스       컨텍스트       빈  뜨는 데   클래스  통과
-C01Test             #1 새로       247   2824ms   3570ms  1/1
-C02Test             #1 재사용                     107ms  1/1
-C03Test             #1 재사용                       8ms  1/1
-C04Test             #1 재사용                       7ms  1/1
-C05Test             #1 재사용                      12ms  2/2
-C06Test             #1 재사용                      11ms  2/2
-C07Test             #1 재사용                       6ms  1/1
-C08Test             #1 재사용                       6ms  1/1
+C01Test             #1 새로       247   2924ms   3723ms  1/1
+C02Test             #1 재사용                     113ms  1/1
+C03Test             #1 재사용                       9ms  1/1
+C04Test             #1 재사용                       8ms  1/1
+C05Test             #1 재사용                      15ms  2/2
+C06Test             #1 재사용                      13ms  2/2
+C07Test             #2 새로       247    356ms    383ms  1/1
+C08Test             #1 재사용                       7ms  1/1
 
-합계: 클래스 8개 · 테스트 10개(통과 10) · 컨텍스트 새로 뜸 1번 · 닫힘 0번
-전체 3992 ms · 그중 컨텍스트 뜨는 데 2824 ms
-Spring 캐시 통계: size=1 · maxSize=32 · hit=182 · miss=1
-열려 있는 컨텍스트 1개 · 그 DB 연결 합계 10개 · JVM 스레드 8개
-힙 사용(끝난 뒤 GC 한 번): 25 MB
+합계: 클래스 8개 · 테스트 10개(통과 10) · 컨텍스트 새로 뜸 2번 · 닫힘 0번
+전체 4542 ms · 그중 컨텍스트 뜨는 데 3280 ms
+Spring 캐시 통계: size=2 · maxSize=32 · hit=179 · miss=2
+열려 있는 컨텍스트 2개 · 그 DB 연결 합계 20개 · JVM 스레드 10개
+힙 사용(끝난 뒤 GC 한 번): 29 MB
 ```
 
-(04:30:43 실행)
+(09:29:35 실행)
 
-3회 범위: `mock` 전체 5717 ~ 6318ms(새로 뜬 C02 · C04 · C05 · C07 · C08은 하나에 258 ~ 427ms), `mockbase` 전체 3992 ~ 5234ms. 힙은 42MB 대 25MB, 끝에 열린 DB 연결은 60개 대 10개였다.
+3회 범위: `mock` 전체 5717 ~ 6318ms(새로 뜬 C02 · C04 · C05 · C07 · C08은 하나에 258 ~ 427ms), `mockbase` 전체 4534 ~ 4561ms(C07이 새로 뜨는 데 346 ~ 358ms). 힙은 42MB 대 29MB, 끝에 열린 DB 연결은 60개 대 20개였다.
 
-**확인 방법 시험.** `mockbase`를 고쳐 C04 하나에만 `@MockitoBean PriceClient client`(부모의 `priceClient`와 같은 빈, 다른 이름)를 더해 1회 돌렸다(임시 패키지, 돌린 뒤 지웠다). 테스트 10개는 모두 초록이었고 `컨텍스트 새로 뜸 2번 · miss=2`였다(C04만 `#2 새로`). 초록만 보고는 못 거른다. `miss`로 거른다.
+**확인 방법 시험.** `mockbase`를 고쳐 C04 하나에만 `@MockitoBean PriceClient client`(부모의 `priceClient`와 같은 빈, 다른 이름)를 더해 1회 돌렸다(임시 패키지, 돌린 뒤 지웠다). 테스트 10개는 모두 초록이었고 `miss`는 정답 판의 2가 아니라 3이었다. 초록만 보고는 못 거른다. `miss`로 거른다.
+
+```text
+C04Test             #2 새로       247    369ms    399ms  1/1
+C05Test             #1 재사용                      13ms  2/2
+C06Test             #1 재사용                      12ms  2/2
+C07Test             #3 새로       247    324ms    346ms  1/1
+C08Test             #1 재사용                       7ms  1/1
+
+합계: 클래스 8개 · 테스트 10개(통과 10) · 컨텍스트 새로 뜸 3번 · 닫힘 0번
+전체 5183 ms · 그중 컨텍스트 뜨는 데 3893 ms
+Spring 캐시 통계: size=3 · maxSize=32 · hit=177 · miss=3
+열려 있는 컨텍스트 3개 · 그 DB 연결 합계 30개 · JVM 스레드 12개
+힙 사용(끝난 뒤 GC 한 번): 32 MB
+```
+
+(09:31:51 실행, 끝 11줄)
+
+C07까지 부모를 상속시키면 `miss`는 1이 되지만 `realPrice`가 `expected: 4500 but was: 0`으로 깨진다(초보 검토자 실측, 이 레포 밖 사본).
 
 `mockbase`의 C02가 다른 재사용 클래스(6 ~ 15ms)보다 긴 107 ~ 131ms인 것은 `MemberService.join`이 처음 INSERT를 보내서다(추론: C01은 가격만 묻는다).
 
@@ -477,37 +514,40 @@ Spring 캐시 통계: size=1 · maxSize=32 · hit=16 · miss=1
 순서: 클래스 이름순 · 캐시 최대 크기: 32(기본)
 
 테스트 클래스       컨텍스트       빈  뜨는 데   클래스  통과
-F1TxTest            #1 새로       247   2768ms   3743ms  2/3
+F1TxTest            #1 새로       247   2681ms   3700ms  2/3
    ✗ joinSameEmailTwice — DataIntegrityViolationException
        ← JdbcSQLIntegrityConstraintViolationException: Unique index or primar…
-F2TxFlushTest       #1 재사용                      34ms  0/3
+F2TxFlushTest       #1 재사용                      48ms  0/3
    ✗ changeEmailToTakenOne — DataIntegrityViolationException
        ← JdbcSQLIntegrityConstraintViolationException: Unique index or primar…
    ✗ joinSameEmailTwice — DataIntegrityViolationException
        ← JdbcSQLIntegrityConstraintViolationException: Unique index or primar…
    ✗ renameToNull — DataIntegrityViolationException
        ← PropertyValueException: not-null property references a null or trans…
-F3NoTxTest          #1 재사용                      40ms  0/3
+F3NoTxTest          #1 재사용                      45ms  0/3
    ✗ changeEmailToTakenOne — DataIntegrityViolationException
        ← JdbcSQLIntegrityConstraintViolationException: Unique index or primar…
    ✗ joinSameEmailTwice — DataIntegrityViolationException
        ← JdbcSQLIntegrityConstraintViolationException: Unique index or primar…
    ✗ renameToNull — DataIntegrityViolationException
        ← PropertyValueException: not-null property references a null or trans…
-F4TxClearTest       #1 재사용                      23ms  2/3
+F4TxClearTest       #1 재사용                      25ms  2/3
    ✗ joinSameEmailTwice — DataIntegrityViolationException
+       ← JdbcSQLIntegrityConstraintViolationException: Unique index or primar…
+F5TxQueryTest       #1 재사용                      87ms  1/2
+   ✗ checkByFindAll — DataIntegrityViolationException
        ← JdbcSQLIntegrityConstraintViolationException: Unique index or primar…
 
-합계: 클래스 4개 · 테스트 12개(통과 4) · 컨텍스트 새로 뜸 1번 · 닫힘 0번
-전체 4103 ms · 그중 컨텍스트 뜨는 데 2768 ms
-Spring 캐시 통계: size=1 · maxSize=32 · hit=199 · miss=1
+합계: 클래스 5개 · 테스트 14개(통과 5) · 컨텍스트 새로 뜸 1번 · 닫힘 0번
+전체 4173 ms · 그중 컨텍스트 뜨는 데 2681 ms
+Spring 캐시 통계: size=1 · maxSize=32 · hit=234 · miss=1
 열려 있는 컨텍스트 1개 · 그 DB 연결 합계 10개 · JVM 스레드 8개
-힙 사용(끝난 뒤 GC 한 번): 25 MB
+힙 사용(끝난 뒤 GC 한 번): 26 MB
 ```
 
-(04:35:38 실행)
+(09:29:42 실행)
 
-3회 모두 F1 2/3 · F2 0/3 · F3 0/3 · F4 2/3. 메시지 앞부분만 찍는다. `renameToNull`의 원인 전문은 `not-null property references a null or transient value: member.Member.name`이다(Hibernate가 flush 때 검사한다).
+3회 모두 F1 2/3 · F2 0/3 · F3 0/3 · F4 2/3 · F5 1/2(`checkByFindById` 초록, `checkByFindAll` 빨강). 메시지 앞부분만 찍는다. `renameToNull`의 원인 전문은 `not-null property references a null or transient value: member.Member.name`이다(Hibernate가 flush 때 검사한다).
 
 F3은 트랜잭션이 없어 가입(`join`)은 커밋된다. 그래서 F3이 끝나면 `f3-a@x` 등이 이 컨텍스트의 DB에 남는다. 이메일을 클래스마다 다르게(`f1-` · `f2-` …) 지어 서로 부딪치지 않게 했다.
 
@@ -571,12 +611,12 @@ Spring 캐시 통계: size=1 · maxSize=32 · hit=35 · miss=1
 순서: 클래스 이름순 · 캐시 최대 크기: 32(기본)
 
 테스트 클래스       컨텍스트       빈  뜨는 데   클래스  통과
-H1MockMvcTxTest     #1 새로       255   2694ms   3946ms  1/1
+H1MockMvcTxTest     #1 새로       255   2710ms   3994ms  1/1
    · 가입을 처리한 스레드: main · 테스트 스레드: main
    · 가입을 처리한 트랜잭션: s5http.H1MockMvcTxTest.signup
    · 테스트 안에서 센 회원 행: 1
    · 클래스가 끝난 뒤 DB의 회원 행: 0
-H2RandomPortTxTest  #2 새로       252    762ms    957ms  1/1
+H2RandomPortTxTest  #2 새로       252    722ms    915ms  1/1
    · 응답 201
    · 가입을 처리한 스레드: http-nio-auto-1-exec-1 · 테스트 스레드: main
    · 가입을 처리한 트랜잭션: member.MemberService.join
@@ -590,19 +630,27 @@ H3RandomPortTxTest  #2 재사용                      33ms  0/1
    · 클래스가 끝난 뒤 DB의 회원 행: 1
    ✗ signup — AssertionFailedError
        expected: 201 but was: 409
+H4FixtureTxTest     #2 재사용                      21ms  0/1
+   · 서버 응답: 넣기 전 {"count":1} · 넣은 뒤 {"count":1}
+   · 테스트 안에서 센 회원 행: 2
+   · 클래스가 끝난 뒤 DB의 회원 행: 1
+   ✗ serverSeesFixture — AssertionError
+       Expecting actual: "{"count":1}" not to be equal to: "{"count":1}"
 
-합계: 클래스 3개 · 테스트 3개(통과 2) · 컨텍스트 새로 뜸 2번 · 닫힘 0번
-전체 5195 ms · 그중 컨텍스트 뜨는 데 3456 ms
-Spring 캐시 통계: size=2 · maxSize=32 · hit=54 · miss=2
+합계: 클래스 4개 · 테스트 4개(통과 2) · 컨텍스트 새로 뜸 2번 · 닫힘 0번
+전체 5225 ms · 그중 컨텍스트 뜨는 데 3432 ms
+Spring 캐시 통계: size=2 · maxSize=32 · hit=73 · miss=2
 열려 있는 컨텍스트 2개 · 그 DB 연결 합계 20개 · JVM 스레드 30개
 힙 사용(끝난 뒤 GC 한 번): 34 MB
 ```
 
-(04:31:33 실행)
+(09:31:41 실행)
 
 `가입을 처리한 스레드` · `트랜잭션`은 `MemberService.join`의 첫 줄에서 적는다(`Seen`). 트랜잭션 이름은 `TransactionSynchronizationManager.getCurrentTransactionName()`이다. 테스트가 연 트랜잭션은 `테스트 클래스.메서드` 이름을, 서비스가 연 트랜잭션은 `클래스.메서드` 이름을 갖는다. `클래스가 끝난 뒤 DB의 회원 행`은 `ClassContextListener.afterTestClass`(테스트 트랜잭션이 롤백된 뒤)가 센다.
 
-H2의 컨텍스트(#2)가 `RANDOM_PORT`라 Tomcat 스레드가 생겨 JVM 스레드가 30개다(다른 시나리오는 8개 안팎).
+H4의 `서버 응답`은 `GET /members/count`의 본문 그대로다. 넣기 전의 1은 H2가 남긴 행이다. H4는 테스트 트랜잭션 안에서 `MemberService.join`으로 넣었으니 서버에는 그대로 1이다.
+
+H2의 컨텍스트(#2)가 `RANDOM_PORT`라 Tomcat 스레드가 생겨 JVM 스레드가 29 · 30개다(다른 시나리오는 8개 안팎). 첫 회는 H1이 뜨는 데 4262ms로 길었다(다른 두 회 2710 · 3361ms).
 
 ## ⑩ 순서 — order · fixtx · fix
 
@@ -764,6 +812,20 @@ Spring test ApplicationContext cache statistics: [DefaultContextCache@10efb806
 
 컨텍스트가 몇 번 떴는지는 `missCount`다. 이 로그는 Spring Boot가 로그 설정을 읽은 뒤부터 나온다. 첫 컨텍스트가 뜨기 전의 조회는 찍히지 않을 수 있다. 마지막 줄만 보면 된다.
 
+`./gradlew test`에서는 이 줄이 **콘솔에 나오지 않는다.** 이 레포의 기본 `test`(테스트 클래스 `DemoApplicationTests` 하나)에 같은 설정을 환경 변수로 줘서 돌려 확인했다(Spring Boot는 `LOGGING_LEVEL_…` 환경 변수를 같은 설정으로 읽는다).
+
+```bash
+env LOGGING_LEVEL_ORG_SPRINGFRAMEWORK_TEST_CONTEXT_CACHE=DEBUG \
+  ./gradlew test --tests com.example.demo.DemoApplicationTests --rerun-tasks
+grep -ho 'missCount = [0-9]*' build/test-results/test/*.xml | tail -1
+```
+
+```text
+missCount = 1
+```
+
+콘솔에는 `BUILD SUCCESSFUL`까지 통계 줄이 0개였다. 통계 16줄(`hitCount` 15 + `missCount` 1)은 `build/test-results/test/TEST-….xml`의 `<system-out>`과 `build/reports/tests/test/` 보고서의 클래스 페이지(Standard output 탭)에 있었다. 콘솔에서 보려면 `test` 태스크의 `testLogging`에 `showStandardStreams = true`를 준다(Gradle 설정, 재지 않았다).
+
 ## 단서 — 확인한 것과 추론
 
 | 내용                                                                                                  | 근거                                                                                                   |
@@ -777,10 +839,13 @@ Spring test ApplicationContext cache statistics: [DefaultContextCache@10efb806
 | 캐시 상한 기본 32, `spring.test.context.cache.maxSize`, LRU로 닫는다                                  | 소스: `ContextCache` · `DefaultContextCache.LruCache` · 실측(`maxsize`)                                |
 | `@DirtiesContext` 기본 `classMode = AFTER_CLASS` · `methodMode = AFTER_METHOD`                        | 소스: `DirtiesContext`                                                                                 |
 | `@DataJpaTest`는 `@Transactional` · `@AutoConfigureTestDatabase`(`replace = NON_TEST`) · `showSql = true` | 소스: `DataJpaTest` · `AutoConfigureTestDatabase`. 이 실험은 출력이 길어 `showSql = false`로 돌렸다  |
-| 테스트 트랜잭션은 기본 롤백, `@BeforeEach` · `@AfterEach`도 그 안, 밖에서 돌리려면 `@AfterTransaction` | 소스: `TransactionalTestExecutionListener` 문서 주석 · 실측(`fixtx`). `@AfterTransaction`은 재지 않았다 |
+| 테스트 트랜잭션은 기본 롤백, `@BeforeEach` · `@AfterEach`도 그 안, 밖에서 돌리려면 `@AfterTransaction` | 소스: `SpringExtension.beforeEach` · `afterEach`(JUnit 콜백이 `@BeforeEach` · `@AfterEach`를 감싼다) · `TransactionalTestExecutionListener` 문서 주석(`@AfterTransaction`은 밖) · 실측(`fixtx`). `@AfterTransaction`은 재지 않았다 |
 | `@Sql`은 테스트 트랜잭션이 있으면 그 안에서 돈다(기본 `INFERRED`)                                     | 소스: `SqlConfig.TransactionMode` 문서 주석. 재지 않았다                                               |
 | JUnit은 따로 정하지 않으면 클래스를 정렬하지 않는다                                                   | 소스: `ClassOrderer.DEFAULT_ORDER_PROPERTY_NAME` 문서 주석                                             |
 | `ClassOrderer.Random`은 `Collections.shuffle(…, new Random(seed))`, 기본 seed는 `System.nanoTime()`   | 소스: `ClassOrderer.Random` · `RandomOrdererUtils`(junit-jupiter-api 5.12.2)                           |
-| Gradle `test`도 기본으로 JVM 하나에서 클래스를 차례로 돌린다                                          | Gradle 문서(`forkEvery` 0 · `maxParallelForks` 1이 기본). 재지 않았다                                  |
-| 첫 컨텍스트의 2 ~ 3초 대부분은 JVM이 클래스를 처음 읽는 값                                            | 추론. 무엇이 첫째든(앱 전체 · JPA 슬라이스) 첫째만 2초대, 둘째부터 0.3 ~ 0.7초(실측)                   |
+| 붙은 seed에 클래스 4개면 맨 뒤 자리가 늘 같다                                                         | 실측: `new Random(seed).nextInt(4)`가 seed 1 ~ 100 · 20261225 ~ 20261325에서 모두 2, `nextInt(5)`는 퍼짐(팀장 · 사실 검토자). 범위가 2의 거듭제곱이면 윗비트를 쓴다(소스: `java.util.Random.nextInt`) |
+| Gradle `test`도 기본으로 JVM 하나에서 클래스를 차례로 돌린다                                          | Gradle 문서(`forkEvery` 0 · `maxParallelForks` 1이 기본). 재지 않았다. 출력이 콘솔이 아니라 XML · 보고서로 가는 것은 확인했다 |
+| 첫 컨텍스트의 2 ~ 3초는 클래스를 처음 읽는 일과 덜 데워진 코드에 몰린 값                              | 실측: `diff`에서 첫 컨텍스트 동안 클래스 8,971개, 뒤의 새 컨텍스트 6개는 합쳐 72개를 읽었다(`-Xlog:class+load`, 사실 검토자). 무엇이 첫째든 첫째만 2초대(실측). 둘의 몫은 나누지 않았다(추론) |
+| 슬라이스도 `@SpringBootTest`도 `contextLoader`는 `SpringBootContextLoader`                             | 소스: `SpringBootTestContextBootstrapper.getDefaultContextLoaderClass` · TRACE(사실 검토자). 다른 칸은 `propertySourceProperties` · `contextCustomizers` |
+| `-Xshare:off`가 첫 컨텍스트 값을 키웠을 수 있다                                                         | 추론. 기본 `./gradlew test`는 클래스 공유 아카이브를 켠 채 돈다. 재지 않았다                          |
 | 큰 앱 · 실제 DB에서의 값                                                                              | 재지 않았다                                                                                            |

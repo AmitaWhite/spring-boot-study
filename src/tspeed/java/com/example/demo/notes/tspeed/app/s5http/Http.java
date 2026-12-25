@@ -21,4 +21,10 @@ final class Http {
 				.build();
 		return client.send(req, HttpResponse.BodyHandlers.ofString()).statusCode();
 	}
+
+	static String count(int port) throws Exception {
+		HttpRequest req = HttpRequest.newBuilder(
+				URI.create("http://127.0.0.1:" + port + "/members/count")).GET().build();
+		return client.send(req, HttpResponse.BodyHandlers.ofString()).body();
+	}
 }
