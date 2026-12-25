@@ -656,7 +656,20 @@ public void inner(String message) {
 ```
 
 ①은 트랜잭션 안에서 예외 → 롤백 → 로그 없음. ②는 **트랜잭션이 아예 없었다**(`활성=false`). 저장은 autocommit으로 즉시 커밋됐고, 예외가 나도 되돌릴 게 없다.
-같은 함정: `private` 메서드, `final` 메서드(상속으로 덮어쓸 수 없음)에 붙인 `@Transactional`도 동작하지 않는다.
+같은 함정이 둘 더 있다.
+
+- **`private` 메서드**: 바깥에서 부를 수 없으니 늘 자기 호출이고, 트랜잭션이 없다.
+- **`final` 메서드**: "트랜잭션만 빠진다"로 끝나지 않는다. 프록시(CGLIB가 만든 자식 클래스)가 `final` 메서드를 덮어쓸 수 없어서, 호출이 **프록시 객체 자신**의 메서드로 간다. 프록시 객체는 생성자를 거치지 않고 만들어져 필드가 비어 있다. 그래서 메서드가 주입받은 필드를 쓰면 **NPE(NullPointerException)**, 안 쓰면 트랜잭션 없이 조용히 끝난다.
+
+```text
+(Spring 6.2.19 · 가짜 트랜잭션 매니저로 따로 확인, 2026-12-25)
+빈 클래스: …Svc$$SpringCGLIB$$0
+  normal()      @Transactional public            → [tm] begin · [tm] commit · tx=true
+  fin()         @Transactional public final, 필드 씀   → NullPointerException: … because "this.repo" is null
+  finNoField()  @Transactional public final, 필드 안 씀 → tx=false
+```
+
+Boot 기본 로그 레벨(INFO)로는 시작할 때 경고가 없다(실무 노트 3-1에서 확인). 같은 일을 `@Cacheable`로 잰 것은 [캐시 노트 3절](../cache/concept.md#3-cacheable이-안-걸리는-호출), 내가 만든 어노테이션으로 열 가지 부르기를 잰 것은 [실무: 내 어노테이션이 안 먹을 때 3-1](../annotation-aop/concept.md#3-1-열-가지-부르기)에 있다.
 
 **해결**: 트랜잭션이 필요한 메서드를 **다른 빈으로 분리**해서 주입받아 부른다. 이 레포의 실험 코드가 `PropagationLab`(바깥)과 `AuditService`(안쪽)를 나눠 둔 이유다.
 
@@ -1225,7 +1238,7 @@ A의 해제는 `0`(내 락이 아니라 안 지움), B의 락은 그대로다. R
 
 **`@Transactional`**
 
-- [ ] 같은 클래스 안에서 `this.메서드()`로 부르고 있지 않나? `private` · `final` 메서드에 붙이지 않았나?
+- [ ] 같은 클래스 안에서 `this.메서드()`로 부르고 있지 않나? `private` 메서드에 붙이지 않았나? `final` 메서드에 붙였다면 필드를 쓰는 순간 NPE다
 - [ ] 체크 예외를 던지는 메서드에 `rollbackFor`를 줬나?
 - [ ] 트랜잭션 안에서 예외를 catch해서 삼키고 있지 않나?
 - [ ] `synchronized`를 `@Transactional` 메서드에 붙이지 않았나?

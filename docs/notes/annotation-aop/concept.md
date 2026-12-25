@@ -317,7 +317,7 @@ public static class Warmup {                     // 다른 빈
 | 자기 `@PostConstruct`에서      | 0           | `this.` 호출이다. 게다가 그 시점에는 프록시가 아직 없다                                              |
 | 다른 빈의 `@PostConstruct`에서 | 1           | 주입받은 것은 이미 완성된 프록시다. "`@PostConstruct`라서"가 아니라 "자기 호출이라서" 안 된다       |
 
-**`final`이 제일 위험하다.** Boot 기본 로그 레벨(INFO)에서는 시작할 때 아무것도 안 남는다. CGLIB의 검사 결과는 DEBUG에만 "might lead to NPEs against uninitialized fields"로 남는다(runbook ③-2). 프록시 객체는 생성자를 거치지 않고 만들어져 필드가 비어 있다. 캐시 노트의 NPE도 원인이 같고, `@Transactional`을 단 `final` 메서드도 같은 원리로 NPE일 것이다(재지 않았다).
+**`final`이 제일 위험하다.** Boot 기본 로그 레벨(INFO)에서는 시작할 때 아무것도 안 남는다. CGLIB의 검사 결과는 DEBUG에만 "might lead to NPEs against uninitialized fields"로 남는다(runbook ③-2). 프록시 객체는 생성자를 거치지 않고 만들어져 필드가 비어 있다. 캐시 노트의 NPE도 원인이 같고, `@Transactional`을 단 `final` 메서드도 같은 원리로 NPE다([트랜잭션 8-2](../transactions/concept.md#8-2-자기-호출--프록시를-안-거치면-transactional은-없는-것)에서 따로 확인했다).
 
 **고치는 법.** 어노테이션 메서드를 **다른 빈으로 빼서** 주입받아 부르는 것이 가장 읽기 쉽다. `self` 주입은 읽는 사람이 "왜 자기를 받지?"에서 멈춘다.
 

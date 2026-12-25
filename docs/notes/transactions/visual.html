@@ -360,7 +360,7 @@ public boolean naive(long id) {
     <p class="sub">같은 클래스 안에서 부르면 프록시를 안 지나가요.</p>
     <ol class="rail"><li class="done">outer()</li><li class="quiet">프록시</li><li class="bad">inner()</li></ol>
     <div class="result"><div><strong>트랜잭션 없음</strong>예외가 났는데 로그가 남음</div></div>
-    <p class="cost"><b>고치기</b> — 트랜잭션이 필요한 메서드를 다른 빈으로 분리해요. <b>대가</b>: 클래스가 하나 늘어요. <code>private</code> · <code>final</code> 메서드도 같은 함정이에요.</p>
+    <p class="cost"><b>고치기</b> — 트랜잭션이 필요한 메서드를 다른 빈으로 분리해요. <b>대가</b>: 클래스가 하나 늘어요. <code>private</code> 메서드도 같은 함정이에요. <code>final</code> 메서드는 더 나빠서, 필드를 쓰면 NPE가 나요.</p>
   </figure>
   <figure>
     <h3>예외를 catch해서 삼킴</h3>
