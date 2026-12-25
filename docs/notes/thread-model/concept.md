@@ -441,7 +441,7 @@ Tomcat의 NIO 커넥터(Poller) 자체가 이미 첫 번째 답의 일부다 —
 이 노트를 끝내면 손으로 할 수 있는 것. 명령은 [runbook.md](runbook.md)에 있다.
 
 - [ ] 워커 2개로 띄운 서버에 `load.sh`로 2초짜리 요청 6개를 보내 계단 세 개를 만들고, 모니터 로그의 `queued=4`를 보고 나머지 4개가 커널 대기열이 아니라 executor 큐에 있다고 짚는다(3 · 4절 · runbook ③).
-- [ ] `max-connections=2`, `accept-count=2`로 띄워 `netstat -Lan`에서 `2/0/2`를 보고, 실패 6건이 `Connection refused`가 아니라 `Timeout was reached`인 이유를 설명한다(4 · 5절 · runbook ④).
+- [ ] `max-connections=2`, `accept-count=2`로 띄워 `netstat -Lan`에서 `2/0/2`를 보고, **노트를 닫고** 실패 6건이 `Connection refused`가 아니라 `Timeout was reached`인 이유를 설명한다(4 · 5절 · runbook ④).
 - [ ] `slowclient.py body` 두 개와 빠른 `curl` 하나로 빠른 요청이 8초 넘게 기다리는 것을 재현하고, `header`로 바꾸면 바로 끝나는 차이를 Poller로 설명한다(3 · 6절 · runbook 5-1).
 - [ ] 부하 중 `jstack` 출력을 스레드 이름별로 세어 MVC(`http-nio-8081-exec-*` 100개)와 가상 스레드(캐리어 `ForkJoinPool-1-worker-*`만)를 구분하고, 가상 스레드 수는 `jcmd … Thread.dump_to_file`로 센다(7 · 8절 · runbook ⑥).
 - [ ] `/threads/pinned`와 `/threads/locked`에 20개씩 보내 8 → 8 → 4 계단과 한 번에 끝나는 차이를 재현하고, `-Djdk.tracePinnedThreads=short` 출력에서 범인 줄을 찾는다(8절 · runbook ⑦).
