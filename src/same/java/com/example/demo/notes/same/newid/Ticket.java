@@ -7,7 +7,7 @@ import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
-/** 5절 ③ ④. id 하나만 비교한다(Lombok). id 는 persist 할 때 정해진다. */
+/** 5-3 · 5-4. id 하나만 비교한다(Lombok). id 는 persist 할 때 정해진다. */
 @Entity
 @Getter
 @NoArgsConstructor

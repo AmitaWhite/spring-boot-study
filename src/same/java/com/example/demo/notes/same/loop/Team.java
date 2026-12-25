@@ -11,7 +11,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.ToString;
 
-/** 5절 ①. 양방향 연관에 Lombok 기본 @EqualsAndHashCode · @ToString. members 는 List. */
+/** 5-1. 양방향 연관에 Lombok 기본 @EqualsAndHashCode · @ToString. members 는 List. */
 @Entity
 @Getter
 @NoArgsConstructor

@@ -11,7 +11,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.ToString;
 
-/** 5절 ①. Team 과 같고 members 만 Set. */
+/** 5-1. Team 과 같고 members 만 Set. */
 @Entity
 @Getter
 @NoArgsConstructor

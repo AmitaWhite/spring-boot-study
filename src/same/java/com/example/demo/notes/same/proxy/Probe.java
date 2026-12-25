@@ -1,6 +1,6 @@
 package com.example.demo.notes.same.proxy;
 
-/** 5절 ②. canEqual 은 protected 라 같은 패키지에서 부른다. */
+/** 5-2. canEqual 은 protected 라 같은 패키지에서 부른다. */
 public final class Probe {
     private Probe() {}
 

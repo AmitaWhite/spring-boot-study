@@ -4,6 +4,7 @@ import com.example.demo.notes.same.contract.Both;
 import com.example.demo.notes.same.contract.EqOnly;
 import com.example.demo.notes.same.contract.Mutable;
 import com.example.demo.notes.same.contract.NoEq;
+import com.example.demo.notes.same.contract.ValueDto;
 import com.example.demo.notes.same.family.ColorPoint;
 import com.example.demo.notes.same.family.HandPoint;
 import com.example.demo.notes.same.family.NoEqChild;
@@ -37,6 +38,7 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import java.util.spi.ToolProvider;
 import java.util.stream.Stream;
 import javax.tools.Diagnostic;
@@ -55,14 +57,14 @@ import org.springframework.context.ConfigurableApplicationContext;
 /**
  * docs/notes/same-object 의 실험. 서버는 띄우지 않는다. JPA 장면만 H2 메모리 DB + 웹 없는 작은 Boot 컨텍스트.
  *
- *   contract  equals · hashCode 약속을 어기면 — List · HashSet · HashMap · assertEquals   (1절)
- *   lombok    Lombok 이 심은 코드 — delombok · javap · 보존 정책 · 실행 클래스패스       (2절)
+ *   contract  equals · hashCode 약속을 어기면 — List · HashSet · HashMap · distinct · assertEquals (1절)
+ *   lombok    Lombok 이 심은 코드 — delombok · javap · 보존 정책 · 실행 클래스패스       (2 · 3 · 7절)
  *   warn      javac 를 따로 불러 Lombok 경고 · lombok.config 를 본다                     (2 · 3 · 7절)
  *   parent    부모와 자식 — callSuper · canEqual                                       (3절)
  *   include   비교할 필드 고르기 — @Exclude 와 onlyExplicitlyIncluded                   (4절)
- *   loop      양방향 연관 — hashCode · toString 이 끝없이 도나 (List · Set)             (5절 ①)
- *   proxy     프록시가 equals 에 오면                                                  (5절 ②)
- *   newid     id 가 null 인 새 엔티티 · HashSet 에 넣고 persist                         (5절 ③ ④)
+ *   loop      양방향 연관 — hashCode · toString 이 끝없이 도나 (List · Set)             (5-1)
+ *   proxy     프록시가 equals 에 오면                                                  (5-2)
+ *   newid     id 가 null 인 새 엔티티 · HashSet 에 넣고 persist                         (5-3 · 5-4)
  *   fix       세 가지 쓰는 법을 ① ~ ④ 에 대 본다                                        (6절)
  *   data      엔티티에 @Data — 생성된 메서드 · 기본 생성자가 없으면                       (7절)
  */
@@ -112,6 +114,8 @@ public final class SameLab {
         p("  set.size()               → " + set.size());
         p("  반복으로 찾기(x == m)    → " + set.stream().anyMatch(x -> x == m));
         p("  set.add(m) 한 번 더      → " + set.add(m) + " · size " + set.size());
+        h("(5) @Value — ValueDto(1, \"kim\") 두 개");
+        four(new ValueDto(1L, "kim"), new ValueDto(1L, "kim"));
     }
 
     static void four(Object a, Object b) {
@@ -126,6 +130,8 @@ public final class SameLab {
         Map<Object, String> map = new HashMap<>();
         map.put(a, "주문 1");
         p("  HashMap.get(b)           → " + map.get(b));
+        p("  stream().distinct()      → " + Stream.of(a, b).distinct().count() + "개");
+        p("  groupingBy(x -> x)       → 묶음 " + Stream.of(a, b).collect(Collectors.groupingBy(x -> x)).size() + "개");
         try {
             Assertions.assertEquals(a, b);
             p("  assertEquals(a, b)       → 통과");
@@ -192,6 +198,18 @@ public final class SameLab {
         for (String line : delombok(src.resolve("family/OrderDtoCall.java"))) {
             if (line.contains("super.")) p("  " + line.trim());
         }
+        h("(9) delombok — gen/FinalChild.java (final 이지만 Plain 을 상속) 의 메서드 선언만");
+        for (String line : delombok(src.resolve("gen/FinalChild.java"))) {
+            if (line.matches("\\s*(public|protected).*\\(.*\\{\\s*")) p("  " + line);
+        }
+
+        h("(10) @Value ValueDto — javap -p");
+        for (String line : tool("javap", "-p", "-cp", classes, PKG + "contract.ValueDto")) p("  " + line);
+
+        h("(11) @Builder 만 붙인 Built 의 생성자 — javap -p 에서 생성자 줄만");
+        for (String line : tool("javap", "-p", "-cp", classes, PKG + "gen.Built")) {
+            if (line.contains("gen.Built(")) p("  " + line.trim());
+        }
     }
 
     /** java -jar lombok.jar delombok -p 파일 — 결과에서 package · import 줄은 뺀다. */
@@ -237,6 +255,11 @@ public final class SameLab {
         compile(src, List.of(pkgDir + "gen/EqualsOnly.java"), work.resolve("out-2"));
         h("(3) 자식 클래스에 @Data — DataChild (부모 BaseDto)");
         compile(src, List.of(pkgDir + "family/DataChild.java"), work.resolve("out-3"));
+        h("(3b) @Data 인데 equals 만 손으로 쓴 DataEqualsOnly");
+        compile(src, List.of(pkgDir + "gen/DataEqualsOnly.java"), work.resolve("out-3b"));
+        p("  delombok 의 메서드 선언: " + String.join(" · ", delombok(src.resolve(pkgDir + "gen/DataEqualsOnly.java")).stream()
+                .filter(l -> l.matches("\\s*(public|protected).*\\(.*\\{\\s*"))
+                .map(l -> l.trim().replaceAll("\\s*\\{$", "")).toList()));
         h("(4) 자식 클래스에 @EqualsAndHashCode(callSuper = true) — OrderDtoCall");
         compile(src, List.of(pkgDir + "family/OrderDtoCall.java"), work.resolve("out-4"));
 
@@ -400,7 +423,11 @@ public final class SameLab {
 
     static void h(String title) { p("## " + title); }
 
-    static void p(String s) { System.out.println(s); }
+    /** 한 줄 찍고, 그 줄을 만드는 동안 Hibernate 가 보낸 SQL 이 있으면 바로 아래에 들여 쓴다. */
+    static void p(String s) {
+        System.out.println(s);
+        for (String sql : SqlLog.drain()) System.out.println("      SQL " + sql);
+    }
 
     /** HashMap 이 칸을 고르는 식(기초 03 5-1): (h ^ h>>>16) & (칸 수 - 1). 16칸 기준. */
     static int bucket(int h) { return (h ^ (h >>> 16)) & 15; }
@@ -424,6 +451,7 @@ public final class SameLab {
             for (StackTraceElement f : Arrays.copyOf(e.getStackTrace(), Math.min(60, e.getStackTrace().length))) {
                 if (!List.of("hashCode", "toString", "equals").contains(f.getMethodName())) continue;
                 String cls = f.getClassName();
+                if (cls.startsWith("java.lang.")) continue; // 맨 위에서 넘친 곳(Long.hashCode 등)은 실행마다 달라 뺀다
                 frames.add(cls.substring(cls.lastIndexOf('.') + 1) + "." + f.getMethodName());
             }
             return "→ StackOverflowError\n      돌던 메서드: " + String.join(" · ", frames);

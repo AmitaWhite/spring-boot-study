@@ -16,6 +16,8 @@ import com.example.demo.notes.same.fix.Book;
 import com.example.demo.notes.same.fix.FixJpa;
 import com.example.demo.notes.same.fix.Memo;
 import com.example.demo.notes.same.fix.Shelf;
+import com.example.demo.notes.same.loop.ListMember;
+import com.example.demo.notes.same.loop.ListTeam;
 import com.example.demo.notes.same.loop.LoopJpa;
 import com.example.demo.notes.same.loop.Member;
 import com.example.demo.notes.same.loop.SetMember;
@@ -41,7 +43,7 @@ import org.springframework.context.ConfigurableApplicationContext;
 /** JPA 장면(5 · 6 · 7절). 시나리오마다 그 패키지의 엔티티만 올린 컨텍스트를 띄운다. */
 final class JpaScenes {
 
-    // ------------------------------------------------------------------ 5절 ①
+    // ------------------------------------------------------------------ 5-1
 
     static void loop(String[] args) {
         try (ConfigurableApplicationContext ctx = SameLab.boot(LoopJpa.class, "same-loop", args)) {
@@ -103,12 +105,33 @@ final class JpaScenes {
             SetTeam st2 = new SetTeam("C");
             st2.getMembers().add(new SetMember("kim", st2));
             p("  members.add(lee)  " + call(() -> st2.getMembers().add(new SetMember("lee", st2))));
+
+            h("(6) members 가 @OrderColumn List 면 — 저장하고 다시 읽는다");
+            ListTeam lt = new ListTeam("D");
+            new ListMember("kim", lt);
+            new ListMember("lee", lt);
+            txRun(emf, em -> { em.persist(lt); lt.getMembers().forEach(em::persist); });
+            txRun(emf, em -> {
+                ListTeam r = em.find(ListTeam.class, lt.getId());
+                p("  members 클래스 → " + r.getMembers().getClass().getSimpleName()
+                        + " · 초기화됐나 " + initialized(r.getMembers()));
+                SqlLog.start();
+                p("  team.hashCode()  " + call(r::hashCode));
+                p("    SQL " + SqlLog.stop() + "번 · members 초기화됐나 " + initialized(r.getMembers()));
+            });
+
+            h("(7) 같은 행의 Team 을 EntityManager 둘에서 따로 읽어 equals (List · bag)");
+            Team r1 = SameLab.tx(emf, em -> em.find(Team.class, teamId));
+            Team r2 = SameLab.tx(emf, em -> em.find(Team.class, teamId));
+            p("  id · name 같나 → " + (r1.getId().equals(r2.getId()) && r1.getName().equals(r2.getName())));
+            p("  r1.equals(r2)  " + call(() -> r1.equals(r2)));
+            p("  r1.getMembers().equals(r2.getMembers()) → " + r1.getMembers().equals(r2.getMembers()));
         }
     }
 
     static String noop(int ignored) { return ""; }
 
-    // ------------------------------------------------------------------ 5절 ②
+    // ------------------------------------------------------------------ 5-2
 
     static void proxy(String[] args) {
         try (ConfigurableApplicationContext ctx = SameLab.boot(ProxyJpa.class, "same-proxy", args)) {
@@ -186,13 +209,13 @@ final class JpaScenes {
         }
     }
 
-    // ------------------------------------------------------------------ 5절 ③ ④
+    // ------------------------------------------------------------------ 5-3 · 5-4
 
     static void newid(String[] args) {
         try (ConfigurableApplicationContext ctx = SameLab.boot(NewidJpa.class, "same-newid", args)) {
             EntityManagerFactory emf = ctx.getBean(EntityManagerFactory.class);
 
-            h("(1) persist 전 Ticket 둘 — kim, lee (id 비교만, Lombok)");
+            h("(1) persist 전 Ticket 둘 — kim, lee");
             Ticket a = new Ticket("kim");
             Ticket b = new Ticket("lee");
             p("  a.getId(), b.getId() → " + a.getId() + ", " + b.getId());
@@ -217,6 +240,23 @@ final class JpaScenes {
             p("  set.remove(c)          → " + set.remove(c));
             p("  set.size()             → " + set.size());
             p("  반복으로 찾기(x == c)  → " + set.stream().anyMatch(x -> x == c));
+
+            h("(3) real = 다른 EntityManager 에서 find 한 Ticket(1) · px = 새 EntityManager 의 getReference");
+            Ticket real = SameLab.tx(emf, em -> em.find(Ticket.class, c.getId()));
+            txRun(emf, em -> {
+                Ticket px = em.getReference(Ticket.class, c.getId());
+                SqlLog.start();
+                boolean r = real.equals(px);
+                int n = SqlLog.stop();
+                p("  real.equals(px) → " + r + " · SQL " + n + "번");
+            });
+            txRun(emf, em -> {
+                Ticket px = em.getReference(Ticket.class, c.getId());
+                SqlLog.start();
+                boolean r = px.equals(real);
+                int n = SqlLog.stop();
+                p("  px.equals(real) → " + r + " · SQL " + n + "번");
+            });
         }
     }
 
@@ -318,10 +358,12 @@ final class JpaScenes {
         }
         for (String line : SameLab.tool("javap", "-p", "-cp", classes, SameLab.PKG + "data.Coupon")) p("  " + mask(line));
 
-        h("(2) 컨텍스트 띄우기");
+        h("(2) 컨텍스트 띄우기 (EntityInstantiatorPojoStandard 로그만 INFO 로 연다 — Boot 기본 레벨이 INFO)");
         ConfigurableApplicationContext ctx;
         try {
-            ctx = SameLab.boot(DataJpa.class, "same-data", args);
+            String[] more = java.util.Arrays.copyOf(args, args.length + 1);
+            more[args.length] = "--logging.level.org.hibernate.metamodel.internal.EntityInstantiatorPojoStandard=info";
+            ctx = SameLab.boot(DataJpa.class, "same-data", more);
             p("  → 성공");
         } catch (RuntimeException e) {
             p("  → 실패 " + chain(e));

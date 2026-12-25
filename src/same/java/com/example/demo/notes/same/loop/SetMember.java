@@ -10,7 +10,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.ToString;
 
-/** 5절 ①. SetTeam 의 반대편. 저장할 때는 주인 쪽(team)만 채운다. */
+/** 5-1. SetTeam 의 반대편. 저장할 때는 주인 쪽(team)만 채운다. */
 @Entity
 @Getter
 @NoArgsConstructor

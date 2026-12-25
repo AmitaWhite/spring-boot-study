@@ -7,7 +7,7 @@ import java.util.Objects;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
-/** 5절 ②. IDE 가 만들어 주는 모양 — getClass() 로 타입을 비교한다. */
+/** 5-2. IDE 가 만들어 주는 모양 — getClass() 로 타입을 비교한다. */
 @Entity
 @Getter
 @NoArgsConstructor

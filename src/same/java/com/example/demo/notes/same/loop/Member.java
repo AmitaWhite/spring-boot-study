@@ -10,7 +10,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.ToString;
 
-/** 5절 ①. Team 의 반대편. */
+/** 5-1. Team 의 반대편. */
 @Entity
 @Getter
 @NoArgsConstructor

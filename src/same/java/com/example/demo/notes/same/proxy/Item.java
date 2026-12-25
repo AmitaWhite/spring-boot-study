@@ -7,7 +7,7 @@ import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
-/** 5절 ②. Lombok 기본 — 생성 코드는 getter 로 읽는다. */
+/** 5-2. Lombok 기본 — 생성 코드는 getter 로 읽는다. */
 @Entity
 @Getter
 @NoArgsConstructor
