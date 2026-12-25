@@ -822,5 +822,5 @@ PR에서 이런 코드를 보면 물어볼 것.
 
 **이전 / 다음**
 
-- 이전: [Spring Security 필터 체인](../security-chain/concept.md) — 같은 부모(Spring 기초)의 실무 노트. 디스패처 서블릿 앞의 필터에서 정해지는 401 · 403
+- 이전: [JWT로 로그인할 때](../jwt/concept.md) — 색인에서 바로 앞의 실무 노트. 필터에서 토큰이 401이 되는 곳. 401 · 403이 정해지는 필터 체인 자체는 [Spring Security 필터 체인](../security-chain/concept.md)
 - 다음: [검증 규칙을 직접 만들 때](../validation-custom/concept.md) — 색인에서 바로 다음 실무 노트. 3절의 `@Valid`에 내 제약을 붙일 때

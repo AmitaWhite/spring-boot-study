@@ -16,6 +16,7 @@ Spring 앱을 띄우지 않는 순수 자바라 앱(`bootRun`)에 영향이 없�
 | `ExceptionDemo`                 | 스택 트레이스 · 체크 예외 컴파일(javac API) · `finally` · cause · 삼키기 · H2 예외 번역                       | 08 1 · 3 ~ 7절 |
 | `FileDemo`                      | 희소 파일 · 열린 채 지운 파일 · 꽉 찬 디스크 · fd 한도 · 덮어쓰기 대 이름 바꾸기 (2 ~ 4절은 docker)           | 09 1 ~ 5절     |
 | `ContainerDemo`                 | 컨테이너 안에서 `log` · `serve` · `call` · `wait` (모두 docker로)                                             | 10 1 ~ 3절     |
+| `SecurityDemo`                  | SQL 주입 · 로그 주입 · 솔트와 느린 해시 · 인코딩 · 암호화 · 해시 · `toString`과 예외 메시지로 새는 비밀값                            | 11 2 ~ 4절     |
 | `AnnotationDemo`                | 붙이기만 한 어노테이션 · 보존 정책 · `@Target` · `getAnnotation`의 동적 프록시 · `@Inherited` · `@Repeatable` | 12 1 ~ 6절     |
 | `session/SessionOverrideAnswer` | 07 8절 연습(`src/practice/.../session`)의 정답지                                                              | 07 8절         |
 
