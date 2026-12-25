@@ -833,6 +833,6 @@ ERROR [[dispatcherServlet]] Servlet.service() for servlet [dispatcherServlet] �
 
 **이전 / 다음**
 
-- 이전: [예외가 HTTP 응답이 될 때](../error-response/concept.md) — 같은 부모(Spring 기초)의 실무 노트. 7절의 `/error` 두 번째 디스패치가 거기서 나온다
+- 이전: [검증 규칙을 직접 만들 때](../validation-custom/concept.md) — 색인에서 바로 앞 실무 노트. 그 노트 2-2절 · 10-1절이 이 노트 4 · 3절과 같은 뿌리다. 7절의 `/error` 두 번째 디스패치는 [예외가 HTTP 응답이 될 때](../error-response/concept.md)에서 나온다
 - 다음: [스레드 모델](../thread-model/concept.md) — 요청 하나를 어느 스레드가 처리하나
 - 추천 경로: [트랜잭션 · 동시성](../transactions/concept.md) — 3절의 프록시가 `@Transactional`을 어떻게 동작시키나

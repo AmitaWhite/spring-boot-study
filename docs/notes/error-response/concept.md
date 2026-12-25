@@ -338,6 +338,8 @@ rejected value [not-an-email]; codes [Email.memberForm.email,Email.email,…
 
 필드 하나에 `objectName` · `codes` · `arguments`까지 붙은 Spring 내부 구조다. 클라이언트가 쓰기 좋은 모양이 아니다. 필드 목록은 4-1처럼 advice에서 직접 만든다.
 
+> 제약을 직접 만들 때(`@Phone` · 비밀번호 확인 · 이메일 중복)는 실무 노트 [검증 규칙을 직접 만들 때](../validation-custom/concept.md)로 간다. 클래스에 붙인 제약의 위반은 필드 오류가 아니라서 4-1의 `errors`에서 빠진다([4절](../validation-custom/concept.md#4-필드-둘을-같이-보는-규칙--클래스-레벨-제약)).
+
 ### 3-2. 경로 변수 검사 — Spring 6.1의 메서드 검증
 
 `@PathVariable @Min(1)`은 Spring 6.1부터 Spring MVC가 인자를 만든 뒤, 컨트롤러를 부르기 전에 검사한다(**메서드 검증**). 실패하면 `HandlerMethodValidationException`, 400이다.
@@ -815,9 +817,10 @@ PR에서 이런 코드를 보면 물어볼 것.
 
 - [runbook.md](runbook.md) — 명령 · 원본 출력 · 확인한 것과 추론
 - 실험 코드: [`src/err/java/com/example/demo/notes/err/`](../../../src/err/java/com/example/demo/notes/err/README.md)
+- 실무 노트: [검증 규칙을 직접 만들 때](../validation-custom/concept.md) — 3절의 `@Valid`에 내 제약(`@Constraint`)을 붙일 때. 필수 요소 · null · 클래스 레벨 제약 · 그룹 · 메시지 · 검사기의 빈 주입
 - 관련: [Security 노트 4-1](../security-chain/concept.md#4-1-403이-401로-바뀌는-길) — `/error` 바퀴가 403을 401로 덮는 길 · [실패 신호 노트 9절](../failure-signals/concept.md#9-고치기--통합-메서드에서-실패-신호를-하나로) — 실패를 업무 예외 하나로 · [관측 비용 노트 5절](../observability/concept.md#5-예외-로그--스택-트레이스-한-번) — 스택 트레이스 한 줄의 비용
 
 **이전 / 다음**
 
 - 이전: [Spring Security 필터 체인](../security-chain/concept.md) — 같은 부모(Spring 기초)의 실무 노트. 디스패처 서블릿 앞의 필터에서 정해지는 401 · 403
-- 다음: [스레드 모델](../thread-model/concept.md) — 요청 하나를 누가(어느 스레드가) 처리하나
+- 다음: [검증 규칙을 직접 만들 때](../validation-custom/concept.md) — 색인에서 바로 다음 실무 노트. 3절의 `@Valid`에 내 제약을 붙일 때
