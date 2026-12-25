@@ -496,7 +496,7 @@ RuntimeInvisibleAnnotations:
 
 `CLASS`는 정적 분석 도구용 라이브러리 어노테이션 정도에서 본다. 직접 만든 것이 `CLASS`면 대개 `@Retention`을 깜빡한 결과다. `@Deprecated`는 `RUNTIME`이지만 javac도 읽는다. 첫 실행에 찍히는 `Note: Some input files use or override a deprecated API.`가 javac가 `@Deprecated`를 읽은 흔적이다.
 
-**직접 만든 어노테이션을 Spring에서 읽게 하려면 `@Retention(RUNTIME)`을 반드시 쓴다.** 빠뜨리면 Spring에서 증상이 셋이다(검토 중 따로 확인했다). `getAnnotation`이 `null`, 내 스테레오타입(`@Component`를 붙인 내 어노테이션)을 붙인 클래스가 빈이 안 됨, AOP `@annotation(…)` 어드바이스는 **도는데** 그 안에서 꺼내면 `null`. 마지막 것은 "도니까 괜찮다"는 착각을 부른다.
+**직접 만든 어노테이션을 Spring에서 읽게 하려면 `@Retention(RUNTIME)`을 반드시 쓴다.** 빠뜨리면 Spring에서 증상이 셋이다(검토 중 따로 확인했다. 실험은 [실무: 내 어노테이션이 안 먹을 때 4절](../annotation-aop/concept.md#4-살아-있나--retention을-깜빡하면)). `getAnnotation`이 `null`, 내 스테레오타입(`@Component`를 붙인 내 어노테이션)을 붙인 클래스가 빈이 안 됨, AOP `@annotation(…)` 어드바이스는 **도는데** 그 안에서 꺼내면 `null`. 마지막 것은 "도니까 괜찮다"는 착각을 부른다.
 
 ---
 
@@ -904,7 +904,7 @@ static class Job {
 - ㄴ. 필드 앞에 붙여도 실제로는 타입에 붙는다. `field.getAnnotation`은 `null`이고 `field.getAnnotatedType()`에서 읽힌다([JLS 9.7.4](https://docs.oracle.com/javase/specs/jls/se21/html/jls-9.html#jls-9.7.4)).
 - ㄷ. 컨테이너의 `@Target`은 원래 것의 자리 안쪽으로, `@Retention`은 같거나 길게. 어기면 컴파일 에러다([JLS 9.6.3](https://docs.oracle.com/javase/specs/jls/se21/html/jls-9.html#jls-9.6.3)). 가장 쉬운 건 원래 것과 똑같이 쓰기다.
 - ㄹ. 실행 중 클래스패스에 그 어노테이션 클래스가 없으면 오류 없이 빠진다(검토 중 따로 확인했다).
-- ㅁ. 아직 없는 노트들이다. Spring에서 내 어노테이션이 안 먹을 때(AOP와 보존 정책의 원리), Lombok이 남기는 것, Spring의 메타 어노테이션 합성(`@AliasFor`). 그 전에는 Spring 문서 "Spring Annotation Programming Model"을 본다.
+- ㅁ. Spring에서 내 어노테이션이 안 먹을 때(AOP와 보존 정책)와 Spring의 메타 어노테이션 합성(`@AliasFor`)은 실무 노트 [내 어노테이션이 안 먹을 때](../annotation-aop/concept.md)의 4 · 6절에 있다. Lombok이 남기는 것은 아직 없는 노트다. 그 전에는 Spring 문서 "Spring Annotation Programming Model"을 본다.
 
 다음: [Spring 기초](../spring-fundamentals/concept.md)의 3절(⑧ 프록시)과 6절(어노테이션 지도)을 이 장의 5 · 6절을 옆에 두고 다시 읽는다. "`@Service`가 곧 `@Component`"가 자바가 아니라 Spring의 규칙이라는 것이 보인다.
 
