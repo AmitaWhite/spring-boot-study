@@ -453,10 +453,12 @@ public class AnnotationDemo {
         public void once() {}
     }
 
-    @Service
-    static class PayService {}
-
     static void section6() throws Exception {
+        // 메서드 안의 클래스(로컬 클래스)로 둔다. 바깥에 두면 이 레포 앱의
+        // 컴포넌트 스캔이 PayService를 빈으로 등록해 버린다.
+        @Service
+        class PayService {}
+
         System.out.println("## (1) @Inherited — 클래스" + SHORT_NOTE);
         show("Child.class.getAnnotation(Audited.class)", Child.class.getAnnotation(Audited.class));
         show("Child.class.getDeclaredAnnotation(Audited.class)",
