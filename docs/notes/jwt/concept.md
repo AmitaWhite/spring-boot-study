@@ -474,6 +474,8 @@ PR에서 이런 코드를 보면 물어볼 것.
 **더 보기**
 
 - [runbook.md](runbook.md) — 명령 · 원본 출력 · 단서(확인한 것과 소스 · 추론)
+- [review.md](review.md) — 검토자 셋의 지적과 팀장 재확인
+- [visual.html](visual.html) — 장마다 그림 하나
 - 실험 코드: [`src/jwt/java/com/example/demo/notes/jwt/`](../../../src/jwt/java/com/example/demo/notes/jwt/README.md)
 
 **이전 / 다음**

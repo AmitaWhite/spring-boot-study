@@ -1,0 +1,578 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JWT로 로그인할 때 — 다 보이는 토큰 · 서명 · 만료 · 로그아웃 · 탈취</title>
+<link rel="stylesheet" href="../../visual-kit/kit.css">
+<style>
+  /* 이 페이지 고유: 토큰 띠 · 검문 줄 그림 (SVG, viewBox 폭 320 — 폰 그림 칸에 거의 1:1, 글자 12px, SPEC 8-2) */
+  .jw-svg { display: block; width: 100%; height: auto; }
+  .jw-svg text { font-size: 12px; fill: var(--text); }
+  .jw-svg .jw-b { font-weight: 700; }
+  .jw-svg .jw-m { fill: var(--muted); }
+  .jw-svg .jw-on { fill: var(--on-accent); font-weight: 700; }
+  .jw-svg .jw-mono { font-family: ui-monospace, Menlo, Consolas, monospace; }
+  .jw-svg .jw-ok { fill: var(--ok); font-weight: 700; font-size: 15px; }
+  .jw-svg .jw-x { fill: var(--bad); font-weight: 700; font-size: 16px; }
+  .jw-svg .jw-oktx { fill: var(--ok); font-weight: 700; }
+  .jw-svg .jw-badtx { fill: var(--bad); font-weight: 700; }
+  .jw-svg .jw-code { font-size: 15px; font-weight: 700; }
+  .jw-hl { fill: var(--surface-2); }
+  .jw-track { stroke: var(--line); stroke-width: 1; }
+  .jw-ln { stroke: var(--text); stroke-width: 1.5; }
+  .jw-hol { fill: none; stroke: var(--quiet); stroke-width: 1.5; stroke-dasharray: 3 2; } /* 점선 빈 모양 = 아무것도 차지하지 않음 · 건너뜀 (SPEC 7-1) */
+  .jw-bound { stroke: var(--text); stroke-width: 1.2; stroke-dasharray: 4 3; } /* 선의 점선 = 문턱 (SPEC 7-1) */
+</style>
+</head>
+<body>
+<main>
+
+<header class="cover">
+  <h1>JWT로<br>로그인할 때</h1>
+  <p class="lede">로그인하면 받는 <code>eyJ…</code> 한 줄이 무엇을 지키고 무엇을 못 지키는지 봐요. 내용은 키 없이 다 읽히고, 고치면 거절되고, 만료는 1분 늦게 걸리고, 로그아웃해도 토큰은 살아 있어요. 모두 <b>"서버는 토큰만 보고 믿는다"</b>는 성질 하나에서 나와요. <b>토큰 띠와 검문 줄 그림 하나</b> 위에서 따라가요.</p>
+  <nav class="chips" data-auto></nav>
+  <p class="readtime" data-readtime></p>
+  <p class="small muted" id="envNote"></p>
+  <p class="small muted"><b>실무 노트</b>예요. JWT로 인증하는 API를 만들거나 리뷰할 때, "로그아웃했는데 왜 돼요?"라는 질문을 받았을 때 봐요. 부모는 <a href="../security-chain/visual.html">Security 필터 체인 visual</a>이에요. 먼저 보면 좋은 것: <a href="../security-chain/concept.md#3-401과-403--누구냐-들어가도-되냐">부모 3절 — 401과 403</a> · <a href="../security-chain/concept.md#4-3-csrf는-언제-필요한가">부모 4-3절 — CSRF는 언제 필요한가</a></p>
+</header>
+
+<!-- ═════════════ 무대 ═════════════ -->
+<h2 id="stage" data-short="그림 읽기"><span class="step">먼저</span>토큰 띠와 검문 줄로 따라가요</h2>
+<p><b>JWT</b>는 점(<code>.</code>) 둘로 나뉜 문자열 한 줄이에요. <b>헤더 · 페이로드 · 서명</b> 세 조각이고, 페이로드에는 "이 토큰이 주장하는 것"(<b>클레임</b>)이 들어 있어요. 누구인지(<code>sub</code>), 권한(<code>role</code>), 만료 시각(<code>exp</code>), 토큰 번호(<code>jti</code>) 같은 것이요.</p>
+<p>서버는 요청마다 이 한 줄을 받아 <b>검문</b>을 차례로 해요. 서명이 맞나, 시각이 맞나, 막을 목록에 있나, 권한이 되나. 이 글의 그림은 모두 위쪽 <b>토큰 띠</b>와 아래쪽 <b>검문 줄</b>이에요. 장마다 토큰이나 설정만 바꿔요.</p>
+<figure>
+  <div id="mapSvg"></div>
+  <figcaption><span class="tag real">실측</span> 띠의 조각 길이는 실험이 발급한 토큰(201자)의 20 · 136 · 43자 비율이에요. <span class="tag fig">그림</span> 검문 줄은 읽는 법을 보이려고 모은 다섯 경우예요. 하나하나는 뒤 장에서 실제로 보내요.</figcaption>
+</figure>
+<figure>
+  <div id="keySvg"></div>
+  <figcaption><span class="tag fig">그림</span> 이 페이지의 기호예요. 모양의 뜻은 다른 노트의 그림과 같아요.</figcaption>
+</figure>
+<p class="small muted">실험 앱은 Spring Security의 <b>리소스 서버</b>(토큰을 받아 검증하는 쪽) 설정으로 떠요. 비밀 키 하나로 서명하는 <b>HS256</b>을 쓰고, 토큰 수명은 15분이에요. 권한은 토큰의 <code>role</code> 클레임을 읽고, 세션은 만들지 않아요. <a href="runbook.md#명령과-옵션">런북 — 실험 앱 주소</a></p>
+
+<!-- ═════════════ 1장 ═════════════ -->
+<h2 id="see" data-short="암호화?"><span class="step">1장</span>토큰은 암호화일까요?</h2>
+<p>34바이트 비밀 키로 HS256 토큰을 하나 만들었어요. 클레임에는 <code>sub=kim</code>, <code>role=USER</code>, 그리고 일부러 <code>email</code>을 넣었어요. 이제 세 조각을 <b>키 없이</b> 풀어 봐요.</p>
+<h3><span class="step">질문</span></h3>
+<p>키 없이 풀었을 때, 사람이 읽을 수 있는 글자로 풀리는 조각은 몇 개일까요?</p>
+<div class="choices" id="p1">
+  <button data-v="0">0개 — 키가 없으니까요</button>
+  <button data-v="1">1개 — 헤더만</button>
+  <button data-v="2">2개 — 헤더와 페이로드</button>
+  <button data-v="3">3개 전부</button>
+</div>
+<p class="readout" id="p1n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b1">▶ 결과 보기</button></p>
+<div class="reveal" id="r1">
+  <div class="kicker">키 없이 Base64URL로 푼 세 조각 <span class="tag real">실측 · 2번 같음</span></div>
+  <div class="big"><span class="bad">2조각</span>이 그대로 읽혀요</div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>받은 그대로 / 키 없이 풀면</h3>
+<figure>
+  <div class="seg" id="s1">
+    <button data-v="raw" aria-pressed="true">받은 그대로</button>
+    <button data-v="dec">키 없이 풀면</button>
+  </div>
+  <div id="v1"></div>
+  <p class="readout" id="v1n"></p>
+  <figcaption><span class="tag real">실측</span> 발급 시각을 2026-12-25 00:00 UTC로 고정해서 매번 글자까지 같은 토큰이에요. 시각은 1970-01-01 UTC부터 흐른 초예요.</figcaption>
+</figure>
+<p><b>Base64URL</b>은 바이트를 URL에 넣어도 안전한 글자로 바꾸는 <b>인코딩</b>이에요. <span class="mark">인코딩은 암호화가 아니에요.</span> 누구나 키 없이 되돌려요. 서명은 "키를 가진 쪽이 만들었다"는 표시일 뿐, 내용을 가리지 않아요.</p>
+<p>토큰은 봉투가 아니라 <b>엽서</b>예요. 브라우저 개발자 도구, 프록시 로그, 에러 리포트, 누군가 붙여 본 jwt.io에서 다 읽혀요. 그러니 페이로드에는 사용자 번호 · 권한 이름 · 시각처럼 <b>읽혀도 괜찮은 것만</b> 넣어요. 비밀번호 · 전화번호 · 주소 같은 개인정보는 넣지 않아요.</p>
+<p class="small muted">실무에서는 — 클레임에 <code>email</code> · <code>phone</code> 같은 값이 보이면 "jwt.io에 붙여져도 괜찮나요? 서버가 <code>sub</code>로 조회하면 안 되나요?"를 물어요. <a href="concept.md#2-토큰-안은-누가-읽나">노트 2절</a> · <a href="runbook.md#-토큰을-풀어-보기--see">런북 ①</a></p>
+
+<!-- ═════════════ 2장 ═════════════ -->
+<h2 id="sign" data-short="고치면?"><span class="step">2장</span>USER를 ADMIN으로 고치면 어떻게 될까요?</h2>
+<p>내용이 다 보이면 고칠 수도 있어요. 정상 토큰(<code>role=USER</code>) 하나에서 가짜 셋을 만들었어요.</p>
+<ul>
+  <li><b>role 고침</b> — 페이로드의 <code>"USER"</code>를 <code>"ADMIN"</code>으로 바꾸고, 서명은 원래 것을 그대로 붙여요</li>
+  <li><b>alg none</b> — 헤더를 <code>{"alg":"none"}</code>으로 바꾸고 서명 칸을 비워요. 예전 라이브러리 일부가 받아 줘서 유명해진 공격이에요</li>
+  <li><b>다른 키</b> — 공격자가 자기 키로 <code>role=ADMIN</code> 토큰을 정식으로 서명해요</li>
+</ul>
+<h3><span class="step">질문</span></h3>
+<p>세 가짜를 <code>GET /api/me</code>에 <code>Authorization: Bearer</code>로 보내요. 서버는 무엇을 줄까요?</p>
+<div class="choices" id="p2">
+  <button data-v="200">200 — 고친 role로 들어가요</button>
+  <button data-v="403">403 — 권한이 없다고 해요</button>
+  <button data-v="401">401 — 누군지 증명 못 했다고 해요</button>
+</div>
+<p class="readout" id="p2n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b2">▶ 결과 보기</button></p>
+<div class="reveal" id="r2">
+  <div class="kicker">가짜 토큰 셋, GET /api/me <span class="tag real">실측 · 2번 같음</span></div>
+  <div class="big">셋 다 <span class="bad">401</span></div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>서명 칸에서 멈춰요</h3>
+<figure>
+  <div id="v2"></div>
+  <figcaption><span class="tag real">실측</span> 런북 ② (2)의 서버 응답이에요. 띠의 자홍 조각은 공격자가 바꾼 곳, 점선 빈 조각은 비운 서명이에요.</figcaption>
+</figure>
+<p>서버는 받은 헤더와 페이로드로 서명을 <b>다시 계산</b>해서 붙어 온 서명과 비교해요. 한 글자만 바뀌어도 값이 달라져요. 그래서 고친 토큰은 서명 칸에서 멈춰요. 응답의 <code>WWW-Authenticate</code> 헤더에 이유가 실려 와요.</p>
+<pre class="err">role 고침 · 다른 키 → Signed JWT rejected: Invalid signature
+alg none → Unsupported algorithm of none</pre>
+<p><span class="mark">403이 아니라 401이에요.</span> 가짜 토큰은 "권한이 모자란 사람"이 아니라 "누군지 증명 못 한 사람"이거든요. <code>alg none</code>을 막은 건 설정 한 줄이에요. 디코더를 <code>macAlgorithm(HS256)</code>으로 만들어서 HS256 말고는 받지 않아요. 헤더의 <code>alg</code>를 믿고 알고리즘을 고르는 코드를 직접 짜면 이 보호가 없어요 <span class="tag est">추정</span>.</p>
+<h3><span class="step">장면</span>키가 짧으면</h3>
+<p>서명이 지켜 주는 건 <b>키를 모르는 사람</b>에게서예요. 키를 알면 "다른 키" 토큰을 정식으로 만들 수 있거든요. HS256은 키가 256비트(32바이트) 이상이어야 한다는 규칙이 있어요. 16 · 31 · 32바이트 키로 발급하고 검증해 봤어요.</p>
+<figure>
+  <div id="v2k"></div>
+  <figcaption><span class="tag real">실측</span> 런북 ② (3)이에요. 34바이트는 이 실험의 키예요. 점선은 32바이트 문턱이에요.</figcaption>
+</figure>
+<p>31바이트까지는 발급도 검증도 예외였어요. 그런데 디코더는 <b>만들 때는 조용했고</b> 첫 토큰을 받을 때 실패했어요. 그래서 검증 키만 16바이트로 줄인 서버는 <span class="mark">뜨기는 떠요.</span> 정상 토큰을 보내면 클라이언트는 토큰이 틀린 것과 똑같은 401을 받고, 서버 로그에만 요청마다 ERROR 스택이 찍혀요.</p>
+<pre class="err">The secret length must be at least 256 bits</pre>
+<p class="small muted">실무에서는 — <code>secret: my-jwt-secret</code>처럼 사람이 지은 문장이나 레포에 든 키를 보면 "무작위 32바이트 이상인가요? 어디서 주입하나요?"를 물어요. 키는 <code>openssl rand -base64 32</code>로 만들고 환경 변수나 비밀 저장소에서 읽어요. 배포 뒤 확인을 "서버가 떴다"로 끝내지 않아요. <a href="concept.md#3-서명이-지키는-것">노트 3절</a> · <a href="concept.md#3-1-키가-짧으면">3-1절</a> · <a href="runbook.md#-서명--sign">런북 ②</a></p>
+
+<!-- ═════════════ 3장 ═════════════ -->
+<h2 id="exp" data-short="만료"><span class="step">3장</span>만료가 지난 토큰은 바로 거절될까요?</h2>
+<p>서명이 맞아도 <code>exp</code>가 지났으면 거절해야 해요. 검문 줄의 <b>시각</b> 칸이에요. <code>exp</code>가 "지금 + d초"인 토큰을 d = +5, −1, −30, −55, −65, −90, −3600으로 만들어 기본 디코더에 넣었어요.</p>
+<h3><span class="step">질문</span></h3>
+<p>만료 시각이 30초 지난 토큰과 90초 지난 토큰은 각각 어떻게 될까요?</p>
+<div class="choices" id="p3">
+  <button data-v="both-x">둘 다 거절 — 지났으니까요</button>
+  <button data-v="split">30초는 통과, 90초는 거절</button>
+  <button data-v="both-ok">둘 다 통과</button>
+</div>
+<p class="readout" id="p3n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b3">▶ 결과 보기</button></p>
+<div class="reveal" id="r3">
+  <div class="kicker">만료 뒤 흐른 시간에 따라, 기본 디코더 <span class="tag real">실측 · 2번 같음</span></div>
+  <div class="big"><span class="ok">55초 통과</span> → <span class="bad">65초 거절</span></div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>시각 칸을 펼치면</h3>
+<figure>
+  <div class="seg" id="s3">
+    <button data-v="exp" aria-pressed="true">exp · 기본</button>
+    <button data-v="zero">exp · 허용 0</button>
+    <button data-v="nbf">nbf · 기본</button>
+  </div>
+  <div id="v3"></div>
+  <p class="readout" id="v3n"></p>
+  <figcaption><span class="tag real">실측</span> 런북 ③이에요. 위 줄이 통과(✓), 아래 줄이 거절(×)이에요. 3600은 축 밖이라 오른쪽 끝에 따로 놓았어요.</figcaption>
+</figure>
+<p>경계가 60초 근처인 이유는 소스에 있어요. <code>JwtTimestampValidator</code>의 기본 <b>허용 시간</b>(clock skew)이 60초예요. "지금 − 60초"가 <code>exp</code>보다 뒤일 때만 거절해요. 허용 시간을 0으로 만든 검증기를 넣으면 1초 지난 토큰부터 거절됐어요.</p>
+<p class="sentence">access token 수명 <span class="knob" id="kLife" data-values="5,10,15" data-label="토큰 수명(분)">5</span>분은 실제로는 최대 <b id="kLifeOut">6분</b>이에요. <span class="tag calc">계산</span></p>
+<p>1분을 봐주는 건 서버 둘의 시계가 어긋나도 갓 받은 토큰이 실패하지 않게 하려는 거예요. 토큰을 만드는 서버의 시계가 앞서면 <code>nbf</code>(이 시각 전에는 쓰지 마라)가 미래가 되는데, 그것도 같은 60초를 봐줬어요. 발급 시각 <code>iat</code>는 1시간 뒤여도 통과했어요. 기본 검증기는 시각 중 <code>exp</code> · <code>nbf</code>만 봐요.</p>
+<p class="small muted">실무에서는 — <code>exp = now + 5분</code>을 보면 "회수 · 로그아웃이 최대 6분 늦어도 되나요?"를 물어요. 허용 시간을 줄이는 설정이 보이면 "두 서버의 시계는 맞나요?"를 물어요. 줄일 이유가 없으면 기본값을 두고, 수명을 정할 때 +1분을 계산에 넣어요. <a href="concept.md#4-만료-시각이-지나면--시계">노트 4절</a> · <a href="concept.md#4-1-서버-둘의-시계가-어긋나면">4-1절</a> · <a href="runbook.md#-만료와-시계--exp">런북 ③</a></p>
+
+<!-- ═════════════ 4장 ═════════════ -->
+<h2 id="logout" data-short="로그아웃"><span class="step">4장</span>로그아웃하면 토큰도 죽을까요?</h2>
+<p>세션 로그인이면 로그아웃은 서버의 세션을 지우는 일이에요. JWT는 서버가 <b>토큰만 보고</b> 믿어요(<b>상태 없음</b>, stateless). 실험 앱의 <code>POST /api/logout</code>은 흔한 구현처럼 아무것도 지우지 않아요. 누군가 그 토큰을 복사해 두었다고 하고, 로그아웃 뒤에 같은 토큰을 다시 보내요.</p>
+<h3><span class="step">질문</span></h3>
+<p>로그아웃 API를 부른 뒤 같은 토큰으로 <code>GET /api/me</code>를 보내면 무엇이 올까요?</p>
+<div class="choices" id="p4">
+  <button data-v="401">401 — 로그아웃했으니까요</button>
+  <button data-v="200">200 — 그대로 돼요</button>
+</div>
+<p class="readout" id="p4n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b4">▶ 결과 보기</button></p>
+<div class="reveal" id="r4">
+  <div class="kicker">로그아웃 뒤 같은 토큰, GET /api/me <span class="tag real">실측 · 2번 같음</span></div>
+  <div class="big">그대로 <span class="bad">200</span></div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>로그아웃 · 권한 내림 · 막을 목록</h3>
+<figure>
+  <div class="seg" id="s4">
+    <button data-v="out" aria-pressed="true">로그아웃</button>
+    <button data-v="demote">권한 내림</button>
+    <button data-v="deny">막을 목록 켬</button>
+  </div>
+  <div id="v4"></div>
+  <p class="readout" id="v4n"></p>
+  <figcaption><span class="tag real">실측</span> 런북 ④예요. 줄은 보낸 순서대로 위에서 아래로 놓였어요. 빨간 200은 막혀야 할 요청이 통과한 줄이에요.</figcaption>
+</figure>
+<p>토큰 안의 <code>"role":"ADMIN"</code>은 <span class="mark">발급할 때 찍어 둔 사진</span>이에요. 저장소가 바뀌어도 사진은 안 바뀌어요. 서버가 저장소를 다시 보지 않는 것, 그게 JWT를 쓰는 이유(빠르고, 서버끼리 세션을 나눌 필요가 없어요)이자 이 장의 문제예요. 토큰은 <code>exp</code>까지 살아요.</p>
+<p><b>막을 목록</b>(denylist)은 로그아웃한 토큰의 <code>jti</code>를 저장해 두고 요청마다 확인하는 검증기예요. 켜면 로그아웃이 <b>바로</b> 반영됐어요. 대신 요청마다 저장소를 봐요. 실험은 서버 하나의 메모리였고, 서버가 둘이면 목록을 공유해야 해요 <span class="tag est">추정</span>. "상태 없음"이 깨지는 셈이에요.</p>
+<div class="multiples cols-2">
+  <figure><h3>짧은 수명 + refresh token</h3><p class="sub">access 5 ~ 15분, 만료되면 재발급</p>
+    <div class="result"><div><strong>수명 +1분</strong>만큼은 살아요</div></div>
+    <p class="cost"><b>대가</b> — refresh token을 저장 · 회전 · 폐기하는 서버 상태가 생겨요. 이 노트는 refresh 흐름을 재지 않았어요.</p></figure>
+  <figure><h3>막을 목록 (jti)</h3><p class="sub">로그아웃한 토큰 번호를 저장</p>
+    <div class="result"><div><strong>바로</strong> 401</div></div>
+    <p class="cost"><b>대가</b> — 요청마다 저장소를 봐요. 저장소가 느리거나 죽으면 인증 전체가 같이 느려지거나 멈춰요(추정).</p></figure>
+</div>
+<p class="small muted">실무에서는 — 로그아웃 API가 아무것도 저장하지 않으면 "훔친 토큰은 <code>exp</code>까지 살아요. 그래도 되는 서비스인가요?"를 물어요. JWT를 고르기 전에 "로그아웃 · 권한 회수가 몇 분 늦어도 되나요?"를 먼저 물어요. 즉시 로그아웃이 꼭 필요하면 세션이 더 단순할 수 있어요. <a href="concept.md#5-로그아웃하면-토큰은">노트 5절</a> · <a href="concept.md#5-1-대책--짧은-수명-막을-목록">5-1절</a> · <a href="runbook.md#-로그아웃-뒤--logout">런북 ④</a></p>
+
+<!-- ═════════════ 5장 ═════════════ -->
+<h2 id="where" data-short="쿠키와 CSRF"><span class="step">5장</span>쿠키로 옮기면 CSRF 보호가 막아 줄까요?</h2>
+<p>토큰을 가진 사람이 곧 그 사용자예요. 그래서 브라우저 앱이면 "토큰을 어디에 두나"가 곧 "어떻게 훔쳐 가나"예요. 흔한 자리는 둘이에요.</p>
+<ul>
+  <li><b><code>localStorage</code> + 헤더</b> — 자바스크립트가 꺼내 헤더에 붙여요. XSS(남의 스크립트가 내 페이지에서 도는 것) 한 번이면 토큰을 읽어 가요. 브라우저가 알아서 붙이지 않으니 CSRF는 없어요</li>
+  <li><b><code>HttpOnly</code> 쿠키</b> — 스크립트로 값을 못 읽어요. 대신 그 사이트로 가는 요청이면 다른 사이트 페이지가 보낸 것이라도 브라우저가 <b>알아서</b> 붙여요(<code>SameSite</code>에 따라 달라요). 그래서 CSRF 보호가 다시 필요해요</li>
+</ul>
+<p class="small muted">위 두 줄은 MDN · OWASP 문서가 근거예요 <span class="tag lit">문헌</span>. 브라우저 실험은 하지 않았어요. 서버 쪽에서 잴 수 있는 건 하나예요. 토큰을 쿠키에서 읽도록 바꾸면 Spring Security가 그 요청을 어떻게 다루나. 두 설정 모두 CSRF 보호는 <b>켜 둔</b> 채예요.</p>
+<h3><span class="step">질문</span></h3>
+<p>쿠키에서 읽도록 바꾼 서버에 <b>CSRF 토큰 없이</b> 쿠키만 달고 <code>POST /api/transfer</code>(돈을 옮기는 척)를 보내요. 무엇이 올까요?</p>
+<div class="choices" id="p5">
+  <button data-v="403">403 — CSRF 보호가 막아요</button>
+  <button data-v="200">200 — 통과해요</button>
+</div>
+<p class="readout" id="p5n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b5">▶ 결과 보기</button></p>
+<div class="reveal" id="r5">
+  <div class="kicker">쿠키 토큰 · CSRF 토큰 없이, POST /api/transfer <span class="tag real">실측 · 2번 같음</span></div>
+  <div class="big"><span class="bad">200</span> 통과</div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>헤더에서 읽기 / 쿠키에서 읽기</h3>
+<figure>
+  <div class="seg" id="s5">
+    <button data-v="header" aria-pressed="true">기본 — 헤더에서 읽기</button>
+    <button data-v="cookie">쿠키에서 읽기</button>
+  </div>
+  <div id="v5"></div>
+  <p class="readout" id="v5n"></p>
+  <figcaption><span class="tag real">실측</span> 런북 ⑤예요. 쿠키는 <code>Cookie: AT=&lt;토큰&gt;</code> 헤더를 직접 붙여 보냈어요(브라우저 아님). 이 장의 검문 줄은 <b>찾기</b>(토큰을 어디서 읽나) · 서명 · CSRF예요. – 칸은 이 요청과 상관없거나 앞에서 이미 거절된 칸이에요.</figcaption>
+</figure>
+<p>CSRF를 켰는데 왜 통과했을까요. 리소스 서버 설정은 <b>"Bearer 토큰이 있는 요청은 CSRF 검사에서 뺀다"</b>는 규칙을 더해요. 헤더 토큰이면 맞는 면제예요. 브라우저는 헤더를 알아서 붙이지 않으니 다른 사이트가 위조할 수 없거든요.</p>
+<p>그런데 "토큰이 있나"를 판단할 때 <span class="mark">내가 바꾼 쿠키용 resolver를 그대로</span> 써요(바이트코드로 확인). 그래서 쿠키로 바꾸면 "쿠키가 있는 요청"이 CSRF 면제가 돼요. 쿠키는 브라우저가 알아서 붙이는 인증 정보라, 다른 사이트의 폼이 보낸 POST에도 따라올 수 있어요 <span class="tag est">추정</span>(쿠키의 <code>SameSite</code> 값에 따라 달라요).</p>
+<p class="small muted">실무에서는 — <code>bearerTokenResolver</code>를 쿠키에서 읽도록 바꾼 PR이면 <b>CSRF 토큰 없는 POST를 하나 보내 거절되는지</b> 직접 확인해요. 쿠키의 <code>HttpOnly</code> · <code>Secure</code> · <code>SameSite</code>도 물어요. 막는 설정은 이 노트가 재지 않았어요. <a href="concept.md#6-토큰을-어디에-두나">노트 6절</a> · <a href="runbook.md#-헤더와-쿠키--where">런북 ⑤</a></p>
+
+<!-- ═════════════ 정리 ═════════════ -->
+<h2 id="wrap" data-short="정리"><span class="step">정리</span>이제 할 수 있는 것</h2>
+<ul class="take">
+  <li><b>JWT는 엽서예요.</b> 헤더와 페이로드는 키 없이 읽혀요. 읽혀도 괜찮은 것만 넣어요.</li>
+  <li><b>고친 토큰은 서명 칸에서 401이에요.</b> 받을 알고리즘을 정해 두고, 키는 무작위 32바이트 이상으로 비밀 저장소에서 읽어요. 짧은 키의 서버는 뜨지만 요청마다 401이에요.</li>
+  <li><b>만료는 60초를 봐줘요.</b> 수명 5분은 최대 6분이에요.</li>
+  <li><b>로그아웃해도 토큰은 <code>exp</code>까지 살아요.</b> 막을 목록을 켜면 바로 401이지만 요청마다 저장소를 봐요.</li>
+  <li><b>토큰을 쿠키로 옮기면 CSRF가 다시 문제예요.</b> 리소스 서버는 그 요청을 CSRF에서 빼요. CSRF 토큰 없는 POST로 확인해요.</li>
+</ul>
+<p>손으로 해 볼 체크리스트와 PR에서 물어볼 것 전체는 <a href="concept.md#7-할-수-있다--pr에서-물어볼-것">노트 7절</a>에 있어요.</p>
+<details><summary>실측 원본 표</summary>
+  <div id="rawTables"></div>
+</details>
+<details><summary>그림이 보여 주는 것과 안 보여 주는 것</summary>
+  <ul>
+    <li>이 페이지에는 시뮬레이션 모형이 없어요. 검문 줄의 결과(상태 코드 · 통과 · 거절)는 런북의 실제 출력이고, 2번 돌려 같았어요.</li>
+    <li>검문 칸의 순서(서명 → 시각 → 목록 → 권한)는 읽기 쉽게 놓은 그림이에요. 서명이 틀린 토큰의 뒤 칸을 "–"로 그린 것도 그림이에요. 실제로 확인한 건 각 요청의 상태 코드와 거절 메시지예요.</li>
+    <li>"권한" 칸은 <code>/api/admin</code>처럼 권한이 필요한 주소에서만 의미가 있어요. <code>/api/me</code>는 로그인만 하면 돼요.</li>
+    <li>확인하지 못한 것 — 브라우저(XSS · <code>HttpOnly</code> · <code>SameSite</code> · 다른 출처 POST), 시계가 다른 서버 둘, 서버 둘이 공유하는 막을 목록, refresh token 흐름. <a href="concept.md#8-핵심-정리--지금은-건너뛰어도-되는-것">노트 8절</a></li>
+  </ul>
+</details>
+<details><summary>실험 환경 · 출처</summary>
+  <p id="envFull"></p>
+  <p>소스 근거(<code>JwtTimestampValidator</code> · <code>JwtValidators</code> · <code>OAuth2ResourceServerConfigurer</code>)는 바이트코드(<code>javap</code>)로 읽었어요. <a href="runbook.md#단서--확인한-것과-소스--추론">런북 단서</a>에 있어요. 검토 기록은 <a href="review.md">review.md</a>예요.</p>
+</details>
+<div class="links"><a class="chip" href="concept.md">노트 본문</a><a class="chip" href="runbook.md">런북 · 원본 출력</a><a class="chip" href="review.md">검토 기록</a><a class="chip" href="../security-chain/visual.html">이전 — Security 필터 체인</a></div>
+
+</main>
+<script src="../../visual-kit/kit.js"></script>
+<script>
+'use strict';
+/* 실측 값은 여기 한곳에 — concept.md · runbook.md 와 같은 값 (SPEC 6절).
+   검문 칸 상태 g: 'ok' 통과 · 'x' 거절 · 'skip' 건너뜀/꺼짐(점선 빈 칸) · 'na' 상관없음/앞에서 거절(–)
+   미니 토큰 tok: [헤더, 페이로드, 서명] 각각 'n' 그대로 · 'c2' 바꿈 · 'hol' 비움 */
+const M = {
+  env: 'MacBook Pro 2018(Intel i5-8259U) · macOS 15.8.3 · JDK 21.0.10(Corretto) · Spring Boot 3.5.15 · Spring Security 6.5.11 · 2026-12-25 · 시나리오마다 2번',
+  envFull: 'MacBook Pro 2018(Intel i5-8259U, 4코어 8스레드, RAM 8GB) · macOS 15.8.3 · Spring Boot 3.5.15 · Spring Security 6.5.11 · nimbus-jose-jwt 9.37.4 · JDK 21(Corretto 21.0.10). 실험 서버는 127.0.0.1:18320에 띄웠어요. 2026-12-25에 쟀어요. 시나리오마다 명령을 2번 돌렸고, 실행 시각 · 토큰 안의 시각 · 무작위 jti 말고는 출력이 글자까지 같았어요.',
+  /* runbook ① — 76자씩 끊어 찍은 세 줄을 이어 붙인 토큰 */
+  token: 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJraW0iLCJyb2xlIjoiVVNFUiIsImV4cCI6MTc5ODE1Nzc' +
+         'wMCwiaWF0IjoxNzk4MTU2ODAwLCJqdGkiOiJhMWIyYzMiLCJlbWFpbCI6ImtpbUBleGFtcGxlLmN' +
+         'vbSJ9.a6MCqdEthWxg3ZUYEQh_sqGf9J1TRc1rYDJ2GLc6Slk',
+  header: '{"alg":"HS256"}',
+  claims: [['sub', '"kim"'], ['role', '"USER"'], ['exp', '1798157700'], ['iat', '1798156800'], ['jti', '"a1b2c3"'], ['email', '"kim@example.com"']],
+  sigBytes: 32,
+  /* runbook ② (2) */
+  sign: [
+    { tok: ['n', 'n', 'n'], a: '원래 토큰', b: 'role=USER', g: ['ok', 'ok', 'skip', 'ok'], res: '200' },
+    { tok: ['n', 'c2', 'n'], a: 'role 고침', b: 'USER → ADMIN', g: ['x', 'na', 'na', 'na'], res: '401', hl: true },
+    { tok: ['c2', 'n', 'hol'], a: 'alg none', b: '서명 칸 비움', g: ['x', 'na', 'na', 'na'], res: '401', hl: true },
+    { tok: ['n', 'c2', 'c2'], a: '다른 키', b: '자기 키로 서명', g: ['x', 'na', 'na', 'na'], res: '401', hl: true },
+  ],
+  /* runbook ② (3) — [바이트, 발급, 검증] */
+  keys: [[16, 'x', 'x'], [31, 'x', 'x'], [32, 'ok', 'ok'], [34, 'ok', 'ok']],
+  /* runbook ③ — 만료(또는 nbf) 기준 초. pass: 통과, fail: 거절 */
+  time: {
+    exp: { pass: [-5, 1, 30, 55], fail: [65, 90, 3600], skew: 60, line: 'exp', axis: 'exp가 지난 뒤 흐른 초 (−5 = 5초 남음)',
+      say: '55초 지난 토큰까지 통과, 65초부터 거절이에요. 1시간(3600초) 지난 토큰도 당연히 거절이에요.' },
+    zero: { pass: [-2], fail: [1], skew: 0, line: 'exp', axis: 'exp가 지난 뒤 흐른 초 (−2 = 2초 남음)',
+      say: '허용 시간을 0으로 만든 검증기(<code>new JwtTimestampValidator(Duration.ZERO)</code>)예요. 2초 남은 토큰은 통과, 1초 지난 토큰부터 거절이에요.' },
+    nbf: { pass: [30, 55], fail: [65, 120], skew: 60, line: 'nbf', axis: 'nbf보다 이른 초 (발급 서버 시계가 앞선 만큼)',
+      say: '<code>nbf</code>가 55초 미래인 토큰까지 통과, 65초부터 <code>Jwt used before</code>로 거절이에요. <code>iat</code>가 1시간 미래인 토큰은 통과했어요(기본 검증기는 <code>iat</code>를 안 봐요).' },
+  },
+  /* runbook ④ */
+  logout: {
+    out: { rows: [
+      { a: 'GET /api/me', b: 'kim 토큰', g: ['ok', 'ok', 'skip', 'ok'], res: '200' },
+      { a: '로그아웃', b: 'POST /api/logout', g: ['ok', 'ok', 'skip', 'ok'], res: '200' },
+      { a: '다시 GET /api/me', b: '같은 토큰', g: ['ok', 'ok', 'skip', 'ok'], res: '200', risk: true, hl: true },
+    ], say: '로그아웃 API는 <code>200 bye kim</code>을 줬지만 아무것도 지우지 않았어요. 같은 토큰이 그대로 <code>200 kim [ROLE_USER]</code>예요. 목록 칸은 점선 — 아무도 보지 않아요.' },
+    demote: { rows: [
+      { a: 'GET /api/admin', b: 'lee · role=ADMIN', g: ['ok', 'ok', 'skip', 'ok'], res: '200' },
+      { a: '권한 내림', b: 'POST /api/demote', g: ['ok', 'ok', 'skip', 'ok'], res: '200' },
+      { a: 'GET /api/admin', b: '옛 토큰 그대로', g: ['ok', 'ok', 'skip', 'ok'], res: '200', risk: true, hl: true },
+      { a: '새 토큰', b: 'GET /api/admin', g: ['ok', 'ok', 'skip', 'x'], res: '403' },
+    ], say: '저장소의 lee 권한은 <code>USER</code>로 바뀌었어요. 그래도 옛 토큰(<code>"role":"ADMIN"</code>)은 관리자 페이지를 열었어요. 새로 받은 토큰만 403 <code>insufficient_scope</code>예요.' },
+    deny: { rows: [
+      { a: 'GET /api/me', b: 'kim 토큰', g: ['ok', 'ok', 'ok', 'ok'], res: '200' },
+      { a: '로그아웃', b: 'jti를 목록에 넣음', g: ['ok', 'ok', 'ok', 'ok'], res: '200' },
+      { a: '다시 GET /api/me', b: '같은 토큰', g: ['ok', 'ok', 'x', 'na'], res: '401', hl: true },
+      { a: '새 토큰', b: 'GET /api/me', g: ['ok', 'ok', 'ok', 'ok'], res: '200' },
+    ], say: '<code>jwt.deny=true</code>로 다시 띄운 서버예요. 로그아웃한 토큰은 401이고, <code>WWW-Authenticate</code>에 <code>logged out jti</code>가 실렸어요. 막을 목록 크기는 1, 서버 메모리예요.' },
+  },
+  /* runbook ⑤ — 검문: 찾기 · 서명 · CSRF */
+  where: {
+    header: { rows: [
+      { a: '헤더 · GET', b: '/api/me', g: ['ok', 'ok', 'na'], res: '200' },
+      { a: '쿠키 · GET', b: '/api/me', g: ['x', 'na', 'na'], res: '401', hl: true },
+      { a: '헤더 · POST', b: '/api/transfer', g: ['ok', 'ok', 'skip'], res: '200' },
+    ], say: '기본 resolver는 헤더만 봐요. 쿠키 요청은 토큰을 아예 못 찾아 <code>error</code> 없는 맨 <code>Bearer</code> 401이에요. 헤더 토큰 POST는 CSRF 검사를 건너뛰었어요 — 맞는 면제예요.' },
+    cookie: { rows: [
+      { a: '쿠키 · GET', b: '/api/me', g: ['ok', 'ok', 'na'], res: '200' },
+      { a: '헤더 · GET', b: '/api/me', g: ['x', 'na', 'na'], res: '401' },
+      { a: '쿠키 · POST', b: 'CSRF 토큰 없이', g: ['ok', 'ok', 'skip'], res: '200', risk: true, hl: true },
+    ], say: '<code>bearerTokenResolver</code>를 쿠키 <code>AT</code>에서 읽도록 바꿨어요. 이제 헤더를 못 찾고, 쿠키 POST가 CSRF 토큰 없이 <code>200 transferred by kim</code>이에요. CSRF 칸이 점선 — 건너뛰었어요.' },
+  },
+};
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+$('envNote').textContent = M.env;
+$('envFull').textContent = M.envFull;
+
+/* ── SVG 도우미 ── */
+const VW = 320;
+const T = (x, y, s, cls = '', a = '') => `<text x="${(+x).toFixed(1)}" y="${(+y).toFixed(1)}"${a ? ` text-anchor="${a}"` : ''}${cls ? ` class="${cls}"` : ''}>${s}</text>`;
+const R = (x, y, w, h, cls, rx = 3) => `<rect x="${(+x).toFixed(1)}" y="${(+y).toFixed(1)}" width="${(+w).toFixed(1)}" height="${(+h).toFixed(1)}" rx="${rx}" class="${cls}"/>`;
+const L = (x1, y1, x2, y2, cls) => `<line x1="${(+x1).toFixed(1)}" y1="${(+y1).toFixed(1)}" x2="${(+x2).toFixed(1)}" y2="${(+y2).toFixed(1)}" class="${cls}"/>`;
+const svg = (h, body, label) => `<svg class="jw-svg" viewBox="0 0 ${VW} ${Math.ceil(h)}" role="img" aria-label="${esc(label)}">${body}</svg>`;
+const parts = M.token.split('.');
+const pieceCls = (s) => (s === 'c2' ? 'f-c2' : s === 'hol' ? 'jw-hol' : 'f-c1');
+
+/* 토큰 띠 — 세 조각을 글자 수 비율로 */
+function strip(y, tok = ['n', 'n', 'n']) {
+  const total = M.token.length, gap = 3, usable = VW - gap * 2;
+  const names = ['헤더', '페이로드', '서명'];
+  let x = 0, s = '';
+  parts.forEach((p, i) => {
+    const w = usable * (p.length + (i < 2 ? 0.5 : 0)) / total;
+    s += R(x, y, w, 26, pieceCls(tok[i]), 4);
+    s += T(x + w / 2, y + 17, names[i], tok[i] === 'hol' ? 'jw-m' : 'jw-on', 'middle');
+    s += T(x + w / 2, y + 42, p.length + '자', 'jw-m', 'middle');
+    x += w + gap;
+  });
+  return s;
+}
+
+/* 미니 토큰 — 검문 줄 맨 앞 */
+function mini(x, y, tok = ['n', 'n', 'n']) {
+  const ws = [7, 17, 8];
+  let s = '';
+  ws.forEach((w, i) => { s += R(x, y, w, 12, pieceCls(tok[i]), 2); x += w + 2; });
+  return s;
+}
+
+/* 검문 줄 — 행마다 [미니 토큰][요청][검문 칸 …][결과] */
+const GX = [166, 196, 226, 256], RX = 296, RH = 42;
+function gate(x, y, st) {
+  if (st === 'ok') return T(x, y + 5, '✓', 'jw-ok', 'middle');
+  if (st === 'x') return T(x, y + 6, '×', 'jw-x', 'middle');
+  if (st === 'skip') return `<circle cx="${x}" cy="${y}" r="8" class="jw-hol"/>`;
+  return T(x, y + 4, '–', 'jw-m', 'middle');
+}
+function rowsSvg(o) {
+  const gates = o.gates || ['서명', '시각', '목록', '권한'];
+  let y = o.top || 0, s = '';
+  gates.forEach((g, i) => { s += T(GX[i], y + 14, g, 'jw-b', 'middle'); });
+  s += T(RX, y + 14, '응답', 'jw-b', 'middle');
+  y += 22;
+  s += L(0, y, VW, y, 'jw-track');
+  for (const r of o.rows) {
+    if (r.hl) s += R(0, y + 2, VW, RH - 4, 'jw-hl', 4);
+    s += mini(4, y + RH / 2 - 6, r.tok);
+    s += T(48, y + 18, esc(r.a), 'jw-b');
+    if (r.b) s += T(48, y + 33, esc(r.b), 'jw-m');
+    r.g.forEach((st, i) => { s += gate(GX[i], y + RH / 2, st); });
+    const ok = r.res === '200' && !r.risk;
+    s += T(RX, y + (r.risk ? 20 : 26), r.res, 'jw-code ' + (ok ? 'jw-oktx' : 'jw-badtx'), 'middle');
+    if (r.risk) s += T(RX, y + 35, '위험', 'jw-badtx', 'middle');
+    y += RH;
+    s += L(0, y, VW, y, 'jw-track');
+  }
+  return { s, h: y + 4 };
+}
+
+/* ── 그림 읽기: 지도 · 기호 ── */
+(function map() {
+  let s = T(0, 12, '토큰 띠 — 요청마다 이 한 줄을 보내요', 'jw-b');
+  s += strip(20);
+  s += T(0, 86, '검문 줄 — 서버는 이 한 줄만 보고 믿어요', 'jw-b');
+  const r = rowsSvg({ top: 92, rows: [
+    { a: '정상 토큰', b: 'GET /api/me', g: ['ok', 'ok', 'skip', 'ok'], res: '200' },
+    { a: '고친 토큰', b: '서명이 안 맞음', tok: ['n', 'c2', 'n'], g: ['x', 'na', 'na', 'na'], res: '401' },
+    { a: '만료된 토큰', b: '허용 시간도 지남', g: ['ok', 'x', 'na', 'na'], res: '401' },
+    { a: '로그아웃한 토큰', b: '막을 목록을 켰을 때', g: ['ok', 'ok', 'x', 'na'], res: '401' },
+    { a: 'USER 토큰', b: 'GET /api/admin', g: ['ok', 'ok', 'skip', 'x'], res: '403' },
+  ] });
+  $('mapSvg').innerHTML = svg(r.h, s + r.s, '그림 읽는 법 — 토큰 띠와 다섯 요청의 검문 줄');
+})();
+(function key() {
+  const rows = [
+    ['piece', '파란 조각 — 우리가 받은 토큰 그대로', '헤더 · 페이로드 · 서명'],
+    ['c2', '자홍 조각 — 공격자가 바꾼 곳', '점선 빈 조각은 비운 서명'],
+    ['ok', '✓ 통과 · × 거절', '× 하나면 그 요청은 거기서 끝나요'],
+    ['skip', '점선 빈 칸 — 건너뜀 · 꺼짐', '그 검사를 아무도 하지 않아요'],
+    ['na', '– 상관없음', '앞 칸에서 이미 거절됐거나 해당 없음'],
+    ['code', '응답 — 200 · 401 · 403', '빨간 200 + 위험 = 막혀야 할 요청이 통과'],
+  ];
+  let s = '';
+  rows.forEach(([k, a, b], i) => {
+    const y = i * 40 + 4, cy = y + 12;
+    if (k === 'piece') s += mini(4, cy - 6);
+    if (k === 'c2') s += mini(4, cy - 6, ['n', 'c2', 'hol']);
+    if (k === 'ok') s += gate(12, cy, 'ok') + gate(32, cy, 'x');
+    if (k === 'skip') s += gate(22, cy, 'skip');
+    if (k === 'na') s += gate(22, cy, 'na');
+    if (k === 'code') s += T(22, cy + 5, '401', 'jw-code jw-badtx', 'middle');
+    s += T(50, y + 12, esc(a), 'jw-b') + T(50, y + 28, esc(b), 'jw-m');
+  });
+  $('keySvg').innerHTML = svg(rows.length * 40 + 4, s, '그림 기호 설명');
+})();
+
+/* 예측 + 결과 보기 버튼 */
+function ask(n, answer, html) {
+  const q = Kit.predict('#p' + n, { answer, note: '#p' + n + 'n', picked: '좋아요. 결과를 열어 볼게요.' });
+  $('b' + n).addEventListener('click', () => q.reveal('#r' + n, html));
+}
+const segView = (sel, fn) => { const s = Kit.seg(sel, { onChange: fn }); fn(s.value); return s; };
+
+/* ── 1장: 받은 그대로 / 키 없이 풀면 ── */
+ask(1, '2', '헤더와 페이로드가 그대로 읽혔고, 이메일도 보였어요. 서명만 글자가 아닌 32바이트 값이었어요.');
+function chunk(s, n) { const out = []; for (let i = 0; i < s.length; i += n) out.push(s.slice(i, i + n)); return out; }
+function seeSvg(mode) {
+  let s = strip(0), y = 62;
+  const block = (title, sub, lines, cls) => {
+    s += R(0, y, 4, 18 + lines.length * 17, cls, 2);
+    s += T(12, y + 12, title, 'jw-b') + T(VW, y + 12, sub, 'jw-m', 'end');
+    lines.forEach((ln, i) => { s += T(12, y + 30 + i * 17, ln.t, ln.c || 'jw-mono'); });
+    y += 26 + lines.length * 17 + 8;
+  };
+  if (mode === 'raw') {
+    block('헤더', parts[0].length + '자', [{ t: esc(parts[0]) }], 'f-c1');
+    block('페이로드', parts[1].length + '자', chunk(parts[1], 34).map((t) => ({ t: esc(t) })), 'f-c1');
+    block('서명', parts[2].length + '자', chunk(parts[2], 34).map((t) => ({ t: esc(t) })), 'f-c1');
+  } else {
+    block('헤더', '읽혀요', [{ t: esc(M.header) }], 'f-c1');
+    block('페이로드', '읽혀요', M.claims.map(([k, v]) => ({ t: esc(`"${k}": ${v}`), c: k === 'email' ? 'jw-mono jw-badtx' : 'jw-mono' })), 'f-c1');
+    block('서명', '글자로 안 풀려요', [{ t: `${M.sigBytes}바이트 값 (HMAC-SHA256)`, c: 'jw-m' }], 'f-c1');
+  }
+  return svg(y, s, mode === 'raw' ? '받은 그대로의 토큰 세 조각' : '키 없이 Base64URL로 푼 세 조각');
+}
+segView('#s1', (v) => {
+  $('v1').innerHTML = seeSvg(v);
+  $('v1n').innerHTML = v === 'raw'
+    ? `토큰 전체 ${M.token.length}자, 점으로 나눈 세 조각이 ${parts.map((p) => p.length).join(' · ')}자예요. 이대로는 알아볼 수 없어 보여요.`
+    : '키 없이 Base64URL로만 풀었어요. 헤더와 페이로드가 그대로 읽히고, <b class="bad">이메일</b>도 보여요. 서명만 글자가 아니에요.';
+});
+
+/* ── 2장: 가짜 셋 · 짧은 키 ── */
+ask(2, '401', '셋 다 401이었어요. 고친 토큰과 다른 키는 <code>Invalid signature</code>, <code>alg none</code>은 <code>Unsupported algorithm of none</code>으로 거절 이유가 둘로 갈렸어요.');
+(function () {
+  const r = rowsSvg({ rows: M.sign });
+  $('v2').innerHTML = svg(r.h, r.s, '원래 토큰과 가짜 셋의 검문 줄');
+})();
+(function keys() {
+  const X0 = 66, PX = 3.6, rowH = 30;
+  let s = T(0, 14, '키 길이', 'jw-b') + T(250, 14, '발급', 'jw-b', 'middle') + T(296, 14, '검증', 'jw-b', 'middle');
+  const th = X0 + 32 * PX;
+  let y = 24;
+  s += L(0, y, VW, y, 'jw-track');
+  for (const [b, iss, ver] of M.keys) {
+    s += T(0, y + 19, b + '바이트', b === 34 ? 'jw-b' : '');
+    s += R(X0, y + 8, b * PX, 14, b < 32 ? 'f-quiet' : 'f-c1', 2);
+    s += gate(250, y + rowH / 2, iss) + gate(296, y + rowH / 2, ver);
+    y += rowH;
+  }
+  s += L(th, 24, th, y, 'jw-bound');
+  s += T(th, y + 16, '32바이트 = 256비트', 'jw-m', 'middle');
+  $('v2k').innerHTML = svg(y + 22, s, '키 길이별 발급과 검증 결과');
+})();
+
+/* ── 3장: 시각 칸을 펼치면 ── */
+ask(3, 'split', '30초 · 55초 지난 토큰은 통과, 65초 · 90초 지난 토큰은 거절이었어요. 기본 허용 시간이 60초예요.');
+function timeSvg(v) {
+  const d = M.time[v];
+  const D0 = -24, D1 = 100, PX0 = 16, PX1 = 270, SLOT = 302;
+  const X = (t) => (t > D1 ? SLOT : PX0 + (t - D0) * (PX1 - PX0) / (D1 - D0));
+  const yP = 58, yF = 104;
+  let s = '';
+  /* 두 줄 */
+  s += L(PX0, yP, PX1, yP, 'jw-track') + L(PX0, yF, PX1, yF, 'jw-track');
+  s += L(SLOT - 12, yP, SLOT + 12, yP, 'jw-track') + L(SLOT - 12, yF, SLOT + 12, yF, 'jw-track');
+  s += T((PX1 + SLOT - 12) / 2, yP + 4, '≈', 'jw-m', 'middle') + T((PX1 + SLOT - 12) / 2, yF + 4, '≈', 'jw-m', 'middle');
+  s += T(PX1, yP - 8, '통과 ✓', 'jw-oktx', 'end');
+  s += T(PX0, yF + 26, '거절 ×', 'jw-badtx');
+  /* 기준선 · 문턱 */
+  s += L(X(0), 30, X(0), yF + 10, 'jw-ln');
+  s += T(X(0), yF + 42, d.line, 'jw-b', 'middle');
+  if (d.skew) {
+    s += L(X(d.skew), 30, X(d.skew), yF + 10, 'jw-bound');
+    s += T(X(d.skew), yF + 42, '+' + d.skew + '초', 'jw-b', 'middle');
+    s += L(X(0), 22, X(d.skew), 22, 'jw-ln');
+    s += T((X(0) + X(d.skew)) / 2, 16, '봐주는 ' + d.skew + '초', 'jw-b', 'middle');
+  } else {
+    s += T(X(0), 18, '허용 0 — 문턱 = ' + d.line, 'jw-b', 'middle');
+  }
+  const lab = (t) => (t < 0 ? '−' + (-t) : String(t));
+  /* exp 선 바로 양옆(−5 · 1)은 글자가 겹치지 않게 선 바깥쪽으로 붙여요 */
+  const near = (t) => Math.abs(t) < 10;
+  d.pass.forEach((t) => { s += T(X(t), yP + 5, '✓', 'jw-ok', 'middle') + (near(t) ? T(X(t) + (t <= 0 ? -5 : 5), yP - 10, lab(t), 'jw-m', t <= 0 ? 'end' : 'start') : T(X(t), yP - 10, lab(t), 'jw-m', 'middle')); });
+  d.fail.forEach((t) => { s += T(X(t), yF + 6, '×', 'jw-x', 'middle') + (near(t) ? T(X(t) + 5, yF + 24, lab(t), 'jw-m', 'start') : T(X(t), yF + 24, lab(t), 'jw-m', 'middle')); });
+  s += T(0, yF + 64, esc(d.axis), 'jw-m');
+  return svg(yF + 72, s, '시각 칸 — 통과와 거절의 경계');
+}
+segView('#s3', (v) => { $('v3').innerHTML = timeSvg(v); $('v3n').innerHTML = M.time[v].say; });
+Kit.knob('#kLife', { onChange: (v) => { $('kLifeOut').textContent = (Number(v) + 1) + '분'; } });
+
+/* ── 4장: 로그아웃 · 권한 내림 · 막을 목록 ── */
+ask(4, '200', '로그아웃 뒤에도 200이었어요. 권한을 내린 뒤에도 옛 토큰은 관리자 페이지를 열었어요. 토큰은 <code>exp</code>까지 살아요.');
+segView('#s4', (v) => {
+  const d = M.logout[v];
+  const r = rowsSvg({ rows: d.rows });
+  $('v4').innerHTML = svg(r.h, r.s, '로그아웃 전후 요청의 검문 줄');
+  $('v4n').innerHTML = d.say;
+});
+
+/* ── 5장: 헤더 / 쿠키 ── */
+ask(5, '200', '막지 않았어요. 쿠키에서 읽는 resolver를 넣자 CSRF 토큰 없는 POST가 200이었어요.');
+segView('#s5', (v) => {
+  const d = M.where[v];
+  const r = rowsSvg({ rows: d.rows, gates: ['찾기', '서명', 'CSRF'] });
+  $('v5').innerHTML = svg(r.h, r.s, '토큰을 읽는 자리에 따른 검문 줄');
+  $('v5n').innerHTML = d.say;
+});
+
+/* ── 표 ── */
+const table = (head, rows) => '<table><thead><tr>' + head.map((h) => '<th>' + h + '</th>').join('') +
+  '</tr></thead><tbody>' + rows.map((r) => '<tr>' + r.map((c) => '<td>' + c + '</td>').join('') + '</tr>').join('') + '</tbody></table>';
+$('rawTables').innerHTML =
+  '<p class="small">서명 (런북 ②, 서버 응답 · 디코더 예외)</p>' +
+  table(['토큰', '응답', '디코더'], [
+    ['원래 토큰', '<b class="ok">200</b>', '통과'],
+    ['role 고침', '<b class="bad">401</b>', 'Invalid signature'],
+    ['alg none', '<b class="bad">401</b>', 'Unsupported algorithm of none'],
+    ['다른 키', '<b class="bad">401</b>', 'Invalid signature'],
+  ]) +
+  '<p class="small">만료 · nbf (런북 ③, 기본 허용 60초)</p>' +
+  table(['토큰', '결과'], [
+    ['exp +5s · −1s · −30s · −55s', '<b class="ok">통과</b>'],
+    ['exp −65s · −90s · −3600s', '<b class="bad">Jwt expired</b>'],
+    ['nbf +30s · +55s', '<b class="ok">통과</b>'],
+    ['nbf +65s · +120s', '<b class="bad">Jwt used before</b>'],
+    ['iat +3600s', '<b class="ok">통과</b>'],
+    ['허용 0: exp +2s / −1s', '통과 / <b class="bad">거절</b>'],
+  ]) +
+  '<p class="small">로그아웃 · 쿠키 (런북 ④ · ⑤)</p>' +
+  table(['요청', '응답'], [
+    ['로그아웃 뒤 같은 토큰', '<b class="bad">200</b>'],
+    ['권한 내린 뒤 옛 토큰 /api/admin', '<b class="bad">200</b>'],
+    ['권한 내린 뒤 새 토큰 /api/admin', '403'],
+    ['막을 목록 켬, 로그아웃 뒤', '401'],
+    ['쿠키 resolver, CSRF 토큰 없는 POST', '<b class="bad">200</b>'],
+  ]);
+</script>
+</body>
+</html>
