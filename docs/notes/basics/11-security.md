@@ -628,4 +628,6 @@ Spring Boot의 기본값은 대체로 닫혀 있다. 구멍은 개발 중에 편
 
 다음: [Security 필터 체인 노트](../security-chain/concept.md)를 읽을 때 1-3의 그림을 옆에 둔다. 그 노트는 관문 ② · ③을 Spring이 어떻게 맡는지를 401 · 403 · CSRF 실험으로 보여 준다.
 
+검토 기록: [review-11.md](review-11.md)
+
 [기초 목차](README.md)
