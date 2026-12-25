@@ -1,0 +1,31 @@
+// ---------------------------------------------------------------------------
+// Java 포맷 규칙 — 레포 루트(demo)와 book-practice 가 함께 쓴다 (apply from)
+//   스타일: Palantir Java Format(4칸 공백 · 120자). 규칙은 포매터 버전이 정한다(설정 파일 없음).
+//   언제 도나:
+//     ./gradlew format          지금 바로 포맷 (= spotlessApply)
+//     compileJava 등 Java 컴파일 앞에 자동으로 (build · bootRun · test · *Lab 모두 컴파일을 거친다)
+//     CI(환경 변수 CI 가 있으면)는 고치지 않고 spotlessCheck 로 검사만 한다 → .github/workflows/format.yml
+//   검사만: ./gradlew spotlessCheck  (build 의 check 에도 들어 있다)
+//   포매터 버전을 올리면 줄바꿈이 조금 바뀔 수 있다. 올릴 땐 format 커밋을 따로 만든다.
+// ---------------------------------------------------------------------------
+spotless {
+	java {
+		target 'src/*/java/**/*.java'
+		palantirJavaFormat('2.103.0')
+		removeUnusedImports()
+		trimTrailingWhitespace()
+		endWithNewline()
+	}
+}
+
+tasks.register('format') {
+	group = 'formatting'
+	description = 'Java 소스를 레포 포맷 규칙(Palantir)으로 고친다 (= spotlessApply)'
+	dependsOn 'spotlessApply'
+}
+
+if (!providers.environmentVariable('CI').isPresent()) {
+	tasks.withType(JavaCompile).configureEach {
+		dependsOn 'spotlessApply'
+	}
+}
