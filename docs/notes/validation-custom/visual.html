@@ -1,0 +1,693 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>검증 규칙을 직접 만들 때 — @Constraint · null · 클래스 레벨 · 그룹 · 빈 주입</title>
+<link rel="stylesheet" href="../../visual-kit/kit.css">
+<style>
+  /* 이 페이지 고유: 요청 본문이 검문(제약)을 지나 응답이 되는 그림 (SVG, viewBox 폭 320 — 폰 그림 칸에 거의 1:1, 글자 12px 이상, SPEC 8-2) */
+  .vc-svg { display: block; width: 100%; height: auto; }
+  .vc-svg text { font-size: 12px; fill: var(--text); }
+  .vc-svg .vc-m { fill: var(--muted); }
+  .vc-svg .vc-b { font-weight: 700; }
+  .vc-svg .vc-mono { font-family: var(--mono); }
+  .vc-svg .vc-big { font-size: 20px; font-weight: 700; }
+  .vc-svg .vc-badtx { fill: var(--bad); font-weight: 700; }
+  .vc-svg .vc-oktx { fill: var(--ok); font-weight: 700; }
+  .vc-svg .vc-pass { fill: var(--c1); fill-opacity: .1; stroke: var(--c1); stroke-width: 1.5; }
+  .vc-svg .vc-cur { fill: var(--c1); fill-opacity: .24; stroke: var(--c1); stroke-width: 2.5; }
+  .vc-svg .vc-ok { fill: var(--ok); fill-opacity: .1; stroke: var(--ok); stroke-width: 1.5; }
+  .vc-svg .vc-viol { fill: var(--bad); fill-opacity: .08; stroke: var(--bad); stroke-width: 2; }
+  .vc-svg .vc-boom { fill: var(--bad); fill-opacity: .22; stroke: var(--bad); stroke-width: 2.5; }
+  .vc-svg .vc-idle { fill: none; stroke: var(--line); stroke-width: 1.5; }
+  .vc-svg .vc-map { fill: var(--surface-2); stroke: var(--line); stroke-width: 1.5; }
+  .vc-svg .vc-skip { fill: none; stroke: var(--quiet); stroke-width: 1.5; stroke-dasharray: 4 3; } /* 점선 · 빈 모양 = 안 봄 · 건너뜀 · 0건 (SPEC 7-1) */
+  .vc-svg .vc-band { fill: var(--surface-2); stroke: var(--line); stroke-width: 1; }
+  .vc-svg .vc-ln { fill: none; stroke-width: 2; }
+  .vc-svg .vc-ln.c1 { stroke: var(--c1); }
+  .vc-svg .vc-ln.bad { stroke: var(--bad); }
+  .vc-svg .vc-ln.base { stroke: var(--line); stroke-width: 1.5; }
+</style>
+</head>
+<body>
+<main>
+
+<header class="cover">
+  <h1>검증 규칙을<br>직접 만들 때</h1>
+  <p class="lede">휴대폰 번호 <code>@Phone</code>처럼 제약을 직접 만들면, 컴파일은 되는데 <b>조용히 통과</b>하거나 <b>검증 자체가 터지는</b> 곳이 생겨요. 어느 쪽인지는 붙인 코드만 봐서는 안 보여요. 요청 본문이 <b>검문 칸</b>(제약)을 지나 응답이 되는 그림 하나 위에서, 조건을 하나씩 바꿔 가며 봐요.</p>
+  <nav class="chips" data-auto></nav>
+  <p class="readtime" data-readtime></p>
+  <p class="small muted" id="envNote"></p>
+  <p class="small muted"><b>실무 노트</b>예요. 제약 어노테이션을 만들거나 리뷰할 때, "틀린 값이 그냥 들어와요" · "400이어야 하는데 500이에요"를 받았을 때 봐요. 부모는 <a href="../error-response/visual.html">예외가 HTTP 응답이 될 때 visual</a>이에요. 그 2 · 3장의 <code>@Valid</code> → advice → 400 길을 그대로 이어 써요.</p>
+</header>
+
+<!-- ═════════════ 무대 ═════════════ -->
+<h2 id="stage" data-short="그림 읽기"><span class="step">먼저</span>본문이 검문 칸을 지나는 길</h2>
+<p><b>제약</b>은 "이 값은 이래야 한다"는 규칙을 단 어노테이션이에요. <code>@NotBlank</code>도 제약이에요. 직접 만들 때는 둘을 써요. 어노테이션 <code>@Phone</code>과, 값을 실제로 보는 <b>검사기</b> <code>PhoneValidator</code>예요.</p>
+<pre>@Constraint(validatedBy =
+    PhoneValidator.class)
+@Target({FIELD, PARAMETER,
+         TYPE_USE})
+@Retention(RUNTIME)
+public @interface Phone {
+  String message()
+      default "{validation.phone}";
+  Class&lt;?&gt;[] groups() default {};
+  Class&lt;? extends Payload&gt;[] payload()
+      default {};
+}</pre>
+<p><code>message</code> · <code>groups</code> · <code>payload</code> 셋은 <b>필수 요소</b>예요. 검사기는 <code>isValid(값)</code>이 <code>true</code>면 통과예요. 이 글의 그림은 모두 아래 틀 하나예요.</p>
+<figure>
+  <div id="mapSvg"></div>
+  <figcaption><span class="tag fig">그림</span> 위에서 아래로 지나가는 순서예요. 길이 · 간격은 시간이 아니에요.</figcaption>
+</figure>
+<ul>
+  <li><b>요청 본문</b>이 <code>@RequestBody @Valid</code>로 들어오면 <b>검증기</b>(Hibernate Validator, Bean Validation의 구현체)가 제약마다 검사기를 불러요. 회색 띠 안의 칸 하나가 <b>제약 하나</b>예요.</li>
+  <li>위반이 0건이면 <b>컨트롤러</b>가 불려요. 1건 이상이면 컨트롤러는 불리지 않고, <b>advice</b>(<a href="../error-response/visual.html#advice">부모 3장</a>의 예외 처리기)가 위반을 <code>errors</code> 목록으로 옮겨 400을 써요.</li>
+  <li>검증기 자체가 예외를 던지면 두 칸을 모두 건너뛰고 서블릿 밖으로 나가요. 실험 advice에는 <code>Exception</code> 처리기가 없어서 Tomcat이 500을 정해요.</li>
+  <li>HTTP 없이 검증기를 직접 부른 실험은 맨 아래 칸에 <b>위반 건수</b>만 적고, 컨트롤러 · advice 칸은 옅게 둬요.</li>
+</ul>
+<figure>
+  <div id="keySvg"></div>
+  <figcaption><span class="tag fig">그림</span> 이 페이지의 기호예요. 모양의 뜻은 다른 노트의 그림과 같아요.</figcaption>
+</figure>
+
+<!-- ═════════════ 1장 ═════════════ -->
+<h2 id="define" data-short="필수 요소"><span class="step">1장</span>필수 요소를 빠뜨린 제약은 언제 터질까요?</h2>
+<p><code>@Phone</code>에서 <code>groups()</code> 한 줄만 지웠어요. 컴파일러는 아무 말도 하지 않아요. 이 제약을 쓰는 DTO를 받는 컨트롤러를 띄우고, <b>맞는 번호</b> <code>010-1234-5678</code>을 보내요.</p>
+<h3><span class="step">질문</span></h3>
+<p>어디서 처음 문제가 드러날까요?</p>
+<div class="choices" id="p1">
+  <button data-v="compile">컴파일 에러</button>
+  <button data-v="boot">앱 시작 실패</button>
+  <button data-v="first">그 DTO를 처음 검사할 때</button>
+  <button data-v="never">안 터져요 — 값이 맞으니까요</button>
+</div>
+<p class="readout" id="p1n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b1">▶ 보내 보기</button></p>
+<div class="reveal" id="r1">
+  <div class="kicker">POST /no-groups · 맞는 번호 · 두 번 <span class="tag real">실측 · 3회 같음</span></div>
+  <div class="big word"><span class="bad">ConstraintDefinitionException</span></div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>값을 보기도 전에</h3>
+<figure id="defFig">
+  <div id="defSvg"></div>
+  <figcaption><span class="tag real">실측</span> 런북 ① (4)의 요청 둘이에요. 앱 시작은 "성공"으로 찍혔어요.</figcaption>
+</figure>
+<pre class="err">ConstraintDefinitionException: HV000074: Broken$PhoneNoGroups contains Constraint annotation, but does not contain a groups parameter.</pre>
+<p><span class="mark">검증 실패가 아니라 검증기의 <b>설정 오류</b>예요.</span> 그래서 400이 아니라 500이고, 요청마다 다시 터졌어요. <code>message()</code> · <code>payload()</code>를 뺀 제약도 같은 HV000074에 낱말만 달랐어요 <span class="tag real">실측</span>.</p>
+<h3><span class="step">비교</span>타입이 안 맞을 때도 같은 길</h3>
+<p><code>PhoneValidator</code>는 <code>String</code>을 검사해요. 번호를 숫자로 받겠다고 <code>@Phone Long phone</code>을 썼어요.</p>
+<figure>
+  <div class="seg" id="s1">
+    <button data-v="groups" aria-pressed="true">groups() 없음</button>
+    <button data-v="long">@Phone Long</button>
+    <button data-v="longNull">@Phone Long · null</button>
+  </div>
+  <div id="cmpSvg"></div>
+  <p class="readout" id="cmpNote"></p>
+  <figcaption><span class="tag real">실측</span> 런북 ① · ②예요. <code>null</code>은 검증기를 직접 불러 쟀어요.</figcaption>
+</figure>
+<p>검증기는 값을 보기 전에 <b>타입에 맞는 검사기</b>부터 골라요. 못 고르면 <code>HV000030 No validator could be found</code>이고, 값이 <code>null</code>이어도 터져요.</p>
+<p class="small muted">실무에서는 — 실험 advice와 달리 <a href="../error-response/visual.html#advice">부모 3장</a>의 advice 전체라면 <code>Exception</code> 처리기가 받아 ProblemDetail 500이 될 거예요 <span class="tag est">추정</span>. HV000074 · HV000030은 <code>ConstraintViolationException</code>이 아니라서 400으로 바꾸는 처리기에는 안 걸려요. <a href="concept.md#2-1-필수-요소를-빠뜨리면">노트 2-1절</a> · <a href="concept.md#2-3-타입이-안-맞을-때--phone-long">2-3절</a> · <a href="runbook.md#-제약-하나--필수-요소--retention--define">런북 ①</a> · <a href="runbook.md#-타입이-안-맞을-때--type">②</a></p>
+
+<!-- ═════════════ 2장 ═════════════ -->
+<h2 id="retention" data-short="@Retention"><span class="step">2장</span><code>@Retention</code>을 빠뜨리면 몇 건일까요?</h2>
+<p>이번엔 1장과 반대쪽이에요. <code>@Retention(RUNTIME)</code> 한 줄만 뺀 <code>@PhoneNoRet</code>에 <b>틀린 값</b> <code>"abc"</code>를 넣고 검증기를 직접 불러요. <code>@Retention</code>을 안 쓰면 기본값은 <code>CLASS</code>이고, 실행 중에는 어노테이션이 보이지 않아요(<a href="../basics/12-annotations.md#3-보존-정책--어디까지-살아남나">기초 12 3절</a>).</p>
+<h3><span class="step">질문</span></h3>
+<p>위반은 몇 건일까요?</p>
+<div class="choices" id="p2">
+  <button data-v="1">1건 — 틀린 값이니까요</button>
+  <button data-v="0">0건</button>
+  <button data-v="ex">예외 — 1장처럼 설정 오류예요</button>
+</div>
+<p class="readout" id="p2n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b2">▶ 검사해 보기</button></p>
+<div class="reveal" id="r2">
+  <div class="kicker">FormNoRet("abc") · 검증기 직접 <span class="tag real">실측 · 3회 같음</span></div>
+  <div class="big">위반 <span class="bad" id="r2v"></span></div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>보이지 않는 검문 칸</h3>
+<figure>
+  <div class="seg" id="s2">
+    <button data-v="ok">정상 @Phone</button>
+    <button data-v="noRet" aria-pressed="true">@Retention 없음</button>
+    <button data-v="javax">javax @NotBlank</button>
+    <button data-v="nohv">검증기 jar 없음</button>
+  </div>
+  <div id="retSvg"></div>
+  <p class="readout" id="retNote"></p>
+  <figcaption><span class="tag real">실측</span> 런북 ① (1) · (3), ⑩ javax · nohv예요. 마지막만 서버를 띄워 HTTP로 보냈어요.</figcaption>
+</figure>
+<p><span class="mark">오류도 경고도 없이 0건이에요.</span> 검증기에게는 "제약이 없는 필드"예요. <code>import javax.validation…</code>이 남은 제약도, 구현체 jar가 아예 없는 앱도 똑같이 조용했어요. 마지막 경우는 <code>@Valid</code>가 붙은 요청이 <b>200으로 저장</b>됐어요.</p>
+<p>조용한 쪽은 터지지 않으니 <b>위반을 단언하는 테스트</b> 말고는 찾을 길이 없어요. 제약을 만들면 틀린 값 하나로 위반 1건을 확인하는 테스트를 같이 둬요.</p>
+<p class="small muted">실무에서는 — 새 <code>@interface</code>를 리뷰할 때 "<code>@Retention(RUNTIME)</code>이 있나요? 필수 요소 셋이 있나요? 틀린 값으로 위반 1건을 확인하는 테스트가 있나요?"를 물어요. <a href="concept.md#2-2-retention을-빠뜨리면">노트 2-2절</a> · <a href="concept.md#11-1-javax-어노테이션--jakarta-검증기">11-1절</a> · <a href="concept.md#12-1-검증이-안-먹을-때-보는-순서">12-1 보는 순서</a></p>
+
+<!-- ═════════════ 3장 ═════════════ -->
+<h2 id="nulls" data-short="null과 &quot;&quot;"><span class="step">3장</span>검사기는 null을 어떻게 봐야 할까요?</h2>
+<p><code>PhoneValidator</code>는 값이 <code>null</code>이면 <code>true</code>(통과)를 돌려줘요. 일부러예요.</p>
+<pre>if (value == null) return true;
+return pattern.matcher(value)
+              .matches();</pre>
+<p>그러면 "필수 입력"은 누가 잡을까요? 다른 제약과 <b>나눠 맡아요</b>. 선택 입력은 <code>@Phone</code>만, 필수 입력은 <code>@NotBlank @Phone</code>을 붙여요.</p>
+<h3><span class="step">질문</span></h3>
+<p><code>@NotBlank @Phone</code> 필드에 빈 문자열 <code>""</code>을 넣으면 위반은 몇 건일까요?</p>
+<div class="choices" id="p3">
+  <button data-v="1">1건</button>
+  <button data-v="2">2건</button>
+  <button data-v="0">0건</button>
+</div>
+<p class="readout" id="p3n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b3">▶ 검사해 보기</button></p>
+<div class="reveal" id="r3">
+  <div class="kicker">Required("") · 검증기 직접 <span class="tag real">실측 · 3회 같음</span></div>
+  <div class="big">위반 <span class="bad" id="r3v"></span></div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>칸 둘이 나눠 맡아요</h3>
+<figure>
+  <div class="seg" id="s3">
+    <button data-v="optNull">@Phone · null</button>
+    <button data-v="optEmpty">@Phone · ""</button>
+    <button data-v="reqNull">@NotBlank @Phone · null</button>
+    <button data-v="reqEmpty" aria-pressed="true">@NotBlank @Phone · ""</button>
+    <button data-v="builtEmpty">내장 셋 · ""</button>
+  </div>
+  <div id="nullSvg"></div>
+  <p class="readout" id="nullNote"></p>
+  <figcaption><span class="tag real">실측</span> 런북 ③이에요. 내장 셋은 <code>@Size(min=2)</code> · <code>@Pattern</code> · <code>@Email</code>이에요.</figcaption>
+</figure>
+<p><span class="mark">값의 모양을 보는 내장 제약(잰 셋)도 <code>null</code>은 통과시켰어요.</span> 이 관례를 따르면 <code>@Phone</code> 하나를 선택 입력과 필수 입력에 같이 써요. <code>null</code>에서 <code>false</code>를 돌려주면 선택 입력에는 못 써요.</p>
+<p><code>""</code>은 제약마다 달랐어요. <code>@Email</code>은 통과, <code>@Size(min=2)</code> · <code>@Pattern</code> · <code>@Phone</code>은 위반이었어요. 그래서 <code>@NotBlank @Phone</code>에 <code>""</code>이면 같은 필드에 문구가 두 번 나가요. 한 건만 원하면 검사기가 <code>""</code>도 <code>true</code>로 넘겨요.</p>
+<p class="small muted">실무에서는 — 검사기의 <code>isValid</code>를 리뷰할 때 "<code>null</code>이면 <code>true</code>인가요? <code>""</code>은 누가 잡나요?"를 물어요. <a href="concept.md#3-null은-통과시킨다--notblank와-나눠-맡기">노트 3절</a> · <a href="runbook.md#-null과---nulls">런북 ③</a></p>
+
+<!-- ═════════════ 4장 ═════════════ -->
+<h2 id="classlevel" data-short="클래스 레벨"><span class="step">4장</span>필드 둘을 같이 보는 제약, 위반은 어디에 남을까요?</h2>
+<p>"비밀번호 확인이 같은가"는 필드 하나만 봐서는 몰라요. 그래서 제약 <code>@PasswordMatch</code>를 <b>클래스</b>에 붙이고, 검사기가 DTO 전체를 받아요. 같은 검사를 세 가지로 구현했어요.</p>
+<pre>// A: return false 만
+// B: ① ② ③ 모두
+// C: ① 없이 ② ③
+// ① 클래스의 기본 위반을 끈다
+ctx.disableDefaultConstraintViolation();
+ctx.buildConstraintViolationWithTemplate(
+  ctx.getDefaultConstraintMessageTemplate())
+   // ② 위반을 이 필드에 단다
+   .addPropertyNode("passwordConfirm")
+   // ③ 등록
+   .addConstraintViolation();
+return false;</pre>
+<p>응답의 <code>errors</code>는 <a href="../error-response/visual.html#advice">부모 3장</a>과 같은 advice가 만들어요. 그 advice는 <code>getFieldErrors()</code>, 곧 <b>필드에 붙은 오류만</b> 옮겨요.</p>
+<h3><span class="step">질문</span></h3>
+<p><code>password="secret1"</code> · <code>passwordConfirm="secret2"</code>를 A(<code>return false</code>만)로 받는 <code>/join-a</code>에 보내요. 응답의 <code>errors</code>에는 무엇이 있을까요?</p>
+<div class="choices" id="p4">
+  <button data-v="pc">passwordConfirm 하나</button>
+  <button data-v="empty">빈 목록 []</button>
+  <button data-v="500">응답이 500이라 errors가 없어요</button>
+</div>
+<p class="readout" id="p4n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b4">▶ 보내 보기</button></p>
+<div class="reveal" id="r4">
+  <div class="kicker">POST /join-a · 400 응답의 errors <span class="tag real">실측 · 3회 같음</span></div>
+  <div class="big"><span class="bad">[ ]</span></div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>같은 400, 다른 errors</h3>
+<figure>
+  <div class="seg" id="s4">
+    <button data-v="A" aria-pressed="true">A · return false</button>
+    <button data-v="B">B · ① ② ③</button>
+    <button data-v="C">C · ① 없이</button>
+  </div>
+  <div id="clsSvg"></div>
+  <p class="readout" id="clsNote"></p>
+  <figcaption><span class="tag real">실측</span> 런북 ④ (2)예요. 셋 다 <code>MethodArgumentNotValidException</code>이었어요.</figcaption>
+</figure>
+<p>경로가 빈 위반은 Spring에서 필드 오류가 아니라 <b>전역 오류</b>(<code>ObjectError</code>, 객체 전체에 대한 오류)가 돼요. advice가 그걸 버려서 클라이언트는 <span class="mark">"400인데 무엇이 틀렸는지 없음"</span>을 받아요. B가 기본 모양이에요. C는 응답만 보면 B와 같지만 전역 오류가 하나 숨어 있어서, advice가 전역 오류도 옮기게 고치는 날 같은 문구가 두 번 나와요.</p>
+<p class="small muted">실무에서는 — 클래스 레벨 제약을 보면 "위반을 필드에 다나요(<code>disable…</code> + <code>addPropertyNode</code>)? advice가 전역 오류를 버리지 않나요?"를 물어요. 둘 다 안 고치면 A가 돼요. <a href="concept.md#4-필드-둘을-같이-보는-규칙--클래스-레벨-제약">노트 4절</a> · <a href="runbook.md#-클래스-레벨-제약--classlevel">런북 ④</a></p>
+
+<!-- ═════════════ 5장 ═════════════ -->
+<h2 id="groups" data-short="검증 그룹"><span class="step">5장</span>등록 그룹을 주면 나머지 제약도 돌까요?</h2>
+<p>등록에서는 <code>id</code>가 없어야 하고, 수정에서는 있어야 해요. 같은 DTO에 <b>검증 그룹</b>(제약을 골라 켜는 이름표)을 달고, 컨트롤러에서 <code>@Valid</code> 대신 <code>@Validated(그룹)</code>으로 받아요.</p>
+<pre>interface OnCreate {}  // Default 상속 없음
+
+record PostReq(
+  @Null(groups = OnCreate.class)
+  @NotNull(groups = OnUpdate.class)
+  Long id,
+  @NotBlank @Size(max = 100)
+  String title) {} // groups 생략
+
+@PostMapping("/posts")
+create(@RequestBody
+  @Validated(OnCreate.class) PostReq p)</pre>
+<h3><span class="step">질문</span></h3>
+<p><code>{"id":null,"title":""}</code>을 <code>/posts</code>에 보내요. 제목이 비었어요. 상태는요?</p>
+<div class="choices" id="p5">
+  <button data-v="400">400 — @NotBlank에 걸려요</button>
+  <button data-v="200">200</button>
+  <button data-v="500">500</button>
+</div>
+<p class="readout" id="p5n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b5">▶ 보내 보기</button></p>
+<div class="reveal" id="r5">
+  <div class="kicker">POST /posts · @Validated(OnCreate.class) <span class="tag real">실측 · 3회 같음</span></div>
+  <div class="big"><span class="bad" id="r5v"></span></div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>그룹에 없는 칸은 돌지 않아요</h3>
+<figure>
+  <div class="seg" id="s5">
+    <button data-v="posts" aria-pressed="true">OnCreate</button>
+    <button data-v="postsD">OnCreateD extends Default</button>
+  </div>
+  <div id="grpSvg"></div>
+  <p class="readout" id="grpNote"></p>
+  <figcaption><span class="tag real">실측</span> 런북 ⑤ (4)예요. <code>@Size(max = 100)</code> 칸은 그림에서 뺐어요.</figcaption>
+</figure>
+<p>그룹을 주면 <b>그 그룹의 제약만</b> 돌아요. <code>groups</code>를 안 쓴 <code>@NotBlank</code>는 <code>Default</code> 그룹이라 빠져요. <span class="mark">경고도 없이 빈 제목이 저장됐어요.</span> 그룹이 <code>Default</code>를 상속하게 하거나(<code>OnCreateD</code>), <code>@Validated({OnCreate.class, Default.class})</code>로 둘 다 적어요. 검증기를 직접 불러 둘 다 적으면 위반 1건이었어요 <span class="tag real">실측</span>.</p>
+<p class="small muted">실무에서는 — <code>@Validated(그룹)</code>을 보면 "그룹이 <code>Default</code>를 상속하나요? 그룹 없는 제약이 빠지지 않나요?"를 물어요. <a href="concept.md#5-1-그룹이-default를-상속하지-않으면">노트 5-1절</a> · <a href="runbook.md#-검증-그룹--합성-제약--groups--compose">런북 ⑤</a></p>
+
+<!-- ═════════════ 6장 ═════════════ -->
+<h2 id="inject" data-short="검사기 속 빈"><span class="step">6장</span>검사기 안의 <code>@Autowired</code>는 누가 채울까요?</h2>
+<p>"이미 가입한 이메일인가"는 저장소에 물어야 해요. 검사기에 <code>@Autowired</code>를 달았어요. 저장소는 <code>kim@example.com</code> 하나만 가진 흉내예요.</p>
+<pre>class UniqueEmailValidator
+  implements ConstraintValidator
+    &lt;UniqueEmail, String&gt; {
+  @Autowired MemberRepo repo;
+  // 검사기 클래스에 @Component 는 없어요
+  public boolean isValid(
+      String email, …) {
+    return email == null
+        || !repo.exists(email);
+  }
+}</pre>
+<p>같은 DTO를 Boot 컨텍스트의 <code>Validator</code> 빈으로도 검사하고, Spring 없는 단위 테스트에서 흔히 쓰는 <code>Validation.buildDefaultValidatorFactory()</code>로 직접 만든 검증기로도 검사했어요.</p>
+<h3><span class="step">질문</span></h3>
+<p>직접 만든 검증기로 <code>lee@example.com</code>을 검사하면요?</p>
+<div class="choices" id="p6">
+  <button data-v="ok">위반 0건 — 없는 이메일이니까요</button>
+  <button data-v="npe">예외</button>
+  <button data-v="skip">검사기가 안 불려요</button>
+</div>
+<p class="readout" id="p6n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b6">▶ 검사해 보기</button></p>
+<div class="reveal" id="r6">
+  <div class="kicker">buildDefaultValidatorFactory() · JoinForm("lee@example.com") <span class="tag real">실측 · 3회 같음</span></div>
+  <div class="big word"><span class="bad">NullPointerException</span></div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>검사기를 만드는 쪽이 셋</h3>
+<figure>
+  <div class="seg" id="s6">
+    <button data-v="spring">Spring Validator 빈</button>
+    <button data-v="direct" aria-pressed="true">직접 만든 검증기</button>
+    <button data-v="jpa">JPA 저장 직전</button>
+  </div>
+  <div id="injSvg"></div>
+  <p class="readout" id="injNote"></p>
+  <figcaption><span class="tag real">실측</span> 런북 ⑦ (1) · (2), ⑩ jpa (3)이에요. 셋 다 HTTP 없이 불렀어요.</figcaption>
+</figure>
+<pre class="err">ValidationException: HV000028: Unexpected exception during isValid call.
+  원인 NullPointerException: Cannot invoke "Inject$MemberRepo.exists(String)" because "this.repo" is null</pre>
+<p><span class="mark">주입은 검사기를 <b>Spring이 만들 때만</b> 돼요.</span> Boot의 <code>LocalValidatorFactoryBean</code>은 Spring의 빈 공장으로 검사기를 만들어 <code>@Autowired</code>를 채워요. 검사기는 빈으로 등록되지 않았어요(빈 0개). 직접 만든 검증기는 <code>new</code>만 해서 <code>repo</code>가 비어 있어요. JPA가 저장 직전에 하는 검사도 같은 NPE였어요.</p>
+<p>그래서 빈을 쓰는 제약은 요청 DTO에만 둬요. 검사기 자체는 <code>new</code>로 만들고 가짜 저장소를 넣어 <code>isValid</code>를 직접 부르는 테스트가 가장 가벼워요. DB를 보는 검사기는 "친절한 400 문구"용이고, 같은 이메일을 최종으로 막는 것은 DB의 유일 제약이에요.</p>
+<p class="small muted">실무에서는 — 검사기 안의 <code>@Autowired</code> · DB 조회를 보면 "엔티티에도 붙었나요? 수정 DTO에도 붙었나요? DB에 유일 제약이 있나요?"를 물어요. 생성자 주입 검사기는 직접 만든 검증기에서 <code>HV000064</code>였어요 <span class="tag real">실측</span>. <a href="concept.md#7-검사기-안에서-빈을-쓰면">노트 7절</a> · <a href="concept.md#11-2-jpa-저장-직전에도-검사한다">11-2절</a> · <a href="runbook.md#-검사기-안의-빈--inject">런북 ⑦</a></p>
+
+<!-- ═════════════ 정리 ═════════════ -->
+<h2 id="wrap" data-short="정리"><span class="step">정리</span>세 줄로</h2>
+<ul class="take">
+  <li><b>검증이 실패하는 길은 둘이에요.</b> 검증기 설정 오류(필수 요소 · 타입)는 처음 검사할 때마다 500, 제약이 안 보이거나 안 도는 경우(<code>@Retention</code> · javax · 그룹)는 경고 없이 통과예요.</li>
+  <li><b>내 제약의 관례는 셋이에요.</b> <code>null</code>은 통과시키고, 클래스 레벨 위반은 필드에 달고, 검사기에는 요청 값을 담지 않아요.</li>
+  <li><b>누가 검사기를 만드느냐에 따라 결과가 달라요.</b> <code>@Autowired</code>는 Spring의 검증기에서만 채워지고, 직접 만든 검증기 · JPA 저장 직전에는 NPE예요.</li>
+</ul>
+<p>장으로 다루지 않은 실험도 같은 그림의 어느 칸에서 갈리는지로 읽어요.</p>
+<table>
+  <thead><tr><th>장면</th><th>결과</th><th>갈린 곳</th></tr></thead>
+  <tbody id="moreRows"></tbody>
+</table>
+<p>검증이 안 먹을 때 위에서부터 보는 순서와 PR 질문 전체는 <a href="concept.md#12-검증이-안-먹을-때--할-수-있다--pr에서-물어볼-것">노트 12절</a>에 있어요.</p>
+<details><summary>실측 원본</summary>
+  <p class="small">시나리오마다 3번 돌려 출력이 바이트 단위로 같았어요(런북 머리말). 순서가 없는 위반 목록은 정렬해 찍었어요.</p>
+  <div id="rawTables"></div>
+</details>
+<details><summary>그림이 보여 주는 것과 안 보여 주는 것</summary>
+  <ul>
+    <li>이 페이지에는 시뮬레이션 모형이 없어요. 그림은 <b>본문이 어느 칸에서 어떻게 갈렸는지</b>만 보여 줘요. 칸의 크기 · 간격은 시간이 아니에요.</li>
+    <li>칸 안의 통과 · 위반 · 예외 · 건너뜀과 응답의 상태 · <code>errors</code>는 실험 출력 그대로예요. 검증기가 "값을 보기 전에 검사기를 고른다"는 순서는 출력(<code>null</code>에도 HV000030)과 노트의 설명으로 그렸어요.</li>
+    <li>HTTP 실험의 advice는 <a href="../error-response/visual.html#advice">부모 3장</a> advice 중 <code>errors</code>를 만드는 부분만 같고 <code>Exception</code> 처리기가 없어요. 그래서 1장의 500은 Boot 기본 <code>/error</code> JSON이에요. 부모 advice 전체였다면 ProblemDetail 500이 될 것이라는 말은 예외 계층을 보고 한 추론이에요.</li>
+    <li>2 · 3 · 6장의 대부분은 HTTP 없이 검증기를 직접 불렀어요. 그림의 컨트롤러 · advice 칸이 옅은 장면은 HTTP 상태를 재지 않은 것이에요.</li>
+    <li>확인하지 못한 것 — DB 조회 검사기를 동시 요청 둘이 같이 통과하는 장면, 검사기 필드의 상태가 섞이는 장면, 다른 버전(Hibernate Validator 8.0.3 · Spring 6.2.19 하나), <code>-parameters</code> 없이 컴파일한 경로, <code>@WebMvcTest</code> · <code>@MockitoBean</code>.</li>
+  </ul>
+</details>
+<details><summary>출처</summary>
+  <ul>
+    <li>모든 숫자 · 출력: <a href="concept.md">concept.md</a>와 <a href="runbook.md">runbook.md</a>의 원본 출력이에요. 실험 코드는 레포의 <code>src/valid</code>예요.</li>
+    <li>예외 계층(HV000074 · HV000030 · HV000151이 <code>ValidationException</code>의 자식): runbook ① 끝의 jakarta.validation-api 3.0.2 javap 기록이에요.</li>
+    <li>"부모 advice 전체라면 ProblemDetail 500", "JPA의 <code>ConstraintViolationException</code>이 400" 두 문장은 runbook이 추론이라고 적은 것이에요.</li>
+  </ul>
+</details>
+<div class="links"><a class="chip" href="concept.md">노트 본문</a><a class="chip" href="runbook.md">런북 · 원본 출력</a><a class="chip" href="../error-response/visual.html">이전 — 예외가 HTTP 응답이 될 때</a></div>
+
+</main>
+<script src="../../visual-kit/kit.js"></script>
+<script>
+'use strict';
+/* 실측 값은 여기 한곳에 — concept.md · runbook.md 와 같은 값 (SPEC 6절) */
+const M = {
+  env: 'JDK 21.0.10 · Spring Boot 3.5.15 · Spring 6.2.19 · Hibernate Validator 8.0.3.Final(Jakarta Validation API 3.0.2) · Hibernate ORM 6.6.53 · 2026-12-25 · 시나리오마다 3번 돌려 출력이 같았어요 · 로캘은 Locale.ENGLISH로 고정',
+  /* runbook ① define */
+  define: { validPhone: 0, invalidPhone: 1, code: 'HV000074', http: [500, 500] },
+  /* runbook ② type */
+  type: { code: 'HV000030', http: 500 },
+  /* runbook ① (3) · ⑩ javax · ⑩ nohv */
+  ret: { noRet: 0, ok: 1, javax: 1, nohv: 200 },
+  /* runbook ③ nulls — 위반 건수 */
+  nulls: { optNull: 0, optEmpty: 1, reqNull: 1, reqEmpty: 2, reqAbc: 1, builtNull: 0, builtEmpty: 2 },
+  /* runbook ④ classlevel — 위반 · getFieldErrors · getGlobalErrors · 상태 */
+  cls: {
+    A: { viol: 1, field: 0, global: 1, status: 400, errors: '[]' },
+    B: { viol: 1, field: 1, global: 0, status: 400, errors: '[passwordConfirm]' },
+    C: { viol: 2, field: 1, global: 1, status: 400, errors: '[passwordConfirm]' },
+  },
+  /* runbook ⑤ groups */
+  groups: { posts: 200, postsD: 400, direct: { def: 1, onCreate: 0, both: 1 } },
+  /* runbook ⑦ inject · ⑩ jpa (3) */
+  inject: { springViol: 1, beans: 0, instances: 1, jpaRows: 0 },
+  /* 정리 표 — runbook ⑤ compose · ⑥ · ⑧ · ⑨ · ⑩ */
+  compose: { single: 1, each: 3 },
+  share: { once: 3, threads: 8, more: 1000, after: 3, factory2: 6 },
+  nested: { count: 4, fixed: 6 },
+  list: { status: 400 },
+};
+
+const $ = (id) => document.getElementById(id);
+$('envNote').textContent = M.env;
+const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const n건 = (n) => n + '건';
+
+/* ── 무대: 요청 본문 → 검문 띠(제약 칸) → 컨트롤러 | advice → 응답 (viewBox 폭 320) ── */
+const VW = 320, H = 300;
+const Y = { req: 22, band: 66, gate: 92, row: 170, out: 220 };
+const T = (x, y, s, cls = '', a = '') => `<text x="${x}" y="${y}"${a ? ` text-anchor="${a}"` : ''}${cls ? ` class="${cls}"` : ''}>${s}</text>`;
+const P = (d, cls) => `<path d="${d}" class="vc-ln ${cls}"/>`;
+const R = (x, y, w, h, cls) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="6" class="${cls}"/>`;
+const faint = (st) => st === 'idle' || st === 'skip';
+/* 칸 결과 글자: 모양과 글자를 같이 (SPEC 7절 — 색만으로 구분하지 않음) */
+const RES = { ok: ['✓ 통과', 'vc-oktx'], viol: ['× 위반', 'vc-badtx'], boom: ['× 예외', 'vc-badtx'], skip: ['안 봄', 'vc-m'], idle: ['', 'vc-m'], map: ['', 'vc-m'] };
+const GCLS = { ok: 'vc-ok', viol: 'vc-viol', boom: 'vc-boom', skip: 'vc-skip', idle: 'vc-idle', map: 'vc-map' };
+const BCLS = { pass: 'vc-pass', cur: 'vc-cur', idle: 'vc-idle', skip: 'vc-skip', map: 'vc-map', bad: 'vc-viol' };
+
+function stage(o) {
+  let s = `<svg class="vc-svg" viewBox="0 0 ${VW} ${H}" role="img" aria-label="${esc(o.label || (o.req || '') + ' — 본문이 검문 칸을 지나는 길')}">`;
+  /* 요청 */
+  s += T(2, 14, esc(o.req || '요청'), 'vc-b');
+  s += R(0, Y.req, VW, 30, BCLS[o.reqSt || 'pass']);
+  s += T(10, Y.req + 20, esc(o.body || ''), 'vc-mono' + (faint(o.reqSt) ? ' vc-m' : ''));
+  s += P(`M160 ${Y.req + 30}V${Y.band}`, o.reqSt === 'idle' ? 'base' : 'c1');
+  /* 검문 띠 */
+  s += `<rect x="0" y="${Y.band}" width="${VW}" height="94" rx="8" class="vc-band"/>`;
+  s += T(10, Y.band + 18, esc(o.bandLabel || '@Valid — 검증기가 제약마다 검사기를 불러요'), 'vc-m');
+  if (o.count != null) s += T(VW - 10, Y.band + 18, esc(o.count), o.countTone === 'bad' ? 'vc-badtx' : 'vc-b', 'end');
+  const gates = o.gates || [];
+  const gw = gates.length ? (VW - 20 - (gates.length - 1) * 8) / gates.length : 0;
+  gates.forEach((g, i) => {
+    const x = 10 + i * (gw + 8), cx = x + gw / 2;
+    s += R(x, Y.gate, gw, 58, GCLS[g.st]);
+    const tc = faint(g.st) ? 'vc-m' : '';
+    s += T(cx, Y.gate + 17, esc(g.name), (tc || 'vc-b'), 'middle');
+    if (g.sub) s += T(cx, Y.gate + 33, esc(g.sub), 'vc-m', 'middle');
+    const [rt, rc] = RES[g.st];
+    const res = g.res != null ? g.res : rt;
+    if (res) s += T(cx, Y.gate + 50, esc(res), RES[g.st][1], 'middle');
+  });
+  /* 컨트롤러 | advice */
+  const ctrl = o.ctrl || 'idle', adv = o.adv || 'idle';
+  const bandBot = Y.band + 94;
+  if (o.boom) {
+    s += P(`M160 ${bandBot}V${Y.out}`, 'bad');
+  } else {
+    s += P(`M80 ${bandBot}V${Y.row}`, ctrl === 'cur' ? 'c1' : 'base');
+    s += P(`M240 ${bandBot}V${Y.row}`, adv === 'cur' ? 'c1' : 'base');
+  }
+  s += R(0, Y.row, 152, 38, BCLS[ctrl]);
+  s += R(168, Y.row, 152, 38, BCLS[adv]);
+  s += T(76, Y.row + 16, '컨트롤러', faint(ctrl) ? 'vc-m' : 'vc-b', 'middle');
+  s += T(244, Y.row + 16, 'advice', faint(adv) ? 'vc-m' : 'vc-b', 'middle');
+  s += T(76, Y.row + 31, esc(o.ctrlNote || (ctrl === 'skip' ? '불리지 않음' : '')), 'vc-m', 'middle');
+  s += T(244, Y.row + 31, esc(o.advNote || (adv === 'skip' ? '지나지 않음' : '')), 'vc-m', 'middle');
+  if (!o.boom) {
+    s += P(`M80 ${Y.row + 38}V${Y.out}`, ctrl === 'cur' ? 'c1' : 'base');
+    s += P(`M240 ${Y.row + 38}V${Y.out}`, adv === 'cur' ? 'c1' : 'base');
+  }
+  /* 응답 */
+  s += `<rect x="0" y="${Y.out}" width="${VW}" height="${H - Y.out - 2}" rx="8" class="vc-band"/>`;
+  const out = o.out;
+  if (!out) {
+    s += T(12, Y.out + 30, esc(o.outEmpty || '응답 — 아직 없음'), 'vc-m');
+  } else {
+    s += T(12, Y.out + 28, esc(out.big), 'vc-big' + (out.tone === 'bad' ? ' vc-badtx' : ''));
+    if (out.tag) s += T(VW - 10, Y.out + 26, esc(out.tag), 'vc-m', 'end');
+    if (out.l1) s += T(12, Y.out + 50, esc(out.l1), out.mono1 ? 'vc-mono' : '');
+    if (out.l2) s += T(12, Y.out + 68, esc(out.l2), 'vc-m');
+  }
+  return s + '</svg>';
+}
+const draw = (id, o) => { $(id).innerHTML = stage(o); };
+/* HTTP 없이 검증기를 직접 부른 장면의 공통 부분 */
+const DIRECT = { ctrl: 'idle', adv: 'idle', ctrlNote: 'HTTP 없이 잼', advNote: 'HTTP 없이 잼' };
+const direct = (o) => Object.assign({}, DIRECT, o);
+
+/* 무대 지도 */
+draw('mapSvg', {
+  req: '요청 — POST /join', body: '본문 {"phone": …}', reqSt: 'map',
+  bandLabel: '@Valid — 검증기 (회색 띠)', count: '위반 n건',
+  gates: [{ name: '@NotBlank', sub: '제약 하나', st: 'map' }, { name: '@Phone', sub: 'PhoneValidator', st: 'map' }],
+  ctrl: 'map', adv: 'map', ctrlNote: '위반 0건이면', advNote: '위반이 있으면 errors',
+  outEmpty: '응답 — 상태 · errors (직접 검사면 위반 건수)',
+  label: '그림 지도. 위에서 요청 본문, 검증기 띠 안의 제약 칸, 컨트롤러와 advice, 맨 아래 응답',
+});
+
+/* 기호 */
+(function key() {
+  const rows = [
+    ['vc-pass', '', '본문이 지나간 자리'],
+    ['vc-ok', '✓', '그 제약을 통과'],
+    ['vc-viol', '×', '위반 — 검증이 할 일을 함'],
+    ['vc-boom', '×', '검증 자체가 예외로 터짐'],
+    ['vc-skip', '', '안 봄 · 건너뜀 · 0건 (점선 빈 칸)'],
+    ['vc-idle', '', '이 장면의 주인공이 아님 (옅음)'],
+    ['vc-cur', '', '응답을 정한 칸'],
+  ];
+  let s = `<svg class="vc-svg" viewBox="0 0 ${VW} ${rows.length * 26 + 30}" role="img" aria-label="그림 기호 설명">`;
+  rows.forEach(([c, m, t], i) => {
+    const y = i * 26 + 2;
+    s += R(2, y, 40, 20, c);
+    if (m) s += T(22, y + 15, m, m === '✓' ? 'vc-oktx' : 'vc-badtx', 'middle');
+    s += T(52, y + 15, esc(t));
+  });
+  const y = rows.length * 26 + 2;
+  s += P(`M2 ${y + 12}H42`, 'bad') + T(52, y + 16, '예외가 서블릿 밖으로 (빨간 선)');
+  $('keySvg').innerHTML = s + '</svg>';
+})();
+
+/* ── 1장: 필수 요소 ── */
+const PHONE_OK = '{"phone":"010-1234-5678"}';
+const DEF_STEPS = [
+  { t: '컴파일도, 앱 시작도 성공해요. groups()가 없다는 말은 아무도 하지 않아요',
+    o: { req: '컴파일 · 앱 시작', body: PHONE_OK, reqSt: 'idle', gates: [{ name: '@Phone', sub: 'groups() 없음', st: 'idle' }], outEmpty: '앱 시작: 성공 — 응답은 아직 없음' } },
+  { t: 'POST /no-groups에 맞는 번호를 보내요',
+    o: { req: 'POST /no-groups', body: PHONE_OK, reqSt: 'cur', gates: [{ name: '@Phone', sub: 'groups() 없음', st: 'idle' }] } },
+  { t: '검증기가 @Phone의 정의를 읽다가 HV000074를 던져요. 값은 보지도 않았어요',
+    o: { req: 'POST /no-groups', body: PHONE_OK, gates: [{ name: '@Phone', sub: 'groups() 없음', st: 'boom', res: '× HV000074' }] } },
+  { t: '실험 advice에는 이 예외를 받는 처리기가 없어요. Tomcat이 ERROR를 찍고 500이에요',
+    o: { req: 'POST /no-groups', body: PHONE_OK, boom: true, ctrl: 'skip', adv: 'skip', gates: [{ name: '@Phone', sub: 'groups() 없음', st: 'boom', res: '× HV000074' }],
+      out: { big: String(M.define.http[0]), tone: 'bad', tag: '첫 요청', l1: '/error JSON — 예외 메시지 없음', l2: '메시지는 Tomcat ERROR 로그에만' } } },
+  { t: '같은 요청을 한 번 더 보내도 또 500이에요. 처음 한 번만 터지는 게 아니에요',
+    o: { req: 'POST /no-groups · 두 번째', body: PHONE_OK, boom: true, ctrl: 'skip', adv: 'skip', gates: [{ name: '@Phone', sub: 'groups() 없음', st: 'boom', res: '× HV000074' }],
+      out: { big: String(M.define.http[1]), tone: 'bad', tag: '두 번째 요청', l1: '/error JSON — 예외 메시지 없음', l2: '요청마다 다시 터져요' } } },
+];
+new Kit.Stepper('#defFig', { steps: DEF_STEPS.map((x) => x.t), auto: 2200, onStep(i) { draw('defSvg', DEF_STEPS[i].o); } });
+draw('defSvg', DEF_STEPS[0].o);
+const q1 = Kit.predict('#p1', { answer: 'first', note: '#p1n', picked: '좋아요. 보내 봐요.' });
+$('b1').addEventListener('click', () => q1.reveal('#r1',
+  `컴파일도 앱 시작도 됐어요. 맞는 값을 보낸 요청 두 번이 모두 ${M.define.http[0]}이었어요. 아래 장면을 넘겨 보면 어디서 터졌는지 보여요.`));
+
+const CMP = {
+  groups: { o: DEF_STEPS[3].o, note: `맞는 번호인데 <b>${M.define.http[0]}</b>이에요. 검증기를 직접 불러도 <code>message()</code> · <code>groups()</code> · <code>payload()</code>를 뺀 셋 모두 첫 검사에서 ${M.define.code}였어요.` },
+  long: { o: { req: 'POST /type', body: '{"phone":1012345678}', boom: true, ctrl: 'skip', adv: 'skip',
+      gates: [{ name: '@Phone Long', sub: '검사기는 String용', st: 'boom', res: '× ' + M.type.code }],
+      out: { big: String(M.type.http), tone: 'bad', l1: '/error JSON — 예외 메시지 없음', l2: 'No validator could be found … Long' } },
+    note: `숫자를 보내면 <b>${M.type.http}</b>이에요. <code>Long</code>을 검사할 검사기가 없어서 ${M.type.code}를 던졌어요.` },
+  longNull: { o: direct({ req: '검증기 직접 — FormLong(null)', body: 'phone = null',
+      gates: [{ name: '@Phone Long', sub: '값은 null', st: 'boom', res: '× ' + M.type.code }],
+      out: { big: '예외', tone: 'bad', tag: '위반 건수 없음', l1: 'UnexpectedTypeException: ' + M.type.code, mono1: true, l2: 'null이어도 검사기부터 골라요' } }),
+    note: `<code>null</code>은 3장에서 보듯 보통 통과하는 값이에요. 그런데도 같은 ${M.type.code}였어요. 값을 보기 전에 터진다는 뜻이에요.` },
+};
+Kit.seg('#s1', { onChange: (v) => { draw('cmpSvg', CMP[v].o); $('cmpNote').innerHTML = CMP[v].note; } }).set('groups', true);
+draw('cmpSvg', CMP.groups.o); $('cmpNote').innerHTML = CMP.groups.note;
+
+/* ── 2장: @Retention ── */
+$('r2v').textContent = n건(M.ret.noRet);
+const q2 = Kit.predict('#p2', { answer: '0', note: '#p2n', picked: '좋아요. 검사해 봐요.' });
+$('b2').addEventListener('click', () => q2.reveal('#r2',
+  '오류도 경고도 없었어요. 필드의 <code>getAnnotations()</code>를 찍어 보니 빈 목록 <code>[]</code>이었어요. 검증기에게 이 필드는 제약이 없는 필드예요.'));
+const RET = {
+  ok: { o: direct({ req: '검증기 직접 — JoinReq("02-123-4567")', body: 'phone = "02-123-4567"', count: '위반 ' + n건(M.ret.ok), countTone: 'bad',
+      gates: [{ name: '@Phone', sub: '@Retention(RUNTIME)', st: 'viol' }],
+      out: { big: '위반 ' + n건(M.ret.ok), l1: 'phone · @Phone · 전화번호 형식이 아니다' } }),
+    note: `정상 <code>@Phone</code>은 틀린 번호에 위반 ${n건(M.ret.ok)}이에요. 맞는 번호 <code>010-1234-5678</code>은 ${n건(M.define.validPhone)}이었어요.` },
+  noRet: { o: direct({ req: '검증기 직접 — FormNoRet("abc")', body: 'phone = "abc"', count: '위반 ' + n건(M.ret.noRet),
+      gates: [{ name: '@PhoneNoRet', sub: '@Retention 없음', st: 'skip' }],
+      out: { big: '위반 ' + n건(M.ret.noRet), tone: 'bad', l1: 'getAnnotations() → []', mono1: true, l2: '오류도 경고도 없음' } }),
+    note: '어노테이션이 클래스 파일에만 남고 실행 중에는 보이지 않아요. 칸이 있어도 검증기 눈에는 없어요.' },
+  javax: { o: direct({ req: '검증기 직접 — JavaxForm("", "")', body: 'javaxName = "" · jakartaName = ""', count: '위반 ' + n건(M.ret.javax),
+      gates: [{ name: 'javax @NotBlank', sub: 'javaxName', st: 'skip' }, { name: 'jakarta @NotBlank', sub: 'jakartaName', st: 'viol' }],
+      out: { big: '위반 ' + n건(M.ret.javax), l1: 'jakartaName만 — javax 쪽은 0', l2: 'javax 어노테이션은 실행 중에 보였어요' } }),
+    note: 'Boot 2 시절 <code>import javax.validation…</code>이 남은 경우예요. 어노테이션은 <b>보이는데</b> 검사는 안 됐어요. Hibernate Validator 8은 <code>jakarta.validation</code>의 제약만 알아요.' },
+  nohv: { o: { req: 'POST /join · hibernate-validator jar 없음', body: '{"email":""}', bandLabel: '@Valid — 검증기 구현체가 없어요', count: '위반 0건',
+      gates: [{ name: '@NotBlank', sub: 'email', st: 'skip' }], ctrl: 'cur', adv: 'idle', ctrlNote: "저장: email=''",
+      out: { big: String(M.ret.nohv), tone: 'bad', l1: "본문: 저장: email=''", l2: '앱 시작 · 요청 모두 경고 로그 없음' } },
+    note: `<code>jakarta.validation-api</code>만 남으면 컴파일도 앱 시작도 돼요. <code>@Valid</code>가 붙은 요청이 <b>${M.ret.nohv}</b>으로 저장됐어요.` },
+};
+Kit.seg('#s2', { onChange: (v) => { draw('retSvg', RET[v].o); $('retNote').innerHTML = RET[v].note; } }).set('noRet', true);
+draw('retSvg', RET.noRet.o); $('retNote').innerHTML = RET.noRet.note;
+
+/* ── 3장: null과 "" ── */
+$('r3v').textContent = n건(M.nulls.reqEmpty);
+const q3 = Kit.predict('#p3', { answer: '2', note: '#p3n', picked: '좋아요. 검사해 봐요.' });
+$('b3').addEventListener('click', () => q3.reveal('#r3',
+  '<code>@NotBlank</code>가 한 건, <code>@Phone</code>이 한 건이에요. 빈 문자열은 <code>null</code>이 아니라서 내 검사기도 정규식에 넣어 봤고, 틀렸다고 봤어요.'));
+const NB = (st) => ({ name: '@NotBlank', sub: '필수', st });
+const PH = (st) => ({ name: '@Phone', sub: 'null이면 통과', st });
+const cnt = (n) => ({ count: '위반 ' + n건(n), countTone: n ? 'bad' : '' });
+const NUL = {
+  optNull: { o: direct(Object.assign({ req: '검증기 직접 — Optional(null)', body: 'phone = null', gates: [PH('ok')], out: { big: '위반 ' + n건(M.nulls.optNull), l1: '선택 입력 — 비워도 괜찮아요' } }, cnt(M.nulls.optNull))),
+    note: '선택 입력이에요. <code>null</code>이면 검사기가 <code>true</code>를 돌려줘서 통과예요.' },
+  optEmpty: { o: direct(Object.assign({ req: '검증기 직접 — Optional("")', body: 'phone = ""', gates: [PH('viol')], out: { big: '위반 ' + n건(M.nulls.optEmpty), l1: 'phone · @Phone · 전화번호 형식이 아니다' } }, cnt(M.nulls.optEmpty))),
+    note: '빈 문자열은 <code>null</code>이 아니에요. 정규식에 맞지 않아서 위반이에요.' },
+  reqNull: { o: direct(Object.assign({ req: '검증기 직접 — Required(null)', body: 'phone = null', gates: [NB('viol'), PH('ok')], out: { big: '위반 ' + n건(M.nulls.reqNull), l1: 'phone · @NotBlank · must not be blank' } }, cnt(M.nulls.reqNull))),
+    note: '필수 입력이에요. <code>null</code>은 <code>@NotBlank</code>가 잡고, <code>@Phone</code>은 넘겨요. 한 칸이 한 가지만 맡아요.' },
+  reqEmpty: { o: direct(Object.assign({ req: '검증기 직접 — Required("")', body: 'phone = ""', gates: [NB('viol'), PH('viol')], out: { big: '위반 ' + n건(M.nulls.reqEmpty), tone: 'bad', l1: '@NotBlank · must not be blank', l2: '@Phone · 전화번호 형식이 아니다' } }, cnt(M.nulls.reqEmpty))),
+    note: `같은 필드에 문구가 두 번이에요. <code>"abc"</code>였다면 <code>@Phone</code>만 ${n건(M.nulls.reqAbc)}이었어요.` },
+  builtEmpty: { o: direct(Object.assign({ req: '검증기 직접 — Builtins("", "", "")', body: 'size = "" · pattern = "" · email = ""',
+      gates: [{ name: '@Size', sub: 'min=2', st: 'viol' }, { name: '@Pattern', sub: '^01.*', st: 'viol' }, { name: '@Email', sub: '', st: 'ok' }],
+      out: { big: '위반 ' + n건(M.nulls.builtEmpty), l1: '셋 다 null이면 ' + n건(M.nulls.builtNull) } }, cnt(M.nulls.builtEmpty))),
+    note: `내장 제약도 <code>null</code>은 셋 다 통과(${n건(M.nulls.builtNull)})였어요. <code>""</code>은 <code>@Email</code>만 통과했어요.` },
+};
+Kit.seg('#s3', { onChange: (v) => { draw('nullSvg', NUL[v].o); $('nullNote').innerHTML = NUL[v].note; } }).set('reqEmpty', true);
+draw('nullSvg', NUL.reqEmpty.o); $('nullNote').innerHTML = NUL.reqEmpty.note;
+
+/* ── 4장: 클래스 레벨 ── */
+const q4 = Kit.predict('#p4', { answer: 'empty', note: '#p4n', picked: '좋아요. 보내 봐요.' });
+$('b4').addEventListener('click', () => q4.reveal('#r4',
+  `상태는 ${M.cls.A.status}이에요. 그런데 <code>errors</code>가 비었어요. 위반 ${n건(M.cls.A.viol)}의 경로가 빈 문자열 <code>""</code>이었고, advice가 본 필드 오류는 ${M.cls.A.field}개였어요.`));
+const PW_BODY = '{"password":"secret1","passwordConfirm":"secret2"}';
+const clsScene = (k) => {
+  const c = M.cls[k];
+  const path = { A: '경로 ""', B: '→ passwordConfirm', C: '"" + passwordConfirm' }[k];
+  return {
+    req: 'POST /join-' + k.toLowerCase(), body: PW_BODY, ...cnt(c.viol),
+    gates: [{ name: '@PasswordMatch' + k, sub: path, st: 'viol', res: '× 위반 ' + c.viol }],
+    ctrl: 'skip', adv: 'cur', advNote: `필드 ${c.field} · 전역 ${c.global}(버림)`,
+    out: { big: String(c.status), tag: 'MethodArgumentNotValid', l1: 'errors: ' + c.errors, mono1: true, l2: c.global ? `전역 오류 ${c.global}개는 응답에 없음` : '전역 오류 없음' },
+  };
+};
+const CLS_NOTE = {
+  A: '위반이 클래스 전체에 붙었어요. Spring에서 <b>전역 오류</b>가 되고, advice는 필드 오류만 옮겨요.',
+  B: '기본 위반을 끄고(①) <code>passwordConfirm</code>에 달았어요(②). 위반이 그 입력칸에 붙어요.',
+  C: '① 없이 ②만 했어요. 위반이 두 건이 됐고, 응답은 B와 같지만 전역 오류가 하나 숨어 있어요.',
+};
+Kit.seg('#s4', { onChange: (v) => { draw('clsSvg', clsScene(v)); $('clsNote').innerHTML = CLS_NOTE[v]; } }).set('A', true);
+draw('clsSvg', clsScene('A')); $('clsNote').innerHTML = CLS_NOTE.A;
+
+/* ── 5장: 검증 그룹 ── */
+$('r5v').textContent = String(M.groups.posts);
+const q5 = Kit.predict('#p5', { answer: '200', note: '#p5n', picked: '좋아요. 보내 봐요.' });
+$('b5').addEventListener('click', () => q5.reveal('#r5',
+  "응답 본문은 <code>저장: id=null title=''</code>이었어요. 빈 제목이 그대로 저장됐어요. 검증기를 직접 불러도 <code>OnCreate</code>만 주면 위반 0건이었어요."));
+const POST_BODY = '{"id":null,"title":""}';
+const GRP = {
+  posts: { o: { req: 'POST /posts · @Validated(OnCreate.class)', body: POST_BODY, bandLabel: '@Validated(그룹) — 그 그룹의 칸만 돌아요', ...cnt(M.groups.direct.onCreate),
+      gates: [{ name: '@Null', sub: 'id · OnCreate', st: 'ok' }, { name: '@NotBlank', sub: 'title · Default', st: 'skip', res: '안 돎' }],
+      ctrl: 'cur', adv: 'idle', ctrlNote: "저장: title=''",
+      out: { big: String(M.groups.posts), tone: 'bad', l1: "본문: 저장: id=null title=''", l2: '경고 없음' } },
+    note: `<code>OnCreate</code> 그룹의 칸만 돌았어요. <code>Default</code>인 <code>@NotBlank</code> 칸은 건너뛰었어요. 그룹 없이 검사하면 이 칸이 돌아 위반 ${n건(M.groups.direct.def)}이에요.` },
+  postsD: { o: { req: 'POST /posts-d · @Validated(OnCreateD.class)', body: POST_BODY, bandLabel: '@Validated(그룹) — 그 그룹의 칸만 돌아요', ...cnt(1),
+      gates: [{ name: '@Null', sub: 'id · OnCreateD', st: 'ok' }, { name: '@NotBlank', sub: 'title · Default', st: 'viol' }],
+      ctrl: 'skip', adv: 'cur', advNote: 'errors 만들기',
+      out: { big: String(M.groups.postsD), l1: 'errors: [title]', mono1: true, l2: 'title · must not be blank' } },
+    note: '<code>OnCreateD extends Default</code>예요. <code>OnCreateD</code>를 주면 <code>Default</code>의 제약도 같이 돌아요.' },
+};
+Kit.seg('#s5', { onChange: (v) => { draw('grpSvg', GRP[v].o); $('grpNote').innerHTML = GRP[v].note; } }).set('posts', true);
+draw('grpSvg', GRP.posts.o); $('grpNote').innerHTML = GRP.posts.note;
+
+/* ── 6장: 검사기 안의 빈 ── */
+const q6 = Kit.predict('#p6', { answer: 'npe', note: '#p6n', picked: '좋아요. 검사해 봐요.' });
+$('b6').addEventListener('click', () => q6.reveal('#r6',
+  '<code>repo</code>가 비어 있었어요. 검사기 안에서 난 NPE를 검증기가 <code>HV000028</code>로 싸서 던졌어요. 같은 DTO를 Spring의 <code>Validator</code> 빈으로 검사하면 정상이었어요.'));
+const UE = (st, sub, res) => ({ name: '@UniqueEmail', sub, st, res });
+const INJ = {
+  spring: { o: direct({ req: 'Validator 빈 — JoinForm("kim@example.com")', body: 'email = "kim@example.com"', ...cnt(M.inject.springViol),
+      bandLabel: 'LocalValidatorFactoryBean — Spring이 검사기를 만들어요',
+      gates: [UE('viol', 'repo 주입됨')],
+      out: { big: '위반 ' + n건(M.inject.springViol), l1: 'email · 이미 가입한 이메일이다', l2: `검사기 빈 ${M.inject.beans}개 · 검사 세 번에 인스턴스 ${M.inject.instances}개` } }),
+    note: '이미 있는 이메일이라 위반이에요. <code>lee@example.com</code> · <code>park@example.com</code>은 0건이었어요. 검사기는 빈으로 등록되지 않았는데도 주입됐어요.' },
+  direct: { o: direct({ req: '직접 만든 검증기 — JoinForm("lee@example.com")', body: 'email = "lee@example.com"',
+      bandLabel: 'buildDefaultValidatorFactory() — new 만 해요',
+      gates: [UE('boom', 'repo = null', '× HV000028')],
+      out: { big: '예외', tone: 'bad', tag: '위반 건수 없음', l1: 'HV000028 ← NullPointerException', mono1: true, l2: '"this.repo" is null' } }),
+    note: '검증기가 검사기를 <code>new</code>로만 만들어서 <code>@Autowired</code>가 그대로 비어 있어요. Spring 없는 단위 테스트가 흔히 이 모양이에요.' },
+  jpa: { o: direct({ req: 'JPA — EmailRepo.save(…("lee@example.com"))', body: 'EmailEntity · email = "lee@example.com"',
+      bandLabel: 'Hibernate가 저장 직전에 검사해요',
+      gates: [UE('boom', 'repo = null', '× HV000028')],
+      out: { big: '행 ' + M.inject.jpaRows, tone: 'bad', tag: '커밋에서 나옴', l1: 'TransactionSystemException ← … ← NPE', mono1: true, l2: 'H2 · id SEQUENCE · 설정 없이 켜져 있었어요' } }),
+    note: `엔티티에 같은 <code>@UniqueEmail</code>을 붙이고 저장했어요. 저장된 행은 ${M.inject.jpaRows}이고, 원인 사슬 끝이 같은 NPE였어요. 이 구성에서 Hibernate는 Spring의 검증기를 쓰지 않은 것으로 보여요 <span class="tag est">추정</span>.` },
+};
+Kit.seg('#s6', { onChange: (v) => { draw('injSvg', INJ[v].o); $('injNote').innerHTML = INJ[v].note; } }).set('direct', true);
+draw('injSvg', INJ.direct.o); $('injNote').innerHTML = INJ.direct.note;
+
+/* ── 정리 표: 장으로 다루지 않은 실험 ── */
+const MORE = [
+  ['메시지 키를 <code>javax.validation…</code>으로 덮어씀', '안 먹어요 · 영어 문구 그대로', '검문 칸의 문구 (6-1)'],
+  ['번들에 없는 키 <code>{nope.key}</code>', '<code>{nope.key}</code>가 글자 그대로', '검문 칸의 문구 (6-1)'],
+  ['입력 <code>admin{validation.phone}</code>을 템플릿에 이어 붙임', '<code>admin전화번호 형식이 아니다</code>', '입력이 템플릿이 됨 (6-2)'],
+  ['<code>@Phone</code> 칸 다섯 개(속성 셋 같음 · 둘 다름)', `검사기 ${M.share.once}개 · 스레드 ${M.share.threads}개로 ${Kit.num(M.share.more)}개 더 검사해도 ${M.share.after}개 · 팩토리 둘이면 ${M.share.factory2}개`, '검사기는 같이 써요 (8)'],
+  ['<code>@ReportAsSingleViolation</code> 합성 제약에 <code>""</code>', `${n건(M.compose.single)} (같은 묶음, 그 한 줄 없이 ${n건(M.compose.each)})`, '칸 셋을 하나로 (5-2)'],
+  ['안쪽 객체 · <code>List</code> 필드에 <code>@Valid</code> 없음', `안을 안 봄 · 위반 ${n건(M.nested.count)} 중 그쪽은 0 (달면 ${n건(M.nested.fixed)})`, '칸 안으로 안 들어감 (9-1)'],
+  ['본문이 <code>[…]</code> 목록 그 자체', `${M.list.status} · <code>errors</code> 없음 (<code>HandlerMethodValidationException</code>)`, '다른 예외로 advice (9-2)'],
+  ['서비스 구현에만 <code>@Valid</code>', '<code>HV000151</code> 선언 오류', '1장과 같은 쪽 (10-1)'],
+  ['서비스 안에서 <code>this.join</code>', '검사 없이 "모두 가입"', '검문 띠를 안 지남 (10-1)'],
+];
+$('moreRows').innerHTML = MORE.map((r) => '<tr>' + r.map((c) => '<td>' + c + '</td>').join('') + '</tr>').join('');
+
+/* ── 원본 표 ── */
+const table = (head, rows, right = []) => '<table><thead><tr>' + head.map((h, i) => '<th' + (right.includes(i) ? ' class="r"' : '') + '>' + h + '</th>').join('') +
+  '</tr></thead><tbody>' + rows.map((r) => '<tr>' + r.map((c, i) => '<td' + (right.includes(i) ? ' class="r"' : '') + '>' + c + '</td>').join('') + '</tr>').join('') + '</tbody></table>';
+$('rawTables').innerHTML =
+  '<p class="small">HTTP 요청 — 상태 (런북 ① · ② · ④ · ⑤ · ⑩)</p>' +
+  table(['요청', '상태', '본문 · 예외'], [
+    ['<code>/no-groups</code> × 2', M.define.http.join(' · '), '/error JSON · ' + M.define.code],
+    ['<code>/type</code>', M.type.http, '/error JSON · ' + M.type.code],
+    ['<code>/join-a</code>', M.cls.A.status, '<code>errors</code> ' + M.cls.A.errors],
+    ['<code>/join-b</code> · <code>/join-c</code>', M.cls.B.status, '<code>errors</code> ' + M.cls.B.errors],
+    ['<code>/posts</code>', M.groups.posts, "저장: id=null title=''"],
+    ['<code>/posts-d</code>', M.groups.postsD, '<code>errors</code> [title]'],
+    ['<code>/join</code> · jar 없음', M.ret.nohv, "저장: email=''"],
+  ], [1]) +
+  '<p class="small">검증기 직접 — 위반 건수 (런북 ① · ③ · ④ · ⑤ · ⑩)</p>' +
+  table(['검사한 것', '위반'], [
+    ['JoinReq("010-1234-5678") · ("02-123-4567")', M.define.validPhone + ' · ' + M.define.invalidPhone],
+    ['FormNoRet("abc")', M.ret.noRet],
+    ['JavaxForm("", "")', M.ret.javax],
+    ['@Phone만 · null / ""', M.nulls.optNull + ' / ' + M.nulls.optEmpty],
+    ['@NotBlank @Phone · null / "" / "abc"', [M.nulls.reqNull, M.nulls.reqEmpty, M.nulls.reqAbc].join(' / ')],
+    ['내장 셋 · null / ""', M.nulls.builtNull + ' / ' + M.nulls.builtEmpty],
+    ['@PasswordMatch A · B · C', [M.cls.A.viol, M.cls.B.viol, M.cls.C.viol].join(' · ')],
+    ['PostReq · 그룹 없음 / OnCreate / 둘 다', [M.groups.direct.def, M.groups.direct.onCreate, M.groups.direct.both].join(' / ')],
+  ], [1]);
+</script>
+</body>
+</html>

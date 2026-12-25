@@ -1,0 +1,897 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>같은 객체란 — equals · hashCode 약속 · Lombok · JPA 엔티티</title>
+<link rel="stylesheet" href="../../visual-kit/kit.css">
+<style>
+  /* 이 페이지 고유: HashSet 칸 줄 그림 (SVG, viewBox 폭 320 — 폰 그림 칸에 거의 1:1, 글자 12px, SPEC 8-2).
+     작은 그림 묶음 안의 칸 줄은 viewBox 폭 200 (데스크톱 3칸에서도 글자가 줄지 않게) */
+  .so-svg { display: block; width: 100%; height: auto; }
+  .so-svg text { font-size: 12px; fill: var(--text); }
+  .so-svg .so-b { font-weight: 700; }
+  .so-svg .so-m { fill: var(--muted); }
+  .so-svg .so-mono { font-family: var(--mono); }
+  .so-svg .so-oktx { fill: var(--ok); font-weight: 700; }
+  .so-svg .so-badtx { fill: var(--bad); font-weight: 700; }
+  .so-svg .so-c1tx { fill: var(--c1); font-weight: 700; }
+  .so-svg .so-big { font-size: 15px; font-weight: 700; }
+  .so-cell { fill: var(--surface-2); stroke: var(--line); stroke-width: 1; }
+  .so-cell.look { fill: var(--surface); stroke: var(--c1); stroke-width: 2; }
+  .so-cell.hot { stroke: var(--wait); stroke-width: 2; }
+  .so-hol { fill: none; stroke-width: 1.5; stroke-dasharray: 3 2; } /* 점선 빈 공 = 아무것도 차지하지 않음 (SPEC 7-1) */
+  .so-ghost { opacity: .35; }                                      /* 옅음 = 이 장의 주인공이 아님 */
+  .so-box { fill: var(--surface); stroke: var(--line); stroke-width: 1.5; }
+  .so-box.bad { stroke: var(--bad); }
+  .so-ln { fill: none; stroke: var(--text); stroke-width: 1.5; }
+  .so-ln.bad { stroke: var(--bad); }
+  .so-ln.dash { stroke-dasharray: 4 3; }                           /* 선의 점선 = 끝까지 가지 않은 길 */
+  .so-head { fill: var(--text); }
+  .so-head.bad { fill: var(--bad); }
+</style>
+</head>
+<body>
+<main>
+
+<header class="cover">
+  <h1>같은 객체란</h1>
+  <p class="lede"><code>@EqualsAndHashCode</code> 한 줄을 붙였을 뿐인데 <code>HashSet</code>에서 주문이 사라지고, 로그 한 줄에서 <code>StackOverflowError</code>가 나고, 저장한 엔티티를 <code>contains</code>가 못 찾아요. 원인은 거의 하나예요. <b>해시를 쓰는 컬렉션은 <code>hashCode</code>로 칸부터 고른다.</b> <b>칸 16개짜리 HashSet 그림 하나</b> 위에서 따라가요.</p>
+  <nav class="chips" data-auto></nav>
+  <p class="readtime" data-readtime></p>
+  <p class="small muted" id="envNote"></p>
+  <p class="small muted"><b>실무 노트</b>예요. Lombok을 DTO · 엔티티에 붙이는 PR을 쓰거나 리뷰할 때, <code>Set</code>에서 값이 사라지거나 늘어날 때 봐요. 부모는 <a href="../jpa/visual.html">JPA 성능 visual</a>이에요. 먼저 보면 좋은 것: <a href="../basics/03-jvm.md#5-1-hashmap이-한-번-찾을-때--칸--해시--충돌">기초 03 5-1 — HashMap이 한 번 찾을 때</a></p>
+</header>
+
+<!-- ═════════════ 무대 ═════════════ -->
+<h2 id="stage" data-short="그림 읽기"><span class="step">먼저</span>HashSet은 칸 16개예요</h2>
+<p><code>HashSet</code>은 안에 <b>칸</b>(버킷) 배열을 둬요. 처음엔 16칸이에요. 객체를 넣을 때 <code>hashCode()</code>로 정수를 하나 받고, 그 정수로 칸 번호를 골라요. 찾을 때도 같은 식으로 칸을 고르고, <span class="mark">그 칸 안에서만 <code>equals</code>를 불러요.</span></p>
+<figure id="stageFig">
+  <div id="stageSvg"></div>
+  <div id="stageList"></div>
+  <figcaption><span class="tag real">실측</span> 해시 106250과 칸 11은 런북 ① (4)가 찍은 값이에요. <span class="tag calc">계산</span> 칸 번호 식은 <code>(h ^ h&gt;&gt;&gt;16) &amp; 15</code>예요(<a href="../basics/03-jvm.md#5-1-hashmap이-한-번-찾을-때--칸--해시--충돌">기초 03 5-1</a>).</figcaption>
+</figure>
+<p>그래서 약속이 하나 있어요. <b><code>a.equals(b)</code>면 <code>a.hashCode() == b.hashCode()</code>여야 해요.</b> 해시가 다르면 다른 칸을 보니까, 같은 객체라도 영영 못 만나요. 이 글의 그림은 모두 이 칸 줄이에요. 장마다 넣는 객체와 코드만 바꿔요.</p>
+<figure>
+  <div id="keySvg"></div>
+  <figcaption><span class="tag fig">그림</span> 이 페이지의 기호예요. 모양의 뜻은 다른 노트의 그림과 같아요. 여기서 칸은 HashSet의 칸, 공은 객체 하나예요.</figcaption>
+</figure>
+
+<!-- ═════════════ 1장 ═════════════ -->
+<h2 id="eqonly" data-short="equals만"><span class="step">1장</span>equals만 재정의하면, 누가 같다고 볼까요?</h2>
+<p><code>hashCode</code>는 빼고 <code>equals</code>만 손으로 쓴 클래스예요. 이름이 같은 두 객체 <code>a</code> · <code>b</code>는 <code>a.equals(b)</code>가 <code>true</code>예요.</p>
+<pre>class EqOnly {  // hashCode 는 안 씀
+  String name;
+  public boolean equals(Object o) {
+    return o instanceof EqOnly other
+      &amp;&amp; Objects.equals(
+           name, other.name);
+  }
+}
+a = new EqOnly("kim");
+b = new EqOnly("kim");</pre>
+<h3><span class="step">질문</span></h3>
+<p>① <code>List.of(a).contains(b)</code> ② <code>HashSet{a}.contains(b)</code> ③ <code>HashMap{a → 주문 1}.get(b)</code> ④ JUnit <code>assertEquals(a, b)</code>. 넷 중 <code>b</code>를 "같다"고 보는 것은요?</p>
+<div class="choices" id="p1">
+  <button data-v="all">넷 다 — equals가 true니까요</button>
+  <button data-v="14">①④만</button>
+  <button data-v="23">②③만</button>
+  <button data-v="none">하나도 없어요</button>
+</div>
+<p class="readout" id="p1n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b1">▶ 결과 보기</button></p>
+<div class="reveal" id="r1">
+  <div class="kicker">EqOnly("kim") 두 개 <span class="tag real">실측 · 3번 같음</span></div>
+  <div class="big"><span class="ok">①④</span>만 같다고 봐요</div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>a와 b가 들어가는 칸</h3>
+<figure>
+  <div class="seg" id="s1">
+    <button data-v="eq" aria-pressed="true">equals만 (EqOnly)</button>
+    <button data-v="both">둘 다 Lombok (Both)</button>
+  </div>
+  <div id="v1"></div>
+  <p class="readout" id="v1n"></p>
+  <figcaption><span class="tag real">실측</span> 아래 네 줄은 런북 ① (1) · (3)이에요. <span class="tag fig">그림</span> EqOnly의 칸 위치는 그림이에요. 물려받은 <code>hashCode</code>는 객체마다 다르고 실행마다 바뀌어요. <span class="tag calc">계산</span> Both의 칸 11은 Lombok 식 <code>59 × 1 + "kim".hashCode()</code>로 냈어요.</figcaption>
+</figure>
+<p><code>List.contains</code>와 <code>assertEquals</code>는 칸이 없어요. 하나씩 <code>equals</code>만 불러요. <code>HashSet</code> · <code>HashMap</code>은 해시가 다르면 <code>equals</code>를 부르지도 않아요. <span class="mark">테스트는 초록인데 운영 코드의 <code>Set</code>에는 중복이 쌓이는 모양</span>이에요. <code>stream().distinct()</code> · <code>groupingBy</code>도 해시로 모아서 같은 답(2개)이 나왔어요.</p>
+<p class="small muted">실무에서는 — <code>equals</code>나 <code>hashCode</code> 하나만 손으로 쓴 클래스를 보면 "둘 다 있나요?"를 물어요. 거기에 Lombok까지 붙였다면 Lombok은 손을 떼고 컴파일 경고 <code>Not generating …</code> 한 줄만 남겨요. <a href="concept.md#1-1-equals만-재정의하면">노트 1-1</a> · <a href="runbook.md#-약속을-어기면--contract">런북 ①</a></p>
+
+<!-- ═════════════ 2장 ═════════════ -->
+<h2 id="mutate" data-short="넣은 뒤 바꾸면"><span class="step">2장</span>Set에 넣은 뒤 이름을 바꾸면?</h2>
+<p>이번엔 Lombok이 <code>equals</code> · <code>hashCode</code>를 둘 다 만들어요. 약속은 지켰어요. 그런데 넣은 <b>뒤에</b> 비교에 쓰는 필드를 바꿔요.</p>
+<pre>@EqualsAndHashCode @Getter @Setter
+class Mutable { String name; }
+
+Mutable m = new Mutable("kim");
+set.add(m);
+m.setName("lee");   // 넣은 뒤에 바꿈</pre>
+<h3><span class="step">질문</span></h3>
+<p>그다음 <code>set.add(m)</code>을 한 번 더 하면 <code>size</code>는요?</p>
+<div class="choices" id="p2">
+  <button data-v="1">1 — 같은 객체니까 안 들어가요</button>
+  <button data-v="2">2</button>
+</div>
+<p class="readout" id="p2n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b2">▶ 결과 보기</button></p>
+<div class="reveal" id="r2">
+  <div class="kicker">Mutable, 넣은 뒤 이름을 바꾸고 다시 add <span class="tag real">실측 · 3번 같음</span></div>
+  <div class="big">size <span class="bad">2</span></div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>한 단계씩 넘겨 봐요</h3>
+<figure id="mutFig">
+  <div id="v2"></div>
+  <div id="mutList"></div>
+  <figcaption><span class="tag real">실측</span> 해시 · 칸 번호 · 결과는 런북 ① (4) 그대로예요. 해시는 Lombok 식 <code>59 × 1 + name.hashCode()</code>예요.</figcaption>
+</figure>
+<p><code>m</code>은 11번 칸에 들어갔는데, 이름이 바뀌어 해시가 달라지자 6번 칸을 찾아요. <b>같은 객체인데</b> <code>contains</code>도 <code>remove</code>도 실패하고, 다시 넣으면 같은 객체가 두 칸에 들어가요. 반복문으로 하나씩 보면 있어요.</p>
+<p>규칙은 하나예요. <span class="mark"><code>hashCode</code> 계산에 들어가는 필드는 컬렉션에 넣은 뒤 바꾸지 않아요.</span> <code>HashMap</code>의 키도 같아요. 6장의 "저장하니 id가 생겨 해시가 바뀐다"가 이 장면의 JPA판이에요.</p>
+<p class="small muted">실무에서는 — <code>Set</code> · <code>Map</code> 키로 쓰는 객체에 <code>@Setter</code>가 있으면 "넣은 뒤 비교 필드를 바꾸지 않나요?"를 물어요. <a href="concept.md#1-2-넣은-뒤-비교-필드를-바꾸면--일관">노트 1-2</a></p>
+
+<!-- ═════════════ 3장 ═════════════ -->
+<h2 id="parent" data-short="부모 필드"><span class="step">3장</span>작성자가 다른 두 주문, Set에 둘 다 남을까요?</h2>
+<p>부모 <code>BaseDto</code>에 작성자 <code>createdBy</code>가 있고, 자식 <code>OrderDto</code>에 주문 번호가 있어요. 둘 다 <code>@EqualsAndHashCode</code>만 붙였어요.</p>
+<pre>@Getter @EqualsAndHashCode
+class BaseDto { String createdBy; }
+
+// callSuper 없음
+@Getter @EqualsAndHashCode
+class OrderDto extends BaseDto {
+  Long orderId;
+}
+a = new OrderDto("kim", 1L);
+b = new OrderDto("lee", 1L);</pre>
+<p>컴파일하면 경고가 하나 나와요. 지나치기 쉬운 줄이에요.</p>
+<pre class="warn">warning: Generating equals/hashCode implementation but without a call to superclass, even though this class does not extend java.lang.Object. If this is intentional, add '@EqualsAndHashCode(callSuper=false)' to your type.</pre>
+<h3><span class="step">질문</span></h3>
+<p><code>a</code>와 <code>b</code>를 <code>HashSet</code>에 넣으면 <code>size</code>는요?</p>
+<div class="choices" id="p3">
+  <button data-v="2">2 — 작성자가 다르니까요</button>
+  <button data-v="1">1</button>
+</div>
+<p class="readout" id="p3n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b3">▶ 결과 보기</button></p>
+<div class="reveal" id="r3">
+  <div class="kicker">OrderDto(kim, 1) · OrderDto(lee, 1) <span class="tag real">실측 · 3번 같음</span></div>
+  <div class="big">size <span class="bad">1</span></div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>어노테이션 하나씩 바꿔 봐요</h3>
+<figure>
+  <div class="seg" id="s3">
+    <button data-v="none" aria-pressed="true">callSuper 없음</button>
+    <button data-v="call">callSuper = true</button>
+    <button data-v="noEq">부모 equals 없음</button>
+    <button data-v="inc">@Include 없음</button>
+  </div>
+  <div id="v3"></div>
+  <p class="readout" id="v3n"></p>
+  <figcaption><span class="tag real">실측</span> 결과 줄은 런북 ④ (1) ~ (3) · ⑤ (3)이에요. <span class="tag calc">계산</span> 칸 번호는 Lombok 식(곱하는 수 59)과 칸 번호 식으로 냈어요. <span class="tag fig">그림</span> "부모 equals 없음"의 칸 위치는 그림이에요(부모가 <code>Object</code>의 <code>hashCode</code>를 써요).</figcaption>
+</figure>
+<p><code>callSuper</code>의 기본값은 <code>false</code>예요. 생성 코드는 <b>자기 클래스의 필드</b>(<code>orderId</code>)만 봐요. 그러니 두 주문의 해시가 같고, 같은 칸에서 <code>equals</code>도 <code>true</code>라 <code>lee</code>의 주문이 조용히 버려졌어요.</p>
+<p>반대 함정도 있어요. 부모에 값 <code>equals</code>가 없는데 <code>callSuper = true</code>를 붙이면 <code>super.equals</code>가 <code>Object.equals</code>, 곧 <code>==</code>예요. 값이 똑같아도 늘 "다르다"예요. <code>onlyExplicitlyIncluded = true</code>인데 <code>@Include</code>를 하나도 안 붙이면 모든 객체가 같아요. 이건 경고도 없었어요.</p>
+<p class="small muted">실무에서는 — <code>extends</code>가 있는 클래스의 <code>@EqualsAndHashCode</code> · <code>@Data</code>를 보면 "<code>callSuper</code>를 정했나요? <code>true</code>라면 부모가 값 <code>equals</code>를 갖나요?"를 물어요. 경고를 없애려고 아무 데나 <code>true</code>를 붙이지 않아요. <a href="concept.md#3-부모와-자식--callsuper--canequal">노트 3절</a> · <a href="concept.md#4-비교할-필드-고르기--exclude와-include">4절</a> · <a href="runbook.md#-부모와-자식--parent">런북 ④</a></p>
+
+<!-- ═════════════ 4장 ═════════════ -->
+<h2 id="loop" data-short="양방향 연관"><span class="step">4장</span>양방향으로 이은 엔티티의 hashCode는요?</h2>
+<p>여기서부터는 JPA 엔티티예요. <code>Team</code>은 <code>members</code> 목록을, <code>Member</code>는 <code>team</code>을 가져요. 둘 다 Lombok 기본이에요.</p>
+<pre>@Entity @Getter
+@EqualsAndHashCode @ToString
+class Team {
+  @Id @GeneratedValue Long id;
+  String name;
+  @OneToMany(mappedBy = "team")
+  List&lt;Member&gt; members;
+}
+// Member 도 같은 어노테이션 +
+// @ManyToOne(LAZY) Team team</pre>
+<p>칸에 넣으려면 해시부터 계산해야 해요. <code>team.hashCode()</code>는 <code>members.hashCode()</code>를 부르고, 그건 원소마다 <code>member.hashCode()</code>를, 그건 다시 <code>team.hashCode()</code>를 부를 것 같아요.</p>
+<h3><span class="step">질문</span></h3>
+<p>저장하고 DB에서 <b>다시 읽은</b> <code>team</code>(<code>members</code>는 <code>@OrderColumn</code> 없는 <code>List</code>)의 <code>hashCode()</code>는요?</p>
+<div class="choices" id="p4">
+  <button data-v="so">StackOverflowError — 끝없이 돌아요</button>
+  <button data-v="int">정수 하나</button>
+</div>
+<p class="readout" id="p4n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b4">▶ 결과 보기</button></p>
+<div class="reveal" id="r4">
+  <div class="kicker">새 EntityManager에서 find(Team) 뒤 team.hashCode() <span class="tag real">실측 · 3번 같음</span></div>
+  <div class="big"><span class="ok">정수</span> 하나</div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>해시를 계산하는 길</h3>
+<figure>
+  <div class="seg" id="s4">
+    <button data-v="before" aria-pressed="true">저장 전</button>
+    <button data-v="bag">다시 읽은 뒤 · List</button>
+    <button data-v="set">다시 읽은 뒤 · Set</button>
+  </div>
+  <div id="v4"></div>
+  <p class="readout" id="v4n"></p>
+  <figcaption><span class="tag real">실측</span> 결과 줄은 런북 ⑥ (1) · (2) · (4)예요. <span class="tag fig">그림</span> 칸 위치는 그림이에요. 이 해시는 <code>Object</code>의 값이 섞여 실행마다 달라요.</figcaption>
+</figure>
+<p>저장 전에는 <code>hashCode</code>도 <code>toString</code>도 넘쳐요. 넘친 자리의 스택은 이렇게 찍혀요.</p>
+<pre class="err">team.hashCode()  → StackOverflowError
+    돌던 메서드: ArrayList.hashCode · Member.hashCode · Team.hashCode</pre>
+<p>다시 읽은 <code>members</code>는 Hibernate의 <code>PersistentBag</code>이에요. 이 클래스의 <code>hashCode()</code>는 <span class="mark">원소를 보지 않고</span> <code>Object.hashCode()</code>를 돌려줘요. 그래서 고리가 끊겨요. 하지만 <code>toString</code>은 컬렉션을 채우고(SELECT) 원소를 돌아서 넘쳐요. 로그 한 줄 <code>log.info("{}", team)</code>이 SELECT를 보내고 스레드를 넘치게 해요.</p>
+<p>고리가 끊기는 것은 bag뿐이에요. <code>Set</code>은 이름이 다른 예외(<code>ConcurrentModificationException</code>)라 순환인 줄 알아보기 어렵고, <code>@OrderColumn</code>을 붙인 <code>List</code>는 다시 읽은 뒤에도 넘쳤어요.</p>
+<p class="small muted">실무에서는 — 엔티티의 <code>@EqualsAndHashCode</code> · <code>@ToString</code>을 보면 "연관 필드가 들어가지 않나요?"를 물어요. 연관 필드는 <code>equals</code> · <code>hashCode</code> · <code>toString</code> 어디에도 넣지 않아요. 스택에 두 클래스의 <code>hashCode</code> · <code>toString</code>이 번갈아 보이면 delombok으로 생성 코드를 열어요. <a href="concept.md#5-1-양방향-연관--끝없이-도나">노트 5-1</a> · <a href="runbook.md#-양방향-연관--loop">런북 ⑥</a></p>
+
+<!-- ═════════════ 5장 ═════════════ -->
+<h2 id="proxy" data-short="프록시"><span class="step">5장</span>프록시와 비교하면 SQL은 언제 나갈까요?</h2>
+<p>지연 로딩의 <b>프록시</b>는 엔티티 클래스를 상속한 가짜 객체예요. id만 알고 나머지는 비어 있다가, id 말고 다른 것을 처음 물으면 SELECT를 보내요(<a href="../jpa/concept.md#5-1-지연-로딩은-가짜-객체로-한다">JPA 5-1</a>). <code>getReference</code>는 SELECT 없이 이 프록시를 줘요.</p>
+<pre>@Entity @Getter @EqualsAndHashCode
+class Item {
+  @Id @GeneratedValue Long id;
+  String name;
+}
+real = em1.find(Item.class, 1L);
+px = em2.getReference(
+    Item.class, 1L);</pre>
+<p>Lombok이 만든 <code>equals</code>는 필드 대신 getter를 부르고, 그 앞에서 <code>canEqual</code>을 물어요(<a href="concept.md#2-lombok이-심는-코드--delombok으로-연다">노트 2절</a>).</p>
+<h3><span class="step">질문</span></h3>
+<p>줄마다 새 프록시로 하나씩 해요. SQL이 <b>처음</b> 나가는 줄은요? ① <code>px instanceof Item</code> ② <code>px.canEqual(real)</code> ③ <code>real.equals(px)</code> ④ <code>px.equals(real)</code></p>
+<div class="choices" id="p5">
+  <button data-v="1">① instanceof</button>
+  <button data-v="2">② canEqual</button>
+  <button data-v="3">③ real.equals(px)</button>
+  <button data-v="4">④ px.equals(real)</button>
+</div>
+<p class="readout" id="p5n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b5">▶ 결과 보기</button></p>
+<div class="reveal" id="r5">
+  <div class="kicker">SQL이 처음 나간 줄 <span class="tag real">실측 · 3번 같음</span></div>
+  <div class="big word"><span class="bad">canEqual</span></div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>칸 안의 real에 프록시가 비교하러 와요</h3>
+<figure id="pxFig">
+  <div id="v5"></div>
+  <div id="pxList"></div>
+  <figcaption><span class="tag real">실측</span> 런북 ⑦ (2) · (3)이에요. 줄마다 새 프록시라 SQL 수는 줄마다 따로 셌어요. <span class="tag fig">그림</span> real의 칸 위치는 그림이에요. 이 장은 <code>equals</code> 한 번씩만 쟀어요.</figcaption>
+</figure>
+<p><code>instanceof</code>는 SQL 없이 통과해요. 프록시는 <code>Item</code>의 자식이거든요. <span class="mark"><code>canEqual</code>도 프록시가 가로채는 보통 메서드라서</span>, 부르는 순간 진짜 엔티티를 읽어요. 결과는 맞게 <code>true</code>지만 비교 한 번에 SELECT 한 번이에요.</p>
+<p>세션(영속성 컨텍스트)이 닫힌 뒤면 그 자리에서 터져요. OSIV를 끈 앱, <code>@Async</code> · 배치처럼 트랜잭션 밖에서 비교할 때 나요.</p>
+<pre class="err">real.equals(px)  → LazyInitializationException: Could not initialize proxy [proxy.Item#1] - no session</pre>
+<p>비교 모양을 바꾸면 이번엔 같은 행인데 "다르다"가 나와요. IDE가 만든 <code>getClass() != o.getClass()</code>는 <code>Item</code>과 <code>Item$HibernateProxy</code>를 다른 클래스로 봐서 <code>false</code>예요. 오류가 없어서 찾기 어려워요.</p>
+<p class="small muted">실무에서는 — 엔티티 <code>equals</code>에 <code>getClass()</code> 비교나 필드 직접 비교가 보이면 "프록시가 오면 '다르다'가 되지 않나요?"를 물어요. <a href="concept.md#5-2-프록시가-equals에-오면">노트 5-2</a> · <a href="runbook.md#-프록시--proxy">런북 ⑦</a></p>
+
+<!-- ═════════════ 6장 ═════════════ -->
+<h2 id="newid" data-short="새 엔티티"><span class="step">6장</span>id가 아직 없는 엔티티를 Set에 넣으면?</h2>
+<p>"엔티티는 id로 비교하면 된다"며 id 하나만 비교에 넣었어요. id는 <code>persist</code> 때 생겨요.</p>
+<pre>@Entity @Getter
+@EqualsAndHashCode(
+    onlyExplicitlyIncluded = true)
+class Ticket {
+  @Id @GeneratedValue
+  @EqualsAndHashCode.Include
+  Long id;
+  String name;
+}</pre>
+<h3><span class="step">질문</span></h3>
+<p>새 <code>Ticket c</code>를 <code>HashSet</code>에 넣고, 그다음 <code>persist(c)</code>했어요. <code>set.contains(c)</code>는요?</p>
+<div class="choices" id="p6">
+  <button data-v="true">true — 같은 객체니까요</button>
+  <button data-v="false">false</button>
+</div>
+<p class="readout" id="p6n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b6">▶ 결과 보기</button></p>
+<div class="reveal" id="r6">
+  <div class="kicker">persist 앞뒤 c가 있어야 할 칸 <span class="tag real">실측 · 3번 같음</span></div>
+  <div class="big">칸 6 → <span class="bad">12</span></div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>한 단계씩 넘겨 봐요</h3>
+<figure id="newFig">
+  <div id="v6"></div>
+  <div id="newList"></div>
+  <figcaption><span class="tag real">실측</span> 런북 ⑧ (1) · (2) 그대로예요. <span class="tag calc">계산</span> <code>102 = 59 × 1 + 43</code>(id가 <code>null</code>이면 43), <code>60 = 59 × 1 + 1</code>이에요.</figcaption>
+</figure>
+<p>앞의 둘(1 · 2단계)은 <b>persist 전 새 엔티티끼리</b>예요. id가 둘 다 <code>null</code>이고 Lombok은 <code>null</code>끼리 같다고 봐요. 새 티켓 여러 장을 <code>Set</code>에 모아 한 번에 저장하는 코드라면 한 장만 남아요.</p>
+<p>뒤의 셋은 <span class="mark">2장과 같은 일</span>이에요. <code>persist</code>가 id를 채우자 해시가 바뀌었고, <code>Set</code>은 6번 칸에 넣어 두고 12번 칸을 찾아요. 같은 객체가 안에 있는데 <code>contains</code>도 <code>remove</code>도 실패해요.</p>
+<p class="small muted">실무에서는 — 엔티티를 담는 <code>HashSet</code>에 넣고 나서 <code>save</code> · <code>persist</code>하는 코드를 보면 "<code>hashCode</code>가 id에 기대지 않나요?"를 물어요. <a href="concept.md#5-3-id가-null인-새-엔티티끼리">노트 5-3</a> · <a href="concept.md#5-4-hashset에-넣고-저장하면">5-4</a> · <a href="runbook.md#-새-엔티티--persist-뒤-해시--newid">런북 ⑧</a></p>
+
+<!-- ═════════════ 7장 ═════════════ -->
+<h2 id="fix" data-short="세 가지 쓰는 법"><span class="step">7장</span>그러면 엔티티의 equals는 어떻게 쓸까요?</h2>
+<p>4 ~ 6장의 깨짐을 세 가지 쓰는 법에 똑같이 대 봤어요.</p>
+<ul>
+  <li><b>A. id 패턴</b> — <code>final equals</code>에서 프록시의 <b>실제 클래스</b>를 비교하고, id가 있을 때만 id로 같다고 봐요. <code>hashCode</code>는 클래스마다 상수 하나예요(id와 무관해서 저장 앞뒤로 같아요).</li>
+  <li><b>B. 비즈니스 키</b> — 바뀌지 않고 겹치지 않는 값(<code>@NaturalId email</code>)에만 Lombok <code>@EqualsAndHashCode.Include</code>.</li>
+  <li><b>C. 재정의 안 함</b> — <code>Object</code>의 <code>equals</code> · <code>hashCode</code> 그대로.</li>
+</ul>
+<h3><span class="step">질문</span></h3>
+<p>다른 <code>EntityManager</code>에서 읽은 <b>같은 행</b> 둘을 <code>equals</code>로 "같다"고 보지 <b>못하는</b> 것은요?</p>
+<div class="choices" id="p7">
+  <button data-v="A">A. id 패턴</button>
+  <button data-v="B">B. 비즈니스 키</button>
+  <button data-v="C">C. 재정의 안 함</button>
+</div>
+<p class="readout" id="p7n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b7">▶ 결과 보기</button></p>
+<div class="reveal" id="r7">
+  <div class="kicker">다른 EntityManager에서 읽은 같은 행, equals <span class="tag real">실측 · 3번 같음</span></div>
+  <div class="big word"><span class="bad">C</span>만 false</div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">비교</span>같은 칸 줄, 세 가지 쓰는 법</h3>
+<div class="multiples">
+  <figure><h3>A. id 패턴</h3><p class="sub">실제 클래스 + id, 상수 hashCode</p>
+    <div id="m7a"></div>
+    <div class="result"><div><strong>다 풀어요</strong>② ~ ⑥ 모두 ✓</div></div>
+    <p class="cost"><b>대가</b> — 같은 클래스의 엔티티가 <b>전부 한 칸</b>에 모여요(서로 다른 Book 둘의 해시가 같았어요). 수만 개면 느려질 수 있어요(재지 않음).</p></figure>
+  <figure><h3>B. 비즈니스 키</h3><p class="sub">@NaturalId email만 Lombok</p>
+    <div id="m7b"></div>
+    <div class="result"><div><strong>SQL 1번</strong>프록시와 비교할 때마다</div></div>
+    <p class="cost"><b>대가</b> — Lombok이 <code>canEqual</code> · <code>getEmail()</code>로 프록시를 열어요. 세션 밖이면 <code>LazyInitializationException</code>이에요. 키가 정말 안 바뀌고 안 겹칠 때만 써요.</p></figure>
+  <figure><h3>C. 재정의 안 함</h3><p class="sub">Object 그대로</p>
+    <div id="m7c"></div>
+    <div class="result"><div><strong>false</strong>다른 EM의 같은 행 · 프록시</div></div>
+    <p class="cost"><b>대가</b> — 트랜잭션을 넘겨 들고 다닌 엔티티끼리, 또는 프록시와 비교하면 "다르다"예요. 같은 EM 안에서는 1차 캐시가 같은 객체를 줘서 맞아요.</p></figure>
+</div>
+<p class="small muted"><span class="tag real">실측</span> 아래 네 줄은 런북 ⑨예요. ✓는 원하는 답, ×는 원하지 않는 답(틀린 답 · 예외 · SQL)이에요. <span class="tag fig">그림</span> B · C의 칸 위치는 그림이에요.</p>
+<p>A는 프록시에서도 SQL 0번이에요. 프록시는 초기화 전에 id getter가 오면 SELECT 없이 답하고, <code>final</code>인 <code>equals</code> · <code>hashCode</code>는 프록시가 덮어쓰지 못해 그대로 돌거든요. <code>getClass()</code> 대신 실제 클래스를 꺼내는 이유가 5장이에요.</p>
+<p><span class="mark">엔티티의 <code>equals</code>는 Lombok에 맡기지 않아요. C에서 시작하고, 다른 트랜잭션에서 온 엔티티끼리 비교하거나 한 <code>Set</code> · <code>Map</code>에 모을 때만 A로 바꿔요.</span></p>
+<details><summary>A 패턴 코드</summary>
+<pre>@Override
+public final boolean equals(
+    Object o) {
+  if (this == o) return true;
+  if (o == null) return false;
+  // 프록시면 진짜 클래스로
+  if (realClass(this)
+      != realClass(o)) return false;
+  Book other = (Book) o;
+  // id 없으면 '다르다'
+  return getId() != null
+      &amp;&amp; getId().equals(
+             other.getId());
+}
+
+@Override
+public final int hashCode() {
+  return realClass(this).hashCode();
+}
+
+// 초기화하지 않아요
+static Class&lt;?&gt; realClass(
+    Object o) {
+  return o instanceof
+        HibernateProxy p
+    ? p
+      .getHibernateLazyInitializer()
+      .getPersistentClass()
+      : o.getClass();
+}</pre>
+<p><code>getId()</code>로 읽어야 해요. 필드로 읽으면 5장처럼 프록시의 빈 필드를 봐서 <code>false</code>일 거예요 <span class="tag est">추정</span>. 연관 필드는 어디에도 넣지 않고, <code>@ToString(onlyExplicitlyIncluded = true)</code>로 id · 제목만 찍어요. <a href="concept.md#6-그러면-어떻게-쓰나--세-가지를-대-본다">노트 6절</a> · <a href="runbook.md#-세-가지-쓰는-법--fix">런북 ⑨</a></p>
+</details>
+
+<!-- ═════════════ 8장 ═════════════ -->
+<h2 id="data" data-short="@Data 엔티티"><span class="step">8장</span>@Data 엔티티는 어디서 터질까요?</h2>
+<p><code>@Data</code>는 <code>@Getter</code> + <code>@Setter</code> + <code>@RequiredArgsConstructor</code> + <code>@ToString</code> + <code>@EqualsAndHashCode</code>예요. 앞의 장들이 하나씩 엔티티와 부딪혀요.</p>
+<table>
+  <thead><tr><th>구성</th><th>엔티티에서</th></tr></thead>
+  <tbody>
+    <tr><td><code>@EqualsAndHashCode</code></td><td>4 ~ 6장 전부</td></tr>
+    <tr><td><code>@ToString</code></td><td>연관이면 넘침 + 로그 한 줄이 SELECT(4장)</td></tr>
+    <tr><td><code>@Setter</code></td><td>아무 데서나 바꾸면 커밋 때 UPDATE</td></tr>
+    <tr><td><code>@RequiredArgsConstructor</code></td><td><code>final</code> 필드가 있으면 기본 생성자가 없어요 → 아래</td></tr>
+  </tbody>
+</table>
+<p><code>@Entity @Data</code>인 <code>Coupon</code>은 <code>final Long id</code> · <code>final String code</code> · <code>String owner</code>를 가져요. 생성자는 <code>Coupon(Long, String)</code> 하나뿐이에요.</p>
+<h3><span class="step">질문</span></h3>
+<p>기본 생성자가 없는 이 엔티티는 어디서 터질까요?</p>
+<div class="choices" id="p8">
+  <button data-v="start">앱 시작</button>
+  <button data-v="persist">persist 후 커밋</button>
+  <button data-v="find">다른 EntityManager에서 find</button>
+</div>
+<p class="readout" id="p8n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b8">▶ 결과 보기</button></p>
+<div class="reveal" id="r8">
+  <div class="kicker">새 EntityManager에서 find(Coupon.class, 1L) <span class="tag real">실측 · 3번 같음</span></div>
+  <div class="big word"><span class="bad">InstantiationException</span></div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>시작 · 저장 · 조회</h3>
+<figure>
+  <ol class="rail" id="dataRail"></ol>
+  <figcaption><span class="tag real">실측</span> 런북 ⑩ (2) ~ (4)예요. 정거장마다 그 단계의 결과예요.</figcaption>
+</figure>
+<p><b>시작도 저장도 되고, 읽을 때 터져요.</b> 저장은 이미 만든 객체를 쓰니 생성자가 필요 없고, 읽을 때 Hibernate가 빈 객체를 만들 생성자가 없어요. 저장만 하는 테스트는 통과해요.</p>
+<pre class="err">org.hibernate.InstantiationException: No default constructor for entity 'data.Coupon'</pre>
+<p>미리 아는 신호는 시작 로그의 한 줄이에요. INFO라서 Boot 기본 레벨에서는 찍히지만, WARN 이상만 보면 없어요.</p>
+<pre class="warn">HHH000182: No default (no-argument) constructor for class: com.example.demo.notes.same.data.Coupon (class must be instantiated by Interceptor)</pre>
+<p class="small muted">실무에서는 — 엔티티에는 <code>@Getter</code> + <code>@NoArgsConstructor(access = PROTECTED)</code>를 쓰고, <code>equals</code>는 7장대로 해요. DTO는 <code>@Data</code> 대신 record나 <code>@Value</code>를 써요. 엔티티 패키지에 <code>lombok.config</code>로 <code>lombok.data.flagUsage = error</code>를 두면 <code>@Data</code>가 컴파일 에러가 돼요. <a href="concept.md#7-data를-엔티티에-쓰지-않는-이유--lombokconfig">노트 7절</a> · <a href="runbook.md#-엔티티에-data--data">런북 ⑩</a></p>
+
+<!-- ═════════════ 정리 ═════════════ -->
+<h2 id="wrap" data-short="정리"><span class="step">정리</span>세 줄로</h2>
+<ul class="take">
+  <li><b>해시를 쓰는 컬렉션은 <code>hashCode</code>로 칸부터 골라요.</b> <code>equals</code>만 있거나, 넣은 뒤 비교 필드가 바뀌거나, <code>persist</code>로 id가 생기면 다른 칸을 찾아서 못 찾아요.</li>
+  <li><b>Lombok이 무엇을 비교하는지는 delombok으로 봐요.</b> 부모 필드가 빠지고(<code>callSuper</code>), 연관 필드가 들어가 넘치고, 프록시를 <code>canEqual</code>에서 열어요.</li>
+  <li><b>엔티티의 <code>equals</code>는 Lombok에 맡기지 않아요.</b> 재정의 안 함(C)에서 시작하고, 다른 트랜잭션의 엔티티끼리 비교 · 모을 때만 id 패턴(A)을 써요.</li>
+</ul>
+<p>점검 표 · 손으로 해 볼 것 · PR에서 물어볼 것 전체는 <a href="concept.md#8-다-했다면--점검-표--할-수-있다--pr에서-물어볼-것">노트 8절</a>에 있어요.</p>
+<details><summary>실측 원본 표</summary>
+  <div id="rawTables"></div>
+</details>
+<details><summary>그림이 보여 주는 것과 안 보여 주는 것</summary>
+  <ul>
+    <li>이 페이지에는 시뮬레이션 모형이 없어요. 결과 줄(<code>true</code> · <code>false</code> · size · 예외 이름 · SQL 수)은 런북의 실제 출력이고, 3번 돌려 바이트까지 같았어요.</li>
+    <li>칸 번호가 실측인 곳은 2장(106250 → 칸 11, 107079 → 칸 6)과 6장(102 → 칸 6, 60 → 칸 12)뿐이에요. 1장 Both · 3장의 칸 번호는 Lombok 식과 칸 번호 식으로 계산했어요(이 객체들의 해시는 찍지 않았어요). 나머지 칸 위치는 그림이에요. <code>Object</code>의 <code>hashCode</code>는 실행마다 달라요.</li>
+    <li>칸 16개는 <code>HashSet</code>의 처음 크기예요. 원소가 많아지면 칸이 늘고 칸 번호 식의 <code>15</code>도 바뀌어요. 이 노트의 장면은 모두 원소 몇 개라 16칸 그대로예요.</li>
+    <li>"칸 안에서만 <code>equals</code>"는 JDK 소스(<code>HashMap.getNode</code>)로 확인한 순서예요. 호출 횟수를 세지는 않았어요. 같은 칸이어도 저장해 둔 해시부터 다르면 <code>equals</code>를 부르지 않아요.</li>
+    <li>5장의 그림은 real이 칸에 있는 모습이지만, 잰 것은 <code>equals</code> · <code>canEqual</code> 한 번씩이에요. 프록시로 <code>contains</code>를 부른 장면은 재지 않았어요. 프록시 N개를 <code>Set</code>에 모으면 SELECT N번일 것이라는 건 재지 않았어요.</li>
+    <li>확인하지 못한 것 — <code>set.remove</code>가 실패할 때 <code>orphanRemoval</code> · cascade, 상속 엔티티에서 A 패턴, A의 한 칸 몰림이 원소 수에 따라 얼마나 느린지, 다른 버전 · 다른 DB · Spring Data <code>save</code>를 거친 장면. <a href="concept.md#9-핵심-정리--지금은-건너뛰어도-되는-것">노트 9절</a></li>
+  </ul>
+</details>
+<details><summary>실험 환경 · 출처</summary>
+  <p id="envFull"></p>
+  <p>Lombok 생성 코드는 delombok · <code>javap</code>로, <code>PersistentBag.hashCode</code>는 hibernate-core 바이트코드로, 프록시가 id getter에 SELECT 없이 답하는 것은 hibernate-core 소스(<code>BasicLazyInitializer.invoke</code>)로 읽었어요. 근거 표는 <a href="runbook.md#단서--확인한-것과-추론">런북 단서</a>에 있어요.</p>
+</details>
+<div class="links"><a class="chip" href="concept.md">노트 본문</a><a class="chip" href="runbook.md">런북 · 원본 출력</a><a class="chip" href="../jpa/visual.html">부모 — JPA 성능</a></div>
+
+</main>
+<script src="../../visual-kit/kit.js"></script>
+<script>
+'use strict';
+/* 실측 값은 여기 한곳에 — concept.md · runbook.md 와 같은 값 (SPEC 6절). 출처는 줄마다 적었어요. */
+const M = {
+  env: 'JDK 21.0.10 · Spring Boot 3.5.15 · Hibernate ORM 6.6.53 · H2 2.3.232 · Lombok 1.18.46 · 2026-12-25 · 시나리오마다 3번, 출력이 같았어요',
+  envFull: 'macOS 15.8.3(i5-8259U) · JDK 21.0.10 · Spring Boot 3.5.15 · Hibernate ORM 6.6.53 · Spring Data JPA 3.5.12 · H2 2.3.232 · Lombok 1.18.46 · JUnit Jupiter API 5.12.2. JPA 장면은 H2 메모리 DB에 웹 없는 작은 Boot 컨텍스트를 띄웠어요. 2026-12-25에 시나리오마다 3번 돌렸고, 세 번의 출력이 바이트 단위로 같았어요(md5 비교). 실행마다 달라지는 기본 hashCode는 "같나 · 다르나"로만 찍었어요.',
+  /* concept 2절 · runbook ② (1) — Lombok hashCode 식: 곱하는 수, null 의 값 */
+  prime: 59, nullHash: 43, buckets: 16,
+  /* runbook ① (1) EqOnly · (3) Both */
+  contract: {
+    eq:   { list: true, set: false, size: 2, map: 'null', assert: '통과', distinct: 2, group: 2 },
+    both: { list: true, set: true,  size: 1, map: '주문 1', assert: '통과', distinct: 1, group: 1 },
+  },
+  /* runbook ① (4) Mutable */
+  mutable: { name1: 'kim', hash1: 106250, cell1: 11, name2: 'lee', hash2: 107079, cell2: 6,
+             contains: false, remove: false, size: 1, scan: true, addAgain: true, sizeAfter: 2 },
+  /* runbook ④ (1) · (2) · (3), ⑤ (3) */
+  parent: {
+    none: { equals: true,  size: 1, left: 'kim' },
+    call: { equals: false, size: 2 },
+    noEq: { equals: false, self: true, size: 2 },
+    inc:  { equals: true,  hash: 1, size: 1 },
+  },
+  /* runbook ⑥ (1) · (2) · (4) */
+  loop: {
+    before: { cls: 'ArrayList', hash: 'StackOverflowError', str: 'StackOverflowError' },
+    bag:    { cls: 'PersistentBag', hash: '정수 하나', hashSql: 0, str: 'StackOverflowError', strSql: 1 },
+    set:    { cls: 'PersistentSet', hash: 'ConcurrentModificationException', hashSql: 2 },
+  },
+  /* runbook ⑦ (2) · (3) — [식, 결과, SQL 수] */
+  proxy: {
+    rows: [['px instanceof Item', true, 0], ['px.canEqual(real)', true, 1],
+           ['real.equals(px)', true, 1], ['px.equals(real)', true, 1]],
+    closed: 'LazyInitializationException',
+  },
+  /* runbook ⑧ (1) · (2) */
+  newid: { nullHash: 102, nullCell: 6, pairEquals: true, pairSize: 1, left: 'kim',
+           id: 1, hash: 60, cell: 12, contains: false, remove: false, size: 1, scan: true },
+  /* runbook ⑨ — ② 프록시 비교 · ② 세션 닫힌 뒤 · ③ 새 엔티티 둘 · ④ 저장 뒤 contains · ⑤ 다른 EM 같은 행 · ⑥ 같은 EM */
+  fix: {
+    A: { px: 'true · SQL 0번', closed: 'true', fresh: 'false · size 2', saved: 'true', otherEm: 'true', sameEm: 'true', sameHash: true },
+    B: { px: 'true · SQL 1번', closed: 'LazyInitializationException', fresh: 'false · size 2', saved: 'true', otherEm: 'true', sameEm: 'true' },
+    C: { px: 'false · SQL 0번', closed: 'false', fresh: 'false · size 2', saved: 'true', otherEm: 'false', sameEm: 'true' },
+  },
+  /* runbook ⑩ (2) ~ (4) */
+  data: [['앱 시작', '성공 (INFO HHH000182 한 줄)', 'done'], ['persist 후 커밋', '성공', 'done'],
+         ['다른 EM에서 find', 'InstantiationException', 'bad']],
+};
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+$('envNote').textContent = M.env;
+$('envFull').textContent = M.envFull;
+
+/* ── 계산: 자바 String.hashCode · Lombok 식 · 칸 번호 식 (SPEC 6절 '계산') ── */
+const jhash = (s) => { let h = 0; for (const ch of s) h = (Math.imul(h, 31) + ch.charCodeAt(0)) | 0; return h; };
+const lombok = (start, ...parts) => parts.reduce((r, p) => (Math.imul(r, M.prime) + p) | 0, start);
+const cellOf = (h) => (h ^ (h >>> 16)) & (M.buckets - 1);
+const CALC = {
+  both: cellOf(lombok(1, jhash('kim'))),                                  // Both("kim")
+  none: cellOf(lombok(1, 1)),                                             // OrderDto: orderId 만
+  callKim: cellOf(lombok(lombok(1, jhash('kim')), 1)),                    // super.hashCode() 에서 시작
+  callLee: cellOf(lombok(lombok(1, jhash('lee')), 1)),
+  inc: cellOf(M.parent.inc.hash),
+};
+/* 실측과 계산이 맞는지 스스로 확인 (어긋나면 콘솔 오류 → rendercheck 가 잡아요) */
+if (lombok(1, jhash('kim')) !== M.mutable.hash1 || cellOf(M.mutable.hash1) !== M.mutable.cell1 ||
+    cellOf(M.mutable.hash2) !== M.mutable.cell2 || cellOf(M.newid.nullHash) !== M.newid.nullCell ||
+    cellOf(M.newid.hash) !== M.newid.cell || lombok(1, M.nullHash) !== M.newid.nullHash) {
+  throw new Error('계산이 실측과 다르다');
+}
+
+/* ── SVG 도우미 ── */
+const VW = 320, P = 20;
+const f1 = (n) => (+n).toFixed(1);
+const T = (x, y, s, cls = '', a = '') => `<text x="${f1(x)}" y="${f1(y)}"${a ? ` text-anchor="${a}"` : ''}${cls ? ` class="${cls}"` : ''}>${s}</text>`;
+const R = (x, y, w, h, cls, rx = 3) => `<rect x="${f1(x)}" y="${f1(y)}" width="${f1(w)}" height="${f1(h)}" rx="${rx}" class="${cls}"/>`;
+const Ci = (x, y, r, cls) => `<circle cx="${f1(x)}" cy="${f1(y)}" r="${r}" class="${cls}"/>`;
+const Pa = (d, cls) => `<path d="${d}" class="${cls}"/>`;
+const svg = (h, body, label, vw = VW) => `<svg class="so-svg" viewBox="0 0 ${vw} ${Math.ceil(h)}" role="img" aria-label="${esc(label)}">${body}</svg>`;
+const textW = (s) => [...String(s)].reduce((w, ch) => w + (ch.charCodeAt(0) > 255 ? 12 : 7), 0);
+/* 가운데 정렬 글자를 그림 폭 안으로 */
+function lab(x, y, s, cls, vw = VW) {
+  const half = textW(s) / 2;
+  if (x - half < 0) return T(0, y, esc(s), cls);
+  if (x + half > vw) return T(vw, y, esc(s), cls, 'end');
+  return T(x, y, esc(s), cls, 'middle');
+}
+function ball(x, y, b, r = 6) {
+  const g = b.ghost ? ' so-ghost' : '';
+  return b.hollow ? Ci(x, y, r, `so-hol s-${b.col}${g}`) : Ci(x, y, r, `f-${b.col}${g}`);
+}
+const mark = (ok) => (ok === true ? ' ✓' : ok === false ? ' ×' : '');
+const markCls = (ok) => (ok === true ? 'so-oktx' : ok === false ? 'so-badtx' : 'so-b');
+
+/* 칸 줄 — 이름 · 칸 16개 · 칸 번호 · (▲ 이번에 보는 칸) */
+function row(o) {
+  const y = o.y || 0, top = y + 20, H = 40;
+  let s = '';
+  for (let i = 0; i < 16; i++) {
+    const cls = 'so-cell' + (o.look === i ? ' look' : '') + (o.hot === i ? ' hot' : '');
+    s += R(i * P + 1, top, P - 2, H, cls, 3);
+    s += T(i * P + P / 2, top + H + 15, i, o.look === i ? 'so-c1tx' : 'so-m', 'middle');
+  }
+  const byCell = {};
+  (o.balls || []).forEach((b) => { (byCell[b.c] = byCell[b.c] || []).push(b); });
+  for (const c of Object.keys(byCell)) {
+    const bs = byCell[c], cx = c * P + P / 2;
+    bs.forEach((b, k) => { s += ball(cx, top + 11 + k * 18, b); });
+    const names = bs.map((b) => b.name).filter(Boolean).join(' · ');
+    if (names) s += lab(cx, y + 13, names, 'so-b');
+  }
+  let h = top + H + 22 - y;
+  if (o.under) {
+    const u = o.under, cx = u.c * P + P / 2;
+    s += T(cx, top + H + 31, '▲', u.ok === false ? 'so-badtx' : 'so-c1tx', 'middle');
+    s += lab(cx, top + H + 48, u.text + mark(u.ok), markCls(u.ok));
+    h = top + H + 54 - y;
+  }
+  return { s, h };
+}
+/* 결과 줄 — 왼쪽 식(고정폭), 오른쪽 결과 + ✓/×. below 면 결과를 다음 줄에 */
+function lines(y, arr) {
+  let s = '', yy = y;
+  for (const l of arr) {
+    yy += 20;
+    let x = 0;
+    if (l.ball) { s += ball(7, yy - 4, l.ball); x = 20; }
+    s += T(x, yy, esc(l.t), l.plain ? 'so-b' : 'so-mono');
+    if (l.below) yy += 18;
+    if (l.r != null) s += T(VW, yy, esc(l.r) + mark(l.ok), markCls(l.ok), 'end');
+  }
+  return { s, h: yy - y + 8 };
+}
+function stack(parts, label) {
+  let y = 0, body = '';
+  for (const p of parts) { const r = p(y); body += r.s; y += r.h; }
+  return svg(y, body, label);
+}
+function ask(n, answer, html) {
+  const q = Kit.predict('#p' + n, { answer, note: '#p' + n + 'n', picked: '좋아요. 결과를 열어 볼게요.' });
+  $('b' + n).addEventListener('click', () => q.reveal('#r' + n, html));
+}
+const segView = (sel, fn) => { const s = Kit.seg(sel, { onChange: fn }); fn(s.value); return s; };
+
+/* ── 그림 읽기: 무대 ── */
+const mu = M.mutable;
+const STAGE = [
+  `객체 m(이름 kim)을 넣어요. 먼저 <code>m.hashCode()</code>를 불러요 → <b>${mu.hash1}</b>`,
+  `칸 번호 식 <code>(h ^ h&gt;&gt;&gt;16) &amp; 15</code>로 칸을 골라요 → <b>칸 ${mu.cell1}</b>`,
+  `m이 칸 ${mu.cell1}에 들어가요. <code>contains(m)</code>도 같은 식으로 칸 ${mu.cell1}을 고르고, <b>그 칸 안에서만</b> <code>equals</code>를 불러요`,
+];
+const stageView = (i) => {
+  $('stageSvg').innerHTML = stack([
+    (y) => row({ y, look: i >= 1 ? mu.cell1 : null, balls: i >= 2 ? [{ c: mu.cell1, col: 'c1', name: 'm' }] : [],
+                 under: i === 1 ? { c: mu.cell1, text: '칸 ' + mu.cell1 } : i === 2 ? { c: mu.cell1, text: 'contains(m)은 칸 ' + mu.cell1 + '만 봐요', ok: true } : null }),
+    (y) => lines(y, [{ ball: { col: 'c1' }, t: 'm.hashCode()', r: i >= 0 ? String(mu.hash1) : '' },
+                     { t: '칸 = (h ^ h>>>16) & 15', r: i >= 1 ? '칸 ' + mu.cell1 : '…' }]),
+  ], 'HashSet 칸 16개에 객체 하나가 들어가는 과정');
+};
+new Kit.Stepper('#stageFig', { steps: STAGE, list: '#stageList', auto: 1800, onStep: stageView });
+
+(function key() {
+  let s = '';
+  const rowsK = [
+    ['cell', '칸 — HashSet이 객체를 두는 자리(버킷)', '16개, 아래 숫자가 칸 번호'],
+    ['c1', '파란 공 — 객체 하나', '먼저 넣은 쪽 (a · kim · real)'],
+    ['c2', '자홍 공 — 두 번째 객체', '나중에 넣거나 비교하러 온 쪽 (b · lee · 프록시)'],
+    ['hol', '점선 빈 공 — 아무것도 없음', '찾으러 간 빈자리 · 값이 아직 없는 프록시'],
+    ['look', '▲ 파란 테두리 — 이번에 보는 칸', 'contains · add가 고른 칸'],
+    ['ok', '✓ 같다 · 찾음, × 다르다 · 못 찾음 · 실패', ''],
+    ['dash', '선의 점선 — 끝까지 가지 않은 길', '4장에서 해시 계산이 멈춘 곳'],
+  ];
+  rowsK.forEach(([k, a, b], i) => {
+    const y = i * 40 + 4, cy = y + 12;
+    if (k === 'cell') { s += R(4, y, 12, 26, 'so-cell') + R(18, y, 12, 26, 'so-cell') + R(32, y, 12, 26, 'so-cell'); }
+    if (k === 'c1') s += Ci(24, cy, 6, 'f-c1');
+    if (k === 'c2') s += Ci(24, cy, 6, 'f-c2');
+    if (k === 'hol') s += Ci(24, cy, 6, 'so-hol s-c1');
+    if (k === 'look') s += R(16, y, 16, 26, 'so-cell look');
+    if (k === 'ok') s += T(14, cy + 5, '✓', 'so-oktx', 'middle') + T(34, cy + 5, '×', 'so-badtx', 'middle');
+    if (k === 'dash') s += Pa(`M4 ${cy}H44`, 'so-ln dash');
+    s += T(54, y + 12, esc(a), 'so-b');
+    if (b) s += T(54, y + 28, esc(b), 'so-m');
+  });
+  $('keySvg').innerHTML = svg(rowsK.length * 40, s, '그림 기호 설명');
+})();
+
+/* ── 1장: equals만 / 둘 다 Lombok ── */
+ask(1, '14', '<code>List.contains</code>와 <code>assertEquals</code>만 같다고 봤어요. <code>HashSet.contains(b)</code>는 <code>false</code>, <code>HashMap.get(b)</code>는 <code>null</code>이었어요. 두 객체의 해시가 달랐거든요.');
+segView('#s1', (v) => {
+  const d = M.contract[v];
+  const cells = v === 'eq' ? { a: 3, b: 9 } : { a: CALC.both, b: CALC.both };
+  const balls = [{ c: cells.a, col: 'c1', name: 'a' }];
+  if (v === 'both') balls.push({ c: cells.b, col: 'c2', name: 'b', hollow: true });
+  else balls.push({ c: cells.b, col: 'c2', name: 'b의 칸', hollow: true });
+  $('v1').innerHTML = stack([
+    (y) => row({ y, look: cells.b, balls, under: { c: cells.b, text: 'contains(b)가 보는 칸', ok: d.set } }),
+    (y) => lines(y, [
+      { t: 'HashSet.contains(b)', r: String(d.set), ok: d.set },
+      { t: 'HashSet 에 a, b', r: 'size ' + d.size, ok: d.size === 1 },
+      { t: 'HashMap.get(b)', r: d.map, ok: d.map !== 'null' },
+      { t: 'List.contains(b)', r: String(d.list), ok: d.list },
+    ]),
+  ], v === 'eq' ? 'equals만 있는 a, b가 다른 칸에 놓인 그림' : '둘 다 Lombok인 a, b가 같은 칸에 놓인 그림');
+  $('v1n').innerHTML = v === 'eq'
+    ? '해시가 다르니 <code>b</code>는 <code>a</code>와 다른 칸을 봐요. 그 칸은 비어 있어요(점선 빈 공). <code>a</code>가 있는 칸에서 <code>equals</code>를 부를 기회조차 없어요.'
+    : '해시가 같으니 <code>b</code>도 <code>a</code>와 같은 칸 ' + CALC.both + '을 봐요. 그 칸 안에서 <code>equals</code>가 <code>true</code>라 찾아요. <code>HashSet</code>에 둘을 넣으면 하나만 남아요.';
+});
+
+/* ── 2장: 넣은 뒤 바꾸면 ── */
+ask(2, '2', '<code>set.add(m)</code>이 한 번 더 <code>true</code>였고 <code>size</code>가 2가 됐어요. <b>같은 객체</b>가 두 칸에 들어갔어요.');
+const MUT = [
+  `<code>set.add(m)</code> — 이름 kim, 해시 ${mu.hash1} → 칸 ${mu.cell1}에 들어가요`,
+  `<code>m.setName("lee")</code> — 해시가 ${mu.hash2}로 바뀌어요. 객체는 그대로 칸 ${mu.cell1}에 있어요`,
+  `<code>set.contains(m)</code> — 새 해시로 칸 ${mu.cell2}을 봐요. 비어 있어요 → <code>false</code>. <code>remove(m)</code>도 <code>false</code>`,
+  `반복문으로 하나씩 보면(<code>x == m</code>) 칸 ${mu.cell1}에 있어요 → <code>true</code>`,
+  `<code>set.add(m)</code> 한 번 더 — 칸 ${mu.cell2}가 비었으니 넣어요 → <code>size ${mu.sizeAfter}</code>, 같은 객체가 두 칸에`,
+];
+const mutView = (i) => {
+  const name = i === 0 ? 'm (kim)' : 'm (lee)';
+  const balls = [{ c: mu.cell1, col: 'c1', name }];
+  if (i === 1 || i === 2) balls.push({ c: mu.cell2, col: 'c1', hollow: true, name: '' });
+  if (i === 4) balls.push({ c: mu.cell2, col: 'c1', name: 'm (lee)' });
+  const under = [
+    { c: mu.cell1, text: '칸 ' + mu.cell1 },
+    { c: mu.cell2, text: '새 해시의 칸 ' + mu.cell2 },
+    { c: mu.cell2, text: 'contains(m)', ok: mu.contains },
+    { c: mu.cell1, text: '반복으로 찾기', ok: mu.scan },
+    { c: mu.cell2, text: 'add(m) 또 들어감', ok: false },
+  ][i];
+  const look = under.c;
+  const ls = [
+    [{ t: 'm.hashCode()', r: String(mu.hash1) }],
+    [{ t: 'm.hashCode()', r: String(mu.hash2) }],
+    [{ t: 'set.contains(m)', r: String(mu.contains), ok: mu.contains }, { t: 'set.remove(m)', r: String(mu.remove), ok: mu.remove }],
+    [{ t: '반복으로 찾기(x == m)', r: String(mu.scan), ok: mu.scan }, { t: 'set.size()', r: String(mu.size) }],
+    [{ t: 'set.add(m) 한 번 더', r: 'true · size ' + mu.sizeAfter, ok: false }],
+  ][i];
+  $('v2').innerHTML = stack([(y) => row({ y, look, balls, under }), (y) => lines(y, ls)], 'Mutable 객체가 이름을 바꾼 뒤 다른 칸에서 찾는 과정');
+};
+new Kit.Stepper('#mutFig', { steps: MUT, list: '#mutList', auto: 2000, onStep: mutView });
+
+/* ── 3장: 부모 필드 ── */
+ask(3, '1', '<code>a.equals(b)</code>가 <code>true</code>였고, 먼저 넣은 <code>kim</code>의 주문만 남았어요. 생성 코드가 부모 필드 <code>createdBy</code>를 안 봤거든요.');
+const PAR = {
+  none: { a: CALC.none, b: CALC.none, an: 'a (kim, 1)', bn: 'b (lee, 1)', eq: 'a.equals(b)',
+    note: `두 주문 모두 <code>orderId</code>만으로 해시가 <code>59 × 1 + 1 = 60</code>, 칸 ${CALC.none}예요. 같은 칸에서 <code>equals</code>도 <code>true</code>라 <code>b</code>는 들어가지 못했어요. 남은 작성자는 ${M.parent.none.left} 하나예요.` },
+  call: { a: CALC.callKim, b: CALC.callLee, an: 'a (kim, 1)', bn: 'b (lee, 1)', eq: 'a.equals(b)',
+    note: `<code>callSuper = true</code>면 해시가 부모의 <code>hashCode()</code>에서 시작해요. 작성자가 달라 칸 ${CALC.callKim} · ${CALC.callLee}로 갈렸고, 둘 다 남았어요.` },
+  noEq: { a: 4, b: 9, an: 'x (kim, 1)', bn: 'y (kim, 1)', eq: 'x.equals(y)',
+    note: '부모 <code>NoEqBase</code>에는 <code>equals</code>가 없어요. <code>super.equals</code>가 <code>==</code>라 값이 똑같은 <code>x</code> · <code>y</code>도 "다르다"예요. 해시도 부모의 <code>Object.hashCode()</code>가 섞여 칸이 갈려요.' },
+  inc: { a: CALC.inc, b: CALC.inc, an: 'kim', bn: 'lee', eq: 'kim.equals(lee)',
+    note: `<code>onlyExplicitlyIncluded = true</code>인데 <code>@Include</code>가 하나도 없어요. 비교할 필드가 없으니 해시는 시작값 ${M.parent.inc.hash} 그대로, 칸 ${CALC.inc}이에요. 모든 객체가 같아요. 경고도 없었어요.` },
+};
+const parKey = { none: 'none', call: 'call', noEq: 'noEq', inc: 'inc' };
+segView('#s3', (v) => {
+  const p = PAR[v], d = M.parent[parKey[v]];
+  const same = p.a === p.b && d.size === 1;
+  const balls = [{ c: p.a, col: 'c1', name: p.an }];
+  if (!same) balls.push({ c: p.b, col: 'c2', name: p.bn });
+  const ls = [{ t: p.eq, r: String(d.equals), ok: v === 'noEq' ? false : !d.equals }];
+  if (v === 'inc') ls.push({ t: 'hashCode', r: d.hash + ', ' + d.hash });
+  if (same) ls.push({ ball: { col: 'c2' }, t: 'add(' + p.bn.split(' ')[0] + ')', r: '안 들어감', ok: false });
+  ls.push({ t: 'HashSet 에 둘', r: 'size ' + d.size + (v === 'none' ? ' · [' + d.left + ']' : ''), ok: d.size === 2 && v !== 'noEq' ? true : false });
+  $('v3').innerHTML = stack([
+    (y) => row({ y, look: p.b, balls, under: { c: p.b, text: same ? '같은 칸 → equals ' + d.equals : p.bn.split(' ')[0] + '의 칸' } }),
+    (y) => lines(y, ls),
+  ], '두 객체가 들어가는 칸 — ' + v);
+  $('v3n').innerHTML = p.note;
+});
+
+/* ── 4장: 양방향 연관 ── */
+ask(4, 'int', '예외 없이 정수 하나였고 SQL은 0번이었어요. 하지만 같은 <code>team</code>의 <code>toString()</code>은 SQL 1번으로 목록을 채운 뒤 <code>StackOverflowError</code>였어요.');
+function chain(y, v) {
+  /* Team → members → Member → (다시 Team) */
+  const d = M.loop[v];
+  const cyc = v !== 'bag';
+  let s = '';
+  s += R(0, y + 4, 64, 28, 'so-box' + (cyc ? ' bad' : ''), 6) + T(32, y + 23, 'Team', 'so-b', 'middle');
+  s += R(110, y + 4, 100, 28, 'so-box' + (cyc ? ' bad' : ''), 6) + T(160, y + 23, 'members', 'so-b', 'middle');
+  s += R(256, y + 4, 64, 28, 'so-box' + (cyc ? ' bad' : ''), 6) + T(288, y + 23, 'Member', 'so-b', 'middle');
+  const ln = cyc ? 'so-ln bad' : 'so-ln', hd = cyc ? 'so-head bad' : 'so-head';
+  s += Pa(`M64 ${y + 18}H104`, ln) + Pa(`M110 ${y + 18}l-7 -4v8z`, hd);
+  if (cyc) {
+    s += Pa(`M210 ${y + 18}H250`, ln) + Pa(`M256 ${y + 18}l-7 -4v8z`, hd);
+    s += Pa(`M288 ${y + 32}V${y + 46}H32V${y + 38}`, ln) + Pa(`M32 ${y + 32}l-4 7h8z`, hd);
+    s += T(160, y + 60, '↻ 끝없이 다시 Team으로', 'so-badtx', 'middle');
+  } else {
+    s += Pa(`M210 ${y + 18}H250`, 'so-ln dash') + T(230, y + 48, '원소를 안 봐요', 'so-m', 'middle');
+    s += T(160, y + 60, 'members.hashCode()에서 멈춰요', 'so-oktx', 'middle');
+  }
+  s += T(160, y + 78, 'members = ' + d.cls, 'so-m so-mono', 'middle');
+  return { s, h: 86 };
+}
+segView('#s4', (v) => {
+  const d = M.loop[v];
+  const ok = v === 'bag';
+  const ls = [{ t: 'team.hashCode()', r: d.hash + (d.hashSql != null ? ' · SQL ' + d.hashSql + '번' : ''), ok, below: v === 'set' }];
+  if (d.str) ls.push({ t: 'team.toString()', r: d.str + (d.strSql != null ? ' · SQL ' + d.strSql + '번' : ''), ok: false, below: v === 'bag' });
+  $('v4').innerHTML = stack([
+    (y) => chain(y, v),
+    (y) => row({ y, look: ok ? 5 : null, balls: ok ? [{ c: 5, col: 'c1', name: 'team' }] : [],
+                 under: ok ? { c: 5, text: '칸에 들어가요', ok: true } : { c: 7, text: '해시가 안 나와 칸에 못 가요', ok: false } }),
+    (y) => lines(y, ls),
+  ], '양방향 연관의 해시 계산 길 — ' + v);
+  $('v4n').innerHTML = {
+    before: '저장 전 <code>members</code>는 <code>new ArrayList</code>예요. <code>ArrayList.hashCode</code>가 원소를 돌고, 원소가 다시 <code>Team</code>을 불러 끝없이 돌아요.',
+    bag: '다시 읽으면 <code>members</code>는 <code>PersistentBag</code>이에요. 이 <code>hashCode()</code>는 원소를 보지 않아 고리가 끊겨요. SQL도 0번이에요.',
+    set: '<code>members</code>가 <code>Set</code>이면 다시 읽은 뒤에도 <code>hashCode</code>가 컬렉션을 채우고(SQL 2번) 원소를 봐요. 예외 이름이 달라 순환인 줄 알아보기 어려워요.',
+  }[v];
+});
+
+/* ── 5장: 프록시 ── */
+ask(5, '2', '<code>instanceof</code>는 SQL 0번으로 통과했고, <code>canEqual</code>을 부르는 순간 SELECT가 나갔어요. <code>equals</code>는 안에서 <code>canEqual</code>을 부르니 ③ · ④도 SQL 1번이에요.');
+const PX = M.proxy.rows.map(([e, r, n]) => `<code>${e}</code> → <code>${r}</code> · SQL ${n}번`)
+  .concat([`<code>em.close()</code> 뒤 <code>real.equals(px)</code> → <code>${M.proxy.closed}</code>`]);
+const REAL_CELL = 5;
+const pxView = (i) => {
+  const last = i === PX.length - 1;
+  const r = M.proxy.rows[i];
+  const sql = last ? null : r[2];
+  const filled = !last && sql > 0;
+  $('v5').innerHTML = stack([
+    (y) => row({ y, look: REAL_CELL, balls: [{ c: REAL_CELL, col: 'c1', name: 'real' }],
+                 under: { c: REAL_CELL, text: last ? '세션이 닫혔어요' : '여기서 비교', ok: last ? false : null } }),
+    (y) => {
+      let s = '';
+      const cy = y + 22;
+      s += Ci(12, cy, 7, filled ? 'f-c2' : 'so-hol s-c2');
+      s += T(26, cy + 4, filled ? 'px — 진짜를 읽음' : 'px — id만 든 껍데기', 'so-b');
+      s += R(232, y + 6, 88, 32, 'so-box' + (sql > 0 ? ' bad' : ''), 6);
+      s += T(276, y + 27, last ? '세션 없음' : 'SQL ' + sql + '번', sql > 0 || last ? 'so-badtx' : 'so-oktx', 'middle');
+      return { s, h: 48 };
+    },
+    (y) => lines(y, [last
+      ? { t: 'real.equals(px)', r: M.proxy.closed, ok: false, below: true }
+      : { t: r[0], r: String(r[1]), ok: r[1] }]),
+  ], '칸 안의 real과 프록시 px의 비교 — ' + (i + 1) + '단계');
+};
+new Kit.Stepper('#pxFig', { steps: PX, list: '#pxList', auto: 2000, onStep: pxView });
+
+/* ── 6장: id 가 null 인 새 엔티티 ── */
+const ni = M.newid;
+ask(6, 'false', `<code>persist</code>가 id를 채우자(id=${ni.id}) 해시가 ${ni.nullHash}에서 ${ni.hash}로 바뀌었어요. <code>Set</code>은 칸 ${ni.nullCell}에 넣어 두고 칸 ${ni.cell}를 찾아서 <code>contains</code>가 <code>false</code>예요.`);
+const NEW = [
+  `persist 전 <code>a</code>(kim) · <code>b</code>(lee) — id가 둘 다 <code>null</code>. 해시 <code>59 × 1 + 43 = ${ni.nullHash}</code> → 둘 다 칸 ${ni.nullCell}`,
+  `<code>a.equals(b)</code> → <code>true</code>(null끼리 같아요). <code>b</code>는 안 들어가요 → size ${ni.pairSize} · 남은 이름 [${ni.left}]`,
+  `새 <code>Ticket c</code>를 새 <code>HashSet</code>에 넣어요 — id=null, 해시 ${ni.nullHash} → 칸 ${ni.nullCell}`,
+  `<code>persist(c)</code> — id=${ni.id}이 생겨 해시 ${ni.hash} → 칸 ${ni.cell}`,
+  `<code>set.contains(c)</code> → <code>false</code> · <code>remove(c)</code> → <code>false</code>. 반복으로 찾으면 <code>true</code>`,
+];
+const newView = (i) => {
+  let balls, under, ls;
+  if (i === 0) {
+    balls = [{ c: ni.nullCell, col: 'c1', name: 'a' }, { c: ni.nullCell, col: 'c2', name: 'b', hollow: true }];
+    under = { c: ni.nullCell, text: '칸 ' + ni.nullCell };
+    ls = [{ t: 'a.getId(), b.getId()', r: 'null, null' }, { t: 'hashCode', r: ni.nullHash + ', ' + ni.nullHash }];
+  } else if (i === 1) {
+    balls = [{ c: ni.nullCell, col: 'c1', name: 'a (kim)' }];
+    under = { c: ni.nullCell, text: '같은 칸 → equals true' };
+    ls = [{ t: 'a.equals(b)', r: String(ni.pairEquals), ok: false },
+          { ball: { col: 'c2' }, t: 'add(b)', r: '안 들어감', ok: false },
+          { t: 'HashSet 에 a, b', r: 'size ' + ni.pairSize + ' · [' + ni.left + ']', ok: false }];
+  } else {
+    const moved = i >= 3;
+    balls = [{ c: ni.nullCell, col: 'c1', name: 'c' }];
+    if (moved) balls.push({ c: ni.cell, col: 'c1', hollow: true, name: '' });
+    under = i === 2 ? { c: ni.nullCell, text: '칸 ' + ni.nullCell }
+      : i === 3 ? { c: ni.cell, text: '새 해시의 칸 ' + ni.cell }
+      : { c: ni.cell, text: 'contains(c)', ok: ni.contains };
+    ls = i === 2 ? [{ t: 'set.add(c)  id=null', r: 'hashCode ' + ni.nullHash }]
+      : i === 3 ? [{ t: 'persist(c)  id=' + ni.id, r: 'hashCode ' + ni.hash }]
+      : [{ t: 'set.contains(c)', r: String(ni.contains), ok: ni.contains },
+         { t: 'set.remove(c)', r: String(ni.remove), ok: ni.remove },
+         { t: '반복으로 찾기(x == c)', r: String(ni.scan), ok: ni.scan }];
+  }
+  $('v6').innerHTML = stack([(y) => row({ y, look: under.c, balls, under }), (y) => lines(y, ls)], 'id가 없는 Ticket이 persist 앞뒤로 칸이 바뀌는 과정');
+};
+new Kit.Stepper('#newFig', { steps: NEW, list: '#newList', auto: 2000, onStep: newView });
+
+/* ── 7장: 세 가지 쓰는 법 (작은 칸 줄, viewBox 200) ── */
+ask(7, 'C', '재정의하지 않은 C만 <code>false</code>였어요. A · B는 <code>true</code>예요. 같은 EM 안에서 두 번 <code>find</code>하면 셋 다 <code>true</code>(<code>==</code>도 <code>true</code>)예요.');
+function mini(id, k) {
+  const d = M.fix[k], VW2 = 200, p = 12;
+  let s = '';
+  const cellsK = { A: [7, 7], B: [3, 11], C: [5, 13] }[k];
+  for (let i = 0; i < 16; i++) s += R(i * p + 4, 4, p - 2, 30, 'so-cell' + (k === 'A' && i === 7 ? ' hot' : ''), 2);
+  cellsK.forEach((c, j) => {
+    const same = cellsK[0] === cellsK[1];
+    s += Ci(c * p + 4 + (p - 2) / 2, same ? 12 + j * 13 : 19, 4.5, j ? 'f-c2' : 'f-c1');
+  });
+  s += T(0, 52, k === 'A' ? '다른 Book 둘이 한 칸' : '엔티티마다 다른 칸', k === 'A' ? 'so-b' : 'so-m');
+  const rowsM = [
+    ['프록시와 비교', k === 'A' ? 'SQL 0 ✓' : k === 'B' ? 'SQL 1 ×' : 'false ×', k === 'A'],
+    ['세션 닫힌 뒤', d.closed === 'true' ? '✓' : d.closed === 'false' ? 'false ×' : '예외 ×', d.closed === 'true'],
+    ['저장 뒤 contains', d.saved === 'true' ? '✓' : '×', d.saved === 'true'],
+    ['다른 EM 같은 행', d.otherEm === 'true' ? '✓' : 'false ×', d.otherEm === 'true'],
+  ];
+  rowsM.forEach(([a, b, ok], i) => {
+    const y = 76 + i * 20;
+    s += T(0, y, a) + T(VW2, y, b, ok ? 'so-oktx' : 'so-badtx', 'end');
+  });
+  $(id).innerHTML = svg(76 + 3 * 20 + 8, s, k + ' 방식의 칸 줄과 결과', VW2);
+}
+mini('m7a', 'A'); mini('m7b', 'B'); mini('m7c', 'C');
+
+/* ── 8장: @Data 엔티티 ── */
+ask(8, 'find', '앱 시작도 <code>persist</code>도 성공했고, 다른 EM에서 <code>find</code>할 때 <code>InstantiationException</code>이었어요. 프록시(<code>getReference</code>)는 다른 오류 <code>HHH000143</code>을 냈어요.');
+$('dataRail').innerHTML = M.data.map(([a, b, st]) => `<li class="${st}">${a} — ${st === 'bad' ? '× ' : '✓ '}${esc(b)}</li>`).join('');
+
+/* ── 표 ── */
+const table = (head, rows) => '<table><thead><tr>' + head.map((h) => '<th>' + h + '</th>').join('') +
+  '</tr></thead><tbody>' + rows.map((r) => '<tr>' + r.map((c) => '<td>' + c + '</td>').join('') + '</tr>').join('') + '</tbody></table>';
+const ce = M.contract;
+const fx = M.fix;
+$('rawTables').innerHTML =
+  '<p class="small">약속을 어기면 (런북 ① (1) · (3))</p>' +
+  table(['', 'EqOnly', 'Both'], [
+    ['List.contains(b)', ce.eq.list, ce.both.list],
+    ['HashSet.contains(b)', ce.eq.set, ce.both.set],
+    ['HashSet 에 a, b', 'size ' + ce.eq.size, 'size ' + ce.both.size],
+    ['HashMap.get(b)', ce.eq.map, ce.both.map],
+    ['distinct · groupingBy', ce.eq.distinct + ' · ' + ce.eq.group, ce.both.distinct + ' · ' + ce.both.group],
+    ['assertEquals(a, b)', ce.eq.assert, ce.both.assert],
+  ]) +
+  '<p class="small">넣은 뒤 바꾸면 · persist 뒤 (런북 ① (4) · ⑧ (2))</p>' +
+  table(['', 'Mutable', 'Ticket'], [
+    ['넣을 때 해시 → 칸', mu.hash1 + ' → ' + mu.cell1, M.newid.nullHash + ' → ' + M.newid.nullCell],
+    ['바뀐 뒤 해시 → 칸', mu.hash2 + ' → ' + mu.cell2, M.newid.hash + ' → ' + M.newid.cell],
+    ['contains · remove', mu.contains + ' · ' + mu.remove, M.newid.contains + ' · ' + M.newid.remove],
+    ['반복으로 찾기', mu.scan, M.newid.scan],
+  ]) +
+  '<p class="small">부모 · @Include (런북 ④ · ⑤ (3))</p>' +
+  table(['장면', 'equals', 'HashSet'], [
+    ['callSuper 없음 (kim,1)·(lee,1)', M.parent.none.equals, 'size ' + M.parent.none.size + ' · [' + M.parent.none.left + ']'],
+    ['callSuper = true', M.parent.call.equals, 'size ' + M.parent.call.size],
+    ['부모 equals 없음 + true, 같은 값', M.parent.noEq.equals, 'size ' + M.parent.noEq.size],
+    ['@Include 없음 kim·lee', M.parent.inc.equals, 'size ' + M.parent.inc.size + ' · hashCode ' + M.parent.inc.hash + ', ' + M.parent.inc.hash],
+  ]) +
+  '<p class="small">양방향 연관 (런북 ⑥)</p>' +
+  table(['장면', 'hashCode', 'toString'], [
+    ['저장 전 (ArrayList)', M.loop.before.hash, M.loop.before.str],
+    ['다시 읽은 뒤 (PersistentBag)', M.loop.bag.hash + ' · SQL ' + M.loop.bag.hashSql, M.loop.bag.str + ' · SQL ' + M.loop.bag.strSql],
+    ['다시 읽은 뒤 (PersistentSet)', M.loop.set.hash + ' · SQL ' + M.loop.set.hashSql, '재지 않음'],
+  ]) +
+  '<p class="small">프록시 (런북 ⑦ (2) · (3), 줄마다 새 프록시)</p>' +
+  table(['식', '결과', 'SQL'], M.proxy.rows.map(([e, r, n]) => ['<code>' + e + '</code>', r, n + '번'])
+    .concat([['세션 닫힌 뒤 real.equals(px)', M.proxy.closed, '–']])) +
+  '<p class="small">세 가지 쓰는 법 (런북 ⑨)</p>' +
+  table(['장면', 'A', 'B', 'C'], [
+    ['② real.equals(프록시)', fx.A.px, fx.B.px, fx.C.px],
+    ['② 세션 닫힌 뒤', fx.A.closed, fx.B.closed, fx.C.closed],
+    ['③ 새 엔티티 둘', fx.A.fresh, fx.B.fresh, fx.C.fresh],
+    ['④ 저장 뒤 contains', fx.A.saved, fx.B.saved, fx.C.saved],
+    ['⑤ 다른 EM 같은 행', fx.A.otherEm, fx.B.otherEm, fx.C.otherEm],
+    ['⑥ 같은 EM 두 번 find', fx.A.sameEm, fx.B.sameEm, fx.C.sameEm],
+  ]);
+</script>
+</body>
+</html>

@@ -1,0 +1,736 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>내 어노테이션이 안 먹을 때 — 읽는 쪽 · 프록시 · 보존 정책 · 붙인 자리 · 합성 · 인터셉터</title>
+<link rel="stylesheet" href="../../visual-kit/kit.css">
+<style>
+  /* 이 페이지 고유: 호출 → 프록시 → 진짜 빈 무대 (SVG, viewBox 폭 320 — 폰 그림 칸에 거의 1:1, 글자 12px, SPEC 8-2) */
+  .aa-svg { display: block; width: 100%; height: auto; }
+  .aa-svg text { font-size: 12px; fill: var(--text); }
+  .aa-svg .aa-b { font-weight: 700; }
+  .aa-svg .aa-m { fill: var(--muted); }
+  .aa-svg .aa-on { fill: var(--on-accent); font-weight: 700; }
+  .aa-svg .aa-onn { fill: var(--on-accent); }
+  .aa-svg .aa-c1 { fill: var(--c1); font-weight: 700; }
+  .aa-svg .aa-c2 { fill: var(--c2); font-weight: 700; }
+  .aa-svg .aa-mono { font-family: var(--mono); }
+  .aa-svg .aa-big { font-size: 26px; font-weight: 700; }
+  .aa-svg .aa-oktx { fill: var(--ok); }
+  .aa-svg .aa-badtx { fill: var(--bad); }
+  .aa-svg .aa-x { fill: var(--bad); font-weight: 700; font-size: 17px; }
+  .aa-proxy { fill: none; stroke: var(--muted); stroke-width: 2; stroke-dasharray: 6 4; } /* 프록시 겉옷 = Spring 기초의 .bean.proxied (SPEC 7-1 허용) */
+  .aa-ds { fill: none; stroke: var(--line); stroke-width: 1.5; }
+  .aa-bean { fill: var(--surface-2); stroke: var(--c1); stroke-width: 1.5; }
+  .aa-iface { fill: none; stroke: var(--c1); stroke-width: 1.5; } /* 속 빈 칸 = 껍데기 · 인터페이스 */
+  .aa-ln { fill: none; stroke: var(--c1); stroke-width: 2; }
+  .aa-hook { fill: none; stroke: var(--c2); stroke-width: 1.5; }
+  .aa-miss { fill: none; stroke: var(--c2); stroke-width: 1.5; stroke-dasharray: 3 3; } /* 선의 점선 = 끝까지 가지 않은 길 */
+  .aa-hol { fill: none; stroke: var(--quiet); stroke-width: 1.5; stroke-dasharray: 3 2; } /* 점선 빈 모양 = 아무것도 차지하지 않음 */
+  .aa-chiph { fill: none; stroke: var(--c2); stroke-width: 1.5; stroke-dasharray: 4 3; }
+</style>
+</head>
+<body>
+<main>
+
+<header class="cover">
+  <h1>내 어노테이션이<br>안 먹을 때</h1>
+  <p class="lede">직접 만든 <code>@Timed</code>를 붙이고 애스펙트도 만들었는데 줄이 하나도 안 찍혀요. 붙인 코드만 봐서는 답이 안 나와요. <b>누가 그 어노테이션을 읽고, 호출이 그쪽을 지나가나</b>의 문제거든요. 시나리오마다 작은 Spring Boot 앱을 띄우고 애스펙트가 찍은 줄을 셌어요. <b>호출 → 프록시 → 진짜 빈 그림 하나</b> 위에서 조건을 하나씩 깨 봐요.</p>
+  <nav class="chips" data-auto></nav>
+  <p class="readtime" data-readtime></p>
+  <p class="small muted" id="envNote"></p>
+  <p class="small muted"><b>실무 노트</b>예요. 공통 로그 · 권한 · 감사 어노테이션을 만들거나 PR에서 볼 때 봐요. 부모는 <a href="../spring-fundamentals/visual.html">Spring 기초 visual</a>이에요(3장의 프록시 겉옷). 먼저 보면 좋은 것: <a href="../basics/12-annotations.md#1-3-어노테이션이-먹었다고-말할-수-있을-때">기초 12 1-3 — "어노테이션이 먹었다"고 말할 수 있을 때</a></p>
+</header>
+
+<!-- ═════════════ 무대 ═════════════ -->
+<h2 id="stage" data-short="그림 읽기"><span class="step">먼저</span>호출 · 프록시 · 진짜 빈으로 따라가요</h2>
+<p>어노테이션은 메모예요. 붙이기만 해서는 아무 일도 안 일어나요. 일은 그 메모를 <b>읽는 쪽</b>이 해요. 이 노트의 읽는 쪽은 <b>애스펙트</b>(aspect)예요. <code>@Aspect</code>를 붙인 클래스이고, 안의 <b>포인트컷</b>(pointcut) <code>@annotation(…Timed)</code>이 "<code>@Timed</code>가 붙은 메서드"를 골라요.</p>
+<pre>@Retention(RUNTIME)
+@Target({METHOD, TYPE})
+public @interface Timed {
+    String value() default "";
+}
+
+@Around("@annotation(…aop.Timed)")
+public Object around(
+        ProceedingJoinPoint pjp) … {
+    try { return pjp.proceed(); }
+    finally { /* 줄 하나 찍기 */ }
+}</pre>
+<p>Spring은 고른 메서드가 있는 빈 앞에 <b>프록시</b>(대리 객체)를 세워요. 바깥에서 온 호출은 프록시를 먼저 지나고, 프록시가 애스펙트의 코드(<b>어드바이스</b>)를 돌린 뒤 진짜 메서드를 불러요. Spring 기초에서 본 <b>점선 겉옷</b>과 같은 그림이에요.</p>
+<figure>
+  <div class="seg" id="s0">
+    <button data-v="place" aria-pressed="true">place() 부르기</button>
+    <button data-v="cancel">cancel() 부르기</button>
+  </div>
+  <div id="v0"></div>
+  <p class="readout" id="v0n"></p>
+  <figcaption><span class="tag real">실측</span> 런북 ①이에요. 아래 "찍힌 줄"은 애스펙트가 찍은 줄 수와 그 줄 그대로예요. 시나리오마다 3번 돌려 출력이 바이트 단위로 같았어요.</figcaption>
+</figure>
+<p>이 글의 그림은 모두 이 한 장이에요. 왼쪽 위가 <b>읽는 쪽</b>, 가운데 점선이 <b>겉옷(프록시)</b>, 그 안이 <b>진짜 빈</b>, 맨 아래가 <b>찍힌 줄 수</b>예요. 장마다 조건 하나만 바꿔요.</p>
+<figure>
+  <div id="keySvg"></div>
+  <figcaption><span class="tag fig">그림</span> 이 페이지의 기호예요. 점선 빈 모양 · × · 선의 점선은 다른 노트의 그림과 뜻이 같아요. 점선 겉옷만 Spring 기초에서 정한 뜻(프록시)이에요.</figcaption>
+</figure>
+<p>기초 12는 "먹었다"고 말하려면 세 가지가 다 맞아야 한다고 했어요. 그림에서는 이렇게 보여요.</p>
+<ol>
+  <li><b>읽는 쪽이 있고, 호출이 그쪽을 거친다</b> — 칩이 빈이고 선이 메서드까지 이어지나, 화살표가 그 점을 지나나(1 · 2장)</li>
+  <li><b>읽는 쪽이 보는 시점까지 살아 있다</b> — 알약이 실행 중에도 있나(<code>@Retention</code>, 3장)</li>
+  <li><b>붙인 자리가 읽는 쪽이 찾는 자리다</b> — 알약이 어디 붙었나(4 · 5장). 6장은 읽는 쪽을 인터셉터로 바꿔요.</li>
+</ol>
+
+<!-- ═════════════ 1장 ═════════════ -->
+<h2 id="reader" data-short="읽는 쪽"><span class="step">1장</span>읽는 쪽이 정말 있을까요?</h2>
+<p>애스펙트가 빈이 아니거나, 포인트컷이 아무 메서드도 못 고르면 줄은 0이에요. 그런데 포인트컷은 <b>문자열</b>이라 컴파일러가 검사하지 않아요. 이름을 <code>…aop.Timd</code>로 잘못 적어 봤어요.</p>
+<h3><span class="step">질문</span></h3>
+<p>포인트컷의 어노테이션 이름에 오타가 있으면 어떻게 될까요?</p>
+<div class="choices" id="p1">
+  <button data-v="fail">앱 시작이 실패해요</button>
+  <button data-v="warn">앱은 뜨고 WARN 로그가 남아요</button>
+  <button data-v="quiet">앱은 뜨고 WARN도 없이 0줄이에요</button>
+</div>
+<p class="readout" id="p1n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b1">▶ 결과 보기</button></p>
+<div class="reveal" id="r1">
+  <div class="kicker">포인트컷 <code>@annotation(…aop.Timd)</code> · <code>orders.place()</code> <span class="tag real">실측</span></div>
+  <div class="big"><span class="bad">0줄</span> · 경고 없음</div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>읽는 쪽을 하나씩 깨 봐요</h3>
+<figure id="f1">
+  <div id="v1"></div>
+  <p class="readout" id="v1n"></p>
+  <figcaption><span class="tag real">실측</span> 런북 ②예요. 단계마다 컨텍스트를 새로 띄웠어요. <code>@Aspect</code>만 붙인 애스펙트와 스캔 밖 애스펙트는 서비스가 <code>ReaderService</code>예요.</figcaption>
+</figure>
+<p>틀린 경우는 <span class="mark">모두 앱이 뜨고 0줄이었어요.</span> 시작 실패도 WARN도 없어요. 이유는 DEBUG 로그에만 있어요. <code>-Pargs='--logging.level.org.springframework.aop=debug'</code>로 켜면 이렇게 찍혀요.</p>
+<pre class="wrap" id="rejected"></pre>
+<p><code>AspectJExpressionPointcut</code>이 포인트컷을 읽다 난 예외를 잡아 DEBUG로만 남기고 "안 맞음"으로 쳐요. 그러니 포인트컷에는 <b>패키지까지 다</b> 써요. 짧은 이름은 같은 패키지일 때만 찾았어요.</p>
+<p class="small muted">실무에서는 — 새 <code>@Aspect</code>가 보이면 "<code>@Component</code>가 있나요? 스캔 범위 안인가요?"를, 손으로 친 포인트컷이 보이면 "오타면 조용히 0줄이에요. 어드바이저 목록을 확인하는 테스트가 있나요?"를 물어요. 진단은 <code>isAopProxy</code>가 아니라 <code>((Advised) 빈).getAdvisors()</code>로 해요(마지막 단계). <a href="concept.md#2-읽는-쪽이-있나--애스펙트--포인트컷--자동-설정">노트 2절</a> · <a href="runbook.md#-읽는-쪽--reader">런북 ②</a></p>
+
+<!-- ═════════════ 2장 ═════════════ -->
+<h2 id="call" data-short="호출 경로"><span class="step">2장</span>호출이 겉옷을 지나갈까요?</h2>
+<p>읽는 쪽이 있어도, 호출이 프록시를 지나가지 않으면 어드바이스는 돌 기회가 없어요. 프록시는 <b>바깥에서 프록시로 들어온 호출</b>만 가로채요. <code>CallService</code>의 <code>@Timed</code> 메서드를 열 가지 길로 불러 봤어요. 그중 하나는 <code>final</code> 메서드예요.</p>
+<pre>@Timed public final String fin() {
+    return "final · " + repo.find();
+}   // repo는 생성자로 받은 필드</pre>
+<h3><span class="step">질문</span></h3>
+<p>바깥에서 <code>calls.fin()</code>을 부르면 어떻게 될까요?</p>
+<div class="choices" id="p2">
+  <button data-v="one">1줄 찍혀요</button>
+  <button data-v="zero">0줄이에요</button>
+  <button data-v="ex">예외가 나요</button>
+</div>
+<p class="readout" id="p2n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b2">▶ 결과 보기</button></p>
+<div class="reveal" id="r2">
+  <div class="kicker"><code>calls.fin()</code> — <code>final</code> · 필드 씀 <span class="tag real">실측</span></div>
+  <div class="big word"><span class="bad">NullPointerException</span></div>
+  <p data-verdict></p>
+  <pre class="err" id="npe1"></pre>
+</div>
+<h3><span class="step">장면</span>화살표가 점을 지나나</h3>
+<figure id="f2">
+  <div id="v2"></div>
+  <p class="readout" id="v2n"></p>
+  <figcaption><span class="tag real">실측</span> 런북 ③이에요. 앞의 두 단계는 앱이 시작될 때 도는 <code>@PostConstruct</code>예요. 오른쪽 안쪽 화살표는 <code>this.</code> 호출이에요.</figcaption>
+</figure>
+<p><span class="mark">점은 겉옷 안에만 있어요.</span> <code>this.</code> 호출은 빈 안에서 바로 가고, <code>new</code>로 만든 객체엔 겉옷이 없고, <code>static</code>은 객체를 거치지 않아요. 같은 실행에서 <code>protected</code> · package-private 메서드를 바깥(같은 패키지)에서 부르면 1줄, <code>private</code>을 안에서 부르면 0줄이었어요.</p>
+<p><b><code>final</code>이 제일 위험해요.</b> 덮어쓸 수 없으니 호출이 겉옷 객체 <b>자신</b>의 메서드로 가요. 겉옷 객체는 생성자를 거치지 않고 만들어져서 필드가 비어 있어요. Boot 기본 로그 레벨(INFO)에서는 시작할 때 아무것도 안 남고, 경고는 DEBUG에만 있어요.</p>
+<details><summary>덤 — 어드바이스가 예외를 삼키면 커밋일까요</summary>
+  <p>예외를 잡아 로그만 남기고 <code>null</code>을 돌려주는 애스펙트와 <code>@Transactional</code>을 한 메서드에 걸었어요. 본문은 예외를 던져요. 가짜 트랜잭션 매니저로 시작 · 커밋 · 롤백만 찍었어요 <span class="tag real">실측</span>.</p>
+  <pre id="swallow"></pre>
+  <p>둘 다 <code>@Order</code>가 없으면 애스펙트가 트랜잭션 <b>안쪽</b>에서 예외를 삼켜서 커밋됐어요. <code>@Order(HIGHEST_PRECEDENCE)</code>로 바깥에 세우면 롤백이에요. 호출자는 두 경우 모두 <code>null</code>을 받아요. order가 같을 때 누가 바깥인지는 이 구성에서 본 것이고 일반 규칙이 아니에요. 공통 애스펙트의 기본은 <b>예외는 다시 던지고, <code>proceed()</code>의 값을 그대로 돌려주는 것</b>이에요. <a href="concept.md#3-2-어드바이스가-업무-호출을-바꿀-때">노트 3-2절</a></p>
+</details>
+<p class="small muted">실무에서는 — 같은 클래스 안에서 부르는 어노테이션 메서드, <code>final</code> · <code>static</code> 메서드가 보이면 "프록시를 거치나요? 다른 빈으로 뺄 수 있나요?"를 물어요. <code>self</code> 주입보다 다른 빈으로 빼는 쪽이 읽기 쉬워요. <a href="concept.md#3-호출이-프록시를-거치나--this--new--private--final--static">노트 3절</a> · <a href="runbook.md#-호출-경로--call--advice">런북 ③</a></p>
+
+<!-- ═════════════ 3장 ═════════════ -->
+<h2 id="retention" data-short="보존 정책"><span class="step">3장</span><code>@Retention</code>을 깜빡하면?</h2>
+<p><code>@Retention</code>을 안 쓰면 보존 정책은 <code>CLASS</code>예요. 클래스 파일에는 적히지만 실행 중 리플렉션에는 안 보여요(<a href="../basics/12-annotations.md#3-보존-정책--어디까지-살아남나">기초 12 3절</a>). <code>@Timed</code>에서 <code>@Retention(RUNTIME)</code> 한 줄만 뺀 <code>@TimedNoRet("감사")</code>을 <code>NoRetService.a()</code>에 붙였어요. 리플렉션 <code>a.getAnnotation(TimedNoRet.class)</code>는 <code>null</code>이었어요.</p>
+<pre>@Around("@annotation(…aop.TimedNoRet)")
+… Method m = 지금 불린 메서드;
+  TimedNoRet ann =
+      m.getAnnotation(TimedNoRet.class);
+  String label = ann.value();</pre>
+<h3><span class="step">질문</span></h3>
+<p>이름으로 고르는 위 애스펙트는 <code>noRet.a()</code>에서 몇 줄을 찍을까요?</p>
+<div class="choices" id="p3">
+  <button data-v="0">0줄 — 실행 중엔 안 보이니까요</button>
+  <button data-v="1">1줄</button>
+  <button data-v="boot">앱 시작이 실패해요</button>
+</div>
+<p class="readout" id="p3n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b3">▶ 결과 보기</button></p>
+<div class="reveal" id="r3">
+  <div class="kicker"><code>@annotation(…TimedNoRet)</code> · <code>noRet.a()</code> <span class="tag real">실측</span></div>
+  <div class="big"><span class="ok">1줄</span> 찍고 <span class="bad">NPE</span></div>
+  <p data-verdict></p>
+  <pre class="err" id="npe2"></pre>
+</div>
+<h3><span class="step">장면</span>읽는 쪽 셋, 증상 셋</h3>
+<figure>
+  <div class="seg" id="s3">
+    <button data-v="name" aria-pressed="true">이름으로 고름</button>
+    <button data-v="bind">매개변수로 묶음</button>
+    <button data-v="stereo">내 스테레오타입</button>
+  </div>
+  <div id="v3"></div>
+  <p class="readout" id="v3n"></p>
+  <figcaption><span class="tag real">실측</span> 런북 ④예요. 점선 알약은 "클래스 파일에는 있지만 실행 중 리플렉션에는 안 보이는" 어노테이션이에요.</figcaption>
+</figure>
+<p>세 증상이 다 달라요. <b>돌다가 NPE, 조용히 0줄, 빈 0개.</b> 클래스 파일을 직접 여는 AspectJ의 이름 매칭만 어노테이션을 봤어요. 어노테이션 파일 하나만 열면 끝나는 확인이니, 안 먹으면 <code>@Retention(RUNTIME)</code>부터 눈으로 봐도 돼요.</p>
+<p class="small muted">실무에서는 — 런타임에 읽히는 새 <code>@interface</code>가 보이면 "<code>@Retention(RUNTIME)</code>이 있나요?"를 물어요. <a href="concept.md#4-살아-있나--retention을-깜빡하면">노트 4절</a> · <a href="runbook.md#-보존-정책--retention">런북 ④</a></p>
+
+<!-- ═════════════ 4장 ═════════════ -->
+<h2 id="where" data-short="붙인 자리"><span class="step">4장</span>인터페이스에 붙인 것도 보일까요?</h2>
+<p>인터페이스 <code>PayApi</code>와 구현 클래스 <code>PayService</code>가 있어요. <code>pay()</code>는 <b>인터페이스 메서드에만</b> <code>@Timed("인터페이스")</code>를, <code>charge()</code>는 <b>구현 메서드에만</b> <code>@Timed("구현")</code>을 붙였어요. Boot 기본은 클래스를 상속하는 <b>CGLIB 프록시</b>이고, <code>spring.aop.proxy-target-class=false</code>면 인터페이스를 구현하는 <b>JDK 동적 프록시</b>예요.</p>
+<h3><span class="step">질문</span></h3>
+<p><code>pay.pay()</code>는 몇 줄을 찍을까요?</p>
+<div class="choices" id="p4">
+  <button data-v="one">1줄 — 구현했으니 물려받아요</button>
+  <button data-v="zero">0줄</button>
+  <button data-v="split">CGLIB면 0줄, JDK면 1줄</button>
+</div>
+<p class="readout" id="p4n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b4">▶ 결과 보기</button></p>
+<div class="reveal" id="r4">
+  <div class="kicker"><code>pay.pay()</code> — 인터페이스 메서드에만 <code>@Timed</code> <span class="tag real">실측</span></div>
+  <div class="big"><span class="bad">0줄</span> · CGLIB도 JDK도</div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>알약을 옮겨 붙여요</h3>
+<figure>
+  <div class="seg" id="s4">
+    <button data-v="cglib" aria-pressed="true">인터페이스 · CGLIB</button>
+    <button data-v="jdk">인터페이스 · JDK</button>
+    <button data-v="mapper">매퍼 모양</button>
+    <button data-v="cls">클래스에</button>
+  </div>
+  <div id="v4"></div>
+  <p class="readout" id="v4n"></p>
+  <figcaption><span class="tag real">실측</span> 런북 ⑤예요. 속 빈 칸은 인터페이스예요. 매퍼 모양은 진짜 mybatis-spring이 아니라 같은 모양의 흉내예요.</figcaption>
+</figure>
+<p>줄이 찍혀도 끝이 아니에요. 어드바이스 <b>안에서</b> 값을 꺼낼 때 JDK 프록시면 받은 <code>Method</code>가 인터페이스 쪽이에요. <code>charge()</code>를 JDK 프록시로 불렀을 때예요.</p>
+<pre id="jdkMethod"></pre>
+<p class="small muted">런북 ⑤ (2)의 출력이에요. 폰에서 읽히게 줄만 나눴어요.</p>
+<p><code>signature.getMethod().getAnnotation(…)</code>은 <code>null</code>이라 <code>.value()</code>를 부르면 NPE예요. CGLIB에서는 <code>"구현"</code>이 나와서, 누가 <code>proxy-target-class=false</code>로 바꾸는 날 터져요. <span class="mark">값을 쓰는 애스펙트는 매개변수로 묶어요</span>(<code>@annotation(timed)</code> + <code>Timed timed</code>). 묶은 모양은 JDK 프록시에서도 <code>[timed:구현]</code>을 찍었어요.</p>
+<p class="small muted">실무에서는 — 어노테이션을 인터페이스 메서드에만 붙인 PR이면 "읽는 쪽이 인터페이스까지 찾나요?"를 물어요. <code>@Transactional</code> · <code>@Cacheable</code>의 속성 소스는 인터페이스 메서드까지 찾았지만, 내 <code>@annotation</code> 애스펙트는 아니에요. <a href="concept.md#5-어디에-붙였나--인터페이스--클래스">노트 5절</a> · <a href="runbook.md#-붙인-자리--where">런북 ⑤</a></p>
+
+<!-- ═════════════ 5장 ═════════════ -->
+<h2 id="meta" data-short="합성"><span class="step">5장</span>어노테이션 위에 올리면?</h2>
+<p><code>@GetMapping</code>은 <code>@RequestMapping(method = GET)</code>을 위에 단 <b>합성 어노테이션</b>이에요. 같은 모양으로 <code>@Timed</code>를 위에 단 <code>@TimedOrder</code>를 만들었어요. <code>@AliasFor</code>는 "이 값을 저 어노테이션의 저 요소로 넘긴다"는 Spring의 표시예요.</p>
+<pre>@Timed                    // 메타 어노테이션
+@Retention(RUNTIME) @Target(METHOD)
+public @interface TimedOrder {
+    @AliasFor(annotation = Timed.class,
+              attribute = "value")
+    String value() default "";
+}
+// TimedOrderNoAlias: @AliasFor만 없다</pre>
+<h3><span class="step">질문</span></h3>
+<p><code>@annotation(…Timed)</code> 애스펙트(<code>[timed]</code>)는 <code>@TimedOrder("주문")</code>이 붙은 <code>place()</code>를 고를까요?</p>
+<div class="choices" id="p5">
+  <button data-v="yes">고른다 — 위에 @Timed가 있으니까요</button>
+  <button data-v="no">못 고른다</button>
+</div>
+<p class="readout" id="p5n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b5">▶ 결과 보기</button></p>
+<div class="reveal" id="r5">
+  <div class="kicker"><code>meta.place()</code> — <code>@TimedOrder("주문")</code> <span class="tag real">실측</span></div>
+  <div class="big"><code>[timed]</code>는 <span class="bad">0줄</span></div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>애스펙트 셋, 메서드 셋</h3>
+<figure>
+  <div class="seg" id="s5">
+    <button data-v="place" aria-pressed="true">place()</button>
+    <button data-v="refund">refund()</button>
+    <button data-v="direct">direct()</button>
+  </div>
+  <div id="v5"></div>
+  <p class="readout" id="v5n"></p>
+  <figcaption><span class="tag real">실측</span> 런북 ⑥이에요. 겹친 알약은 위에 <code>@Timed</code>가 올라간 합성 어노테이션이에요. <code>[meta-pattern]</code>은 AspectJ 메타 문법 <code>execution(@(@…Timed *) * *(..))</code>이에요.</figcaption>
+</figure>
+<p><span class="mark">AspectJ는 Spring의 합성 규칙을 몰라요.</span> 합성 어노테이션 이름을 따로 적고, 여럿이면 <code>@annotation(…Timed) || @annotation(…TimedOrder)</code>처럼 이어요. 값은 <code>@AliasFor</code> + <code>findMergedAnnotation</code>으로 꺼내요. Spring이 읽는 어노테이션(<code>@GetMapping</code>)은 합성해도 되고, 내 <code>@annotation</code> 애스펙트가 읽는 어노테이션은 합성하면 빠져요. 읽는 쪽이 누구냐로 갈려요.</p>
+<p class="small muted">실무에서는 — 내 어노테이션을 다른 어노테이션 위에 올린 PR이면 "읽는 쪽이 <code>@annotation</code>이면 빠져요. <code>@AliasFor</code>가 있나요?"를 물어요. <a href="concept.md#6-합성-어노테이션--getmapping-위의-requestmapping">노트 6절</a> · <a href="runbook.md#-합성--meta">런북 ⑥</a></p>
+
+<!-- ═════════════ 6장 ═════════════ -->
+<h2 id="web" data-short="인터셉터"><span class="step">6장</span>인터셉터에서 읽으면?</h2>
+<p>읽는 쪽이 <b>인터셉터</b>면 그림이 조금 바뀌어요. 겉옷 대신 디스패처 서블릿 안에서, 어떤 컨트롤러 메서드가 처리할지 아는 상태로 돌아요. <code>preHandle</code>의 <code>handler</code>는 대개 <code>HandlerMethod</code>(컨트롤러 메서드 하나를 감싼 객체)예요. <code>/naive/nope</code>에는 확인 없이 <code>(HandlerMethod) handler</code>로 바꾸는 인터셉터를 하나 더 걸었어요.</p>
+<h3><span class="step">질문</span></h3>
+<p>없는 주소 <code>/naive/nope</code>으로 요청하면 상태 코드는 무엇일까요?</p>
+<div class="choices" id="p6">
+  <button data-v="404">404 — 없는 주소니까요</button>
+  <button data-v="500">500</button>
+</div>
+<p class="readout" id="p6n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b6">▶ 결과 보기</button></p>
+<div class="reveal" id="r6">
+  <div class="kicker"><code>GET /naive/nope</code> <span class="tag real">실측</span></div>
+  <div class="big">404 대신 <span class="bad">500</span></div>
+  <p data-verdict></p>
+  <pre class="err" id="cce"></pre>
+</div>
+<h3><span class="step">장면</span>요청 다섯</h3>
+<figure>
+  <div class="seg" id="s6">
+    <button data-v="a" aria-pressed="true">/a</button>
+    <button data-v="b">/b</button>
+    <button data-v="admin">/admin/x</button>
+    <button data-v="spec">/spec</button>
+    <button data-v="naive">/naive/nope</button>
+  </div>
+  <div id="v6"></div>
+  <p class="readout" id="v6n"></p>
+  <figcaption><span class="tag real">실측</span> 런북 ⑦이에요. 실험 서버는 <code>127.0.0.1:18330</code>에 띄웠어요. 실선 상자는 겉옷이 아니라 디스패처 서블릿이에요. 아래 줄은 인터셉터가 찾은 것(<code>getAnnotation</code>은 <code>hm.getMethod()</code>에 JDK로 물은 것)과 응답이에요.</figcaption>
+</figure>
+<p><code>getMethodAnnotation</code>은 합성(<code>/b</code>)과 인터페이스 메서드(<code>/spec</code>)까지 찾지만, 클래스에 붙인 것(<code>/admin/x</code>)은 못 찾아요. 메서드 쪽을 먼저 보고 <code>hm.getBeanType()</code>에서 따로 찾아요. 그리고 <span class="mark"><code>handler</code>가 늘 <code>HandlerMethod</code>는 아니에요.</span> <code>instanceof</code>로 먼저 걸러요. 확인을 한 <code>/nope</code>은 404였어요.</p>
+<p>한 요청에 <code>preHandle</code>이 두 번 돌 수도 있어요. 404 뒤 Tomcat이 같은 요청을 <code>/error</code>로 한 번 더 보냈고(<a href="../error-response/visual.html">예외가 HTTP 응답이 될 때</a>의 두 번째 바퀴), 인터셉터가 그것도 받았어요. 횟수 · 감사 로그라면 <code>DispatcherType</code>을 봐요.</p>
+<p class="small muted">실무에서는 — 인터셉터의 <code>(HandlerMethod) handler</code>가 보이면 "없는 주소면 500이에요. <code>instanceof</code>로 거르나요? <code>/error</code>에서도 도는 걸 아나요?"를 물어요. <a href="concept.md#7-인터셉터에서-읽기--handlermethod">노트 7절</a> · <a href="runbook.md#-인터셉터--web">런북 ⑦</a></p>
+
+<!-- ═════════════ 정리 ═════════════ -->
+<h2 id="wrap" data-short="정리"><span class="step">정리</span>세 줄로</h2>
+<ul class="take">
+  <li><b>어노테이션은 메모이고, 일은 읽는 쪽이 해요.</b> 애스펙트가 빈이고 포인트컷이 맞아야 해요. 틀리면 시작 실패도 WARN도 없이 0줄이고, 이유는 DEBUG 로그에만 있어요.</li>
+  <li><b>호출이 겉옷을 지나야 해요.</b> <code>this.</code> · <code>new</code> · <code>static</code>은 0줄, <code>final</code>은 0줄이거나 필드를 쓰면 NPE예요. 다른 빈으로 빼요.</li>
+  <li><b>어노테이션이 살아 있고, 읽는 쪽이 찾는 자리에 있어야 해요.</b> <code>RUNTIME</code>으로, 구현 메서드에 붙이고, 합성이면 이름을 따로 적어요. 값은 묶어서 꺼내고, 인터셉터는 <code>instanceof</code>부터예요.</li>
+</ul>
+<p>안 먹을 때는 이 순서로 봐요.</p>
+<table>
+  <thead><tr><th>단계</th><th>질문</th><th>확인 하나</th></tr></thead>
+  <tbody>
+    <tr><td>0</td><td>정말 안 도나</td><td>효과를 단언하는 테스트 · 브레이크포인트, 로그 레벨</td></tr>
+    <tr><td>1</td><td>그 빈에 내 포인트컷이 걸렸나</td><td><code>((Advised) 빈)<wbr>.getAdvisors()</code>에 내 식이 있나</td></tr>
+    <tr><td>2</td><td>애스펙트가 빈인가</td><td><code>getBeansOfType</code> · 스캔 범위 · 공통 jar</td></tr>
+    <tr><td>3</td><td>포인트컷이 읽혔나</td><td>aop DEBUG 로그의 <code>rejected</code></td></tr>
+    <tr><td>4</td><td>붙인 자리 · 합성 · <code>import</code></td><td>인터페이스? 클래스? 메타로? Micrometer의 <code>@Timed</code>?</td></tr>
+  </tbody>
+</table>
+<p>손으로 해 볼 체크리스트와 PR에서 물어볼 것 전체는 <a href="concept.md#8-안-먹을-때-보는-순서--할-수-있다--pr에서-물어볼-것">노트 8절</a>에 있어요.</p>
+<details><summary>실측 원본 표</summary>
+  <div id="rawTables"></div>
+</details>
+<details><summary>그림이 보여 주는 것과 안 보여 주는 것</summary>
+  <ul>
+    <li>이 페이지에는 시뮬레이션 모형이 없어요. 찍힌 줄 수 · 찍힌 줄 · 돌려받은 값 · 예외 · 상태 코드는 런북의 실제 출력이에요.</li>
+    <li>칩에서 메서드로 이은 선과 점은 "그 포인트컷이 그 메서드를 골랐다"를 보이려고 그린 그림이에요. 실제로 확인한 것은 줄이 찍혔는지, 프록시인지(<code>isAopProxy</code>), 어드바이저 목록이에요. 줄이 안 찍힌 단계에서 선을 "안 고름"으로 그린 것은 출력과 DEBUG 로그(<code>rejected</code>)를 보고 그렸어요.</li>
+    <li><code>final</code>에서 화살표가 겉옷 안에서 끝나는 것은 NPE 메시지(<code>this.repo is null</code>)와 CGLIB의 DEBUG 로그를 보고 그린 설명이에요.</li>
+    <li>3장 "내 스테레오타입"은 호출이 아니라 패키지 스캔이 읽는 쪽이라 화살표가 없어요.</li>
+    <li>6장의 실선 상자는 프록시가 아니에요. 이 실험의 컨트롤러는 프록시가 아니었어요.</li>
+    <li>확인하지 못한 것 — 다른 Spring 버전(실행은 6.2.19뿐), 레포 앱에 애스펙트를 걸어 띄우기, 진짜 MyBatis 매퍼 · 실제 DB 트랜잭션(3-2는 가짜 매니저), 테스트 슬라이스, WebFlux. <a href="concept.md#9-핵심-정리--지금은-건너뛰어도-되는-것">노트 9절</a></li>
+  </ul>
+</details>
+<details><summary>실험 환경 · 출처</summary>
+  <p id="envFull"></p>
+  <p>포인트컷 오류를 잡아 DEBUG로 남기는 곳(<code>AspectJExpressionPointcut.matches</code>), Boot가 자동 프록시를 켜는 조건(<code>AopAutoConfiguration</code>), <code>getBeanType()</code>이 원래 클래스를 주는 이유(<code>HandlerMethod</code>)는 소스로 확인했어요. 근거마다 실측 · 소스 · 추론을 나눈 표는 <a href="runbook.md#단서--확인한-것과-추론">런북 단서</a>에 있어요.</p>
+</details>
+<div class="links"><a class="chip" href="concept.md">노트 본문</a><a class="chip" href="runbook.md">런북 · 원본 출력</a><a class="chip" href="../spring-fundamentals/visual.html">부모 — Spring 기초</a><a class="chip" href="../thread-model/visual.html">다음 — 스레드 모델</a></div>
+
+</main>
+<script src="../../visual-kit/kit.js"></script>
+<script>
+'use strict';
+/* 실측 값은 여기 한곳에 — concept.md · runbook.md 와 같은 값 (SPEC 6절).
+   장면 하나 = 무대 설정 하나.
+   aspects: 읽는 쪽 칩 [{ name, st: 'bean'|'hollow', hook: 행 | [행…] | 'miss' | 'none' }]  행 = 'b0'(빈의 0번 메서드) · 'i0'(인터페이스) · 'h'(머리)
+   wrap: 'cglib'|'jdk' 점선 겉옷 · 'ds' 디스패처 서블릿 · 'none' 겉옷 없음 · 'later' 아직 없음
+   path: 'through' 바깥 → 메서드 · 'inner' this. 호출 · 'self' self 주입 · 'stop' 겉옷 안에서 끝남
+   n: 찍힌 줄 수(또는 글) · lines: 찍힌 줄 그대로(줄인 것은 표시) */
+const OS = (rows) => ({ name: 'OrderService', rows });
+const CS = (rows) => ({ name: 'CallService', rows });
+const PLACE = { m: 'place()', badge: '@Timed' };
+const M = {
+  env: 'macOS 15.8.3(i5-8259U) · JDK 21.0.10 · Spring Boot 3.5.15 · Spring 6.2.19 · aspectjweaver 1.9.25.1 · 2026-12-25 · 시나리오마다 3번, 출력이 바이트 단위로 같았어요',
+  envFull: 'macOS 15.8.3(i5-8259U) · JDK 21.0.10 · Spring Boot 3.5.15 · Spring 6.2.19 · aspectjweaver 1.9.25.1 · Tomcat 10.1.55. 2026-12-25에 시나리오마다 작은 Spring Boot 컨텍스트를 띄워 3번씩 돌렸고, 세 번의 출력이 바이트 단위로 같았어요(md5로 비교). 시간은 재지 않았어요. 애스펙트 · 인터셉터가 찍은 줄 수와 찾은 어노테이션만 봤어요. 로그는 WARN 이상만 콘솔에 나오게 했어요.',
+  /* runbook ① */
+  first: {
+    place: { aspects: [{ name: '[timed]', hook: 'b0' }], caller: '바깥 빈', wrap: 'cglib', bean: OS([PLACE, { m: 'cancel()' }]), target: 'b0',
+      n: 1, lines: ['[timed] OrderService.place()'],
+      say: '<code>orders.place()</code> → <code>"주문 완료"</code> · 찍힌 줄 1. 꺼낸 <code>orders</code> 빈의 클래스는 <code>Services$OrderService$$SpringCGLIB$$0</code>예요. 이름 끝의 <code>$$SpringCGLIB$$0</code>이 겉옷이라는 표시예요.' },
+    cancel: { aspects: [{ name: '[timed]', hook: 'b0' }], caller: '바깥 빈', wrap: 'cglib', bean: OS([PLACE, { m: 'cancel()' }]), target: 'b1',
+      n: 0, tone: 'muted', lines: [],
+      say: '<code>orders.cancel()</code> → <code>"취소 완료"</code> · 찍힌 줄 0. <code>@Timed</code>가 없는 메서드라 점이 없어요. 겉옷은 지나지만 아무 일도 안 일어나요. 여기서는 0줄이 맞아요.' },
+  },
+  /* runbook ② — reader */
+  reader: [
+    { t: '기준 — 애스펙트 · 포인트컷 다 맞음', aspects: [{ name: '[timed]', hook: 'b0' }], wrap: 'cglib', bean: OS([PLACE]), n: 1, lines: ['[timed] OrderService.place()'],
+      say: '<code>@EnableAspectJAutoProxy</code>를 안 붙였는데도 1줄이에요. Boot의 <code>AopAutoConfiguration</code>이 자동 프록시 생성기(<code>AnnotationAwareAspectJAutoProxyCreator</code> · <code>proxyTargetClass=true</code>)를 켜 줬어요.' },
+    { t: '@Component 없음', aspects: [{ name: '@Aspect만', st: 'hollow', hook: 'none' }], wrap: 'none', bean: { name: 'ReaderService', rows: [PLACE] }, n: 0, lines: [],
+      say: '<code>@Aspect</code>만 붙이고 <code>@Component</code>를 빠뜨렸어요. 스캔은 <code>@Component</code>가 붙은 것만 빈으로 만들어서 <code>NoComponentAspect</code> 빈 개수가 0이에요. 읽는 쪽이 없으니 겉옷도 없어요.' },
+    { t: '스캔 밖 패키지', aspects: [{ name: 'LibAspect', st: 'hollow', hook: 'none' }], wrap: 'none', bean: { name: 'ReaderService', rows: [PLACE] }, n: 0, lines: [],
+      say: '<code>@Aspect @Component</code>를 다 붙였지만 스캔 밖 패키지(<code>lib</code>)에 있어요. 공통 jar 흉내예요. <code>LibAspect</code> 빈 개수 0이에요.' },
+    { t: '@Import로 가져옴', aspects: [{ name: '[lib]', hook: 'b0' }], wrap: 'cglib', bean: { name: 'ReaderService', rows: [PLACE] }, n: 1, lines: ['[lib] ReaderService.place()'],
+      say: '같은 <code>LibAspect</code>를 <code>@Import</code>로 가져오니 빈이 1개가 되고 줄이 찍혀요.' },
+    { t: '이름 오타 Timd', aspects: [{ name: 'Timd 오타', hook: 'miss' }], wrap: 'none', bean: OS([PLACE]), n: 0, lines: [],
+      say: '포인트컷을 <code>@annotation(…aop.Timd)</code>로 잘못 적었어요. 앱은 멀쩡히 떴고 프록시도 안 생겼어요(<code>orders 가 프록시인가: false</code>).' },
+    { t: '짧은 이름 · 같은 패키지', aspects: [{ name: '[short]', hook: 'b0' }], wrap: 'cglib', bean: OS([PLACE]), n: 1, lines: ['[short] OrderService.place()'],
+      say: '짧은 이름 <code>@annotation(Timed)</code>예요. 애스펙트가 <code>Timed</code>와 같은 패키지에 있으면 찾았어요.' },
+    { t: '짧은 이름 · 다른 패키지', aspects: [{ name: '다른 패키지', hook: 'miss' }], wrap: 'none', bean: OS([PLACE]), n: 0, lines: [],
+      say: '같은 짧은 이름인데 애스펙트가 다른 패키지에 있어요. <code>Timed</code>를 import했는데도 못 찾았어요.' },
+    { t: '묶을 이름 오타', aspects: [{ name: 'time 오타', hook: 'miss' }], wrap: 'none', bean: OS([PLACE]), n: 0, lines: [],
+      say: '<code>@annotation(time)</code>인데 매개변수는 <code>Timed timed</code>예요. 괄호 안 이름은 같은 이름의 매개변수가 있을 때만 묶을 이름이 돼요. 그래서 <code>time</code>이라는 어노테이션 타입을 찾았고, 그런 타입은 없어요.' },
+    { t: 'spring.aop.auto=false', aspects: [{ name: '[timed]', hook: 'none' }], wrap: 'none', bean: OS([PLACE]), n: 0, lines: [],
+      say: '<code>spring.aop.auto=false</code>로 자동 설정을 껐어요. 애스펙트는 빈이지만 읽어 줄 자동 프록시 생성기가 없어서 선이 없어요. 끈 채로 <code>@EnableAspectJAutoProxy</code>를 직접 붙이면 다시 1줄이었어요.' },
+    { t: '진단 — 겉옷은 있는데', aspects: [{ name: 'Timd 오타', hook: 'miss' }, { name: '[other]', hook: 'b1' }], wrap: 'cglib', bean: OS([PLACE, { m: 'cancel()' }]), n: 0, lines: [],
+      say: '오타 애스펙트 옆에 같은 빈의 <code>cancel()</code>을 고르는 애스펙트를 함께 올렸어요. 겉옷이 생겨서 <code>isAopProxy</code>는 <code>true</code>인데 <code>place()</code>는 0줄이에요. <code>getAdvisors()</code>에는 <code>ExposeInvocationInterceptor</code>와 <code>execution(…cancel(..))</code>뿐이고 <code>@annotation(…Timed)</code> 식이 없어요.' },
+  ],
+  rejected: 'DEBUG [AspectJExpressionPointcut] Pointcut parser rejected expression [@annotation(com.example.demo.notes.aop.Timd)]: java.lang.IllegalArgumentException: error Type referred to is not an annotation type: com$example$demo$notes$aop$Timd',
+  /* runbook ③ — call */
+  call: [
+    { t: '시작 중 · 자기 @PostConstruct', aspects: [{ name: '[timed]', hook: 'miss' }], caller: '컨테이너', wrap: 'later', bean: CS([{ m: 'init()' }, PLACE]), from: 'b0', target: 'b1', path: 'inner', n: 0, lines: [],
+      say: '앱이 시작될 때 <code>CallService</code>의 <code>@PostConstruct init()</code>이 <code>this.place()</code>를 불러요. 자기 호출이고, 게다가 이 시점엔 겉옷이 아직 없어요.' },
+    { t: '시작 중 · 다른 빈의 @PostConstruct', aspects: [{ name: '[timed]', hook: 'b0' }], caller: 'Warmup', wrap: 'cglib', bean: CS([PLACE]), n: 1, lines: ['[timed] CallService.place()'],
+      say: '다른 빈 <code>Warmup</code>의 <code>@PostConstruct</code>가 주입받은 <code>calls.place()</code>를 불러요. 주입받은 것은 이미 완성된 겉옷이라 1줄이에요. "<code>@PostConstruct</code>라서"가 아니라 "자기 호출이라서" 안 됐던 거예요.' },
+    { t: '바깥에서 calls.place()', aspects: [{ name: '[timed]', hook: 'b0' }], caller: '바깥 코드', wrap: 'cglib', bean: CS([PLACE]), n: 1, lines: ['[timed] CallService.place()'],
+      say: '<code>calls.place()</code> → <code>"주문 · 재고 3"</code> · 찍힌 줄 1. 기준이에요.' },
+    { t: '안에서 this.place() 두 번', aspects: [{ name: '[timed]', hook: 'b1' }], caller: '바깥 코드', wrap: 'cglib', bean: CS([{ m: 'placeTwice()' }, PLACE]), from: 'b0', target: 'b1', path: 'inner', n: 0, lines: [],
+      say: '<code>placeTwice()</code> 안에서 <code>this.place()</code>를 두 번 불러요. 점(어드바이스)은 <code>place()</code> 앞에 걸려 있는데, 안쪽 화살표는 겉옷을 지나지 않아요. 0줄이에요.' },
+    { t: 'self 주입으로 두 번', aspects: [{ name: '[timed]', hook: 'b1' }], caller: '바깥 코드', wrap: 'cglib', bean: CS([{ m: 'placeTwiceViaSelf()' }, PLACE]), from: 'b0', target: 'b1', path: 'self', n: 2, lines: ['[timed] CallService.place()', '[timed] CallService.place()'],
+      say: '자기 프록시를 <code>@Lazy</code>로 주입받은 <code>self</code>로 부르면 두 번 다 겉옷을 지나요. 2줄이에요. 되긴 하지만 읽는 사람이 "왜 자기를 받지?"에서 멈춰요.' },
+    { t: 'new로 만든 객체', aspects: [{ name: '[timed]', hook: 'miss' }], caller: '바깥 코드', wrap: 'none', bean: { name: 'new CallService(…)', rows: [PLACE] }, n: 0, lines: [],
+      say: '<code>new CallService(new Repo()).place()</code> → <code>"주문 · 재고 3"</code> · 찍힌 줄 0. 빈이 아니니 겉옷도 없어요.' },
+    { t: 'static 메서드', aspects: [{ name: '[timed]', hook: 'miss' }], caller: '바깥 코드', wrap: 'cglib', bean: CS([{ m: 'static stat()', badge: '@Timed' }]), mark: 'none', n: 0, lines: [],
+      say: '<code>CallService.stat()</code> → <code>"static"</code> · 찍힌 줄 0. 객체를 거치지 않고 클래스로 바로 가는 호출이라, 겉옷이 가로챌 곳이 없어요.' },
+    { t: 'final · 필드 안 씀', aspects: [{ name: '[timed]', hook: 'miss' }], caller: '바깥 코드', wrap: 'cglib', bean: CS([{ m: 'final finNoField()', badge: '@Timed' }]), path: 'stop', mark: 'skip', n: 0, lines: [],
+      say: '<code>calls.finNoField()</code> → <code>"final · 필드 안 씀"</code> · 찍힌 줄 0. <code>final</code>은 덮어쓸 수 없어서 호출이 겉옷 객체 <b>자신</b>의 메서드로 가요. 화살표가 겉옷 안에서 끝나요. 필드를 안 쓰니 멀쩡히 끝나고, 줄만 조용히 빠져요.' },
+    { t: 'final · 필드 씀', aspects: [{ name: '[timed]', hook: 'miss' }], caller: '바깥 코드', wrap: 'cglib', bean: CS([{ m: 'final fin()', badge: '@Timed' }]), path: 'stop', mark: 'x', n: 'NPE', lines: [{ t: 'NullPointerException', c: 'bad' }],
+      say: '<code>calls.fin()</code>도 같은 길인데, 이번 메서드는 필드 <code>repo</code>를 써요. 겉옷 객체는 생성자를 거치지 않고 만들어져서 필드가 비어 있어요. <code>this.repo</code>가 <code>null</code>이라 NPE예요.' },
+  ],
+  npe1: 'NullPointerException\nCannot invoke "Services$Repo.find()" because "this.repo" is null',
+  /* runbook ③-3 — advice (1) · (2), 어드바이저 줄은 줄임 */
+  swallow: '## (1) 둘 다 @Order 없음\n      tx 시작\n      write 본문 · 트랜잭션 안인가=true\n    [swallow] 예외를 삼킴: 저장 실패\n      tx COMMIT\n    → "null" · 찍힌 줄 1\n\n## (2) 애스펙트에 @Order(HIGHEST_PRECEDENCE)\n      tx 시작\n      write 본문 · 트랜잭션 안인가=true\n      tx ROLLBACK\n    [swallow] 예외를 삼킴: 저장 실패\n    → "null" · 찍힌 줄 1',
+  /* runbook ④ — retention */
+  retention: {
+    name: { aspects: [{ name: '[noret]', hook: 'b0' }], caller: '바깥 코드', wrap: 'cglib', bean: { name: 'NoRetService', rows: [{ m: 'a()', badge: '@TimedNoRet', gone: true }] }, n: 1,
+      lines: ['[noret] NoRetService.a()', { t: '  getAnnotation → null', c: 'muted' }, { t: '→ NullPointerException', c: 'bad' }],
+      say: '이름으로 고르는 애스펙트는 돌았어요(1줄). AspectJ는 이름으로 고를 때 클래스 파일의 <code>RuntimeInvisibleAnnotations</code> 칸까지 읽거든요. 그런데 안에서 리플렉션으로 꺼낸 어노테이션은 <code>null</code>이고, <code>ann.value()</code>의 NPE로 <b>업무 호출 <code>noRet.a()</code> 자체가 실패</b>했어요.' },
+    bind: { aspects: [{ name: 't로 묶음', hook: 'miss' }], caller: '바깥 코드', wrap: 'none', bean: { name: 'NoRetService', rows: [{ m: 'a()', badge: '@TimedNoRet', gone: true }] }, n: 0, lines: [],
+      say: '매개변수로 묶는 애스펙트(<code>@annotation(t)</code> · <code>TimedNoRet t</code>)는 돌지 않았어요. <code>noRet.a()</code> → <code>"a 본문"</code> · 찍힌 줄 0, 프록시도 안 생겼어요. 묶으려면 실행 중 어노테이션 객체가 있어야 해요. 이유는 DEBUG 로그에만 있어요(<code>does not have runtime retention</code>).' },
+    stereo: { aspects: [{ name: '패키지 스캔', hook: 'miss' }], wrap: 'none', bean: { name: 'StereoNoRet', hollow: true, badge: '@MyServiceNoRet', gone: true, rows: [] }, target: 'h',
+      foot: '빈', n: '0개', lines: ['@MyService (RUNTIME) → 빈 1개', '@MyServiceNoRet → 빈 0개'],
+      say: '<code>@Component</code>를 메타로 단 내 스테레오타입 둘을 붙이고 패키지 스캔을 했어요. <code>RUNTIME</code>인 <code>@MyService</code>의 클래스는 빈 1개, <code>@Retention</code>이 없는 쪽은 오류 없이 빈 0개였어요. 쓰는 쪽에서야 드러나요.' },
+  },
+  npe2: 'NullPointerException\nCannot invoke "TimedNoRet.value()" because "ann" is null',
+  /* runbook ⑤ — where */
+  where: {
+    cglib: { aspects: [{ name: '[timed]', hook: 'b1' }], caller: '바깥 코드', wrap: 'cglib',
+      iface: { name: 'PayApi', rows: [{ m: 'pay()', badge: '@Timed' }, { m: 'charge()' }] },
+      bean: { name: 'PayService', rows: [{ m: 'pay()' }, { m: 'charge()', badge: '@Timed' }] }, target: 'b0', n: 0, lines: [],
+      say: '<code>pay.pay()</code> → <code>"pay 본문"</code> · 찍힌 줄 0. <code>@annotation</code>은 <b>실제로 실행되는 메서드</b>(<code>PayService.pay()</code>)에 붙은 것을 봐요. 인터페이스 메서드의 어노테이션은 물려 내려오지 않아요. 점은 구현 메서드에 <code>@Timed</code>가 있는 <code>charge()</code>에만 걸렸어요.' },
+    jdk: { aspects: [{ name: '[timed]', hook: 'b1' }], caller: '바깥 코드', wrap: 'jdk',
+      iface: { name: 'PayApi', rows: [{ m: 'pay()', badge: '@Timed' }, { m: 'charge()' }] },
+      bean: { name: 'PayService', rows: [{ m: 'pay()' }, { m: 'charge()', badge: '@Timed' }] }, target: 'b0', n: 0, lines: [],
+      say: 'JDK 동적 프록시(<code>jdk.proxy2.$Proxy54</code>)로 바꿔도 <code>pay.pay()</code>는 0줄이에요. 겉옷 종류와 상관없어요.' },
+    mapper: { aspects: [{ name: '[timed:매퍼]', hook: 'i0' }, { name: '[timed]', hook: 'i0' }], caller: '바깥 코드', wrap: 'jdk',
+      iface: { name: 'OrderMapper', rows: [{ m: 'find()', badge: '@Timed' }, { m: 'other()' }], solo: true }, target: 'i0', n: 2,
+      lines: ['[timed:매퍼] OrderMapper.find()', '[timed] OrderMapper.find()'],
+      say: '구현 클래스가 없는 빈이에요. <code>FactoryBean</code>이 인터페이스만 보고 만든 JDK 프록시를 빈으로 내놓아요(MyBatis 매퍼 · Spring Data 리포지토리 모양). 실행되는 메서드가 곧 인터페이스 메서드라 두 애스펙트가 1줄씩, 2줄이에요.' },
+    cls: { aspects: [{ name: '[timed]', hook: 'miss' }, { name: '[within]', hook: 'b0' }], caller: '바깥 코드', wrap: 'cglib',
+      bean: { name: 'ClassLevelService', badge: '@Timed', rows: [{ m: 'a()' }] }, n: 1, lines: ['[within] ClassLevelService.a()'],
+      say: '클래스에만 <code>@Timed("클래스")</code>가 있어요. <code>@annotation</code>은 메서드에 붙은 것만, <code>@within</code>은 선언한 클래스에 붙은 것을 봐요. CGLIB · JDK · 묶는 모양 모두 같았어요. 둘 다 원하면 <code>||</code>로 잇고 <code>@Target</code>에 <code>TYPE</code>도 넣어요.' },
+  },
+  jdkMethod: '[timed] PayApi.charge()\n  signature.getMethod()\n    = PayApi.charge()\n    · getAnnotation → null\n  getMostSpecificMethod\n    = PayService.charge()\n    · getAnnotation → "구현"\n  findMergedAnnotation(위) → "구현"\n→ "charge 본문" · 찍힌 줄 1',
+  /* runbook ⑥ — meta */
+  meta: (() => {
+    const bean = { name: 'MetaService', rows: [{ m: 'place()', badge: '@TimedOrder', meta: true }, { m: 'refund()', badge: '@TimedOrderNoAlias', meta: true }, { m: 'direct()', badge: '@Timed' }] };
+    const aspects = [{ name: '[timed]', hook: 'b2' }, { name: '[timed-order]', hook: 'b0' }, { name: '[meta-pattern]', hook: ['b0', 'b1'] }];
+    const base = { aspects, bean, caller: '바깥 코드', wrap: 'cglib' };
+    return {
+      place: Object.assign({ target: 'b0', n: 2, lines: ['[timed-order] MetaService.place()', '[meta-pattern] MetaService.place()'],
+        say: '<code>getAnnotation(Timed)</code> → <code>null</code> · <code>findMergedAnnotation(Timed)</code> → <code>@Timed("주문")</code>. <code>[timed]</code>는 고르지 않았어요. 합성 어노테이션 이름을 따로 적은 <code>[timed-order]</code>와 메타 문법 <code>[meta-pattern]</code>이 골라서 2줄이에요.' }, base),
+      refund: Object.assign({ target: 'b1', n: 1, lines: ['[meta-pattern] MetaService.refund()'],
+        say: '<code>@AliasFor</code>가 없는 <code>@TimedOrderNoAlias("환불")</code>예요. <code>findMergedAnnotation</code>은 <code>@Timed</code>를 찾지만 값이 <code>@Timed("")</code>예요. "환불"이 넘어가지 않았어요. 줄은 메타 문법 하나만 찍었어요.' }, base),
+      direct: Object.assign({ target: 'b2', n: 1, lines: ['[timed] MetaService.direct()'],
+        say: '직접 붙인 <code>@Timed("직접")</code>은 <code>getAnnotation</code>도 <code>findMergedAnnotation</code>도 찾고, <code>[timed]</code>가 1줄 찍어요.' }, base),
+    };
+  })(),
+  /* runbook ⑦ — web (인터셉터가 찍은 줄은 줄임) */
+  web: {
+    a: { bean: { name: 'OrderController', rows: [{ m: 'a()', badge: '@Timed' }] }, n: '200',
+      lines: ['getAnnotation → @Timed("a")', 'getMethodAnnotation → @Timed("a")'],
+      say: '메서드에 직접 붙였어요. JDK <code>getAnnotation</code>도 Spring의 <code>getMethodAnnotation</code>도 <code>@Timed("a")</code>를 찾아요.' },
+    b: { bean: { name: 'OrderController', rows: [{ m: 'b()', badge: '@TimedOrder', meta: true }] }, n: '200',
+      lines: ['getAnnotation → null', 'getMethodAnnotation → @Timed("b")'],
+      say: '5장의 합성 <code>@TimedOrder("b")</code>예요. JDK는 <code>null</code>이고, <code>getMethodAnnotation</code>은 합성까지 찾아 <code>@Timed("b")</code>예요.' },
+    admin: { bean: { name: 'AdminController', badge: '@Timed', rows: [{ m: 'x()' }] }, n: '200',
+      lines: ['getMethodAnnotation → null', 'getBeanType() → @Timed("클래스")'],
+      say: '컨트롤러 클래스에만 붙였어요. <code>getMethodAnnotation</code>은 <code>null</code>(<code>hasMethodAnnotation=false</code>)이고, <code>hm.getBeanType()</code>에서 따로 찾아야 <code>@Timed("클래스")</code>가 나와요.' },
+    spec: { iface: { name: 'ApiSpec', rows: [{ m: 'spec()', badge: '@Timed' }] }, bean: { name: 'SpecController', rows: [{ m: 'spec()' }] }, n: '200',
+      lines: ['getAnnotation → null', 'getMethodAnnotation → @Timed("spec")'],
+      say: '인터페이스 <code>ApiSpec</code>의 메서드에만 붙였어요. 내 <code>@annotation</code> 애스펙트라면 0줄이던 자리(4장)인데, <code>getMethodAnnotation</code>은 인터페이스 메서드까지 찾아요.' },
+    naive: { aspects: [{ name: 'Timed 인터셉터', hook: 'b0' }, { name: 'Naive 인터셉터', hook: 'b0' }], bean: { name: '정적 리소스 처리기', rows: [{ m: 'HandlerMethod 아님' }] }, mark: 'x', n: '500', tone: 'bad',
+      lines: [{ t: 'ClassCastException', c: 'bad' }, '→ /error로 preHandle 한 번 더'],
+      say: '없는 주소는 정적 리소스 처리기(<code>ResourceHttpRequestHandler</code>)가 받아요. <code>HandlerMethod</code>가 아니에요. 확인 없이 바꾸는 인터셉터가 <code>ClassCastException</code>을 던졌고, 404여야 할 요청이 500이 됐어요.' },
+  },
+  cce: 'ERROR [[dispatcherServlet]] Servlet.service() … threw exception [Request processing failed: java.lang.ClassCastException: class …ResourceHttpRequestHandler cannot be cast to class …HandlerMethod …]',
+  /* 실측 원본 표 — [시나리오, 부른 것, 찍힌 줄] */
+  raw: [
+    ['first (1)', 'orders.place() · @Timed 있음', '1'],
+    ['first (1)', 'orders.cancel() · @Timed 없음', '0'],
+    ['reader (1)', '기준 · @EnableAspectJAutoProxy 없음', '1'],
+    ['reader (2)', '@Aspect만 · 빈 0개', '0'],
+    ['reader (2-b)', '스캔 밖 lib · 빈 0개', '0'],
+    ['reader (2-c)', '@Import · 빈 1개', '1'],
+    ['reader (3-a)', '오타 Timd · 프록시 false', '0'],
+    ['reader (3-b)', '짧은 이름 · 같은 패키지', '1'],
+    ['reader (3-c)', '짧은 이름 · 다른 패키지', '0'],
+    ['reader (3-d)', '묶을 이름 오타 time', '0'],
+    ['reader (4-a)', 'spring.aop.auto=false', '0'],
+    ['reader (4-b)', '끈 채로 @EnableAspectJAutoProxy', '1'],
+    ['reader (6)', '오타 + cancel() 애스펙트 · 프록시 true', '0'],
+    ['call 시작', '자기 @PostConstruct → this.place()', '0'],
+    ['call 시작', 'Warmup @PostConstruct → calls.place()', '1'],
+    ['call (1)', '바깥 calls.place()', '1'],
+    ['call (2)', 'this.place() 두 번', '0'],
+    ['call (3)', 'self.place() 두 번', '2'],
+    ['call (4)', 'new 로 만든 객체', '0'],
+    ['call (5) · (6)', 'protected · package-private', '1 · 1'],
+    ['call (7)', 'private · 안에서', '0'],
+    ['call (8)', 'final · 필드 씀', '0 · NPE'],
+    ['call (9)', 'final · 필드 안 씀', '0'],
+    ['call (10)', 'static', '0'],
+    ['advice (1) · (2)', '예외 삼킴 + @Transactional', '1 · COMMIT / 1 · ROLLBACK'],
+    ['retention (2)', '이름 매칭 · @Retention 없음', '1 · NPE'],
+    ['retention (3)', '묶기 · @Retention 없음', '0'],
+    ['retention (4)', '스테레오타입 RUNTIME / 없음', '빈 1개 / 0개'],
+    ['where (1) · (2) · (3)', 'pay.pay() · 인터페이스에만', '0 · 0 · 0'],
+    ['where (1) · (2) · (3)', 'pay.charge() · 구현에만', '1 · 1 · 1'],
+    ['where (1) · (2) · (3)', 'c.a() · 클래스에만', '1 · 1 · 1 ([within])'],
+    ['where (4)', 'mapper.find() · 매퍼 모양', '2'],
+    ['meta (3)', 'place() · @TimedOrder', '2'],
+    ['meta (3)', 'refund() · @TimedOrderNoAlias', '1'],
+    ['meta (3)', 'direct() · @Timed', '1'],
+  ],
+  rawWeb: [
+    ['/a · 메서드에 @Timed("a")', '찾음', '200'],
+    ['/b · @TimedOrder("b")', '찾음', '200'],
+    ['/c · 없음', 'null', '200'],
+    ['/admin/x · 클래스에만', 'null', '200'],
+    ['/spec · 인터페이스에만', '찾음', '200'],
+    ['/nope · 없는 주소', 'HandlerMethod 아님', '404'],
+    ['/naive/nope · 확인 없이 바꿈', 'ClassCastException', '500'],
+  ],
+};
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+$('envNote').textContent = M.env;
+$('envFull').textContent = M.envFull;
+$('rejected').textContent = M.rejected;
+$('npe1').textContent = M.npe1;
+$('npe2').textContent = M.npe2;
+$('swallow').textContent = M.swallow;
+$('jdkMethod').textContent = M.jdkMethod;
+$('cce').textContent = M.cce;
+
+/* ── SVG 도우미 ── */
+const VW = 320, CW = 100, PX0 = 108, PX1 = 318, BX0 = 142, BX1 = 310, DOT = 125;
+const f1 = (v) => (+v).toFixed(1);
+const T = (x, y, s, cls = '', a = '') => `<text x="${f1(x)}" y="${f1(y)}"${a ? ` text-anchor="${a}"` : ''}${cls ? ` class="${cls}"` : ''}>${s}</text>`;
+const R = (x, y, w, h, cls, rx = 4) => `<rect x="${f1(x)}" y="${f1(y)}" width="${f1(w)}" height="${f1(h)}" rx="${rx}" class="${cls}"/>`;
+const L = (x1, y1, x2, y2, cls) => `<line x1="${f1(x1)}" y1="${f1(y1)}" x2="${f1(x2)}" y2="${f1(y2)}" class="${cls}"/>`;
+const P = (d, cls) => `<path d="${d}" class="${cls}"/>`;
+const C = (x, y, r, cls) => `<circle cx="${f1(x)}" cy="${f1(y)}" r="${r}" class="${cls}"/>`;
+const svg = (h, body, label) => `<svg class="aa-svg" viewBox="0 0 ${VW} ${Math.ceil(h)}" role="img" aria-label="${esc(label)}">${body}</svg>`;
+const tw = (s) => [...String(s)].reduce((a, ch) => a + (ch.charCodeAt(0) > 0x2e80 ? 12 : 7.2), 0);
+const head = (x, y, dir = 1) => `<polygon points="${f1(x)},${f1(y)} ${f1(x - 7 * dir)},${f1(y - 4)} ${f1(x - 7 * dir)},${f1(y + 4)}" class="f-c1"/>`;
+const cross = (x, y) => T(x, y + 6, '×', 'aa-x', 'middle');
+
+/* 알약 — 붙은 어노테이션. gone: 실행 중엔 안 보임(점선 빈 알약) · meta: 위에 @Timed가 올라간 합성(겹친 알약) */
+function pill(x, y, text, o = {}) {
+  const w = tw(text) + 12;
+  let s = '';
+  if (o.meta) s += R(x + 3, y - 3, w, 18, 'aa-iface', 9);
+  s += o.gone ? R(x, y, w, 18, 'aa-hol', 9) + T(x + w / 2, y + 13, esc(text), 'aa-m', 'middle')
+              : R(x, y, w, 18, 'f-c1', 9) + T(x + w / 2, y + 13, esc(text), 'aa-on', 'middle');
+  return { s, w: w + (o.meta ? 3 : 0) };
+}
+
+/* 칸(빈 · 인터페이스) — 머리 + 메서드 줄. 줄마다 가운데 y를 돌려줘요 */
+function box(b, y, kind, loop) {
+  const avail = BX1 - 8 - (loop ? 22 : 0);
+  let s = '', yy = y + 6;
+  const title = kind === 'iface' ? b.name + ' · 인터페이스' : b.name;
+  const hy = {};
+  if (b.badge) {
+    const p0 = pill(BX0 + 8, yy, b.badge, b);
+    const fits = BX0 + 14 + p0.w + tw(title) <= BX1 - 8;
+    s += p0.s;
+    if (fits) { s += T(BX0 + 14 + p0.w, yy + 13, esc(title), 'aa-b'); hy.h = yy + 9; yy += 24; }
+    else { s += T(BX0 + 8, yy + 36, esc(title), 'aa-b'); hy.h = yy + 9; yy += 46; }
+  } else { s += T(BX0 + 8, yy + 12, esc(title), kind === 'iface' ? 'aa-c1' : 'aa-b'); hy.h = yy + 8; yy += 20; }
+  const rows = [];
+  for (const r of b.rows) {
+    let bw = 0, ps = '';
+    if (r.badge) { const p = pill(BX0 + 8, 0, r.badge, r); bw = p.w; }
+    const mx = BX0 + 8 + (bw ? bw + 6 : 0);
+    const tall = bw && mx + tw(r.m) > avail;
+    const h = tall ? 44 : 28, cy = yy + h / 2;
+    if (r.badge) ps = pill(BX0 + 8, tall ? yy + 4 : cy - 9, r.badge, r).s;
+    s += ps + (tall ? T(BX0 + 8, yy + 38, esc(r.m), 'aa-mono') : T(mx, cy + 4, esc(r.m), 'aa-mono'));
+    rows.push(tall ? yy + 34 : cy);
+    yy += h;
+  }
+  const bottom = yy + 4;
+  const rect = R(BX0, y, BX1 - BX0, bottom - y, kind === 'iface' || b.hollow ? 'aa-iface' : 'aa-bean');
+  return { s: rect + s, rows, h: hy.h, bottom };
+}
+
+/* 무대 하나 */
+function stage(o) {
+  const aspects = o.aspects || [];
+  const wrapOn = o.wrap === 'cglib' || o.wrap === 'jdk' || o.wrap === 'ds';
+  const target = o.target || 'b0';
+  const loop = o.path === 'inner';
+  const chipsBottom = 20 + aspects.length * 30;
+  const lay = (top) => {
+    let y = top + 24, s = '';
+    const pos = {};
+    if (o.iface) {
+      const r = box(o.iface, y, 'iface', loop && !o.bean);
+      s += r.s; r.rows.forEach((v, i) => { pos['i' + i] = v; }); pos.ih = r.h; y = r.bottom + 10;
+    }
+    if (o.bean && !(o.iface && o.iface.solo)) {
+      const r = box(o.bean, y, 'bean', loop);
+      s += r.s; r.rows.forEach((v, i) => { pos['b' + i] = v; }); pos.h = r.h; y = r.bottom;
+    }
+    return { s, pos, bottom: y + 10 };
+  };
+  let top = 20, L1 = lay(top);
+  const ry = (k) => L1.pos[k] ?? L1.pos.h;
+  const need = chipsBottom + 26 - ry(o.from || target);
+  if (o.caller && need > 0) { top += need; L1 = lay(top); }
+  const pos = L1.pos, rowY = pos[o.from || target] ?? pos.h, tY = pos[target] ?? pos.h;
+  let s = T(0, 12, '읽는 쪽', 'aa-m');
+  /* 겉옷 */
+  const wrapLabel = { cglib: 'CGLIB 프록시 (겉옷)', jdk: 'JDK 프록시 (겉옷)', ds: '디스패처 서블릿', none: '겉옷 없음', later: '겉옷이 아직 없어요' }[o.wrap || 'none'];
+  if (wrapOn) s += R(PX0, top, PX1 - PX0, L1.bottom - top, o.wrap === 'ds' ? 'aa-ds' : 'aa-proxy', 8);
+  s += T(PX0 + 8, top + 16, wrapLabel, 'aa-m');
+  s += L1.s;
+  /* 읽는 쪽 칩과 선 */
+  const dots = new Set();
+  aspects.forEach((a, i) => {
+    const y = 20 + i * 30, cy = y + 12;
+    if (a.st === 'hollow') s += R(0, y, CW, 24, 'aa-chiph', 12) + T(CW / 2, y + 16, esc(a.name), 'aa-c2', 'middle');
+    else s += R(0, y, CW, 24, 'f-c2', 12) + T(CW / 2, y + 16, esc(a.name), 'aa-onn', 'middle');
+    const hooks = Array.isArray(a.hook) ? a.hook : [a.hook];
+    for (const h of hooks) {
+      if (h === 'miss') {
+        const ex = CW + 14, ey = cy + Math.min(28, Math.max(10, (tY - cy) * 0.45));
+        s += L(CW, cy, ex, ey, 'aa-miss') + cross(ex + 4, ey);
+      } else if (h && h !== 'none' && pos[h] != null) {
+        s += P(`M${CW} ${f1(cy)} C${CW + 14} ${f1(cy)} ${DOT - 16} ${f1(pos[h])} ${DOT - 6} ${f1(pos[h])}`, 'aa-hook');
+        dots.add(h);
+      }
+    }
+  });
+  /* 호출 화살표 */
+  if (o.caller) {
+    s += T(0, rowY - 10, esc(o.caller), 'aa-b');
+    s += C(6, rowY, 5, 'f-c1');
+    if (o.path === 'stop') s += L(12, rowY, DOT - 8, rowY, 'aa-ln') + head(DOT - 1, rowY);
+    else s += L(12, rowY, BX0 - 2, rowY, 'aa-ln') + head(BX0, rowY);
+    if (o.path === 'inner') {
+      const x0 = BX1 - 22, xr = BX1 - 6;
+      s += P(`M${x0} ${f1(rowY)} C${xr} ${f1(rowY)} ${xr} ${f1(tY)} ${x0 + 2} ${f1(tY)}`, 'aa-ln') + head(x0 - 4, tY, -1);
+      s += T(x0 - 6, (rowY + tY) / 2 + 4, 'this', 'aa-c1', 'end');
+    }
+    if (o.path === 'self') {
+      s += P(`M${BX0} ${f1(rowY + 6)} H${DOT + 4} V${f1(tY)} H${BX0 - 2}`, 'aa-ln') + head(BX0, tY);
+      s += T(DOT + 10, tY + 18, '×2', 'aa-c1');
+    }
+  }
+  /* 점 · 표시 */
+  dots.forEach((h) => { s += C(DOT, pos[h], 6, 'f-c2'); });
+  const mark = o.mark || (wrapOn && o.caller && !dots.has(o.from || target) ? 'skip' : 'none');
+  if (mark === 'skip' && o.caller) s += C(DOT, rowY, 6, 'aa-hol');
+  if (mark === 'x') s += cross(DOT, rowY);
+  /* 아래 — 찍힌 줄 */
+  const fy = L1.bottom + 22;
+  const n = o.n;
+  const tone = o.tone || (n === 0 || n === 'NPE' || n === '0개' ? 'bad' : 'ok');
+  s += T(0, fy, esc(o.foot || (o.wrap === 'ds' ? '응답' : '찍힌 줄')), 'aa-b');
+  s += T(0, fy + 30, esc(n), 'aa-big ' + (tone === 'muted' ? 'aa-m' : tone === 'bad' ? 'aa-badtx' : 'aa-oktx'));
+  const lines = o.lines || [];
+  if (!lines.length) s += T(60, fy, '(찍힌 줄 없음)', 'aa-m');
+  lines.forEach((ln, i) => {
+    const t = typeof ln === 'string' ? { t: ln } : ln;
+    s += T(60, fy + i * 17, esc(t.t), 'aa-mono' + (t.c === 'bad' ? ' aa-badtx' : t.c === 'muted' ? ' aa-m' : ''));
+  });
+  const h = fy + Math.max(36, (lines.length - 1) * 17 + 10);
+  return svg(h, s, o.label || '호출 · 프록시 · 진짜 빈 그림');
+}
+const show = (id, o) => { $(id).innerHTML = stage(o); $(id + 'n').innerHTML = o.say || ''; };
+
+/* ── 그림 기호 ── */
+(function key() {
+  const rows = [
+    ['chip', '읽는 쪽(애스펙트) — 빈이에요', '칩 글자는 그 애스펙트가 찍는 머리말'],
+    ['chiph', '점선 빈 칩 — 빈이 아니에요', '컨테이너에 없어요(아무 자리도 차지 안 함)'],
+    ['hook', '선과 점 — 포인트컷이 이 메서드를 골랐어요', '점 = 어드바이스가 걸린 자리, 겉옷 안에만 있어요'],
+    ['miss', '선의 점선 + × — 고르지 못했어요', '오타 · 보존 정책 · 붙인 자리'],
+    ['proxy', '점선 겉옷 — 프록시', 'Spring 기초의 점선 겉옷과 같은 뜻'],
+    ['pill', '알약 — 붙은 어노테이션', '점선 알약 = 실행 중에는 안 보여요(3장)'],
+    ['call', '호출 — 점을 지나면 어드바이스가 돌아요', '빈 동그라미 = 겉옷만 지나고 아무 일 없음'],
+  ];
+  let s = '';
+  rows.forEach(([k, a, b], i) => {
+    const y = i * 40 + 4, cy = y + 12;
+    if (k === 'chip') s += R(0, cy - 10, 66, 20, 'f-c2', 10) + T(33, cy + 4, '[timed]', 'aa-on', 'middle');
+    if (k === 'chiph') s += R(0, cy - 10, 66, 20, 'aa-chiph', 10) + T(33, cy + 4, '@Aspect만', 'aa-c2', 'middle');
+    if (k === 'hook') s += L(4, cy, 40, cy, 'aa-hook') + C(46, cy, 6, 'f-c2');
+    if (k === 'miss') s += L(4, cy - 6, 30, cy + 2, 'aa-miss') + cross(36, cy);
+    if (k === 'proxy') s += R(2, cy - 11, 56, 22, 'aa-proxy', 6);
+    if (k === 'pill') s += pill(0, cy - 9, '@Timed').s;
+    if (k === 'call') s += C(5, cy, 5, 'f-c1') + L(10, cy, 52, cy, 'aa-ln') + head(58, cy) + C(32, cy, 6, 'aa-hol');
+    s += T(76, y + 12, esc(a), 'aa-b') + T(76, y + 28, esc(b), 'aa-m');
+  });
+  $('keySvg').innerHTML = svg(rows.length * 40 + 4, s, '그림 기호 설명');
+})();
+
+/* 예측 + 결과 보기 버튼 */
+function ask(n, answer, html) {
+  const q = Kit.predict('#p' + n, { answer, note: '#p' + n + 'n', picked: '좋아요. 결과를 열어 볼게요.' });
+  $('b' + n).addEventListener('click', () => q.reveal('#r' + n, html));
+}
+const segView = (sel, fn) => { const s = Kit.seg(sel, { onChange: fn }); fn(s.value); return s; };
+
+/* ── 무대: place() / cancel() ── */
+segView('#s0', (v) => show('v0', M.first[v]));
+
+/* ── 1장 ── */
+ask(1, 'quiet', '앱은 멀쩡히 떴고, WARN 한 줄 없이 0줄이었어요. 이름이 틀린 셋(오타 · 다른 패키지의 짧은 이름 · 묶을 이름 오타)이 모두 같은 모양이었어요.');
+new Kit.Stepper('#f1', { steps: M.reader.map((d) => d.t), auto: 2400, onStep(i) {
+  const d = Object.assign({ caller: '바깥 빈' }, M.reader[i]);
+  show('v1', d);
+} });
+
+/* ── 2장 ── */
+ask(2, 'ex', '찍힌 줄은 0이고, 업무 호출이 NPE로 실패했어요. 같은 <code>final</code>이라도 필드를 안 쓰는 <code>finNoField()</code>는 멀쩡히 끝나고 0줄이었어요.');
+new Kit.Stepper('#f2', { steps: M.call.map((d) => d.t), auto: 2400, onStep(i) { show('v2', M.call[i]); } });
+
+/* ── 3장 ── */
+ask(3, '1', '어드바이스는 돌았어요. 그런데 안에서 꺼낸 어노테이션이 <code>null</code>이라 업무 호출이 NPE로 실패했어요. 묶는 모양이었다면 0줄이었어요.');
+segView('#s3', (v) => show('v3', M.retention[v]));
+
+/* ── 4장 ── */
+ask(4, 'zero', 'CGLIB도 JDK 프록시도 0줄이었어요. 구현 메서드에 붙인 <code>charge()</code>는 둘 다 1줄이었어요.');
+segView('#s4', (v) => show('v4', M.where[v]));
+
+/* ── 5장 ── */
+ask(5, 'no', '<code>[timed]</code>는 고르지 않았어요. <code>place()</code>는 이름을 따로 적은 <code>[timed-order]</code>와 메타 문법 <code>[meta-pattern]</code>이 골라 2줄이었어요.');
+segView('#s5', (v) => show('v5', M.meta[v]));
+
+/* ── 6장 ── */
+ask(6, '500', '404가 아니라 500이었어요. 확인 없이 바꾸는 인터셉터가 <code>ClassCastException</code>을 던졌어요. <code>instanceof</code>로 거른 <code>/nope</code>은 404였어요.');
+segView('#s6', (v) => show('v6', Object.assign({ aspects: [{ name: 'Timed 인터셉터', hook: 'b0' }], caller: '요청', wrap: 'ds', label: '요청 · 디스패처 서블릿 · 컨트롤러 그림' }, M.web[v])));
+
+/* ── 표 ── */
+const table = (head, rows) => '<table><thead><tr>' + head.map((h) => '<th>' + h + '</th>').join('') +
+  '</tr></thead><tbody>' + rows.map((r) => '<tr>' + r.map((c) => '<td>' + esc(c) + '</td>').join('') + '</tr>').join('') + '</tbody></table>';
+$('rawTables').innerHTML =
+  '<p class="small">애스펙트가 찍은 줄 (런북 ① ~ ⑥)</p>' + table(['시나리오', '부른 것', '찍힌 줄'], M.raw) +
+  '<p class="small">인터셉터 (런북 ⑦, <code>hm.getMethodAnnotation(Timed)</code>)</p>' + table(['요청', '찾은 것', '응답'], M.rawWeb);
+</script>
+</body>
+</html>
