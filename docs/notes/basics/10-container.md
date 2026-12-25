@@ -425,6 +425,6 @@ exec java -jar /app.jar --spring.profiles.active=$PROFILE
 | 네트워크 종류(bridge · host)와 DNS          | 리눅스에서 `host.docker.internal`이 없거나, 컨테이너가 호스트 서버에 못 닿을 때              | Docker 문서 "Networking"                                                                    |
 | 볼륨과 바인드 마운트의 권한                 | 볼륨에 쓰다가 `Permission denied`가 날 때(컨테이너 사용자와 소유자가 다름)                   | Docker 문서 "Volumes", [09 4절](09-files-disk.md#4-too-many-open-files)의 괄호 표           |
 
-다음: [배포 생명주기 노트](../deploy/concept.md)를 읽을 때 "자바가 PID 1이다"를 전제로 읽는다. 그 전제가 깨지면 그 노트의 설정이 하나도 돌지 않는다.
+다음: [배포 생명주기 노트](../deploy/concept.md)를 읽을 때 "자바가 PID 1이다"를 전제로 읽는다. 그 전제가 깨지면 그 노트의 설정이 하나도 돌지 않는다. 기초의 마지막 장은 [11. 보안](11-security.md)이다.
 
 [기초 목차](README.md)
