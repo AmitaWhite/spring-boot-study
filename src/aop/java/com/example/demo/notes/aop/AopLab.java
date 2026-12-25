@@ -1,25 +1,37 @@
 package com.example.demo.notes.aop;
 
+import com.example.demo.notes.aop.Aspects.BadAspect;
 import com.example.demo.notes.aop.Aspects.BindTypoAspect;
 import com.example.demo.notes.aop.Aspects.InspectAspect;
 import com.example.demo.notes.aop.Aspects.MetaPatternAspect;
 import com.example.demo.notes.aop.Aspects.NoRetAspect;
 import com.example.demo.notes.aop.Aspects.NoRetBindAspect;
+import com.example.demo.notes.aop.Aspects.OtherAspect;
 import com.example.demo.notes.aop.Aspects.ShortNameAspect;
+import com.example.demo.notes.aop.Aspects.SwallowAspect;
+import com.example.demo.notes.aop.Aspects.SwallowOuterAspect;
 import com.example.demo.notes.aop.Aspects.TimedAspect;
 import com.example.demo.notes.aop.Aspects.TimedOrderAspect;
 import com.example.demo.notes.aop.Aspects.TimedValueAspect;
 import com.example.demo.notes.aop.Aspects.TypoAspect;
 import com.example.demo.notes.aop.Aspects.WithinAspect;
+import com.example.demo.notes.aop.Services.Calc;
 import com.example.demo.notes.aop.Services.CallService;
 import com.example.demo.notes.aop.Services.ClassLevelService;
+import com.example.demo.notes.aop.Services.FakeTxManager;
 import com.example.demo.notes.aop.Services.MetaService;
 import com.example.demo.notes.aop.Services.NoRetService;
+import com.example.demo.notes.aop.Services.OrderMapper;
+import com.example.demo.notes.aop.Services.OrderMapperFactory;
 import com.example.demo.notes.aop.Services.OrderService;
 import com.example.demo.notes.aop.Services.PayApi;
 import com.example.demo.notes.aop.Services.PayService;
+import com.example.demo.notes.aop.Services.PayTxApi;
+import com.example.demo.notes.aop.Services.PayTxService;
 import com.example.demo.notes.aop.Services.Repo;
 import com.example.demo.notes.aop.Services.Warmup;
+import com.example.demo.notes.aop.Services.Writer;
+import com.example.demo.notes.aop.lib.LibAspect;
 import com.example.demo.notes.aop.other.ShortNameOtherAspect;
 import com.example.demo.notes.aop.reader.ReaderScan;
 import com.example.demo.notes.aop.reader.ReaderService;
@@ -47,6 +59,11 @@ import javax.tools.JavaCompiler;
 import javax.tools.JavaFileObject;
 import javax.tools.SimpleJavaFileObject;
 import javax.tools.ToolProvider;
+import org.aopalliance.aop.Advice;
+import org.springframework.aop.Advisor;
+import org.springframework.aop.PointcutAdvisor;
+import org.springframework.aop.aspectj.AspectJExpressionPointcut;
+import org.springframework.aop.framework.Advised;
 import org.springframework.aop.framework.AopProxyUtils;
 import org.springframework.aop.framework.ProxyConfig;
 import org.springframework.aop.support.AopUtils;
@@ -57,9 +74,14 @@ import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.cache.annotation.AnnotationCacheOperationSource;
 import org.springframework.context.annotation.EnableAspectJAutoProxy;
+import org.springframework.context.annotation.Import;
+import org.springframework.core.Ordered;
 import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.core.annotation.AnnotationUtils;
+import org.springframework.transaction.annotation.AnnotationTransactionAttributeSource;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.ClassUtils;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -71,6 +93,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
  *   first      @Timed + @Around 애스펙트가 한 줄 찍는 기본 모양          (1절)
  *   reader     읽는 쪽이 있나 — @Component 없음 · 포인트컷 오타 · spring.aop.auto · 스타터 없음 (2절)
  *   call       호출이 프록시를 거치나 — this · new · private · final · static · @PostConstruct (3절)
+ *   advice     어드바이스가 업무 호출을 바꿀 때 — 예외 삼키기와 @Transactional 순서 · null · 검사 예외 (3-2)
  *   retention  @Retention 을 깜빡하면 — 이름 매칭 · getAnnotation · 매개변수 묶기 · 스테레오타입 (4절)
  *   where      어디에 붙였나 — 인터페이스 · CGLIB 와 JDK 프록시 · 클래스 · 프록시 클래스 이름 (5절)
  *   meta       합성 어노테이션 — @GetMapping 위의 @RequestMapping · @AliasFor · 포인트컷 (6절)
@@ -90,6 +113,12 @@ public final class AopLab {
     public static class EnableAop {
     }
 
+    /** 2-1. 스캔 밖에 있는 애스펙트를 직접 가져온다(공통 jar 라면 자동 설정 imports 가 하는 일). */
+    @Configuration
+    @Import(LibAspect.class)
+    public static class ImportLib {
+    }
+
     static final List<String> EXTRA = new ArrayList<>();
 
     public static void main(String[] args) throws Exception {
@@ -105,11 +134,12 @@ public final class AopLab {
             case "first" -> first();
             case "reader" -> reader();
             case "call" -> call();
+            case "advice" -> advice();
             case "retention" -> retention();
             case "where" -> where();
             case "meta" -> meta();
             case "web" -> WebApp.run(EXTRA);
-            default -> System.out.println("first | reader | call | retention | where | meta | web");
+            default -> System.out.println("first | reader | call | advice | retention | where | meta | web");
         }
         System.exit(0);
     }
@@ -185,7 +215,7 @@ public final class AopLab {
             OrderService orders = ctx.getBean(OrderService.class);
             call("orders.place()   — @Timed 있음", orders::place);
             call("orders.cancel()  — @Timed 없음", orders::cancel);
-            System.out.println("  주입받은 orders 의 클래스: " + orders.getClass().getName());
+            System.out.println("  꺼낸 orders 빈의 클래스: " + orders.getClass().getName());
         }
     }
 
@@ -205,6 +235,16 @@ public final class AopLab {
                     + ctx.getBeanNamesForType(com.example.demo.notes.aop.reader.NoComponentAspect.class).length);
             call("readerService.place()", ctx.getBean(ReaderService.class)::place);
         }
+        System.out.println(" (2-b) @Aspect @Component 를 다 붙였지만 스캔 밖 패키지(lib) — 공통 jar 흉내");
+        try (var ctx = start(List.of(), ReaderScan.class)) {
+            System.out.println("    LibAspect 빈 개수: " + ctx.getBeanNamesForType(LibAspect.class).length);
+            call("readerService.place()", ctx.getBean(ReaderService.class)::place);
+        }
+        System.out.println(" (2-c) 같은 LibAspect 를 @Import 로 가져옴");
+        try (var ctx = start(List.of(), ReaderScan.class, ImportLib.class)) {
+            System.out.println("    LibAspect 빈 개수: " + ctx.getBeanNamesForType(LibAspect.class).length);
+            call("readerService.place()", ctx.getBean(ReaderService.class)::place);
+        }
 
         System.out.println();
         System.out.println("## (3) 포인트컷을 잘못 썼을 때");
@@ -221,11 +261,39 @@ public final class AopLab {
                 List.of("spring.aop.auto=false"), TimedAspect.class, EnableAop.class);
 
         System.out.println();
-        System.out.println("## (5) aspectj 가 클래스패스에 없을 때 — TimedAspect 를 컴파일해 본다");
-        String cp = Arrays.stream(System.getProperty("java.class.path").split(File.pathSeparator))
+        System.out.println("## (5) aspectj 가 클래스패스에 없을 때 — TimedAspect 와 같은 모양의 작은 클래스를 컴파일해 본다");
+        String full = System.getProperty("java.class.path");
+        String cp = Arrays.stream(full.split(File.pathSeparator))
                 .filter(s -> !s.contains("aspectj"))
                 .collect(Collectors.joining(File.pathSeparator));
-        compile("TimedAspect", cp, """
+        System.out.println(" (5-a) 클래스패스 그대로");
+        compile("TimedAspect", full, MINI_ASPECT);
+        System.out.println(" (5-b) 이름에 aspectj 가 든 jar 만 뺌");
+        compile("TimedAspect", cp, MINI_ASPECT);
+        System.out.println("  (뺀 jar: "
+                + Arrays.stream(full.split(File.pathSeparator))
+                        .filter(s -> s.contains("aspectj"))
+                        .map(s -> s.substring(s.lastIndexOf(File.separatorChar) + 1))
+                        .collect(Collectors.joining(", "))
+                + ")");
+
+        System.out.println();
+        System.out.println("## (6) 진단 — 오타 애스펙트와, 같은 빈의 다른 메서드(cancel)를 고르는 애스펙트가 함께 있으면");
+        try (var ctx = start(List.of(), TypoAspect.class, OtherAspect.class, OrderService.class)) {
+            OrderService orders = ctx.getBean(OrderService.class);
+            call("orders.place()   — @Timed 있음", orders::place);
+            call("orders.cancel()  — @Timed 없음", orders::cancel);
+            System.out.println("    orders 가 프록시인가: " + AopUtils.isAopProxy(orders));
+            printAdvisors(orders);
+        }
+        System.out.println(" (비교) 포인트컷이 맞는 TimedAspect 만 있을 때");
+        try (var ctx = start(List.of(), TimedAspect.class, OrderService.class)) {
+            printAdvisors(ctx.getBean(OrderService.class));
+        }
+    }
+
+    /** 2절 (5) 컴파일 실험. 1-1 의 TimedAspect 와 같은 모양(import 셋 + 클래스 몸통). */
+    static final String MINI_ASPECT = """
                 import org.aspectj.lang.ProceedingJoinPoint;
                 import org.aspectj.lang.annotation.Around;
                 import org.aspectj.lang.annotation.Aspect;
@@ -237,13 +305,31 @@ public final class AopLab {
                         return pjp.proceed();
                     }
                 }
-                """);
-        System.out.println("  (클래스패스에서 이름에 aspectj 가 든 jar 만 뺐다: "
-                + Arrays.stream(System.getProperty("java.class.path").split(File.pathSeparator))
-                        .filter(s -> s.contains("aspectj"))
-                        .map(s -> s.substring(s.lastIndexOf(File.separatorChar) + 1))
-                        .collect(Collectors.joining(", "))
-                + ")");
+                """;
+
+    /** 그 빈에 걸린 어드바이저를 하나씩. 포인트컷이 AspectJ 식이면 식을, 아니면 어드바이스 종류를. */
+    static void printAdvisors(Object bean) {
+        if (!(bean instanceof Advised advised)) {
+            System.out.println("    (프록시가 아니라 어드바이저도 없다)");
+            return;
+        }
+        System.out.println("    ((Advised) orders).getAdvisors():");
+        for (Advisor a : advised.getAdvisors()) {
+            System.out.println("      " + describe(a));
+        }
+    }
+
+    static String describe(Advisor a) {
+        Advice advice = a.getAdvice();
+        String order = a instanceof Ordered o ? " · order=" + order(o.getOrder()) : "";
+        if (a instanceof PointcutAdvisor pa && pa.getPointcut() instanceof AspectJExpressionPointcut p) {
+            return p.getExpression() + order;
+        }
+        return advice.getClass().getSimpleName() + order;
+    }
+
+    static String order(int o) {
+        return o == Ordered.LOWEST_PRECEDENCE ? "LOWEST" : o == Ordered.HIGHEST_PRECEDENCE ? "HIGHEST" : String.valueOf(o);
     }
 
     static void tryPlace(String title, List<String> props, Class<?>... aspects) {
@@ -316,7 +402,7 @@ public final class AopLab {
         System.out.println("## 시작");
         try (var ctx = start(List.of(), TimedAspect.class, Repo.class, CallService.class, Warmup.class)) {
             CallService calls = ctx.getBean(CallService.class);
-            System.out.println("  주입받은 calls 의 클래스: " + calls.getClass().getName());
+            System.out.println("  꺼낸 calls 빈의 클래스: " + calls.getClass().getName());
             var selfField = CallService.class.getDeclaredField("self");
             selfField.setAccessible(true);
             Object self = selfField.get(AopProxyUtils.getSingletonTarget(calls));
@@ -347,6 +433,43 @@ public final class AopLab {
 
     static String[] row(String label, int n) {
         return new String[] {label, String.valueOf(n)};
+    }
+
+    // ---- 3-2 어드바이스가 업무 호출을 바꿀 때 -------------------------------------------
+
+    static void advice() {
+        System.out.println("## (1) 예외를 삼키는 애스펙트 + @Transactional — 둘 다 @Order 없음");
+        adviceRun(SwallowAspect.class);
+        System.out.println();
+        System.out.println("## (2) 같은 애스펙트에 @Order(Ordered.HIGHEST_PRECEDENCE)");
+        adviceRun(SwallowOuterAspect.class);
+        System.out.println();
+        System.out.println("## (3) 어드바이스가 돌려준 값 · 던진 예외가 메서드 선언과 안 맞을 때");
+        try (var ctx = start(List.of(), BadAspect.class, Calc.class)) {
+            Calc c = ctx.getBean(Calc.class);
+            call("calc.count()  — int 를 돌려주는 메서드에 어드바이스가 null", c::count);
+            call("calc.name()   — throws 없는 메서드에서 어드바이스가 IOException",
+                    () -> {
+                        try {
+                            return c.name();
+                        } catch (RuntimeException e) {
+                            System.out.println("      잡힌 예외: " + e.getClass().getSimpleName()
+                                    + " · 원인: " + e.getCause());
+                            throw e;
+                        }
+                    });
+        }
+    }
+
+    static void adviceRun(Class<?> aspect) {
+        try (var ctx = start(List.of(), aspect, FakeTxManager.class, Writer.class)) {
+            Writer w = ctx.getBean(Writer.class);
+            System.out.println("  writer 에 걸린 어드바이저 (바깥 → 안 순서):");
+            for (Advisor a : ((Advised) w).getAdvisors()) {
+                System.out.println("    " + describe(a));
+            }
+            call("writer.write()  — @Timed @Transactional, 본문은 예외를 던진다", w::write);
+        }
     }
 
     // ---- 4절 보존 정책 ---------------------------------------------------------------
@@ -397,6 +520,35 @@ public final class AopLab {
         System.out.println();
         whereRun("## (3) (2)와 같고, 애스펙트만 값을 매개변수로 묶는 모양 @annotation(timed)",
                 List.of("spring.aop.proxy-target-class=false"), TimedValueAspect.class);
+
+        System.out.println();
+        System.out.println("## (4) 구현 클래스가 없는 빈 — 인터페이스만 보고 만든 JDK 프록시(매퍼 모양) · 인터페이스 메서드에만 @Timed");
+        try (var ctx = start(List.of(), TimedAspect.class, TimedValueAspect.class, OrderMapperFactory.class)) {
+            OrderMapper m = ctx.getBean(OrderMapper.class);
+            System.out.println("  mapper 의 클래스: " + m.getClass().getName()
+                    + " · isAopProxy=" + AopUtils.isAopProxy(m));
+            System.out.println("    AopUtils.getTargetClass(mapper) = " + AopUtils.getTargetClass(m).getName());
+            call("mapper.find()   — @Timed(\"매퍼\")", m::find);
+            call("mapper.other()  — @Timed 없음", m::other);
+        }
+
+        System.out.println();
+        System.out.println("## (5) 다른 읽는 쪽 — @Transactional · @Cacheable 을 인터페이스 메서드에만 (속성 조회만, 컨텍스트 없음)");
+        try {
+            Method pay = PayTxApi.class.getMethod("pay");
+            Method impl = AopUtils.getMostSpecificMethod(pay, PayTxService.class);
+            System.out.println("  구현 메서드 PayTxService.pay() 의 getAnnotation(Transactional) → "
+                    + impl.getAnnotation(Transactional.class));
+            System.out.println("  AnnotationTransactionAttributeSource.getTransactionAttribute(pay, PayTxService)");
+            System.out.println("    → " + new AnnotationTransactionAttributeSource()
+                    .getTransactionAttribute(pay, PayTxService.class));
+            System.out.println("  AnnotationCacheOperationSource.getCacheOperations(pay, PayTxService)");
+            var ops = new AnnotationCacheOperationSource().getCacheOperations(pay, PayTxService.class);
+            System.out.println("    → " + (ops == null ? "null" : ops.stream()
+                    .map(o -> o.getClass().getSimpleName() + " caches=" + o.getCacheNames()).toList()));
+        } catch (NoSuchMethodException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     static void whereRun(String title, List<String> props, Class<?> aspect) {
@@ -409,8 +561,6 @@ public final class AopLab {
                     + " · isJdkDynamicProxy=" + AopUtils.isJdkDynamicProxy(pay));
             System.out.println("    AopUtils.getTargetClass(pay)  = " + AopUtils.getTargetClass(pay).getSimpleName());
             System.out.println("    ClassUtils.getUserClass(pay)  = " + ClassUtils.getUserClass(pay).getSimpleName());
-            System.out.println("    proxiedUserInterfaces         = " + Arrays.stream(
-                    AopProxyUtils.proxiedUserInterfaces(pay)).map(Class::getSimpleName).toList());
             System.out.println();
             call("pay.pay()     — @Timed(\"인터페이스\")는 인터페이스 메서드에만", pay::pay);
             call("pay.charge()  — @Timed(\"구현\")은 구현 클래스 메서드에만", pay::charge);

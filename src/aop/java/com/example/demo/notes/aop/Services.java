@@ -1,8 +1,16 @@
 package com.example.demo.notes.aop;
 
 import jakarta.annotation.PostConstruct;
+import java.lang.reflect.Proxy;
+import org.springframework.beans.factory.FactoryBean;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.context.annotation.Lazy;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.AbstractPlatformTransactionManager;
+import org.springframework.transaction.support.DefaultTransactionStatus;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /** 실험 대상 빈 모음. 시나리오마다 필요한 것만 빈으로 올린다(AopLab.start 의 sources). */
 public final class Services {
@@ -118,6 +126,52 @@ public final class Services {
         }
     }
 
+    // ---- 3-2 어드바이스가 업무 호출을 바꿀 때 -------------------------------------------
+
+    /** 가짜 트랜잭션 매니저. DB 없이 시작 · 커밋 · 롤백만 찍는다. */
+    public static class FakeTxManager extends AbstractPlatformTransactionManager {
+        @Override
+        protected Object doGetTransaction() {
+            return new Object();
+        }
+
+        @Override
+        protected void doBegin(Object tx, TransactionDefinition def) {
+            Hits.note("tx 시작");
+        }
+
+        @Override
+        protected void doCommit(DefaultTransactionStatus status) {
+            Hits.note("tx COMMIT");
+        }
+
+        @Override
+        protected void doRollback(DefaultTransactionStatus status) {
+            Hits.note("tx ROLLBACK");
+        }
+    }
+
+    public static class Writer {
+        @Timed
+        @Transactional
+        public String write() {
+            Hits.note("write 본문 · 트랜잭션 안인가=" + TransactionSynchronizationManager.isActualTransactionActive());
+            throw new IllegalStateException("저장 실패");
+        }
+    }
+
+    public static class Calc {
+        @Timed
+        public int count() {
+            return 3;
+        }
+
+        @Timed
+        public String name() {
+            return "이름";
+        }
+    }
+
     // ---- 4절 보존 정책 ---------------------------------------------------------------
 
     public static class NoRetService {
@@ -148,6 +202,43 @@ public final class Services {
         @Timed("구현")
         public String charge() {
             return "charge 본문";
+        }
+    }
+
+    /** 구현 클래스가 없는 빈 — MyBatis 매퍼 · Spring Data 리포지토리 모양. 인터페이스 메서드에만 @Timed. */
+    public interface OrderMapper {
+        @Timed("매퍼")
+        String find();
+
+        String other();
+    }
+
+    /** 인터페이스만 보고 JDK 동적 프록시를 만들어 빈으로 내놓는다. */
+    public static class OrderMapperFactory implements FactoryBean<OrderMapper> {
+        @Override
+        public OrderMapper getObject() {
+            return (OrderMapper) Proxy.newProxyInstance(OrderMapper.class.getClassLoader(),
+                    new Class<?>[] {OrderMapper.class},
+                    (proxy, m, args) -> m.getName().equals("toString") ? "OrderMapper 프록시" : m.getName() + " 본문");
+        }
+
+        @Override
+        public Class<?> getObjectType() {
+            return OrderMapper.class;
+        }
+    }
+
+    /** 다른 읽는 쪽 — @Transactional · @Cacheable 을 인터페이스 메서드에만. */
+    public interface PayTxApi {
+        @Transactional
+        @Cacheable("pay")
+        String pay();
+    }
+
+    public static class PayTxService implements PayTxApi {
+        @Override
+        public String pay() {
+            return "pay 본문";
         }
     }
 

@@ -6,7 +6,9 @@ import org.aspectj.lang.annotation.Around;
 import org.aspectj.lang.annotation.Aspect;
 import org.aspectj.lang.reflect.MethodSignature;
 import org.springframework.aop.support.AopUtils;
+import org.springframework.core.Ordered;
 import org.springframework.core.annotation.AnnotatedElementUtils;
+import org.springframework.core.annotation.Order;
 
 /**
  * 읽는 쪽(애스펙트) 모음. 시나리오마다 필요한 것만 빈으로 올린다(AopLab.start 의 sources).
@@ -34,7 +36,7 @@ public final class Aspects {
         }
     }
 
-    /** 1절. 값을 읽는 모양 — 포인트컷의 이름 timed 를 매개변수 Timed timed 에 묶는다. */
+    /** 1-1 · 5-2. 값을 읽는 모양 — 포인트컷의 이름 timed 를 매개변수 Timed timed 에 묶는다. */
     @Aspect
     public static class TimedValueAspect {
         @Around("@annotation(timed)")
@@ -80,6 +82,55 @@ public final class Aspects {
         public Object around(ProceedingJoinPoint pjp, Timed timed) throws Throwable {
             Hits.line("[bind-typo] " + pjp.getSignature().toShortString());
             return pjp.proceed();
+        }
+    }
+
+    /** 8-1 진단. 같은 OrderService 의 다른 메서드(cancel)를 고르는 애스펙트 — 감사 로그 같은 것이라고 치자. */
+    @Aspect
+    public static class OtherAspect {
+        @Around("execution(* com.example.demo.notes.aop.Services.OrderService.cancel(..))")
+        public Object around(ProceedingJoinPoint pjp) throws Throwable {
+            Hits.line("[other] " + pjp.getSignature().toShortString());
+            return pjp.proceed();
+        }
+    }
+
+    // ---- 3-2 어드바이스가 업무 호출을 바꿀 때 -------------------------------------------
+
+    /** 예외를 잡아 로그만 남기고 null 을 돌려준다(삼킨다). @Order 없음. */
+    @Aspect
+    public static class SwallowAspect {
+        @Around("@annotation(com.example.demo.notes.aop.Timed)")
+        public Object around(ProceedingJoinPoint pjp) {
+            try {
+                return pjp.proceed();
+            } catch (Throwable e) {
+                Hits.line("[swallow] 예외를 삼킴: " + e.getMessage());
+                return null;
+            }
+        }
+    }
+
+    /** 같은 몸통, @Order 로 가장 바깥에 선다. */
+    @Aspect
+    @Order(Ordered.HIGHEST_PRECEDENCE)
+    public static class SwallowOuterAspect extends SwallowAspect {
+    }
+
+    /** int 를 돌려주는 메서드에 null 을, 다른 메서드에서는 검사 예외를 던진다. */
+    @Aspect
+    public static class BadAspect {
+        @Around("@annotation(com.example.demo.notes.aop.Timed) && execution(int *(..))")
+        public Object returnsNull(ProceedingJoinPoint pjp) {
+            Hits.line("[bad] null 을 돌려줌 " + pjp.getSignature().toShortString());
+            return null;
+        }
+
+        @Around("@annotation(com.example.demo.notes.aop.Timed)"
+                + " && execution(String com.example.demo.notes.aop.Services.Calc.name())")
+        public Object throwsChecked(ProceedingJoinPoint pjp) throws Throwable {
+            Hits.line("[bad] 검사 예외를 던짐 " + pjp.getSignature().toShortString());
+            throw new java.io.IOException("애스펙트의 검사 예외");
         }
     }
 

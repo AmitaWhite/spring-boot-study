@@ -84,11 +84,11 @@ public final class WebApp {
             System.out.println("    preHandle " + req.getDispatcherType() + " " + req.getRequestURI());
             if (!(handler instanceof HandlerMethod hm)) {
                 System.out.println("      handler = " + handler.getClass().getSimpleName() + " (HandlerMethod 아님)");
-                try {
-                    HandlerMethod forced = (HandlerMethod) handler;   // 확인 없이 바꾸면
+                try {   // 확인 없이 바꿨다면 어떻게 되는지 시험만 해 보고 넘어간다(잡아서 찍기만)
+                    HandlerMethod forced = (HandlerMethod) handler;
                     System.out.println("      강제 형 변환 → " + forced);
                 } catch (ClassCastException e) {
-                    System.out.println("      (HandlerMethod) handler → ClassCastException");
+                    System.out.println("      (확인 없이 바꿨다면) ClassCastException — 시험만 하고 넘어감");
                 }
                 return true;
             }
