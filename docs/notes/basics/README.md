@@ -24,7 +24,7 @@
 | [09. 파일과 디스크](09-files-disk.md) | `ls` · `du` · `df`, 지웠는데 안 돌아오는 공간, 디스크가 꽉 차면, `Too many open files`, 반쯤 쓴 파일과 이름 바꾸기                                                                    | 30분              |
 | [10. 컨테이너](10-container.md)       | 지우면 사라지는 파일 · 볼륨 · 로그는 stdout, 컨테이너 안의 `localhost`, PID 1과 종료 신호(`sh -c` · `exec` · `--init`)                                                                | 30분              |
 | [11. 보안](11-security.md)            | 무엇을 지키나(기밀성 · 무결성 · 가용성), "지켰다"고 말할 수 있는 조건, 요청이 지나는 관문, SQL · 로그 주입, 해시 · 솔트 · 느린 해시, 비밀값이 새는 길                                 |                   |
-| [12. 어노테이션](12-annotations.md)   | 붙이기만 하면 무슨 일이 일어나나, 읽는 쪽 셋, "먹었다"고 말할 수 있는 조건, `@interface` 요소 규칙, 보존 정책, `@Target`, `getAnnotation`과 동적 프록시, `@Inherited` · `@Repeatable` | 35분              |
+| [12. 어노테이션](12-annotations.md)   | 붙이기만 하면 무슨 일이 일어나나, 읽는 쪽 셋, "먹었다"고 말할 수 있는 조건, `@interface` 요소 규칙, 보존 정책, `@Target`, `getAnnotation`과 동적 프록시, `@Inherited` · `@Repeatable` | 50분 (+연습 15분) |
 | [용어집](glossary.md)                 | 이 레포에 나오는 용어를 한 줄씩, 어디서 자세히 보는지                                                                                                                                 | 찾아보기          |
 
 ## 어떤 노트를 읽을 때 무엇이 필요한가
