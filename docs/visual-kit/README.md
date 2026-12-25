@@ -15,7 +15,7 @@
 
 **폰에서 보기** — `python3 docs/visual-kit/shelf.py`로 빌드해서 비공개 artifact
 "스프링부트 학습 노트 visual"(slug `99686756-b38d-4d07-a7fd-f9ea33fbde79`)에 다시 올려요.
-새 기본 노트는 `shelf.py`의 `GROUPS`(줄기)에, 심화 · 실무 노트는 `CHILDREN`(부모 카드 안 아래 칸)에 넣어요. 실무 노트는 `APPLIED`에도 적어요.
+새 기본 노트는 `shelf.py`의 `GROUPS`(줄기)에, 심화 · 실무 노트는 `CHILDREN`(부모 노트에서 내려오는 줄)에 넣어요. 실무 노트는 `APPLIED`에도 적어요.
 기본 노트 번호 둘레의 링이 공부 상태예요. 상태는 docs/README.md의 공부 상태 표에서 읽어요. `.md` 링크는 GitHub 원문으로 바뀌어요.
 
 외부 라이브러리 · 웹 폰트 · CDN은 없어요. `file://`로 열어도 그대로 돌아가요.
