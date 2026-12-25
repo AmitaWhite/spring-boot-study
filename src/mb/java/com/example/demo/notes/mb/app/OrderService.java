@@ -2,7 +2,6 @@ package com.example.demo.notes.mb.app;
 
 import java.util.List;
 import java.util.function.Function;
-
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 

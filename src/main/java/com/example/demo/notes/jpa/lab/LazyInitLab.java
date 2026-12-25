@@ -2,13 +2,11 @@ package com.example.demo.notes.jpa.lab;
 
 import static com.example.demo.notes.jpa.lab.Out.line;
 
+import com.example.demo.notes.jpa.domain.PurchaseOrder;
 import java.util.function.Supplier;
-
 import org.hibernate.Hibernate;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
-
-import com.example.demo.notes.jpa.domain.PurchaseOrder;
 
 /**
  * lazyinit — 트랜잭션(= 영속성 컨텍스트 = 커넥션)이 끝난 뒤에 LAZY 연관을 건드리면.

@@ -1,12 +1,11 @@
 package com.example.demo.notes.jpa.lab;
 
-import org.springframework.context.annotation.Profile;
-import org.springframework.stereotype.Component;
-
 import com.example.demo.notes.jpa.domain.Coupon;
 import com.example.demo.notes.jpa.domain.Customer;
 import com.example.demo.notes.jpa.domain.OrderLine;
 import com.example.demo.notes.jpa.domain.PurchaseOrder;
+import org.springframework.context.annotation.Profile;
+import org.springframework.stereotype.Component;
 
 /**
  * 기본 데이터: 고객 100명, 고객마다 주문 2건(200), 주문마다 상품 줄 3개(600), 고객마다 쿠폰 2장(200).
@@ -27,8 +26,9 @@ public class Seeder {
 
     void reset() {
         // FK 순서대로 자식부터 지운다
-        for (String t : new String[] { "jpa_order_lines", "jpa_orders", "jpa_coupons", "jpa_customers",
-                "jpa_identity_items", "jpa_sequence_items" }) {
+        for (String t : new String[] {
+            "jpa_order_lines", "jpa_orders", "jpa_coupons", "jpa_customers", "jpa_identity_items", "jpa_sequence_items"
+        }) {
             lab.jdbc.update("delete from " + t);
         }
         lab.run(() -> {

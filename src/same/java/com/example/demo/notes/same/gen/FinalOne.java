@@ -7,5 +7,7 @@ import lombok.EqualsAndHashCode;
 public final class FinalOne {
     private String name;
 
-    public FinalOne(String name) { this.name = name; }
+    public FinalOne(String name) {
+        this.name = name;
+    }
 }

@@ -8,8 +8,7 @@ public final class Probe {
 
     static volatile boolean on;
 
-    private Probe() {
-    }
+    private Probe() {}
 
     public static void here(String who) {
         if (!on) {
@@ -17,8 +16,7 @@ public final class Probe {
         }
         boolean active = TransactionSynchronizationManager.isActualTransactionActive();
         String name = TransactionSynchronizationManager.getCurrentTransactionName();
-        System.out.printf("      %-22s 트랜잭션=%-5s 이름=%s%n",
-                who, active, name == null ? "-" : shortName(name));
+        System.out.printf("      %-22s 트랜잭션=%-5s 이름=%s%n", who, active, name == null ? "-" : shortName(name));
     }
 
     /** 지금 트랜잭션에 rollback-only 표시가 있나 */

@@ -22,8 +22,12 @@ public class FixedOrderFacade {
     private final PointService points;
     private final CouponService coupons;
 
-    public FixedOrderFacade(OrderService orders, ItemService items, DeliveryService delivery,
-                            PointService points, CouponService coupons) {
+    public FixedOrderFacade(
+            OrderService orders,
+            ItemService items,
+            DeliveryService delivery,
+            PointService points,
+            CouponService coupons) {
         this.orders = orders;
         this.items = items;
         this.delivery = delivery;

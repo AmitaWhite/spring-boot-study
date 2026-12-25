@@ -16,7 +16,9 @@ public class HandPoint {
     }
 
     @Override
-    public int hashCode() { return 31 * x + y; }
+    public int hashCode() {
+        return 31 * x + y;
+    }
 
     public static class Color extends HandPoint {
         final String color;
@@ -32,6 +34,8 @@ public class HandPoint {
         }
 
         @Override
-        public int hashCode() { return 31 * super.hashCode() + color.hashCode(); }
+        public int hashCode() {
+            return 31 * super.hashCode() + color.hashCode();
+        }
     }
 }

@@ -4,18 +4,16 @@ import static com.example.demo.notes.jpa.lab.Out.line;
 import static com.example.demo.notes.jpa.lab.Out.lpad;
 import static com.example.demo.notes.jpa.lab.Out.pad;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.util.function.IntConsumer;
-
-import org.springframework.context.annotation.Profile;
-import org.springframework.core.env.Environment;
-import org.springframework.stereotype.Component;
-
 import com.example.demo.notes.jpa.domain.IdentityItem;
 import com.example.demo.notes.jpa.domain.IdentityItemRepository;
 import com.example.demo.notes.jpa.domain.SequenceItem;
 import com.example.demo.notes.jpa.domain.SequenceItemRepository;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.IntConsumer;
+import org.springframework.context.annotation.Profile;
+import org.springframework.core.env.Environment;
+import org.springframework.stereotype.Component;
 
 /**
  * batch — 1만 행 INSERT 를 네 가지(+1) 방법으로.
@@ -40,8 +38,8 @@ public class BatchLab {
     private final int rows;
     private final int runs;
 
-    public BatchLab(LabSupport lab, IdentityItemRepository identities, SequenceItemRepository sequences,
-            Environment env) {
+    public BatchLab(
+            LabSupport lab, IdentityItemRepository identities, SequenceItemRepository sequences, Environment env) {
         this.lab = lab;
         this.identities = identities;
         this.sequences = sequences;
@@ -49,8 +47,7 @@ public class BatchLab {
         this.runs = env.getProperty("jpa.batch-runs", Integer.class, 3);
     }
 
-    record Case(String label, IntConsumer insert) {
-    }
+    record Case(String label, IntConsumer insert) {}
 
     void run() {
         String url = lab.jdbc.getDataSource() == null ? "" : jdbcUrl();
@@ -61,26 +58,32 @@ public class BatchLab {
 
         List<Case> cases = List.of(
                 new Case("① IDENTITY saveAll", n -> lab.run(() -> identities.saveAll(identityItems(n)))),
-                new Case("② IDENTITY saveAll + 배치 50", n -> lab.run(() -> {
-                    lab.session().setJdbcBatchSize(50); // 세션 단위로 켠다 — IDENTITY 라 소용없다
-                    identities.saveAll(identityItems(n));
-                })),
+                new Case(
+                        "② IDENTITY saveAll + 배치 50",
+                        n -> lab.run(() -> {
+                            lab.session().setJdbcBatchSize(50); // 세션 단위로 켠다 — IDENTITY 라 소용없다
+                            identities.saveAll(identityItems(n));
+                        })),
                 new Case("③ SEQUENCE saveAll", n -> lab.run(() -> sequences.saveAll(sequenceItems(n)))),
-                new Case("④ SEQUENCE saveAll + 배치 50", n -> lab.run(() -> {
-                    lab.session().setJdbcBatchSize(50);
-                    sequences.saveAll(sequenceItems(n));
-                })),
-                new Case("⑤ JdbcTemplate.batchUpdate 50", n -> lab.run(() -> {
-                    List<Object[]> args = new ArrayList<>(n);
-                    for (int i = 0; i < n; i++) {
-                        args.add(new Object[] { "상품" + i, 1000 + i % 100 });
-                    }
-                    lab.jdbc.batchUpdate("insert into jpa_identity_items (name, price) values (?, ?)", args, 50,
-                            (ps, a) -> {
-                                ps.setString(1, (String) a[0]);
-                                ps.setInt(2, (Integer) a[1]);
-                            });
-                })));
+                new Case(
+                        "④ SEQUENCE saveAll + 배치 50",
+                        n -> lab.run(() -> {
+                            lab.session().setJdbcBatchSize(50);
+                            sequences.saveAll(sequenceItems(n));
+                        })),
+                new Case(
+                        "⑤ JdbcTemplate.batchUpdate 50",
+                        n -> lab.run(() -> {
+                            List<Object[]> args = new ArrayList<>(n);
+                            for (int i = 0; i < n; i++) {
+                                args.add(new Object[] {"상품" + i, 1000 + i % 100});
+                            }
+                            lab.jdbc.batchUpdate(
+                                    "insert into jpa_identity_items (name, price) values (?, ?)", args, 50, (ps, a) -> {
+                                        ps.setString(1, (String) a[0]);
+                                        ps.setInt(2, (Integer) a[1]);
+                                    });
+                        })));
 
         // 예열: 같은 양으로 한 번씩 (JIT · 커넥션 · 시퀀스 준비가 앞 방식에만 붙지 않게).
         // 1천 행으로만 예열했더니 ①이 같은 일을 하는 ②보다 40% 느리게 나왔다.
@@ -105,11 +108,14 @@ public class BatchLab {
                 long[] after = serverStatus();
                 ms[i] = r.ms();
                 // Questions 는 SHOW GLOBAL STATUS 자기 자신도 1 로 센다 → 1 을 뺀다
-                server = new long[] { after[0] - before[0], after[1] - before[1] - 1 };
+                server = new long[] {after[0] - before[0], after[1] - before[1] - 1};
             }
             java.util.Arrays.sort(ms);
-            String row = pad(c.label(), 30) + lpad(r.jdbc().inserts(), 7) + lpad(callsForInserts(r), 7)
-                    + lpad(r.jdbc().others(), 6) + lpad(Out.ms(ms[runs / 2]), 7);
+            String row = pad(c.label(), 30)
+                    + lpad(r.jdbc().inserts(), 7)
+                    + lpad(callsForInserts(r), 7)
+                    + lpad(r.jdbc().others(), 6)
+                    + lpad(Out.ms(ms[runs / 2]), 7);
             line(lab.isMySql() ? row + lpad(server[0], 7) + lpad(server[1], 7) : row);
         }
         truncate();

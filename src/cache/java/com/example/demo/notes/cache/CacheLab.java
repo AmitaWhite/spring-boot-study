@@ -1,8 +1,7 @@
 package com.example.demo.notes.cache;
 
-import java.util.Arrays;
-
 import com.example.demo.notes.cache.common.Opt;
+import java.util.Arrays;
 
 /**
  * docs/notes/cache 의 실험 지휘자. 시나리오 이름으로 해당 실험의 main 을 부른다.
@@ -11,12 +10,12 @@ import com.example.demo.notes.cache.common.Opt;
  */
 public final class CacheLab {
 
-    private CacheLab() {
-    }
+    private CacheLab() {}
 
     public static void main(String[] args) throws Exception {
         String sc = new Opt(args).str("scenario", "hit");
-        String[] rest = Arrays.stream(args).filter(a -> !a.startsWith("--ca.scenario=")).toArray(String[]::new);
+        String[] rest =
+                Arrays.stream(args).filter(a -> !a.startsWith("--ca.scenario=")).toArray(String[]::new);
         switch (sc) {
             case "hit" -> com.example.demo.notes.cache.sim.HitSim.main(rest);
             case "proxy" -> com.example.demo.notes.cache.sc.ProxyLab.main(rest);

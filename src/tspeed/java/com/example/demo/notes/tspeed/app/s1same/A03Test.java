@@ -10,16 +10,16 @@ import org.springframework.boot.test.context.SpringBootTest;
 @SpringBootTest
 class A03Test {
 
-	@Autowired
-	MemberService memberService;
+    @Autowired
+    MemberService memberService;
 
-	@Test
-	void countIsNotNegative() {
-		assertThat(memberService.count()).isGreaterThanOrEqualTo(0);
-	}
+    @Test
+    void countIsNotNegative() {
+        assertThat(memberService.count()).isGreaterThanOrEqualTo(0);
+    }
 
-	@Test
-	void welcomePrice() {
-		assertThat(memberService.welcomePrice()).isEqualTo(4500);
-	}
+    @Test
+    void welcomePrice() {
+        assertThat(memberService.welcomePrice()).isEqualTo(4500);
+    }
 }

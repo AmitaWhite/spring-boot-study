@@ -22,14 +22,14 @@ import com.example.demo.notes.sieve.sc.ZipfLab;
  */
 public final class SieveLab {
 
-    private SieveLab() {
-    }
+    private SieveLab() {}
 
     public static void main(String[] args) throws Exception {
         Opt o = new Opt(args);
         String sc = o.str("scenario", "zipf");
         System.out.println("# sieveLab " + sc + " · " + System.getProperty("java.vm.name") + " "
-                + System.getProperty("java.version") + " · 논리 CPU " + Runtime.getRuntime().availableProcessors()
+                + System.getProperty("java.version") + " · 논리 CPU "
+                + Runtime.getRuntime().availableProcessors()
                 + "개 · 최대 힙 " + Runtime.getRuntime().maxMemory() / (1 << 20) + "MB");
         com.example.demo.notes.sieve.sc.SimOpts.apply(o);
         long t0 = System.nanoTime();

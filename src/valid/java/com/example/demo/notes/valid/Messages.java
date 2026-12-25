@@ -20,15 +20,14 @@ import org.hibernate.validator.constraintvalidation.HibernateConstraintValidator
  */
 public final class Messages {
 
-    private Messages() {
-    }
+    private Messages() {}
 
     public record MsgForm(
-            @Email String email,                         // jakarta 키로 덮어쓴 메시지
-            @Size(min = 2, max = 10) String name,         // javax 키로만 덮어쓴 메시지
-            @Max(10) int qty,                             // 덮어쓴 메시지 안에 ${validatedValue}
+            @Email String email, // jakarta 키로 덮어쓴 메시지
+            @Size(min = 2, max = 10) String name, // javax 키로만 덮어쓴 메시지
+            @Max(10) int qty, // 덮어쓴 메시지 안에 ${validatedValue}
             @NotNull(message = "{nope.key}") String memo, // 번들에 없는 키
-            @Phone String phone) {                        // 내 제약의 {validation.phone}
+            @Phone String phone) { // 내 제약의 {validation.phone}
     }
 
     // ---- 6-2: 사용자 입력을 메시지에 넣는 세 방법 ----
@@ -80,7 +79,7 @@ public final class Messages {
                 return true;
             }
             ctx.disableDefaultConstraintViolation();
-            ctx.buildConstraintViolationWithTemplate("쓸 수 없는 이름: " + v)    // ← 입력이 템플릿이 된다
+            ctx.buildConstraintViolationWithTemplate("쓸 수 없는 이름: " + v) // ← 입력이 템플릿이 된다
                     .addConstraintViolation();
             return false;
         }
@@ -94,7 +93,7 @@ public final class Messages {
             }
             ctx.disableDefaultConstraintViolation();
             ctx.unwrap(HibernateConstraintValidatorContext.class)
-                    .addMessageParameter("input", v)                           // ← 값은 매개변수로
+                    .addMessageParameter("input", v) // ← 값은 매개변수로
                     .buildConstraintViolationWithTemplate("쓸 수 없는 이름: {input}")
                     .addConstraintViolation();
             return false;
@@ -109,7 +108,7 @@ public final class Messages {
             }
             ctx.disableDefaultConstraintViolation();
             ctx.unwrap(HibernateConstraintValidatorContext.class)
-                    .addExpressionVariable("input", v)                         // ← 값은 EL 변수로
+                    .addExpressionVariable("input", v) // ← 값은 EL 변수로
                     .buildConstraintViolationWithTemplate("쓸 수 없는 이름: ${input}")
                     .addConstraintViolation();
             return false;
@@ -149,7 +148,7 @@ public final class Messages {
             ctx.disableDefaultConstraintViolation();
             ctx.unwrap(HibernateConstraintValidatorContext.class)
                     .buildConstraintViolationWithTemplate("쓸 수 없는 이름: " + v)
-                    .enableExpressionLanguage()                                 // ← 이 위반만 EL 을 켠다
+                    .enableExpressionLanguage() // ← 이 위반만 EL 을 켠다
                     .addConstraintViolation();
             return false;
         }
@@ -171,9 +170,11 @@ public final class Messages {
         }
     }
 
-    public record ElForm(@NoAdminConcatEl String concat, @NoAdminParamEl String param) {
-    }
+    public record ElForm(
+            @NoAdminConcatEl String concat, @NoAdminParamEl String param) {}
 
-    public record NameForm(@NoAdminConcat String concat, @NoAdminParam String param, @NoAdminVar String var) {
-    }
+    public record NameForm(
+            @NoAdminConcat String concat,
+            @NoAdminParam String param,
+            @NoAdminVar String var) {}
 }

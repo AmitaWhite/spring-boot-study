@@ -16,8 +16,7 @@ public class PhoneEntity {
     @Phone
     String phone;
 
-    protected PhoneEntity() {
-    }
+    protected PhoneEntity() {}
 
     public PhoneEntity(String phone) {
         this.phone = phone;

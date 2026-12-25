@@ -1,16 +1,15 @@
 package com.example.demo.notes.mb;
 
-import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
-import java.util.HashMap;
-import java.util.Map;
-
 import com.example.demo.notes.mb.common.Box;
 import com.example.demo.notes.mb.sc.CacheLab;
 import com.example.demo.notes.mb.sc.InsertLab;
 import com.example.demo.notes.mb.sc.LimitLab;
 import com.example.demo.notes.mb.sc.NPlusOneLab;
 import com.example.demo.notes.mb.sc.SqlLab;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.HashMap;
+import java.util.Map;
 
 /**
  * docs/notes/mybatis 의 실험 지휘자.
@@ -22,8 +21,7 @@ import com.example.demo.notes.mb.sc.SqlLab;
  */
 public final class MbLab {
 
-    private MbLab() {
-    }
+    private MbLab() {}
 
     public static void main(String[] args) {
         Map<String, String> opt = new HashMap<>();

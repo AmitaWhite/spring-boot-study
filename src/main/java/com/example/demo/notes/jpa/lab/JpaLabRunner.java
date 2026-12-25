@@ -2,9 +2,7 @@ package com.example.demo.notes.jpa.lab;
 
 import java.sql.Connection;
 import java.util.List;
-
 import javax.sql.DataSource;
-
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.boot.SpringApplication;
 import org.springframework.context.ConfigurableApplicationContext;
@@ -33,9 +31,18 @@ public class JpaLabRunner implements CommandLineRunner {
     private final LazyInitLab lazyinit;
     private final BulkLab bulk;
 
-    public JpaLabRunner(ConfigurableApplicationContext ctx, Environment env, DataSource dataSource, Seeder seeder,
-            PersistenceContextLab pc, NPlusOneLab nplus1, PagingLab paging, BagsLab bags, BatchLab batch,
-            LazyInitLab lazyinit, BulkLab bulk) {
+    public JpaLabRunner(
+            ConfigurableApplicationContext ctx,
+            Environment env,
+            DataSource dataSource,
+            Seeder seeder,
+            PersistenceContextLab pc,
+            NPlusOneLab nplus1,
+            PagingLab paging,
+            BagsLab bags,
+            BatchLab batch,
+            LazyInitLab lazyinit,
+            BulkLab bulk) {
         this.ctx = ctx;
         this.env = env;
         this.dataSource = dataSource;
@@ -74,7 +81,9 @@ public class JpaLabRunner implements CommandLineRunner {
     private void printDatabase() throws Exception {
         try (Connection c = dataSource.getConnection()) {
             var meta = c.getMetaData();
-            System.out.printf("%nDB: %s %s%n", meta.getDatabaseProductName(),
+            System.out.printf(
+                    "%nDB: %s %s%n",
+                    meta.getDatabaseProductName(),
                     meta.getDatabaseProductVersion().split(" ")[0]);
         }
     }

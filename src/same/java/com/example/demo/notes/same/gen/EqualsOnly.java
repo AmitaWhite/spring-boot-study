@@ -8,7 +8,9 @@ import lombok.EqualsAndHashCode;
 public class EqualsOnly {
     private String name;
 
-    public EqualsOnly(String name) { this.name = name; }
+    public EqualsOnly(String name) {
+        this.name = name;
+    }
 
     @Override
     public boolean equals(Object o) {

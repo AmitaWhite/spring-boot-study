@@ -13,14 +13,14 @@ public final class Naive {
         for (int round = 1; round <= 5; round++) {
             long t = System.nanoTime();
             for (int i = 0; i < n; i++) {
-                Math.sqrt(i + 1.0);                    // 결과를 버린다
+                Math.sqrt(i + 1.0); // 결과를 버린다
             }
             double dropped = (System.nanoTime() - t) / (double) n;
 
             t = System.nanoTime();
             double acc = 0;
             for (int i = 0; i < n; i++) {
-                acc += Math.sqrt(i + 1.0);             // 결과를 쓴다
+                acc += Math.sqrt(i + 1.0); // 결과를 쓴다
             }
             sink = acc;
             double used = (System.nanoTime() - t) / (double) n;

@@ -24,16 +24,14 @@ import java.util.concurrent.atomic.AtomicInteger;
  */
 public final class RetryLab {
 
-    private RetryLab() {
-    }
+    private RetryLab() {}
 
     /** 재시도 정책: attempt 번째 재시도 전에 몇 ms 쉴지. -1 이면 포기 */
     interface Policy {
         long delayBefore(int retry);
 
         /** 첫 시도마다 불린다 (예산 정책이 토큰을 모으는 데 쓴다) */
-        default void onFirstAttempt() {
-        }
+        default void onFirstAttempt() {}
     }
 
     static Policy none() {
@@ -83,11 +81,10 @@ public final class RetryLab {
         };
     }
 
-    record Outcome(Stats stats, int attempts) {
-    }
+    record Outcome(Stats stats, int attempts) {}
 
-    private static final HttpClient CLIENT = HttpClient.newBuilder()
-            .connectTimeout(Duration.ofSeconds(1)).build();
+    private static final HttpClient CLIENT =
+            HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(1)).build();
 
     public static void run() throws Exception {
         blip();
@@ -103,10 +100,8 @@ public final class RetryLab {
         System.out.println("(가) 잠깐 끊김 — 초당 100건 × 5초, 2.0~3.0초 사이에만 외부 서버가 503");
         System.out.println("    요청 타임아웃 1초 · 백오프 상한 = 1초(×3) / 2초(×5)");
         header("외부 서버가 받은 요청", "그중 끊긴 1초 동안");
-        String[] names = {"재시도 없음", "즉시 재시도 ×3", "백오프+지터 ×3 (100ms부터)",
-            "백오프+지터 ×5 (200ms부터)"};
-        Policy[] ps = {none(), immediate(3), backoffJitter(3, 100, 1000),
-            backoffJitter(5, 200, 2000)};
+        String[] names = {"재시도 없음", "즉시 재시도 ×3", "백오프+지터 ×3 (100ms부터)", "백오프+지터 ×5 (200ms부터)"};
+        Policy[] ps = {none(), immediate(3), backoffJitter(3, 100, 1000), backoffJitter(5, 200, 2000)};
         for (int i = 0; i < ps.length; i++) {
             try (Downstream ds = new Downstream()) {
                 AtomicInteger duringBlip = new AtomicInteger();
@@ -133,14 +128,19 @@ public final class RetryLab {
         System.out.println("    못 받은 요청은 줄을 세운다(최대 2초). 클라이언트 타임아웃 500ms");
         System.out.println("    여기에 초당 120건(한계의 1.2배) × 6초 = 720건을 보낸다");
         System.out.println();
-        System.out.println("  " + Stats.pad("정책", 30) + Stats.pad("사용자 성공", 12)
-                + Stats.pad("서버가 받은", 12) + Stats.pad("서버가 처리", 12) + "그중 헛일");
-        String[] names = {"재시도 없음", "즉시 재시도 ×3", "백오프+지터 ×3",
-            "백오프+지터 ×3, 예산 10%", "서버 대기 300ms · 재시도 없음",
-            "서버 대기 300ms · 예산 10%"};
-        Policy[] ps = {none(), immediate(3), backoffJitter(3, 100, 1000),
-            budget(0.1, backoffJitter(3, 100, 1000)), none(),
-            budget(0.1, backoffJitter(3, 100, 1000))};
+        System.out.println("  " + Stats.pad("정책", 30) + Stats.pad("사용자 성공", 12) + Stats.pad("서버가 받은", 12)
+                + Stats.pad("서버가 처리", 12) + "그중 헛일");
+        String[] names = {
+            "재시도 없음", "즉시 재시도 ×3", "백오프+지터 ×3", "백오프+지터 ×3, 예산 10%", "서버 대기 300ms · 재시도 없음", "서버 대기 300ms · 예산 10%"
+        };
+        Policy[] ps = {
+            none(),
+            immediate(3),
+            backoffJitter(3, 100, 1000),
+            budget(0.1, backoffJitter(3, 100, 1000)),
+            none(),
+            budget(0.1, backoffJitter(3, 100, 1000))
+        };
         // 마지막 두 줄: 서버가 "클라이언트가 어차피 떠났을" 요청은 줄에서 빨리 빼고 503 (부하 차단)
         int[] queueWait = {2000, 2000, 2000, 2000, 300, 300};
         for (int i = 0; i < ps.length; i++) {
@@ -186,7 +186,8 @@ public final class RetryLab {
                         }
                         try {
                             ok = CLIENT.send(b.build(), HttpResponse.BodyHandlers.ofString())
-                                    .statusCode() == 200;
+                                            .statusCode()
+                                    == 200;
                         } catch (Exception e) {
                             // 타임아웃 → 재시도
                         }
@@ -196,9 +197,12 @@ public final class RetryLab {
                     }
                 }
                 Thread.sleep(1000); // 늦게 끝나는 요청까지 서버에서 마무리되게
-                System.out.printf("  %s 사용자가 본 성공 %d건 · 서버가 받은 요청 %d번 · 만들어진 주문 %d건%n",
+                System.out.printf(
+                        "  %s 사용자가 본 성공 %d건 · 서버가 받은 요청 %d번 · 만들어진 주문 %d건%n",
                         Stats.pad(useKey ? "Idempotency-Key 있음" : "키 없음", 22),
-                        userSeen, ds.requests.get(), ds.orders.get());
+                        userSeen,
+                        ds.requests.get(),
+                        ds.orders.get());
             }
         }
     }
@@ -206,8 +210,8 @@ public final class RetryLab {
     // ------------------------------------------------------------------ 공통
 
     /** 초당 rps 건을 seconds 초 동안, 앞 요청과 상관없이 보낸다 */
-    private static Outcome openLoop(Downstream ds, long startMs, int rps, int seconds, Policy p,
-            int timeoutMs) throws InterruptedException {
+    private static Outcome openLoop(Downstream ds, long startMs, int rps, int seconds, Policy p, int timeoutMs)
+            throws InterruptedException {
         sleepUntil(startMs);
         Stats st = new Stats();
         int n = rps * seconds;
@@ -232,7 +236,8 @@ public final class RetryLab {
         long t0 = System.nanoTime();
         p.onFirstAttempt();
         HttpRequest req = HttpRequest.newBuilder(URI.create(ds.url("/work")))
-                .timeout(Duration.ofMillis(timeoutMs)).build();
+                .timeout(Duration.ofMillis(timeoutMs))
+                .build();
         for (int retry = 0; ; retry++) {
             if (retry > 0) {
                 long d = p.delayBefore(retry);
@@ -243,7 +248,8 @@ public final class RetryLab {
                 sleep(d);
             }
             try {
-                int code = CLIENT.send(req, HttpResponse.BodyHandlers.ofString()).statusCode();
+                int code =
+                        CLIENT.send(req, HttpResponse.BodyHandlers.ofString()).statusCode();
                 if (code == 200) {
                     st.ok(System.nanoTime() - t0);
                     return;
@@ -256,8 +262,8 @@ public final class RetryLab {
 
     private static void header(String c3, String c4) {
         System.out.println();
-        System.out.println("  " + Stats.pad("정책", 28) + Stats.pad("사용자 실패", 13)
-                + Stats.pad("p99", 9) + Stats.pad(c3, 22) + c4);
+        System.out.println(
+                "  " + Stats.pad("정책", 28) + Stats.pad("사용자 실패", 13) + Stats.pad("p99", 9) + Stats.pad(c3, 22) + c4);
     }
 
     private static void row(String name, Outcome o, String last) {

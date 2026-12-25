@@ -1,5 +1,6 @@
 package com.example.demo.notes.dualwrite.lab;
 
+import com.example.demo.notes.dualwrite.common.Schema;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
@@ -8,14 +9,11 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicLong;
-
 import org.springframework.context.annotation.Profile;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
-
-import com.example.demo.notes.dualwrite.common.Schema;
 
 /**
  * consumer — 같은 메시지가 두 번 오면 (최소 한 번 전달) 받는 쪽은 어떻게 한 번만 처리하나.
@@ -53,22 +51,20 @@ public class ConsumerLab {
     }
 
     /** 배달 한 번: 메시지 ID, 동시에 두 개 배달인지. */
-    record Delivery(int messageId, boolean concurrentPair) {
-    }
+    record Delivery(int messageId, boolean concurrentPair) {}
 
     public void run() throws Exception {
         List<Delivery> plan = plan();
         long deliveries = plan.stream().mapToLong(d -> d.concurrentPair ? 2 : 1).sum();
         System.out.println("\n== consumer — 같은 메시지가 두 번 와도 한 번만 처리하기");
-        System.out.printf("   메시지 %d건(+%d점) · 배달 %d번 · 나중에 다시 옴 10%% · 동시에 두 번 10%%%n",
-                MESSAGES, POINT, deliveries);
+        System.out.printf("   메시지 %d건(+%d점) · 배달 %d번 · 나중에 다시 옴 10%% · 동시에 두 번 10%%%n", MESSAGES, POINT, deliveries);
         System.out.printf("   정답 잔액 합계 = %d%n", (long) MESSAGES * POINT);
         System.out.println("  처리 방식                   잔액 합계   더 준 포인트   걸러 낸 중복");
         for (Way way : Way.values()) {
             Schema.truncate(jdbc, "points", "processed_message", "processed_log");
             List<Object[]> users = new ArrayList<>();
             for (long u = 1; u <= USERS; u++) {
-                users.add(new Object[] { u });
+                users.add(new Object[] {u});
             }
             jdbc.batchUpdate("INSERT INTO points (user_id, balance) VALUES (?, 0)", users);
 

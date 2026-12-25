@@ -1,8 +1,5 @@
 package com.example.demo.notes.sieve.sc;
 
-import java.util.List;
-import java.util.function.IntFunction;
-
 import com.example.demo.notes.sieve.pol.Belady;
 import com.example.demo.notes.sieve.pol.CaffeinePol;
 import com.example.demo.notes.sieve.pol.Clock;
@@ -11,12 +8,13 @@ import com.example.demo.notes.sieve.pol.Lru;
 import com.example.demo.notes.sieve.pol.Policy;
 import com.example.demo.notes.sieve.pol.S3Fifo;
 import com.example.demo.notes.sieve.pol.Sieve;
+import java.util.List;
+import java.util.function.IntFunction;
 
 /** 시뮬레이션 공통: 정책 만들기, 요청 줄 흘려보내기. */
 final class Sim {
 
-    private Sim() {
-    }
+    private Sim() {}
 
     /** 표에 늘어놓는 순서. OPT 는 미래를 아는 기준선. */
     static final List<String> ALL = List.of("OPT", "FIFO", "LRU", "CLOCK", "SIEVE", "S3-FIFO", "Caffeine");

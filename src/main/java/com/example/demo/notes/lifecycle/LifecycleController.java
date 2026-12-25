@@ -2,7 +2,6 @@ package com.example.demo.notes.lifecycle;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
-
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.ApplicationContext;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -31,7 +30,8 @@ public class LifecycleController {
      */
     private final ObjectProvider<PrototypeCounter> prototypeProvider;
 
-    public LifecycleController(SingletonCounter singletonCounter,
+    public LifecycleController(
+            SingletonCounter singletonCounter,
             LifecycleDemoBean lifecycleDemoBean,
             ApplicationContext applicationContext,
             ObjectProvider<PrototypeCounter> prototypeProvider) {
@@ -72,8 +72,7 @@ public class LifecycleController {
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("빈이름", lifecycleDemoBean.getBeanName());
         result.put("주입된_CoffeeRepository의_실제타입", lifecycleDemoBean.getRepositoryRuntimeType());
-        result.put("설명", "CoffeeRepository는 인터페이스일 뿐인데 값이 들어있다. "
-                + "Spring Data JPA가 런타임에 구현체를 만들어 등록했기 때문이다.");
+        result.put("설명", "CoffeeRepository는 인터페이스일 뿐인데 값이 들어있다. " + "Spring Data JPA가 런타임에 구현체를 만들어 등록했기 때문이다.");
         return result;
     }
 

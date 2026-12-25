@@ -17,8 +17,8 @@ public class DeliveryService {
     public void save(long orderId, String addr) throws Exception {
         Probe.here("DeliveryService.save");
         if (addr == null || addr.isBlank()) {
-            throw new Exception("배송지가 비었다");          // 체크 예외
+            throw new Exception("배송지가 비었다"); // 체크 예외
         }
-        mapper.insert(orderId, addr);                       // 실패하면 DuplicateKeyException
+        mapper.insert(orderId, addr); // 실패하면 DuplicateKeyException
     }
 }

@@ -7,5 +7,7 @@ import lombok.Getter;
 public class NoEqBase {
     private final String createdBy;
 
-    public NoEqBase(String createdBy) { this.createdBy = createdBy; }
+    public NoEqBase(String createdBy) {
+        this.createdBy = createdBy;
+    }
 }

@@ -21,8 +21,7 @@ import java.util.Objects;
  */
 public final class Pw {
 
-    private Pw() {
-    }
+    private Pw() {}
 
     public interface HasPasswords {
         String password();
@@ -32,7 +31,7 @@ public final class Pw {
 
     static boolean same(HasPasswords f) {
         if (f == null || f.password() == null || f.passwordConfirm() == null) {
-            return true;   // 비었는지는 @NotBlank 가 본다
+            return true; // 비었는지는 @NotBlank 가 본다
         }
         return Objects.equals(f.password(), f.passwordConfirm());
     }
@@ -74,10 +73,10 @@ public final class Pw {
             if (same(f)) {
                 return true;
             }
-            ctx.disableDefaultConstraintViolation();                                   // ①
+            ctx.disableDefaultConstraintViolation(); // ①
             ctx.buildConstraintViolationWithTemplate(ctx.getDefaultConstraintMessageTemplate())
-                    .addPropertyNode("passwordConfirm")                                // ②
-                    .addConstraintViolation();                                         // ③
+                    .addPropertyNode("passwordConfirm") // ②
+                    .addConstraintViolation(); // ③
             return false;
         }
     }
@@ -101,21 +100,18 @@ public final class Pw {
                 return true;
             }
             ctx.buildConstraintViolationWithTemplate(ctx.getDefaultConstraintMessageTemplate())
-                    .addPropertyNode("passwordConfirm")                                // ②
-                    .addConstraintViolation();                                         // ③
+                    .addPropertyNode("passwordConfirm") // ②
+                    .addConstraintViolation(); // ③
             return false;
         }
     }
 
     @PasswordMatchA
-    public record JoinA(@NotBlank String password, @NotBlank String passwordConfirm) implements HasPasswords {
-    }
+    public record JoinA(@NotBlank String password, @NotBlank String passwordConfirm) implements HasPasswords {}
 
     @PasswordMatchB
-    public record JoinB(@NotBlank String password, @NotBlank String passwordConfirm) implements HasPasswords {
-    }
+    public record JoinB(@NotBlank String password, @NotBlank String passwordConfirm) implements HasPasswords {}
 
     @PasswordMatchC
-    public record JoinC(@NotBlank String password, @NotBlank String passwordConfirm) implements HasPasswords {
-    }
+    public record JoinC(@NotBlank String password, @NotBlank String passwordConfirm) implements HasPasswords {}
 }

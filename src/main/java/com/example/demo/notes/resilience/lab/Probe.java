@@ -14,8 +14,7 @@ import java.util.concurrent.TimeoutException;
  */
 public final class Probe {
 
-    private Probe() {
-    }
+    private Probe() {}
 
     public record Result(String outcome, double ms) {
         public String line(String label) {

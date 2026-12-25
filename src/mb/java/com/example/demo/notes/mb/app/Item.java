@@ -8,8 +8,7 @@ public class Item {
     private int price;
     private int qty;
 
-    public Item() {
-    }
+    public Item() {}
 
     public Item(long orderNo, String name, int price, int qty) {
         this.orderNo = orderNo;

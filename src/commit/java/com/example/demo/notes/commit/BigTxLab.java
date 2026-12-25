@@ -21,8 +21,7 @@ import org.springframework.transaction.support.DefaultTransactionDefinition;
  */
 final class BigTxLab {
 
-    private BigTxLab() {
-    }
+    private BigTxLab() {}
 
     static final int[] SIZES = {1_000, 10_000, 100_000, 1_000_000};
 
@@ -37,8 +36,13 @@ final class BigTxLab {
             Map<String, Long> before = lab.counters();
             long[] t = alone(lab, rows);
             Map<String, Long> d = Lab.diff(before, lab.counters());
-            System.out.printf("  %,12d %10s %10s %19s %9d%n", rows, Lab.ms(t[0]), Lab.ms(t[1]),
-                    String.format("%,d", d.get("binlog_bytes")), d.get("Binlog_cache_disk_use"));
+            System.out.printf(
+                    "  %,12d %10s %10s %19s %9d%n",
+                    rows,
+                    Lab.ms(t[0]),
+                    Lab.ms(t[1]),
+                    String.format("%,d", d.get("binlog_bytes")),
+                    d.get("Binlog_cache_disk_use"));
         }
         System.out.println("(나) 옆 스레드가 한 행짜리 커밋을 계속할 때 — 옆 커밋 한 번(ms)");
         System.out.println("       행 수  COMMIT  조용할 때 가운데 · p99  INSERT 중 p99  겹친 것 최대(n)");
@@ -46,7 +50,8 @@ final class BigTxLab {
             lab.truncate();
             lab.settle();
             double[] r = withNeighbor(lab, rows);
-            System.out.printf("  %,10d %7.0f %16.1f · %-6.1f %10.1f %10.1f (%d)%n",
+            System.out.printf(
+                    "  %,10d %7.0f %16.1f · %-6.1f %10.1f %10.1f (%d)%n",
                     rows, r[0], r[1], r[2], r[3], r[4], (int) r[5]);
         }
     }
@@ -115,8 +120,9 @@ final class BigTxLab {
                 inserting.add(took);
             }
         }
-        return new double[] {(t2 - t1) / 1e6, pct(quiet, 50), pct(quiet, 99), pct(inserting, 99),
-            commitMax / 1e6, overlapN};
+        return new double[] {
+            (t2 - t1) / 1e6, pct(quiet, 50), pct(quiet, 99), pct(inserting, 99), commitMax / 1e6, overlapN
+        };
     }
 
     static double pct(List<Long> xs, int p) {

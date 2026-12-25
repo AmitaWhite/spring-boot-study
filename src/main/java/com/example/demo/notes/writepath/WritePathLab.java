@@ -1,7 +1,5 @@
 package com.example.demo.notes.writepath;
 
-import java.util.List;
-
 import com.example.demo.notes.writepath.common.Box;
 import com.example.demo.notes.writepath.common.Opt;
 import com.example.demo.notes.writepath.lab.ConcurrencyLab;
@@ -11,6 +9,7 @@ import com.example.demo.notes.writepath.lab.KneeLab;
 import com.example.demo.notes.writepath.lab.PgLab;
 import com.example.demo.notes.writepath.lab.StorageLab;
 import com.example.demo.notes.writepath.lab.StructureLab;
+import java.util.List;
 
 /**
  * docs/notes/write-path 실습 진입점 — PK 설계 · 페이지 분할 · 쓰기 증폭 · flush_method.
@@ -30,7 +29,8 @@ public final class WritePathLab {
         if (opt.has("mysqld")) {
             Box.MORE.addAll(List.of(opt.str("mysqld", "").split(",")));
         }
-        System.out.printf("%nmysql:8.0 · postgres:18-alpine · CPU %d개 · JVM %s%n",
+        System.out.printf(
+                "%nmysql:8.0 · postgres:18-alpine · CPU %d개 · JVM %s%n",
                 Runtime.getRuntime().availableProcessors(), System.getProperty("java.version"));
         try {
             for (String s : scenario.equals("all") ? ALL : List.of(scenario.split(","))) {

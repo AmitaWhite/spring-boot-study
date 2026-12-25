@@ -10,8 +10,7 @@ import java.util.function.Consumer;
  */
 public final class Reps {
 
-    private Reps() {
-    }
+    private Reps() {}
 
     public static void run(int reps, Consumer<List<String>> body) {
         List<String> first = null;
@@ -31,7 +30,7 @@ public final class Reps {
             }
         }
         System.out.println();
-        System.out.println("(" + reps + "회 돌림. 1회 출력만 찍었다. 1회와 비교: "
-                + (same.isEmpty() ? "-" : String.join(" · ", same)) + ")");
+        System.out.println(
+                "(" + reps + "회 돌림. 1회 출력만 찍었다. 1회와 비교: " + (same.isEmpty() ? "-" : String.join(" · ", same)) + ")");
     }
 }

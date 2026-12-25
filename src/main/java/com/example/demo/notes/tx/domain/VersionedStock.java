@@ -22,8 +22,7 @@ public class VersionedStock {
     @Version
     private long version;
 
-    protected VersionedStock() {
-    }
+    protected VersionedStock() {}
 
     public VersionedStock(Long id, int quantity) {
         this.id = id;

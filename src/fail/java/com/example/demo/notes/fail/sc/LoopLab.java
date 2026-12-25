@@ -10,8 +10,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 /** loop — 상품 5건 중 3번째가 중복. 실패를 어디서 잡느냐에 따라 몇 행이 남나 */
 public final class LoopLab {
 
-    private LoopLab() {
-    }
+    private LoopLab() {}
 
     public static void run(ApplicationContext ctx) {
         ItemService items = ctx.getBean(ItemService.class);
@@ -30,8 +29,7 @@ public final class LoopLab {
             } catch (RuntimeException e) {
                 result = e.getClass().getSimpleName() + ", 롤백됨";
             }
-            List<String> left = db.jdbc().queryForList(
-                    "SELECT sku FROM order_item ORDER BY sku", String.class);
+            List<String> left = db.jdbc().queryForList("SELECT sku FROM order_item ORDER BY sku", String.class);
             System.out.println("      → " + result + ", 남은 행 " + left.size() + " " + left);
         }
     }

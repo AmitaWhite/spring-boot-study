@@ -1,15 +1,14 @@
 package com.example.demo.notes.writepath.lab;
 
-import java.sql.Connection;
-import java.util.ArrayList;
-import java.util.List;
-
 import com.example.demo.notes.writepath.common.Box;
 import com.example.demo.notes.writepath.common.Db;
 import com.example.demo.notes.writepath.common.Ids;
 import com.example.demo.notes.writepath.common.Loader;
 import com.example.demo.notes.writepath.common.Opt;
 import com.example.demo.notes.writepath.common.Snap;
+import java.sql.Connection;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * (1) 구조 — 다 메모리에 들어갈 때, PK 종류마다 페이지가 얼마나 차고 인덱스가 얼마나 커지나.
@@ -53,20 +52,27 @@ public final class StructureLab {
                 Snap all = s2.minus(s0);
                 double fillPk = 100.0 * leaf[1] / (leaf[0] * 16384.0);
                 double fillIx = 100.0 * ixr[1] / (ixr[0] * 16384.0);
-                table.add(new String[] { kind.label, String.format("%.1f", loadSec),
-                        String.format("%,d", pk[0]), String.format("%.0f%%", fillPk),
-                        String.format("%.0f", pk[1] * 16.0 / 1024), String.format("%.0f", ix[1] * 16.0 / 1024),
-                        String.format("%.0f%%", fillIx), String.format("%.0f", file / 1048576.0),
-                        String.format("%,d", ld.splits()),
-                        String.format("%.0f", (double) all.pagesWritten() * 16384 / rows),
-                        String.format("%.0f", (double) all.redoBytes() / rows) });
+                table.add(new String[] {
+                    kind.label,
+                    String.format("%.1f", loadSec),
+                    String.format("%,d", pk[0]),
+                    String.format("%.0f%%", fillPk),
+                    String.format("%.0f", pk[1] * 16.0 / 1024),
+                    String.format("%.0f", ix[1] * 16.0 / 1024),
+                    String.format("%.0f%%", fillIx),
+                    String.format("%.0f", file / 1048576.0),
+                    String.format("%,d", ld.splits()),
+                    String.format("%.0f", (double) all.pagesWritten() * 16384 / rows),
+                    String.format("%.0f", (double) all.redoBytes() / rows)
+                });
                 Db.exec(c, "DROP TABLE " + t);
             }
         }
         System.out.println();
         System.out.println("   PK                 넣기(초)  PK 리프  채움  PK(MB) 보조(MB) 채움 파일(MB)");
         for (String[] r : table) {
-            System.out.printf("   %s%8s %8s %5s %7s %8s %5s %8s%n", pad(r[0], 18), r[1], r[2], r[3], r[4], r[5], r[6], r[7]);
+            System.out.printf(
+                    "   %s%8s %8s %5s %7s %8s %5s %8s%n", pad(r[0], 18), r[1], r[2], r[3], r[4], r[5], r[6], r[7]);
         }
         System.out.println();
         System.out.println("   PK                 분할(두 인덱스)  쓴 페이지 B/행  redo B/행");

@@ -1,9 +1,6 @@
 package com.example.demo.notes.resilience.lab;
 
 import io.netty.channel.ChannelOption;
-import org.springframework.http.client.reactive.ReactorClientHttpConnector;
-import org.springframework.web.reactive.function.client.WebClient;
-
 import java.net.HttpURLConnection;
 import java.net.ServerSocket;
 import java.net.URI;
@@ -13,6 +10,8 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import org.springframework.http.client.reactive.ReactorClientHttpConnector;
+import org.springframework.web.reactive.function.client.WebClient;
 
 /**
  * 실험 2 — 타임아웃은 "무엇을" 재나?
@@ -26,8 +25,7 @@ import java.util.concurrent.TimeUnit;
  */
 public final class TimeoutLab {
 
-    private TimeoutLab() {
-    }
+    private TimeoutLab() {}
 
     private static final int T = 1000;
 
@@ -43,9 +41,15 @@ public final class TimeoutLab {
                 c.setConnectTimeout(T);
                 return c.getResponseCode();
             }));
-            print("JDK HttpClient connectTimeout=1s", Probe.watch(10, () -> HttpClient.newBuilder()
-                    .connectTimeout(Duration.ofMillis(T)).build()
-                    .send(get(u).build(), HttpResponse.BodyHandlers.ofString()).statusCode()));
+            print(
+                    "JDK HttpClient connectTimeout=1s",
+                    Probe.watch(
+                            10,
+                            () -> HttpClient.newBuilder()
+                                    .connectTimeout(Duration.ofMillis(T))
+                                    .build()
+                                    .send(get(u).build(), HttpResponse.BodyHandlers.ofString())
+                                    .statusCode()));
         }
         System.out.println();
 
@@ -57,11 +61,25 @@ public final class TimeoutLab {
                 c.setReadTimeout(T);
                 return c.getResponseCode();
             }));
-            print("JDK HttpClient request.timeout=1s", Probe.watch(10, () -> HttpClient
-                    .newHttpClient().send(get(u).timeout(Duration.ofMillis(T)).build(),
-                            HttpResponse.BodyHandlers.ofString()).statusCode()));
-            print("WebClient responseTimeout=1s", Probe.watch(10, () -> webClient(T)
-                    .get().uri(u).retrieve().bodyToMono(String.class).block()));
+            print(
+                    "JDK HttpClient request.timeout=1s",
+                    Probe.watch(
+                            10,
+                            () -> HttpClient.newHttpClient()
+                                    .send(
+                                            get(u).timeout(Duration.ofMillis(T)).build(),
+                                            HttpResponse.BodyHandlers.ofString())
+                                    .statusCode()));
+            print(
+                    "WebClient responseTimeout=1s",
+                    Probe.watch(
+                            10,
+                            () -> webClient(T)
+                                    .get()
+                                    .uri(u)
+                                    .retrieve()
+                                    .bodyToMono(String.class)
+                                    .block()));
         }
         System.out.println();
 
@@ -92,9 +110,17 @@ public final class TimeoutLab {
                     f.cancel(true); // 늦게 끝나는 요청을 끊어서 연결을 돌려받는다
                 }
             }));
-            print("WebClient + Mono.timeout(1s)", Probe.watch(30, () -> WebClient.create()
-                    .get().uri(u).retrieve().bodyToMono(String.class)
-                    .timeout(Duration.ofMillis(T)).block()));
+            print(
+                    "WebClient + Mono.timeout(1s)",
+                    Probe.watch(
+                            30,
+                            () -> WebClient.create()
+                                    .get()
+                                    .uri(u)
+                                    .retrieve()
+                                    .bodyToMono(String.class)
+                                    .timeout(Duration.ofMillis(T))
+                                    .block()));
         }
     }
 
@@ -104,18 +130,34 @@ public final class TimeoutLab {
             c.setReadTimeout(T);
             return new String(c.getInputStream().readAllBytes());
         }));
-        print("JDK HttpClient request.timeout=1s", Probe.watch(30, () -> HttpClient
-                .newHttpClient().send(get(u).timeout(Duration.ofMillis(T)).build(),
-                        HttpResponse.BodyHandlers.ofString()).body()));
-        print("WebClient responseTimeout=1s", Probe.watch(30, () -> webClient(T)
-                .get().uri(u).retrieve().bodyToMono(String.class).block()));
+        print(
+                "JDK HttpClient request.timeout=1s",
+                Probe.watch(
+                        30,
+                        () -> HttpClient.newHttpClient()
+                                .send(
+                                        get(u).timeout(Duration.ofMillis(T)).build(),
+                                        HttpResponse.BodyHandlers.ofString())
+                                .body()));
+        print(
+                "WebClient responseTimeout=1s",
+                Probe.watch(
+                        30,
+                        () -> webClient(T)
+                                .get()
+                                .uri(u)
+                                .retrieve()
+                                .bodyToMono(String.class)
+                                .block()));
     }
 
     static WebClient webClient(int responseTimeoutMs) {
         reactor.netty.http.client.HttpClient http = reactor.netty.http.client.HttpClient.create()
                 .option(ChannelOption.CONNECT_TIMEOUT_MILLIS, T)
                 .responseTimeout(Duration.ofMillis(responseTimeoutMs));
-        return WebClient.builder().clientConnector(new ReactorClientHttpConnector(http)).build();
+        return WebClient.builder()
+                .clientConnector(new ReactorClientHttpConnector(http))
+                .build();
     }
 
     static HttpURLConnection open(String u) throws Exception {

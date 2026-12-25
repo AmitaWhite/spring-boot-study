@@ -5,7 +5,6 @@ import java.sql.DriverManager;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.concurrent.atomic.AtomicInteger;
-
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
@@ -58,11 +57,13 @@ class PoolLockJobs {
         jdbc.queryForObject("SELECT 1", Integer.class);
         Ev.sleep(1000);
         for (int i = 0; i < web; i++) {
-            Thread t = new Thread(() -> {
-                while (true) {
-                    jdbc.queryForObject("SELECT SLEEP(0.005)", Integer.class);
-                }
-            }, "web-" + (i + 1));
+            Thread t = new Thread(
+                    () -> {
+                        while (true) {
+                            jdbc.queryForObject("SELECT SLEEP(0.005)", Integer.class);
+                        }
+                    },
+                    "web-" + (i + 1));
             t.setDaemon(true);
             t.start();
         }
@@ -83,7 +84,7 @@ class PoolLockJobs {
                 long[] a = two(c, "GET_LOCK('pjob', 0)");
                 Ev.sleep(200);
                 long[] b = two(c, "RELEASE_LOCK('pjob')");
-                return new long[][] { a, b };
+                return new long[][] {a, b};
             });
             g = both[0];
             rl = both[1];
@@ -98,8 +99,11 @@ class PoolLockJobs {
             rs.next();
             holder = rs.getLong(1);
         }
-        Ev.ev("락", r, "GET_LOCK=" + g[0] + " conn=" + g[1] + " | RELEASE_LOCK=" + rl[0] + " conn=" + rl[1]
-                + " | 놓은 뒤 쥔 연결=" + holder);
+        Ev.ev(
+                "락",
+                r,
+                "GET_LOCK=" + g[0] + " conn=" + g[1] + " | RELEASE_LOCK=" + rl[0] + " conn=" + rl[1] + " | 놓은 뒤 쥔 연결="
+                        + holder);
         if (r == rounds) {
             Ev.ev("락", r, "끝");
         }
@@ -107,14 +111,14 @@ class PoolLockJobs {
 
     /** 함수 값과 그 문장이 실제로 돈 연결 번호를 한 문장으로 얻는다. NULL 은 -1. */
     long[] two(String fn) {
-        return jdbc.queryForObject("SELECT IFNULL(" + fn + ", -1), CONNECTION_ID()",
-                (rs, i) -> new long[] { rs.getLong(1), rs.getLong(2) });
+        return jdbc.queryForObject(
+                "SELECT IFNULL(" + fn + ", -1), CONNECTION_ID()", (rs, i) -> new long[] {rs.getLong(1), rs.getLong(2)});
     }
 
     static long[] two(Connection c, String fn) throws SQLException {
         try (ResultSet rs = c.createStatement().executeQuery("SELECT IFNULL(" + fn + ", -1), CONNECTION_ID()")) {
             rs.next();
-            return new long[] { rs.getLong(1), rs.getLong(2) };
+            return new long[] {rs.getLong(1), rs.getLong(2)};
         }
     }
 }

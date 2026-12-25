@@ -1,19 +1,17 @@
 package com.example.demo.notes.cache.sc;
 
-import java.time.LocalDateTime;
-import java.util.List;
-import java.util.Map;
-
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.cache.annotation.Cacheable;
-import org.springframework.context.ConfigurableApplicationContext;
-
 import com.example.demo.notes.cache.app.Boot;
 import com.example.demo.notes.cache.app.Product;
 import com.example.demo.notes.cache.app.ProductMapper;
 import com.example.demo.notes.cache.app.QueryCounter;
 import com.example.demo.notes.cache.common.Box;
 import com.example.demo.notes.cache.common.Text;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Map;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.cache.annotation.Cacheable;
+import org.springframework.context.ConfigurableApplicationContext;
 
 /**
  * S2 키 실수 — 같은 코드를 Redis 캐시(Boot 기본 RedisCacheManager)와 로컬 캐시(simple)에서 돌려 본다.
@@ -24,8 +22,7 @@ import com.example.demo.notes.cache.common.Text;
  */
 public final class KeyLab {
 
-    private KeyLab() {
-    }
+    private KeyLab() {}
 
     /** toString · equals · hashCode 를 오버라이드하지 않은 조건 객체(흔한 DTO). */
     public static class SearchBean {
@@ -38,8 +35,7 @@ public final class KeyLab {
         }
     }
 
-    public record SearchRecord(String category, int limit) {
-    }
+    public record SearchRecord(String category, int limit) {}
 
     /** toString 에 요청 시각이 들어간 조건 객체(Lombok @ToString 이 모든 필드를 넣을 때). */
     public static class SearchWithTime {
@@ -101,7 +97,7 @@ public final class KeyLab {
 
     public static void main(String[] args) {
         Box.up();
-        for (String type : new String[] { "redis", "simple" }) {
+        for (String type : new String[] {"redis", "simple"}) {
             Box.redisCli("FLUSHALL");
             Map<String, Object> p = Boot.base();
             p.put("spring.cache.type", type);
@@ -124,7 +120,9 @@ public final class KeyLab {
                 }
                 row("(a) 인자 없는 메서드 둘, 같은 캐시", qc.db.get(), err, note);
 
-                ctx.getBean(org.springframework.cache.CacheManager.class).getCache("home").clear();
+                ctx.getBean(org.springframework.cache.CacheManager.class)
+                        .getCache("home")
+                        .clear();
                 qc.reset();
                 err = 0;
                 try {
@@ -184,7 +182,7 @@ public final class KeyLab {
 
                 if (type.equals("redis")) {
                     System.out.println("Redis 키 개수: " + Box.redisCli("DBSIZE") + "  예:");
-                    for (String pat : new String[] { "home::*", "searchR::*", "searchT::*", "mine::*" }) {
+                    for (String pat : new String[] {"home::*", "searchR::*", "searchT::*", "mine::*"}) {
                         String ks = Box.redisCli("--scan", "--pattern", pat);
                         System.out.println("  " + pat + " " + ks.lines().count() + "개, 첫 키: "
                                 + ks.lines().findFirst().orElse("(없음)"));

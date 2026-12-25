@@ -45,7 +45,8 @@ public class TomcatPoolMonitor implements ApplicationListener<WebServerInitializ
         if (!(event.getWebServer() instanceof TomcatWebServer tomcat)) {
             return;
         }
-        AbstractProtocol<?> protocol = (AbstractProtocol<?>) tomcat.getTomcat().getConnector().getProtocolHandler();
+        AbstractProtocol<?> protocol =
+                (AbstractProtocol<?>) tomcat.getTomcat().getConnector().getProtocolHandler();
         scheduler.scheduleAtFixedRate(() -> report(protocol), 0, 200, TimeUnit.MILLISECONDS);
     }
 
@@ -53,12 +54,17 @@ public class TomcatPoolMonitor implements ApplicationListener<WebServerInitializ
         Executor executor = protocol.getExecutor();
         String pool;
         if (executor instanceof ThreadPoolExecutor tpe) {
-            pool = String.format("busy=%d/%d  queued=%d", tpe.getActiveCount(), tpe.getMaximumPoolSize(), tpe.getQueue().size());
+            pool = String.format(
+                    "busy=%d/%d  queued=%d",
+                    tpe.getActiveCount(),
+                    tpe.getMaximumPoolSize(),
+                    tpe.getQueue().size());
         } else {
             // spring.threads.virtual.enabled=true 면 요청마다 가상 스레드를 새로 만드는 executor 라 "풀"이 없다
             pool = "virtual-threads(풀 없음)";
         }
-        String now = String.format("%s  connections=%d/%d", pool, protocol.getConnectionCount(), protocol.getMaxConnections());
+        String now = String.format(
+                "%s  connections=%d/%d", pool, protocol.getConnectionCount(), protocol.getMaxConnections());
         if (!now.equals(last)) {
             last = now;
             log.info("[pool] {}", now);

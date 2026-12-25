@@ -7,13 +7,13 @@ import org.springframework.context.annotation.Configuration;
 @Configuration
 public class FakeClients {
 
-	@Bean
-	PriceClient priceClient() {
-		return item -> 4500;
-	}
+    @Bean
+    PriceClient priceClient() {
+        return item -> 4500;
+    }
 
-	@Bean
-	MailSender mailSender() {
-		return (to, text) -> { };
-	}
+    @Bean
+    MailSender mailSender() {
+        return (to, text) -> {};
+    }
 }

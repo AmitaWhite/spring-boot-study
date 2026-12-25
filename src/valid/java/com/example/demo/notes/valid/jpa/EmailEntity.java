@@ -16,8 +16,7 @@ public class EmailEntity {
     @UniqueEmail
     String email;
 
-    protected EmailEntity() {
-    }
+    protected EmailEntity() {}
 
     public EmailEntity(String email) {
         this.email = email;

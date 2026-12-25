@@ -1,19 +1,16 @@
 package com.example.demo.notes.jpa.lab;
 
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 import java.sql.Connection;
 import java.util.function.Supplier;
-
 import javax.sql.DataSource;
-
 import org.hibernate.Session;
 import org.springframework.context.annotation.Profile;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
-
-import jakarta.persistence.EntityManager;
-import jakarta.persistence.PersistenceContext;
 
 /**
  * 시나리오들이 같이 쓰는 도구: 트랜잭션 경계, EntityManager, 측정.

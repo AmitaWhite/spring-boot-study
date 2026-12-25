@@ -1,11 +1,10 @@
 package com.example.demo.notes.page.sc;
 
-import java.sql.Connection;
-import java.sql.SQLException;
-
 import com.example.demo.notes.page.common.Box;
 import com.example.demo.notes.page.common.Q;
 import com.example.demo.notes.page.common.Text;
+import java.sql.Connection;
+import java.sql.SQLException;
 
 /**
  * 5절: keyset(seek) 페이징. "몇 개를 건너뛰나" 대신 "앞 페이지의 마지막 값보다 작은 것"을 묻는다.
@@ -13,8 +12,7 @@ import com.example.demo.notes.page.common.Text;
  */
 public final class KeysetLab {
 
-    private KeysetLab() {
-    }
+    private KeysetLab() {}
 
     static final String HEAD = "SELECT * FROM posts WHERE board_id = 1 AND ";
     static final String TAIL = " ORDER BY created_at DESC, id DESC LIMIT 20";
@@ -38,11 +36,11 @@ public final class KeysetLab {
         try (Connection c = Box.connect()) {
             System.out.println();
             System.out.println("## 세 가지 꼴 (커서 = 앞 페이지 마지막 행의 created_at, id)");
-            System.out.println("A " + Text.wrap(rowCtor("ts", 0).replace("'ts'", "?").replace(", 0)", ", ?)"), 76,
-                    "  "));
+            System.out.println(
+                    "A " + Text.wrap(rowCtor("ts", 0).replace("'ts'", "?").replace(", 0)", ", ?)"), 76, "  "));
             System.out.println("B " + Text.wrap(or("ts", 0).replace("'ts'", "?").replace("< 0", "< ?"), 76, "  "));
-            System.out.println("C " + Text.wrap(orRange("ts", 0).replace("'ts'", "?").replace("< 0", "< ?"), 76,
-                    "  "));
+            System.out.println(
+                    "C " + Text.wrap(orRange("ts", 0).replace("'ts'", "?").replace("< 0", "< ?"), 76, "  "));
 
             long[] ns = {10_000, 100_000, 500_000, 590_000};
             System.out.println();
@@ -63,8 +61,11 @@ public final class KeysetLab {
                 for (String[] f : forms(cur)) {
                     double[] t = Q.times(c, f[1], reps);
                     boolean same = Q.ids(c, f[1]).equals(expect);
-                    System.out.println(Text.l(n, 8) + Text.l(f[0], 4) + Text.l(Q.ms(t), 20)
-                            + Text.l(same ? "같다" : "다르다", 14) + Q.handlerLine(c, f[1]));
+                    System.out.println(Text.l(n, 8)
+                            + Text.l(f[0], 4)
+                            + Text.l(Q.ms(t), 20)
+                            + Text.l(same ? "같다" : "다르다", 14)
+                            + Q.handlerLine(c, f[1]));
                 }
             }
 
@@ -80,18 +81,25 @@ public final class KeysetLab {
             System.out.println("## 다른 꼴 둘 (n=100000 자리 커서)");
             cur = cursor(c, 100_000);
             System.out.println("커서: created_at=" + cur[0] + ", id=" + cur[1] + ". 게시판 1에서 같은 초의 id: "
-                    + Q.ids(c, "SELECT id FROM posts WHERE board_id = 1 AND created_at = '" + cur[0]
-                            + "' ORDER BY id DESC"));
+                    + Q.ids(
+                            c,
+                            "SELECT id FROM posts WHERE board_id = 1 AND created_at = '" + cur[0]
+                                    + "' ORDER BY id DESC"));
             var expect100k = Q.ids(c, OffsetLab.byBoard(100_000));
             String[][] more = {
-                    {"D", HEAD + "(board_id, created_at, id) < (1, '" + cur[0] + "', " + cur[1] + ")" + TAIL,
-                            "D: 인덱스 앞 열까지 넣은 행 생성자 (board_id, created_at, id) < (1, ?, ?)"},
-                    {"W", HEAD + "created_at < '" + cur[0] + "'" + TAIL, "W: created_at < ? 만 (id 를 뺀 커서)"}};
+                {
+                    "D",
+                    HEAD + "(board_id, created_at, id) < (1, '" + cur[0] + "', " + cur[1] + ")" + TAIL,
+                    "D: 인덱스 앞 열까지 넣은 행 생성자 (board_id, created_at, id) < (1, ?, ?)"
+                },
+                {"W", HEAD + "created_at < '" + cur[0] + "'" + TAIL, "W: created_at < ? 만 (id 를 뺀 커서)"}
+            };
             for (String[] f : more) {
                 System.out.println(f[2]);
                 String[] e = Q.explain(c, f[1]).get(0).split(" \\| ");
                 var got = Q.ids(c, f[1]);
-                var missing = expect100k.stream().filter(id -> !got.contains(id)).toList();
+                var missing =
+                        expect100k.stream().filter(id -> !got.contains(id)).toList();
                 System.out.println("   type=" + e[1] + " · OFFSET과 같나 " + (got.equals(expect100k) ? "같다" : "다르다")
                         + (missing.isEmpty() ? "" : " (빠진 id " + missing + ")") + " · 읽은 행 "
                         + Q.handlerLine(c, f[1]));
@@ -99,18 +107,19 @@ public final class KeysetLab {
 
             System.out.println();
             System.out.println("## PK 순서의 keyset: SELECT * FROM posts WHERE id > ? ORDER BY id LIMIT 20");
-            System.out.println(Text.l("n", 8) + Text.l("ms (예열 뒤 " + reps + "회)", 20) + Text.l("OFFSET과 같나", 14)
-                    + "읽은 행");
+            System.out.println(
+                    Text.l("n", 8) + Text.l("ms (예열 뒤 " + reps + "회)", 20) + Text.l("OFFSET과 같나", 14) + "읽은 행");
             for (long n : OffsetLab.N_ALL) {
                 if (n == 0) {
                     continue;
                 }
-                long last = Q.ids(c, "SELECT id FROM posts ORDER BY id LIMIT 1 OFFSET " + (n - 1)).get(0);
+                long last = Q.ids(c, "SELECT id FROM posts ORDER BY id LIMIT 1 OFFSET " + (n - 1))
+                        .get(0);
                 String sql = "SELECT * FROM posts WHERE id > " + last + " ORDER BY id LIMIT 20";
                 double[] t = Q.times(c, sql, reps);
                 boolean same = Q.ids(c, sql).equals(Q.ids(c, OffsetLab.byId(n)));
-                System.out.println(Text.l(n, 8) + Text.l(Q.ms(t), 20) + Text.l(same ? "같다" : "다르다", 14)
-                        + Q.handlerLine(c, sql));
+                System.out.println(
+                        Text.l(n, 8) + Text.l(Q.ms(t), 20) + Text.l(same ? "같다" : "다르다", 14) + Q.handlerLine(c, sql));
             }
         } catch (SQLException e) {
             throw new IllegalStateException(e);
@@ -119,8 +128,10 @@ public final class KeysetLab {
 
     /** 3절 (2)의 n 번째 페이지 바로 앞 행(= 앞 페이지의 마지막 행)의 created_at, id */
     static String[] cursor(Connection c, long n) {
-        return Q.row(c, "SELECT DATE_FORMAT(created_at, '%Y-%m-%d %H:%i:%s.%f'), id FROM posts WHERE board_id = 1 "
-                + "ORDER BY created_at DESC, id DESC LIMIT 1 OFFSET " + (n - 1));
+        return Q.row(
+                c,
+                "SELECT DATE_FORMAT(created_at, '%Y-%m-%d %H:%i:%s.%f'), id FROM posts WHERE board_id = 1 "
+                        + "ORDER BY created_at DESC, id DESC LIMIT 1 OFFSET " + (n - 1));
     }
 
     static String[][] forms(String[] cur) {

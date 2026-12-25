@@ -7,5 +7,7 @@ import lombok.ToString;
 public class NoEq {
     private final String name;
 
-    public NoEq(String name) { this.name = name; }
+    public NoEq(String name) {
+        this.name = name;
+    }
 }

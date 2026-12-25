@@ -1,13 +1,12 @@
 package com.example.demo.notes.sieve.sc;
 
+import com.example.demo.notes.sieve.common.Opt;
+import com.example.demo.notes.sieve.common.Text;
+import com.example.demo.notes.sieve.work.Work;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-
-import com.example.demo.notes.sieve.common.Opt;
-import com.example.demo.notes.sieve.common.Text;
-import com.example.demo.notes.sieve.work.Work;
 
 /**
  * Z1 Zipf 적중률: 키 n 개를 Zipf(s)로 요청하고, 크기(키 수의 %)와 정책마다 미스 비율을 센다.
@@ -18,8 +17,7 @@ import com.example.demo.notes.sieve.work.Work;
  */
 public final class ZipfLab {
 
-    private ZipfLab() {
-    }
+    private ZipfLab() {}
 
     public static void run(Opt o) {
         int n = o.i("keys", 1_000_000);
@@ -30,8 +28,7 @@ public final class ZipfLab {
         int seeds = o.i("seeds", 3);
         List<String> pols = List.of(o.str("pols", String.join(",", Sim.ALL)).split(","));
 
-        System.out.printf("## Z1 Zipf 미스 비율 — 키 %,d개, 요청 %,d번(앞 %,d번 버림), seed %d개 중앙값, 단위 %%%n",
-                n, reqs, warm, seeds);
+        System.out.printf("## Z1 Zipf 미스 비율 — 키 %,d개, 요청 %,d번(앞 %,d번 버림), seed %d개 중앙값, 단위 %%%n", n, reqs, warm, seeds);
         // 결과[s][크기][정책] = seed 별 값
         Map<String, List<Double>> res = new LinkedHashMap<>();
         for (String sStr : ss) {
@@ -44,7 +41,8 @@ public final class ZipfLab {
                     pols.parallelStream().forEach(p -> {
                         double m = Sim.missPct(Sim.make(p, cap, st), st, warm, null);
                         synchronized (res) {
-                            res.computeIfAbsent(sStr + "|" + szStr + "|" + p, k -> new ArrayList<>()).add(m);
+                            res.computeIfAbsent(sStr + "|" + szStr + "|" + p, k -> new ArrayList<>())
+                                    .add(m);
                         }
                     });
                     System.err.printf("  s=%s seed=%d 크기=%s%% 끝%n", sStr, sd, szStr);

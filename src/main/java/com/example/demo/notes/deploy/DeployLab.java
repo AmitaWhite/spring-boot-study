@@ -18,8 +18,7 @@ import com.example.demo.notes.deploy.lab.Target;
  */
 public final class DeployLab {
 
-    private DeployLab() {
-    }
+    private DeployLab() {}
 
     public static void main(String[] args) throws Exception {
         Opt opt = new Opt(args);

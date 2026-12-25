@@ -1,19 +1,17 @@
 package com.example.demo.notes.page.sc;
 
-import java.sql.Connection;
-import java.sql.SQLException;
-
 import com.example.demo.notes.page.common.Box;
 import com.example.demo.notes.page.common.Q;
 import com.example.demo.notes.page.common.Text;
+import java.sql.Connection;
+import java.sql.SQLException;
 
 /**
  * 4절: 지연 조인(deferred join). 건너뛰기는 id 만 담긴 인덱스에서 하고, 행 전체는 남은 20개만 읽는다.
  */
 public final class DeferredLab {
 
-    private DeferredLab() {
-    }
+    private DeferredLab() {}
 
     public static String board(long n) {
         return "SELECT p.* FROM posts p JOIN (SELECT id FROM posts WHERE board_id = 1 "
@@ -37,8 +35,8 @@ public final class DeferredLab {
                 String sql = board(n);
                 double[] t = Q.times(c, sql, reps);
                 boolean same = Q.ids(c, sql).equals(Q.ids(c, OffsetLab.byBoard(n)));
-                System.out.println(Text.l(n, 8) + Text.l(Q.ms(t), 22) + Text.l(same ? "같다" : "다르다", 12)
-                        + Q.handlerLine(c, sql));
+                System.out.println(
+                        Text.l(n, 8) + Text.l(Q.ms(t), 22) + Text.l(same ? "같다" : "다르다", 12) + Q.handlerLine(c, sql));
             }
             System.out.println("계획(n=100000, EXPLAIN table | type | key | rows | Extra):");
             Q.explain(c, board(100_000)).forEach(e -> System.out.println("  " + e));
@@ -54,8 +52,8 @@ public final class DeferredLab {
                 String sql = byId(n);
                 double[] t = Q.times(c, sql, reps);
                 boolean same = Q.ids(c, sql).equals(Q.ids(c, OffsetLab.byId(n)));
-                System.out.println(Text.l(n, 8) + Text.l(Q.ms(t), 22) + Text.l(same ? "같다" : "다르다", 12)
-                        + Q.handlerLine(c, sql));
+                System.out.println(
+                        Text.l(n, 8) + Text.l(Q.ms(t), 22) + Text.l(same ? "같다" : "다르다", 12) + Q.handlerLine(c, sql));
             }
             System.out.println("계획(n=100000):");
             Q.explain(c, byId(100_000)).forEach(e -> System.out.println("  " + e));
@@ -64,8 +62,9 @@ public final class DeferredLab {
             System.out.println("## (3) 안쪽 SELECT 목록만 바꾸면 — SELECT <목록> FROM posts ORDER BY id LIMIT 20 OFFSET 990000");
             System.out.println("(읽은 행은 모두 같다: 테이블을 PK 순서로 99만 20행)");
             System.out.println(Text.l("SELECT 목록", 38) + "ms (예열 뒤 " + reps + "회)");
-            for (String cols : new String[] {"*", "id", "id, content", "id, title, content",
-                    "id, board_id, author_id, created_at"}) {
+            for (String cols :
+                    new String[] {"*", "id", "id, content", "id, title, content", "id, board_id, author_id, created_at"
+                    }) {
                 String sql = "SELECT " + cols + " FROM posts ORDER BY id LIMIT 20 OFFSET 990000";
                 System.out.println(Text.l(cols, 38) + Q.ms(Q.times(c, sql, reps)));
             }

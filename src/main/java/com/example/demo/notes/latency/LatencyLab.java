@@ -5,7 +5,6 @@ import com.example.demo.notes.latency.lab.MetricsLab;
 import com.example.demo.notes.latency.lab.OmissionLab;
 import com.example.demo.notes.latency.lab.PercentileLab;
 import com.example.demo.notes.latency.lab.QueueLab;
-
 import java.util.Arrays;
 import java.util.List;
 
@@ -22,8 +21,7 @@ import java.util.List;
  */
 public final class LatencyLab {
 
-    private LatencyLab() {
-    }
+    private LatencyLab() {}
 
     public static void main(String[] args) throws Exception {
         String scenario = "percentile";

@@ -11,8 +11,7 @@ import com.example.demo.notes.ddl.sc.OnlineLogLab;
 /** docs/notes/ddl 실험의 시작점. ./gradlew -q ddlLab -Pscenario=mdl */
 public final class DdlLab {
 
-    private DdlLab() {
-    }
+    private DdlLab() {}
 
     public static void main(String[] args) throws Exception {
         Opt o = new Opt(args);

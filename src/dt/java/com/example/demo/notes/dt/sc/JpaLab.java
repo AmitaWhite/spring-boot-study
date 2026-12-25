@@ -1,5 +1,12 @@
 package com.example.demo.notes.dt.sc;
 
+import com.example.demo.notes.dt.common.Box;
+import com.example.demo.notes.dt.common.Reps;
+import com.example.demo.notes.dt.common.Text;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -13,19 +20,9 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.TimeZone;
-
 import org.hibernate.SessionFactory;
 import org.hibernate.cfg.Configuration;
 import org.slf4j.LoggerFactory;
-
-import com.example.demo.notes.dt.common.Box;
-import com.example.demo.notes.dt.common.Reps;
-import com.example.demo.notes.dt.common.Text;
-
-import jakarta.persistence.Column;
-import jakarta.persistence.Entity;
-import jakarta.persistence.Id;
-import jakarta.persistence.Table;
 
 /**
  * 4-5절: 같은 값을 JPA(Hibernate) 엔티티로 저장하면 4-2(평범한 JDBC setObject)와 같은 글자가 가나.
@@ -44,8 +41,7 @@ public final class JpaLab {
     static final String SEOUL_SESSION = "sessionVariables=time_zone='%2B09:00'";
 
     /** url: 접속 문자열에 더할 것, jdbcTz: hibernate.jdbc.time_zone (없으면 null) */
-    record Setting(String id, String url, String jdbcTz) {
-    }
+    record Setting(String id, String url, String jdbcTz) {}
 
     static final List<Setting> SETTINGS = List.of(
             new Setting("(A)", "", null),
@@ -60,18 +56,21 @@ public final class JpaLab {
     public static class Ev {
         @Id
         public Long id;
+
         @Column(name = "ldt_dt", columnDefinition = "DATETIME")
         public LocalDateTime ldtDt;
+
         @Column(name = "ldt_ts", columnDefinition = "TIMESTAMP NULL")
         public LocalDateTime ldtTs;
+
         @Column(name = "ins_ts", columnDefinition = "TIMESTAMP NULL")
         public Instant insTs;
+
         @Column(name = "odt_dt", columnDefinition = "DATETIME")
         public OffsetDateTime odtDt;
     }
 
-    private JpaLab() {
-    }
+    private JpaLab() {}
 
     public static void run(int reps) {
         // Hibernate 의 시작 로그(INFO · WARN)가 표를 가리지 않게 한다
@@ -112,15 +111,19 @@ public final class JpaLab {
                 + Text.l("Inst→TS", 13) + Text.l("ODT→DT", 8) + "equals");
         Set<String> backs = new LinkedHashSet<>();
         for (Setting st : SETTINGS) {
-            Box.exec("DROP TABLE IF EXISTS jev", "CREATE TABLE jev (id BIGINT PRIMARY KEY, ldt_dt DATETIME NULL, "
-                    + "ldt_ts TIMESTAMP NULL, ins_ts TIMESTAMP NULL, odt_dt DATETIME NULL)");
+            Box.exec(
+                    "DROP TABLE IF EXISTS jev",
+                    "CREATE TABLE jev (id BIGINT PRIMARY KEY, ldt_dt DATETIME NULL, "
+                            + "ldt_ts TIMESTAMP NULL, ins_ts TIMESTAMP NULL, odt_dt DATETIME NULL)");
             String session;
-            try (Connection c = Box.connect(st.url); Statement s = c.createStatement();
+            try (Connection c = Box.connect(st.url);
+                    Statement s = c.createStatement();
                     ResultSet rs = s.executeQuery("SELECT @@session.time_zone")) {
                 rs.next();
                 session = rs.getString(1);
             }
-            Configuration cfg = new Configuration().addAnnotatedClass(Ev.class)
+            Configuration cfg = new Configuration()
+                    .addAnnotatedClass(Ev.class)
                     .setProperty("hibernate.connection.url", Box.jdbcUrl(st.url))
                     .setProperty("hibernate.connection.username", "root")
                     .setProperty("hibernate.connection.password", Box.PASSWORD)
@@ -144,17 +147,21 @@ public final class JpaLab {
                         + r.odtDt.toInstant().equals(ODT.toInstant());
                 backs.add(r.ldtDt + " · " + r.insTs + " · " + r.odtDt);
             }
-            try (Connection o = Box.connect(); Statement s = o.createStatement()) {
+            try (Connection o = Box.connect();
+                    Statement s = o.createStatement()) {
                 s.execute("SET time_zone = '+00:00'");
                 try (ResultSet rs = s.executeQuery("SELECT DATE_FORMAT(ldt_dt, '%H:%i'), "
                         + "DATE_FORMAT(ldt_ts, '%H:%i'), UNIX_TIMESTAMP(ldt_ts) - " + X.getEpochSecond()
                         + ", DATE_FORMAT(ins_ts, '%H:%i'), UNIX_TIMESTAMP(ins_ts) - " + X.getEpochSecond()
                         + ", DATE_FORMAT(odt_dt, '%H:%i') FROM jev")) {
                     rs.next();
-                    out.add(Text.l(st.id, 9) + Text.l(session, 9) + Text.l(rs.getString(1), 8)
+                    out.add(Text.l(st.id, 9)
+                            + Text.l(session, 9)
+                            + Text.l(rs.getString(1), 8)
                             + Text.l(rs.getString(2) + " (" + h(rs.getLong(3)) + ")", 13)
                             + Text.l(rs.getString(4) + " (" + h(rs.getLong(5)) + ")", 13)
-                            + Text.l(rs.getString(6), 8) + equals);
+                            + Text.l(rs.getString(6), 8)
+                            + equals);
                 }
             }
         }

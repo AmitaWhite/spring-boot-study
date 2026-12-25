@@ -9,14 +9,14 @@ import org.springframework.stereotype.Component;
 @Component
 public class TeamReportJob {
 
-	private final MemberService service;
+    private final MemberService service;
 
-	public TeamReportJob(MemberService service) {
-		this.service = service;
-	}
+    public TeamReportJob(MemberService service) {
+        this.service = service;
+    }
 
-	public String report(Long teamId) {
-		Team team = service.findTeam(teamId);
-		return team.getName() + " 팀 " + team.getMembers().size() + "명";
-	}
+    public String report(Long teamId) {
+        Team team = service.findTeam(teamId);
+        return team.getName() + " 팀 " + team.getMembers().size() + "명";
+    }
 }

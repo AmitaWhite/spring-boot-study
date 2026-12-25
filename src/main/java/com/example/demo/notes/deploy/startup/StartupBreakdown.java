@@ -1,19 +1,17 @@
 package com.example.demo.notes.deploy.startup;
 
+import com.example.demo.DemoApplication;
 import java.lang.management.ManagementFactory;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.context.metrics.buffering.BufferingApplicationStartup;
 import org.springframework.boot.context.metrics.buffering.StartupTimeline;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.core.metrics.StartupStep;
-
-import com.example.demo.DemoApplication;
 
 /**
  * B1. 레포 앱(DemoApplication)의 시작 시간은 어디에 쓰이나.
@@ -23,8 +21,7 @@ import com.example.demo.DemoApplication;
  */
 public final class StartupBreakdown {
 
-    private StartupBreakdown() {
-    }
+    private StartupBreakdown() {}
 
     public static void main(String[] args) {
         long jvmStart = ManagementFactory.getRuntimeMXBean().getStartTime();
@@ -68,7 +65,8 @@ public final class StartupBreakdown {
         }
         System.out.println("BD jvm-to-main-ms " + (mainAt - jvmStart));
         System.out.println("BD main-to-ready-ms " + (readyAt - mainAt));
-        System.out.println("BD classes " + ManagementFactory.getClassLoadingMXBean().getLoadedClassCount());
+        System.out.println(
+                "BD classes " + ManagementFactory.getClassLoadingMXBean().getLoadedClassCount());
         System.out.println("BD beans " + ctx.getBeanDefinitionCount());
         for (String[] t : top) {
             System.out.println("BD top " + t[1] + " " + t[0]);

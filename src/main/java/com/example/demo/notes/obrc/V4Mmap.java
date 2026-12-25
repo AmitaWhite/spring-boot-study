@@ -23,7 +23,8 @@ public class V4Mmap {
 
     public static void main(String[] args) throws Exception {
         String path = args[0];
-        int threads = args.length > 1 ? Integer.parseInt(args[1])
+        int threads = args.length > 1
+                ? Integer.parseInt(args[1])
                 : Runtime.getRuntime().availableProcessors();
         long size;
         try (RandomAccessFile f = new RandomAccessFile(path, "r")) {
@@ -39,7 +40,7 @@ public class V4Mmap {
                 V3OwnHashTable.Table tb = new V3OwnHashTable.Table();
                 tables.add(tb);
                 workers.add(Thread.ofPlatform().start(() -> {
-                    byte[] name = new byte[128];       // 이름을 잠깐 옮겨 둘 자리 (재사용)
+                    byte[] name = new byte[128]; // 이름을 잠깐 옮겨 둘 자리 (재사용)
                     int c;
                     while ((c = next.getAndIncrement()) < bounds.length - 1) {
                         work(ch, bounds[c], bounds[c + 1], tb, name);

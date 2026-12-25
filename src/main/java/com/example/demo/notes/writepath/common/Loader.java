@@ -20,8 +20,7 @@ public final class Loader {
     public static final int BATCH = 1000;
     static final char[] ALNUM = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789".toCharArray();
 
-    private Loader() {
-    }
+    private Loader() {}
 
     /** secondary = true 면 보조 인덱스 (user_id) 를 함께 만든다. */
     public static void createTable(Connection c, String table, Ids kind, boolean secondary) throws SQLException {

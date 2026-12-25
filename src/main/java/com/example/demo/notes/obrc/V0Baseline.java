@@ -47,9 +47,12 @@ public class V0Baseline {
         StringBuilder sb = new StringBuilder("{");
         result.forEach((name, a) -> {
             if (sb.length() > 1) sb.append(", ");
-            sb.append(name).append('=')
-                    .append(round(a.min)).append('/')
-                    .append(round(a.sum / a.count)).append('/')
+            sb.append(name)
+                    .append('=')
+                    .append(round(a.min))
+                    .append('/')
+                    .append(round(a.sum / a.count))
+                    .append('/')
                     .append(round(a.max));
         });
         System.out.println(sb.append('}'));

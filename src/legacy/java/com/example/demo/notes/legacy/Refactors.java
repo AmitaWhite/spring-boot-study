@@ -56,7 +56,9 @@ public final class Refactors {
         return d == DayOfWeek.SATURDAY || d == DayOfWeek.SUNDAY;
     }
 
-    static long coupon(Order o) { return o.coupon() == null ? 0 : o.coupon().amount(); }
+    static long coupon(Order o) {
+        return o.coupon() == null ? 0 : o.coupon().amount();
+    }
 
     // ---- r0: 메서드 추출 (맞는 판) ----------------------------------------
 
@@ -74,7 +76,9 @@ public final class Refactors {
         return total;
     }
 
-    static double withShipping(double total) { return total < 30_000 ? total + 3_000 : total; }
+    static double withShipping(double total) {
+        return total < 30_000 ? total + 3_000 : total;
+    }
 
     // ---- r1: BigDecimal ------------------------------------------------
 

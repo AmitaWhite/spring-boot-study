@@ -17,9 +17,12 @@ import lombok.ToString;
 @EqualsAndHashCode
 @ToString
 public class SetMember {
-    @Id @GeneratedValue
+    @Id
+    @GeneratedValue
     private Long id;
+
     private String name;
+
     @ManyToOne(fetch = FetchType.LAZY)
     private SetTeam team;
 

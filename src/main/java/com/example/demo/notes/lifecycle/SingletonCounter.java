@@ -1,7 +1,6 @@
 package com.example.demo.notes.lifecycle;
 
 import java.util.concurrent.atomic.AtomicInteger;
-
 import org.springframework.stereotype.Component;
 
 /**

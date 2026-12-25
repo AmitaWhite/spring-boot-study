@@ -1,17 +1,15 @@
 package com.example.demo.notes.mb.app;
 
+import com.example.demo.notes.mb.common.Box;
+import com.zaxxer.hikari.HikariDataSource;
 import java.util.LinkedHashMap;
 import java.util.Map;
-
-import com.zaxxer.hikari.HikariDataSource;
 import org.apache.ibatis.annotations.Mapper;
 import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
-
-import com.example.demo.notes.mb.common.Box;
 
 /**
  * 실험마다 띄우는 작은 Spring Boot 앱. 자동 설정(DataSource · Hikari · MyBatis · 트랜잭션)은 기본값 그대로다.
@@ -35,8 +33,11 @@ public class MbApp {
         for (int i = 0; i + 1 < more.length; i += 2) {
             p.put(more[i], more[i + 1]);
         }
-        ConfigurableApplicationContext ctx = new SpringApplicationBuilder(MbApp.class).web(WebApplicationType.NONE)
-                .properties(p).logStartupInfo(false).run();
+        ConfigurableApplicationContext ctx = new SpringApplicationBuilder(MbApp.class)
+                .web(WebApplicationType.NONE)
+                .properties(p)
+                .logStartupInfo(false)
+                .run();
         // Hikari 는 커넥션 10개를 뒤에서 채운다. 새 커넥션은 접속 때 SELECT 를 보내서 문장 수에 섞이므로,
         // 다 찰 때까지 기다린 뒤 실험을 시작한다.
         HikariDataSource ds = ctx.getBean(HikariDataSource.class);

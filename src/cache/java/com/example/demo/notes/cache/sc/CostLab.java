@@ -1,16 +1,9 @@
 package com.example.demo.notes.cache.sc;
 
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.concurrent.atomic.AtomicBoolean;
-
 import com.example.demo.notes.cache.common.Box;
 import com.example.demo.notes.cache.common.Lat;
 import com.example.demo.notes.cache.common.Opt;
 import com.example.demo.notes.cache.common.Text;
-
 import io.lettuce.core.KeyScanCursor;
 import io.lettuce.core.LettuceFutures;
 import io.lettuce.core.RedisClient;
@@ -19,6 +12,11 @@ import io.lettuce.core.ScanArgs;
 import io.lettuce.core.ScanCursor;
 import io.lettuce.core.api.StatefulRedisConnection;
 import io.lettuce.core.api.sync.RedisCommands;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * S10 Redis 명령 비용 사다리 — "Redis 는 빠르다"의 범위.
@@ -29,8 +27,7 @@ import io.lettuce.core.api.sync.RedisCommands;
  */
 public final class CostLab {
 
-    private CostLab() {
-    }
+    private CostLab() {}
 
     /** 감시 연결: 일하는 동안 PING 지연의 최대값. */
     static final class Probe implements AutoCloseable {
@@ -61,8 +58,7 @@ public final class CostLab {
         void run() throws Exception;
     }
 
-    record Took(long nanos, long probeMax, long probeP50) {
-    }
+    record Took(long nanos, long probeMax, long probeP50) {}
 
     static Took timed(StatefulRedisConnection<String, String> probeConn, Work w) throws Exception {
         Probe p = new Probe(probeConn);
@@ -149,24 +145,26 @@ public final class CostLab {
             });
             row("키 100개: GET 100개를 한꺼번에 보냄(파이프라인)", Lat.ms(t.nanos / reps), t.probeMax);
 
-            for (int n : new int[] { 100_000, 1_000_000 }) {
+            for (int n : new int[] {100_000, 1_000_000}) {
                 fill(work, n);
                 long[] cnt = new long[1];
                 t = timed(probe, () -> cnt[0] = s.keys("k:*").size());
-                row("KEYS k:*  (키 " + String.format("%,d", n) + "개 → " + String.format("%,d", cnt[0]) + "개)",
-                        Lat.ms(t.nanos), t.probeMax);
+                row(
+                        "KEYS k:*  (키 " + String.format("%,d", n) + "개 → " + String.format("%,d", cnt[0]) + "개)",
+                        Lat.ms(t.nanos),
+                        t.probeMax);
                 long[] calls = new long[2];
                 t = timed(probe, () -> {
                     ScanCursor cur = ScanCursor.INITIAL;
                     do {
-                        KeyScanCursor<String> r = s.scan(cur, ScanArgs.Builder.matches("k:*").limit(1000));
+                        KeyScanCursor<String> r =
+                                s.scan(cur, ScanArgs.Builder.matches("k:*").limit(1000));
                         calls[0]++;
                         calls[1] += r.getKeys().size();
                         cur = r;
                     } while (!cur.isFinished());
                 });
-                row("SCAN COUNT 1000 끝까지 (" + String.format("%,d", calls[0]) + "번 호출)", Lat.ms(t.nanos),
-                        t.probeMax);
+                row("SCAN COUNT 1000 끝까지 (" + String.format("%,d", calls[0]) + "번 호출)", Lat.ms(t.nanos), t.probeMax);
             }
             // 큰 키 지우기: 원소 100만 개 set
             bigSet(work, "bigset", 1_000_000);

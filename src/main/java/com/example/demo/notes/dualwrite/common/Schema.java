@@ -1,14 +1,12 @@
 package com.example.demo.notes.dualwrite.common;
 
 import java.util.List;
-
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /** 실험에 쓰는 테이블. H2 · MySQL 둘 다에서 도는 문법만 쓴다. */
 public final class Schema {
 
-    private Schema() {
-    }
+    private Schema() {}
 
     private static final List<String> DDL = List.of(
             "DROP TABLE IF EXISTS orders",

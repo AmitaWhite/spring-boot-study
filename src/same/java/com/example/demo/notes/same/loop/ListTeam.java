@@ -19,12 +19,17 @@ import lombok.ToString;
 @EqualsAndHashCode
 @ToString
 public class ListTeam {
-    @Id @GeneratedValue
+    @Id
+    @GeneratedValue
     private Long id;
+
     private String name;
+
     @OneToMany(mappedBy = "team")
     @OrderColumn
     private List<ListMember> members = new ArrayList<>();
 
-    public ListTeam(String name) { this.name = name; }
+    public ListTeam(String name) {
+        this.name = name;
+    }
 }

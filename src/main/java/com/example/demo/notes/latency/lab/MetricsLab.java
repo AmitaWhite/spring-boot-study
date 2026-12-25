@@ -5,7 +5,6 @@ import io.micrometer.core.instrument.distribution.CountAtBucket;
 import io.micrometer.core.instrument.distribution.HistogramSnapshot;
 import io.micrometer.core.instrument.distribution.ValueAtPercentile;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
-
 import java.time.Duration;
 import java.util.Random;
 import java.util.concurrent.TimeUnit;
@@ -48,8 +47,8 @@ public final class MetricsLab {
         for (int s = 0; s < servers; s++) {
             regs[s] = new SimpleMeterRegistry();
             timers[s] = Timer.builder("http.server.requests")
-                    .publishPercentiles(0.5, 0.99)          // 서버 안에서 계산한 백분위수
-                    .serviceLevelObjectives(BUCKETS)        // 미리 정한 칸 경계별 개수
+                    .publishPercentiles(0.5, 0.99) // 서버 안에서 계산한 백분위수
+                    .serviceLevelObjectives(BUCKETS) // 미리 정한 칸 경계별 개수
                     .register(regs[s]);
             each[s] = new Lat(perServer);
         }
@@ -79,8 +78,7 @@ public final class MetricsLab {
                 }
             }
             sum += p99;
-            System.out.printf("%s%16s %12s%n", Lat.pad("서버 " + (s + 1), 8),
-                    Lat.ms(p99), Lat.ms(each[s].pct(99)));
+            System.out.printf("%s%16s %12s%n", Lat.pad("서버 " + (s + 1), 8), Lat.ms(p99), Lat.ms(each[s].pct(99)));
         }
         double merged = mergedP99(snaps, servers * perServer);
         System.out.println();
@@ -88,9 +86,9 @@ public final class MetricsLab {
         System.out.printf("  (가) 서버별 p99 평균          %9s%n", Lat.ms(sum / servers));
         System.out.printf("  (나) 칸 개수를 더해서 계산     %9s%n", Lat.ms(merged));
         System.out.printf("  (다) 모든 요청으로 정확히      %9s%n", Lat.ms(exact.pct(99)));
-        System.out.printf("  (참고) 200ms 요청 비율         %8.2f%%%n",
-                exact.fractionAtLeast(200_000_000L) * 100);
-        System.out.printf("  칸 경계(%d개): 5 · 10 · 25 · 50 · 100 · 250 · 500ms · 1 · 2.5 · 5 · 10s%n",
+        System.out.printf("  (참고) 200ms 요청 비율         %8.2f%%%n", exact.fractionAtLeast(200_000_000L) * 100);
+        System.out.printf(
+                "  칸 경계(%d개): 5 · 10 · 25 · 50 · 100 · 250 · 500ms · 1 · 2.5 · 5 · 10s%n",
                 snaps[0].histogramCounts().length);
     }
 
@@ -125,6 +123,5 @@ public final class MetricsLab {
         return bound[k - 1];
     }
 
-    private MetricsLab() {
-    }
+    private MetricsLab() {}
 }

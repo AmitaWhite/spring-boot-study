@@ -22,14 +22,16 @@ import java.util.concurrent.atomic.AtomicInteger;
  */
 public final class QueueLab {
 
-    static final long S = 200_000;                  // 0.2ms
-    static int n(double rho) {                      // 점 하나당 요청 수: 바쁠수록 많이
+    static final long S = 200_000; // 0.2ms
+
+    static int n(double rho) { // 점 하나당 요청 수: 바쁠수록 많이
         return rho >= 0.9 ? 60_000 : rho >= 0.7 ? 20_000 : 8_000;
     }
+
     static final double[] RHOS = {0.1, 0.3, 0.5, 0.7, 0.8, 0.9, 0.95};
 
     public static void run() throws Exception {
-        measure(1, true, 500);                      // 데우기
+        measure(1, true, 500); // 데우기
         System.out.println("일 시간 평균 0.2ms · 점마다 요청 8천~6만 건(앞 10% 버림) · 포아송 도착");
         series("M/M/1 (일꾼 1 · 일 시간 들쭉날쭉)", 1, true);
         series("M/D/1 (일꾼 1 · 일 시간 일정)", 1, false);
@@ -39,16 +41,19 @@ public final class QueueLab {
     static void series(String title, int c, boolean expService) throws Exception {
         System.out.println();
         System.out.println(title);
-        System.out.println(Lat.lpad("ρ", 5) + Lat.lpad("p50", 9) + Lat.lpad("평균", 9)
-                + Lat.lpad("p99", 9) + Lat.lpad("평균(식)", 11) + Lat.lpad("p99(식)", 10));
+        System.out.println(Lat.lpad("ρ", 5)
+                + Lat.lpad("p50", 9)
+                + Lat.lpad("평균", 9)
+                + Lat.lpad("p99", 9)
+                + Lat.lpad("평균(식)", 11)
+                + Lat.lpad("p99(식)", 10));
         for (double rho : RHOS) {
             Lat lat = measure(c, expService, rho);
             double theoMean = theoryMean(c, expService, rho);
-            String theoP99 = (c == 1 && expService)
-                    ? Lat.ms(Math.log(100) * S / (1 - rho)) : "-";
-            System.out.printf("%5.2f %8s %8s %8s %10s %9s%n", rho,
-                    Lat.ms(lat.pct(50)), Lat.ms(lat.mean()), Lat.ms(lat.pct(99)),
-                    Lat.ms(theoMean), theoP99);
+            String theoP99 = (c == 1 && expService) ? Lat.ms(Math.log(100) * S / (1 - rho)) : "-";
+            System.out.printf(
+                    "%5.2f %8s %8s %8s %10s %9s%n",
+                    rho, Lat.ms(lat.pct(50)), Lat.ms(lat.mean()), Lat.ms(lat.pct(99)), Lat.ms(theoMean), theoP99);
         }
     }
 
@@ -59,7 +64,7 @@ public final class QueueLab {
         if (c == 1) {
             return S + rho * S / (2 * (1 - rho));
         }
-        double pWait = 2 * rho * rho / (1 + rho);    // Erlang C, c=2
+        double pWait = 2 * rho * rho / (1 + rho); // Erlang C, c=2
         return S + pWait * S / (2 * (1 - rho));
     }
 
@@ -68,7 +73,7 @@ public final class QueueLab {
         int n = rho > 1 ? (int) rho : n(rho);
         double r = rho > 1 ? 0.5 : rho;
         Random rnd = new Random(42);
-        double lambdaPerNs = r * c / S;              // 도착률(건/ns)
+        double lambdaPerNs = r * c / S; // 도착률(건/ns)
         long[] arrival = new long[n];
         long[] service = new long[n];
         long t = 0;
@@ -87,7 +92,7 @@ public final class QueueLab {
                 while (finished.get() < n) {
                     Integer k = queue.poll();
                     if (k == null) {
-                        Thread.onSpinWait();         // 잠들지 않고 줄을 다시 본다
+                        Thread.onSpinWait(); // 잠들지 않고 줄을 다시 본다
                         continue;
                     }
                     Lat.spin(service[k]);
@@ -105,12 +110,11 @@ public final class QueueLab {
             w.join();
         }
         Lat lat = new Lat(n);
-        for (int i = n / 10; i < n; i++) {           // 앞 10% 는 데우기라 버린다
+        for (int i = n / 10; i < n; i++) { // 앞 10% 는 데우기라 버린다
             lat.add(done[i]);
         }
         return lat;
     }
 
-    private QueueLab() {
-    }
+    private QueueLab() {}
 }

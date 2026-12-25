@@ -1,11 +1,10 @@
 package com.example.demo.notes.page.sc;
 
-import java.sql.Connection;
-import java.sql.SQLException;
-
 import com.example.demo.notes.page.common.Box;
 import com.example.demo.notes.page.common.Q;
 import com.example.demo.notes.page.common.Text;
+import java.sql.Connection;
+import java.sql.SQLException;
 
 /**
  * 3절: 뒤 페이지가 느린 이유 — LIMIT 20 OFFSET n 에서 n 을 키운다.
@@ -16,8 +15,7 @@ public final class OffsetLab {
     static final long[] N_ALL = {0, 10_000, 100_000, 500_000, 990_000};
     static final long[] N_BOARD = {0, 10_000, 100_000, 300_000, 500_000, 590_000};
 
-    private OffsetLab() {
-    }
+    private OffsetLab() {}
 
     public static String byId(long n) {
         return "SELECT * FROM posts ORDER BY id LIMIT 20 OFFSET " + n;

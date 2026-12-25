@@ -1,12 +1,5 @@
 package com.example.demo.notes.jpa.domain;
 
-import java.util.ArrayList;
-import java.util.List;
-
-import org.hibernate.annotations.FetchMode;
-import org.hibernate.annotations.FetchProfile;
-import org.hibernate.annotations.FetchProfile.FetchOverride;
-
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
@@ -17,6 +10,11 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.OneToMany;
 import jakarta.persistence.SequenceGenerator;
 import jakarta.persistence.Table;
+import java.util.ArrayList;
+import java.util.List;
+import org.hibernate.annotations.FetchMode;
+import org.hibernate.annotations.FetchProfile;
+import org.hibernate.annotations.FetchProfile.FetchOverride;
 
 /**
  * 주문. ORDER 는 SQL 예약어라 테이블 이름을 jpa_orders 로 둔다.
@@ -26,10 +24,22 @@ import jakarta.persistence.Table;
  */
 @Entity
 @Table(name = "jpa_orders")
-@FetchProfile(name = PurchaseOrder.EAGER_CUSTOMER, fetchOverrides = @FetchOverride(entity = PurchaseOrder.class,
-        association = "customer", mode = FetchMode.SELECT, fetch = FetchType.EAGER))
-@FetchProfile(name = PurchaseOrder.EAGER_LINES, fetchOverrides = @FetchOverride(entity = PurchaseOrder.class,
-        association = "lines", mode = FetchMode.SELECT, fetch = FetchType.EAGER))
+@FetchProfile(
+        name = PurchaseOrder.EAGER_CUSTOMER,
+        fetchOverrides =
+                @FetchOverride(
+                        entity = PurchaseOrder.class,
+                        association = "customer",
+                        mode = FetchMode.SELECT,
+                        fetch = FetchType.EAGER))
+@FetchProfile(
+        name = PurchaseOrder.EAGER_LINES,
+        fetchOverrides =
+                @FetchOverride(
+                        entity = PurchaseOrder.class,
+                        association = "lines",
+                        mode = FetchMode.SELECT,
+                        fetch = FetchType.EAGER))
 public class PurchaseOrder {
 
     public static final String EAGER_CUSTOMER = "jpa-order-eager-customer";
@@ -50,8 +60,7 @@ public class PurchaseOrder {
     @OneToMany(mappedBy = "order")
     private List<OrderLine> lines = new ArrayList<>();
 
-    protected PurchaseOrder() {
-    }
+    protected PurchaseOrder() {}
 
     public PurchaseOrder(Customer customer, String status) {
         this.customer = customer;

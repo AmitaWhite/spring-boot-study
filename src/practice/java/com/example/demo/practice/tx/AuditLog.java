@@ -17,8 +17,7 @@ public class AuditLog {
 
     private String message;
 
-    protected AuditLog() {
-    }
+    protected AuditLog() {}
 
     public AuditLog(String message) {
         this.message = message;

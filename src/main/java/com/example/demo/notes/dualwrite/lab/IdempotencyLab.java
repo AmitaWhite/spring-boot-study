@@ -1,5 +1,6 @@
 package com.example.demo.notes.dualwrite.lab;
 
+import com.example.demo.notes.dualwrite.common.Schema;
 import java.sql.Timestamp;
 import java.util.ArrayList;
 import java.util.List;
@@ -11,14 +12,11 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
-
 import org.springframework.context.annotation.Profile;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
-
-import com.example.demo.notes.dualwrite.common.Schema;
 
 /**
  * idem — 결제 API 에 같은 요청이 두 번 오면 (더블 클릭 · 타임아웃 뒤 재시도).
@@ -46,8 +44,7 @@ public class IdempotencyLab {
     }
 
     /** HTTP 응답 흉내: 상태 코드 + 본문. */
-    record Resp(int status, String body) {
-    }
+    record Resp(int status, String body) {}
 
     /** 가짜 PG. idemAware 면 PG 도 같은 키의 두 번째 승인 요청에 처음 승인 결과를 돌려준다. */
     static final class FakePg {
@@ -82,8 +79,7 @@ public class IdempotencyLab {
 
     public void run() throws Exception {
         System.out.println("\n== idem — 결제 API 에 같은 요청이 두 번 오면");
-        System.out.printf("(A) 결제 %d건 × (거의 동시에 2번 + 조금 뒤 1번) = 요청 %d개 · PG 승인 %dms%n", PAYMENTS,
-                PAYMENTS * 3, PG_MS);
+        System.out.printf("(A) 결제 %d건 × (거의 동시에 2번 + 조금 뒤 1번) = 요청 %d개 · PG 승인 %dms%n", PAYMENTS, PAYMENTS * 3, PG_MS);
         System.out.println("  방식                   PG 승인   응답 코드");
         for (Way way : Way.values()) {
             Schema.truncate(jdbc, "idempotency_key", "idem_loose", "payments");
@@ -135,8 +131,8 @@ public class IdempotencyLab {
                 yield new Resp(201, pgId);
             }
             case LOOSE -> {
-                List<String> saved = jdbc.queryForList("SELECT response FROM idem_loose WHERE idem_key = ?",
-                        String.class, key);
+                List<String> saved =
+                        jdbc.queryForList("SELECT response FROM idem_loose WHERE idem_key = ?", String.class, key);
                 if (!saved.isEmpty()) {
                     yield new Resp(200, saved.get(0)); // 저장된 응답 재사용
                 }
@@ -161,8 +157,12 @@ public class IdempotencyLab {
     Resp claimAndPay(FakePg pg, String key, int amount, boolean crashAfterCharge, long leaseMs) {
         String hash = String.valueOf(amount); // 실제로는 요청 본문의 해시
         try {
-            jdbc.update("INSERT INTO idempotency_key (idem_key, request_hash, status, locked_at) "
-                    + "VALUES (?, ?, 'PROCESSING', ?)", key, hash, now());
+            jdbc.update(
+                    "INSERT INTO idempotency_key (idem_key, request_hash, status, locked_at) "
+                            + "VALUES (?, ?, 'PROCESSING', ?)",
+                    key,
+                    hash,
+                    now());
         } catch (DataIntegrityViolationException taken) {
             Map<String, Object> row = jdbc.queryForMap(
                     "SELECT request_hash, status, response, locked_at FROM idempotency_key WHERE idem_key = ?", key);
@@ -177,8 +177,12 @@ public class IdempotencyLab {
                 return new Resp(409, "처리 중");
             }
             // 오래된 PROCESSING 넘겨받기: 조건부 UPDATE 라 동시에 여럿이 와도 한 명만 성공
-            int took = jdbc.update("UPDATE idempotency_key SET locked_at = ? WHERE idem_key = ? "
-                    + "AND status = 'PROCESSING' AND locked_at = ?", now(), key, row.get("locked_at"));
+            int took = jdbc.update(
+                    "UPDATE idempotency_key SET locked_at = ? WHERE idem_key = ? "
+                            + "AND status = 'PROCESSING' AND locked_at = ?",
+                    now(),
+                    key,
+                    row.get("locked_at"));
             if (took == 0) {
                 return new Resp(409, "처리 중");
             }
@@ -189,8 +193,7 @@ public class IdempotencyLab {
         }
         tx.executeWithoutResult(s -> {
             jdbc.update("INSERT INTO payments (idem_key, amount) VALUES (?, ?)", key, amount);
-            jdbc.update("UPDATE idempotency_key SET status = 'COMPLETED', response = ? WHERE idem_key = ?", pgId,
-                    key);
+            jdbc.update("UPDATE idempotency_key SET status = 'COMPLETED', response = ? WHERE idem_key = ?", pgId, key);
         });
         return new Resp(201, pgId);
     }
@@ -201,9 +204,9 @@ public class IdempotencyLab {
         int n = 20;
         System.out.printf("%n(B) 키를 찜하고 PG 승인까지 한 뒤 서버가 죽음 %d건 → 0.3초 뒤 재시도%n", n);
         System.out.println("  재시도를 받는 쪽                       재시도 응답   PG 승인   결제 기록");
-        record Case(String label, long leaseMs, boolean pgIdem) {
-        }
-        for (Case c : List.of(new Case("임대 시간 없음", 0, false),
+        record Case(String label, long leaseMs, boolean pgIdem) {}
+        for (Case c : List.of(
+                new Case("임대 시간 없음", 0, false),
                 new Case("임대 시간 0.2초", 200, false),
                 new Case("임대 시간 0.2초 + PG 에도 같은 키", 200, true))) {
             Schema.truncate(jdbc, "idempotency_key", "payments");
@@ -221,8 +224,8 @@ public class IdempotencyLab {
                 record(codes, claimAndPay(pg, "crash-" + i, 1000, false, c.leaseMs));
             }
             Integer rows = jdbc.queryForObject("SELECT COUNT(*) FROM payments", Integer.class);
-            System.out.printf("  %s %s %7d %10d%n", Text.pad(c.label, 38), Text.pad(format(codes), 12),
-                    pg.charges.get(), rows);
+            System.out.printf(
+                    "  %s %s %7d %10d%n", Text.pad(c.label, 38), Text.pad(format(codes), 12), pg.charges.get(), rows);
         }
     }
 
@@ -236,9 +239,9 @@ public class IdempotencyLab {
         int n = 20;
         System.out.printf("%n(C) 처리 중인 요청이 살아 있는데 15ms 뒤 재시도 %d건 (PG 승인 %dms)%n", n, PG_MS);
         System.out.println("  재시도를 받는 쪽                   응답 (두 요청 합)        PG 승인 결제 기록");
-        record Case(String label, long leaseMs, boolean pgIdem) {
-        }
-        for (Case c : List.of(new Case("임대 시간 1초", 1000, false),
+        record Case(String label, long leaseMs, boolean pgIdem) {}
+        for (Case c : List.of(
+                new Case("임대 시간 1초", 1000, false),
                 new Case("임대 시간 10ms", 10, false),
                 new Case("임대 시간 10ms + PG 에도 같은 키", 10, true))) {
             Schema.truncate(jdbc, "idempotency_key", "payments");
@@ -246,15 +249,15 @@ public class IdempotencyLab {
             Map<Integer, AtomicInteger> codes = new TreeMap<>();
             for (int i = 1; i <= n; i++) {
                 String key = "slow-" + i;
-                Thread first = Thread.ofVirtual().start(() -> record(codes, claimAndPay(pg, key, 1000, false,
-                        c.leaseMs)));
+                Thread first =
+                        Thread.ofVirtual().start(() -> record(codes, claimAndPay(pg, key, 1000, false, c.leaseMs)));
                 sleep(15);
                 record(codes, claimAndPay(pg, key, 1000, false, c.leaseMs));
                 first.join();
             }
             Integer rows = jdbc.queryForObject("SELECT COUNT(*) FROM payments", Integer.class);
-            System.out.printf("  %s %s %5d %8d%n", Text.pad(c.label, 34), Text.pad(format(codes), 24),
-                    pg.charges.get(), rows);
+            System.out.printf(
+                    "  %s %s %5d %8d%n", Text.pad(c.label, 34), Text.pad(format(codes), 24), pg.charges.get(), rows);
         }
     }
 
@@ -276,7 +279,8 @@ public class IdempotencyLab {
     private static String format(Map<Integer, AtomicInteger> codes) {
         StringBuilder sb = new StringBuilder();
         synchronized (codes) {
-            codes.forEach((k, v) -> sb.append(sb.isEmpty() ? "" : " · ").append(k).append("×").append(v.get()));
+            codes.forEach((k, v) ->
+                    sb.append(sb.isEmpty() ? "" : " · ").append(k).append("×").append(v.get()));
         }
         return sb.toString();
     }
@@ -298,5 +302,4 @@ public class IdempotencyLab {
             Thread.currentThread().interrupt();
         }
     }
-
 }

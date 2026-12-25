@@ -14,33 +14,33 @@ import org.springframework.test.context.TestExecutionListener;
  */
 public class ClassContextListener implements TestExecutionListener, Ordered {
 
-	@Override
-	public int getOrder() {
-		return 2100;
-	}
+    @Override
+    public int getOrder() {
+        return 2100;
+    }
 
-	@Override
-	public void beforeTestMethod(TestContext testContext) {
-		record(testContext);
-	}
+    @Override
+    public void beforeTestMethod(TestContext testContext) {
+        record(testContext);
+    }
 
-	@Override
-	public void afterTestClass(TestContext testContext) {
-		if (!Boolean.getBoolean("tspeed.probe") || !testContext.hasApplicationContext()) {
-			return;
-		}
-		ApplicationContext ctx = testContext.getApplicationContext();
-		String[] names = ctx.getBeanNamesForType(MemberRepository.class);
-		if (names.length > 0) {
-			long rows = ctx.getBean(MemberRepository.class).count();
-			Report.note("클래스가 끝난 뒤 DB의 회원 행: " + rows);
-		}
-	}
+    @Override
+    public void afterTestClass(TestContext testContext) {
+        if (!Boolean.getBoolean("tspeed.probe") || !testContext.hasApplicationContext()) {
+            return;
+        }
+        ApplicationContext ctx = testContext.getApplicationContext();
+        String[] names = ctx.getBeanNamesForType(MemberRepository.class);
+        if (names.length > 0) {
+            long rows = ctx.getBean(MemberRepository.class).count();
+            Report.note("클래스가 끝난 뒤 DB의 회원 행: " + rows);
+        }
+    }
 
-	private void record(TestContext testContext) {
-		ContextCounter.Info info = ContextCounter.of(testContext.getApplicationContext());
-		if (info != null) {
-			Report.used(testContext.getTestClass().getName(), info.id);
-		}
-	}
+    private void record(TestContext testContext) {
+        ContextCounter.Info info = ContextCounter.of(testContext.getApplicationContext());
+        if (info != null) {
+            Report.used(testContext.getTestClass().getName(), info.id);
+        }
+    }
 }

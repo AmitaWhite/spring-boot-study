@@ -17,22 +17,22 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 class H4FixtureTxTest {
 
-	@LocalServerPort
-	int port;
+    @LocalServerPort
+    int port;
 
-	@Autowired
-	MemberService memberService;
+    @Autowired
+    MemberService memberService;
 
-	@Autowired
-	MemberRepository members;
+    @Autowired
+    MemberRepository members;
 
-	@Test
-	void serverSeesFixture() throws Exception {
-		String before = Http.count(port);
-		memberService.join("h4@x", "준비 데이터"); // 테스트 트랜잭션 안에서 넣는다
-		String after = Http.count(port);
-		Report.note("서버 응답: 넣기 전 " + before + " · 넣은 뒤 " + after);
-		Report.note("테스트 안에서 센 회원 행: " + members.count());
-		assertThat(after).isNotEqualTo(before);
-	}
+    @Test
+    void serverSeesFixture() throws Exception {
+        String before = Http.count(port);
+        memberService.join("h4@x", "준비 데이터"); // 테스트 트랜잭션 안에서 넣는다
+        String after = Http.count(port);
+        Report.note("서버 응답: 넣기 전 " + before + " · 넣은 뒤 " + after);
+        Report.note("테스트 안에서 센 회원 행: " + members.count());
+        assertThat(after).isNotEqualTo(before);
+    }
 }

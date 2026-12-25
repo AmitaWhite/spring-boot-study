@@ -26,8 +26,7 @@ public class Coupon {
 
     private String name;
 
-    protected Coupon() {
-    }
+    protected Coupon() {}
 
     public Coupon(Customer customer, String name) {
         this.customer = customer;

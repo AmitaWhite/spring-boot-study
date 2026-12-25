@@ -11,8 +11,7 @@ import org.springframework.context.ApplicationContext;
 /** catch — 바깥이 상품 저장 실패를 잡고 계속한다. 안쪽에 @Transactional 이 있나 없나 */
 public final class CatchLab {
 
-    private CatchLab() {
-    }
+    private CatchLab() {}
 
     public static void run(ApplicationContext ctx) {
         CatchingFacade f = ctx.getBean(CatchingFacade.class);

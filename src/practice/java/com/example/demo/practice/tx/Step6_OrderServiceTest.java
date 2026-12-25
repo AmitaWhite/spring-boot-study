@@ -18,11 +18,20 @@ import org.springframework.boot.test.context.SpringBootTest;
 @SpringBootTest
 class Step6_OrderServiceTest {
 
-    @Autowired OrderService orderService;
-    @Autowired StockRepository stocks;
-    @Autowired OrderHistoryRepository histories;
-    @Autowired PaymentClient payment;
-    @Autowired MailSender mail;
+    @Autowired
+    OrderService orderService;
+
+    @Autowired
+    StockRepository stocks;
+
+    @Autowired
+    OrderHistoryRepository histories;
+
+    @Autowired
+    PaymentClient payment;
+
+    @Autowired
+    MailSender mail;
 
     void 재고(int quantity) {
         stocks.save(new Stock(1L, quantity));

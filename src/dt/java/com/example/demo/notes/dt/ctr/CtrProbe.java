@@ -12,8 +12,7 @@ import java.util.TimeZone;
  */
 public final class CtrProbe {
 
-    private CtrProbe() {
-    }
+    private CtrProbe() {}
 
     public static void main(String[] args) {
         System.out.println(System.getProperty("os.name") + " · " + System.getProperty("java.vm.vendor") + " "

@@ -5,8 +5,7 @@ import org.springframework.context.ApplicationContext;
 /** 6절 — 메일은 커밋보다 먼저 나가나, 뒤에 나가나. */
 final class OrderLab {
 
-    private OrderLab() {
-    }
+    private OrderLab() {}
 
     static void run(Lab lab, ApplicationContext ctx) {
         OrderService svc = ctx.getBean(OrderService.class);
@@ -33,16 +32,14 @@ final class OrderLab {
             } catch (IllegalStateException e) {
                 System.out.println("    호출한 쪽이 받은 예외: " + e.getMessage());
             }
-            System.out.printf("    → DB의 주문 %d건 · 나간 메일 %d통%n%n",
-                    lab.count(), mail.sent.get() - mailsBefore);
+            System.out.printf("    → DB의 주문 %d건 · 나간 메일 %d통%n%n", lab.count(), mail.sent.get() - mailsBefore);
         }
 
         lab.truncate();
         int mailsBefore = mail.sent.get();
         System.out.println("  (다) 트랜잭션 없이 이벤트 발행 — @TransactionalEventListener 는?");
         svc.placeNoTx("A-100");
-        System.out.printf("    → DB의 주문 %d건 · 나간 메일 %d통%n%n",
-                lab.count(), mail.sent.get() - mailsBefore);
+        System.out.printf("    → DB의 주문 %d건 · 나간 메일 %d통%n%n", lab.count(), mail.sent.get() - mailsBefore);
 
         lab.truncate();
         mailsBefore = mail.sent.get();
@@ -53,18 +50,19 @@ final class OrderLab {
         } catch (RuntimeException e) {
             System.out.println("    호출한 쪽이 받은 예외: " + e.getMessage());
         }
-        System.out.printf("    → DB의 주문 %d건 · 나간 메일 %d통%n%n",
-                lab.count(), mail.sent.get() - mailsBefore);
+        System.out.printf("    → DB의 주문 %d건 · 나간 메일 %d통%n%n", lab.count(), mail.sent.get() - mailsBefore);
 
         for (boolean newTx : new boolean[] {false, true}) {
             lab.truncate();
             lab.jdbc.execute("TRUNCATE TABLE mail_log");
-            System.out.println(newTx
-                    ? "  (마) 커밋 뒤 리스너가 REQUIRES_NEW 로 mail_log 에 INSERT"
-                    : "  (라) 커밋 뒤 리스너가 그냥 mail_log 에 INSERT");
+            System.out.println(
+                    newTx
+                            ? "  (마) 커밋 뒤 리스너가 REQUIRES_NEW 로 mail_log 에 INSERT"
+                            : "  (라) 커밋 뒤 리스너가 그냥 mail_log 에 INSERT");
             svc.placeAndLog("A-100", newTx);
-            System.out.printf("    → DB의 주문 %d건 · mail_log %d건%n%n", lab.count(),
-                    lab.jdbc.queryForObject("SELECT COUNT(*) FROM mail_log", Integer.class));
+            System.out.printf(
+                    "    → DB의 주문 %d건 · mail_log %d건%n%n",
+                    lab.count(), lab.jdbc.queryForObject("SELECT COUNT(*) FROM mail_log", Integer.class));
         }
     }
 }

@@ -17,11 +17,14 @@ import org.hibernate.proxy.HibernateProxy;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @ToString(onlyExplicitlyIncluded = true)
 public class Book {
-    @Id @GeneratedValue
+    @Id
+    @GeneratedValue
     @ToString.Include
     private Long id;
+
     @ToString.Include
     private String title;
+
     @ManyToOne(fetch = FetchType.LAZY)
     private Shelf shelf;
 
@@ -37,18 +40,16 @@ public class Book {
         if (o == null) return false;
         if (realClass(this) != realClass(o)) return false;
         Book other = (Book) o;
-        return getId() != null && getId().equals(other.getId());   // id 가 없으면 '다르다'
+        return getId() != null && getId().equals(other.getId()); // id 가 없으면 '다르다'
     }
 
     @Override
     public final int hashCode() {
-        return realClass(this).hashCode();   // persist 전후로 안 바뀐다
+        return realClass(this).hashCode(); // persist 전후로 안 바뀐다
     }
 
     /** 프록시면 프록시가 대신하는 엔티티 클래스. 초기화하지 않는다. */
     static Class<?> realClass(Object o) {
-        return o instanceof HibernateProxy p
-                ? p.getHibernateLazyInitializer().getPersistentClass()
-                : o.getClass();
+        return o instanceof HibernateProxy p ? p.getHibernateLazyInitializer().getPersistentClass() : o.getClass();
     }
 }

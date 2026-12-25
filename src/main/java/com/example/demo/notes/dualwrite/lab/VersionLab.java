@@ -1,16 +1,14 @@
 package com.example.demo.notes.dualwrite.lab;
 
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
-
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
-
-import jakarta.persistence.EntityManager;
-import jakarta.persistence.PersistenceContext;
 
 /**
  * version — 두 사람이 같은 상품을 고치면 (HTTP 요청 두 번 사이의 갱신 분실).
@@ -30,11 +28,11 @@ public class VersionLab {
     private static final String B_NAME = "원두 1kg (에티오피아)";
 
     /** 화면(폼)이 들고 있다가 저장할 때 보내는 값. */
-    record Form(String name, int price, Long version) {
-    }
+    record Form(String name, int price, Long version) {}
 
     @PersistenceContext
     private EntityManager em;
+
     private final TransactionTemplate tx;
 
     public VersionLab(TransactionTemplate tx) {
@@ -43,8 +41,7 @@ public class VersionLab {
 
     public void run() throws Exception {
         System.out.println("\n== version — 두 관리자가 같은 상품 화면을 열고 고치면");
-        System.out.printf("   처음: \"%s\" · %,d원. A 는 가격을 %,d 으로, B 는 이름을 바꾼다%n", OLD_NAME, OLD_PRICE,
-                A_PRICE);
+        System.out.printf("   처음: \"%s\" · %,d원. A 는 가격을 %,d 으로, B 는 이름을 바꾼다%n", OLD_NAME, OLD_PRICE, A_PRICE);
         System.out.println("   순서: A 열기 → B 열기 → A 저장 → B 저장 (B 의 폼에는 옛 가격이 들어 있다)");
         System.out.println("  저장 방식                              B 응답   최종 가격   버전   A 의 변경");
 
@@ -133,14 +130,18 @@ public class VersionLab {
         Form a = open(false);
         Form b = open(false);
         // 바뀐 필드만 담아 보낸다 — null 이면 그대로 둔다
-        save(f -> {
-            em.find(Product.class, ID).setPrice(f.price());
-            return "200";
-        }, new Form(null, A_PRICE, a.version()));
-        String bCode = save(f -> {
-            em.find(Product.class, ID).setName(f.name());
-            return "200";
-        }, new Form(B_NAME, 0, b.version()));
+        save(
+                f -> {
+                    em.find(Product.class, ID).setPrice(f.price());
+                    return "200";
+                },
+                new Form(null, A_PRICE, a.version()));
+        String bCode = save(
+                f -> {
+                    em.find(Product.class, ID).setName(f.name());
+                    return "200";
+                },
+                new Form(B_NAME, 0, b.version()));
         print("⑤ 바꾼 필드만 보내기 (PATCH)", bCode, false);
     }
 
@@ -150,25 +151,30 @@ public class VersionLab {
         CountDownLatch aCommitted = new CountDownLatch(1);
         AtomicReference<String> bCode = new AtomicReference<>();
         Thread a = Thread.ofPlatform().start(() -> {
-            save(f -> {
-                Product p = em.find(Product.class, ID);
-                await(bothRead);
-                p.setPrice(A_PRICE);
-                return "200";
-            }, null);
+            save(
+                    f -> {
+                        Product p = em.find(Product.class, ID);
+                        await(bothRead);
+                        p.setPrice(A_PRICE);
+                        return "200";
+                    },
+                    null);
             aCommitted.countDown();
         });
-        Thread b = Thread.ofPlatform().start(() -> bCode.set(save(f -> {
-            Product p = em.find(Product.class, ID);
-            await(bothRead);
-            try {
-                aCommitted.await(); // A 가 커밋한 뒤에 B 가 쓴다
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            }
-            p.setName(B_NAME);
-            return "200";
-        }, null)));
+        Thread b = Thread.ofPlatform()
+                .start(() -> bCode.set(save(
+                        f -> {
+                            Product p = em.find(Product.class, ID);
+                            await(bothRead);
+                            try {
+                                aCommitted.await(); // A 가 커밋한 뒤에 B 가 쓴다
+                            } catch (InterruptedException e) {
+                                Thread.currentThread().interrupt();
+                            }
+                            p.setName(B_NAME);
+                            return "200";
+                        },
+                        null)));
         a.join();
         b.join();
         print("⑥ ② 와 같은 코드, 트랜잭션이 겹칠 때", bCode.get(), false);
@@ -178,10 +184,10 @@ public class VersionLab {
         Object[] r = tx.execute(s -> {
             if (plain) {
                 PlainProduct p = em.find(PlainProduct.class, ID);
-                return new Object[] { p.getPrice(), "-" };
+                return new Object[] {p.getPrice(), "-"};
             }
             Product p = em.find(Product.class, ID);
-            return new Object[] { p.getPrice(), String.valueOf(p.getVersion()) };
+            return new Object[] {p.getPrice(), String.valueOf(p.getVersion())};
         });
         int price = (int) r[0];
         String kept = price == A_PRICE ? "남음" : "사라짐";

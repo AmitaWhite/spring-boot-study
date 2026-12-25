@@ -1,10 +1,12 @@
 package com.example.demo.notes.writepath.lab.jpa;
 
+import com.example.demo.notes.writepath.common.Ids;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.EntityManagerFactory;
 import java.nio.ByteBuffer;
 import java.util.Random;
 import java.util.UUID;
 import java.util.function.Supplier;
-
 import org.hibernate.SessionFactory;
 import org.hibernate.stat.Statistics;
 import org.springframework.context.annotation.Profile;
@@ -12,11 +14,6 @@ import org.springframework.data.jpa.repository.support.SimpleJpaRepository;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
-
-import com.example.demo.notes.writepath.common.Ids;
-
-import jakarta.persistence.EntityManager;
-import jakarta.persistence.EntityManagerFactory;
 
 /**
  * 같은 행 n 개를 Spring Data 의 save() 로 저장한다. 50개마다 flush · clear, 1,000개마다 커밋.
@@ -26,8 +23,7 @@ import jakarta.persistence.EntityManagerFactory;
 @Profile("writepath")
 public class JpaBench {
 
-    public record Result(double sec, long jdbcStatements, long comInsert, long comSelect) {
-    }
+    public record Result(double sec, long jdbcStatements, long comInsert, long comSelect) {}
 
     private final EntityManagerFactory emf;
     private final EntityManager em;
@@ -62,8 +58,8 @@ public class JpaBench {
             });
         }
         double sec = (System.nanoTime() - t0) / 1e9;
-        return new Result(sec, stats.getPrepareStatementCount(), status("Com_insert") - ins0,
-                status("Com_select") - sel0);
+        return new Result(
+                sec, stats.getPrepareStatementCount(), status("Com_insert") - ins0, status("Com_select") - sel0);
     }
 
     long status(String name) {
@@ -71,8 +67,11 @@ public class JpaBench {
     }
 
     public String columnType(String table) {
-        return jdbc.queryForObject("SELECT COLUMN_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = 'wp'"
-                + " AND TABLE_NAME = ? AND COLUMN_NAME = 'id'", String.class, table);
+        return jdbc.queryForObject(
+                "SELECT COLUMN_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = 'wp'"
+                        + " AND TABLE_NAME = ? AND COLUMN_NAME = 'id'",
+                String.class,
+                table);
     }
 
     public long count(String table) {

@@ -10,8 +10,7 @@ import java.util.concurrent.TimeUnit;
 /** 메트릭 한 번 기록의 비용 (E4). 레지스트리는 운영에서 흔한 Prometheus 로 통일한다. */
 final class MetricConds {
 
-    private MetricConds() {
-    }
+    private MetricConds() {}
 
     static final String NAME = "http.server.requests";
 
@@ -66,14 +65,18 @@ final class MetricConds {
                     return base(i);
                 };
             case "timer-hist": {
-                Timer tm = Timer.builder(NAME).tags(t).publishPercentileHistogram().register(reg);
+                Timer tm =
+                        Timer.builder(NAME).tags(t).publishPercentileHistogram().register(reg);
                 return i -> {
                     tm.record(nanos(i), TimeUnit.NANOSECONDS);
                     return base(i);
                 };
             }
             case "timer-pct": {
-                Timer tm = Timer.builder(NAME).tags(t).publishPercentiles(0.5, 0.99).register(reg);
+                Timer tm = Timer.builder(NAME)
+                        .tags(t)
+                        .publishPercentiles(0.5, 0.99)
+                        .register(reg);
                 return i -> {
                     tm.record(nanos(i), TimeUnit.NANOSECONDS);
                     return base(i);

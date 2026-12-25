@@ -16,12 +16,10 @@ import org.springframework.context.ApplicationContext;
  */
 public final class SignalsLab {
 
-    private SignalsLab() {
-    }
+    private SignalsLab() {}
 
     /** 실패 하나: 이름, 실패 씨앗, 주문서 */
-    record Case(String name, String where, String seed, Order order) {
-    }
+    record Case(String name, String where, String seed, Order order) {}
 
     static final List<String> DUP3 = List.of("A", "B", "A");
 
@@ -29,18 +27,13 @@ public final class SignalsLab {
         Order n = Order.normal(1);
         return List.of(
                 new Case("대조군 (실패 없음)", "-", null, n),
-                new Case("① 그대로 던짐", "주문 중복 키",
-                        "INSERT INTO orders VALUES (1, 'seed')", n),
-                new Case("② throws Exception", "배송지 중복 키",
-                        "INSERT INTO delivery VALUES (1, 'seed')", n),
+                new Case("① 그대로 던짐", "주문 중복 키", "INSERT INTO orders VALUES (1, 'seed')", n),
+                new Case("② throws Exception", "배송지 중복 키", "INSERT INTO delivery VALUES (1, 'seed')", n),
                 new Case("③ throws Exception", "배송지 빈 값(체크 예외)", null, n.withAddr("")),
-                new Case("④ catch → false", "포인트 중복 키",
-                        "INSERT INTO point_log VALUES (1, 0)", n),
+                new Case("④ catch → false", "포인트 중복 키", "INSERT INTO point_log VALUES (1, 0)", n),
                 new Case("⑤ 반환값 == 0", "없는 쿠폰", null, n.withCoupon("NOPE")),
-                new Case("⑥ 반복문 안 catch", "상품 3번째 중복", null,
-                        n.withSkus(DUP3).withItemStyle(ItemStyle.CATCH_EACH)),
-                new Case("⑦ 반복문 밖 catch", "상품 3번째 중복", null,
-                        n.withSkus(DUP3).withItemStyle(ItemStyle.CATCH_ALL)));
+                new Case("⑥ 반복문 안 catch", "상품 3번째 중복", null, n.withSkus(DUP3).withItemStyle(ItemStyle.CATCH_EACH)),
+                new Case("⑦ 반복문 밖 catch", "상품 3번째 중복", null, n.withSkus(DUP3).withItemStyle(ItemStyle.CATCH_ALL)));
     }
 
     public static void signals(ApplicationContext ctx) {
@@ -70,8 +63,8 @@ public final class SignalsLab {
 
         System.out.println();
         System.out.println("## 상품 서비스가 실패를 안 잡을 때 — require 의 두 버전");
-        Case dup = new Case("⑧ 상품 안 잡음", "상품 3번째 중복", null,
-                Order.normal(1).withSkus(DUP3).withItemStyle(ItemStyle.NO_CATCH));
+        Case dup = new Case(
+                "⑧ 상품 안 잡음", "상품 3번째 중복", null, Order.normal(1).withSkus(DUP3).withItemStyle(ItemStyle.NO_CATCH));
         System.out.println("   (V1) require(\"상품\", items.saveAll(…))  — 값을 받는다");
         row(db, dup, o -> Out.result(() -> facade.placeOrderV1(o)), false);
         System.out.println("   (V2) require(\"상품\", () -> items.saveAll(…))  — 람다를 받는다");
@@ -100,8 +93,8 @@ public final class SignalsLab {
         Map<String, Integer> after = db.counts();
         String flag = OrderFacade.lastRollbackOnly == null ? "-" : OrderFacade.lastRollbackOnly.toString();
         if (showFlag) {
-            System.out.println("      새 행 " + Db.diff(before, after)
-                    + "   rollback-only=" + flag + "   호출자: " + result);
+            System.out.println(
+                    "      새 행 " + Db.diff(before, after) + "   rollback-only=" + flag + "   호출자: " + result);
         } else {
             System.out.println("      새 행 " + Db.diff(before, after));
             System.out.println("      호출자: " + result);

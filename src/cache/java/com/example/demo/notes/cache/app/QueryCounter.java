@@ -4,7 +4,6 @@ import java.util.Map;
 import java.util.Properties;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
-
 import org.apache.ibatis.cache.CacheKey;
 import org.apache.ibatis.executor.Executor;
 import org.apache.ibatis.mapping.BoundSql;
@@ -24,13 +23,26 @@ import org.apache.ibatis.session.RowBounds;
  * (StatementHandler.query 를 가로챔).
  */
 @Intercepts({
-        @Signature(type = Executor.class, method = "query",
-                args = { MappedStatement.class, Object.class, RowBounds.class, ResultHandler.class }),
-        @Signature(type = Executor.class, method = "query",
-                args = { MappedStatement.class, Object.class, RowBounds.class, ResultHandler.class, CacheKey.class,
-                        BoundSql.class }),
-        @Signature(type = org.apache.ibatis.executor.statement.StatementHandler.class, method = "query",
-                args = { java.sql.Statement.class, ResultHandler.class }) })
+    @Signature(
+            type = Executor.class,
+            method = "query",
+            args = {MappedStatement.class, Object.class, RowBounds.class, ResultHandler.class}),
+    @Signature(
+            type = Executor.class,
+            method = "query",
+            args = {
+                MappedStatement.class,
+                Object.class,
+                RowBounds.class,
+                ResultHandler.class,
+                CacheKey.class,
+                BoundSql.class
+            }),
+    @Signature(
+            type = org.apache.ibatis.executor.statement.StatementHandler.class,
+            method = "query",
+            args = {java.sql.Statement.class, ResultHandler.class})
+})
 public class QueryCounter implements Interceptor {
 
     /** 매퍼 호출 수(1차 캐시 적중 포함). */
@@ -39,6 +51,7 @@ public class QueryCounter implements Interceptor {
     public final AtomicLong db = new AtomicLong();
     /** 지금 DB 에서 실행 중인 조회 수와 그 최대값. */
     public final AtomicLong inDb = new AtomicLong();
+
     public final AtomicLong maxInDb = new AtomicLong();
     public final Map<String, AtomicLong> byStatement = new ConcurrentHashMap<>();
 
@@ -47,7 +60,8 @@ public class QueryCounter implements Interceptor {
         if (inv.getTarget() instanceof Executor) {
             calls.incrementAndGet();
             MappedStatement ms = (MappedStatement) inv.getArgs()[0];
-            byStatement.computeIfAbsent(ms.getId().substring(ms.getId().lastIndexOf('.') + 1), k -> new AtomicLong())
+            byStatement
+                    .computeIfAbsent(ms.getId().substring(ms.getId().lastIndexOf('.') + 1), k -> new AtomicLong())
                     .incrementAndGet();
             return inv.proceed();
         }
@@ -69,6 +83,5 @@ public class QueryCounter implements Interceptor {
     }
 
     @Override
-    public void setProperties(Properties properties) {
-    }
+    public void setProperties(Properties properties) {}
 }

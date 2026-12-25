@@ -14,8 +14,7 @@ import org.springframework.transaction.event.TransactionalEventListener;
 @Profile("tx")
 public class EventLab {
 
-    public record OrderPlaced(String orderNo) {
-    }
+    public record OrderPlaced(String orderNo) {}
 
     private final ApplicationEventPublisher publisher;
 

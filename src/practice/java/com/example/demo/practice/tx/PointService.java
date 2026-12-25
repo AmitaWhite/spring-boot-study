@@ -1,7 +1,7 @@
 package com.example.demo.practice.tx;
 
-import org.springframework.transaction.annotation.Propagation;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /** 5단계 · 장면 5: 안쪽 서비스. 포인트 적립을 기록하고 실패한다. (주어진 것) */

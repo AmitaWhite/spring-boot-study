@@ -20,9 +20,13 @@ class ExampleTest {
     }
 
     @AfterEach
-    void reset() { Seams.reset(); }
+    void reset() {
+        Seams.reset();
+    }
 
-    long calc(Order o) { return Refactors.current().applyAsLong(o); }
+    long calc(Order o) {
+        return Refactors.current().applyAsLong(o);
+    }
 
     @Test
     void 일반_회원_2만원이면_배송비가_붙는다() {

@@ -9,7 +9,7 @@ import java.util.List;
 /** 테스트에서 주문을 짧게 만드는 도우미. 고객 1 = BASIC, 2 = GOLD, 3 = VIP. */
 final class Fixtures {
 
-    static final LocalDate WEEKDAY = LocalDate.of(2026, 12, 23);   // 수요일
+    static final LocalDate WEEKDAY = LocalDate.of(2026, 12, 23); // 수요일
     static final LocalDate SATURDAY = LocalDate.of(2026, 12, 26);
 
     static final long BASIC = 1, GOLD = 2, VIP = 3;

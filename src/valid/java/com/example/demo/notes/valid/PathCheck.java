@@ -8,11 +8,9 @@ import org.springframework.validation.annotation.Validated;
  */
 public final class PathCheck {
 
-    private PathCheck() {
-    }
+    private PathCheck() {}
 
-    public record JoinReq(@Phone String phone) {
-    }
+    public record JoinReq(@Phone String phone) {}
 
     @Validated
     public static class JoinService {

@@ -19,11 +19,14 @@ class ExceptionSpy implements HandlerExceptionResolver, Ordered {
     static final Queue<String> SEEN = new ConcurrentLinkedQueue<>();
 
     @Override
-    public ModelAndView resolveException(HttpServletRequest req, HttpServletResponse res, Object handler, Exception ex) {
+    public ModelAndView resolveException(
+            HttpServletRequest req, HttpServletResponse res, Object handler, Exception ex) {
         SEEN.add(ex.getClass().getSimpleName());
         return null;
     }
 
     @Override
-    public int getOrder() { return Ordered.HIGHEST_PRECEDENCE; }
+    public int getOrder() {
+        return Ordered.HIGHEST_PRECEDENCE;
+    }
 }

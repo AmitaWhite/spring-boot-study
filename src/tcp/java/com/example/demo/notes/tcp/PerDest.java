@@ -12,7 +12,7 @@ public class PerDest {
     public static void main(String[] args) throws Exception {
         int max = args.length > 0 ? Integer.parseInt(args[0]) : 300;
         try (ServerSocket a = new ServerSocket(9090, 4096);
-             ServerSocket b = new ServerSocket(9091, 4096)) {
+                ServerSocket b = new ServerSocket(9091, 4096)) {
             drain(a);
             drain(b);
             for (int port : new int[] {9090, 9091, 9090}) {

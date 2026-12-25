@@ -20,9 +20,9 @@ public class GarbageDemo {
         List<String> kept = new ArrayList<>();
         long t0 = System.nanoTime();
         for (int i = 0; i < 20_000_000; i++) {
-            String s = "order-" + i;               // 매번 새 String 객체 (약 40~50바이트)
+            String s = "order-" + i; // 매번 새 String 객체 (약 40~50바이트)
             if (i % keepEvery == 0) {
-                kept.add(s);                       // 기본: 1만 개 중 1개만 살려 둔다
+                kept.add(s); // 기본: 1만 개 중 1개만 살려 둔다
             }
         }
         long ms = (System.nanoTime() - t0) / 1_000_000;

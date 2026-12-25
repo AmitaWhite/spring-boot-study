@@ -1,5 +1,8 @@
 package com.example.demo.notes.dualwrite.lab;
 
+import com.example.demo.notes.dualwrite.common.BrokerClient;
+import com.example.demo.notes.dualwrite.common.Relay;
+import com.example.demo.notes.dualwrite.common.Schema;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -9,7 +12,6 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
-
 import org.springframework.context.annotation.Profile;
 import org.springframework.core.env.Environment;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -17,10 +19,6 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
-
-import com.example.demo.notes.dualwrite.common.BrokerClient;
-import com.example.demo.notes.dualwrite.common.Relay;
-import com.example.demo.notes.dualwrite.common.Schema;
 
 /**
  * deadlock — FOR UPDATE 릴레이 워커끼리의 데드락이 어디서 오는지 조건을 하나씩 바꿔 본다 (concept 4-4절).
@@ -53,14 +51,15 @@ public class DeadlockLab {
         this.env = env;
     }
 
-    record Run(long ms, long dup, int deadlock, int timeout, int other, int failedAfterSend) {
-    }
+    record Run(long ms, long dup, int deadlock, int timeout, int other, int failedAfterSend) {}
 
     public void run(FakeBroker broker) throws Exception {
         broker.setDelayMs(1);
         BrokerClient client = new BrokerClient(broker.port());
         List<String> variants = list("dw.deadlock.variants", "base,fresh,rc,noindex");
-        List<Integer> workers = list("dw.deadlock.workers", "4,8").stream().map(Integer::parseInt).toList();
+        List<Integer> workers = list("dw.deadlock.workers", "4,8").stream()
+                .map(Integer::parseInt)
+                .toList();
         int reps = Integer.parseInt(env.getProperty("dw.deadlock.reps", "3"));
 
         System.out.println("\n== deadlock — FOR UPDATE 릴레이의 데드락은 어디서 오나");
@@ -93,8 +92,16 @@ public class DeadlockLab {
                     int to = runs.stream().mapToInt(Run::timeout).sum();
                     int other = runs.stream().mapToInt(Run::other).sum();
                     int after = runs.stream().mapToInt(Run::failedAfterSend).sum();
-                    System.out.printf("  %s%4d %8dms %6d %7d %10d %8d%s%n", Text.pad(label(v), 24), w,
-                            ms[ms.length / 2], dup, dl, to, after, other > 0 ? "  기타 " + other : "");
+                    System.out.printf(
+                            "  %s%4d %8dms %6d %7d %10d %8d%s%n",
+                            Text.pad(label(v), 24),
+                            w,
+                            ms[ms.length / 2],
+                            dup,
+                            dl,
+                            to,
+                            after,
+                            other > 0 ? "  기타 " + other : "");
                 }
             } finally {
                 if (v.equals("noindex")) {
@@ -163,7 +170,7 @@ public class DeadlockLab {
         Schema.truncate(jdbc, "outbox");
         List<Object[]> rows = new ArrayList<>();
         for (int i = 1; i <= ROWS; i++) {
-            rows.add(new Object[] { (long) i, String.valueOf(i) });
+            rows.add(new Object[] {(long) i, String.valueOf(i)});
         }
         jdbc.batchUpdate("INSERT INTO outbox (aggregate_id, payload, status) VALUES (?, ?, 'NEW')", rows);
     }
@@ -187,7 +194,9 @@ public class DeadlockLab {
     }
 
     private List<String> list(String key, String def) {
-        return Arrays.stream(env.getProperty(key, def).split(",")).map(String::strip).toList();
+        return Arrays.stream(env.getProperty(key, def).split(","))
+                .map(String::strip)
+                .toList();
     }
 
     private static String label(String v) {

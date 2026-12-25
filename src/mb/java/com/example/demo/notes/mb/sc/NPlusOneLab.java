@@ -1,11 +1,5 @@
 package com.example.demo.notes.mb.sc;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.util.function.Supplier;
-
-import org.springframework.context.ConfigurableApplicationContext;
-
 import com.example.demo.notes.mb.app.MbApp;
 import com.example.demo.notes.mb.app.Order;
 import com.example.demo.notes.mb.app.OrderMapper;
@@ -13,6 +7,10 @@ import com.example.demo.notes.mb.app.OrderService;
 import com.example.demo.notes.mb.common.Box;
 import com.example.demo.notes.mb.common.Counter;
 import com.example.demo.notes.mb.common.Text;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Supplier;
+import org.springframework.context.ConfigurableApplicationContext;
 
 /**
  * 4절: 주문 100개 + 주문마다 상품 3개. 중첩 select · 조인 · lazy 가 select 를 몇 번 보내나.
@@ -20,11 +18,12 @@ import com.example.demo.notes.mb.common.Text;
  */
 public final class NPlusOneLab {
 
-    private NPlusOneLab() {
-    }
+    private NPlusOneLab() {}
 
     static void seed() {
-        Box.exec("DROP TABLE IF EXISTS order_item", "DROP TABLE IF EXISTS orders",
+        Box.exec(
+                "DROP TABLE IF EXISTS order_item",
+                "DROP TABLE IF EXISTS orders",
                 "CREATE TABLE orders (id BIGINT PRIMARY KEY, customer VARCHAR(30) NOT NULL)",
                 "CREATE TABLE order_item (id BIGINT PRIMARY KEY AUTO_INCREMENT, order_id BIGINT NOT NULL, "
                         + "product VARCHAR(30) NOT NULL, qty INT NOT NULL, KEY idx_order (order_id))",
@@ -35,14 +34,14 @@ public final class NPlusOneLab {
                         + "CROSS JOIN (SELECT 1 k UNION ALL SELECT 2 UNION ALL SELECT 3) k ORDER BY o.id, k.k");
     }
 
-    record Case(String name, Supplier<String> call) {
-    }
+    record Case(String name, Supplier<String> call) {}
 
     public static void run(int reps) {
         seed();
         System.out.println("# orders 100행, order_item 300행(주문마다 3개)");
         System.out.println("# 경우마다 예열 1회 뒤 " + reps + "회. select = Com_select 증가분");
-        try (Counter cnt = new Counter(); ConfigurableApplicationContext ctx = MbApp.start(null)) {
+        try (Counter cnt = new Counter();
+                ConfigurableApplicationContext ctx = MbApp.start(null)) {
             OrderService s = ctx.getBean(OrderService.class);
             List<Case> cases = List.of(
                     new Case("(0) 빈 트랜잭션(기준)", () -> s.read(m -> List.of(), l -> "-")),
@@ -55,8 +54,7 @@ public final class NPlusOneLab {
                     new Case("(7) lazy, 트랜잭션 밖", () -> summary(s.readOnly(OrderMapper::findAllLazy))),
                     new Case("(8) 조인+LIMIT 10", () -> s.read(m -> m.findPageJoin(10), NPlusOneLab::summary)));
             System.out.println();
-            System.out.println(Text.l("경우", 24) + Text.l("결과", 22) + Text.r("select", 7) + "  ms (" + reps
-                    + "회)");
+            System.out.println(Text.l("경우", 24) + Text.l("결과", 22) + Text.r("select", 7) + "  ms (" + reps + "회)");
             for (Case c : cases) {
                 String result = null;
                 List<Long> sel = new ArrayList<>();
@@ -78,7 +76,10 @@ public final class NPlusOneLab {
                 }
                 StringBuilder msText = new StringBuilder();
                 for (long t : ms) {
-                    msText.append(msText.isEmpty() ? "" : " · ").append(t / 10).append('.').append(t % 10);
+                    msText.append(msText.isEmpty() ? "" : " · ")
+                            .append(t / 10)
+                            .append('.')
+                            .append(t % 10);
                 }
                 String selText = sel.stream().distinct().count() == 1 ? String.valueOf(sel.get(0)) : sel.toString();
                 System.out.println(Text.l(c.name(), 24) + Text.l(result, 22) + Text.r(selText, 7) + "  " + msText);
@@ -98,7 +99,9 @@ public final class NPlusOneLab {
 
     /** 주문의 id · customer 만 쓴다 (상품은 안 건드림) */
     static String listOnly(List<Order> l) {
-        long n = l.stream().filter(o -> o.getId() != null && o.getCustomer() != null).count();
+        long n = l.stream()
+                .filter(o -> o.getId() != null && o.getCustomer() != null)
+                .count();
         return "주문 " + n;
     }
 

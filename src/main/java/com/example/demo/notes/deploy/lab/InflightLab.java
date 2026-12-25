@@ -1,5 +1,10 @@
 package com.example.demo.notes.deploy.lab;
 
+import com.example.demo.notes.deploy.common.Opt;
+import com.example.demo.notes.deploy.common.Proc;
+import com.example.demo.notes.deploy.common.Raw;
+import com.example.demo.notes.deploy.common.Res;
+import com.example.demo.notes.deploy.common.Text;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
@@ -7,12 +12,6 @@ import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
-
-import com.example.demo.notes.deploy.common.Opt;
-import com.example.demo.notes.deploy.common.Proc;
-import com.example.demo.notes.deploy.common.Raw;
-import com.example.demo.notes.deploy.common.Res;
-import com.example.demo.notes.deploy.common.Text;
 
 /**
  * A1. SIGTERM 순간 처리 중인 요청은?
@@ -22,24 +21,21 @@ import com.example.demo.notes.deploy.common.Text;
  */
 public final class InflightLab {
 
-    private InflightLab() {
-    }
+    private InflightLab() {}
 
-    record Cond(String name, String ko, List<String> args) {
-    }
+    record Cond(String name, String ko, List<String> args) {}
 
     static final List<Cond> CONDS = List.of(
             new Cond("graceful", "graceful (기본)", List.of()),
             new Cond("immediate", "immediate", List.of("--server.shutdown=immediate")),
-            new Cond("graceful-2s", "graceful, 단계 제한 2초",
-                    List.of("--spring.lifecycle.timeout-per-shutdown-phase=2s")));
+            new Cond("graceful-2s", "graceful, 단계 제한 2초", List.of("--spring.lifecycle.timeout-per-shutdown-phase=2s")));
 
     public static void run(Opt opt) throws Exception {
         int reps = opt.i("reps", 3);
         int each = opt.i("each", 10);
         long ms = opt.i("ms", 10000);
-        System.out.println("A1. 처리 중 요청 — " + ms / 1000 + "초짜리 GET " + each + "개 + 트랜잭션 POST "
-                + each + "개, 시작 1초 뒤 SIGTERM");
+        System.out.println(
+                "A1. 처리 중 요청 — " + ms / 1000 + "초짜리 GET " + each + "개 + 트랜잭션 POST " + each + "개, 시작 1초 뒤 SIGTERM");
         System.out.println();
         System.out.println("조건 · 회차      GET 성공  TX 성공  TX 행  서버 완료  소켓 닫힘  끝나기  코드");
         String cause = null;
@@ -73,10 +69,18 @@ public final class InflightLab {
         System.out.println("코드 143 = SIGTERM 을 받고 정상 종료(128+15).");
     }
 
-    record Row(int getOk, int txOk, int txRows, int slowDone, int txDone, double closedSec, double exitSec,
-            int code, String fails,
-            String serverNote, String cause) {
-    }
+    record Row(
+            int getOk,
+            int txOk,
+            int txRows,
+            int slowDone,
+            int txDone,
+            double closedSec,
+            double exitSec,
+            int code,
+            String fails,
+            String serverNote,
+            String cause) {}
 
     static Row once(Cond c, int rep, int each, long ms) throws Exception {
         Target t = Target.start("a1-" + c.name + "-" + rep, c.args);
@@ -127,9 +131,18 @@ public final class InflightLab {
             StringBuilder fs = new StringBuilder();
             fails.forEach((k, v) -> fs.append(k.ko).append(' ').append(v).append("  "));
             String note = summarize(t.proc);
-            return new Row(getOk, txOk, t.rows("tx_rows"), t.proc.count("handler-done slow"),
-                    t.proc.count("handler-done tx"), closedSec, exitSec, code, fs.isEmpty() ? "없음" : fs.toString().trim(),
-                    note, firstCause(t.proc));
+            return new Row(
+                    getOk,
+                    txOk,
+                    t.rows("tx_rows"),
+                    t.proc.count("handler-done slow"),
+                    t.proc.count("handler-done tx"),
+                    closedSec,
+                    exitSec,
+                    code,
+                    fs.isEmpty() ? "없음" : fs.toString().trim(),
+                    note,
+                    firstCause(t.proc));
         }
     }
 

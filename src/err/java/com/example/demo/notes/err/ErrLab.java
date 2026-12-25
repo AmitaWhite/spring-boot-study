@@ -43,7 +43,8 @@ public final class ErrLab {
 
     static String base;
     static final List<String> EXTRA = new ArrayList<>();
-    static final HttpClient client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build();
+    static final HttpClient client =
+            HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build();
     static final String BROKEN_JSON = "{\"name\":\"A\",\"qty\":";
     static final String BAD_MEMBER = "{\"name\":\"\",\"email\":\"not-an-email\",\"age\":0}";
 
@@ -51,7 +52,7 @@ public final class ErrLab {
         String scenario = "basic";
         for (String a : args) {
             if (a.startsWith("--err.scenario=")) scenario = a.substring("--err.scenario=".length());
-            else if (a.startsWith("--")) EXTRA.add(a.substring(2));   // 그 밖의 --이름=값 은 앱 설정으로
+            else if (a.startsWith("--")) EXTRA.add(a.substring(2)); // 그 밖의 --이름=값 은 앱 설정으로
         }
         switch (scenario) {
             case "basic" -> basic();
@@ -66,7 +67,9 @@ public final class ErrLab {
             case "sec" -> sec();
             case "tx" -> tx();
             case "log" -> log();
-            default -> System.out.println("basic | mock | valid | advice | handler | problem | order | outside | async | tx | log | sec");
+            default ->
+                System.out.println(
+                        "basic | mock | valid | advice | handler | problem | order | outside | async | tx | log | sec");
         }
         System.exit(0);
     }
@@ -76,11 +79,14 @@ public final class ErrLab {
     static void basic() throws Exception {
         try (var ctx = start(new String[0])) {
             var e = ctx.getBean(ServerProperties.class).getError();
-            System.out.printf("server.error.include-message=%s · include-stacktrace=%s%n",
+            System.out.printf(
+                    "server.error.include-message=%s · include-stacktrace=%s%n",
                     e.getIncludeMessage(), e.getIncludeStacktrace());
-            System.out.printf("server.error.include-binding-errors=%s · include-exception=%s%n",
+            System.out.printf(
+                    "server.error.include-binding-errors=%s · include-exception=%s%n",
                     e.getIncludeBindingErrors(), e.isIncludeException());
-            System.out.printf("server.error.whitelabel.enabled=%s%n%n", e.getWhitelabel().isEnabled());
+            System.out.printf(
+                    "server.error.whitelabel.enabled=%s%n%n", e.getWhitelabel().isEnabled());
             show(get("/boom"));
             show(get("/bad"));
             show(get("/sql"));
@@ -96,10 +102,14 @@ public final class ErrLab {
 
     static void mock() throws Exception {
         try (var ctx = start(new String[0])) {
-            MockMvc mvc = MockMvcBuilders.webAppContextSetup((WebApplicationContext) ctx).build();
+            MockMvc mvc = MockMvcBuilders.webAppContextSetup((WebApplicationContext) ctx)
+                    .build();
             for (String path : List.of("/bad", "/nope", "/items/abc")) {
                 show(get(path));
-                mockShow("MockMvc GET " + path, mvc, MockMvcRequestBuilders.get(path).accept(MediaType.APPLICATION_JSON));
+                mockShow(
+                        "MockMvc GET " + path,
+                        mvc,
+                        MockMvcRequestBuilders.get(path).accept(MediaType.APPLICATION_JSON));
             }
         }
     }
@@ -112,10 +122,16 @@ public final class ErrLab {
             System.out.printf("  → %d %s%n", res.getStatus(), String.valueOf(res.getContentType()));
             String body = res.getContentAsString();
             System.out.println(wrap("  본문: " + (body.isEmpty() ? "(비어 있음)" : clip(body)), "        "));
-            System.out.println(wrap("  errorMessage: " + res.getErrorMessage()
-                    + " · resolvedException: " + (r.getResolvedException() == null ? "없음" : r.getResolvedException().getClass().getSimpleName()), "    "));
+            System.out.println(wrap(
+                    "  errorMessage: " + res.getErrorMessage() + " · resolvedException: "
+                            + (r.getResolvedException() == null
+                                    ? "없음"
+                                    : r.getResolvedException().getClass().getSimpleName()),
+                    "    "));
         } catch (Exception ex) {
-            System.out.println(wrap("  perform 이 예외를 던졌다: " + ex.getClass().getSimpleName() + ": " + firstLine(ex.getMessage()), "    "));
+            System.out.println(wrap(
+                    "  perform 이 예외를 던졌다: " + ex.getClass().getSimpleName() + ": " + firstLine(ex.getMessage()),
+                    "    "));
         }
         logs();
         System.out.println();
@@ -143,7 +159,7 @@ public final class ErrLab {
     // ---- 4절 -----------------------------------------------------------------------
 
     static void advice() throws Exception {
-        try (var ctx = start(new String[]{"naive"})) {
+        try (var ctx = start(new String[] {"naive"})) {
             show(get("/sold-out"));
             show(post("/members", BAD_MEMBER));
             show(get("/bad"));
@@ -156,7 +172,7 @@ public final class ErrLab {
     }
 
     static void handler() throws Exception {
-        try (var ctx = start(new String[]{"handler"})) {
+        try (var ctx = start(new String[] {"handler"})) {
             show(get("/sold-out"));
             show(post("/members", BAD_MEMBER));
             show(get("/v/members/0"));
@@ -192,20 +208,20 @@ public final class ErrLab {
 
     static void order() throws Exception {
         System.out.println("---- (a) advice 하나에 RuntimeException · IllegalArgumentException 처리기 ----");
-        try (var ctx = start(new String[]{"order1"})) {
+        try (var ctx = start(new String[] {"order1"})) {
             show(get("/bad"));
             show(get("/boom"));
         }
         System.out.println("---- (b) advice 둘: RuntimeAdvice 순서 1 · IaeAdvice 순서 2 ----");
-        try (var ctx = start(new String[]{"order2"}, "err.runtime-order=1", "err.iae-order=2")) {
+        try (var ctx = start(new String[] {"order2"}, "err.runtime-order=1", "err.iae-order=2")) {
             show(get("/bad"));
         }
         System.out.println("---- (c) advice 둘: RuntimeAdvice 순서 2 · IaeAdvice 순서 1 ----");
-        try (var ctx = start(new String[]{"order2"}, "err.runtime-order=2", "err.iae-order=1")) {
+        try (var ctx = start(new String[] {"order2"}, "err.runtime-order=2", "err.iae-order=1")) {
             show(get("/bad"));
         }
         System.out.println("---- (d) advice 둘: 순서를 안 정함 ----");
-        try (var ctx = start(new String[]{"order2"})) {
+        try (var ctx = start(new String[] {"order2"})) {
             show(get("/bad"));
         }
     }
@@ -213,14 +229,14 @@ public final class ErrLab {
     // ---- 5절 -----------------------------------------------------------------------
 
     static void outside() throws Exception {
-        try (var ctx = start(new String[]{"handler", "outside"})) {
+        try (var ctx = start(new String[] {"handler", "outside"})) {
             show(get("/filtered/x"));
             show(get("/rows?n=20&failAt=10"));
             raw(get("/rows?n=5000&failAt=4000"));
             raw(get("/flushed"));
             raw(get("/stream"));
             System.out.println("---- 응답 커밋 문턱: 몇 번째 행에서 실패하면 200 이 되나 ----");
-            for (int k : new int[]{290, 291}) {
+            for (int k : new int[] {290, 291}) {
                 var r = send(get("/rows?n=5000&failAt=" + k));
                 System.out.printf("  failAt=%d → %d%n", k, r.statusCode());
             }
@@ -230,7 +246,7 @@ public final class ErrLab {
             System.out.println();
         }
         System.out.println("---- unknown 의 응답 커밋 검사를 끄면 (err.commit-check=off) ----");
-        try (var ctx = start(new String[]{"handler", "outside"}, "err.commit-check=off")) {
+        try (var ctx = start(new String[] {"handler", "outside"}, "err.commit-check=off")) {
             raw(get("/stream"));
         }
     }
@@ -238,7 +254,7 @@ public final class ErrLab {
     // ---- 5-3 -----------------------------------------------------------------------
 
     static void async() throws Exception {
-        try (var ctx = start(new String[]{"handler", "outside"})) {
+        try (var ctx = start(new String[] {"handler", "outside"})) {
             show(get("/async"));
             Thread.sleep(500);
             System.out.println("(0.5초 뒤)");
@@ -253,27 +269,28 @@ public final class ErrLab {
 
     // ---- 4-1 · 5-1: Security 와 함께 ------------------------------------------------
 
-    static final String USER = "Basic " + java.util.Base64.getEncoder().encodeToString("user:pw".getBytes(StandardCharsets.UTF_8));
+    static final String USER =
+            "Basic " + java.util.Base64.getEncoder().encodeToString("user:pw".getBytes(StandardCharsets.UTF_8));
 
     static void sec() throws Exception {
         System.out.println("---- (a) advice 없음 · /error 를 열지 않음 ----");
-        try (var ctx = start(new String[]{"sec", "outside"})) {
+        try (var ctx = start(new String[] {"sec", "outside"})) {
             show(get("/pub/boom"));
             show(get("/pub/boom").header("Authorization", USER));
             show(get("/filtered/x"));
             show(get("/nope"));
         }
         System.out.println("---- (b) advice 없음 · 오류 디스패치만 누구나 (err.error-open=true) ----");
-        try (var ctx = start(new String[]{"sec", "outside"}, "err.error-open=true")) {
+        try (var ctx = start(new String[] {"sec", "outside"}, "err.error-open=true")) {
             show(get("/pub/boom"));
             show(get("/filtered/x"));
         }
         System.out.println("---- (c) ApiErrors · Security 예외도 unknown 으로 (err.sec-rethrow=off) ----");
-        try (var ctx = start(new String[]{"sec", "handler"}, "err.sec-rethrow=off")) {
+        try (var ctx = start(new String[] {"sec", "handler"}, "err.sec-rethrow=off")) {
             show(get("/admin").header("Authorization", USER));
         }
         System.out.println("---- (d) ApiErrors · Security 예외를 다시 던짐 (4-1의 코드) ----");
-        try (var ctx = start(new String[]{"sec", "handler"})) {
+        try (var ctx = start(new String[] {"sec", "handler"})) {
             show(get("/admin").header("Authorization", USER));
             show(get("/admin"));
             show(get("/pub/boom"));
@@ -283,7 +300,7 @@ public final class ErrLab {
     // ---- 6절 -----------------------------------------------------------------------
 
     static void tx() throws Exception {
-        try (var ctx = start(new String[]{"handler"})) {
+        try (var ctx = start(new String[] {"handler"})) {
             for (String p : List.of("/orders/unchecked", "/orders/checked", "/orders/checked-rollback-for")) {
                 int before = Integer.parseInt(send(get("/orders/count")).body());
                 showNoBlank(post(p, ""));
@@ -302,17 +319,17 @@ public final class ErrLab {
             show(post("/pay", ""));
         }
         System.out.println("---- (b) advice 가 log.error 하고 다시 던짐 ----");
-        try (var ctx = start(new String[]{"log"}, "err.log-mode=rethrow")) {
+        try (var ctx = start(new String[] {"log"}, "err.log-mode=rethrow")) {
             show(get("/boom"));
             show(post("/pay", ""));
         }
         System.out.println("---- (c) advice 가 log.error 하고 500 응답 ----");
-        try (var ctx = start(new String[]{"log"}, "err.log-mode=respond")) {
+        try (var ctx = start(new String[] {"log"}, "err.log-mode=respond")) {
             show(get("/boom"));
             show(post("/pay", ""));
         }
         System.out.println("---- (d) 4-1의 ApiErrors (5xx 만 advice 에서 한 번) ----");
-        try (var ctx = start(new String[]{"handler"})) {
+        try (var ctx = start(new String[] {"handler"})) {
             show(get("/boom"));
             show(post("/pay", ""));
             show(get("/sold-out"));
@@ -323,8 +340,12 @@ public final class ErrLab {
 
     static ConfigurableApplicationContext start(String[] profiles, String... props) {
         List<String> all = new ArrayList<>(List.of(
-                "server.port=0", "server.address=127.0.0.1", "spring.main.banner-mode=off",
-                "logging.level.root=WARN", "logging.threshold.console=OFF", "spring.main.log-startup-info=false",
+                "server.port=0",
+                "server.address=127.0.0.1",
+                "spring.main.banner-mode=off",
+                "logging.level.root=WARN",
+                "logging.threshold.console=OFF",
+                "spring.main.log-startup-info=false",
                 "spring.datasource.url=jdbc:h2:mem:" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1"));
         if (!List.of(profiles).contains("sec")) {
             // spring-security 가 클래스패스에 있어도 sec 시나리오가 아니면 켜지 않는다
@@ -337,12 +358,16 @@ public final class ErrLab {
         all.addAll(EXTRA);
         ConfigurableApplicationContext ctx;
         try {
-            ctx = new SpringApplicationBuilder(ErrApp.class).profiles(profiles).properties(all.toArray(String[]::new)).run();
+            ctx = new SpringApplicationBuilder(ErrApp.class)
+                    .profiles(profiles)
+                    .properties(all.toArray(String[]::new))
+                    .run();
         } catch (RuntimeException ex) {
             // 콘솔 로그를 꺼 두었으니 시작 실패의 맨 안쪽 원인을 직접 찍는다
             Throwable root = ex;
             while (root.getCause() != null && root.getCause() != root) root = root.getCause();
-            System.out.println(wrap("앱 시작 실패: " + root.getClass().getSimpleName() + ": " + firstLine(root.getMessage()), "  "));
+            System.out.println(
+                    wrap("앱 시작 실패: " + root.getClass().getSimpleName() + ": " + firstLine(root.getMessage()), "  "));
             System.out.println("  (전체 로그: -Pargs='--logging.threshold.console=ERROR')");
             System.exit(1);
             throw ex;
@@ -360,7 +385,8 @@ public final class ErrLab {
     }
 
     static HttpRequest.Builder post(String path, String json) {
-        return HttpRequest.newBuilder(URI.create(base + path)).header("Content-Type", "application/json")
+        return HttpRequest.newBuilder(URI.create(base + path))
+                .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(json));
     }
 
@@ -378,11 +404,13 @@ public final class ErrLab {
         HttpRequest req = b.build();
         System.out.println(wrap(title(req), "    "));
         HttpResponse<String> r = client.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-        System.out.printf("  → %d %s%n", r.statusCode(), r.headers().firstValue("content-type").orElse("(Content-Type 없음)"));
+        System.out.printf(
+                "  → %d %s%n",
+                r.statusCode(), r.headers().firstValue("content-type").orElse("(Content-Type 없음)"));
         r.headers().firstValue("www-authenticate").ifPresent(h -> System.out.println("  WWW-Authenticate: " + h));
         String body = r.body() == null ? "" : r.body().strip();
         System.out.println(wrap("  본문: " + (body.isEmpty() ? "(비어 있음)" : clip(body)), "        "));
-        Thread.sleep(150);   // 응답 뒤에 찍히는 로그를 기다린다
+        Thread.sleep(150); // 응답 뒤에 찍히는 로그를 기다린다
         logs();
     }
 
@@ -391,7 +419,9 @@ public final class ErrLab {
         HttpRequest req = b.build();
         System.out.println(wrap(title(req), "    "));
         HttpResponse<InputStream> r = client.send(req, HttpResponse.BodyHandlers.ofInputStream());
-        System.out.printf("  → %d %s · Transfer-Encoding: %s%n", r.statusCode(),
+        System.out.printf(
+                "  → %d %s · Transfer-Encoding: %s%n",
+                r.statusCode(),
                 r.headers().firstValue("content-type").orElse("(Content-Type 없음)"),
                 r.headers().firstValue("transfer-encoding").orElse("(없음)"));
         var got = new java.io.ByteArrayOutputStream();
@@ -403,15 +433,23 @@ public final class ErrLab {
             error = ex.getClass().getSimpleName() + ": " + firstLine(ex.getMessage());
         }
         String s = got.toString(StandardCharsets.UTF_8);
-        System.out.printf("  받은 본문 %,d바이트%s%n", got.size(),
-                s.startsWith("[") ? " · 행 " + (s.split("\\{\"no\"", -1).length - 1) + "개, 그중 " + (s.split("\"name\"", -1).length - 1) + "개에 name" : "");
+        System.out.printf(
+                "  받은 본문 %,d바이트%s%n",
+                got.size(),
+                s.startsWith("[")
+                        ? " · 행 " + (s.split("\\{\"no\"", -1).length - 1) + "개, 그중 "
+                                + (s.split("\"name\"", -1).length - 1) + "개에 name"
+                        : "");
         System.out.println("  앞: " + clipPlain(s.substring(0, Math.min(40, s.length()))));
         System.out.println("  끝: " + clipPlain(s.substring(Math.max(0, s.length() - 40))));
         System.out.println("  읽기: " + (error == null ? "정상 종료" : "예외 — " + error));
         if (s.startsWith("[")) {
             String parsed;
             try {
-                parsed = "된다 (배열 길이 " + new com.fasterxml.jackson.databind.ObjectMapper().readTree(s).size() + ")";
+                parsed = "된다 (배열 길이 "
+                        + new com.fasterxml.jackson.databind.ObjectMapper()
+                                .readTree(s)
+                                .size() + ")";
             } catch (Exception ex) {
                 parsed = "안 된다 — " + ex.getClass().getSimpleName();
             }
@@ -423,11 +461,23 @@ public final class ErrLab {
     }
 
     static String title(HttpRequest req) {
-        String t = req.method() + " " + req.uri().getRawPath() + (req.uri().getRawQuery() == null ? "" : "?" + req.uri().getRawQuery());
-        return req.headers().firstValue("accept").map(a -> t + "  (Accept: " + a + ")").orElse(t)
-                + req.headers().firstValue("accept-language").map(a -> "  (Accept-Language: " + a + ")").orElse("")
+        String t = req.method() + " " + req.uri().getRawPath()
+                + (req.uri().getRawQuery() == null ? "" : "?" + req.uri().getRawQuery());
+        return req.headers()
+                        .firstValue("accept")
+                        .map(a -> t + "  (Accept: " + a + ")")
+                        .orElse(t)
+                + req.headers()
+                        .firstValue("accept-language")
+                        .map(a -> "  (Accept-Language: " + a + ")")
+                        .orElse("")
                 + (req.headers().firstValue("authorization").isPresent() ? "  (user 로그인)" : "")
-                + (req.method().equals("POST") && req.bodyPublisher().map(p -> p.contentLength() > 0).orElse(false) ? "  " + bodyLabel(req) : "");
+                + (req.method().equals("POST")
+                                && req.bodyPublisher()
+                                        .map(p -> p.contentLength() > 0)
+                                        .orElse(false)
+                        ? "  " + bodyLabel(req)
+                        : "");
     }
 
     static String bodyLabel(HttpRequest req) {
@@ -453,7 +503,9 @@ public final class ErrLab {
         return one;
     }
 
-    static String clipPlain(String s) { return s.replace("\n", "\\n"); }
+    static String clipPlain(String s) {
+        return s.replace("\n", "\\n");
+    }
 
     static String firstLine(String s) {
         if (s == null) return "null";
@@ -487,8 +539,14 @@ public final class ErrLab {
         int w = 0;
         for (int i = 0; i < s.length(); ) {
             int cp = Character.codePointAt(s, i);
-            w += (cp >= 0x1100 && (cp <= 0x115f || (cp >= 0x2e80 && cp <= 0xa4cf) || (cp >= 0xac00 && cp <= 0xd7a3)
-                    || (cp >= 0xf900 && cp <= 0xfaff) || (cp >= 0xff00 && cp <= 0xff60))) ? 2 : 1;
+            w += (cp >= 0x1100
+                            && (cp <= 0x115f
+                                    || (cp >= 0x2e80 && cp <= 0xa4cf)
+                                    || (cp >= 0xac00 && cp <= 0xd7a3)
+                                    || (cp >= 0xf900 && cp <= 0xfaff)
+                                    || (cp >= 0xff00 && cp <= 0xff60)))
+                    ? 2
+                    : 1;
             i += Character.charCount(cp);
         }
         return w;

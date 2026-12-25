@@ -46,8 +46,12 @@ public class FsyncBench {
         List<String> methods = args.length > 3 ? Arrays.asList(args).subList(3, args.length) : ALL;
         Files.createDirectories(dir);
 
-        System.out.printf("# FsyncBench  %s  %s  N=%d  워밍업 %d  4KiB  java %s%n",
-                System.getProperty("os.name"), append ? "append" : "overwrite", n, WARMUP,
+        System.out.printf(
+                "# FsyncBench  %s  %s  N=%d  워밍업 %d  4KiB  java %s%n",
+                System.getProperty("os.name"),
+                append ? "append" : "overwrite",
+                n,
+                WARMUP,
                 System.getProperty("java.version"));
         System.out.println("방식         p50(µs)   p90(µs)   p99(µs)   max(µs)    초당 횟수");
         System.out.println("-".repeat(66));
@@ -95,7 +99,7 @@ public class FsyncBench {
                     case "fd-sync" -> raf.getFD().sync();
                     case "force-false" -> ch.force(false);
                     case "force-true" -> ch.force(true);
-                    default -> { } // none, rwd, rws : 추가 호출 없음
+                    default -> {} // none, rwd, rws : 추가 호출 없음
                 }
                 long t1 = System.nanoTime();
                 if (append) off += BS;
@@ -113,8 +117,8 @@ public class FsyncBench {
         double sumNs = 0;
         for (long v : s) sumNs += v;
         double perSec = n / (sumNs / 1e9);
-        System.out.printf("%-11s %9.1f %9.1f %9.1f %9.1f %12.0f%n", method,
-                s[n / 2] / 1e3, s[(int) (n * 0.90)] / 1e3, s[(int) (n * 0.99)] / 1e3,
-                s[n - 1] / 1e3, perSec);
+        System.out.printf(
+                "%-11s %9.1f %9.1f %9.1f %9.1f %12.0f%n",
+                method, s[n / 2] / 1e3, s[(int) (n * 0.90)] / 1e3, s[(int) (n * 0.99)] / 1e3, s[n - 1] / 1e3, perSec);
     }
 }

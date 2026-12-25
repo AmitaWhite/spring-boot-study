@@ -62,13 +62,13 @@ public class ExceptionDemo {
     static void order() {
         System.out.println("  order: 시작");
         pay();
-        System.out.println("  order: 끝");          // 찍힐까?
+        System.out.println("  order: 끝"); // 찍힐까?
     }
 
     static void pay() {
         System.out.println("  pay: 시작");
         charge(-500);
-        System.out.println("  pay: 끝");            // 찍힐까?
+        System.out.println("  pay: 끝"); // 찍힐까?
     }
 
     static void charge(int amount) {
@@ -120,22 +120,26 @@ public class ExceptionDemo {
 
     static void compile(String name, String source) {
         JavaCompiler javac = ToolProvider.getSystemJavaCompiler();
-        JavaFileObject file = new SimpleJavaFileObject(
-                URI.create("string:///" + name + ".java"), JavaFileObject.Kind.SOURCE) {
-            @Override
-            public CharSequence getCharContent(boolean ignore) {
-                return source;
-            }
-        };
+        JavaFileObject file =
+                new SimpleJavaFileObject(URI.create("string:///" + name + ".java"), JavaFileObject.Kind.SOURCE) {
+                    @Override
+                    public CharSequence getCharContent(boolean ignore) {
+                        return source;
+                    }
+                };
         DiagnosticCollector<JavaFileObject> diags = new DiagnosticCollector<>();
-        boolean ok = javac.getTask(null, null, diags,
-                List.of("-proc:none", "-d", System.getProperty("java.io.tmpdir")),
-                null, List.of(file)).call();
+        boolean ok = javac.getTask(
+                        null,
+                        null,
+                        diags,
+                        List.of("-proc:none", "-d", System.getProperty("java.io.tmpdir")),
+                        null,
+                        List.of(file))
+                .call();
         System.out.println("  [" + name + "] " + (ok ? "컴파일 성공" : "컴파일 실패"));
         for (Diagnostic<? extends JavaFileObject> d : diags.getDiagnostics()) {
             if (d.getKind() == Diagnostic.Kind.ERROR) {
-                System.out.println("      " + d.getLineNumber() + "번 줄: "
-                        + d.getMessage(null));
+                System.out.println("      " + d.getLineNumber() + "번 줄: " + d.getMessage(null));
             }
         }
     }
@@ -234,8 +238,7 @@ public class ExceptionDemo {
         } catch (IOException e) {
             switch (way) {
                 case 0 -> throw new IllegalStateException("설정을 못 읽었다");
-                case 1 -> throw new IllegalStateException(
-                        "설정을 못 읽었다: " + e.getMessage());
+                case 1 -> throw new IllegalStateException("설정을 못 읽었다: " + e.getMessage());
                 default -> throw new IllegalStateException("설정을 못 읽었다", e);
             }
         }
@@ -289,19 +292,18 @@ public class ExceptionDemo {
         System.out.println("## 7절 · 같은 중복 키 INSERT, JDBC 로 한 번 · Spring 으로 한 번");
         String url = "jdbc:h2:mem:ex7;DB_CLOSE_DELAY=-1";
         try (Connection c = DriverManager.getConnection(url, "sa", "");
-             Statement s = c.createStatement()) {
+                Statement s = c.createStatement()) {
             s.execute("CREATE TABLE member (id INT PRIMARY KEY)");
             s.execute("INSERT INTO member VALUES (1)");
         }
 
         System.out.println("  (a) JDBC 그대로");
         try (Connection c = DriverManager.getConnection(url, "sa", "");
-             Statement s = c.createStatement()) {
+                Statement s = c.createStatement()) {
             s.execute("INSERT INTO member VALUES (1)");
         } catch (SQLException e) {
             System.out.println("      잡은 예외   = " + e.getClass().getSimpleName());
-            System.out.println("      SQLState    = " + e.getSQLState()
-                    + ", 벤더 코드 = " + e.getErrorCode());
+            System.out.println("      SQLState    = " + e.getSQLState() + ", 벤더 코드 = " + e.getErrorCode());
             System.out.println("      언체크인가? = " + RuntimeException.class.isInstance(e));
             System.out.println("      부모        = " + parents(e.getClass()));
         }

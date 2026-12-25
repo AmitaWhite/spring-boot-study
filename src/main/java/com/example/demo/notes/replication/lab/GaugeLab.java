@@ -1,5 +1,7 @@
 package com.example.demo.notes.replication.lab;
 
+import com.example.demo.notes.replication.common.Heartbeat;
+import com.example.demo.notes.replication.common.Rig;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -7,15 +9,10 @@ import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
-
 import javax.sql.DataSource;
-
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
-
-import com.example.demo.notes.replication.common.Heartbeat;
-import com.example.demo.notes.replication.common.Rig;
 
 /**
  * 5절 — 지연을 재는 계기는 믿을 만한가.
@@ -62,7 +59,8 @@ public class GaugeLab {
         System.out.println();
         System.out.println("   (A) 적용 스레드를 2초 시점에 멈추고 7초 시점에 다시 돌림 (ms, SBS 만 초)");
         header();
-        try (Heartbeat hb = new Heartbeat(rig.src(), 100); Truth truth = new Truth(source)) {
+        try (Heartbeat hb = new Heartbeat(rig.src(), 100);
+                Truth truth = new Truth(source)) {
             Thread.sleep(500);
             Sampler s = new Sampler(truth);
             s.runFor(2000, 500);
@@ -92,8 +90,9 @@ public class GaugeLab {
         rig.awaitCaughtUp(120);
         System.out.println();
         System.out.printf("   (B) 1초 시점에 원본에서 big 표 %,d행 UPDATE — 탐침 표와는 관계없는 표%n", BIG_ROWS);
-        for (boolean chunked : new boolean[] { false, true }) {
-            try (Heartbeat hb = new Heartbeat(rig.src(), 100); Truth truth = new Truth(source)) {
+        for (boolean chunked : new boolean[] {false, true}) {
+            try (Heartbeat hb = new Heartbeat(rig.src(), 100);
+                    Truth truth = new Truth(source)) {
                 Thread.sleep(500);
                 Sampler s = new Sampler(truth);
                 s.runFor(1000, 500);
@@ -108,8 +107,7 @@ public class GaugeLab {
                     s.runFor(500, 500);
                 }
                 s.runFor(2000, 500);
-                System.out.printf("   %s: 원본 실행 %,d ms%n", chunked ? "1,000행씩 커밋 (200번)" : "한 트랜잭션",
-                        srcMs.get());
+                System.out.printf("   %s: 원본 실행 %,d ms%n", chunked ? "1,000행씩 커밋 (200번)" : "한 트랜잭션", srcMs.get());
                 if (!chunked) {
                     header();
                     s.print();
@@ -138,7 +136,8 @@ public class GaugeLab {
         System.out.println();
         System.out.println("   (C) 원본에 4개 스레드가 쉬지 않고 INSERT (15초) — 그동안 · 그 뒤의 진짜 지연");
         System.out.println("       시각(초)   진짜 지연(ms)   원본 INSERT 누계   레플리카 적용 누계");
-        try (Truth truth = new Truth(source); Connection r = replica.getConnection()) {
+        try (Truth truth = new Truth(source);
+                Connection r = replica.getConnection()) {
             Sampler s = new Sampler(truth);
             long t0 = System.nanoTime();
             long stopAt = t0 + 15_000_000_000L;
@@ -163,12 +162,16 @@ public class GaugeLab {
     private long printC(Sampler s, long t0, long inserted, Connection r) throws SQLException {
         long lag = Math.round(s.truthMs());
         long applied;
-        try (var st = r.createStatement(); ResultSet rs = st.executeQuery("SELECT COUNT(*) FROM noise")) {
+        try (var st = r.createStatement();
+                ResultSet rs = st.executeQuery("SELECT COUNT(*) FROM noise")) {
             rs.next();
             applied = rs.getLong(1);
         }
-        System.out.printf("       %6.0f   %12s   %16s   %16s%n", (System.nanoTime() - t0) / 1e9,
-                String.format("%,d", lag), inserted < 0 ? "(멈춤)" : String.format("%,d", inserted),
+        System.out.printf(
+                "       %6.0f   %12s   %16s   %16s%n",
+                (System.nanoTime() - t0) / 1e9,
+                String.format("%,d", lag),
+                inserted < 0 ? "(멈춤)" : String.format("%,d", inserted),
                 String.format("%,d", applied));
         return lag;
     }
@@ -271,8 +274,14 @@ public class GaugeLab {
                 maxSbs = Math.max(maxSbs, sbs == null ? 0 : sbs);
                 maxHb = Math.max(maxHb, hb);
                 if (System.nanoTime() >= nextRow) {
-                    rows.add(String.format("       %6.1f  %9s   %7s   %8s   %10s   %7s", (System.nanoTime() - t0) / 1e9,
-                            f(tr), sbs == null ? "NULL" : sbs.toString(), f(hb), f(ap), f(qu)));
+                    rows.add(String.format(
+                            "       %6.1f  %9s   %7s   %8s   %10s   %7s",
+                            (System.nanoTime() - t0) / 1e9,
+                            f(tr),
+                            sbs == null ? "NULL" : sbs.toString(),
+                            f(hb),
+                            f(ap),
+                            f(qu)));
                     nextRow += rowEveryMs * 1_000_000;
                 }
                 Thread.sleep(250);

@@ -1,7 +1,6 @@
 package com.example.demo.practice.tx;
 
 import java.io.IOException;
-
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 

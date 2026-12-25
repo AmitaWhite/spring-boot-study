@@ -18,8 +18,7 @@ import org.springframework.context.ApplicationContext;
  */
 public final class WhereLab {
 
-    private WhereLab() {
-    }
+    private WhereLab() {}
 
     static final Pattern MAPPER = Pattern.compile("may involve [\\w.]*\\.(\\w+Mapper\\.\\w+)");
 
@@ -84,7 +83,9 @@ public final class WhereLab {
     }
 
     static String first(Throwable e) {
-        String msg = e.getMessage() == null ? "" : e.getMessage().strip().lines().findFirst().orElse("");
+        String msg = e.getMessage() == null
+                ? ""
+                : e.getMessage().strip().lines().findFirst().orElse("");
         if (msg.startsWith("###")) {
             msg = "(MyBatis 여러 줄 메시지)";
         }

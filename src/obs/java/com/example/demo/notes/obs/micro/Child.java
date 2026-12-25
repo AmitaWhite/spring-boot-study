@@ -16,18 +16,15 @@ import java.util.Map;
  */
 public final class Child {
 
-    private Child() {
-    }
+    private Child() {}
 
     /** 조건 하나 = 한 번의 작업 + 측정 뒤 남은 일 기다리기 + 측정 뒤 덧붙일 값. */
     public interface Cond {
         long run(long i);
 
-        default void settle() {
-        }
+        default void settle() {}
 
-        default void after(Map<String, String> kv) {
-        }
+        default void after(Map<String, String> kv) {}
     }
 
     public static void main(String[] args) throws Exception {
@@ -51,7 +48,8 @@ public final class Child {
                     case "trace" -> TraceConds.make(cond);
                     default -> throw new IllegalArgumentException(exp);
                 };
-                Bench.Result r = threads == 1 ? Bench.one(c::run, c::settle)
+                Bench.Result r = threads == 1
+                        ? Bench.one(c::run, c::settle)
                         : Bench.many(c::run, threads, Double.parseDouble(o.getOrDefault("sec", "2")), c::settle);
                 kv.put("ns", f(r.nsPerOp()));
                 kv.put("nsMin", f(r.nsMin()));

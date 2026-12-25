@@ -1,5 +1,10 @@
 package com.example.demo.notes.deploy.lab;
 
+import com.example.demo.notes.deploy.common.Opt;
+import com.example.demo.notes.deploy.common.Proc;
+import com.example.demo.notes.deploy.common.Raw;
+import com.example.demo.notes.deploy.common.Res;
+import com.example.demo.notes.deploy.common.Text;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -12,12 +17,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import com.example.demo.notes.deploy.common.Opt;
-import com.example.demo.notes.deploy.common.Proc;
-import com.example.demo.notes.deploy.common.Raw;
-import com.example.demo.notes.deploy.common.Res;
-import com.example.demo.notes.deploy.common.Text;
-
 /**
  * B1 · B2. 레포 앱(DemoApplication)의 시작 시간 — 어디서 어디까지이고, 무엇으로 얼마나 줄고, 대가는 뭔가.
  *
@@ -26,18 +25,16 @@ import com.example.demo.notes.deploy.common.Text;
  */
 public final class StartupLab {
 
-    private StartupLab() {
-    }
+    private StartupLab() {}
 
     static final Path JAR = Path.of("build", "libs", "demo-0.0.1-SNAPSHOT.jar").toAbsolutePath();
     static final Path APP = Target.ROOT.resolve("app");
     static final Path XJAR = APP.resolve("demo-0.0.1-SNAPSHOT.jar");
     static final Path JSA = Target.ROOT.resolve("app.jsa");
-    static final Pattern STARTED = Pattern.compile(
-            "Started DemoApplication in ([0-9.]+) seconds \\(process running for ([0-9.]+)\\)");
+    static final Pattern STARTED =
+            Pattern.compile("Started DemoApplication in ([0-9.]+) seconds \\(process running for ([0-9.]+)\\)");
 
-    record Cond(String name, String ko, List<String> jvm, Path jar, List<String> app, boolean tcp) {
-    }
+    record Cond(String name, String ko, List<String> jvm, Path jar, List<String> app, boolean tcp) {}
 
     static List<Cond> conds() {
         List<String> lazy = List.of("--spring.main.lazy-initialization=true");
@@ -49,12 +46,13 @@ public final class StartupLab {
                 new Cond("cds", "+ AppCDS", cds, XJAR, List.of(), false),
                 new Cond("lazy", "+ lazy 초기화", List.of(), XJAR, lazy, false),
                 new Cond("cds-lazy", "+ AppCDS + lazy", cds, XJAR, lazy, false),
-                new Cond("c1", "+ C1만 (Tiered=1)", List.of("-XX:TieredStopAtLevel=1"), XJAR,
-                        List.of(), false));
+                new Cond("c1", "+ C1만 (Tiered=1)", List.of("-XX:TieredStopAtLevel=1"), XJAR, List.of(), false));
     }
 
     static List<String> appArgs(int port) {
-        return List.of("--server.port=" + port, "--management.endpoint.health.probes.enabled=true",
+        return List.of(
+                "--server.port=" + port,
+                "--management.endpoint.health.probes.enabled=true",
                 "--logging.level.org.springframework.web.servlet.DispatcherServlet=INFO");
     }
 
@@ -130,7 +128,8 @@ public final class StartupLab {
         System.out.println(Text.pad("조건", 24) + Text.pad("포트 열림", 18) + Text.pad("Started 로그", 18) + "ready");
         for (Cond c : cs) {
             List<R> rs = all.get(c.name);
-            System.out.println(Text.pad(c.ko, 24) + Text.pad(Text.mmm(col(rs, x -> x.port), 2), 18)
+            System.out.println(Text.pad(c.ko, 24)
+                    + Text.pad(Text.mmm(col(rs, x -> x.port), 2), 18)
                     + Text.pad(Text.mmm(col(rs, x -> x.jvmUp), 2), 18)
                     + (c.tcp ? "-" : Text.mmm(col(rs, x -> x.ready), 2)));
         }
@@ -149,8 +148,11 @@ public final class StartupLab {
                     + Text.rpad(c.tcp ? "-" : String.format("%.1f", Text.median(col(rs, x -> x.steady))), 7)
                     + Text.rpad(c.tcp ? "-" : String.format("%.0f", Text.median(col(rs, x -> x.rps))), 7)
                     + Text.rpad(c.tcp ? "-" : String.format("%.0f", Text.median(col(rs, x -> x.rssMb))), 5)
-                    + Text.rpad(rs.stream().allMatch(x -> x.coffeeInserts > 0) ? "함"
-                            : rs.stream().noneMatch(x -> x.coffeeInserts > 0) ? "안 함" : "섞임", 6));
+                    + Text.rpad(
+                            rs.stream().allMatch(x -> x.coffeeInserts > 0)
+                                    ? "함"
+                                    : rs.stream().noneMatch(x -> x.coffeeInserts > 0) ? "안 함" : "섞임",
+                            6));
         }
         System.out.println("  첫 탐침 = 거절되지 않은 첫 readiness 요청 = 앱이 받은 첫 HTTP 요청.");
         System.out.println("  첫 greet = ready 직후 첫 GET /greeting (포트만 확인 조건은 포트가 열린 직후).");
@@ -188,8 +190,10 @@ public final class StartupLab {
                         }
                     }
                 }
-                System.out.println("  " + Text.pad(c.ko, 22) + String.format("%+.2f초 (%+.0f%%, %+.0f ~ %+.0f%%)  빠른 회차 %d/%d",
-                        Text.median(d), Text.median(pct), Text.min(pct), Text.max(pct), faster, d.size()));
+                System.out.println("  " + Text.pad(c.ko, 22)
+                        + String.format(
+                                "%+.2f초 (%+.0f%%, %+.0f ~ %+.0f%%)  빠른 회차 %d/%d",
+                                Text.median(d), Text.median(pct), Text.min(pct), Text.max(pct), faster, d.size()));
             }
         }
     }
@@ -217,25 +221,43 @@ public final class StartupLab {
         if (!Files.exists(XJAR) || Files.getLastModifiedTime(XJAR).compareTo(Files.getLastModifiedTime(JAR)) < 0) {
             Target.wipe(APP);
             long t0 = System.nanoTime();
-            Proc p = Proc.start(List.of(Proc.java(), "-Djarmode=tools", "-jar", JAR.toString(), "extract",
-                    "--destination", APP.toString()), Target.ROOT.resolve("logs/extract.log"));
+            Proc p = Proc.start(
+                    List.of(
+                            Proc.java(),
+                            "-Djarmode=tools",
+                            "-jar",
+                            JAR.toString(),
+                            "extract",
+                            "--destination",
+                            APP.toString()),
+                    Target.ROOT.resolve("logs/extract.log"));
             int code = p.waitExit(120_000);
             System.out.printf("jar 풀기: 코드 %d, %.1f초%n", code, (System.nanoTime() - t0) / 1e9);
             Files.deleteIfExists(JSA);
         }
         if (!Files.exists(JSA)) {
             long t0 = System.nanoTime();
-            List<String> cmd = new ArrayList<>(List.of(Proc.java(), "-XX:ArchiveClassesAtExit=" + JSA,
-                    "-Dspring.context.exit=onRefresh", "-jar", XJAR.toString()));
+            List<String> cmd = new ArrayList<>(List.of(
+                    Proc.java(),
+                    "-XX:ArchiveClassesAtExit=" + JSA,
+                    "-Dspring.context.exit=onRefresh",
+                    "-jar",
+                    XJAR.toString()));
             cmd.addAll(appArgs(Proc.freePort()));
             Proc p = Proc.start(cmd, Target.ROOT.resolve("logs/cds-train.log"));
             int code = p.waitExit(180_000);
-            System.out.printf("CDS 학습 실행: 코드 %d, %.1f초, 아카이브 %.1fMB%n", code, (System.nanoTime() - t0) / 1e9,
-                    Files.size(JSA) / 1048576.0);
+            System.out.printf(
+                    "CDS 학습 실행: 코드 %d, %.1f초, 아카이브 %.1fMB%n",
+                    code, (System.nanoTime() - t0) / 1e9, Files.size(JSA) / 1048576.0);
         }
         // 아카이브를 실제로 쓰는지: -Xshare:on 이면 못 쓸 때 JVM 이 바로 실패한다
-        List<String> v = new ArrayList<>(List.of(Proc.java(), "-Xshare:on", "-XX:SharedArchiveFile=" + JSA,
-                "-Dspring.context.exit=onRefresh", "-jar", XJAR.toString()));
+        List<String> v = new ArrayList<>(List.of(
+                Proc.java(),
+                "-Xshare:on",
+                "-XX:SharedArchiveFile=" + JSA,
+                "-Dspring.context.exit=onRefresh",
+                "-jar",
+                XJAR.toString()));
         v.addAll(appArgs(Proc.freePort()));
         Proc p = Proc.start(v, Target.ROOT.resolve("logs/cds-verify.log"));
         int code = p.waitExit(180_000);
@@ -387,7 +409,9 @@ public final class StartupLab {
         int reps = opt.i("reps", 3);
         int sec = opt.i("sec", 60);
         prepare();
-        List<Cond> cs = conds().stream().filter(c -> c.name.equals("extracted") || c.name.equals("c1")).toList();
+        List<Cond> cs = conds().stream()
+                .filter(c -> c.name.equals("extracted") || c.name.equals("c1"))
+                .toList();
         Map<String, List<double[]>> all = new LinkedHashMap<>();
         System.out.println("B3. C1 만 쓰면 — ready 뒤 " + sec + "초 동안 처리량 (건/초, 5초 구간), " + reps + "회");
         List<String> tsv = new ArrayList<>();
@@ -409,7 +433,9 @@ public final class StartupLab {
                 cmd.addAll(appArgs(port));
                 Proc p = Proc.start(cmd, Target.ROOT.resolve("logs/jit-" + c.name + "-" + r + ".log"));
                 try {
-                    while (Raw.once(port, "GET", "/actuator/health/readiness", 5000).res() != Res.OK) {
+                    while (Raw.once(port, "GET", "/actuator/health/readiness", 5000)
+                                    .res()
+                            != Res.OK) {
                         if (!p.p.isAlive()) {
                             throw new IllegalStateException("안 뜸: " + p.log);
                         }
@@ -421,7 +447,8 @@ public final class StartupLab {
                     for (double x : w) {
                         ws.append(String.format("%.0f ", x));
                     }
-                    tsv.add(r + "\t" + c.name + "\t" + (oi + 1) + "\t" + ws.toString().trim());
+                    tsv.add(r + "\t" + c.name + "\t" + (oi + 1) + "\t"
+                            + ws.toString().trim());
                     Files.write(Target.ROOT.resolve("jit-runs.tsv"), tsv);
                 } finally {
                     p.term();
@@ -509,8 +536,13 @@ public final class StartupLab {
         System.out.println("B1. 시작 내역");
         List<Double> hello = new ArrayList<>();
         for (int i = 0; i <= reps; i++) {
-            Proc p = Proc.start(List.of(Proc.java(), "-cp", System.getProperty("java.class.path"),
-                    "com.example.demo.notes.deploy.startup.Hello"), Target.ROOT.resolve("logs/hello.log"));
+            Proc p = Proc.start(
+                    List.of(
+                            Proc.java(),
+                            "-cp",
+                            System.getProperty("java.class.path"),
+                            "com.example.demo.notes.deploy.startup.Hello"),
+                    Target.ROOT.resolve("logs/hello.log"));
             p.waitExit(30_000);
             double s = (System.nanoTime() - p.spawnNanos) / 1e9;
             if (i > 0) {
@@ -518,7 +550,10 @@ public final class StartupLab {
             }
         }
         System.out.println("JVM 만 (main 하나 찍고 끝): " + Text.mmm(hello, 3) + "초, " + reps + "회");
-        List<String> cmd = new ArrayList<>(List.of(Proc.java(), "-cp", System.getProperty("java.class.path"),
+        List<String> cmd = new ArrayList<>(List.of(
+                Proc.java(),
+                "-cp",
+                System.getProperty("java.class.path"),
                 "com.example.demo.notes.deploy.startup.StartupBreakdown"));
         cmd.addAll(appArgs(Proc.freePort()));
         for (int i = 0; i < 2; i++) { // 첫 번은 데우기

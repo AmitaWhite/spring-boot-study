@@ -16,8 +16,7 @@ import org.slf4j.LoggerFactory;
 /** Spring 없이 logback 을 코드로 설정한다. 패턴은 Spring Boot 3.5 의 기본 파일 패턴과 같게 둔다. */
 final class Logs {
 
-    private Logs() {
-    }
+    private Logs() {}
 
     /**
      * Boot 3.5 DefaultLogbackConfiguration 의 FILE_LOG_PATTERN 을 그대로 푼 것.
@@ -75,8 +74,8 @@ final class Logs {
     /**
      * @param discardingThreshold -1 이면 logback 기본값(큐 크기의 1/5)을 그대로 둔다
      */
-    static AsyncAppender async(LoggerContext ctx, Appender<ILoggingEvent> inner, int queue, int discardingThreshold,
-            boolean neverBlock) {
+    static AsyncAppender async(
+            LoggerContext ctx, Appender<ILoggingEvent> inner, int queue, int discardingThreshold, boolean neverBlock) {
         AsyncAppender a = new AsyncAppender();
         a.setContext(ctx);
         a.setName("ASYNC");

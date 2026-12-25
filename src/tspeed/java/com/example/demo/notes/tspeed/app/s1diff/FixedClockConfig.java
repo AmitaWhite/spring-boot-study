@@ -10,8 +10,8 @@ import org.springframework.context.annotation.Bean;
 @TestConfiguration
 public class FixedClockConfig {
 
-	@Bean
-	Clock clock() {
-		return Clock.fixed(Instant.parse("2026-12-25T00:00:00Z"), ZoneOffset.UTC);
-	}
+    @Bean
+    Clock clock() {
+        return Clock.fixed(Instant.parse("2026-12-25T00:00:00Z"), ZoneOffset.UTC);
+    }
 }

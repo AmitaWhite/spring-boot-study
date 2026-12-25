@@ -12,5 +12,4 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
  * 막히면 정답지: src/main/java/com/example/demo/notes/tx/ (노트 실험 코드)
  */
 @SpringBootApplication
-public class PracticeTxApplication {
-}
+public class PracticeTxApplication {}

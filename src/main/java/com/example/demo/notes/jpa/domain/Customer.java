@@ -1,8 +1,5 @@
 package com.example.demo.notes.jpa.domain;
 
-import java.util.ArrayList;
-import java.util.List;
-
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
@@ -10,6 +7,8 @@ import jakarta.persistence.Id;
 import jakarta.persistence.OneToMany;
 import jakarta.persistence.SequenceGenerator;
 import jakarta.persistence.Table;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * 고객. 컬렉션 두 개가 둘 다 List(= Hibernate 의 bag)라서 bags 시나리오의 재료가 된다.
@@ -36,8 +35,7 @@ public class Customer {
     @OneToMany(mappedBy = "customer")
     private List<Coupon> coupons = new ArrayList<>();
 
-    protected Customer() {
-    }
+    protected Customer() {}
 
     public Customer(String name, String grade) {
         this.name = name;

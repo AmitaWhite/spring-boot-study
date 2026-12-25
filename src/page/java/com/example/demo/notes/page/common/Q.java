@@ -19,12 +19,12 @@ import java.util.Map;
  */
 public final class Q {
 
-    private Q() {
-    }
+    private Q() {}
 
     /** 결과 행 수 */
     public static int run(Connection c, String sql) {
-        try (Statement s = c.createStatement(); ResultSet rs = s.executeQuery(sql)) {
+        try (Statement s = c.createStatement();
+                ResultSet rs = s.executeQuery(sql)) {
             int cols = rs.getMetaData().getColumnCount();
             int n = 0;
             while (rs.next()) {
@@ -86,14 +86,17 @@ public final class Q {
     /** handler() 를 "key=1 next=10019" 꼴로 */
     public static String handlerLine(Connection c, String sql) {
         StringBuilder b = new StringBuilder();
-        handler(c, sql).forEach((k, v) -> b.append(b.isEmpty() ? "" : " ").append(k).append('=').append(v));
+        handler(c, sql)
+                .forEach((k, v) ->
+                        b.append(b.isEmpty() ? "" : " ").append(k).append('=').append(v));
         return b.isEmpty() ? "(없음)" : b.toString();
     }
 
     /** EXPLAIN 한 줄씩: "table type key rows Extra" */
     public static List<String> explain(Connection c, String sql) {
         List<String> out = new ArrayList<>();
-        try (Statement s = c.createStatement(); ResultSet rs = s.executeQuery("EXPLAIN " + sql)) {
+        try (Statement s = c.createStatement();
+                ResultSet rs = s.executeQuery("EXPLAIN " + sql)) {
             while (rs.next()) {
                 out.add(rs.getString("table") + " | " + rs.getString("type") + " | " + rs.getString("key") + " | "
                         + rs.getString("rows") + " | " + rs.getString("Extra"));
@@ -107,11 +110,12 @@ public final class Q {
     /** EXPLAIN ANALYZE 의 줄들 (시간 칸은 지운다: 실행마다 달라서 비교를 흐린다) */
     public static List<String> analyze(Connection c, String sql) {
         List<String> out = new ArrayList<>();
-        try (Statement s = c.createStatement(); ResultSet rs = s.executeQuery("EXPLAIN ANALYZE " + sql)) {
+        try (Statement s = c.createStatement();
+                ResultSet rs = s.executeQuery("EXPLAIN ANALYZE " + sql)) {
             if (rs.next()) {
                 for (String line : rs.getString(1).split("\n")) {
-                    out.add(line.replaceAll("\\(cost=[^)]*\\) ", "").replaceAll("actual time=[0-9.]+\\.\\.[0-9.]+ ",
-                            ""));
+                    out.add(line.replaceAll("\\(cost=[^)]*\\) ", "")
+                            .replaceAll("actual time=[0-9.]+\\.\\.[0-9.]+ ", ""));
                 }
             }
         } catch (SQLException e) {
@@ -123,7 +127,8 @@ public final class Q {
     /** 첫 열(id)들 */
     public static List<Long> ids(Connection c, String sql) {
         List<Long> out = new ArrayList<>();
-        try (Statement s = c.createStatement(); ResultSet rs = s.executeQuery(sql)) {
+        try (Statement s = c.createStatement();
+                ResultSet rs = s.executeQuery(sql)) {
             while (rs.next()) {
                 out.add(rs.getLong(1));
             }
@@ -135,7 +140,8 @@ public final class Q {
 
     /** 첫 행의 문자열 칸들 */
     public static String[] row(Connection c, String sql) {
-        try (Statement s = c.createStatement(); ResultSet rs = s.executeQuery(sql)) {
+        try (Statement s = c.createStatement();
+                ResultSet rs = s.executeQuery(sql)) {
             if (!rs.next()) {
                 return null;
             }

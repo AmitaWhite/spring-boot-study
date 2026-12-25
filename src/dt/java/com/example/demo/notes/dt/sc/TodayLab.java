@@ -1,5 +1,8 @@
 package com.example.demo.notes.dt.sc;
 
+import com.example.demo.notes.dt.common.Box;
+import com.example.demo.notes.dt.common.Reps;
+import com.example.demo.notes.dt.common.Text;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -14,10 +17,6 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
-
-import com.example.demo.notes.dt.common.Box;
-import com.example.demo.notes.dt.common.Reps;
-import com.example.demo.notes.dt.common.Text;
 
 /**
  * 5절: "오늘 주문"의 경계.
@@ -41,12 +40,10 @@ public final class TodayLab {
             LocalDateTime.of(2026, 12, 24, 3, 0),
             LocalDateTime.of(2026, 12, 24, 8, 0));
 
-    static final List<LocalDateTime> NOWS = List.of(
-            LocalDateTime.of(2026, 12, 24, 8, 30),
-            LocalDateTime.of(2026, 12, 24, 13, 0));
+    static final List<LocalDateTime> NOWS =
+            List.of(LocalDateTime.of(2026, 12, 24, 8, 30), LocalDateTime.of(2026, 12, 24, 13, 0));
 
-    private TodayLab() {
-    }
+    private TodayLab() {}
 
     public static void run(int reps) {
         System.out.println();
@@ -91,10 +88,9 @@ public final class TodayLab {
         for (LocalDateTime nowSeoul : NOWS) {
             Instant now = nowSeoul.atZone(SEOUL).toInstant();
             out.add("");
-            out.add("## 지금 = 서울 " + nowSeoul.format(HM) + " (UTC " + LocalDateTime.ofInstant(now, ZoneOffset.UTC)
-                    .format(HM) + ")");
-            out.add("   " + Text.l("시작을 정하는 법", 34) + Text.l("시작", 13) + Text.l("orders_kst", 16)
-                    + "orders_utc");
+            out.add("## 지금 = 서울 " + nowSeoul.format(HM) + " (UTC "
+                    + LocalDateTime.ofInstant(now, ZoneOffset.UTC).format(HM) + ")");
+            out.add("   " + Text.l("시작을 정하는 법", 34) + Text.l("시작", 13) + Text.l("orders_kst", 16) + "orders_utc");
             // SQL: 세션 시간대 둘
             for (String tz : List.of("+00:00", "+09:00")) {
                 String[] k = countSql(c, "orders_kst", tz, now);
@@ -104,14 +100,22 @@ public final class TodayLab {
             // 자바: LocalDate.now(clock).atStartOfDay()
             for (ZoneId z : List.of(SEOUL, ZoneOffset.UTC)) {
                 LocalDateTime start = LocalDate.now(Clock.fixed(now, z)).atStartOfDay();
-                out.add(row("자바 LocalDate.now() · JVM " + (z == SEOUL ? "서울" : "UTC"), start.format(HM),
-                        countJava(c, "orders_kst", start), countJava(c, "orders_utc", start)));
+                out.add(row(
+                        "자바 LocalDate.now() · JVM " + (z == SEOUL ? "서울" : "UTC"),
+                        start.format(HM),
+                        countJava(c, "orders_kst", start),
+                        countJava(c, "orders_utc", start)));
             }
             // 자바: 서울 자정을 순간으로 잡고 UTC 벽시계로 바꾼다 (UTC 로 저장한 표에 맞는 경계)
-            LocalDateTime seoulMidnightInUtc = LocalDate.now(Clock.fixed(now, SEOUL)).atStartOfDay(SEOUL)
-                    .withZoneSameInstant(ZoneOffset.UTC).toLocalDateTime();
-            out.add(row("자바 서울 자정 → UTC 벽시계", seoulMidnightInUtc.format(HM),
-                    countJava(c, "orders_kst", seoulMidnightInUtc), countJava(c, "orders_utc", seoulMidnightInUtc)));
+            LocalDateTime seoulMidnightInUtc = LocalDate.now(Clock.fixed(now, SEOUL))
+                    .atStartOfDay(SEOUL)
+                    .withZoneSameInstant(ZoneOffset.UTC)
+                    .toLocalDateTime();
+            out.add(row(
+                    "자바 서울 자정 → UTC 벽시계",
+                    seoulMidnightInUtc.format(HM),
+                    countJava(c, "orders_kst", seoulMidnightInUtc),
+                    countJava(c, "orders_utc", seoulMidnightInUtc)));
         }
     }
 
@@ -129,8 +133,8 @@ public final class TodayLab {
                 rs.next();
                 day = rs.getString(1).substring(5) + " 00:00";
             }
-            List<Integer> ids = ids(s.executeQuery("SELECT id FROM " + table
-                    + " WHERE created_at >= CURDATE() ORDER BY id"));
+            List<Integer> ids =
+                    ids(s.executeQuery("SELECT id FROM " + table + " WHERE created_at >= CURDATE() ORDER BY id"));
             s.execute("SET timestamp = DEFAULT");
             s.execute("SET time_zone = DEFAULT");
             return new String[] {day, fmt(ids)};
@@ -138,8 +142,8 @@ public final class TodayLab {
     }
 
     static String countJava(Connection c, String table, LocalDateTime start) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement("SELECT id FROM " + table
-                + " WHERE created_at >= ? ORDER BY id")) {
+        try (PreparedStatement ps =
+                c.prepareStatement("SELECT id FROM " + table + " WHERE created_at >= ? ORDER BY id")) {
             ps.setObject(1, start);
             return fmt(ids(ps.executeQuery()));
         }

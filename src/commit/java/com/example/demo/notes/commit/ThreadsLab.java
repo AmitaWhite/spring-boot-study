@@ -11,15 +11,13 @@ import java.util.concurrent.atomic.AtomicLong;
  */
 final class ThreadsLab {
 
-    private ThreadsLab() {
-    }
+    private ThreadsLab() {}
 
     static final int SECONDS = 5;
 
     static void run(Lab lab) throws InterruptedException {
         once(lab, 4, 2); // 예열
-        System.out.printf("## 5절 · 스레드 N개가 %d초 동안 커밋 (스레드마다 autocommit INSERT 반복)%n",
-                SECONDS);
+        System.out.printf("## 5절 · 스레드 N개가 %d초 동안 커밋 (스레드마다 autocommit INSERT 반복)%n", SECONDS);
         System.out.println("  스레드  커밋 수  초당 커밋  커밋 1번(ms)  커밋당 redo fsync · binlog sync");
         for (int n : new int[] {1, 4, 16}) {
             lab.truncate();
@@ -28,8 +26,12 @@ final class ThreadsLab {
             Map<String, Long> d = Lab.diff(before, lab.counters());
             long commits = r[0];
             double avgMs = r[1] / 1e6 / commits;
-            System.out.printf("  %6d %8s %10s %13.2f %19.2f · %.2f%n", n,
-                    String.format("%,d", commits), String.format("%,d", commits / SECONDS), avgMs,
+            System.out.printf(
+                    "  %6d %8s %10s %13.2f %19.2f · %.2f%n",
+                    n,
+                    String.format("%,d", commits),
+                    String.format("%,d", commits / SECONDS),
+                    avgMs,
                     (double) d.get("Innodb_os_log_fsyncs") / commits,
                     (double) d.get("binlog_sync") / commits);
         }

@@ -4,9 +4,6 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import com.sun.net.httpserver.HttpsConfigurator;
 import com.sun.net.httpserver.HttpsServer;
-
-import javax.net.ssl.SSLContext;
-
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
@@ -17,6 +14,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import javax.net.ssl.SSLContext;
 
 /**
  * 가짜 "외부 API" — 우리 서비스가 호출하는 다른 서버 역할.
@@ -31,7 +29,11 @@ import java.util.concurrent.atomic.AtomicInteger;
  */
 public final class Downstream implements AutoCloseable {
 
-    public enum Mode { OK, FAIL, HANG }
+    public enum Mode {
+        OK,
+        FAIL,
+        HANG
+    }
 
     private final HttpServer server;
 
@@ -51,6 +53,7 @@ public final class Downstream implements AutoCloseable {
     public final AtomicInteger peakInFlight = new AtomicInteger();
     /** POST /orders 로 실제 "주문이 만들어진" 횟수 */
     public final AtomicInteger orders = new AtomicInteger();
+
     private final Set<String> idempotencyKeys = ConcurrentHashMap.newKeySet();
     private final Set<Integer> clientPorts = ConcurrentHashMap.newKeySet();
 

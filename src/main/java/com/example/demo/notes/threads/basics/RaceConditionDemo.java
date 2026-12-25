@@ -45,7 +45,8 @@ public class RaceConditionDemo {
             long atomicMs = run(atomicCount::incrementAndGet);
 
             System.out.printf("[%d회차]%n", round);
-            System.out.printf("  보호 없음      %,11d  (잃어버린 증가 %,d)  %4dms%n", unsafeCount, expected - unsafeCount, unsafeMs);
+            System.out.printf(
+                    "  보호 없음      %,11d  (잃어버린 증가 %,d)  %4dms%n", unsafeCount, expected - unsafeCount, unsafeMs);
             System.out.printf("  synchronized  %,11d  %4dms%n", syncCount, syncMs);
             System.out.printf("  AtomicInteger %,11d  %4dms%n", atomicCount.get(), atomicMs);
         }

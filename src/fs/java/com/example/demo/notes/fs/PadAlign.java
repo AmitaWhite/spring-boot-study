@@ -45,7 +45,8 @@ public class PadAlign {
         while (((address() + start * 8L) & 63) != target) {
             start++;
         }
-        System.out.printf("%n[칸 위치] %s: 0번 칸 %% 64 = %d, 1번 칸 %% 64 = %d%n",
+        System.out.printf(
+                "%n[칸 위치] %s: 0번 칸 %% 64 = %d, 1번 칸 %% 64 = %d%n",
                 mode, (address() + start * 8L) & 63, (address() + start * 8L + 8) & 63);
     }
 
@@ -54,7 +55,7 @@ public class PadAlign {
     }
 
     @TearDown
-    public void check() {   // 측정 중에 GC가 배열을 옮기지 않았는지 확인
+    public void check() { // 측정 중에 GC가 배열을 옮기지 않았는지 확인
         System.out.printf("%n[끝난 뒤] 0번 칸 %% 64 = %d%n", (address() + start * 8L) & 63);
     }
 
@@ -70,6 +71,6 @@ public class PadAlign {
 
     @Benchmark
     public long inc(Me me) {
-        return (long) AA.getAndAdd(cells, me.idx, 1L);   // incrementAndGet 과 같은 원자 연산
+        return (long) AA.getAndAdd(cells, me.idx, 1L); // incrementAndGet 과 같은 원자 연산
     }
 }

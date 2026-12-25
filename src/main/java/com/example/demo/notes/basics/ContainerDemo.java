@@ -1,7 +1,6 @@
 package com.example.demo.notes.basics;
 
 import com.sun.net.httpserver.HttpServer;
-
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.InetSocketAddress;
@@ -42,8 +41,12 @@ public class ContainerDemo {
         for (int i = 1; i <= 3; i++) {
             String line = "주문 " + i + " 처리";
             System.out.println("[stdout] " + line);
-            Files.writeString(file, "[file] " + line + "\n", StandardCharsets.UTF_8,
-                    StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+            Files.writeString(
+                    file,
+                    "[file] " + line + "\n",
+                    StandardCharsets.UTF_8,
+                    StandardOpenOption.CREATE,
+                    StandardOpenOption.APPEND);
         }
         System.out.println("파일 " + file + " 크기 = " + Files.size(file) + " 바이트");
     }
@@ -67,8 +70,8 @@ public class ContainerDemo {
         try (Socket s = new Socket()) {
             s.connect(new InetSocketAddress(host, port), 2000);
             s.setSoTimeout(2000);
-            s.getOutputStream().write(("GET / HTTP/1.0\r\nHost: " + host + "\r\n\r\n")
-                    .getBytes(StandardCharsets.US_ASCII));
+            s.getOutputStream()
+                    .write(("GET / HTTP/1.0\r\nHost: " + host + "\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
             InputStream in = s.getInputStream();
             String resp = new String(in.readAllBytes(), StandardCharsets.UTF_8);
             String last = resp.strip().lines().reduce((a, b) -> b).orElse("");
@@ -81,11 +84,11 @@ public class ContainerDemo {
     // 3절 — 신호를 받는가
     static void waitForSignal() throws InterruptedException {
         long start = System.nanoTime();
-        Runtime.getRuntime().addShutdownHook(new Thread(() ->
-                System.out.println(now() + " 셧다운 훅 실행 — 정리하고 끝낸다 ("
+        Runtime.getRuntime()
+                .addShutdownHook(new Thread(() -> System.out.println(now() + " 셧다운 훅 실행 — 정리하고 끝낸다 ("
                         + (System.nanoTime() - start) / 1_000_000 / 1000.0 + "초 살았다)")));
-        System.out.println(now() + " 자바 PID = " + ProcessHandle.current().pid()
-                + ", 부모 PID = " + ProcessHandle.current().parent().map(p -> p.pid()).orElse(-1L));
+        System.out.println(now() + " 자바 PID = " + ProcessHandle.current().pid() + ", 부모 PID = "
+                + ProcessHandle.current().parent().map(p -> p.pid()).orElse(-1L));
         Thread.sleep(Long.MAX_VALUE);
     }
 

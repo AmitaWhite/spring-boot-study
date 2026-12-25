@@ -3,15 +3,20 @@ package com.example.demo.notes.mb.common;
 /** 표 출력용: 한글은 두 칸으로 세어 칸을 맞춘다. */
 public final class Text {
 
-    private Text() {
-    }
+    private Text() {}
 
     public static int width(String s) {
         int w = 0;
         for (int i = 0; i < s.length(); i++) {
             char ch = s.charAt(i);
-            w += (ch >= 0x1100 && (ch <= 0x115F || (ch >= 0x2E80 && ch <= 0xA4CF) || (ch >= 0xAC00 && ch <= 0xD7A3)
-                    || (ch >= 0xF900 && ch <= 0xFAFF) || (ch >= 0xFF00 && ch <= 0xFF60))) ? 2 : 1;
+            w += (ch >= 0x1100
+                            && (ch <= 0x115F
+                                    || (ch >= 0x2E80 && ch <= 0xA4CF)
+                                    || (ch >= 0xAC00 && ch <= 0xD7A3)
+                                    || (ch >= 0xF900 && ch <= 0xFAFF)
+                                    || (ch >= 0xFF00 && ch <= 0xFF60)))
+                    ? 2
+                    : 1;
         }
         return w;
     }

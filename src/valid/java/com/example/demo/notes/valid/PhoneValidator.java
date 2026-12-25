@@ -13,7 +13,7 @@ public class PhoneValidator implements ConstraintValidator<Phone, String> {
     private static final Pattern WITH_HYPHEN = Pattern.compile("^01[016789]-?\\d{3,4}-?\\d{4}$");
     private static final Pattern DIGITS_ONLY = Pattern.compile("^01[016789]\\d{7,8}$");
 
-    private Pattern pattern;   // initialize 에서 한 번 정하고, 그 뒤로는 읽기만 한다
+    private Pattern pattern; // initialize 에서 한 번 정하고, 그 뒤로는 읽기만 한다
 
     @Override
     public void initialize(Phone ann) {
@@ -23,7 +23,7 @@ public class PhoneValidator implements ConstraintValidator<Phone, String> {
     @Override
     public boolean isValid(String value, ConstraintValidatorContext ctx) {
         if (value == null) {
-            return true;       // null 은 통과 — 필수인지는 @NotNull · @NotBlank 가 본다(3절)
+            return true; // null 은 통과 — 필수인지는 @NotNull · @NotBlank 가 본다(3절)
         }
         return pattern.matcher(value).matches();
     }

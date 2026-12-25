@@ -26,8 +26,7 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
  */
 public final class WebApp {
 
-    private WebApp() {
-    }
+    private WebApp() {}
 
     @RestController
     public static class OrderController {
@@ -48,7 +47,7 @@ public final class WebApp {
             return "c";
         }
 
-        @GetMapping("/orders")   // 6절 (1)에서 리플렉션으로만 본다
+        @GetMapping("/orders") // 6절 (1)에서 리플렉션으로만 본다
         public String list() {
             return "orders";
         }
@@ -84,7 +83,7 @@ public final class WebApp {
             System.out.println("    preHandle " + req.getDispatcherType() + " " + req.getRequestURI());
             if (!(handler instanceof HandlerMethod hm)) {
                 System.out.println("      handler = " + handler.getClass().getSimpleName() + " (HandlerMethod 아님)");
-                try {   // 확인 없이 바꿨다면 어떻게 되는지 시험만 해 보고 넘어간다(잡아서 찍기만)
+                try { // 확인 없이 바꿨다면 어떻게 되는지 시험만 해 보고 넘어간다(잡아서 찍기만)
                     HandlerMethod forced = (HandlerMethod) handler;
                     System.out.println("      강제 형 변환 → " + forced);
                 } catch (ClassCastException e) {
@@ -92,7 +91,8 @@ public final class WebApp {
                 }
                 return true;
             }
-            System.out.println("      handler = " + hm.getBeanType().getSimpleName() + "." + hm.getMethod().getName() + "()");
+            System.out.println("      handler = " + hm.getBeanType().getSimpleName() + "."
+                    + hm.getMethod().getName() + "()");
             System.out.println("      hm.getMethod().getAnnotation(Timed)  → "
                     + AopLab.ann(hm.getMethod().getAnnotation(Timed.class)));
             System.out.println("      hm.getMethodAnnotation(Timed)        → "
@@ -130,20 +130,26 @@ public final class WebApp {
                 "server.address=127.0.0.1",
                 "server.port=18330",
                 "logging.level.root=WARN",
-                "logging.pattern.console=%-5level [%logger{0}] %msg%nopex%n"));   // 스택 트레이스는 생략
+                "logging.pattern.console=%-5level [%logger{0}] %msg%nopex%n")); // 스택 트레이스는 생략
         p.addAll(extra);
-        try (var ctx = new SpringApplicationBuilder(AopLab.Base.class, OrderController.class, AdminController.class,
-                SpecController.class, WebConfig.class)
+        try (var ctx = new SpringApplicationBuilder(
+                        AopLab.Base.class,
+                        OrderController.class,
+                        AdminController.class,
+                        SpecController.class,
+                        WebConfig.class)
                 .web(WebApplicationType.SERVLET)
                 .bannerMode(Banner.Mode.OFF)
                 .logStartupInfo(false)
                 .properties(p.toArray(String[]::new))
                 .run()) {
-            HttpClient client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build();
+            HttpClient client =
+                    HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build();
             for (String path : List.of("/a", "/b", "/c", "/admin/x", "/spec", "/nope", "/naive/nope")) {
                 System.out.println("GET " + path);
                 HttpResponse<String> r = client.send(
-                        HttpRequest.newBuilder(URI.create("http://127.0.0.1:18330" + path)).build(),
+                        HttpRequest.newBuilder(URI.create("http://127.0.0.1:18330" + path))
+                                .build(),
                         HttpResponse.BodyHandlers.ofString());
                 System.out.println("  → " + r.statusCode());
             }

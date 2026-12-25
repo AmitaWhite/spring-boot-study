@@ -7,8 +7,7 @@ import java.util.List;
  */
 final class Out {
 
-    private Out() {
-    }
+    private Out() {}
 
     static void title(String t) {
         System.out.println();
@@ -27,8 +26,7 @@ final class Out {
     static int width(String s) {
         int w = 0;
         for (char c : s.toCharArray()) {
-            w += (c >= 0x1100 && c <= 0x115F) || (c >= 0xAC00 && c <= 0xD7A3) || (c >= 0x3130 && c <= 0x318F)
-                    ? 2 : 1;
+            w += (c >= 0x1100 && c <= 0x115F) || (c >= 0xAC00 && c <= 0xD7A3) || (c >= 0x3130 && c <= 0x318F) ? 2 : 1;
         }
         return w;
     }

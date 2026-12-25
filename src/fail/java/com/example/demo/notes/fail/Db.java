@@ -10,8 +10,7 @@ import org.springframework.stereotype.Component;
 @Component
 public class Db {
 
-    public static final List<String> TABLES =
-            List.of("orders", "order_item", "delivery", "point_log", "coupon");
+    public static final List<String> TABLES = List.of("orders", "order_item", "delivery", "point_log", "coupon");
 
     private final JdbcTemplate jdbc;
 

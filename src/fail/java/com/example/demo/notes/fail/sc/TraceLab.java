@@ -17,8 +17,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 /** trace — 실패 위치가 로그에 남나. 처리 방식 넷, 그리고 트랜잭션 DEBUG 로그 */
 public final class TraceLab {
 
-    private TraceLab() {
-    }
+    private TraceLab() {}
 
     public static void run(ApplicationContext ctx) {
         Db db = ctx.getBean(Db.class);
@@ -30,11 +29,13 @@ public final class TraceLab {
         for (int way = 0; way < 4; way++) {
             db.reset();
             final int w = way;
-            System.out.println("   --- " + "ⓐⓑⓒⓓ".charAt(way) + " " + List.of(
-                    "catch → return false",
-                    "catch → log.error(e.getMessage())",
-                    "그대로 던짐 → 경계에서 log.error(\"…\", e)",
-                    "단계 · 몇 번째 · 값을 붙여 cause 와 함께 감싸 던짐").get(way));
+            System.out.println("   --- " + "ⓐⓑⓒⓓ".charAt(way) + " "
+                    + List.of(
+                                    "catch → return false",
+                                    "catch → log.error(e.getMessage())",
+                                    "그대로 던짐 → 경계에서 log.error(\"…\", e)",
+                                    "단계 · 몇 번째 · 값을 붙여 cause 와 함께 감싸 던짐")
+                            .get(way));
             try {
                 tx.executeWithoutResult(s -> saveWith(mapper, skus, w));
                 System.out.println("      (경계까지 예외가 안 왔다. 경계 로그 없음)");
@@ -81,8 +82,7 @@ public final class TraceLab {
                         return false;
                     }
                     case 2 -> throw e;
-                    default -> throw new OrderSaveException("상품",
-                            (i + 1) + "번째 sku=" + sku, e);
+                    default -> throw new OrderSaveException("상품", (i + 1) + "번째 sku=" + sku, e);
                 }
             }
         }

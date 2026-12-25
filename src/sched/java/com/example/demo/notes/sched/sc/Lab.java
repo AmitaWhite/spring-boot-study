@@ -1,11 +1,10 @@
 package com.example.demo.notes.sched.sc;
 
+import com.example.demo.notes.sched.common.Box;
+import com.example.demo.notes.sched.common.Proc;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-
-import com.example.demo.notes.sched.common.Box;
-import com.example.demo.notes.sched.common.Proc;
 
 /** 시나리오가 함께 쓰는 것: 반복 횟수, 앱 출력 파일 자리, 자식 앱에 줄 공통 인자. */
 public final class Lab {
@@ -71,6 +70,8 @@ public final class Lab {
 
     /** 사건 목록에서 무엇(what)이 prefix 로 시작하는 것. */
     public static List<Proc.Ev> pick(List<Proc.Ev> evs, String job, String prefix) {
-        return evs.stream().filter(e -> (job == null || e.job().equals(job)) && e.what().startsWith(prefix)).toList();
+        return evs.stream()
+                .filter(e -> (job == null || e.job().equals(job)) && e.what().startsWith(prefix))
+                .toList();
     }
 }

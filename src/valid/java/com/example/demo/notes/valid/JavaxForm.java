@@ -6,5 +6,4 @@ package com.example.demo.notes.valid;
  */
 public record JavaxForm(
         @javax.validation.constraints.NotBlank String javaxName,
-        @jakarta.validation.constraints.NotBlank String jakartaName) {
-}
+        @jakarta.validation.constraints.NotBlank String jakartaName) {}

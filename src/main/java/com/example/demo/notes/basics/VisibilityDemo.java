@@ -32,9 +32,9 @@ public class VisibilityDemo {
             }
             System.out.printf("  [%s] 작업 스레드: 멈춤 신호를 봤다 (%,d번 돌았음)%n", label, spins);
         });
-        worker.setDaemon(true);                      // 안 멈춰도 프로그램은 끝나게
+        worker.setDaemon(true); // 안 멈춰도 프로그램은 끝나게
         worker.start();
-        Thread.sleep(500);                           // 반복문이 충분히 돌아 JIT 컴파일되게
+        Thread.sleep(500); // 반복문이 충분히 돌아 JIT 컴파일되게
         if (useVolatile) {
             volatileStop = true;
         } else {

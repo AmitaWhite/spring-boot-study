@@ -30,11 +30,10 @@ public class ReactiveThreadsController {
     public Mono<String> delay(@RequestParam(defaultValue = "1000") long ms) {
         String accepted = ThreadStats.current();
         log.info("delay    start {}ms on {}", ms, accepted);
-        return Mono.delay(Duration.ofMillis(ms))
-                .map(tick -> {
-                    log.info("delay    done        on {}", ThreadStats.current());
-                    return "delayed " + ms + "ms (accepted on " + accepted + ", resumed on " + ThreadStats.current() + ")\n";
-                });
+        return Mono.delay(Duration.ofMillis(ms)).map(tick -> {
+            log.info("delay    done        on {}", ThreadStats.current());
+            return "delayed " + ms + "ms (accepted on " + accepted + ", resumed on " + ThreadStats.current() + ")\n";
+        });
     }
 
     @GetMapping("/reactive/blocking")

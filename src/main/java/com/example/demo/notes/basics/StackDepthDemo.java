@@ -11,19 +11,23 @@ public class StackDepthDemo {
 
     static void dive(long a, long b) {
         depth++;
-        dive(a + 1, b + 1);                          // 지역 변수 · 인자가 프레임마다 쌓인다
+        dive(a + 1, b + 1); // 지역 변수 · 인자가 프레임마다 쌓인다
     }
 
     public static void main(String[] args) throws InterruptedException {
-        for (long kb : new long[] { 256, 1024, 4096 }) {
+        for (long kb : new long[] {256, 1024, 4096}) {
             depth = 0;
-            Thread t = new Thread(null, () -> {
-                try {
-                    dive(0, 0);
-                } catch (StackOverflowError e) {
-                    System.out.printf("스택 %5d KB → %,8d 번째 호출에서 StackOverflowError%n", kb, depth);
-                }
-            }, "stack-" + kb, kb * 1024);
+            Thread t = new Thread(
+                    null,
+                    () -> {
+                        try {
+                            dive(0, 0);
+                        } catch (StackOverflowError e) {
+                            System.out.printf("스택 %5d KB → %,8d 번째 호출에서 StackOverflowError%n", kb, depth);
+                        }
+                    },
+                    "stack-" + kb,
+                    kb * 1024);
             t.start();
             t.join();
         }

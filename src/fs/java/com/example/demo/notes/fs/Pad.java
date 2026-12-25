@@ -41,12 +41,12 @@ public class Pad {
 
         @Setup
         public void setup(Pad p) {
-            idx = 16 + p.next.getAndIncrement() * p.stride;   // 앞 16칸은 배열 머리와 떨어뜨린다
+            idx = 16 + p.next.getAndIncrement() * p.stride; // 앞 16칸은 배열 머리와 떨어뜨린다
         }
     }
 
     @Benchmark
     public void inc(Me me) {
-        cells[me.idx]++;          // 내 칸만 쓴다. 다른 스레드의 칸은 건드리지 않는다
+        cells[me.idx]++; // 내 칸만 쓴다. 다른 스레드의 칸은 건드리지 않는다
     }
 }

@@ -1,7 +1,8 @@
 package com.example.demo.notes.replication.lab;
 
+import com.example.demo.notes.replication.common.Rig;
+import com.example.demo.notes.replication.common.Schema;
 import java.util.List;
-
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.boot.SpringApplication;
 import org.springframework.context.ApplicationContext;
@@ -9,9 +10,6 @@ import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Profile;
 import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
-
-import com.example.demo.notes.replication.common.Rig;
-import com.example.demo.notes.replication.common.Schema;
 
 /**
  * 시나리오를 골라 실행하고 결과를 찍은 뒤 앱을 끝낸다.
@@ -37,7 +35,9 @@ public class ReplicationRunner implements CommandLineRunner {
     @Override
     public void run(String... args) throws Exception {
         String version = rig.src().queryForObject("SELECT @@version", String.class);
-        System.out.printf("%nMySQL %s · 원본 server_id %d · 레플리카 server_id %d · CPU %d개%n", version,
+        System.out.printf(
+                "%nMySQL %s · 원본 server_id %d · 레플리카 server_id %d · CPU %d개%n",
+                version,
                 rig.src().queryForObject("SELECT @@server_id", Integer.class),
                 rig.rep().queryForObject("SELECT @@server_id", Integer.class),
                 Runtime.getRuntime().availableProcessors());

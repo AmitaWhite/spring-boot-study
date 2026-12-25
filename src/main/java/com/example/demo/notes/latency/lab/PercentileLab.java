@@ -1,7 +1,6 @@
 package com.example.demo.notes.latency.lab;
 
 import com.sun.net.httpserver.HttpServer;
-
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -22,9 +21,9 @@ import java.util.concurrent.ThreadLocalRandom;
  */
 public final class PercentileLab {
 
-    static final long FAST = 1_000_000;      // 1ms
-    static final long SLOW = 50_000_000;     // 50ms
-    static final double SLOW_RATE = 0.02;    // 2%
+    static final long FAST = 1_000_000; // 1ms
+    static final long SLOW = 50_000_000; // 50ms
+    static final double SLOW_RATE = 0.02; // 2%
 
     static long draw() {
         return ThreadLocalRandom.current().nextDouble() < SLOW_RATE ? SLOW : FAST;
@@ -46,10 +45,11 @@ public final class PercentileLab {
             ex.close();
         });
         server.start();
-        try (HttpClient client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build()) {
+        try (HttpClient client =
+                HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build()) {
             URI uri = URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/");
             HttpRequest req = HttpRequest.newBuilder(uri).build();
-            for (int i = 0; i < 300; i++) {                        // 데우기(JIT · 연결)
+            for (int i = 0; i < 300; i++) { // 데우기(JIT · 연결)
                 client.send(req, HttpResponse.BodyHandlers.ofString());
             }
             Lat lat = new Lat(5000);
@@ -63,10 +63,12 @@ public final class PercentileLab {
             System.out.println(lat.row("HTTP"));
             double mean = lat.mean();
             System.out.printf("    50ms 이상 걸린 비율: %.2f%%%n", lat.fractionAtLeast(SLOW) * 100);
-            System.out.printf("    평균 ±1ms(%.2f~%.2fms)에 끝난 비율: %.2f%%%n", (mean - 1e6) / 1e6,
-                    (mean + 1e6) / 1e6, lat.fractionBetween((long) mean - 1_000_000, (long) mean + 1_000_000) * 100);
-            System.out.printf("    4ms~50ms 사이에 끝난 비율: %.2f%%%n",
-                    lat.fractionBetween(4_000_000, SLOW) * 100);
+            System.out.printf(
+                    "    평균 ±1ms(%.2f~%.2fms)에 끝난 비율: %.2f%%%n",
+                    (mean - 1e6) / 1e6,
+                    (mean + 1e6) / 1e6,
+                    lat.fractionBetween((long) mean - 1_000_000, (long) mean + 1_000_000) * 100);
+            System.out.printf("    4ms~50ms 사이에 끝난 비율: %.2f%%%n", lat.fractionBetween(4_000_000, SLOW) * 100);
         } finally {
             server.stop(0);
         }
@@ -75,8 +77,12 @@ public final class PercentileLab {
     static void partB() throws Exception {
         System.out.println();
         System.out.println("(B) 팬아웃 — 페이지 300개, 각각 백엔드를 N번 동시에 부르고 전부 기다림");
-        System.out.println(Lat.pad("N", 6) + Lat.lpad("p50", 8) + Lat.lpad("p90", 9)
-                + Lat.lpad("p99", 9) + Lat.lpad("50ms+ 페이지", 14) + Lat.lpad("1-0.98^N", 10));
+        System.out.println(Lat.pad("N", 6)
+                + Lat.lpad("p50", 8)
+                + Lat.lpad("p90", 9)
+                + Lat.lpad("p99", 9)
+                + Lat.lpad("50ms+ 페이지", 14)
+                + Lat.lpad("1-0.98^N", 10));
         try (var vt = Executors.newVirtualThreadPerTaskExecutor()) {
             for (int warm = 0; warm < 50; warm++) {
                 page(vt, 20);
@@ -87,9 +93,14 @@ public final class PercentileLab {
                 for (int p = 0; p < pages; p++) {
                     lat.add(page(vt, fan));
                 }
-                System.out.printf("%-6d%8s %8s %8s %13.1f%% %9.1f%%%n", fan,
-                        Lat.ms(lat.pct(50)), Lat.ms(lat.pct(90)), Lat.ms(lat.pct(99)),
-                        lat.fractionAtLeast(SLOW) * 100, (1 - Math.pow(1 - SLOW_RATE, fan)) * 100);
+                System.out.printf(
+                        "%-6d%8s %8s %8s %13.1f%% %9.1f%%%n",
+                        fan,
+                        Lat.ms(lat.pct(50)),
+                        Lat.ms(lat.pct(90)),
+                        Lat.ms(lat.pct(99)),
+                        lat.fractionAtLeast(SLOW) * 100,
+                        (1 - Math.pow(1 - SLOW_RATE, fan)) * 100);
             }
         }
     }
@@ -107,6 +118,5 @@ public final class PercentileLab {
         return System.nanoTime() - t0;
     }
 
-    private PercentileLab() {
-    }
+    private PercentileLab() {}
 }

@@ -3,7 +3,6 @@ package com.example.demo.notes.dualwrite.common;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
-
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -53,15 +52,13 @@ public final class Relay {
         Integer sent = tx.execute(status -> {
             PHASE.set("pick");
             List<Map<String, Object>> rows = jdbc.queryForList(
-                    "SELECT id, payload FROM outbox WHERE status = 'NEW' ORDER BY id LIMIT " + batch
-                            + mode.suffix);
+                    "SELECT id, payload FROM outbox WHERE status = 'NEW' ORDER BY id LIMIT " + batch + mode.suffix);
             for (Map<String, Object> row : rows) {
                 PHASE.set("sent"); // 한 건이라도 보내기 시작하면 "보낸 뒤"
                 broker.publish((String) row.get("payload"));
             }
             if (!rows.isEmpty()) {
-                String ids = rows.stream().map(r -> String.valueOf(r.get("id")))
-                        .collect(Collectors.joining(","));
+                String ids = rows.stream().map(r -> String.valueOf(r.get("id"))).collect(Collectors.joining(","));
                 jdbc.update("UPDATE outbox SET status = 'SENT' WHERE id IN (" + ids + ")");
             }
             return rows.size();

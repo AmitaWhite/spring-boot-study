@@ -1,8 +1,7 @@
 package com.example.demo.notes.sieve.pol;
 
-import java.util.TreeSet;
-
 import com.example.demo.notes.sieve.common.IntIntMap;
+import java.util.TreeSet;
 
 /**
  * Bélády 의 최적(OPT): 앞으로 가장 늦게 다시 쓰일 객체를 버린다. 미래를 알아야 하므로 요청 줄 전체를 미리 받는다.

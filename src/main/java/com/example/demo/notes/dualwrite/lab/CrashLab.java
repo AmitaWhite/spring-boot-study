@@ -1,5 +1,7 @@
 package com.example.demo.notes.dualwrite.lab;
 
+import com.example.demo.notes.dualwrite.common.Schema;
+import com.example.demo.notes.dualwrite.crash.CrashChild;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
@@ -11,14 +13,10 @@ import java.util.Random;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
-
 import org.springframework.context.annotation.Profile;
 import org.springframework.core.env.Environment;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
-
-import com.example.demo.notes.dualwrite.common.Schema;
-import com.example.demo.notes.dualwrite.crash.CrashChild;
 
 /**
  * crash — 주문(DB)과 메시지(브로커), 두 번 쓰기 사이에서 프로세스가 죽으면.
@@ -43,11 +41,16 @@ public class CrashLab {
         this.env = env;
     }
 
-    record Tally(long orders, long lost, long ghost, long dup, int trialsWithLoss, int trialsWithGhost,
-            int trialsWithDup) {
+    record Tally(
+            long orders, long lost, long ghost, long dup, int trialsWithLoss, int trialsWithGhost, int trialsWithDup) {
         Tally plus(Tally o) {
-            return new Tally(orders + o.orders, lost + o.lost, ghost + o.ghost, dup + o.dup,
-                    trialsWithLoss + o.trialsWithLoss, trialsWithGhost + o.trialsWithGhost,
+            return new Tally(
+                    orders + o.orders,
+                    lost + o.lost,
+                    ghost + o.ghost,
+                    dup + o.dup,
+                    trialsWithLoss + o.trialsWithLoss,
+                    trialsWithGhost + o.trialsWithGhost,
                     trialsWithDup + o.trialsWithDup);
         }
     }
@@ -62,8 +65,8 @@ public class CrashLab {
         header();
         for (String s : STRATEGIES) {
             reset(broker);
-            Process p = start(broker, "--dw.role=produce", "--dw.strategy=" + s, "--dw.count=200",
-                    "--dw.fail-rate=0.1");
+            Process p =
+                    start(broker, "--dw.role=produce", "--dw.strategy=" + s, "--dw.count=200", "--dw.fail-rate=0.1");
             waitFor(p, "DONE");
             print(s, count(broker, false), 1);
         }
@@ -102,8 +105,9 @@ public class CrashLab {
         };
         System.out.printf("  %s %11d %6d %6d %6d%n", Text.pad(name, 24), t.orders, t.lost, t.ghost, t.dup);
         if (trials > 1) {
-            System.out.printf("     └ 문제가 난 회차 (%d번 중): 유실 %d · 유령 %d · 중복 %d%n", trials,
-                    t.trialsWithLoss, t.trialsWithGhost, t.trialsWithDup);
+            System.out.printf(
+                    "     └ 문제가 난 회차 (%d번 중): 유실 %d · 유령 %d · 중복 %d%n",
+                    trials, t.trialsWithLoss, t.trialsWithGhost, t.trialsWithDup);
         }
     }
 
@@ -113,23 +117,27 @@ public class CrashLab {
     }
 
     private Tally count(FakeBroker broker, boolean perTrial) {
-        Set<String> orders = new HashSet<>(jdbc.queryForList("SELECT id FROM orders", Long.class)
-                .stream().map(String::valueOf).toList());
+        Set<String> orders = new HashSet<>(jdbc.queryForList("SELECT id FROM orders", Long.class).stream()
+                .map(String::valueOf)
+                .toList());
         Map<String, Integer> got = broker.received();
         long lost = orders.stream().filter(id -> !got.containsKey(id)).count();
         long ghost = got.keySet().stream().filter(id -> !orders.contains(id)).count();
         long dup = got.values().stream().mapToLong(c -> Math.max(0, c - 1)).sum();
         int one = perTrial ? 1 : 0;
-        return new Tally(orders.size(), lost, ghost, dup, lost > 0 ? one : 0, ghost > 0 ? one : 0,
-                dup > 0 ? one : 0);
+        return new Tally(orders.size(), lost, ghost, dup, lost > 0 ? one : 0, ghost > 0 ? one : 0, dup > 0 ? one : 0);
     }
 
     // ---------------------------------------------------------------- 자식 JVM
 
     private Process start(FakeBroker broker, String... extra) throws Exception {
         String java = ProcessHandle.current().info().command().orElse("java");
-        List<String> cmd = new ArrayList<>(List.of(java, "-XX:TieredStopAtLevel=1", "-cp",
-                System.getProperty("java.class.path"), CrashChild.class.getName(),
+        List<String> cmd = new ArrayList<>(List.of(
+                java,
+                "-XX:TieredStopAtLevel=1",
+                "-cp",
+                System.getProperty("java.class.path"),
+                CrashChild.class.getName(),
                 "--dw.broker-port=" + broker.port(),
                 "--spring.datasource.url=" + env.getProperty("spring.datasource.url"),
                 "--spring.datasource.username=" + env.getProperty("spring.datasource.username"),
@@ -143,8 +151,8 @@ public class CrashLab {
         CompletableFuture<Void> seen = new CompletableFuture<>();
         List<String> tail = new ArrayList<>();
         Thread reader = new Thread(() -> {
-            try (BufferedReader r = new BufferedReader(
-                    new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8))) {
+            try (BufferedReader r =
+                    new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8))) {
                 String line;
                 while ((line = r.readLine()) != null) {
                     if (line.strip().equals(marker)) {

@@ -3,7 +3,6 @@ package com.example.demo.notes.sched.app;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
-
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.ApplicationListener;
@@ -23,12 +22,10 @@ class ZoneJobs {
     static final DateTimeFormatter F = DateTimeFormatter.ofPattern("MM-dd HH:mm");
 
     @org.springframework.scheduling.annotation.Scheduled(cron = "0 0 3 * * *")
-    void noZone() {
-    }
+    void noZone() {}
 
     @org.springframework.scheduling.annotation.Scheduled(cron = "0 0 3 * * *", zone = "Asia/Seoul")
-    void seoulZone() {
-    }
+    void seoulZone() {}
 
     @Component
     @ConditionalOnProperty(name = "sched.job", havingValue = "zone")

@@ -1,5 +1,8 @@
 package com.example.demo.notes.dt.sc;
 
+import com.example.demo.notes.dt.common.Box;
+import com.example.demo.notes.dt.common.Reps;
+import com.example.demo.notes.dt.common.Text;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -7,10 +10,6 @@ import java.sql.SQLWarning;
 import java.sql.Statement;
 import java.time.Instant;
 import java.util.List;
-
-import com.example.demo.notes.dt.common.Box;
-import com.example.demo.notes.dt.common.Reps;
-import com.example.demo.notes.dt.common.Text;
 
 /**
  * 3절: MySQL DATETIME vs TIMESTAMP, 세션 time_zone, NOW(), 2038 한도.
@@ -23,12 +22,12 @@ public final class ColumnLab {
     /** 서울 2026-12-24 10:00 = UTC 01:00 */
     static final long FIXED = Instant.parse("2026-12-24T01:00:00Z").getEpochSecond();
 
-    private ColumnLab() {
-    }
+    private ColumnLab() {}
 
     public static void run(int reps) {
         Reps.run(reps, out -> {
-            try (Connection c = Box.connect(); Statement s = c.createStatement()) {
+            try (Connection c = Box.connect();
+                    Statement s = c.createStatement()) {
                 body(s, out);
             } catch (SQLException e) {
                 throw new IllegalStateException(e);
@@ -42,7 +41,8 @@ public final class ColumnLab {
         out.add("   @@system_time_zone   " + one(s, "SELECT @@system_time_zone"));
         out.add("   @@global.time_zone   " + one(s, "SELECT @@global.time_zone"));
         out.add("   @@session.time_zone  " + one(s, "SELECT @@session.time_zone"));
-        out.add("   이름 있는 시간대 표   " + one(s, "SELECT COUNT(*) FROM mysql.time_zone_name") + "개 (Asia/Seoul 같은 이름을 쓸 수 있나)");
+        out.add("   이름 있는 시간대 표   " + one(s, "SELECT COUNT(*) FROM mysql.time_zone_name")
+                + "개 (Asia/Seoul 같은 이름을 쓸 수 있나)");
 
         s.execute("DROP TABLE IF EXISTS col");
         s.execute("CREATE TABLE col (id INT PRIMARY KEY AUTO_INCREMENT, label VARCHAR(20), "
@@ -61,8 +61,8 @@ public final class ColumnLab {
             s.execute("SET time_zone = '" + tz + "'");
             out.add("time_zone = '" + tz + "'");
             out.add("   " + Text.l("행", 9) + Text.l("DATETIME", 22) + "TIMESTAMP");
-            try (ResultSet rs = s.executeQuery(
-                    "SELECT label, CAST(dt AS CHAR), CAST(ts AS CHAR) FROM col ORDER BY id")) {
+            try (ResultSet rs =
+                    s.executeQuery("SELECT label, CAST(dt AS CHAR), CAST(ts AS CHAR) FROM col ORDER BY id")) {
                 while (rs.next()) {
                     out.add("   " + Text.l(rs.getString(1), 9) + Text.l(rs.getString(2), 22) + rs.getString(3));
                 }
@@ -87,7 +87,8 @@ public final class ColumnLab {
 
         out.add("");
         out.add("## (4) TIMESTAMP 의 끝 — 2038-01-19 03:14:07 UTC");
-        out.add("   sql_mode = " + Text.wrap(one(s, "SELECT @@session.sql_mode").replace(",", ", "), 64, "              "));
+        out.add("   sql_mode = "
+                + Text.wrap(one(s, "SELECT @@session.sql_mode").replace(",", ", "), 64, "              "));
         s.execute("SET time_zone = '+00:00'");
         tryInsert(s, out, "+00:00", "ts", "2038-01-19 03:14:07");
         tryInsert(s, out, "+00:00", "ts", "2038-01-19 03:14:08");

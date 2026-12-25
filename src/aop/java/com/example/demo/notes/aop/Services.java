@@ -15,8 +15,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 /** 실험 대상 빈 모음. 시나리오마다 필요한 것만 빈으로 올린다(AopLab.start 의 sources). */
 public final class Services {
 
-    private Services() {
-    }
+    private Services() {}
 
     // ---- 1절 ----------------------------------------------------------------------
 
@@ -45,7 +44,7 @@ public final class Services {
 
         @Lazy
         @Autowired
-        private CallService self;   // 고치는 법 하나: 자기 자신(의 프록시)을 주입받는다
+        private CallService self; // 고치는 법 하나: 자기 자신(의 프록시)을 주입받는다
 
         public CallService(Repo repo) {
             this.repo = repo;
@@ -64,12 +63,12 @@ public final class Services {
             return "주문 · " + repo.find();
         }
 
-        public String placeTwice() {          // 안에서 this.place() 두 번
+        public String placeTwice() { // 안에서 this.place() 두 번
             place();
             return place();
         }
 
-        public String placeTwiceViaSelf() {   // 안에서 self.place() 두 번
+        public String placeTwiceViaSelf() { // 안에서 self.place() 두 번
             self.place();
             return self.place();
         }
@@ -89,13 +88,13 @@ public final class Services {
             return "private · " + repo.find();
         }
 
-        public String callPriv() {            // private 은 바깥에서 못 부른다. 안에서 부른다
+        public String callPriv() { // private 은 바깥에서 못 부른다. 안에서 부른다
             return priv();
         }
 
         @Timed
         public final String fin() {
-            return "final · " + repo.find();  // 필드 repo 를 쓴다
+            return "final · " + repo.find(); // 필드 repo 를 쓴다
         }
 
         @Timed
@@ -185,9 +184,9 @@ public final class Services {
 
     public interface PayApi {
         @Timed("인터페이스")
-        String pay();         // 인터페이스 메서드에만 붙였다
+        String pay(); // 인터페이스 메서드에만 붙였다
 
-        String charge();      // 구현 메서드에만 붙였다
+        String charge(); // 구현 메서드에만 붙였다
     }
 
     @Tagged
@@ -217,7 +216,8 @@ public final class Services {
     public static class OrderMapperFactory implements FactoryBean<OrderMapper> {
         @Override
         public OrderMapper getObject() {
-            return (OrderMapper) Proxy.newProxyInstance(OrderMapper.class.getClassLoader(),
+            return (OrderMapper) Proxy.newProxyInstance(
+                    OrderMapper.class.getClassLoader(),
                     new Class<?>[] {OrderMapper.class},
                     (proxy, m, args) -> m.getName().equals("toString") ? "OrderMapper 프록시" : m.getName() + " 본문");
         }

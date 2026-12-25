@@ -45,7 +45,8 @@ public final class CtrLab {
     static final String CP = "/app/classes:/app/lib/*";
     static final String PKG = "com.example.demo.notes.ctr.";
     static final int PORT = 18190;
-    static final HttpClient HTTP = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
+    static final HttpClient HTTP =
+            HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
 
     static Opt o;
     static PrintWriter tsv;
@@ -56,12 +57,22 @@ public final class CtrLab {
         Path out = Path.of(o.str("out", "build/ctr-runs"));
         Files.createDirectories(out);
         tsv = new PrintWriter(Files.newBufferedWriter(out.resolve(sc + ".tsv")), true);
-        System.out.println("# " + sc + " · " + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")));
+        System.out.println(
+                "# " + sc + " · " + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")));
         cleanup();
         image();
-        System.out.println("# " + sh(30, "docker", "info", "--format",
-                "VM: CPU {{.NCPU}}개 · 메모리 {{.MemTotal}}B · {{.OperatingSystem}} · cgroup v{{.CgroupVersion}}").out().trim());
-        System.out.println("# 이미지 JDK: " + firstLine(sh(60, "docker", "run", "--rm", IMG, "java", "-version").out()));
+        System.out.println("# "
+                + sh(
+                                30,
+                                "docker",
+                                "info",
+                                "--format",
+                                "VM: CPU {{.NCPU}}개 · 메모리 {{.MemTotal}}B · {{.OperatingSystem}} · cgroup v{{.CgroupVersion}}")
+                        .out()
+                        .trim());
+        System.out.println("# 이미지 JDK: "
+                + firstLine(
+                        sh(60, "docker", "run", "--rm", IMG, "java", "-version").out()));
         long t0 = System.nanoTime();
         switch (sc) {
             case "see" -> see();
@@ -84,13 +95,29 @@ public final class CtrLab {
 
     static void see() throws Exception {
         String[][] rows = {
-            {"-m 256m --cpus=2", ""}, {"-m 512m --cpus=2", ""}, {"-m 1g --cpus=2", ""}, {"-m 1700m --cpus=2", ""},
-            {"-m 1800m --cpus=2", ""}, {"-m 2g --cpus=2", ""}, {"-m 3g --cpus=2", ""}, {"--cpus=2", ""},
-            {"-m 2g --cpus=0.5", ""}, {"-m 2g --cpus=1", ""}, {"-m 2g --cpus=1.5", ""}, {"-m 2g --cpus=4", ""},
-            {"-m 2g --cpuset-cpus=0", ""}, {"-m 2g --cpuset-cpus=0,2", ""}, {"-m 2g --cpuset-cpus=0-3", ""},
-            {"-m 2g --cpus=4 --cpuset-cpus=0", ""}, {"-m 2g --cpu-shares=512", ""}, {"-m 2g", ""}, {"", ""},
-            {"-m 2g --cpus=1", "-XX:ActiveProcessorCount=8"}, {"-m 2g", "-XX:ActiveProcessorCount=3"},
-            {"-m 512m --cpus=2", "-XX:MaxRAMPercentage=75"}, {"-m 512m --cpus=2", "-XX:-UseContainerSupport"},
+            {"-m 256m --cpus=2", ""},
+            {"-m 512m --cpus=2", ""},
+            {"-m 1g --cpus=2", ""},
+            {"-m 1700m --cpus=2", ""},
+            {"-m 1800m --cpus=2", ""},
+            {"-m 2g --cpus=2", ""},
+            {"-m 3g --cpus=2", ""},
+            {"--cpus=2", ""},
+            {"-m 2g --cpus=0.5", ""},
+            {"-m 2g --cpus=1", ""},
+            {"-m 2g --cpus=1.5", ""},
+            {"-m 2g --cpus=4", ""},
+            {"-m 2g --cpuset-cpus=0", ""},
+            {"-m 2g --cpuset-cpus=0,2", ""},
+            {"-m 2g --cpuset-cpus=0-3", ""},
+            {"-m 2g --cpus=4 --cpuset-cpus=0", ""},
+            {"-m 2g --cpu-shares=512", ""},
+            {"-m 2g", ""},
+            {"", ""},
+            {"-m 2g --cpus=1", "-XX:ActiveProcessorCount=8"},
+            {"-m 2g", "-XX:ActiveProcessorCount=3"},
+            {"-m 512m --cpus=2", "-XX:MaxRAMPercentage=75"},
+            {"-m 512m --cpus=2", "-XX:-UseContainerSupport"},
         };
         int reps = o.i("reps", 2);
         String[] h = {"조건", "JVM 옵션", "CPU", "힙MB", "GC", "병렬GC", "동시GC", "JIT", "공용풀", "cpu.max", "swap.max"};
@@ -108,8 +135,18 @@ public final class CtrLab {
                 cmd.addAll(split(r[1]));
                 cmd.addAll(List.of("-cp", CP, PKG + "box.Probe"));
                 Map<String, String> kv = kv(sh(60, cmd).out());
-                String line = String.join("\t", r[0].isEmpty() ? "(제한 없음)" : r[0], r[1], kv.get("cpus"), kv.get("heapMb"),
-                        kv.get("gc"), kv.get("pgc"), kv.get("cgc"), kv.get("cic"), kv.get("fj"), kv.get("cpuMax"),
+                String line = String.join(
+                        "\t",
+                        r[0].isEmpty() ? "(제한 없음)" : r[0],
+                        r[1],
+                        kv.get("cpus"),
+                        kv.get("heapMb"),
+                        kv.get("gc"),
+                        kv.get("pgc"),
+                        kv.get("cgc"),
+                        kv.get("cic"),
+                        kv.get("fj"),
+                        kv.get("cpuMax"),
                         mb(kv.get("swapMax")));
                 tsv.println(line + "\t" + rep);
                 if (first == null) {
@@ -141,8 +178,24 @@ public final class CtrLab {
         for (int rep = 0; rep < reps; rep++) {
             String name = "ctr-lab-watch";
             sh(30, docker("rm", "-f", name));
-            sh(30, list("docker", "run", "-d", "--name", name, "--cpus=4", "-m", "1g", IMG, "java", "-cp", CP,
-                    PKG + "box.Probe", "watch", "12"));
+            sh(
+                    30,
+                    list(
+                            "docker",
+                            "run",
+                            "-d",
+                            "--name",
+                            name,
+                            "--cpus=4",
+                            "-m",
+                            "1g",
+                            IMG,
+                            "java",
+                            "-cp",
+                            CP,
+                            PKG + "box.Probe",
+                            "watch",
+                            "12"));
             Follow f = new Follow(name);
             System.out.println(f.await("WATCH start", 30_000));
             Thread.sleep(2000);
@@ -152,8 +205,9 @@ public final class CtrLab {
                 long b = System.nanoTime();
                 String line = f.await("WATCH change", 10_000);
                 long c = System.nanoTime();
-                System.out.printf("  #%d --cpus=%s: update 명령 %.0fms, 그 뒤 JVM이 보기까지 %.0fms | %s%n", rep + 1, cpus,
-                        (b - a) / 1e6, (c - b) / 1e6, line);
+                System.out.printf(
+                        "  #%d --cpus=%s: update 명령 %.0fms, 그 뒤 JVM이 보기까지 %.0fms | %s%n",
+                        rep + 1, cpus, (b - a) / 1e6, (c - b) / 1e6, line);
                 tsv.println(rep + "\t" + cpus + "\t" + (b - a) / 1e6 + "\t" + (c - b) / 1e6 + "\t" + line);
                 Thread.sleep(2000);
             }
@@ -193,13 +247,18 @@ public final class CtrLab {
     static String[] oomOnce(String[] a, String mem) throws Exception {
         String name = "ctr-lab-oom";
         sh(30, docker("rm", "-f", name));
-        List<String> cmd = docker("run", "-d", "--name", name, "-m", mem, "--cpus=2", "-p", "127.0.0.1:" + PORT + ":" + PORT);
+        List<String> cmd =
+                docker("run", "-d", "--name", name, "-m", mem, "--cpus=2", "-p", "127.0.0.1:" + PORT + ":" + PORT);
         if ("off".equals(a[2])) {
             cmd.addAll(List.of("--memory-swap", mem));
         }
         cmd.addAll(List.of(IMG, "java"));
         cmd.addAll(split(a[1]));
-        cmd.addAll(List.of("-cp", CP, PKG + "app.CtrApp", "--server.port=" + PORT,
+        cmd.addAll(List.of(
+                "-cp",
+                CP,
+                PKG + "app.CtrApp",
+                "--server.port=" + PORT,
                 "--management.endpoints.web.exposure.include=health"));
         sh(60, cmd);
         Follow f = new Follow(name);
@@ -242,13 +301,26 @@ public final class CtrLab {
                 break;
             }
         }
-        String outcome = "true".equals(st[0]) ? (oomLine.isEmpty() ? "살아 있음, OOM 줄 없음" : "자바 OOM, 프로세스 살아 있음")
+        String outcome = "true".equals(st[0])
+                ? (oomLine.isEmpty() ? "살아 있음, OOM 줄 없음" : "자바 OOM, 프로세스 살아 있음")
                 : "true".equals(st[2]) ? "죽음: 커널 OOM kill" : (oomLine.isEmpty() ? "죽음" : "죽음: 자바 OOM 뒤 종료");
         f.close();
         sh(30, docker("rm", "-f", name));
         String heapMb = kvSpace(ready).getOrDefault("heapMb", "?");
-        return new String[] {a[0], heapMb, String.valueOf(held), String.valueOf(maxCur), String.valueOf(maxSwap),
-            outcome, st[1], st[2], health, oomKill, String.format("%.0f", secs), oomLine};
+        return new String[] {
+            a[0],
+            heapMb,
+            String.valueOf(held),
+            String.valueOf(maxCur),
+            String.valueOf(maxSwap),
+            outcome,
+            st[1],
+            st[2],
+            health,
+            oomKill,
+            String.format("%.0f", secs),
+            oomLine
+        };
     }
 
     // ------------------------------------------------------------------ 3. 힙 밖 메모리는 어디로
@@ -257,16 +329,43 @@ public final class CtrLab {
         String[][] arms = {{"Serial (기본)", ""}, {"G1", "-XX:+UseG1GC"}};
         int reps = o.i("reps", 3);
         String mem = o.str("mem", "768m");
-        String[] cats = {"Java Heap", "Class", "Thread", "Code", "GC", "Compiler", "Internal", "Other", "Symbol",
-            "Native Memory Tracking", "Shared class space", "Arena Chunk", "Metaspace"};
-        System.out.println("-m " + mem + " --cpus=2 (스왑 끔), -XX:NativeMemoryTracking=summary. /ping 3000번 뒤 3초 쉬고 읽는다.");
+        String[] cats = {
+            "Java Heap",
+            "Class",
+            "Thread",
+            "Code",
+            "GC",
+            "Compiler",
+            "Internal",
+            "Other",
+            "Symbol",
+            "Native Memory Tracking",
+            "Shared class space",
+            "Arena Chunk",
+            "Metaspace"
+        };
+        System.out.println(
+                "-m " + mem + " --cpus=2 (스왑 끔), -XX:NativeMemoryTracking=summary. /ping 3000번 뒤 3초 쉬고 읽는다.");
         System.out.println("cgroup 파일은 jcmd(그 자체가 JVM) 보다 먼저 읽는다.");
         for (int rep = 0; rep < reps; rep++) {
             for (String[] a : shuffled(arms, rep)) {
                 String name = "ctr-lab-native";
                 sh(30, docker("rm", "-f", name));
-                List<String> cmd = docker("run", "-d", "--name", name, "-m", mem, "--memory-swap", mem, "--cpus=2",
-                        "-p", "127.0.0.1:" + PORT + ":" + PORT, IMG, "java", "-XX:NativeMemoryTracking=summary");
+                List<String> cmd = docker(
+                        "run",
+                        "-d",
+                        "--name",
+                        name,
+                        "-m",
+                        mem,
+                        "--memory-swap",
+                        mem,
+                        "--cpus=2",
+                        "-p",
+                        "127.0.0.1:" + PORT + ":" + PORT,
+                        IMG,
+                        "java",
+                        "-XX:NativeMemoryTracking=summary");
                 cmd.addAll(split(a[1]));
                 cmd.addAll(List.of("-cp", CP, PKG + "app.CtrApp", "--server.port=" + PORT));
                 sh(60, cmd);
@@ -277,10 +376,18 @@ public final class CtrLab {
                     get("/ping", 5);
                 }
                 Thread.sleep(3000);
-                String cg = sh(20, docker("exec", name, "sh", "-c",
-                        "cat /sys/fs/cgroup/memory.current; grep -E '^(anon|file|kernel|kernel_stack|sock|shmem) ' "
-                                + "/sys/fs/cgroup/memory.stat; grep VmRSS /proc/1/status")).out();
-                String nmt = sh(60, docker("exec", name, "jcmd", "-J-Xmx16m", "1", "VM.native_memory", "summary")).out();
+                String cg = sh(
+                                20,
+                                docker(
+                                        "exec",
+                                        name,
+                                        "sh",
+                                        "-c",
+                                        "cat /sys/fs/cgroup/memory.current; grep -E '^(anon|file|kernel|kernel_stack|sock|shmem) ' "
+                                                + "/sys/fs/cgroup/memory.stat; grep VmRSS /proc/1/status"))
+                        .out();
+                String nmt = sh(60, docker("exec", name, "jcmd", "-J-Xmx16m", "1", "VM.native_memory", "summary"))
+                        .out();
                 Map<String, Long> m = new LinkedHashMap<>();
                 String[] cl = cg.trim().split("\n");
                 m.put("memory.current", Long.parseLong(cl[0].trim()) >> 20);
@@ -294,10 +401,27 @@ public final class CtrLab {
                 }
                 Map<String, long[]> nm = parseNmt(nmt);
                 // 페이지 캐시: 1GB 파일을 컨테이너 안에 쓴다
-                sh(120, docker("exec", name, "dd", "if=/dev/zero", "of=/tmp/big", "bs=1M", "count=1024", "status=none"));
-                String pc = sh(20, docker("exec", name, "sh", "-c",
-                        "cat /sys/fs/cgroup/memory.current; grep -E '^(anon|file) ' /sys/fs/cgroup/memory.stat; "
-                                + "grep oom_kill /sys/fs/cgroup/memory.events")).out();
+                sh(
+                        120,
+                        docker(
+                                "exec",
+                                name,
+                                "dd",
+                                "if=/dev/zero",
+                                "of=/tmp/big",
+                                "bs=1M",
+                                "count=1024",
+                                "status=none"));
+                String pc = sh(
+                                20,
+                                docker(
+                                        "exec",
+                                        name,
+                                        "sh",
+                                        "-c",
+                                        "cat /sys/fs/cgroup/memory.current; grep -E '^(anon|file) ' /sys/fs/cgroup/memory.stat; "
+                                                + "grep oom_kill /sys/fs/cgroup/memory.events"))
+                        .out();
                 int health = status("/actuator/health");
                 sh(30, docker("exec", name, "rm", "-f", "/tmp/big"));
                 f.close();
@@ -328,7 +452,8 @@ public final class CtrLab {
     /** "-  Java Heap (reserved=…KB, committed=…KB)" 와 "Total: reserved=…KB, committed=…KB" 를 KB 로. */
     static Map<String, long[]> parseNmt(String s) {
         Map<String, long[]> m = new LinkedHashMap<>();
-        Pattern cat = Pattern.compile("^-\\s+(.+?) \\(reserved=(\\d+)KB, committed=(\\d+)KB[,)]"); // Shared class space 는 readonly= 가 더 붙는다
+        Pattern cat = Pattern.compile(
+                "^-\\s+(.+?) \\(reserved=(\\d+)KB, committed=(\\d+)KB[,)]"); // Shared class space 는 readonly= 가 더 붙는다
         Pattern tot = Pattern.compile("^Total: reserved=(\\d+)KB, committed=(\\d+)KB");
         for (String l : s.split("\n")) {
             String t = l.trim();
@@ -362,7 +487,8 @@ public final class CtrLab {
             for (String[] a : shuffled(arms, rep)) {
                 String name = "ctr-lab-off";
                 sh(30, docker("rm", "-f", name));
-                List<String> cmd = docker("run", "--name", name, "-m", "512m", "--memory-swap", "512m", "--cpus=2", IMG, "java");
+                List<String> cmd =
+                        docker("run", "--name", name, "-m", "512m", "--memory-swap", "512m", "--cpus=2", IMG, "java");
                 cmd.addAll(split(a[1]));
                 cmd.addAll(List.of("-cp", CP, PKG + "box.Hog"));
                 cmd.addAll(split(a[2]));
@@ -401,7 +527,8 @@ public final class CtrLab {
             for (String[] a : shuffled(arms, rep)) {
                 String name = "ctr-lab-touch";
                 sh(30, docker("rm", "-f", name));
-                List<String> cmd = docker("run", "--name", name, "-m", "512m", "--memory-swap", "512m", "--cpus=2", IMG, "java");
+                List<String> cmd =
+                        docker("run", "--name", name, "-m", "512m", "--memory-swap", "512m", "--cpus=2", IMG, "java");
                 cmd.addAll(split(a[1]));
                 cmd.addAll(List.of("-cp", CP, PKG + "box.Hog", "idle"));
                 String outp = sh(60, cmd).out();
@@ -449,8 +576,18 @@ public final class CtrLab {
                 cmd.addAll(split(c[1]));
                 cmd.addAll(List.of(IMG, "java", "-cp", CP, PKG + "box.Burst", kw[0], kw[1], String.valueOf(n)));
                 Map<String, String> kv = kv(sh(600, cmd).out());
-                row(new String[] {c[0], c[2], kv.get("cpuMsPerBurst"), kv.get("p50"), kv.get("p90"), kv.get("max"),
-                    String.format("%.2f", Double.parseDouble(kv.get("throttled")) / n), kv.get("throttledMsPerBurst")}, w);
+                row(
+                        new String[] {
+                            c[0],
+                            c[2],
+                            kv.get("cpuMsPerBurst"),
+                            kv.get("p50"),
+                            kv.get("p90"),
+                            kv.get("max"),
+                            String.format("%.2f", Double.parseDouble(kv.get("throttled")) / n),
+                            kv.get("throttledMsPerBurst")
+                        },
+                        w);
                 tsv.println(c[0] + "\t" + c[2] + "\t" + rep + "\t" + kv);
             }
         }
@@ -472,7 +609,8 @@ public final class CtrLab {
         String live = o.str("live", "100");
         String[] h = {"조건", "벽시계 s", "CPU s", "멈춤 수", "멈춤 합 ms", "멈춤 최대", "막힌 ms"};
         int[] w = {20, 9, 7, 8, 11, 10, 8};
-        System.out.println("-m 512m (스왑 끔) -Xmx256m, 총 " + gb + "GB 할당 · live " + live + "MB. 멈춤은 -Xlog:gc 파일의 Pause 줄");
+        System.out.println(
+                "-m 512m (스왑 끔) -Xmx256m, 총 " + gb + "GB 할당 · live " + live + "MB. 멈춤은 -Xlog:gc 파일의 Pause 줄");
         header(h, w);
         Pattern pause = Pattern.compile("Pause .* (\\d+\\.\\d+)ms");
         for (int rep = 0; rep < reps; rep++) {
@@ -480,8 +618,12 @@ public final class CtrLab {
                 List<String> cmd = docker("run", "--rm", "-m", "512m", "--memory-swap", "512m");
                 cmd.addAll(split(a[1]));
                 // GC 로그는 파일로 뺀다: 표준 출력에 섞이면 결과 줄 한가운데 끼어들 수 있다
-                cmd.addAll(List.of(IMG, "sh", "-c", "java -Xmx256m -Xlog:gc:file=/tmp/gc.log " + a[2] + " -cp '" + CP + "' "
-                        + PKG + "box.GcWork " + gb + " " + live + " && cat /tmp/gc.log"));
+                cmd.addAll(List.of(
+                        IMG,
+                        "sh",
+                        "-c",
+                        "java -Xmx256m -Xlog:gc:file=/tmp/gc.log " + a[2] + " -cp '" + CP + "' " + PKG + "box.GcWork "
+                                + gb + " " + live + " && cat /tmp/gc.log"));
                 String outp = sh(600, cmd).out();
                 int cnt = 0;
                 double sum = 0;
@@ -496,8 +638,17 @@ public final class CtrLab {
                     }
                 }
                 Map<String, String> kv = kv(outp);
-                row(new String[] {a[0], kv.get("wallS"), kv.get("cpuS"), String.valueOf(cnt), String.format("%.0f", sum),
-                    String.format("%.1f", max), kv.get("throttledMs")}, w);
+                row(
+                        new String[] {
+                            a[0],
+                            kv.get("wallS"),
+                            kv.get("cpuS"),
+                            String.valueOf(cnt),
+                            String.format("%.0f", sum),
+                            String.format("%.1f", max),
+                            kv.get("throttledMs")
+                        },
+                        w);
                 tsv.println(a[0] + "\t" + rep + "\t" + kv + "\tpauses=" + cnt + "\tsum=" + sum + "\tmax=" + max);
             }
         }
@@ -525,7 +676,8 @@ public final class CtrLab {
             for (String[] c : cells) {
                 String name = "ctr-lab-start";
                 sh(30, docker("rm", "-f", name));
-                List<String> cmd = docker("run", "-d", "--name", name, "-m", "1g", "--memory-swap", "1g", "--cpus=" + c[1], IMG, "java");
+                List<String> cmd = docker(
+                        "run", "-d", "--name", name, "-m", "1g", "--memory-swap", "1g", "--cpus=" + c[1], IMG, "java");
                 if ("ctr".equals(c[0])) {
                     cmd.addAll(List.of("-cp", CP, PKG + "app.CtrApp", "--server.port=" + PORT));
                 } else {
@@ -534,7 +686,8 @@ public final class CtrLab {
                 sh(60, cmd);
                 Follow f = new Follow(name);
                 String line = f.await("Started ", 180_000);
-                String cs = sh(20, docker("exec", name, "cat", "/sys/fs/cgroup/cpu.stat")).out();
+                String cs = sh(20, docker("exec", name, "cat", "/sys/fs/cgroup/cpu.stat"))
+                        .out();
                 f.close();
                 sh(30, docker("rm", "-f", name));
                 Matcher m = started.matcher(line);
@@ -543,7 +696,9 @@ public final class CtrLab {
                 String s1 = ok ? m.group(2) : "?";
                 String s2 = ok ? m.group(3) : "?";
                 String thr = st.getOrDefault("nr_throttled", "?");
-                String thrMs = st.containsKey("throttled_usec") ? String.valueOf(Long.parseLong(st.get("throttled_usec")) / 1000) : "?";
+                String thrMs = st.containsKey("throttled_usec")
+                        ? String.valueOf(Long.parseLong(st.get("throttled_usec")) / 1000)
+                        : "?";
                 row(new String[] {c[0], c[1], String.valueOf(rep + 1), s1, s2, thr, thrMs}, w);
                 tsv.println(c[0] + "\t" + c[1] + "\t" + rep + "\t" + s1 + "\t" + s2 + "\t" + thr + "\t" + thrMs);
             }
@@ -552,8 +707,7 @@ public final class CtrLab {
 
     // ------------------------------------------------------------------ 도구
 
-    record Res(int code, String out) {
-    }
+    record Res(int code, String out) {}
 
     static Res sh(int timeoutS, String... cmd) throws IOException, InterruptedException {
         return sh(timeoutS, List.of(cmd));
@@ -596,7 +750,9 @@ public final class CtrLab {
     }
 
     static List<String> split(String s) {
-        return s.isBlank() ? new ArrayList<>() : new ArrayList<>(List.of(s.trim().split("\\s+")));
+        return s.isBlank()
+                ? new ArrayList<>()
+                : new ArrayList<>(List.of(s.trim().split("\\s+")));
     }
 
     /** 받아 둔 기본 이미지에 클래스 · 라이브러리 · 레포 앱 jar 를 넣어 ctr-lab:local 로 저장한다. */
@@ -621,7 +777,8 @@ public final class CtrLab {
 
     /** 이 실험이 띄운 컨테이너(ctr-lab-*)만 지운다. */
     static void cleanup() throws Exception {
-        String ids = sh(30, docker("ps", "-aq", "--filter", "name=^ctr-lab-")).out().trim();
+        String ids =
+                sh(30, docker("ps", "-aq", "--filter", "name=^ctr-lab-")).out().trim();
         if (!ids.isEmpty()) {
             List<String> cmd = docker("rm", "-f");
             cmd.addAll(List.of(ids.split("\\s+")));
@@ -631,14 +788,18 @@ public final class CtrLab {
 
     /** {Running, ExitCode, OOMKilled} */
     static String[] inspect(String name) throws Exception {
-        String s = sh(30, docker("inspect", "-f", "{{.State.Running}} {{.State.ExitCode}} {{.State.OOMKilled}}", name)).out().trim();
+        String s = sh(30, docker("inspect", "-f", "{{.State.Running}} {{.State.ExitCode}} {{.State.OOMKilled}}", name))
+                .out()
+                .trim();
         String[] p = s.split("\\s+");
         return p.length == 3 ? p : new String[] {"?", "?", "?"};
     }
 
     static Map<String, Long> events(String name) throws Exception {
         Map<String, Long> m = new LinkedHashMap<>();
-        for (String l : sh(20, docker("exec", name, "cat", "/sys/fs/cgroup/memory.events")).out().split("\n")) {
+        for (String l : sh(20, docker("exec", name, "cat", "/sys/fs/cgroup/memory.events"))
+                .out()
+                .split("\n")) {
             String[] p = l.trim().split("\\s+");
             if (p.length == 2) {
                 m.put(p[0], Long.parseLong(p[1]));
@@ -649,15 +810,20 @@ public final class CtrLab {
 
     /** 스왑을 끈 조건(off)은 memory.swap.max 가 0 이어야 한다. 아니면 멈춘다. */
     static void assertSwap(String name, String mode) throws Exception {
-        String v = sh(20, docker("exec", name, "cat", "/sys/fs/cgroup/memory.swap.max")).out().trim();
+        String v = sh(20, docker("exec", name, "cat", "/sys/fs/cgroup/memory.swap.max"))
+                .out()
+                .trim();
         if ("off".equals(mode) && !"0".equals(v)) {
             throw new IllegalStateException("스왑이 꺼지지 않았다: memory.swap.max=" + v);
         }
     }
 
     static HttpResponse<String> get(String path, int timeoutS) throws IOException, InterruptedException {
-        return HTTP.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + PORT + path))
-                .timeout(Duration.ofSeconds(timeoutS)).build(), HttpResponse.BodyHandlers.ofString());
+        return HTTP.send(
+                HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + PORT + path))
+                        .timeout(Duration.ofSeconds(timeoutS))
+                        .build(),
+                HttpResponse.BodyHandlers.ofString());
     }
 
     static int status(String path) {
@@ -706,7 +872,9 @@ public final class CtrLab {
             return arms;
         }
         // 이름 안의 공백은 _ 로 적는다 (-Pargs 는 공백으로 쪼개진다): --ct.arms=480m_+_PreTouch
-        List<String> want = Arrays.stream(o.str("arms", "").split(",")).map(x -> x.replace('_', ' ')).toList();
+        List<String> want = Arrays.stream(o.str("arms", "").split(","))
+                .map(x -> x.replace('_', ' '))
+                .toList();
         return Arrays.stream(arms).filter(a -> want.contains(a[0])).toArray(String[][]::new);
     }
 
@@ -727,7 +895,8 @@ public final class CtrLab {
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < w.length && i < cells.length; i++) {
             String c = cells[i] == null ? "" : cells[i];
-            sb.append(i == 0 || i == 1 && w[1] > 20 ? Text.pad(c, w[i]) : Text.rpad(c, w[i])).append(' ');
+            sb.append(i == 0 || i == 1 && w[1] > 20 ? Text.pad(c, w[i]) : Text.rpad(c, w[i]))
+                    .append(' ');
         }
         System.out.println(sb.toString().stripTrailing());
         System.out.flush();
@@ -739,7 +908,9 @@ public final class CtrLab {
         final BlockingQueue<String> q = new LinkedBlockingQueue<>();
 
         Follow(String name) throws IOException {
-            p = new ProcessBuilder("docker", "logs", "-f", name).redirectErrorStream(true).start();
+            p = new ProcessBuilder("docker", "logs", "-f", name)
+                    .redirectErrorStream(true)
+                    .start();
             Thread.ofVirtual().start(() -> {
                 try (var r = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8))) {
                     String l;

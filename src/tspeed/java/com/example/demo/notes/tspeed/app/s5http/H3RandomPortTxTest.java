@@ -17,20 +17,20 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 class H3RandomPortTxTest {
 
-	@LocalServerPort
-	int port;
+    @LocalServerPort
+    int port;
 
-	@Autowired
-	MemberRepository members;
+    @Autowired
+    MemberRepository members;
 
-	@Test
-	void signup() throws Exception {
-		int status = Http.join(port, "alice@x");
-		Report.note("응답 " + status);
-		Report.note("가입을 처리한 스레드: " + Seen.thread
-				+ " · 테스트 스레드: " + Thread.currentThread().getName());
-		Report.note("가입을 처리한 트랜잭션: " + Seen.tx);
-		Report.note("테스트 안에서 센 회원 행: " + members.count());
-		assertThat(status).isEqualTo(201);
-	}
+    @Test
+    void signup() throws Exception {
+        int status = Http.join(port, "alice@x");
+        Report.note("응답 " + status);
+        Report.note("가입을 처리한 스레드: " + Seen.thread + " · 테스트 스레드: "
+                + Thread.currentThread().getName());
+        Report.note("가입을 처리한 트랜잭션: " + Seen.tx);
+        Report.note("테스트 안에서 센 회원 행: " + members.count());
+        assertThat(status).isEqualTo(201);
+    }
 }

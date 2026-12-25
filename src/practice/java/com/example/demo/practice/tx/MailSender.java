@@ -7,7 +7,6 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
-
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -19,8 +18,7 @@ import org.springframework.stereotype.Component;
 @Component
 public class MailSender {
 
-    public record Sent(Long productId, String message, Integer stockSeen) {
-    }
+    public record Sent(Long productId, String message, Integer stockSeen) {}
 
     private final String url;
     private final List<Sent> sent = new CopyOnWriteArrayList<>();
@@ -35,7 +33,7 @@ public class MailSender {
 
     private Integer committedStock(Long productId) {
         try (Connection c = DriverManager.getConnection(url, "sa", "");
-             PreparedStatement ps = c.prepareStatement("select quantity from practice_stock where id = ?")) {
+                PreparedStatement ps = c.prepareStatement("select quantity from practice_stock where id = ?")) {
             ps.setLong(1, productId);
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next() ? rs.getInt(1) : null;

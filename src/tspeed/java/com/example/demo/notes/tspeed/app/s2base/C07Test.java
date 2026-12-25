@@ -11,11 +11,11 @@ import org.springframework.boot.test.context.SpringBootTest;
 @SpringBootTest
 class C07Test {
 
-	@Autowired
-	MemberService memberService;
+    @Autowired
+    MemberService memberService;
 
-	@Test
-	void realPrice() {
-		assertThat(memberService.welcomePrice()).isEqualTo(4500);
-	}
+    @Test
+    void realPrice() {
+        assertThat(memberService.welcomePrice()).isEqualTo(4500);
+    }
 }

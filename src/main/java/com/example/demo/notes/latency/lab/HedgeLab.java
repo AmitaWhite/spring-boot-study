@@ -29,8 +29,8 @@ import java.util.concurrent.atomic.AtomicLong;
  */
 public final class HedgeLab {
 
-    static final long HEDGE_AFTER = 10_000_000;     // 10ms
-    static final double BUDGET = 0.05;              // 추가 요청 상한 5%
+    static final long HEDGE_AFTER = 10_000_000; // 10ms
+    static final double BUDGET = 0.05; // 추가 요청 상한 5%
     static final String[] MODES = {"그냥", "헤지 10ms", "헤지+상한", "항상 2번"};
 
     static long draw() {
@@ -60,13 +60,18 @@ public final class HedgeLab {
     }
 
     static void header() {
-        System.out.println(Lat.pad("", 10) + Lat.lpad("p50", 8) + Lat.lpad("p99", 9)
-                + Lat.lpad("p99.9", 9) + Lat.lpad("최대", 9) + Lat.lpad("추가", 9) + Lat.lpad("이용률", 8));
+        System.out.println(Lat.pad("", 10)
+                + Lat.lpad("p50", 8)
+                + Lat.lpad("p99", 9)
+                + Lat.lpad("p99.9", 9)
+                + Lat.lpad("최대", 9)
+                + Lat.lpad("추가", 9)
+                + Lat.lpad("이용률", 8));
     }
 
     static void run(int workers, double ratePerSec, int n, String mode, boolean print) throws Exception {
-        ThreadPoolExecutor down = new ThreadPoolExecutor(workers, workers, 0, TimeUnit.SECONDS,
-                new LinkedBlockingQueue<>());
+        ThreadPoolExecutor down =
+                new ThreadPoolExecutor(workers, workers, 0, TimeUnit.SECONDS, new LinkedBlockingQueue<>());
         down.prestartAllCoreThreads();
         ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor();
         AtomicInteger extra = new AtomicInteger();
@@ -101,34 +106,41 @@ public final class HedgeLab {
                 case "헤지 10ms", "헤지+상한" -> {
                     final int sentSoFar = i + 1;
                     final boolean capped = mode.equals("헤지+상한");
-                    timer.schedule(() -> {
-                        if (first.isDone()) {
-                            return;
-                        }
-                        if (capped && extra.get() >= BUDGET * sentSoFar) {
-                            return;                  // 상한에 걸리면 헤지하지 않는다
-                        }
-                        extra.incrementAndGet();
-                        down.execute(call);
-                    }, HEDGE_AFTER, TimeUnit.NANOSECONDS);
+                    timer.schedule(
+                            () -> {
+                                if (first.isDone()) {
+                                    return;
+                                }
+                                if (capped && extra.get() >= BUDGET * sentSoFar) {
+                                    return; // 상한에 걸리면 헤지하지 않는다
+                                }
+                                extra.incrementAndGet();
+                                down.execute(call);
+                            },
+                            HEDGE_AFTER,
+                            TimeUnit.NANOSECONDS);
                 }
-                default -> { }
+                default -> {}
             }
         }
         all.await(2, TimeUnit.MINUTES);
         long wall = System.nanoTime() - start;
         timer.shutdownNow();
         down.shutdown();
-        down.awaitTermination(1, TimeUnit.MINUTES);     // 늦게 온 쪽 일까지 끝나야 이용률이 맞다
+        down.awaitTermination(1, TimeUnit.MINUTES); // 늦게 온 쪽 일까지 끝나야 이용률이 맞다
         wall = Math.max(wall, System.nanoTime() - start);
         if (print) {
-            System.out.printf("%s%8s %8s %8s %8s %8.1f%% %6.0f%%%n", Lat.pad(mode, 10),
-                    Lat.ms(lat.pct(50)), Lat.ms(lat.pct(99)), Lat.ms(lat.pct(99.9)),
-                    Lat.ms(lat.max()), 100.0 * extra.get() / n,
+            System.out.printf(
+                    "%s%8s %8s %8s %8s %8.1f%% %6.0f%%%n",
+                    Lat.pad(mode, 10),
+                    Lat.ms(lat.pct(50)),
+                    Lat.ms(lat.pct(99)),
+                    Lat.ms(lat.pct(99.9)),
+                    Lat.ms(lat.max()),
+                    100.0 * extra.get() / n,
                     100.0 * busy.get() / ((double) workers * wall));
         }
     }
 
-    private HedgeLab() {
-    }
+    private HedgeLab() {}
 }

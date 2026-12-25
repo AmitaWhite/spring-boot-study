@@ -1,7 +1,6 @@
 package com.example.demo.notes.mb.app;
 
 import java.util.List;
-
 import org.apache.ibatis.session.ExecutorType;
 import org.apache.ibatis.session.SqlSessionFactory;
 import org.mybatis.spring.SqlSessionTemplate;

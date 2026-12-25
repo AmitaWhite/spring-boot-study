@@ -17,8 +17,11 @@ import org.springframework.boot.test.context.SpringBootTest;
 @SpringBootTest
 class Step2_AtomicUpdateTest {
 
-    @Autowired StockService service;
-    @Autowired StockRepository stocks;
+    @Autowired
+    StockService service;
+
+    @Autowired
+    StockRepository stocks;
 
     @BeforeEach
     void 재고_50개() {

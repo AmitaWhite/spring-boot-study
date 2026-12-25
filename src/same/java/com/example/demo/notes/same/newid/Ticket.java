@@ -13,10 +13,14 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 @EqualsAndHashCode(onlyExplicitlyIncluded = true)
 public class Ticket {
-    @Id @GeneratedValue
+    @Id
+    @GeneratedValue
     @EqualsAndHashCode.Include
     private Long id;
+
     private String name;
 
-    public Ticket(String name) { this.name = name; }
+    public Ticket(String name) {
+        this.name = name;
+    }
 }

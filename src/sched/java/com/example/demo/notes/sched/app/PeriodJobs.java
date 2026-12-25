@@ -1,7 +1,6 @@
 package com.example.demo.notes.sched.app;
 
 import java.util.concurrent.atomic.AtomicInteger;
-
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.scheduling.annotation.Async;
@@ -18,8 +17,7 @@ final class PeriodJobs {
     static final AtomicInteger ROUND = new AtomicInteger();
     static final AtomicInteger RUNNING = new AtomicInteger();
 
-    private PeriodJobs() {
-    }
+    private PeriodJobs() {}
 
     /** 3초 일. burst 면 처음 3회만 3초, 그다음은 0.1초. */
     static void work(String job, boolean burst) {
@@ -72,8 +70,7 @@ final class PeriodJobs {
     @Configuration
     @EnableAsync
     @ConditionalOnProperty(name = "sched.mode", havingValue = "async")
-    static class AsyncOn {
-    }
+    static class AsyncOn {}
 
     /** fixedRate 인데 처음 3회만 오래 걸린다. 밀린 회차가 어떻게 되나. */
     @Component

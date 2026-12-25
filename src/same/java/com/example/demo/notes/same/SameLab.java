@@ -38,8 +38,8 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import java.util.stream.Collectors;
 import java.util.spi.ToolProvider;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.tools.Diagnostic;
 import javax.tools.DiagnosticCollector;
@@ -76,7 +76,8 @@ public final class SameLab {
         String scenario = Arrays.stream(args)
                 .filter(a -> a.startsWith("--same.scenario="))
                 .map(a -> a.substring("--same.scenario=".length()))
-                .findFirst().orElse("contract");
+                .findFirst()
+                .orElse("contract");
         switch (scenario) {
             case "contract" -> contract();
             case "lombok" -> lombok();
@@ -131,7 +132,8 @@ public final class SameLab {
         map.put(a, "주문 1");
         p("  HashMap.get(b)           → " + map.get(b));
         p("  stream().distinct()      → " + Stream.of(a, b).distinct().count() + "개");
-        p("  groupingBy(x -> x)       → 묶음 " + Stream.of(a, b).collect(Collectors.groupingBy(x -> x)).size() + "개");
+        p("  groupingBy(x -> x)       → 묶음 "
+                + Stream.of(a, b).collect(Collectors.groupingBy(x -> x)).size() + "개");
         try {
             Assertions.assertEquals(a, b);
             p("  assertEquals(a, b)       → 통과");
@@ -164,7 +166,12 @@ public final class SameLab {
         }
 
         h("(5) 컴파일된 Plain.class — javap -p");
-        String classes = Path.of(Plain.class.getProtectionDomain().getCodeSource().getLocation().toURI()).toString();
+        String classes = Path.of(Plain.class
+                        .getProtectionDomain()
+                        .getCodeSource()
+                        .getLocation()
+                        .toURI())
+                .toString();
         for (String line : tool("javap", "-p", "-cp", classes, PKG + "gen.Plain")) p("  " + line);
         List<String> v = tool("javap", "-v", "-p", "-cp", classes, PKG + "gen.Plain");
         p("  javap -v 에 EqualsAndHashCode 가 나오는 줄 → "
@@ -174,8 +181,13 @@ public final class SameLab {
 
         h("(6) lombok.jar 안의 어노테이션 — 보존 정책(javap -v)");
         String jar = System.getProperty("same.lombokJar");
-        for (String c : List.of("lombok.EqualsAndHashCode", "lombok.Getter", "lombok.Data",
-                "lombok.ToString", "lombok.NonNull", "lombok.Generated")) {
+        for (String c : List.of(
+                "lombok.EqualsAndHashCode",
+                "lombok.Getter",
+                "lombok.Data",
+                "lombok.ToString",
+                "lombok.NonNull",
+                "lombok.Generated")) {
             String all = String.join("\n", tool("javap", "-v", "-cp", jar, c));
             Matcher mt = Pattern.compile("RetentionPolicy;\\.(\\w+)").matcher(all);
             p(String.format("  %-26s → %s", c, mt.find() ? mt.group(1) : "?"));
@@ -183,7 +195,8 @@ public final class SameLab {
 
         h("(7) 실행 클래스패스에 lombok 이 있나");
         long n = Arrays.stream(System.getProperty("java.class.path").split(java.io.File.pathSeparator))
-                .filter(e -> e.contains("lombok")).count();
+                .filter(e -> e.contains("lombok"))
+                .count();
         p("  java.class.path 에서 이름에 lombok 이 든 항목 → " + n + "개");
         try {
             Class.forName("lombok.EqualsAndHashCode");
@@ -191,8 +204,7 @@ public final class SameLab {
         } catch (ClassNotFoundException e) {
             p("  Class.forName(\"lombok.EqualsAndHashCode\") → ClassNotFoundException");
         }
-        p("  new Plain(\"kim\", 1).equals(new Plain(\"kim\", 1)) → "
-                + new Plain("kim", 1).equals(new Plain("kim", 1)));
+        p("  new Plain(\"kim\", 1).equals(new Plain(\"kim\", 1)) → " + new Plain("kim", 1).equals(new Plain("kim", 1)));
 
         h("(8) delombok — family/OrderDtoCall.java (callSuper = true) 에서 super 를 부르는 줄");
         for (String line : delombok(src.resolve("family/OrderDtoCall.java"))) {
@@ -215,8 +227,10 @@ public final class SameLab {
     /** java -jar lombok.jar delombok -p 파일 — 결과에서 package · import 줄은 뺀다. */
     static List<String> delombok(Path file) throws IOException, InterruptedException {
         String java = ProcessHandle.current().info().command().orElse("java");
-        Process pr = new ProcessBuilder(java, "-jar", System.getProperty("same.lombokJar"),
-                "delombok", "-p", file.toString()).redirectErrorStream(true).start();
+        Process pr = new ProcessBuilder(
+                        java, "-jar", System.getProperty("same.lombokJar"), "delombok", "-p", file.toString())
+                .redirectErrorStream(true)
+                .start();
         String out = new String(pr.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
         pr.waitFor();
         List<String> lines = new ArrayList<>();
@@ -257,15 +271,22 @@ public final class SameLab {
         compile(src, List.of(pkgDir + "family/DataChild.java"), work.resolve("out-3"));
         h("(3b) @Data 인데 equals 만 손으로 쓴 DataEqualsOnly");
         compile(src, List.of(pkgDir + "gen/DataEqualsOnly.java"), work.resolve("out-3b"));
-        p("  delombok 의 메서드 선언: " + String.join(" · ", delombok(src.resolve(pkgDir + "gen/DataEqualsOnly.java")).stream()
-                .filter(l -> l.matches("\\s*(public|protected).*\\(.*\\{\\s*"))
-                .map(l -> l.trim().replaceAll("\\s*\\{$", "")).toList()));
+        p("  delombok 의 메서드 선언: "
+                + String.join(
+                        " · ",
+                        delombok(src.resolve(pkgDir + "gen/DataEqualsOnly.java")).stream()
+                                .filter(l -> l.matches("\\s*(public|protected).*\\(.*\\{\\s*"))
+                                .map(l -> l.trim().replaceAll("\\s*\\{$", ""))
+                                .toList()));
         h("(4) 자식 클래스에 @EqualsAndHashCode(callSuper = true) — OrderDtoCall");
         compile(src, List.of(pkgDir + "family/OrderDtoCall.java"), work.resolve("out-4"));
 
         h("(5) lombok.config: lombok.equalsAndHashCode.callSuper = <값>  + OrderDto");
         for (String val : List.of("warn", "skip", "call")) {
-            Path root = withConfig(work.resolve("cfg-callsuper-" + val), src, pkgDir + "family/OrderDto.java",
+            Path root = withConfig(
+                    work.resolve("cfg-callsuper-" + val),
+                    src,
+                    pkgDir + "family/OrderDto.java",
                     "lombok.equalsAndHashCode.callSuper = " + val);
             Path out = work.resolve("out-5-" + val);
             List<String> diags = compileQuiet(root, List.of(pkgDir + "family/OrderDto.java"), out);
@@ -273,20 +294,24 @@ public final class SameLab {
         }
 
         h("(6) lombok.config: lombok.data.flagUsage = error  + DataChild");
-        Path c6 = withConfig(work.resolve("cfg-data"), src, pkgDir + "family/DataChild.java",
-                "lombok.data.flagUsage = error");
+        Path c6 = withConfig(
+                work.resolve("cfg-data"), src, pkgDir + "family/DataChild.java", "lombok.data.flagUsage = error");
         compile(c6, List.of(pkgDir + "family/DataChild.java"), work.resolve("out-6"));
 
         h("(7) @lombok.Generated 가 .class 에 남나 — lombok.addLombokGeneratedAnnotation");
         for (String val : List.of("(설정 없음)", "false", "true")) {
             Path root = val.startsWith("(")
                     ? withConfig(work.resolve("cfg-gen-none"), src, pkgDir + "gen/Plain.java")
-                    : withConfig(work.resolve("cfg-gen-" + val), src, pkgDir + "gen/Plain.java",
+                    : withConfig(
+                            work.resolve("cfg-gen-" + val),
+                            src,
+                            pkgDir + "gen/Plain.java",
                             "lombok.addLombokGeneratedAnnotation = " + val);
             Path out = work.resolve("out-7-" + (val.startsWith("(") ? "none" : val));
             List<String> diags = compileQuiet(root, List.of(pkgDir + "gen/Plain.java"), out);
             long n = tool("javap", "-v", "-p", "-cp", out.toString(), PKG + "gen.Plain").stream()
-                    .filter(l -> l.trim().equals("lombok.Generated")).count();
+                    .filter(l -> l.trim().equals("lombok.Generated"))
+                    .count();
             p(String.format("  %-12s → 진단 %d건 · 메서드에 붙은 lombok.Generated %d개", val, diags.size(), n));
         }
     }
@@ -317,17 +342,28 @@ public final class SameLab {
         JavaCompiler javac = javax.tools.ToolProvider.getSystemJavaCompiler();
         DiagnosticCollector<JavaFileObject> dc = new DiagnosticCollector<>();
         try (StandardJavaFileManager fm = javac.getStandardFileManager(dc, null, StandardCharsets.UTF_8)) {
-            var units = fm.getJavaFileObjectsFromPaths(rels.stream().map(root::resolve).toList());
+            var units = fm.getJavaFileObjectsFromPaths(
+                    rels.stream().map(root::resolve).toList());
             // 컴파일 클래스패스 = 실행 클래스패스 + lombok jar (Gradle 의 compileOnly 와 같은 모양)
-            String cp = System.getProperty("java.class.path") + java.io.File.pathSeparator
+            String cp = System.getProperty("java.class.path")
+                    + java.io.File.pathSeparator
                     + System.getProperty("same.lombokJar");
-            List<String> opts = List.of("-classpath", cp,
-                    "-processorpath", System.getProperty("same.lombokJar"),
-                    "-implicit:none", "-encoding", "UTF-8", "-d", out.toString());
+            List<String> opts = List.of(
+                    "-classpath",
+                    cp,
+                    "-processorpath",
+                    System.getProperty("same.lombokJar"),
+                    "-implicit:none",
+                    "-encoding",
+                    "UTF-8",
+                    "-d",
+                    out.toString());
             boolean ok = javac.getTask(null, fm, dc, opts, null, units).call();
             List<String> res = new ArrayList<>();
             for (Diagnostic<? extends JavaFileObject> dg : dc.getDiagnostics()) {
-                String file = dg.getSource() == null ? "-" : Path.of(dg.getSource().toUri()).getFileName().toString();
+                String file = dg.getSource() == null
+                        ? "-"
+                        : Path.of(dg.getSource().toUri()).getFileName().toString();
                 res.add(dg.getKind() + " " + file + ":" + dg.getLineNumber() + " — "
                         + dg.getMessage(java.util.Locale.ENGLISH).replace("\n", " / "));
             }
@@ -361,7 +397,8 @@ public final class SameLab {
         p("  b = OrderDto(createdBy=lee, orderId=1)");
         p("  a.equals(b) → " + a.equals(b));
         Set<OrderDto> s1 = new LinkedHashSet<>(List.of(a, b));
-        p("  HashSet 에 a, b → size " + s1.size() + " · 남은 createdBy " + s1.stream().map(OrderDto::getCreatedBy).toList());
+        p("  HashSet 에 a, b → size " + s1.size() + " · 남은 createdBy "
+                + s1.stream().map(OrderDto::getCreatedBy).toList());
 
         h("(2) callSuper = true 인 OrderDtoCall");
         OrderDtoCall ca = new OrderDtoCall("kim", 1L);
@@ -403,14 +440,18 @@ public final class SameLab {
         LocalDateTime t2 = LocalDateTime.of(2026, 12, 25, 18, 0);
         h("(1) 같은 회원(kim@example.com) — 닉네임만 다르다 (kim → kim2)");
         p("  기본 + @Exclude(nickname)       → "
-                + new ExcludeStyle("kim@example.com", "kim", t1).equals(new ExcludeStyle("kim@example.com", "kim2", t1)));
+                + new ExcludeStyle("kim@example.com", "kim", t1)
+                        .equals(new ExcludeStyle("kim@example.com", "kim2", t1)));
         p("  onlyExplicitlyIncluded + email → "
-                + new IncludeStyle("kim@example.com", "kim", t1).equals(new IncludeStyle("kim@example.com", "kim2", t1)));
+                + new IncludeStyle("kim@example.com", "kim", t1)
+                        .equals(new IncludeStyle("kim@example.com", "kim2", t1)));
         h("(2) 같은 회원 — 나중에 더한 필드 lastLoginAt 만 다르다 (09:00 → 18:00)");
         p("  기본 + @Exclude(nickname)       → "
-                + new ExcludeStyle("kim@example.com", "kim", t1).equals(new ExcludeStyle("kim@example.com", "kim", t2)));
+                + new ExcludeStyle("kim@example.com", "kim", t1)
+                        .equals(new ExcludeStyle("kim@example.com", "kim", t2)));
         p("  onlyExplicitlyIncluded + email → "
-                + new IncludeStyle("kim@example.com", "kim", t1).equals(new IncludeStyle("kim@example.com", "kim", t2)));
+                + new IncludeStyle("kim@example.com", "kim", t1)
+                        .equals(new IncludeStyle("kim@example.com", "kim", t2)));
         h("(3) onlyExplicitlyIncluded = true 인데 @Include 가 하나도 없다 — NoneIncluded");
         NoneIncluded k = new NoneIncluded("kim@example.com");
         NoneIncluded l = new NoneIncluded("lee@example.com");
@@ -421,7 +462,9 @@ public final class SameLab {
 
     // ------------------------------------------------------------------ 도구
 
-    static void h(String title) { p("## " + title); }
+    static void h(String title) {
+        p("## " + title);
+    }
 
     /** 한 줄 찍고, 그 줄을 만드는 동안 Hibernate 가 보낸 SQL 이 있으면 바로 아래에 들여 쓴다. */
     static void p(String s) {
@@ -430,12 +473,15 @@ public final class SameLab {
     }
 
     /** HashMap 이 칸을 고르는 식(기초 03 5-1): (h ^ h>>>16) & (칸 수 - 1). 16칸 기준. */
-    static int bucket(int h) { return (h ^ (h >>> 16)) & 15; }
+    static int bucket(int h) {
+        return (h ^ (h >>> 16)) & 15;
+    }
 
     /** 패키지 이름을 지우고, 객체마다 다른 16진수 해시(@1a2b3c)를 @… 로 바꾼다. */
     static String mask(String s) {
         if (s == null) return "null";
-        return s.replace(PKG, "").replaceAll("@[0-9a-f]{4,8}", "@…")
+        return s.replace(PKG, "")
+                .replaceAll("@[0-9a-f]{4,8}", "@…")
                 .replaceAll("HibernateProxy\\$\\w+", "HibernateProxy\\$…");
     }
 
@@ -461,7 +507,9 @@ public final class SameLab {
         }
     }
 
-    static String firstLine(String s) { return s == null ? "null" : s.split("\n")[0]; }
+    static String firstLine(String s) {
+        return s == null ? "null" : s.split("\n")[0];
+    }
 
     static ConfigurableApplicationContext boot(Class<?> config, String db, String[] args) {
         return new SpringApplicationBuilder(config)
@@ -492,12 +540,19 @@ public final class SameLab {
     }
 
     static void txRun(EntityManagerFactory emf, Consumer<EntityManager> f) {
-        tx(emf, em -> { f.accept(em); return null; });
+        tx(emf, em -> {
+            f.accept(em);
+            return null;
+        });
     }
 
-    static boolean isProxy(Object o) { return o instanceof HibernateProxy; }
+    static boolean isProxy(Object o) {
+        return o instanceof HibernateProxy;
+    }
 
-    static boolean initialized(Object o) { return Hibernate.isInitialized(o); }
+    static boolean initialized(Object o) {
+        return Hibernate.isInitialized(o);
+    }
 
     private SameLab() {}
 }

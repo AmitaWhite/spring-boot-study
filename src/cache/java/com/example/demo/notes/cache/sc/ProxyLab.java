@@ -1,21 +1,19 @@
 package com.example.demo.notes.cache.sc;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Map;
-
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.cache.annotation.Cacheable;
-import org.springframework.context.ConfigurableApplicationContext;
-import org.springframework.context.annotation.Lazy;
-import org.springframework.transaction.support.TransactionTemplate;
-
 import com.example.demo.notes.cache.app.Boot;
 import com.example.demo.notes.cache.app.Product;
 import com.example.demo.notes.cache.app.ProductMapper;
 import com.example.demo.notes.cache.app.QueryCounter;
 import com.example.demo.notes.cache.common.Box;
 import com.example.demo.notes.cache.common.Text;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.cache.annotation.Cacheable;
+import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.context.annotation.Lazy;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * S1 "@Cacheable 붙였는데 왜 매번 DB 에 가요?" — 프록시가 가로채지 못하는 호출.
@@ -25,8 +23,7 @@ import com.example.demo.notes.cache.common.Text;
  */
 public final class ProxyLab {
 
-    private ProxyLab() {
-    }
+    private ProxyLab() {}
 
     public static class Target {
 
@@ -93,12 +90,23 @@ public final class ProxyLab {
             System.out.println("## S1 @Cacheable 이 걸리는 호출 · 안 걸리는 호출 — 같은 id 를 100번, 로컬 캐시");
             System.out.println("프록시 클래스: " + t.getClass().getSimpleName());
             System.out.println(Text.pad("호출 방법", 44) + Text.rpad("DB 조회", 8) + "  결과");
-            String[] names = { "바깥에서 프록시로 public 메서드", "같은 클래스 안에서 this.pub() (자기 호출)",
-                    "자기 자신을 주입받아 self.pub()", "private 메서드 (같은 클래스가 부름)",
-                    "protected 메서드 (바깥에서 프록시로)", "package-private 메서드 (바깥에서 프록시로)", "final 메서드 (바깥에서 프록시로)" };
+            String[] names = {
+                "바깥에서 프록시로 public 메서드",
+                "같은 클래스 안에서 this.pub() (자기 호출)",
+                "자기 자신을 주입받아 self.pub()",
+                "private 메서드 (같은 클래스가 부름)",
+                "protected 메서드 (바깥에서 프록시로)",
+                "package-private 메서드 (바깥에서 프록시로)",
+                "final 메서드 (바깥에서 프록시로)"
+            };
             List<Case> cases = new ArrayList<>(List.of(
-                    (x, id) -> x.pub(id), (x, id) -> x.selfCall(id), (x, id) -> x.viaSelf(id),
-                    (x, id) -> x.callPriv(id), (x, id) -> x.prot(id), (x, id) -> x.pkg(id), (x, id) -> x.fin(id)));
+                    (x, id) -> x.pub(id),
+                    (x, id) -> x.selfCall(id),
+                    (x, id) -> x.viaSelf(id),
+                    (x, id) -> x.callPriv(id),
+                    (x, id) -> x.prot(id),
+                    (x, id) -> x.pkg(id),
+                    (x, id) -> x.fin(id)));
             for (int c = 0; c < cases.size(); c++) {
                 long id = 1000 + c; // 경우마다 다른 id: 앞 경우의 캐시가 섞이지 않게
                 qc.reset();
@@ -108,8 +116,8 @@ public final class ProxyLab {
                         cases.get(c).call(t, id);
                     }
                 } catch (Exception e) {
-                    result = e.getClass().getSimpleName() + ": " + String.valueOf(e.getMessage()).lines().findFirst()
-                            .orElse("");
+                    result = e.getClass().getSimpleName() + ": "
+                            + String.valueOf(e.getMessage()).lines().findFirst().orElse("");
                 }
                 System.out.println(Text.pad(names[c], 44) + Text.rpad(String.valueOf(qc.db.get()), 8) + "  " + result);
             }
@@ -121,7 +129,7 @@ public final class ProxyLab {
             Product b = mapper.findById(2000);
             System.out.println("트랜잭션 밖: DB 조회 " + qc.db.get() + "번, 같은 객체(==)? " + (a == b));
             qc.reset();
-            Product[] ab = tx.execute(s -> new Product[] { mapper.findById(2001), mapper.findById(2001) });
+            Product[] ab = tx.execute(s -> new Product[] {mapper.findById(2001), mapper.findById(2001)});
             System.out.println("트랜잭션 안: DB 조회 " + qc.db.get() + "번, 같은 객체(==)? " + (ab[0] == ab[1]));
         }
     }

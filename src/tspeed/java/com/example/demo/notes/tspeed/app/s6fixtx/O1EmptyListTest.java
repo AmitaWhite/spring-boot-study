@@ -12,11 +12,11 @@ import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
 class O1EmptyListTest {
 
-	@Autowired
-	MemberRepository members;
+    @Autowired
+    MemberRepository members;
 
-	@Test
-	void noMembersYet() {
-		assertThat(members.count()).isZero();
-	}
+    @Test
+    void noMembersYet() {
+        assertThat(members.count()).isZero();
+    }
 }

@@ -20,25 +20,26 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 class O2SignupHttpTest {
 
-	@LocalServerPort
-	int port;
+    @LocalServerPort
+    int port;
 
-	@Autowired
-	MemberRepository members;
+    @Autowired
+    MemberRepository members;
 
-	@AfterEach
-	void cleanUp() {
-		members.deleteAll(); // 뒷정리 — 그런데 이 메서드도 테스트 트랜잭션 안에서 돈다
-	}
+    @AfterEach
+    void cleanUp() {
+        members.deleteAll(); // 뒷정리 — 그런데 이 메서드도 테스트 트랜잭션 안에서 돈다
+    }
 
-	@Test
-	void signup() throws Exception {
-		HttpRequest req = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/members"))
-				.header("Content-Type", "application/json")
-				.POST(HttpRequest.BodyPublishers.ofString("{\"email\":\"bob@x\",\"name\":\"n\"}"))
-				.build();
-		int status = HttpClient.newHttpClient().send(req, HttpResponse.BodyHandlers.ofString())
-				.statusCode();
-		assertThat(status).isEqualTo(201);
-	}
+    @Test
+    void signup() throws Exception {
+        HttpRequest req = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/members"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString("{\"email\":\"bob@x\",\"name\":\"n\"}"))
+                .build();
+        int status = HttpClient.newHttpClient()
+                .send(req, HttpResponse.BodyHandlers.ofString())
+                .statusCode();
+        assertThat(status).isEqualTo(201);
+    }
 }

@@ -15,11 +15,14 @@ import org.hibernate.annotations.NaturalId;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @EqualsAndHashCode(onlyExplicitlyIncluded = true)
 public class Account {
-    @Id @GeneratedValue
+    @Id
+    @GeneratedValue
     private Long id;
+
     @NaturalId
     @EqualsAndHashCode.Include
     private String email;
+
     private String nickname;
 
     public Account(String email, String nickname) {

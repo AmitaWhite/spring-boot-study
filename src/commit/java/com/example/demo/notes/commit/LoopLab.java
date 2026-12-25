@@ -14,8 +14,7 @@ import java.util.Map;
  */
 final class LoopLab {
 
-    private LoopLab() {
-    }
+    private LoopLab() {}
 
     static void run(Lab lab, int rows) {
         // 예열: JIT 와 커넥션 풀을 데운다. 숫자는 버린다.
@@ -31,14 +30,17 @@ final class LoopLab {
             Map<String, Long> before = lab.counters();
             long t = once(lab, v, rows);
             Map<String, Long> d = Lab.diff(before, lab.counters());
-            System.out.printf("  %s%7s %16s %18s %6s%n", Lab.pad(NAMES[v - 1], 22), Lab.ms(t),
+            System.out.printf(
+                    "  %s%7s %16s %18s %6s%n",
+                    Lab.pad(NAMES[v - 1], 22),
+                    Lab.ms(t),
                     String.format("%,d", d.get("Com_insert")),
-                    String.format("%,d", d.get("binlog_sync")), String.format("%,d", lab.count()));
+                    String.format("%,d", d.get("binlog_sync")),
+                    String.format("%,d", lab.count()));
         }
     }
 
-    static final String[] NAMES = {
-        "① 트랜잭션 없이", "② 한 트랜잭션", "③ 100행마다 커밋", "④ 한 트랜잭션 + 배치"};
+    static final String[] NAMES = {"① 트랜잭션 없이", "② 한 트랜잭션", "③ 100행마다 커밋", "④ 한 트랜잭션 + 배치"};
 
     static long once(Lab lab, int variant, int rows) {
         long t0 = System.nanoTime();
@@ -48,11 +50,12 @@ final class LoopLab {
                     lab.insert(i);
                 }
             }
-            case 2 -> lab.tx.executeWithoutResult(s -> {
-                for (int i = 0; i < rows; i++) {
-                    lab.insert(i);
-                }
-            });
+            case 2 ->
+                lab.tx.executeWithoutResult(s -> {
+                    for (int i = 0; i < rows; i++) {
+                        lab.insert(i);
+                    }
+                });
             case 3 -> {
                 for (int from = 0; from < rows; from += 100) {
                     int f = from;
@@ -63,13 +66,14 @@ final class LoopLab {
                     });
                 }
             }
-            default -> lab.tx.executeWithoutResult(s -> {
-                List<Object[]> args = new ArrayList<>();
-                for (int i = 0; i < rows; i++) {
-                    args.add(new Object[] {"item-" + i, i % 10 + 1, Lab.NOTE});
-                }
-                lab.jdbc.batchUpdate("INSERT INTO orders (item, qty, note) VALUES (?, ?, ?)", args);
-            });
+            default ->
+                lab.tx.executeWithoutResult(s -> {
+                    List<Object[]> args = new ArrayList<>();
+                    for (int i = 0; i < rows; i++) {
+                        args.add(new Object[] {"item-" + i, i % 10 + 1, Lab.NOTE});
+                    }
+                    lab.jdbc.batchUpdate("INSERT INTO orders (item, qty, note) VALUES (?, ?, ?)", args);
+                });
         }
         return System.nanoTime() - t0;
     }

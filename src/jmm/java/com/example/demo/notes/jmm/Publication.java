@@ -9,37 +9,59 @@ public class Publication {
 
     static final class PlainConfig {
         int timeout;
-        PlainConfig() { timeout = 42; }
+
+        PlainConfig() {
+            timeout = 42;
+        }
     }
 
     static final class FinalConfig {
         final int timeout;
-        FinalConfig() { timeout = 42; }
+
+        FinalConfig() {
+            timeout = 42;
+        }
     }
 
     @JCStressTest
-    @Outcome(id = {"-1", "42"}, expect = Expect.ACCEPTABLE, desc = "안 걸렸거나 다 보였다")
+    @Outcome(
+            id = {"-1", "42"},
+            expect = Expect.ACCEPTABLE,
+            desc = "안 걸렸거나 다 보였다")
     @Outcome(id = "0", expect = Expect.ACCEPTABLE_INTERESTING, desc = "객체는 보이는데 값이 비었다")
     @State
     public static class Plain {
         PlainConfig config;
 
-        @Actor public void publish() { config = new PlainConfig(); }
-        @Actor public void read(I_Result r) {
+        @Actor
+        public void publish() {
+            config = new PlainConfig();
+        }
+
+        @Actor
+        public void read(I_Result r) {
             PlainConfig c = config;
             r.r1 = (c == null) ? -1 : c.timeout;
         }
     }
 
     @JCStressTest
-    @Outcome(id = {"-1", "42"}, expect = Expect.ACCEPTABLE, desc = "안 걸렸거나 다 보였다")
+    @Outcome(
+            id = {"-1", "42"},
+            expect = Expect.ACCEPTABLE,
+            desc = "안 걸렸거나 다 보였다")
     @Outcome(id = "0", expect = Expect.FORBIDDEN, desc = "final 필드는 비어 보이면 안 된다")
     @State
     public static class Final {
         FinalConfig config;
 
-        @Actor public void publish() { config = new FinalConfig(); }
-        @Actor public void read(I_Result r) {
+        @Actor
+        public void publish() {
+            config = new FinalConfig();
+        }
+
+        @Actor
+        public void read(I_Result r) {
             FinalConfig c = config;
             r.r1 = (c == null) ? -1 : c.timeout;
         }

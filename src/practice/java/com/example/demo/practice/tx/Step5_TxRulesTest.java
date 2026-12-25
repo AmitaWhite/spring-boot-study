@@ -1,11 +1,10 @@
 package com.example.demo.practice.tx;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
-
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -23,12 +22,16 @@ import org.springframework.boot.test.context.SpringBootTest;
 class Step5_TxRulesTest {
 
     /** 아직 예측하지 않았다는 표시. 내 답(예외 클래스)으로 바꾼다. */
-    static class 예측_필요 extends RuntimeException {
-    }
+    static class 예측_필요 extends RuntimeException {}
 
-    @Autowired TxRules rules;
-    @Autowired OrderLab orders;
-    @Autowired AuditLogRepository logs;
+    @Autowired
+    TxRules rules;
+
+    @Autowired
+    OrderLab orders;
+
+    @Autowired
+    AuditLogRepository logs;
 
     @BeforeEach
     void 로그_비우기() {
@@ -79,16 +82,15 @@ class Step5_TxRulesTest {
 
     @Test
     void REQUIRED_안쪽_실패를_바깥이_catch() {
-        assertThatThrownBy(() -> orders.placeOrder())
-                .as("호출자가 받는 예외는?")
-                .isInstanceOf(/* 예측 */ 예측_필요.class);
+        assertThatThrownBy(() -> orders.placeOrder()).as("호출자가 받는 예외는?").isInstanceOf(/* 예측 */ 예측_필요.class);
         assertThat(logs.count()).as("남은 로그 수 (주문 저장 · 포인트 적립)").isEqualTo(/* 예측 */ -1L);
     }
 
     @Test
     void REQUIRES_NEW_안쪽_실패를_바깥이_catch() {
         assertThatCode(() -> orders.placeOrderWithNewTxPoint()).doesNotThrowAnyException();
-        assertThat(logs.findAll()).extracting(AuditLog::getMessage)
+        assertThat(logs.findAll())
+                .extracting(AuditLog::getMessage)
                 .as("남은 로그의 메시지들 — \"주문 저장\", \"포인트 적립\" 중 무엇이 남나")
                 .containsExactly(/* 예측: 남은 메시지를 문자열로 */ "?");
     }

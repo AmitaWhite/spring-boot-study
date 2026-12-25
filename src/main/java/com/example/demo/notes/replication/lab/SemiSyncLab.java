@@ -1,19 +1,16 @@
 package com.example.demo.notes.replication.lab;
 
+import com.example.demo.notes.replication.common.Rig;
+import com.example.demo.notes.replication.common.Stats;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-
 import javax.sql.DataSource;
-
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Profile;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
-
-import com.example.demo.notes.replication.common.Rig;
-import com.example.demo.notes.replication.common.Stats;
 
 /**
  * 9절 — 세미 동기(반동기) 복제를 켜면 방금 쓴 걸 읽을 수 있나.
@@ -50,8 +47,9 @@ public class SemiSyncLab {
         enable();
         try {
             measure("세미 동기");
-            System.out.printf("       세미 동기 상태: %s · 세미 동기로 붙은 레플리카 %s대%n", status("Rpl_semi_sync_source_status"),
-                    status("Rpl_semi_sync_source_clients"));
+            System.out.printf(
+                    "       세미 동기 상태: %s · 세미 동기로 붙은 레플리카 %s대%n",
+                    status("Rpl_semi_sync_source_status"), status("Rpl_semi_sync_source_clients"));
             stalledApplier();
             stalledReceiver();
         } finally {
@@ -60,7 +58,8 @@ public class SemiSyncLab {
     }
 
     private void measure(String name) throws SQLException {
-        try (Connection s = source.getConnection(); Connection r = replica.getConnection();
+        try (Connection s = source.getConnection();
+                Connection r = replica.getConnection();
                 PreparedStatement w = s.prepareStatement("UPDATE probe SET v = ? WHERE id = 1");
                 PreparedStatement q = r.prepareStatement("SELECT v FROM probe WHERE id = 1")) {
             long v = readV(q);
@@ -79,8 +78,9 @@ public class SemiSyncLab {
                 }
             }
             double[] sorted = Stats.sorted(ms);
-            System.out.printf("   %-11s %8.2f %7.2f        %s%n", name, Stats.pct(sorted, 50), Stats.pct(sorted, 99),
-                    Stats.ratio(stale, N));
+            System.out.printf(
+                    "   %-11s %8.2f %7.2f        %s%n",
+                    name, Stats.pct(sorted, 50), Stats.pct(sorted, 99), Stats.ratio(stale, N));
         }
     }
 
@@ -89,7 +89,8 @@ public class SemiSyncLab {
         System.out.println("   (B) 세미 동기 + 레플리카 적용 스레드 멈춤 — 커밋 50번");
         long ackBefore = statusLong("Rpl_semi_sync_source_yes_tx");
         rig.stopApplier();
-        try (Connection s = source.getConnection(); Connection r = replica.getConnection();
+        try (Connection s = source.getConnection();
+                Connection r = replica.getConnection();
                 PreparedStatement w = s.prepareStatement("UPDATE probe SET v = ? WHERE id = 1");
                 PreparedStatement q = r.prepareStatement("SELECT v FROM probe WHERE id = 1")) {
             long v = rig.src().queryForObject("SELECT v FROM probe WHERE id = 1", Long.class);
@@ -103,9 +104,12 @@ public class SemiSyncLab {
                 stale += readV(q) < v ? 1 : 0;
             }
             double[] sorted = Stats.sorted(ms);
-            System.out.printf("   커밋 p50 %.2f ms · 최대 %.2f ms%n   레플리카가 \"받았다\"고 답한 커밋 %d · 레플리카 읽기 옛 값 %d/50%n",
-                    Stats.pct(sorted, 50), sorted[sorted.length - 1],
-                    statusLong("Rpl_semi_sync_source_yes_tx") - ackBefore, stale);
+            System.out.printf(
+                    "   커밋 p50 %.2f ms · 최대 %.2f ms%n   레플리카가 \"받았다\"고 답한 커밋 %d · 레플리카 읽기 옛 값 %d/50%n",
+                    Stats.pct(sorted, 50),
+                    sorted[sorted.length - 1],
+                    statusLong("Rpl_semi_sync_source_yes_tx") - ackBefore,
+                    stale);
         } finally {
             rig.startApplier();
             rig.awaitCaughtUp(30);
@@ -121,8 +125,9 @@ public class SemiSyncLab {
             for (int i = 0; i < 3; i++) {
                 long t0 = System.nanoTime();
                 rig.src().update("UPDATE probe SET v = v + 1 WHERE id = 1");
-                System.out.printf("   커밋 %d: %,.0f ms · 세미 동기 상태 %s%n", i + 1, (System.nanoTime() - t0) / 1e6,
-                        status("Rpl_semi_sync_source_status"));
+                System.out.printf(
+                        "   커밋 %d: %,.0f ms · 세미 동기 상태 %s%n",
+                        i + 1, (System.nanoTime() - t0) / 1e6, status("Rpl_semi_sync_source_status"));
             }
         } finally {
             rep.execute("START REPLICA IO_THREAD");
@@ -139,7 +144,9 @@ public class SemiSyncLab {
 
     private String status(String name) {
         return rig.src().queryForList("SHOW GLOBAL STATUS LIKE ?", name).stream()
-                .map(m -> String.valueOf(m.get("Value"))).findFirst().orElse("?");
+                .map(m -> String.valueOf(m.get("Value")))
+                .findFirst()
+                .orElse("?");
     }
 
     private long statusLong(String name) {
@@ -203,7 +210,8 @@ public class SemiSyncLab {
     private static boolean installed(JdbcTemplate jdbc, String name) {
         Integer n = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM information_schema.PLUGINS WHERE PLUGIN_NAME = ? AND PLUGIN_STATUS = 'ACTIVE'",
-                Integer.class, name);
+                Integer.class,
+                name);
         return n != null && n > 0;
     }
 

@@ -13,8 +13,7 @@ import org.springframework.context.ApplicationContext;
 /** join — @Transactional 이 없는 서비스도 바깥 트랜잭션에 참여하나 */
 public final class JoinLab {
 
-    private JoinLab() {
-    }
+    private JoinLab() {}
 
     public static void run(ApplicationContext ctx) {
         OrderFacade facade = ctx.getBean(OrderFacade.class);

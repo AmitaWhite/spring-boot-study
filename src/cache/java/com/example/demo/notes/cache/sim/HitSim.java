@@ -1,15 +1,14 @@
 package com.example.demo.notes.cache.sim;
 
+import com.example.demo.notes.cache.common.Opt;
+import com.example.demo.notes.cache.common.Text;
+import com.example.demo.notes.cache.common.Zipf;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.SplittableRandom;
-
-import com.example.demo.notes.cache.common.Opt;
-import com.example.demo.notes.cache.common.Text;
-import com.example.demo.notes.cache.common.Zipf;
 
 /**
  * S8 적중률 시뮬레이션 (Docker 없음, 순수 자바).
@@ -154,12 +153,12 @@ public final class HitSim {
         int warm = o.i("warm", 200_000);
         String[] ss = o.str("s", "0.6,0.8,1.0,1.2").split(",");
         String[] sizes = o.str("sizes", "1,5,20").split(",");
-        String[] pols = { "정적 상위 k", "LRU", "표본 LRU(5)", "표본+1초 시계", "FIFO" };
-        long[] seeds = { 1, 2, 3 };
+        String[] pols = {"정적 상위 k", "LRU", "표본 LRU(5)", "표본+1초 시계", "FIFO"};
+        long[] seeds = {1, 2, 3};
         int tick = o.i("tick", 10_000); // "표본+1초 시계"의 한 칸 = 초당 요청 수
 
-        System.out.println("## S8 적중률 — 키 " + String.format("%,d", n) + "개, 요청 " + String.format("%,d", reqs)
-                + "번(앞 " + String.format("%,d", warm) + "번 버림), seed 3개 중앙값 (최소~최대), 단위 %");
+        System.out.println("## S8 적중률 — 키 " + String.format("%,d", n) + "개, 요청 " + String.format("%,d", reqs) + "번(앞 "
+                + String.format("%,d", warm) + "번 버림), seed 3개 중앙값 (최소~최대), 단위 %");
         StringBuilder h = new StringBuilder(Text.pad("s", 5) + Text.pad("크기", 7));
         for (String p : pols) {
             h.append(Text.rpad(p, 18));
@@ -207,8 +206,8 @@ public final class HitSim {
                 System.out.println(row);
             }
         }
-        System.out.printf("(이론 확인) s=1.0, 크기 1%%: 상위 1,000개가 차지하는 확률 = %.1f%%%n",
-                100 * new Zipf(n, 1.0, 1).topShare(n / 100));
+        System.out.printf(
+                "(이론 확인) s=1.0, 크기 1%%: 상위 1,000개가 차지하는 확률 = %.1f%%%n", 100 * new Zipf(n, 1.0, 1).topShare(n / 100));
         scan(n, o);
         System.out.printf("걸린 시간 %.0f초%n", (System.nanoTime() - t0) / 1e9);
     }
@@ -222,11 +221,11 @@ public final class HitSim {
         System.out.println();
         System.out.println("## S8 덤 — scan 오염: s=" + s + ", 크기 " + cap + "개, 30만 요청 뒤 인기 없는 키 "
                 + String.format("%,d", scanKeys) + "개를 한 번씩 읽음 (seed 1)");
-        System.out.println(Text.pad("창(1만 요청)", 14) + Text.rpad("LRU", 8) + Text.rpad("표본 LRU", 10)
-                + Text.rpad("FIFO", 8));
+        System.out.println(
+                Text.pad("창(1만 요청)", 14) + Text.rpad("LRU", 8) + Text.rpad("표본 LRU", 10) + Text.rpad("FIFO", 8));
         Zipf z = new Zipf(n, s, 1);
-        Cache[] cs = { new Lru(cap), new Sampled(cap, 5, 1), new Fifo(cap) };
-        Zipf[] zs = { new Zipf(n, s, 1), new Zipf(n, s, 1), new Zipf(n, s, 1) };
+        Cache[] cs = {new Lru(cap), new Sampled(cap, 5, 1), new Fifo(cap)};
+        Zipf[] zs = {new Zipf(n, s, 1), new Zipf(n, s, 1), new Zipf(n, s, 1)};
         int warm = 300_000;
         for (int c = 0; c < cs.length; c++) {
             for (int i = 0; i < warm; i++) {

@@ -1,16 +1,14 @@
 package com.example.demo.notes.mb.sc;
 
-import java.util.List;
-import java.util.function.Supplier;
-
-import org.springframework.context.ConfigurableApplicationContext;
-
 import com.example.demo.notes.mb.app.MbApp;
 import com.example.demo.notes.mb.app.Member;
 import com.example.demo.notes.mb.app.MemberMapper;
 import com.example.demo.notes.mb.app.MemberSort;
 import com.example.demo.notes.mb.common.Box;
 import com.example.demo.notes.mb.common.Text;
+import java.util.List;
+import java.util.function.Supplier;
+import org.springframework.context.ConfigurableApplicationContext;
 
 /**
  * 2절: #{} 와 ${} — 서버가 실제로 받은 SQL(general log)과 돌아온 행.
@@ -20,11 +18,11 @@ public final class SqlLab {
 
     static final String INJECT = "' OR '1'='1";
 
-    private SqlLab() {
-    }
+    private SqlLab() {}
 
     public static void seed() {
-        Box.exec("DROP TABLE IF EXISTS member",
+        Box.exec(
+                "DROP TABLE IF EXISTS member",
                 "CREATE TABLE member (id BIGINT PRIMARY KEY AUTO_INCREMENT, name VARCHAR(30) NOT NULL, "
                         + "age INT NOT NULL)",
                 "INSERT INTO member (name, age) VALUES ('kim', 31), ('lee', 25), ('park', 42), ('choi', 28), "
@@ -99,8 +97,8 @@ public final class SqlLab {
 
         System.out.println();
         System.out.println("## (8) MyBatis 로그(DEBUG)와 서버가 받은 SQL — 같은 #{} 검색");
-        try (ConfigurableApplicationContext ctx = MbApp.start(null,
-                "logging.level.com.example.demo.notes.mb.app.MemberMapper", "DEBUG")) {
+        try (ConfigurableApplicationContext ctx =
+                MbApp.start(null, "logging.level.com.example.demo.notes.mb.app.MemberMapper", "DEBUG")) {
             MemberMapper m = ctx.getBean(MemberMapper.class);
             System.out.println("입력: " + INJECT);
             show("#{}", () -> m.findByNameSafe(INJECT));
@@ -119,8 +117,8 @@ public final class SqlLab {
             err = Text.root(e);
         }
         Box.logOff();
-        System.out.println("   " + label + " → " + (err != null ? Text.wrap("예외 " + err, 66, "      ")
-                : rows.size() + "행 " + rows));
+        System.out.println("   " + label + " → "
+                + (err != null ? Text.wrap("예외 " + err, 66, "      ") : rows.size() + "행 " + rows));
         for (String s : Box.logged("FROM member")) {
             System.out.println("      서버: " + Text.wrap(s, 64, "            "));
         }

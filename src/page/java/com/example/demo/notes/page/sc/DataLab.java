@@ -1,10 +1,9 @@
 package com.example.demo.notes.page.sc;
 
-import java.sql.Connection;
-import java.sql.SQLException;
-
 import com.example.demo.notes.page.common.Box;
 import com.example.demo.notes.page.common.Q;
+import java.sql.Connection;
+import java.sql.SQLException;
 
 /**
  * 실험 데이터: posts 100만 행. 시드 없이 산술로만 만들어 언제 만들어도 같은 행이 나온다.
@@ -18,8 +17,7 @@ public final class DataLab {
 
     public static final long ROWS = 1_000_000;
 
-    private DataLab() {
-    }
+    private DataLab() {}
 
     /** 다른 시나리오가 부른다: 데이터가 없거나 다르면 만든다. */
     public static void ensure() {
@@ -41,7 +39,9 @@ public final class DataLab {
 
     static void build(boolean print) {
         long t0 = System.nanoTime();
-        Box.exec("DROP TABLE IF EXISTS posts", "DROP TABLE IF EXISTS seq1k",
+        Box.exec(
+                "DROP TABLE IF EXISTS posts",
+                "DROP TABLE IF EXISTS seq1k",
                 "CREATE TABLE seq1k (n INT PRIMARY KEY)",
                 "INSERT INTO seq1k WITH RECURSIVE s(n) AS (SELECT 0 UNION ALL SELECT n + 1 FROM s WHERE n < 999) "
                         + "SELECT n FROM s",
@@ -81,28 +81,35 @@ public final class DataLab {
         System.out.println("만드는 데 걸린 시간: " + insertMs + " ms (CREATE + INSERT … SELECT 10번, 1회)");
         try (Connection c = Box.connect()) {
             System.out.println("행 수: " + Q.row(c, "SELECT COUNT(*) FROM posts")[0]);
-            String[] sz = Q.row(c, "SELECT ROUND(data_length / 1048576), ROUND(index_length / 1048576) "
-                    + "FROM information_schema.TABLES WHERE table_schema = DATABASE() AND table_name = 'posts'");
+            String[] sz = Q.row(
+                    c,
+                    "SELECT ROUND(data_length / 1048576), ROUND(index_length / 1048576) "
+                            + "FROM information_schema.TABLES WHERE table_schema = DATABASE() AND table_name = 'posts'");
             System.out.println("크기(통계 기준, MB): 테이블(클러스터드 인덱스) " + sz[0] + " · 보조 인덱스 " + sz[1]);
             System.out.println();
             System.out.println("게시판별 행 수:");
             for (long b = 1; b <= 5; b++) {
-                System.out.println("  board_id=" + b + "  "
-                        + Q.row(c, "SELECT COUNT(*) FROM posts WHERE board_id = " + b)[0]);
+                System.out.println(
+                        "  board_id=" + b + "  " + Q.row(c, "SELECT COUNT(*) FROM posts WHERE board_id = " + b)[0]);
             }
             System.out.println();
             String[] t = Q.row(c, "SELECT MIN(created_at), MAX(created_at), COUNT(DISTINCT created_at) FROM posts");
             System.out.println("created_at: " + t[0] + " ~ " + t[1] + ", 서로 다른 값 " + t[2] + "개");
             System.out.println("같은 created_at 을 가진 행 수(전체): "
-                    + Q.row(c, "SELECT CONCAT(MIN(k), ' ~ ', MAX(k)) FROM "
-                            + "(SELECT COUNT(*) k FROM posts GROUP BY created_at) g")[0]);
+                    + Q.row(
+                                    c,
+                                    "SELECT CONCAT(MIN(k), ' ~ ', MAX(k)) FROM "
+                                            + "(SELECT COUNT(*) k FROM posts GROUP BY created_at) g")[0]);
             System.out.println("같은 created_at 을 가진 행 수(board_id=1): "
-                    + Q.row(c, "SELECT CONCAT(MIN(k), ' ~ ', MAX(k), ', 평균 ', ROUND(AVG(k), 1)) FROM "
-                            + "(SELECT COUNT(*) k FROM posts WHERE board_id = 1 GROUP BY created_at) g")[0]);
+                    + Q.row(
+                                    c,
+                                    "SELECT CONCAT(MIN(k), ' ~ ', MAX(k), ', 평균 ', ROUND(AVG(k), 1)) FROM "
+                                            + "(SELECT COUNT(*) k FROM posts WHERE board_id = 1 GROUP BY created_at) g")[
+                            0]);
             System.out.println();
             System.out.println("맨 뒤(가장 최근) 5행:");
-            try (var rs = c.createStatement().executeQuery(
-                    "SELECT id, board_id, title, created_at FROM posts ORDER BY id DESC LIMIT 5")) {
+            try (var rs = c.createStatement()
+                    .executeQuery("SELECT id, board_id, title, created_at FROM posts ORDER BY id DESC LIMIT 5")) {
                 while (rs.next()) {
                     System.out.println("  " + rs.getLong(1) + " | board " + rs.getInt(2) + " | " + rs.getString(3)
                             + " | " + rs.getString(4));

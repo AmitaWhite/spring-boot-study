@@ -13,9 +13,13 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 @EqualsAndHashCode
 public class Item {
-    @Id @GeneratedValue
+    @Id
+    @GeneratedValue
     private Long id;
+
     private String name;
 
-    public Item(String name) { this.name = name; }
+    public Item(String name) {
+        this.name = name;
+    }
 }

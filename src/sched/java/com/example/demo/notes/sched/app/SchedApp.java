@@ -51,7 +51,9 @@ public class SchedApp {
         public void onApplicationEvent(ContextRefreshedEvent event) {
             Ev.server = server;
             Ev.t0 = t0 > 0 ? t0 : System.currentTimeMillis();
-            TaskScheduler ts = event.getApplicationContext().getBeanProvider(TaskScheduler.class).getIfAvailable();
+            TaskScheduler ts = event.getApplicationContext()
+                    .getBeanProvider(TaskScheduler.class)
+                    .getIfAvailable();
             if (ts instanceof ThreadPoolTaskScheduler tp) {
                 Ev.info("scheduler=" + ts.getClass().getSimpleName() + " corePoolSize="
                         + tp.getScheduledThreadPoolExecutor().getCorePoolSize() + " prefix="

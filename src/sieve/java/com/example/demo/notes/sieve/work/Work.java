@@ -8,8 +8,7 @@ import java.util.SplittableRandom;
  */
 public final class Work {
 
-    private Work() {
-    }
+    private Work() {}
 
     /** Zipf(s) 키 n 개(0..n-1)에서 reqs 번. */
     public static int[] zipf(int n, double s, int reqs, long seed) {
@@ -60,8 +59,8 @@ public final class Work {
     }
 
     /** old = true 면 처음 보는 키 대신 기존 키 0, 1, 2 … 를 이어서 차례로 읽는다(인기 키도 섞인다). */
-    public static int[] scan(int n, double s, int reqs, int every, int len, long seed, boolean[] scanMark,
-            boolean old) {
+    public static int[] scan(
+            int n, double s, int reqs, int every, int len, long seed, boolean[] scanMark, boolean old) {
         Zipf z = new Zipf(n, s, seed);
         int[] st = new int[reqs];
         int fresh = n;
@@ -97,8 +96,8 @@ public final class Work {
     }
 
     /** start 번째 요청 전까지는 Zipf 만, 그 뒤부터 고리를 섞는다(캐시가 찬 뒤 시작하는 고리). */
-    public static int[] loop(int n, double s, int reqs, int loopLen, double frac, long seed, boolean[] loopMark,
-            int start) {
+    public static int[] loop(
+            int n, double s, int reqs, int loopLen, double frac, long seed, boolean[] loopMark, int start) {
         Zipf z = new Zipf(n, s, seed);
         SplittableRandom r = new SplittableRandom(seed * 13 + 5);
         int[] st = new int[reqs];

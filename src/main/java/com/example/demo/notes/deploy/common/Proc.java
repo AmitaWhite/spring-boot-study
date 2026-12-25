@@ -21,6 +21,7 @@ public final class Proc {
     public final Path log;
     /** spawn 직전 시각 (nanoTime / epoch ms). */
     public final long spawnNanos;
+
     public final long spawnMillis;
 
     private Proc(Process p, Path log, long n, long m) {
@@ -37,8 +38,8 @@ public final class Proc {
     public static Proc start(List<String> cmd, Path log) {
         try {
             Files.createDirectories(log.getParent());
-            ProcessBuilder pb = new ProcessBuilder(cmd).redirectErrorStream(true)
-                    .redirectOutput(log.toFile());
+            ProcessBuilder pb =
+                    new ProcessBuilder(cmd).redirectErrorStream(true).redirectOutput(log.toFile());
             long m = System.currentTimeMillis();
             long n = System.nanoTime();
             return new Proc(pb.start(), log, n, m);
@@ -113,8 +114,7 @@ public final class Proc {
     }
 
     /** 앱이 찍은 "EV <epoch ms> 이름 ..." 줄. */
-    public record Ev(long ms, String name, String rest) {
-    }
+    public record Ev(long ms, String name, String rest) {}
 
     public List<Ev> events() {
         List<Ev> out = new ArrayList<>();

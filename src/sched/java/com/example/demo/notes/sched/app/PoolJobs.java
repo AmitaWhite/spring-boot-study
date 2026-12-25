@@ -1,7 +1,6 @@
 package com.example.demo.notes.sched.app;
 
 import java.util.concurrent.atomic.AtomicInteger;
-
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;

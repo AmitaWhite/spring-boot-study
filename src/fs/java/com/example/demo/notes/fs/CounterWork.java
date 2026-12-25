@@ -29,7 +29,9 @@ public class CounterWork {
     final LongAdder adder = new LongAdder();
 
     @Benchmark
-    public void workOnly() { Blackhole.consumeCPU(work); }
+    public void workOnly() {
+        Blackhole.consumeCPU(work);
+    }
 
     @Benchmark
     public long atomicLong() {

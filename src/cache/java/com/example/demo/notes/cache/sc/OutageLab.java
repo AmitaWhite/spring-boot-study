@@ -1,5 +1,14 @@
 package com.example.demo.notes.cache.sc;
 
+import com.example.demo.notes.cache.app.Boot;
+import com.example.demo.notes.cache.app.QueryCounter;
+import com.example.demo.notes.cache.common.Box;
+import com.example.demo.notes.cache.common.Lat;
+import com.example.demo.notes.cache.common.OpenLoop;
+import com.example.demo.notes.cache.common.Opt;
+import com.example.demo.notes.cache.common.Text;
+import io.lettuce.core.ClientOptions;
+import io.lettuce.core.TimeoutOptions;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -11,7 +20,6 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
-
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.data.redis.LettuceClientConfigurationBuilderCustomizer;
 import org.springframework.cache.annotation.CachingConfigurer;
@@ -23,17 +31,6 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RestController;
-
-import com.example.demo.notes.cache.app.Boot;
-import com.example.demo.notes.cache.app.QueryCounter;
-import com.example.demo.notes.cache.common.Box;
-import com.example.demo.notes.cache.common.Lat;
-import com.example.demo.notes.cache.common.OpenLoop;
-import com.example.demo.notes.cache.common.Opt;
-import com.example.demo.notes.cache.common.Text;
-
-import io.lettuce.core.ClientOptions;
-import io.lettuce.core.TimeoutOptions;
 
 /**
  * S7 "Redis 가 죽으면 우리 서비스도 죽나요?" — 캐시 장애가 요청으로 번지는 모양.
@@ -47,8 +44,7 @@ import io.lettuce.core.TimeoutOptions;
  */
 public final class OutageLab {
 
-    private OutageLab() {
-    }
+    private OutageLab() {}
 
     public static class Svc {
         @Autowired
@@ -89,13 +85,14 @@ public final class OutageLab {
     public static class Reject {
         @Bean
         LettuceClientConfigurationBuilderCustomizer reject() {
-            return b -> b.clientOptions(ClientOptions.builder().timeoutOptions(TimeoutOptions.enabled())
-                    .disconnectedBehavior(ClientOptions.DisconnectedBehavior.REJECT_COMMANDS).build());
+            return b -> b.clientOptions(ClientOptions.builder()
+                    .timeoutOptions(TimeoutOptions.enabled())
+                    .disconnectedBehavior(ClientOptions.DisconnectedBehavior.REJECT_COMMANDS)
+                    .build());
         }
     }
 
-    record Cond(String name, String fault, String timeout, double rate, boolean timeline, Class<?>... extra) {
-    }
+    record Cond(String name, String fault, String timeout, double rate, boolean timeline, Class<?>... extra) {}
 
     public static void main(String[] args) throws Exception {
         Opt o = new Opt(args);
@@ -108,14 +105,20 @@ public final class OutageLab {
                 new Cond("③ 300ms + 폴백, 300회/초", "pause", "300ms", 300, true, Fallback.class),
                 new Cond("① 기본", "stop", null, 50, true),
                 new Cond("③ 300ms + 폴백", "stop", "300ms", 50, true, Fallback.class),
-                new Cond("④ ③ + 끊기면 바로 거절(REJECT_COMMANDS)", "stop", "300ms", 50, true, Fallback.class,
-                        Reject.class),
+                new Cond("④ ③ + 끊기면 바로 거절(REJECT_COMMANDS)", "stop", "300ms", 50, true, Fallback.class, Reject.class),
                 new Cond("④ ③ + REJECT_COMMANDS", "pause", "300ms", 50, false, Fallback.class, Reject.class)));
         String only = o.str("only", "");
         System.out.println("## S7 Redis 장애 — 10초 정상 → 20초 장애 → 30초 관찰, /ping 20회/초");
-        System.out.println(Text.pad("장애", 7) + Text.pad("설정", 42) + Text.rpad("회/초", 6) + Text.rpad("장애 중 성공", 14)
-                + Text.rpad("장애 중 p50", 11) + Text.rpad("p99", 9) + Text.rpad("/ping p99", 11)
-                + Text.rpad("동시 최대", 10) + Text.rpad("회복", 8) + Text.rpad("DB 최대/초", 11));
+        System.out.println(Text.pad("장애", 7)
+                + Text.pad("설정", 42)
+                + Text.rpad("회/초", 6)
+                + Text.rpad("장애 중 성공", 14)
+                + Text.rpad("장애 중 p50", 11)
+                + Text.rpad("p99", 9)
+                + Text.rpad("/ping p99", 11)
+                + Text.rpad("동시 최대", 10)
+                + Text.rpad("회복", 8)
+                + Text.rpad("DB 최대/초", 11));
         List<String> timelines = new ArrayList<>();
         for (int i = 0; i < conds.size(); i++) {
             if (!only.isEmpty() && !List.of(only.split(",")).contains(String.valueOf(i + 1))) {
@@ -146,8 +149,10 @@ public final class OutageLab {
         cls.addAll(List.of(c.extra));
         try (ConfigurableApplicationContext ctx = Boot.start(p, true, cls.toArray(Class<?>[]::new))) {
             QueryCounter qc = ctx.getBean(QueryCounter.class);
-            HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5))
-                    .executor(java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()).build();
+            HttpClient http = HttpClient.newBuilder()
+                    .connectTimeout(Duration.ofSeconds(5))
+                    .executor(java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor())
+                    .build();
             int ids = 1000;
             for (int id = 1; id <= ids; id++) {
                 get(http, "/products/" + id); // 캐시를 채운다
@@ -186,10 +191,10 @@ public final class OutageLab {
                     Box.sh(List.of("docker", "start", Box.REDIS));
                 }
             });
-            CompletableFuture<OpenLoop> ping = CompletableFuture
-                    .supplyAsync(() -> OpenLoop.run(20, totalMs, 20_000, 90_000, i -> check(get(http, "/ping"))));
-            OpenLoop prod = OpenLoop.run(c.rate, totalMs, 20_000, 90_000,
-                    i -> check(get(http, "/products/" + (1 + i % ids))));
+            CompletableFuture<OpenLoop> ping = CompletableFuture.supplyAsync(
+                    () -> OpenLoop.run(20, totalMs, 20_000, 90_000, i -> check(get(http, "/ping"))));
+            OpenLoop prod =
+                    OpenLoop.run(c.rate, totalMs, 20_000, 90_000, i -> check(get(http, "/products/" + (1 + i % ids))));
             OpenLoop pg = ping.get(120, TimeUnit.SECONDS);
             faults.join();
             sampler.join(5000);
@@ -242,7 +247,8 @@ public final class OutageLab {
                     + Text.rpad(String.valueOf((int) c.rate), 6)
                     + Text.rpad(String.format("%.0f%%", 100.0 * ok / Math.max(1, n)), 14)
                     + Text.rpad(Lat.ms(during.pct(50)), 11) + Text.rpad(Lat.ms(during.pct(99)), 9)
-                    + Text.rpad(Lat.ms(pingDuring.pct(99)), 11) + Text.rpad(String.valueOf(prod.maxInFlightSeen.get()), 10)
+                    + Text.rpad(Lat.ms(pingDuring.pct(99)), 11)
+                    + Text.rpad(String.valueOf(prod.maxInFlightSeen.get()), 10)
                     + Text.rpad(rec, 8) + Text.rpad(String.valueOf(dbMax), 11) + "  " + prod.sendCheck(c.rate)
                     + (prod.incomplete > 0 ? " · 미완료 " + prod.incomplete : ""));
             if (!c.timeline) {
@@ -270,8 +276,14 @@ public final class OutageLab {
                     }
                 }
                 String mark = sec >= faultAt / 1000 && sec < (faultAt + faultMs) / 1000 ? " ■" : "  ";
-                t.append(String.format("  %2d~%2d초%s %5.0f%% %9s %9s %5d%n", sec, sec + 2, mark,
-                        100.0 * good / Math.max(1, cnt), Lat.ms(w.pct(99)), Lat.ms(pw.pct(99)),
+                t.append(String.format(
+                        "  %2d~%2d초%s %5.0f%% %9s %9s %5d%n",
+                        sec,
+                        sec + 2,
+                        mark,
+                        100.0 * good / Math.max(1, cnt),
+                        Lat.ms(w.pct(99)),
+                        Lat.ms(pw.pct(99)),
                         dbPerSec[sec] + (sec + 1 < 60 ? dbPerSec[sec + 1] : 0)));
             }
             return t.toString();
@@ -282,7 +294,8 @@ public final class OutageLab {
 
     static int get(HttpClient http, String path) throws Exception {
         HttpRequest req = HttpRequest.newBuilder(URI.create("http://127.0.0.1:18080" + path))
-                .timeout(Duration.ofSeconds(80)).build();
+                .timeout(Duration.ofSeconds(80))
+                .build();
         return http.send(req, HttpResponse.BodyHandlers.discarding()).statusCode();
     }
 

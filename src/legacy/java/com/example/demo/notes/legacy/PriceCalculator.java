@@ -25,7 +25,7 @@ public final class PriceCalculator {
     static LongFunction<Grade> grades = CustomerDirectory::gradeOf;
 
     public static long calculate(Order order) {
-        Grade grade = grades.apply(order.customerId());               // DB → 이음매
+        Grade grade = grades.apply(order.customerId()); // DB → 이음매
         double total = 0;
         for (Order.Line line : order.lines()) {
             total += line.unitPrice() * line.qty();
@@ -38,7 +38,7 @@ public final class PriceCalculator {
         if (order.coupon() != null) {
             total -= order.coupon().amount();
         }
-        DayOfWeek day = today.get().getDayOfWeek();                   // 오늘 → 이음매
+        DayOfWeek day = today.get().getDayOfWeek(); // 오늘 → 이음매
         if (day == DayOfWeek.SATURDAY || day == DayOfWeek.SUNDAY) {
             total = total * 0.97;
         }

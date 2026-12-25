@@ -6,7 +6,9 @@ import java.util.Objects;
 public class EqOnly {
     private final String name;
 
-    public EqOnly(String name) { this.name = name; }
+    public EqOnly(String name) {
+        this.name = name;
+    }
 
     @Override
     public boolean equals(Object o) {
@@ -14,5 +16,7 @@ public class EqOnly {
     }
 
     @Override
-    public String toString() { return "EqOnly(" + name + ")"; }
+    public String toString() {
+        return "EqOnly(" + name + ")";
+    }
 }

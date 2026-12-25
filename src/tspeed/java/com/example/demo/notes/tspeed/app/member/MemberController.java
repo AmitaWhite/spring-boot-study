@@ -13,28 +13,27 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 public class MemberController {
 
-	private final MemberService service;
+    private final MemberService service;
 
-	public MemberController(MemberService service) {
-		this.service = service;
-	}
+    public MemberController(MemberService service) {
+        this.service = service;
+    }
 
-	public record JoinRequest(String email, String name) {
-	}
+    public record JoinRequest(String email, String name) {}
 
-	@PostMapping("/members")
-	public ResponseEntity<Map<String, Object>> join(@RequestBody JoinRequest req) {
-		Member m = service.join(req.email(), req.name());
-		return ResponseEntity.status(HttpStatus.CREATED).body(Map.of("id", m.getId()));
-	}
+    @PostMapping("/members")
+    public ResponseEntity<Map<String, Object>> join(@RequestBody JoinRequest req) {
+        Member m = service.join(req.email(), req.name());
+        return ResponseEntity.status(HttpStatus.CREATED).body(Map.of("id", m.getId()));
+    }
 
-	@GetMapping("/members/count")
-	public Map<String, Object> count() {
-		return Map.of("count", service.count());
-	}
+    @GetMapping("/members/count")
+    public Map<String, Object> count() {
+        return Map.of("count", service.count());
+    }
 
-	@ExceptionHandler(DataIntegrityViolationException.class)
-	ResponseEntity<Map<String, Object>> duplicate() {
-		return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("error", "duplicate"));
-	}
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    ResponseEntity<Map<String, Object>> duplicate() {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("error", "duplicate"));
+    }
 }

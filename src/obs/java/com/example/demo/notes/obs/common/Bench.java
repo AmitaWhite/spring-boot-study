@@ -22,8 +22,7 @@ import java.util.concurrent.atomic.AtomicLong;
  */
 public final class Bench {
 
-    private Bench() {
-    }
+    private Bench() {}
 
     /** 한 번의 작업. i 는 호출 번호(인자 배열을 돌려 쓰는 데 쓴다). 반환값은 버리지 않고 모은다. */
     public interface Op {
@@ -48,12 +47,21 @@ public final class Bench {
      * @param gcPerMop      100만 op 당 GC 횟수
      * @param ops           측정한 op 수
      */
-    public record Result(double nsPerOp, double nsMin, double nsMax, double thrBytesPerOp, double allBytesPerOp,
-            double thrCpuPerOp, double procCpuPerOp, double gcPerMop, long ops) {
+    public record Result(
+            double nsPerOp,
+            double nsMin,
+            double nsMax,
+            double thrBytesPerOp,
+            double allBytesPerOp,
+            double thrCpuPerOp,
+            double procCpuPerOp,
+            double gcPerMop,
+            long ops) {
 
         public String tsv() {
-            return String.format("%.2f\t%.2f\t%.2f\t%.1f\t%.1f\t%.1f\t%.1f\t%.3f\t%d", nsPerOp, nsMin, nsMax,
-                    thrBytesPerOp, allBytesPerOp, thrCpuPerOp, procCpuPerOp, gcPerMop, ops);
+            return String.format(
+                    "%.2f\t%.2f\t%.2f\t%.1f\t%.1f\t%.1f\t%.1f\t%.3f\t%d",
+                    nsPerOp, nsMin, nsMax, thrBytesPerOp, allBytesPerOp, thrCpuPerOp, procCpuPerOp, gcPerMop, ops);
         }
 
         public static final String HEADER = "ns\tnsMin\tnsMax\tthrB\tallB\tthrCpu\tprocCpu\tgcPerMop\tops";
@@ -96,8 +104,16 @@ public final class Bench {
         long gc1 = gcCount();
         sink = acc;
         double ops = (double) i;
-        return new Result(Text.median(per), Text.min(per), Text.max(per), (thrB1 - thrB0) / ops,
-                (allB1 - allB0) / ops, (thrC1 - thrC0) / ops, (procC1 - procC0) / ops, (gc1 - gc0) * 1e6 / ops, i);
+        return new Result(
+                Text.median(per),
+                Text.min(per),
+                Text.max(per),
+                (thrB1 - thrB0) / ops,
+                (allB1 - allB0) / ops,
+                (thrC1 - thrC0) / ops,
+                (procC1 - procC0) / ops,
+                (gc1 - gc0) * 1e6 / ops,
+                i);
     }
 
     /**
@@ -119,8 +135,16 @@ public final class Bench {
         long procC1 = OS.getProcessCpuTime();
         long gc1 = gcCount();
         double ns = el * (double) threads / ops;
-        return new Result(ns, ns, ns, Double.NaN, (allB1 - allB0) / (double) ops, Double.NaN,
-                (procC1 - procC0) / (double) ops, (gc1 - gc0) * 1e6 / ops, ops);
+        return new Result(
+                ns,
+                ns,
+                ns,
+                Double.NaN,
+                (allB1 - allB0) / (double) ops,
+                Double.NaN,
+                (procC1 - procC0) / (double) ops,
+                (gc1 - gc0) * 1e6 / ops,
+                ops);
     }
 
     private static long runFor(Op op, int threads, double sec) throws InterruptedException {
@@ -203,8 +227,12 @@ public final class Bench {
         List<Double> last = new ArrayList<>();
         long acc = 0;
         long i = 0;
-        long per = Math.max(1, n * 200_000_000L / Math.max(1, (long) (Double.parseDouble(
-                System.getProperty("ob.batchMs", "50")) * 1_000_000L))); // 약 200ms
+        long per = Math.max(
+                1,
+                n
+                        * 200_000_000L
+                        / Math.max(1, (long)
+                                (Double.parseDouble(System.getProperty("ob.batchMs", "50")) * 1_000_000L))); // 약 200ms
         while (System.nanoTime() < deadline) {
             long t0 = System.nanoTime();
             for (long k = 0; k < per; k++) {

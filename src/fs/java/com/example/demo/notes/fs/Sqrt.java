@@ -17,11 +17,17 @@ public class Sqrt {
     double x = 12345.678;
 
     @Benchmark
-    public void dropped() { Math.sqrt(x); }          // 결과를 버린다
+    public void dropped() {
+        Math.sqrt(x);
+    } // 결과를 버린다
 
     @Benchmark
-    public double returned() { return Math.sqrt(x); } // 결과를 돌려준다
+    public double returned() {
+        return Math.sqrt(x);
+    } // 결과를 돌려준다
 
     @Benchmark
-    public double constant() { return Math.sqrt(12345.678); } // 상수를 넣는다
+    public double constant() {
+        return Math.sqrt(12345.678);
+    } // 상수를 넣는다
 }

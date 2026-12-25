@@ -10,20 +10,17 @@ import java.util.List;
  */
 public final class Nested {
 
-    private Nested() {
-    }
+    private Nested() {}
 
-    public record Address(@NotBlank String city) {
-    }
+    public record Address(@NotBlank String city) {}
 
-    public record Item(@NotBlank String name, @Min(1) int qty) {
-    }
+    public record Item(@NotBlank String name, @Min(1) int qty) {}
 
     public record OrderForm(
-            Address home,                    // @Valid 없음
-            @Valid Address office,           // @Valid 있음
-            List<Item> items,                // @Valid 없음
-            @Valid List<Item> checkedItems,  // @Valid 있음
-            List<@Phone String> phones) {    // 원소에 제약(TYPE_USE)
+            Address home, // @Valid 없음
+            @Valid Address office, // @Valid 있음
+            List<Item> items, // @Valid 없음
+            @Valid List<Item> checkedItems, // @Valid 있음
+            List<@Phone String> phones) { // 원소에 제약(TYPE_USE)
     }
 }

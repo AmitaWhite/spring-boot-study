@@ -17,11 +17,12 @@ import java.util.concurrent.atomic.AtomicInteger;
  */
 public final class Counting {
 
-    private Counting() {
-    }
+    private Counting() {}
 
     /** isValid 를 부른 인스턴스들(같은 객체면 하나로 센다) */
-    static final Set<Object> INSTANCES = Collections.synchronizedSet(Collections.newSetFromMap(new IdentityHashMap<>()));
+    static final Set<Object> INSTANCES =
+            Collections.synchronizedSet(Collections.newSetFromMap(new IdentityHashMap<>()));
+
     static final AtomicInteger INITS = new AtomicInteger();
 
     static void reset() {
@@ -48,19 +49,20 @@ public final class Counting {
         var conf = Validation.byDefaultProvider().configure();
         ConstraintValidatorFactory base = conf.getDefaultConstraintValidatorFactory();
         return conf.constraintValidatorFactory(new ConstraintValidatorFactory() {
-            @Override
-            @SuppressWarnings("unchecked")
-            public <T extends ConstraintValidator<?, ?>> T getInstance(Class<T> key) {
-                if (key == PhoneValidator.class) {
-                    return (T) new CountingPhoneValidator();
-                }
-                return base.getInstance(key);
-            }
+                    @Override
+                    @SuppressWarnings("unchecked")
+                    public <T extends ConstraintValidator<?, ?>> T getInstance(Class<T> key) {
+                        if (key == PhoneValidator.class) {
+                            return (T) new CountingPhoneValidator();
+                        }
+                        return base.getInstance(key);
+                    }
 
-            @Override
-            public void releaseInstance(ConstraintValidator<?, ?> instance) {
-                base.releaseInstance(instance);
-            }
-        }).buildValidatorFactory();
+                    @Override
+                    public void releaseInstance(ConstraintValidator<?, ?> instance) {
+                        base.releaseInstance(instance);
+                    }
+                })
+                .buildValidatorFactory();
     }
 }

@@ -1,8 +1,8 @@
 package com.example.demo.notes.cache.app;
 
+import com.example.demo.notes.cache.common.Box;
 import java.util.LinkedHashMap;
 import java.util.Map;
-
 import org.springframework.boot.SpringBootConfiguration;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
@@ -10,8 +10,6 @@ import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.cache.annotation.EnableCaching;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Bean;
-
-import com.example.demo.notes.cache.common.Box;
 
 /**
  * 실험마다 띄우는 작은 Spring Boot 앱의 뼈대.
@@ -25,8 +23,7 @@ public class Boot {
 
     /** 기본 캐시 설정. 실험이 @EnableCaching(order = …)을 따로 주면 이것을 빼고 띄운다. */
     @EnableCaching
-    public static class Caching {
-    }
+    public static class Caching {}
 
     @Bean
     QueryCounter queryCounter() {

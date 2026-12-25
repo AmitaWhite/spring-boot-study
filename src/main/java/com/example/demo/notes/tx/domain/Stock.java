@@ -14,8 +14,7 @@ public class Stock {
 
     private int quantity;
 
-    protected Stock() {
-    }
+    protected Stock() {}
 
     public Stock(Long id, int quantity) {
         this.id = id;

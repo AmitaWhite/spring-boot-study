@@ -24,7 +24,9 @@ public class PlatformVsVirtualDemo {
     public static void main(String[] args) throws Exception {
         String mode = args.length > 0 ? args[0] : "virtual";
         int n = args.length > 1 ? Integer.parseInt(args[1]) : 10_000;
-        System.out.printf("모드=%s, 목표 동시 작업 수=%,d, CPU 코어=%d%n", mode, n, Runtime.getRuntime().availableProcessors());
+        System.out.printf(
+                "모드=%s, 목표 동시 작업 수=%,d, CPU 코어=%d%n",
+                mode, n, Runtime.getRuntime().availableProcessors());
 
         if (mode.equals("platform")) {
             platform(n);

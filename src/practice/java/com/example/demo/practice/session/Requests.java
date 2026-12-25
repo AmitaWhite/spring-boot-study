@@ -53,7 +53,7 @@ final class Requests {
 
         Worker(String name) {
             thread = Executors.newSingleThreadExecutor(r -> new Thread(r, name));
-            await(thread.submit(() -> null));             // 지금 띄운다
+            await(thread.submit(() -> null)); // 지금 띄운다
         }
 
         /** 이 스레드가 session 의 요청 하나를 처리한다. 끝나면 요청을 비운다. */

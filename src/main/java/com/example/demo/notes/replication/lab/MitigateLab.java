@@ -1,18 +1,16 @@
 package com.example.demo.notes.replication.lab;
 
+import com.example.demo.notes.replication.common.Rig;
+import com.example.demo.notes.replication.common.Stats;
+import com.example.demo.notes.replication.common.Text;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicInteger;
-
 import org.springframework.context.annotation.Profile;
 import org.springframework.core.env.Environment;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
-
-import com.example.demo.notes.replication.common.Rig;
-import com.example.demo.notes.replication.common.Stats;
-import com.example.demo.notes.replication.common.Text;
 
 /**
  * 8절 — 옛 값을 막는 방법과 그 값.
@@ -33,7 +31,7 @@ import com.example.demo.notes.replication.common.Text;
 @Profile("replication")
 public class MitigateLab {
 
-    static final long[] READ_AT_MS = { 0, 300, 700, 1500 };
+    static final long[] READ_AT_MS = {0, 300, 700, 1500};
 
     private final Rig rig;
     private final int users;
@@ -46,8 +44,12 @@ public class MitigateLab {
     }
 
     enum Way {
-        REPLICA("레플리카만"), SOURCE("원본만"), STICKY_05("원본 고정 0.5초"), STICKY_2("원본 고정 2초"),
-        GTID("GTID 대기"), VERSION("버전 비교");
+        REPLICA("레플리카만"),
+        SOURCE("원본만"),
+        STICKY_05("원본 고정 0.5초"),
+        STICKY_2("원본 고정 2초"),
+        GTID("GTID 대기"),
+        VERSION("버전 비교");
 
         final String label;
 
@@ -62,7 +64,8 @@ public class MitigateLab {
         }
         rig.awaitCaughtUp(10);
         System.out.println();
-        System.out.printf("== mitigate — 쓰고 0 · 0.3 · 0.7 · 1.5초에 읽기 (%d명 × %d바퀴, 방법마다 %d번)%n",
+        System.out.printf(
+                "== mitigate — 쓰고 0 · 0.3 · 0.7 · 1.5초에 읽기 (%d명 × %d바퀴, 방법마다 %d번)%n",
                 users, rounds, users * rounds * READ_AT_MS.length);
         condition("쉬는 상태 (지연 수 ms)", 0);
         condition("SOURCE_DELAY = 1초", 1);
@@ -88,8 +91,7 @@ public class MitigateLab {
         }
     }
 
-    record Read(int at, boolean stale, double ms, boolean source, boolean timeout) {
-    }
+    record Read(int at, boolean stale, double ms, boolean source, boolean timeout) {}
 
     private List<Read> measure(Way way) throws InterruptedException {
         ConcurrentLinkedQueue<Read> reads = new ConcurrentLinkedQueue<>();
@@ -186,8 +188,14 @@ public class MitigateLab {
         for (int k = 0; k < staleAt.length; k++) {
             at.append(k == 0 ? "" : "·").append(staleAt[k]);
         }
-        System.out.printf("   %s %s %s %7.1f %6.0f %5.0f%% %5d%n", Text.pad(w.label, 16),
-                Text.pad(String.format("%d/%d (%.0f%%)", stale, n, 100.0 * stale / n), 14), Text.pad(at.toString(), 16),
-                Stats.pct(s, 50), Stats.pct(s, 99), 100.0 * src / n, timeouts);
+        System.out.printf(
+                "   %s %s %s %7.1f %6.0f %5.0f%% %5d%n",
+                Text.pad(w.label, 16),
+                Text.pad(String.format("%d/%d (%.0f%%)", stale, n, 100.0 * stale / n), 14),
+                Text.pad(at.toString(), 16),
+                Stats.pct(s, 50),
+                Stats.pct(s, 99),
+                100.0 * src / n,
+                timeouts);
     }
 }
