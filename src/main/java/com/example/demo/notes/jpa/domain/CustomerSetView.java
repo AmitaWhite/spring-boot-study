@@ -1,15 +1,13 @@
 package com.example.demo.notes.jpa.domain;
 
-import java.util.LinkedHashSet;
-import java.util.Set;
-
-import org.hibernate.annotations.Immutable;
-
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.OneToMany;
 import jakarta.persistence.Table;
+import java.util.LinkedHashSet;
+import java.util.Set;
+import org.hibernate.annotations.Immutable;
 
 /**
  * bags 시나리오 전용: 같은 jpa_customers 테이블을 컬렉션만 Set 으로 바꿔 읽는 읽기 전용 엔티티.
@@ -36,8 +34,7 @@ public class CustomerSetView {
     @JoinColumn(name = "customer_id", insertable = false, updatable = false)
     private Set<Coupon> coupons = new LinkedHashSet<>();
 
-    protected CustomerSetView() {
-    }
+    protected CustomerSetView() {}
 
     public Long getId() {
         return id;

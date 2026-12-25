@@ -130,7 +130,9 @@ public class AnnotationDemo {
     @Retention(RUNTIME)
     @interface Log {
         String value() default "";
+
         int level() default 1;
+
         String[] tags() default {};
     }
 
@@ -201,8 +203,8 @@ public class AnnotationDemo {
         System.out.println("## (3) 실행 중에 읽은 값 — 안 쓴 요소는?");
         for (String name : List.of("a", "b", "c", "d")) {
             Log log = LogUse.class.getMethod(name).getAnnotation(Log.class);
-            System.out.println("  " + name + "(): value=\"" + log.value() + "\" level="
-                    + log.level() + " tags=" + Arrays.toString(log.tags()));
+            System.out.println("  " + name + "(): value=\"" + log.value() + "\" level=" + log.level() + " tags="
+                    + Arrays.toString(log.tags()));
         }
     }
 
@@ -230,8 +232,7 @@ public class AnnotationDemo {
         List<Class<? extends Annotation>> types =
                 List.of(InSource.class, InClass.class, InRuntime.class, NoRetention.class);
         for (Class<? extends Annotation> t : types) {
-            System.out.printf("  %-12s → %s%n", t.getSimpleName(),
-                    shortName(Shop.class.getAnnotation(t)));
+            System.out.printf("  %-12s → %s%n", t.getSimpleName(), shortName(Shop.class.getAnnotation(t)));
         }
         System.out.println("  getAnnotations().length → " + Shop.class.getAnnotations().length);
     }
@@ -282,7 +283,8 @@ public class AnnotationDemo {
         System.out.println("## (3) TYPE_USE 전용 어노테이션은 어디서 읽나");
         Field f = Member.class.getDeclaredField("name");
         show("f.getAnnotation(Elem.class)", f.getAnnotation(Elem.class));
-        show("f.getAnnotatedType().getAnnotation(Elem.class)",
+        show(
+                "f.getAnnotatedType().getAnnotation(Elem.class)",
                 f.getAnnotatedType().getAnnotation(Elem.class));
     }
 
@@ -291,7 +293,8 @@ public class AnnotationDemo {
     @interface Elem {}
 
     static class Member {
-        @Elem String name; // 필드 선언처럼 보이지만, 붙은 곳은 String이라는 타입이다
+        @Elem
+        String name; // 필드 선언처럼 보이지만, 붙은 곳은 String이라는 타입이다
     }
 
     // ───────────────────────── 5절 ─────────────────────────
@@ -299,6 +302,7 @@ public class AnnotationDemo {
     @Retention(RUNTIME)
     public @interface Label {
         String value();
+
         String[] tags() default {};
     }
 
@@ -346,7 +350,8 @@ public class AnnotationDemo {
         showRaw("a.toString()", a);
         showRaw("c.toString()", c);
 
-        showRaw("Proxy.getInvocationHandler(a).getClass().getName()",
+        showRaw(
+                "Proxy.getInvocationHandler(a).getClass().getName()",
                 Proxy.getInvocationHandler(a).getClass().getName());
 
         System.out.println();
@@ -355,8 +360,8 @@ public class AnnotationDemo {
         System.out.println("  a.equals(b)  → " + a.equals(b));
         System.out.println("  a.equals(c)  → " + a.equals(c));
         System.out.println("  a.hashCode() == b.hashCode() → " + (a.hashCode() == b.hashCode()));
-        System.out.println("  a == P1.class.getAnnotation(Label.class) (보장 아님) → "
-                + (a == P1.class.getAnnotation(Label.class)));
+        System.out.println(
+                "  a == P1.class.getAnnotation(Label.class) (보장 아님) → " + (a == P1.class.getAnnotation(Label.class)));
 
         System.out.println();
         Method m1 = LogUse.class.getMethod("a");
@@ -377,14 +382,13 @@ public class AnnotationDemo {
         System.out.println("## (4) 직접 만드는 프록시 — InvocationHandler");
         Greeter real = new RealGreeter();
         InvocationHandler handler = (proxy, method, methodArgs) -> {
-            System.out.println("    → 가로챔: " + method.getName()
-                    + Arrays.deepToString(methodArgs));
+            System.out.println("    → 가로챔: " + method.getName() + Arrays.deepToString(methodArgs));
             Object result = method.invoke(real, methodArgs);
             System.out.println("    ← 돌려줌: " + result);
             return result;
         };
-        Greeter proxy = (Greeter) Proxy.newProxyInstance(
-                Greeter.class.getClassLoader(), new Class<?>[] {Greeter.class}, handler);
+        Greeter proxy = (Greeter)
+                Proxy.newProxyInstance(Greeter.class.getClassLoader(), new Class<?>[] {Greeter.class}, handler);
 
         showRaw("proxy.getClass().getName()", proxy.getClass().getName());
         showRaw("proxy instanceof RealGreeter", proxy instanceof RealGreeter);
@@ -461,8 +465,7 @@ public class AnnotationDemo {
 
         System.out.println("## (1) @Inherited — 클래스" + SHORT_NOTE);
         show("Child.class.getAnnotation(Audited.class)", Child.class.getAnnotation(Audited.class));
-        show("Child.class.getDeclaredAnnotation(Audited.class)",
-                Child.class.getDeclaredAnnotation(Audited.class));
+        show("Child.class.getDeclaredAnnotation(Audited.class)", Child.class.getDeclaredAnnotation(Audited.class));
         show("Child.class.getAnnotation(Plain.class)", Child.class.getAnnotation(Plain.class));
         show("Impl.class.getAnnotation(Audited.class)", Impl.class.getAnnotation(Audited.class));
 
@@ -483,7 +486,8 @@ public class AnnotationDemo {
             Method m = Job.class.getMethod(name);
             show(name + "(): getAnnotation(Schedule.class)", m.getAnnotation(Schedule.class));
             show(name + "(): getAnnotation(Schedules.class)", m.getAnnotation(Schedules.class));
-            show(name + "(): getAnnotationsByType(Schedule.class)",
+            show(
+                    name + "(): getAnnotationsByType(Schedule.class)",
                     m.getAnnotationsByType(Schedule.class).length + "개");
         }
 
@@ -519,12 +523,9 @@ public class AnnotationDemo {
 
         System.out.println();
         System.out.println("## (5) 어노테이션 위의 어노테이션 — @Service 정의에는 @Component가 있다");
-        show("Service.class.getAnnotation(Component.class)",
-                Service.class.getAnnotation(Component.class));
-        show("PayService.class.getAnnotation(Service.class)",
-                PayService.class.getAnnotation(Service.class));
-        show("PayService.class.getAnnotation(Component.class)",
-                PayService.class.getAnnotation(Component.class));
+        show("Service.class.getAnnotation(Component.class)", Service.class.getAnnotation(Component.class));
+        show("PayService.class.getAnnotation(Service.class)", PayService.class.getAnnotation(Service.class));
+        show("PayService.class.getAnnotation(Component.class)", PayService.class.getAnnotation(Component.class));
     }
 
     // ───────────────────────── 도우미 ─────────────────────────
@@ -552,25 +553,24 @@ public class AnnotationDemo {
     /** 조각 하나를 javac로 컴파일하고, 성공 · 실패와 오류 메시지를 찍는다. */
     static void compile(String name, String source) {
         JavaCompiler javac = ToolProvider.getSystemJavaCompiler();
-        JavaFileObject file = new SimpleJavaFileObject(
-                URI.create("string:///" + name + ".java"), JavaFileObject.Kind.SOURCE) {
-            @Override
-            public CharSequence getCharContent(boolean ignore) {
-                return source;
-            }
-        };
+        JavaFileObject file =
+                new SimpleJavaFileObject(URI.create("string:///" + name + ".java"), JavaFileObject.Kind.SOURCE) {
+                    @Override
+                    public CharSequence getCharContent(boolean ignore) {
+                        return source;
+                    }
+                };
         Path out = null;
         try {
             out = Files.createTempDirectory("annot12");
             DiagnosticCollector<JavaFileObject> diags = new DiagnosticCollector<>();
-            boolean ok = javac.getTask(null, null, diags,
-                    List.of("-proc:none", "-d", out.toString()),
-                    null, List.of(file)).call();
+            boolean ok = javac.getTask(
+                            null, null, diags, List.of("-proc:none", "-d", out.toString()), null, List.of(file))
+                    .call();
             System.out.println("  [" + name + "] " + (ok ? "컴파일 성공" : "컴파일 실패"));
             for (Diagnostic<? extends JavaFileObject> d : diags.getDiagnostics()) {
                 if (d.getKind() == Diagnostic.Kind.ERROR) {
-                    System.out.println("      " + d.getLineNumber() + "번 줄: "
-                            + d.getMessage(Locale.ENGLISH));
+                    System.out.println("      " + d.getLineNumber() + "번 줄: " + d.getMessage(Locale.ENGLISH));
                 }
             }
         } catch (IOException e) {

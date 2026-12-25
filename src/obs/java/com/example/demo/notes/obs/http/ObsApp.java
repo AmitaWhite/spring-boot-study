@@ -77,8 +77,8 @@ public class ObsApp {
             for (long id : tm.getAllThreadIds()) {
                 thr += Math.max(0, tm.getThreadCpuTime(id));
             }
-            return "cpu=" + os.getProcessCpuTime() + ";thr=" + thr + ";alloc=" + tm.getTotalThreadAllocatedBytes() + ";gc=" + gc
-                    + ";gcMs=" + gcMs + ";work=" + WORK_NS.sum();
+            return "cpu=" + os.getProcessCpuTime() + ";thr=" + thr + ";alloc=" + tm.getTotalThreadAllocatedBytes()
+                    + ";gc=" + gc + ";gcMs=" + gcMs + ";work=" + WORK_NS.sum();
         }
     }
 }

@@ -64,8 +64,7 @@ public class ServletDemo {
         }
 
         @Override
-        protected void doGet(HttpServletRequest req, HttpServletResponse res)
-                throws IOException {
+        protected void doGet(HttpServletRequest req, HttpServletResponse res) throws IOException {
             res.setContentType("text/plain; charset=UTF-8");
             String body = switch (req.getRequestURI()) {
                 case "/who" -> who(req);
@@ -89,8 +88,7 @@ public class ServletDemo {
             StringBuilder sb = new StringBuilder();
             for (StackTraceElement e : Thread.currentThread().getStackTrace()) {
                 String c = e.getClassName();
-                if (c.startsWith("org.apache") || c.startsWith("jakarta")
-                        || c.contains("ServletDemo")) {
+                if (c.startsWith("org.apache") || c.startsWith("jakarta") || c.contains("ServletDemo")) {
                     String simple = c.substring(c.lastIndexOf('.') + 1);
                     sb.append(simple).append('.').append(e.getMethodName()).append('\n');
                 }
@@ -100,12 +98,12 @@ public class ServletDemo {
 
         /** 세션에 숫자 하나를 두고 1씩 올린다 — 읽고, 더하고, 쓴다 */
         String count(HttpServletRequest req) {
-            HttpSession s = req.getSession();             // 없으면 만든다
+            HttpSession s = req.getSession(); // 없으면 만든다
             Integer n = (Integer) s.getAttribute("n");
             int next = (n == null ? 0 : n) + 1;
             s.setAttribute("n", next);
-            return "session=" + s.getId().substring(0, 8) + " n=" + next
-                    + " thread=" + Thread.currentThread().getName();
+            return "session=" + s.getId().substring(0, 8) + " n=" + next + " thread="
+                    + Thread.currentThread().getName();
         }
 
         /** 대조군: 같은 일을 세션 객체로 잠그고 한다 (Tomcat 은 세션마다 같은 객체를 준다) */
@@ -122,13 +120,12 @@ public class ServletDemo {
             try {
                 boolean here = RequestContextHolder.getRequestAttributes() != null;
                 Boolean[] other = new Boolean[1];
-                Thread t = new Thread(() ->
-                        other[0] = RequestContextHolder.getRequestAttributes() != null);
+                Thread t = new Thread(() -> other[0] = RequestContextHolder.getRequestAttributes() != null);
                 t.start();
                 join(t);
                 return "같은 스레드=" + here + " 새 스레드=" + other[0];
             } finally {
-                RequestContextHolder.resetRequestAttributes();   // 요청 끝: 비운다
+                RequestContextHolder.resetRequestAttributes(); // 요청 끝: 비운다
             }
         }
     }
@@ -141,7 +138,7 @@ public class ServletDemo {
         public void doFilter(ServletRequest req, ServletResponse res, FilterChain chain)
                 throws IOException, ServletException {
             PASSED.incrementAndGet();
-            chain.doFilter(req, res);                     // 다음(결국 서블릿)으로 넘긴다
+            chain.doFilter(req, res); // 다음(결국 서블릿)으로 넘긴다
         }
     }
 
@@ -149,7 +146,7 @@ public class ServletDemo {
         Tomcat tomcat = new Tomcat();
         tomcat.setPort(port);
         tomcat.setBaseDir(Files.createTempDirectory("servlet-demo").toString());
-        tomcat.getConnector();                            // 기본 HTTP 커넥터를 만든다
+        tomcat.getConnector(); // 기본 HTTP 커넥터를 만든다
         Context ctx = tomcat.addContext("", null);
         Tomcat.addServlet(ctx, "lab", new LabServlet());
         ctx.addServletMappingDecoded("/*", "lab");
@@ -185,15 +182,13 @@ public class ServletDemo {
     static final HttpClient CLIENT = HttpClient.newHttpClient();
 
     static HttpResponse<String> get(int port, String path, String cookie) throws Exception {
-        HttpRequest.Builder b = HttpRequest.newBuilder(
-                URI.create("http://127.0.0.1:" + port + path));
+        HttpRequest.Builder b = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path));
         if (cookie != null) b.header("Cookie", cookie);
         return CLIENT.send(b.build(), HttpResponse.BodyHandlers.ofString());
     }
 
     static String jsessionid(HttpResponse<?> r) {
-        return r.headers().firstValue("Set-Cookie")
-                .map(v -> v.split(";")[0]).orElse(null);
+        return r.headers().firstValue("Set-Cookie").map(v -> v.split(";")[0]).orElse(null);
     }
 
     /** 손님 쪽. 절 번호를 받으면 그 절만, "all" 이면 2 ~ 7절을 차례로 */
@@ -224,8 +219,8 @@ public class ServletDemo {
         for (int i = 0; i < 20; i++) {
             reused.add(get(PORT, "/who", null).body().replaceAll(".*thread=| request=.*", ""));
         }
-        System.out.println("  순차로 20번 더 → 쓰인 스레드 " + reused.size() + "개, exec-1 다시 나옴="
-                + reused.contains("http-nio-8093-exec-1"));
+        System.out.println(
+                "  순차로 20번 더 → 쓰인 스레드 " + reused.size() + "개, exec-1 다시 나옴=" + reused.contains("http-nio-8093-exec-1"));
         System.out.println("  init() 불린 횟수 = " + LabServlet.INITS.get());
     }
 
@@ -233,7 +228,7 @@ public class ServletDemo {
         System.out.println("\n## 3절 · 요청이 서블릿에 닿기까지 — /stack (위가 먼저)");
         String[] lines = get(PORT, "/stack", null).body().split("\n");
         List<String> frames = new ArrayList<>(List.of(lines));
-        java.util.Collections.reverse(frames);              // 스택은 거꾸로 쌓여 있다
+        java.util.Collections.reverse(frames); // 스택은 거꾸로 쌓여 있다
         frames.forEach(f -> System.out.println("  " + f));
         System.out.println("  필터를 지나간 요청 수 = " + CountFilter.PASSED.get());
     }
@@ -295,7 +290,7 @@ public class ServletDemo {
         for (int i = 0; i < 100; i++) {
             HttpRequest r = HttpRequest.newBuilder(uri).header("Cookie", cookie).build();
             var f = CLIENT.sendAsync(r, HttpResponse.BodyHandlers.ofString());
-            if (!concurrent) f.join();                    // 차례로: 끝나야 다음
+            if (!concurrent) f.join(); // 차례로: 끝나야 다음
             fs.add(f);
         }
         Set<String> threads = new TreeSet<>();
@@ -307,10 +302,10 @@ public class ServletDemo {
             threads.add(res.body().replaceAll(".*thread=", ""));
             seen.merge(res.body().replaceAll(".* n=| thread=.*", ""), 1, Integer::sum);
         }
-        int dup = seen.values().stream().mapToInt(c -> c - 1).sum();   // 같은 n 을 받은 응답 - 1
+        int dup = seen.values().stream().mapToInt(c -> c - 1).sum(); // 같은 n 을 받은 응답 - 1
         String after = get(PORT, "/count", cookie).body().replaceAll(".* n=| thread=.*", "");
-        System.out.println("    n=" + after + " (기대 102) · 실패 응답 " + notOk
-                + " · 겹친 응답 " + dup + "개 · 스레드 " + threads.size() + "개");
+        System.out.println("    n=" + after + " (기대 102) · 실패 응답 " + notOk + " · 겹친 응답 " + dup + "개 · 스레드 "
+                + threads.size() + "개");
     }
 
     static void join(Thread t) {

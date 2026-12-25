@@ -1,12 +1,11 @@
 package com.example.demo.notes.sieve.sc;
 
-import java.util.ArrayList;
-import java.util.List;
-
 import com.example.demo.notes.sieve.common.Opt;
 import com.example.demo.notes.sieve.common.Text;
 import com.example.demo.notes.sieve.pol.Policy;
 import com.example.demo.notes.sieve.work.Work;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * S1 인기 이동(논문 그림 10을 따라 함): 앞 절반은 키 집합 A 의 Zipf, 뒤 절반은 겹치지 않는 B 의 Zipf.
@@ -17,8 +16,7 @@ import com.example.demo.notes.sieve.work.Work;
  */
 public final class ShiftLab {
 
-    private ShiftLab() {
-    }
+    private ShiftLab() {}
 
     public static void run(Opt o) {
         int n = o.i("keys", 100_000);
@@ -27,12 +25,14 @@ public final class ShiftLab {
         String[] sizes = o.str("sizes", "1,10").split(",");
         long seed = o.i("seed", 1);
         boolean series = o.i("series", 1) == 1;
-        List<String> pols = List.of(o.str("pols", "FIFO,LRU,CLOCK,SIEVE,S3-FIFO,Caffeine").split(","));
+        List<String> pols =
+                List.of(o.str("pols", "FIFO,LRU,CLOCK,SIEVE,S3-FIFO,Caffeine").split(","));
         int[] st = Work.shift(n, 1.0, reqs, seed);
         int windows = reqs / win;
         int mid = windows / 2;
-        System.out.printf("## S1 인기 이동 — 키 %,d개 → 겹치지 않는 %,d개, Zipf 1.0, 요청 %,d번(%,d번째에 바뀜), "
-                + "창 %,d요청마다 미스 비율 %%, seed %d%n", n, n, reqs, reqs / 2, win, seed);
+        System.out.printf(
+                "## S1 인기 이동 — 키 %,d개 → 겹치지 않는 %,d개, Zipf 1.0, 요청 %,d번(%,d번째에 바뀜), " + "창 %,d요청마다 미스 비율 %%, seed %d%n",
+                n, n, reqs, reqs / 2, win, seed);
         for (String sz : sizes) {
             int cap = Math.max(1, (int) Math.round(n * Double.parseDouble(sz) / 100.0));
             double[][] w = new double[pols.size()][windows];
@@ -105,8 +105,9 @@ public final class ShiftLab {
         StringBuilder sb = new StringBuilder(Text.pad(label, 16));
         for (int i = 0; i < pols.size(); i++) {
             double v = f.v(i);
-            sb.append(Text.rpad(v == Math.rint(v) && label.startsWith("회복") ? String.format("%.0f", v)
-                    : String.format("%.2f", v), 10));
+            sb.append(Text.rpad(
+                    v == Math.rint(v) && label.startsWith("회복") ? String.format("%.0f", v) : String.format("%.2f", v),
+                    10));
         }
         System.out.println(sb);
     }

@@ -17,7 +17,7 @@ import org.junit.jupiter.api.Test;
 class Step1_SessionOverrideTest {
 
     Requests.CountingSession session;
-    Requests.Worker otherTab;                             // 같은 세션의 다른 요청을 받을 풀 스레드
+    Requests.Worker otherTab; // 같은 세션의 다른 요청을 받을 풀 스레드
 
     @BeforeEach
     void 사용자_1로_로그인한_요청() {
@@ -50,8 +50,9 @@ class Step1_SessionOverrideTest {
         assertThat(SessionUtility.getUserId()).as("정상으로 끝난 뒤").isEqualTo(1L);
 
         assertThatThrownBy(() -> SessionUtility.runAs(999L, () -> {
-            throw new IllegalStateException("저장 실패");
-        })).hasMessage("저장 실패");
+                    throw new IllegalStateException("저장 실패");
+                }))
+                .hasMessage("저장 실패");
         assertThat(SessionUtility.getUserId()).as("예외로 끝난 뒤").isEqualTo(1L);
     }
 
@@ -70,8 +71,7 @@ class Step1_SessionOverrideTest {
 
     @Test
     void 같은_세션의_다른_요청은_덮어쓴_값을_보지_않는다() {
-        Long seenByOther = SessionUtility.runAs(999L,
-                () -> otherTab.handle(session, SessionUtility::getUserId));
+        Long seenByOther = SessionUtility.runAs(999L, () -> otherTab.handle(session, SessionUtility::getUserId));
 
         assertThat(seenByOther).as("옆 탭 요청이 본 사용자 id").isEqualTo(1L);
     }
@@ -79,15 +79,17 @@ class Step1_SessionOverrideTest {
     @Test
     void 같은_스레드가_받는_다음_요청에_값이_남지_않는다() {
         try (var pooled = new Requests.Worker("풀-스레드")) {
-            pooled.handle(session, () -> {                // 요청 A: runAs 안에서 예외
-                try {
-                    return SessionUtility.runAs(999L, () -> {
-                        throw new IllegalStateException("저장 실패");
+            pooled.handle(
+                    session,
+                    () -> { // 요청 A: runAs 안에서 예외
+                        try {
+                            return SessionUtility.runAs(999L, () -> {
+                                throw new IllegalStateException("저장 실패");
+                            });
+                        } catch (IllegalStateException e) {
+                            return null;
+                        }
                     });
-                } catch (IllegalStateException e) {
-                    return null;
-                }
-            });
 
             Long next = pooled.handle(Requests.login(2L), SessionUtility::getUserId);
 
@@ -98,8 +100,7 @@ class Step1_SessionOverrideTest {
     @Test
     void 요청이_없는_스레드에서도_runAs_안에서는_덮어쓴_값() {
         try (var batch = new Requests.Worker("배치-스레드")) {
-            Long inside = batch.withoutRequest(
-                    () -> SessionUtility.runAs(999L, SessionUtility::getUserId));
+            Long inside = batch.withoutRequest(() -> SessionUtility.runAs(999L, SessionUtility::getUserId));
 
             assertThat(inside).isEqualTo(999L);
         }

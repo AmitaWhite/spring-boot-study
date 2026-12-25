@@ -16,66 +16,65 @@ import org.springframework.context.event.ContextRefreshedEvent;
  */
 public class ContextCounter implements ApplicationContextInitializer<ConfigurableApplicationContext> {
 
-	public static final class Info {
-		public final int id;
-		final long startNanos;
-		public long loadMs = -1;
-		public int beans = -1;
-		public boolean closed;
-		public final ConfigurableApplicationContext ctx;
+    public static final class Info {
+        public final int id;
+        final long startNanos;
+        public long loadMs = -1;
+        public int beans = -1;
+        public boolean closed;
+        public final ConfigurableApplicationContext ctx;
 
-		Info(int id, ConfigurableApplicationContext ctx) {
-			this.id = id;
-			this.ctx = ctx;
-			this.startNanos = System.nanoTime();
-		}
-	}
+        Info(int id, ConfigurableApplicationContext ctx) {
+            this.id = id;
+            this.ctx = ctx;
+            this.startNanos = System.nanoTime();
+        }
+    }
 
-	private static final List<Info> all = new ArrayList<>();
-	private static final Map<Object, Info> byContext = new IdentityHashMap<>();
-	private static int closes;
+    private static final List<Info> all = new ArrayList<>();
+    private static final Map<Object, Info> byContext = new IdentityHashMap<>();
+    private static int closes;
 
-	@Override
-	public void initialize(ConfigurableApplicationContext ctx) {
-		Info info;
-		synchronized (ContextCounter.class) {
-			info = new Info(all.size() + 1, ctx);
-			all.add(info);
-			byContext.put(ctx, info);
-		}
-		ctx.addApplicationListener(event -> {
-			if (event instanceof ContextRefreshedEvent e && e.getApplicationContext() == ctx) {
-				info.loadMs = (System.nanoTime() - info.startNanos) / 1_000_000;
-				info.beans = ctx.getBeanFactory().getBeanDefinitionCount();
-			}
-			else if (event instanceof ContextClosedEvent e && e.getApplicationContext() == ctx) {
-				synchronized (ContextCounter.class) {
-					if (!info.closed) {
-						info.closed = true;
-						closes++;
-					}
-				}
-			}
-		});
-	}
+    @Override
+    public void initialize(ConfigurableApplicationContext ctx) {
+        Info info;
+        synchronized (ContextCounter.class) {
+            info = new Info(all.size() + 1, ctx);
+            all.add(info);
+            byContext.put(ctx, info);
+        }
+        ctx.addApplicationListener(event -> {
+            if (event instanceof ContextRefreshedEvent e && e.getApplicationContext() == ctx) {
+                info.loadMs = (System.nanoTime() - info.startNanos) / 1_000_000;
+                info.beans = ctx.getBeanFactory().getBeanDefinitionCount();
+            } else if (event instanceof ContextClosedEvent e && e.getApplicationContext() == ctx) {
+                synchronized (ContextCounter.class) {
+                    if (!info.closed) {
+                        info.closed = true;
+                        closes++;
+                    }
+                }
+            }
+        });
+    }
 
-	public static synchronized int loads() {
-		return all.size();
-	}
+    public static synchronized int loads() {
+        return all.size();
+    }
 
-	public static synchronized int closes() {
-		return closes;
-	}
+    public static synchronized int closes() {
+        return closes;
+    }
 
-	public static synchronized List<Info> since(int fromLoads) {
-		return new ArrayList<>(all.subList(fromLoads, all.size()));
-	}
+    public static synchronized List<Info> since(int fromLoads) {
+        return new ArrayList<>(all.subList(fromLoads, all.size()));
+    }
 
-	public static synchronized List<Info> all() {
-		return new ArrayList<>(all);
-	}
+    public static synchronized List<Info> all() {
+        return new ArrayList<>(all);
+    }
 
-	public static synchronized Info of(Object ctx) {
-		return byContext.get(ctx);
-	}
+    public static synchronized Info of(Object ctx) {
+        return byContext.get(ctx);
+    }
 }

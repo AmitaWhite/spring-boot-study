@@ -1,16 +1,16 @@
 package com.example.demo.notes.legacy;
 
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
-import java.util.TimeZone;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.TimeZone;
 import java.util.function.ToLongFunction;
 
 /**
@@ -48,7 +48,7 @@ public final class LegacyLab {
             lines.add(c.no() + " " + GoldenMaster.run(c, Refactors.get("v0")));
         }
         Files.createDirectories(FILE.getParent());
-        Files.writeString(FILE, String.join("\n", lines) + "\n");   // 줄바꿈을 \n 으로 고정 (Windows에서 기록해도 같은 파일)
+        Files.writeString(FILE, String.join("\n", lines) + "\n"); // 줄바꿈을 \n 으로 고정 (Windows에서 기록해도 같은 파일)
         System.out.printf("기록: %,d건 → %s (%,d바이트)%n", N, FILE, Files.size(FILE));
     }
 
@@ -72,8 +72,8 @@ public final class LegacyLab {
                 }
             }
         }
-        System.out.printf("%s (%s)%n  %,d건 중 %,d건 다름 · 그중 기록이 음수 %,d건%n",
-                name, Refactors.ABOUT.get(name), N, differ, negative);
+        System.out.printf(
+                "%s (%s)%n  %,d건 중 %,d건 다름 · 그중 기록이 음수 %,d건%n", name, Refactors.ABOUT.get(name), N, differ, negative);
         if (gaps.size() > 3) {
             System.out.printf("  차이(지금 − 기록) %,d가지: %+,d원 ~ %+,d원%n", gaps.size(), gaps.firstKey(), gaps.lastKey());
         } else if (!gaps.isEmpty()) {
@@ -93,9 +93,10 @@ public final class LegacyLab {
         TimeZone before = TimeZone.getDefault();
         try {
             TimeZone.setDefault(TimeZone.getTimeZone("UTC"));
-            Clock clockSeam = Clock.systemDefaultZone();      // 클래스가 올라올 때 만든 이음매
+            Clock clockSeam = Clock.systemDefaultZone(); // 클래스가 올라올 때 만든 이음매
             TimeZone.setDefault(TimeZone.getTimeZone("Asia/Seoul"));
-            Instant moment = ZonedDateTime.parse("2026-12-26T00:30+09:00[Asia/Seoul]").toInstant();
+            Instant moment =
+                    ZonedDateTime.parse("2026-12-26T00:30+09:00[Asia/Seoul]").toInstant();
             LocalDate original = LocalDate.ofInstant(moment, ZoneId.systemDefault());
             LocalDate seam = LocalDate.ofInstant(moment, clockSeam.getZone());
             System.out.printf("기본 시간대 %s · Clock 이음매의 시간대 %s%n", ZoneId.systemDefault(), clockSeam.getZone());
@@ -119,6 +120,8 @@ public final class LegacyLab {
             if (differ > 0) caught++;
             per.append(differ).append(seed % 25 == 0 ? "\n  " : " ");
         }
-        System.out.printf("%s: 씨앗 %d개 중 %d개가 잡음 (씨앗마다 다른 건수)%n  %s%n", name, k, caught, per.toString().trim());
+        System.out.printf(
+                "%s: 씨앗 %d개 중 %d개가 잡음 (씨앗마다 다른 건수)%n  %s%n",
+                name, k, caught, per.toString().trim());
     }
 }

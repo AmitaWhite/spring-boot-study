@@ -30,8 +30,7 @@ public class OrderLine {
 
     private int price;
 
-    protected OrderLine() {
-    }
+    protected OrderLine() {}
 
     public OrderLine(PurchaseOrder order, String productName, int quantity, int price) {
         this.order = order;

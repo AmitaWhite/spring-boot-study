@@ -7,5 +7,7 @@ import lombok.EqualsAndHashCode;
 public class NoneIncluded {
     private final String email;
 
-    public NoneIncluded(String email) { this.email = email; }
+    public NoneIncluded(String email) {
+        this.email = email;
+    }
 }

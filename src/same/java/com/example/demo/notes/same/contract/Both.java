@@ -9,5 +9,7 @@ import lombok.ToString;
 public class Both {
     private final String name;
 
-    public Both(String name) { this.name = name; }
+    public Both(String name) {
+        this.name = name;
+    }
 }

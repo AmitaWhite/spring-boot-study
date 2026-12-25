@@ -23,10 +23,11 @@ public final class OnlineLogLab {
         int span = o.i("span", 20);
         Box.up();
         System.out.println("## D4 온라인 재구성 중 쓰기 기록의 한도 (orders " + String.format("%,d", rows) + "행, 각 1회)");
-        System.out.println("쓰기(UPDATE 연속 " + span + "행 — 배치 작업 흉내) " + rate + "회/초 동안 3초에 ALTER TABLE orders ADD COLUMN note …, ALGORITHM=INPLACE");
+        System.out.println("쓰기(UPDATE 연속 " + span + "행 — 배치 작업 흉내) " + rate
+                + "회/초 동안 3초에 ALTER TABLE orders ADD COLUMN note …, ALGORITHM=INPLACE");
         System.out.println();
-        long[] sizes = { 134_217_728L, 1_048_576L, 65_536L };
-        String[] names = { "기본 128MB", "1MB", "64KB (최소)" };
+        long[] sizes = {134_217_728L, 1_048_576L, 65_536L};
+        String[] names = {"기본 128MB", "1MB", "64KB (최소)"};
         java.util.Set<String> pick = java.util.Set.of(o.str("limits", "0,1,2").split(","));
         for (int k = 0; k < sizes.length; k++) {
             if (!pick.contains(String.valueOf(k))) {
@@ -49,8 +50,9 @@ public final class OnlineLogLab {
                 Load.Stat in = load.stat(e.startMs, Math.max(e.endMs, e.startMs + 1));
                 System.out.printf("### innodb_online_alter_log_max_size = %s%n", names[k]);
                 System.out.printf("  ALTER: %.2f초 뒤 %s%n", e.tookSec(), e.result);
-                System.out.printf("  ALTER 동안 쓰기 %d번 · 성공 %s · p99 %s · 최대 %s · 실패 %s%n", in.count(), in.okPct(),
-                        Lat.ms(in.writes.pct(99)), Lat.ms(in.writes.max()), in.errs);
+                System.out.printf(
+                        "  ALTER 동안 쓰기 %d번 · 성공 %s · p99 %s · 최대 %s · 실패 %s%n",
+                        in.count(), in.okPct(), Lat.ms(in.writes.pct(99)), Lat.ms(in.writes.max()), in.errs);
                 System.out.println("  note 열이 생겼나? " + Box.hasColumn("note"));
                 System.out.println("  " + load.sendCheck());
             }

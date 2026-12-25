@@ -35,8 +35,7 @@ import zipkin2.reporter.brave.AsyncZipkinSpanHandler;
  */
 final class TraceConds {
 
-    private TraceConds() {
-    }
+    private TraceConds() {}
 
     static final AtomicLong SENT_BYTES = new AtomicLong();
 
@@ -67,8 +66,7 @@ final class TraceConds {
         }
 
         @Override
-        public void close() {
-        }
+        public void close() {}
     }
 
     static long[] holder = new long[1];
@@ -92,17 +90,24 @@ final class TraceConds {
         boolean down = cond.contains("down");
         int spans = cond.endsWith("x5") ? 5 : 1;
         CurrentTraceContext ctc = mdc
-                ? ThreadLocalCurrentTraceContext.newBuilder().addScopeDecorator(MDCScopeDecorator.newBuilder().build())
+                ? ThreadLocalCurrentTraceContext.newBuilder()
+                        .addScopeDecorator(MDCScopeDecorator.newBuilder().build())
                         .build()
                 : ThreadLocalCurrentTraceContext.newBuilder().build();
         InMemoryReporterMetrics rm = new InMemoryReporterMetrics();
-        AsyncZipkinSpanHandler zipkin = AsyncZipkinSpanHandler.newBuilder(new CountingSender(down)).metrics(rm)
+        AsyncZipkinSpanHandler zipkin = AsyncZipkinSpanHandler.newBuilder(new CountingSender(down))
+                .metrics(rm)
                 .build();
-        Tracing tracing = Tracing.newBuilder().localServiceName("obs").traceId128Bit(true).supportsJoin(false)
-                .currentTraceContext(ctc).sampler(always ? Sampler.ALWAYS_SAMPLE : Sampler.NEVER_SAMPLE)
-                .addSpanHandler(zipkin).build();
-        BraveTracer tracer = new BraveTracer(tracing.tracer(), new BraveCurrentTraceContext(ctc),
-                new BraveBaggageManager());
+        Tracing tracing = Tracing.newBuilder()
+                .localServiceName("obs")
+                .traceId128Bit(true)
+                .supportsJoin(false)
+                .currentTraceContext(ctc)
+                .sampler(always ? Sampler.ALWAYS_SAMPLE : Sampler.NEVER_SAMPLE)
+                .addSpanHandler(zipkin)
+                .build();
+        BraveTracer tracer =
+                new BraveTracer(tracing.tracer(), new BraveCurrentTraceContext(ctc), new BraveBaggageManager());
         reg.observationConfig().observationHandler(new DefaultTracingObservationHandler(tracer));
         return new Child.Cond() {
             @Override
@@ -128,15 +133,17 @@ final class TraceConds {
 
     /** 바깥 Observation 하나 안에 자식 (spans-1)개. 각 Observation 은 낮은 카디널리티 태그 하나를 단다. */
     static long observe(ObservationRegistry reg, long i, int spans) {
-        Observation outer = Observation.createNotStarted("http.server.requests", reg)
-                .lowCardinalityKeyValue("uri", "/orders/{id}");
+        Observation outer =
+                Observation.createNotStarted("http.server.requests", reg).lowCardinalityKeyValue("uri", "/orders/{id}");
         outer.observe(() -> {
             long r = LogConds.base(i);
             for (int k = 1; k < spans; k++) {
                 final int kk = k;
-                Observation.createNotStarted("child", reg).lowCardinalityKeyValue("step", "s").observe(() -> {
-                    holder[0] ^= kk;
-                });
+                Observation.createNotStarted("child", reg)
+                        .lowCardinalityKeyValue("step", "s")
+                        .observe(() -> {
+                            holder[0] ^= kk;
+                        });
             }
             holder[0] ^= r;
         });

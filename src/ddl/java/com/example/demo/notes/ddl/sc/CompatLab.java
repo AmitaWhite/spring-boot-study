@@ -1,5 +1,10 @@
 package com.example.demo.notes.ddl.sc;
 
+import com.example.demo.notes.ddl.common.Box;
+import com.example.demo.notes.ddl.common.Lat;
+import com.example.demo.notes.ddl.common.Opt;
+import com.example.demo.notes.ddl.common.Text;
+import com.zaxxer.hikari.HikariDataSource;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -10,7 +15,6 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
-
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Select;
 import org.apache.ibatis.mapping.Environment;
@@ -19,12 +23,6 @@ import org.apache.ibatis.session.SqlSession;
 import org.apache.ibatis.session.SqlSessionFactory;
 import org.apache.ibatis.session.SqlSessionFactoryBuilder;
 import org.apache.ibatis.transaction.jdbc.JdbcTransactionFactory;
-
-import com.example.demo.notes.ddl.common.Box;
-import com.example.demo.notes.ddl.common.Lat;
-import com.example.demo.notes.ddl.common.Opt;
-import com.example.demo.notes.ddl.common.Text;
-import com.zaxxer.hikari.HikariDataSource;
 
 /**
  * D5. 스키마를 바꾸는 동안 "지금 떠 있는 앱"(MyBatis 매퍼)이 깨지나.
@@ -48,20 +46,61 @@ public final class CompatLab {
         public String note;
         public LocalDateTime createdAt;
 
-        public Long getId() { return id; }
-        public void setId(Long v) { id = v; }
-        public Long getUserId() { return userId; }
-        public void setUserId(Long v) { userId = v; }
-        public String getStatus() { return status; }
-        public void setStatus(String v) { status = v; }
-        public Integer getAmount() { return amount; }
-        public void setAmount(Integer v) { amount = v; }
-        public String getMemo() { return memo; }
-        public void setMemo(String v) { memo = v; }
-        public String getNote() { return note; }
-        public void setNote(String v) { note = v; }
-        public LocalDateTime getCreatedAt() { return createdAt; }
-        public void setCreatedAt(LocalDateTime v) { createdAt = v; }
+        public Long getId() {
+            return id;
+        }
+
+        public void setId(Long v) {
+            id = v;
+        }
+
+        public Long getUserId() {
+            return userId;
+        }
+
+        public void setUserId(Long v) {
+            userId = v;
+        }
+
+        public String getStatus() {
+            return status;
+        }
+
+        public void setStatus(String v) {
+            status = v;
+        }
+
+        public Integer getAmount() {
+            return amount;
+        }
+
+        public void setAmount(Integer v) {
+            amount = v;
+        }
+
+        public String getMemo() {
+            return memo;
+        }
+
+        public void setMemo(String v) {
+            memo = v;
+        }
+
+        public String getNote() {
+            return note;
+        }
+
+        public void setNote(String v) {
+            note = v;
+        }
+
+        public LocalDateTime getCreatedAt() {
+            return createdAt;
+        }
+
+        public void setCreatedAt(LocalDateTime v) {
+            createdAt = v;
+        }
     }
 
     /** 옛 앱(v1): 열을 적어서 읽고 쓴다. memo 만 안다. */
@@ -118,8 +157,7 @@ public final class CompatLab {
         boolean run(SqlSession s, long id) throws Exception;
     }
 
-    record Kind(String name, Call call) {
-    }
+    record Kind(String name, Call call) {}
 
     static final class Count {
         long okBefore;
@@ -158,21 +196,23 @@ public final class CompatLab {
 
     static List<Kind> oldKinds() {
         return List.of(
-            new Kind("v1 조회 (열을 적음)", (s, id) -> memoOk(s.getMapper(V1.class).find(id))),
-            new Kind("v1 저장 (열을 적음)", (s, id) -> s.getMapper(V1.class).insert(newOrder()) == 1),
-            new Kind("SELECT * 조회", (s, id) -> memoOk(s.getMapper(Loose.class).find(id))),
-            new Kind("열 목록 없는 INSERT", (s, id) -> s.getMapper(Loose.class).insert(newOrder()) == 1));
+                new Kind(
+                        "v1 조회 (열을 적음)", (s, id) -> memoOk(s.getMapper(V1.class).find(id))),
+                new Kind("v1 저장 (열을 적음)", (s, id) -> s.getMapper(V1.class).insert(newOrder()) == 1),
+                new Kind(
+                        "SELECT * 조회",
+                        (s, id) -> memoOk(s.getMapper(Loose.class).find(id))),
+                new Kind("열 목록 없는 INSERT", (s, id) -> s.getMapper(Loose.class).insert(newOrder()) == 1));
     }
 
     static void partOne() throws Exception {
-        System.out.println("## D5-1 DDL 이 떠 있는 옛 앱을 깨뜨리나 (orders " + String.format("%,d", rows)
-                + "행, 각 1회)");
+        System.out.println("## D5-1 DDL 이 떠 있는 옛 앱을 깨뜨리나 (orders " + String.format("%,d", rows) + "행, 각 1회)");
         System.out.println("호출 모양마다 50회/초 · 8초, DDL 은 3초. 숫자는 DDL 뒤 호출 수 기준.");
         String[][] ddls = {
-            { "열 추가 (NULL 허용)", "ALTER TABLE orders ADD COLUMN note VARCHAR(50) NULL" },
-            { "열 추가 (NOT NULL, DEFAULT 없음)", "ALTER TABLE orders ADD COLUMN region VARCHAR(10) NOT NULL" },
-            { "열 이름 바꾸기 memo → note", "ALTER TABLE orders RENAME COLUMN memo TO note" },
-            { "열 삭제 memo", "ALTER TABLE orders DROP COLUMN memo" },
+            {"열 추가 (NULL 허용)", "ALTER TABLE orders ADD COLUMN note VARCHAR(50) NULL"},
+            {"열 추가 (NOT NULL, DEFAULT 없음)", "ALTER TABLE orders ADD COLUMN region VARCHAR(10) NOT NULL"},
+            {"열 이름 바꾸기 memo → note", "ALTER TABLE orders RENAME COLUMN memo TO note"},
+            {"열 삭제 memo", "ALTER TABLE orders DROP COLUMN memo"},
         };
         for (String[] d : ddls) {
             Box.seed(rows);
@@ -189,17 +229,17 @@ public final class CompatLab {
         Box.seed(rows);
         NEXT_ID.set(rows + 1);
         List<Kind> v1 = List.of(
-            new Kind("v1 조회", (s, id) -> memoOk(s.getMapper(V1.class).find(id))),
-            new Kind("v1 저장", (s, id) -> s.getMapper(V1.class).insert(newOrder()) == 1));
+                new Kind("v1 조회", (s, id) -> memoOk(s.getMapper(V1.class).find(id))),
+                new Kind("v1 저장", (s, id) -> s.getMapper(V1.class).insert(newOrder()) == 1));
         List<Kind> v2 = List.of(
-            new Kind("v2 조회", (s, id) -> memoOk(s.getMapper(V2.class).find(id))),
-            new Kind("v2 저장", (s, id) -> s.getMapper(V2.class).insert(newOrder()) == 1));
+                new Kind("v2 조회", (s, id) -> memoOk(s.getMapper(V2.class).find(id))),
+                new Kind("v2 저장", (s, id) -> s.getMapper(V2.class).insert(newOrder()) == 1));
         List<Kind> v3 = List.of(
-            new Kind("v3 조회 (note)", (s, id) -> memoOk(s.getMapper(V3.class).find(id))),
-            new Kind("v3 저장", (s, id) -> s.getMapper(V3.class).insert(newOrder()) == 1));
+                new Kind("v3 조회 (note)", (s, id) -> memoOk(s.getMapper(V3.class).find(id))),
+                new Kind("v3 저장", (s, id) -> s.getMapper(V3.class).insert(newOrder()) == 1));
         List<Kind> v4 = List.of(
-            new Kind("v4 조회 (note)", (s, id) -> memoOk(s.getMapper(V4.class).find(id))),
-            new Kind("v4 저장 (note 만)", (s, id) -> s.getMapper(V4.class).insert(newOrder()) == 1));
+                new Kind("v4 조회 (note)", (s, id) -> memoOk(s.getMapper(V4.class).find(id))),
+                new Kind("v4 저장 (note 만)", (s, id) -> s.getMapper(V4.class).insert(newOrder()) == 1));
 
         System.out.println("### ① expand: note 열 추가 (v1 이 돌고 있다)");
         drive(v1, "ALTER TABLE orders ADD COLUMN note VARCHAR(50) NULL", 8000);
@@ -214,13 +254,17 @@ public final class CompatLab {
             if (lo < 0) {
                 break;
             }
-            try (var c = Box.connect(); var s = c.createStatement()) {
+            try (var c = Box.connect();
+                    var s = c.createStatement()) {
                 filled += s.executeUpdate("UPDATE orders SET note = memo WHERE id >= " + lo + " AND id < " + (lo + 1000)
                         + " AND note IS NULL");
             }
             batches++;
         }
-        System.out.printf("  %,d행을 %d번에 채움 (%.1f초). note 가 memo 와 다른 행: %d%n", filled, batches,
+        System.out.printf(
+                "  %,d행을 %d번에 채움 (%.1f초). note 가 memo 와 다른 행: %d%n",
+                filled,
+                batches,
                 (System.nanoTime() - t0) / 1e9,
                 Box.longValue("SELECT COUNT(*) FROM orders WHERE NOT (note <=> memo)"));
         System.out.println("### ④ v3 배포 중 (v2 · v3 함께): 읽기를 note 로");
@@ -260,8 +304,8 @@ public final class CompatLab {
         kinds.forEach(k -> counts.put(k, new Count()));
         ExecutorService ex = Executors.newFixedThreadPool(50);
         long start = System.nanoTime();
-        final long[] ddlEnd = { ddl == null ? 0 : Long.MAX_VALUE };
-        final String[] ddlResult = { "" };
+        final long[] ddlEnd = {ddl == null ? 0 : Long.MAX_VALUE};
+        final String[] ddlResult = {""};
         Thread dt = null;
         if (ddl != null) {
             dt = Thread.ofPlatform().start(() -> {
@@ -275,7 +319,7 @@ public final class CompatLab {
             });
         }
         SplittableRandom rnd = new SplittableRandom(7);
-        long interval = 20_000_000L;   // 종류마다 50회/초
+        long interval = 20_000_000L; // 종류마다 50회/초
         long n = durationMs * 1_000_000L / interval;
         for (long i = 0; i < n; i++) {
             Lat.until(start + i * interval);

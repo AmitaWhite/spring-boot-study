@@ -1,20 +1,18 @@
 package com.example.demo.notes.dualwrite.lab;
 
+import com.example.demo.notes.dualwrite.common.BrokerClient;
+import com.example.demo.notes.dualwrite.common.Relay;
+import com.example.demo.notes.dualwrite.common.Schema;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
-
 import org.springframework.context.annotation.Profile;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
-
-import com.example.demo.notes.dualwrite.common.BrokerClient;
-import com.example.demo.notes.dualwrite.common.Relay;
-import com.example.demo.notes.dualwrite.common.Schema;
 
 /**
  * relay — 릴레이 워커를 여러 개 띄우면 같은 행을 두 번 집지 않나, 빨라지나.
@@ -31,8 +29,10 @@ public class RelayLab {
 
     /** 마지막 실행에서 난 오류 종류. */
     private final java.util.Set<String> errorKinds = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
     private final JdbcTemplate jdbc;
     private final TransactionTemplate tx;
+
     public RelayLab(JdbcTemplate jdbc, TransactionTemplate tx) {
         this.jdbc = jdbc;
         this.tx = tx;
@@ -46,7 +46,7 @@ public class RelayLab {
         Schema.truncate(jdbc, "outbox");
         List<Object[]> rows = new ArrayList<>();
         for (int i = 1; i <= ROWS; i++) {
-            rows.add(new Object[] { (long) i, String.valueOf(i) });
+            rows.add(new Object[] {(long) i, String.valueOf(i)});
         }
         jdbc.batchUpdate("INSERT INTO outbox (aggregate_id, payload, status) VALUES (?, ?, 'NEW')", rows);
 
@@ -58,8 +58,9 @@ public class RelayLab {
         for (Relay.Mode mode : Relay.Mode.values()) {
             for (int workers : List.of(1, 4, 8)) {
                 Result r = runOnce(broker, client, mode, workers);
-                System.out.printf("  %s %4d %8dms %10d %6d %12d %5d %5d%n", Text.pad(label(mode), 18), workers, r.ms,
-                        r.sent, r.dup, r.inversions, r.empty, r.errors);
+                System.out.printf(
+                        "  %s %4d %8dms %10d %6d %12d %5d %5d%n",
+                        Text.pad(label(mode), 18), workers, r.ms, r.sent, r.dup, r.inversions, r.empty, r.errors);
                 kinds.addAll(errorKinds);
             }
         }
@@ -68,11 +69,9 @@ public class RelayLab {
         }
     }
 
-    record Result(long ms, long sent, long dup, long inversions, long empty, long errors) {
-    }
+    record Result(long ms, long sent, long dup, long inversions, long empty, long errors) {}
 
-    private Result runOnce(FakeBroker broker, BrokerClient client, Relay.Mode mode, int workers)
-            throws Exception {
+    private Result runOnce(FakeBroker broker, BrokerClient client, Relay.Mode mode, int workers) throws Exception {
         jdbc.update("UPDATE outbox SET status = 'NEW'");
         broker.clear();
         Relay relay = new Relay(jdbc, tx, client, mode, BATCH);
@@ -91,7 +90,7 @@ public class RelayLab {
                         }
                         // 빈손: 정말 다 보냈나, 아니면 남이 잠근 행만 남았나
                         if (relay.pending() == 0) {
-                            return new int[] { errors, empty };
+                            return new int[] {errors, empty};
                         }
                         empty++;
                         Thread.sleep(1);
@@ -99,7 +98,7 @@ public class RelayLab {
                         errorKinds.add(e.getClass().getSimpleName());
                         errors++; // 잠금 대기 시간 초과 · 데드락 등. 다시 시도
                         if (errors > 1000) {
-                            return new int[] { errors, empty };
+                            return new int[] {errors, empty};
                         }
                     }
                 }

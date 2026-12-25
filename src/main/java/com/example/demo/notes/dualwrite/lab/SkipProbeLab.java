@@ -6,9 +6,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
-
 import javax.sql.DataSource;
-
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 
@@ -23,8 +21,8 @@ import org.springframework.stereotype.Component;
 @Profile("dualwrite")
 public class SkipProbeLab {
 
-    private static final String PICK = "SELECT id FROM skip_probe WHERE status = 'NEW'"
-            + " ORDER BY id LIMIT %d FOR UPDATE SKIP LOCKED";
+    private static final String PICK =
+            "SELECT id FROM skip_probe WHERE status = 'NEW'" + " ORDER BY id LIMIT %d FOR UPDATE SKIP LOCKED";
 
     private final DataSource dataSource;
 
@@ -44,7 +42,8 @@ public class SkipProbeLab {
     }
 
     private void probe(boolean index, int aLimit) throws SQLException {
-        try (Connection setup = dataSource.getConnection(); Statement s = setup.createStatement()) {
+        try (Connection setup = dataSource.getConnection();
+                Statement s = setup.createStatement()) {
             s.execute("DROP TABLE IF EXISTS skip_probe");
             s.execute("CREATE TABLE skip_probe (id BIGINT PRIMARY KEY, status VARCHAR(10) NOT NULL)");
             if (index) {
@@ -55,7 +54,8 @@ public class SkipProbeLab {
             }
             s.executeBatch();
         }
-        try (Connection a = dataSource.getConnection(); Connection b = dataSource.getConnection()) {
+        try (Connection a = dataSource.getConnection();
+                Connection b = dataSource.getConnection()) {
             a.setAutoCommit(false);
             b.setAutoCommit(false);
             List<Long> gotA = pick(a, aLimit);
@@ -64,7 +64,8 @@ public class SkipProbeLab {
             a.rollback();
             System.out.println("  " + Text.pad(index ? "있음" : "없음", 22) + Text.pad(range(gotA), 16) + range(gotB));
         } finally {
-            try (Connection c = dataSource.getConnection(); Statement s = c.createStatement()) {
+            try (Connection c = dataSource.getConnection();
+                    Statement s = c.createStatement()) {
                 s.execute("DROP TABLE IF EXISTS skip_probe");
             }
         }
@@ -72,7 +73,8 @@ public class SkipProbeLab {
 
     private static List<Long> pick(Connection c, int limit) throws SQLException {
         List<Long> ids = new ArrayList<>();
-        try (Statement s = c.createStatement(); ResultSet r = s.executeQuery(PICK.formatted(limit))) {
+        try (Statement s = c.createStatement();
+                ResultSet r = s.executeQuery(PICK.formatted(limit))) {
             while (r.next()) {
                 ids.add(r.getLong(1));
             }

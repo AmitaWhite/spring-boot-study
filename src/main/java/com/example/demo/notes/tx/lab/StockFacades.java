@@ -1,7 +1,6 @@
 package com.example.demo.notes.tx.lab;
 
 import java.util.concurrent.atomic.AtomicLong;
-
 import org.springframework.context.annotation.Profile;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.stereotype.Component;

@@ -16,8 +16,7 @@ import org.springframework.core.annotation.Order;
  */
 public final class Aspects {
 
-    private Aspects() {
-    }
+    private Aspects() {}
 
     /** 1절 · 3절. 이 노트의 기준 애스펙트 — @Timed 가 붙은 메서드가 돌면 한 줄. */
     @Aspect
@@ -114,8 +113,7 @@ public final class Aspects {
     /** 같은 몸통, @Order 로 가장 바깥에 선다. */
     @Aspect
     @Order(Ordered.HIGHEST_PRECEDENCE)
-    public static class SwallowOuterAspect extends SwallowAspect {
-    }
+    public static class SwallowOuterAspect extends SwallowAspect {}
 
     /** int 를 돌려주는 메서드에 null 을, 다른 메서드에서는 검사 예외를 던진다. */
     @Aspect
@@ -145,7 +143,7 @@ public final class Aspects {
             TimedNoRet ann = m.getAnnotation(TimedNoRet.class);
             Hits.line("[noret] " + pjp.getSignature().toShortString() + " · getAnnotation → " + ann);
             System.out.println("      ann.value() 를 읽는다");
-            String label = ann.value();                         // ann 이 null 이면 여기서 NPE
+            String label = ann.value(); // ann 이 null 이면 여기서 NPE
             System.out.println("      label=" + label);
             return pjp.proceed();
         }
@@ -171,10 +169,10 @@ public final class Aspects {
             Hits.line("[timed] " + pjp.getSignature().toShortString());
             Method sig = ((MethodSignature) pjp.getSignature()).getMethod();
             Method most = AopUtils.getMostSpecificMethod(sig, pjp.getTarget().getClass());
-            System.out.println("      signature.getMethod()   = " + where(sig)
-                    + " · getAnnotation → " + value(sig.getAnnotation(Timed.class)));
-            System.out.println("      getMostSpecificMethod   = " + where(most)
-                    + " · getAnnotation → " + value(most.getAnnotation(Timed.class)));
+            System.out.println("      signature.getMethod()   = " + where(sig) + " · getAnnotation → "
+                    + value(sig.getAnnotation(Timed.class)));
+            System.out.println("      getMostSpecificMethod   = " + where(most) + " · getAnnotation → "
+                    + value(most.getAnnotation(Timed.class)));
             System.out.println("      findMergedAnnotation(위) → "
                     + value(AnnotatedElementUtils.findMergedAnnotation(most, Timed.class)));
             return pjp.proceed();

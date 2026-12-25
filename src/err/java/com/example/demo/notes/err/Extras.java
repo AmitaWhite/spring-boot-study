@@ -49,7 +49,10 @@ final class Extras {
     @Service
     static class OrderService {
         private final JdbcTemplate jdbc;
-        OrderService(JdbcTemplate jdbc) { this.jdbc = jdbc; }
+
+        OrderService(JdbcTemplate jdbc) {
+            this.jdbc = jdbc;
+        }
 
         @Transactional
         public void placeUnchecked(String item) {
@@ -69,25 +72,41 @@ final class Extras {
             throw new CheckedBusinessException("SOLD_OUT", "재고가 없다");
         }
 
-        public int count() { return jdbc.queryForObject("SELECT COUNT(*) FROM orders", Integer.class); }
+        public int count() {
+            return jdbc.queryForObject("SELECT COUNT(*) FROM orders", Integer.class);
+        }
     }
 
     @RestController
     static class OrderApi {
         private final OrderService orders;
-        OrderApi(OrderService orders) { this.orders = orders; }
+
+        OrderApi(OrderService orders) {
+            this.orders = orders;
+        }
 
         @PostMapping("/orders/unchecked")
-        String unchecked() { orders.placeUnchecked("A"); return "ok"; }
+        String unchecked() {
+            orders.placeUnchecked("A");
+            return "ok";
+        }
 
         @PostMapping("/orders/checked")
-        String checked() throws CheckedBusinessException { orders.placeChecked("B"); return "ok"; }
+        String checked() throws CheckedBusinessException {
+            orders.placeChecked("B");
+            return "ok";
+        }
 
         @PostMapping("/orders/checked-rollback-for")
-        String checkedRollbackFor() throws CheckedBusinessException { orders.placeCheckedRollbackFor("C"); return "ok"; }
+        String checkedRollbackFor() throws CheckedBusinessException {
+            orders.placeCheckedRollbackFor("C");
+            return "ok";
+        }
 
         @GetMapping("/orders/count")
-        int count() { return orders.count(); }
+        int count() {
+            return orders.count();
+        }
     }
 
     // ---- 7절: 서비스가 찍고 다시 던지면 ----------------------------------------------------
@@ -109,10 +128,16 @@ final class Extras {
     @RestController
     static class PayApi {
         private final PayService pay;
-        PayApi(PayService pay) { this.pay = pay; }
+
+        PayApi(PayService pay) {
+            this.pay = pay;
+        }
 
         @PostMapping("/pay")
-        String pay() { pay.pay(); return "ok"; }
+        String pay() {
+            pay.pay();
+            return "ok";
+        }
     }
 
     // ---- -Pscenario=sec: Spring Security 와 함께일 때 (4-1 · 5-1) ---------------------------
@@ -129,20 +154,28 @@ final class Extras {
         org.springframework.security.core.userdetails.UserDetailsService users() {
             return new org.springframework.security.provisioning.InMemoryUserDetailsManager(
                     org.springframework.security.core.userdetails.User.withUsername("user")
-                            .password("{noop}pw").roles("USER").build());
+                            .password("{noop}pw")
+                            .roles("USER")
+                            .build());
         }
 
         @Bean
         org.springframework.security.web.SecurityFilterChain chain(
                 org.springframework.security.config.annotation.web.builders.HttpSecurity http,
-                org.springframework.core.env.Environment env) throws Exception {
+                org.springframework.core.env.Environment env)
+                throws Exception {
             boolean errorOpen = env.getProperty("err.error-open", Boolean.class, false);
             http.csrf(c -> c.disable())
-                .httpBasic(org.springframework.security.config.Customizer.withDefaults())
-                .authorizeHttpRequests(a -> {
-                    if (errorOpen) a.dispatcherTypeMatchers(jakarta.servlet.DispatcherType.ERROR).permitAll();
-                    a.requestMatchers("/pub/**", "/filtered/**", "/nope").permitAll().anyRequest().authenticated();
-                });
+                    .httpBasic(org.springframework.security.config.Customizer.withDefaults())
+                    .authorizeHttpRequests(a -> {
+                        if (errorOpen)
+                            a.dispatcherTypeMatchers(jakarta.servlet.DispatcherType.ERROR)
+                                    .permitAll();
+                        a.requestMatchers("/pub/**", "/filtered/**", "/nope")
+                                .permitAll()
+                                .anyRequest()
+                                .authenticated();
+                    });
             return http.build();
         }
     }
@@ -151,11 +184,15 @@ final class Extras {
     @Profile("sec")
     static class SecApi {
         @GetMapping("/pub/boom")
-        String pubBoom() { throw new RuntimeException("공개 주소에서 실패"); }
+        String pubBoom() {
+            throw new RuntimeException("공개 주소에서 실패");
+        }
 
         @GetMapping("/admin")
         @org.springframework.security.access.prepost.PreAuthorize("hasRole('ADMIN')")
-        String admin() { return "admin ok"; }
+        String admin() {
+            return "admin ok";
+        }
     }
 
     private Extras() {}

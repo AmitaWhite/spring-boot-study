@@ -14,7 +14,5 @@ import org.springframework.context.annotation.Profile;
  * @Profile("net"): DemoApplication 의 컴포넌트 스캔이 이 클래스를 주워 가지 않게 막는다.
  */
 @Profile("net")
-@SpringBootApplication(exclude = {DataSourceAutoConfiguration.class,
-    HibernateJpaAutoConfiguration.class})
-public class CascadeApp {
-}
+@SpringBootApplication(exclude = {DataSourceAutoConfiguration.class, HibernateJpaAutoConfiguration.class})
+public class CascadeApp {}

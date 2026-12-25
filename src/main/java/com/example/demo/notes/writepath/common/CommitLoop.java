@@ -10,12 +10,15 @@ import java.util.Arrays;
  */
 public final class CommitLoop {
 
-    public record Result(long commits, double p50Us, double p99Us, double fsyncsPerCommit, double flushesPerCommit,
-            double ioBytesPerCommit) {
-    }
+    public record Result(
+            long commits,
+            double p50Us,
+            double p99Us,
+            double fsyncsPerCommit,
+            double flushesPerCommit,
+            double ioBytesPerCommit) {}
 
-    private CommitLoop() {
-    }
+    private CommitLoop() {}
 
     public static Result run(Box box, Connection c, int seconds) throws Exception {
         Db.exec(c, "DROP TABLE IF EXISTS t_commit");
@@ -39,8 +42,13 @@ public final class CommitLoop {
             long io = box.ioWrittenBytes() - io0;
             long[] s = Arrays.copyOf(lat, n);
             Arrays.sort(s);
-            return new Result(n, s[n / 2] / 1e3, s[(int) (n * 0.99)] / 1e3, (double) d.dataFsyncs() / n,
-                    (double) d.vdbFlushes() / n, (double) io / n);
+            return new Result(
+                    n,
+                    s[n / 2] / 1e3,
+                    s[(int) (n * 0.99)] / 1e3,
+                    (double) d.dataFsyncs() / n,
+                    (double) d.vdbFlushes() / n,
+                    (double) io / n);
         }
     }
 }

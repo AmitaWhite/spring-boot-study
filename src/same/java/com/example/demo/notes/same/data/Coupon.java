@@ -10,6 +10,7 @@ import lombok.Data;
 public class Coupon {
     @Id
     private final Long id;
+
     private final String code;
     private String owner;
 }

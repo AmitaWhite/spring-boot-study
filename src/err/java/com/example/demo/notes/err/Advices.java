@@ -43,7 +43,8 @@ final class Advices {
 
         @ExceptionHandler(MethodArgumentNotValidException.class)
         ResponseEntity<Map<String, Object>> invalid(MethodArgumentNotValidException e) {
-            List<String> fields = e.getFieldErrors().stream().map(f -> f.getField()).sorted().toList();
+            List<String> fields =
+                    e.getFieldErrors().stream().map(f -> f.getField()).sorted().toList();
             return ResponseEntity.badRequest().body(Map.of("code", "INVALID", "fields", fields));
         }
 
@@ -63,7 +64,10 @@ final class Advices {
     static class ApiErrors extends ResponseEntityExceptionHandler {
         private static final Logger log = LoggerFactory.getLogger(ApiErrors.class);
         private final Environment env;
-        ApiErrors(Environment env) { this.env = env; }
+
+        ApiErrors(Environment env) {
+            this.env = env;
+        }
 
         /** 업무 예외: 사용자에게 보여도 되는 메시지와 code. 로그는 남기지 않는다(정상 흐름의 거절) */
         @ExceptionHandler(BusinessException.class)
@@ -80,9 +84,12 @@ final class Advices {
         @ExceptionHandler(ConstraintViolationException.class)
         ProblemDetail violation(ConstraintViolationException e) {
             ProblemDetail p = problem(HttpStatus.BAD_REQUEST, "INVALID", "입력값을 확인한다");
-            p.setProperty("errors", e.getConstraintViolations().stream()
-                    .map(v -> new FieldErr(lastNode(v.getPropertyPath().toString()), v.getMessage()))
-                    .sorted(java.util.Comparator.comparing(FieldErr::field)).toList());
+            p.setProperty(
+                    "errors",
+                    e.getConstraintViolations().stream()
+                            .map(v -> new FieldErr(lastNode(v.getPropertyPath().toString()), v.getMessage()))
+                            .sorted(java.util.Comparator.comparing(FieldErr::field))
+                            .toList());
             return p;
         }
 
@@ -116,19 +123,22 @@ final class Advices {
 
         /** 부모가 처리하는 @Valid 본문 실패에 필드 목록을 더한다 */
         @Override
-        protected ResponseEntity<Object> handleMethodArgumentNotValid(MethodArgumentNotValidException e,
-                HttpHeaders headers, HttpStatusCode status, WebRequest request) {
+        protected ResponseEntity<Object> handleMethodArgumentNotValid(
+                MethodArgumentNotValidException e, HttpHeaders headers, HttpStatusCode status, WebRequest request) {
             ProblemDetail p = problem(HttpStatus.BAD_REQUEST, "INVALID", "입력값을 확인한다");
-            p.setProperty("errors", e.getFieldErrors().stream()
-                    .map(f -> new FieldErr(f.getField(), f.getDefaultMessage()))
-                    .sorted(java.util.Comparator.comparing(FieldErr::field)).toList());
+            p.setProperty(
+                    "errors",
+                    e.getFieldErrors().stream()
+                            .map(f -> new FieldErr(f.getField(), f.getDefaultMessage()))
+                            .sorted(java.util.Comparator.comparing(FieldErr::field))
+                            .toList());
             return ResponseEntity.badRequest().body(p);
         }
 
         /** 부모가 처리한 예외도 5xx 면 원인째 한 번 찍는다(부모는 커밋된 경우의 WARN 말고는 찍지 않는다) */
         @Override
-        protected ResponseEntity<Object> handleExceptionInternal(Exception ex, Object body,
-                HttpHeaders headers, HttpStatusCode statusCode, WebRequest request) {
+        protected ResponseEntity<Object> handleExceptionInternal(
+                Exception ex, Object body, HttpHeaders headers, HttpStatusCode statusCode, WebRequest request) {
             ResponseEntity<Object> res = super.handleExceptionInternal(ex, body, headers, statusCode, request);
             if (statusCode.is5xxServerError()) {
                 String errorId = newErrorId();
@@ -144,9 +154,13 @@ final class Advices {
             return p;
         }
 
-        static String newErrorId() { return UUID.randomUUID().toString().substring(0, 8); }
+        static String newErrorId() {
+            return UUID.randomUUID().toString().substring(0, 8);
+        }
 
-        static String lastNode(String path) { return path.substring(path.lastIndexOf('.') + 1); }
+        static String lastNode(String path) {
+            return path.substring(path.lastIndexOf('.') + 1);
+        }
     }
 
     // ---- 4절 (3): 같은 예외를 처리기 둘이 잡을 수 있으면 -------------------------------
@@ -156,10 +170,14 @@ final class Advices {
     @Profile("order1")
     static class OneAdvice {
         @ExceptionHandler(RuntimeException.class)
-        ResponseEntity<String> runtime(RuntimeException e) { return ResponseEntity.status(500).body("OneAdvice.runtime"); }
+        ResponseEntity<String> runtime(RuntimeException e) {
+            return ResponseEntity.status(500).body("OneAdvice.runtime");
+        }
 
         @ExceptionHandler(IllegalArgumentException.class)
-        ResponseEntity<String> iae(IllegalArgumentException e) { return ResponseEntity.status(400).body("OneAdvice.iae"); }
+        ResponseEntity<String> iae(IllegalArgumentException e) {
+            return ResponseEntity.status(400).body("OneAdvice.iae");
+        }
     }
 
     /** advice 둘. 순서는 설정 err.runtime-order · err.iae-order (없으면 Ordered 를 구현하지 않은 것과 같다) */
@@ -167,26 +185,40 @@ final class Advices {
     @Profile("order2")
     static class RuntimeAdvice implements Ordered {
         private final Environment env;
-        RuntimeAdvice(Environment env) { this.env = env; }
+
+        RuntimeAdvice(Environment env) {
+            this.env = env;
+        }
 
         @ExceptionHandler(RuntimeException.class)
-        ResponseEntity<String> runtime(RuntimeException e) { return ResponseEntity.status(500).body("RuntimeAdvice.runtime"); }
+        ResponseEntity<String> runtime(RuntimeException e) {
+            return ResponseEntity.status(500).body("RuntimeAdvice.runtime");
+        }
 
         @Override
-        public int getOrder() { return env.getProperty("err.runtime-order", Integer.class, Ordered.LOWEST_PRECEDENCE); }
+        public int getOrder() {
+            return env.getProperty("err.runtime-order", Integer.class, Ordered.LOWEST_PRECEDENCE);
+        }
     }
 
     @RestControllerAdvice
     @Profile("order2")
     static class IaeAdvice implements Ordered {
         private final Environment env;
-        IaeAdvice(Environment env) { this.env = env; }
+
+        IaeAdvice(Environment env) {
+            this.env = env;
+        }
 
         @ExceptionHandler(IllegalArgumentException.class)
-        ResponseEntity<String> iae(IllegalArgumentException e) { return ResponseEntity.status(400).body("IaeAdvice.iae"); }
+        ResponseEntity<String> iae(IllegalArgumentException e) {
+            return ResponseEntity.status(400).body("IaeAdvice.iae");
+        }
 
         @Override
-        public int getOrder() { return env.getProperty("err.iae-order", Integer.class, Ordered.LOWEST_PRECEDENCE); }
+        public int getOrder() {
+            return env.getProperty("err.iae-order", Integer.class, Ordered.LOWEST_PRECEDENCE);
+        }
     }
 
     // ---- 7절: 로그가 몇 번 찍히나 --------------------------------------------------------
@@ -197,7 +229,10 @@ final class Advices {
     static class LogAdvice {
         private static final Logger log = LoggerFactory.getLogger(LogAdvice.class);
         private final Environment env;
-        LogAdvice(Environment env) { this.env = env; }
+
+        LogAdvice(Environment env) {
+            this.env = env;
+        }
 
         @ExceptionHandler(Exception.class)
         ResponseEntity<Map<String, Object>> all(Exception e) throws Exception {

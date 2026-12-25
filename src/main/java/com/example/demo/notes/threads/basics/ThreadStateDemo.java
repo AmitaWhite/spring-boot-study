@@ -43,9 +43,13 @@ public class ThreadStateDemo {
         // BLOCKED: synchronized 모니터를 다른 스레드가 쥐고 있어 들어가지 못함
         Thread blocked;
         synchronized (LOCK) { // main 이 락을 쥔 채로
-            blocked = new Thread(() -> {
-                synchronized (LOCK) { /* 들어가고 싶다 */ }
-            }, "blocked");
+            blocked = new Thread(
+                    () -> {
+                        synchronized (LOCK) {
+                            /* 들어가고 싶다 */
+                        }
+                    },
+                    "blocked");
             blocked.start();
             Thread.sleep(50);
             print("synchronized 진입 대기", blocked);

@@ -20,8 +20,7 @@ import org.springframework.beans.factory.annotation.Autowired;
  */
 public final class Inject {
 
-    private Inject() {
-    }
+    private Inject() {}
 
     /** 저장소 흉내(빈으로 올린다). 실제라면 리포지토리 · 매퍼다 */
     public static class MemberRepo {
@@ -45,10 +44,11 @@ public final class Inject {
 
     public static class UniqueEmailValidator implements ConstraintValidator<UniqueEmail, String> {
 
-        static final Set<Object> INSTANCES = Collections.synchronizedSet(Collections.newSetFromMap(new IdentityHashMap<>()));
+        static final Set<Object> INSTANCES =
+                Collections.synchronizedSet(Collections.newSetFromMap(new IdentityHashMap<>()));
 
         @Autowired
-        private MemberRepo repo;     // 누가 이 검사기를 만들었느냐에 따라 채워지거나 null 이다
+        private MemberRepo repo; // 누가 이 검사기를 만들었느냐에 따라 채워지거나 null 이다
 
         @Override
         public boolean isValid(String email, ConstraintValidatorContext ctx) {
@@ -57,8 +57,7 @@ public final class Inject {
         }
     }
 
-    public record JoinForm(@UniqueEmail String email) {
-    }
+    public record JoinForm(@UniqueEmail String email) {}
 
     // ---- 7절 끝: 같은 검사를 생성자로 받는 검사기 ----
 
@@ -77,7 +76,7 @@ public final class Inject {
 
         private final MemberRepo repo;
 
-        public CtorUniqueEmailValidator(MemberRepo repo) {   // 생성자 주입 — 단위 테스트에서 new 로 만들 수 있다
+        public CtorUniqueEmailValidator(MemberRepo repo) { // 생성자 주입 — 단위 테스트에서 new 로 만들 수 있다
             this.repo = repo;
         }
 
@@ -87,6 +86,5 @@ public final class Inject {
         }
     }
 
-    public record CtorJoinForm(@CtorUniqueEmail String email) {
-    }
+    public record CtorJoinForm(@CtorUniqueEmail String email) {}
 }

@@ -1,5 +1,7 @@
 package com.example.demo.notes.dt.sc;
 
+import com.example.demo.notes.dt.common.Box;
+import com.example.demo.notes.dt.common.Text;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -11,9 +13,6 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.example.demo.notes.dt.common.Box;
-import com.example.demo.notes.dt.common.Text;
-
 /**
  * 6절: 소수 초(fractional seconds). 반올림 · TIME_TRUNCATE_FRACTIONAL · 자바 now() 의 자릿수 · 왕복 equals.
  */
@@ -21,8 +20,7 @@ public final class FracLab {
 
     static final int N = 1000;
 
-    private FracLab() {
-    }
+    private FracLab() {}
 
     public static void run(int reps) {
         try {
@@ -44,11 +42,13 @@ public final class FracLab {
     static void literals() throws SQLException {
         System.out.println();
         System.out.println("## (1) 정밀도 0 열에 소수 초가 붙은 리터럴을 넣으면");
-        try (Connection c = Box.connect(); Statement s = c.createStatement()) {
+        try (Connection c = Box.connect();
+                Statement s = c.createStatement()) {
             String mode = one(s, "SELECT @@session.sql_mode");
             for (String m : List.of(mode, mode + ",TIME_TRUNCATE_FRACTIONAL")) {
                 s.execute("SET sql_mode = '" + m + "'");
-                System.out.println(m.contains("TRUNCATE") ? "sql_mode 에 TIME_TRUNCATE_FRACTIONAL 을 더하면" : "sql_mode 기본값");
+                System.out.println(
+                        m.contains("TRUNCATE") ? "sql_mode 에 TIME_TRUNCATE_FRACTIONAL 을 더하면" : "sql_mode 기본값");
                 System.out.println("   " + Text.l("넣은 리터럴", 26) + Text.l("DATETIME", 21) + "TIMESTAMP");
                 s.execute("DROP TABLE IF EXISTS fr");
                 s.execute("CREATE TABLE fr (v VARCHAR(30), dt DATETIME, ts TIMESTAMP NULL)");
@@ -120,10 +120,12 @@ public final class FracLab {
         if (r == 1) {
             System.out.println();
             System.out.println("## (4) LocalDateTime.now() 를 넣고 다시 읽어 equals — " + N + "개씩");
-            System.out.println("   " + Text.l("회", 4) + Text.l("DATETIME", 14) + Text.l("DATETIME(3)", 14) + "DATETIME(6)");
+            System.out.println(
+                    "   " + Text.l("회", 4) + Text.l("DATETIME", 14) + Text.l("DATETIME(3)", 14) + "DATETIME(6)");
         }
-        Box.exec("DROP TABLE IF EXISTS rt", "CREATE TABLE rt (id INT PRIMARY KEY, d0 DATETIME, d3 DATETIME(3), "
-                + "d6 DATETIME(6))");
+        Box.exec(
+                "DROP TABLE IF EXISTS rt",
+                "CREATE TABLE rt (id INT PRIMARY KEY, d0 DATETIME, d3 DATETIME(3), " + "d6 DATETIME(6))");
         List<LocalDateTime> made = new ArrayList<>();
         try (Connection c = Box.connect()) {
             c.setAutoCommit(false);
@@ -141,7 +143,8 @@ public final class FracLab {
             }
             c.commit();
             int[] eq = new int[3];
-            try (Statement s = c.createStatement(); ResultSet rs = s.executeQuery("SELECT id, d0, d3, d6 FROM rt ORDER BY id")) {
+            try (Statement s = c.createStatement();
+                    ResultSet rs = s.executeQuery("SELECT id, d0, d3, d6 FROM rt ORDER BY id")) {
                 while (rs.next()) {
                     LocalDateTime m = made.get(rs.getInt(1));
                     for (int k = 0; k < 3; k++) {
@@ -176,7 +179,8 @@ public final class FracLab {
             for (String line : Box.logged("INSERT INTO rt9")) {
                 System.out.println("   서버가 받은 문장: " + line);
             }
-            try (Statement s = c.createStatement(); ResultSet rs = s.executeQuery("SELECT id, d6 FROM rt9 ORDER BY id")) {
+            try (Statement s = c.createStatement();
+                    ResultSet rs = s.executeQuery("SELECT id, d6 FROM rt9 ORDER BY id")) {
                 while (rs.next()) {
                     LocalDateTime sent = rs.getInt(1) == 1 ? v : v.truncatedTo(ChronoUnit.MICROS);
                     LocalDateTime back = rs.getObject(2, LocalDateTime.class);

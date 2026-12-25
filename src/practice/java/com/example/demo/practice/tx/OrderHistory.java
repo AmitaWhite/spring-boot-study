@@ -1,12 +1,11 @@
 package com.example.demo.practice.tx;
 
-import java.util.UUID;
-
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import java.util.UUID;
 
 /**
  * 6단계: 주문 "시도" 기록. 주문이 실패해도 남아야 한다. (주어진 것)
@@ -27,8 +26,7 @@ public class OrderHistory {
 
     private int quantity;
 
-    protected OrderHistory() {
-    }
+    protected OrderHistory() {}
 
     public OrderHistory(Long productId, int quantity) {
         this.productId = productId;

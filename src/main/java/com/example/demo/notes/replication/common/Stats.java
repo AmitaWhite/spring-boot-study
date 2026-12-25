@@ -5,8 +5,7 @@ import java.util.Arrays;
 /** 백분위수와 Wilson 95% 구간. */
 public final class Stats {
 
-    private Stats() {
-    }
+    private Stats() {}
 
     /** 정렬된 배열의 p 백분위수 (가장 가까운 순위). */
     public static double pct(double[] sorted, double p) {
@@ -26,14 +25,14 @@ public final class Stats {
     /** Wilson 95% 구간 [하한, 상한] (비율, 0~1). */
     public static double[] wilson(int k, int n) {
         if (n == 0) {
-            return new double[] { 0, 1 };
+            return new double[] {0, 1};
         }
         double z = 1.96;
         double p = (double) k / n;
         double d = 1 + z * z / n;
         double c = (p + z * z / (2.0 * n)) / d;
         double h = z * Math.sqrt(p * (1 - p) / n + z * z / (4.0 * n * n)) / d;
-        return new double[] { Math.max(0, c - h), Math.min(1, c + h) };
+        return new double[] {Math.max(0, c - h), Math.min(1, c + h)};
     }
 
     /** "12/2000 (0.6%, 0.3~1.0%)" 꼴. */

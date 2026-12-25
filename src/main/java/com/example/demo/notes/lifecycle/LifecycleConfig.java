@@ -1,9 +1,9 @@
 package com.example.demo.notes.lifecycle;
 
+import org.springframework.beans.factory.config.ConfigurableBeanFactory;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Scope;
-import org.springframework.beans.factory.config.ConfigurableBeanFactory;
 
 /**
  * 빈을 등록하는 두 번째 방법: 자바 설정.

@@ -1,10 +1,5 @@
 package com.example.demo.notes.writepath.lab;
 
-import java.sql.Connection;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.concurrent.atomic.AtomicLong;
-
 import com.example.demo.notes.writepath.common.Box;
 import com.example.demo.notes.writepath.common.Db;
 import com.example.demo.notes.writepath.common.Ids;
@@ -12,6 +7,10 @@ import com.example.demo.notes.writepath.common.Loader;
 import com.example.demo.notes.writepath.common.Opt;
 import com.example.demo.notes.writepath.common.Snap;
 import com.example.demo.notes.writepath.common.Text;
+import java.sql.Connection;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * (4) 여러 스레드가 동시에 넣으면 — 오른쪽 끝에 몰리는 PK 가 느려지나, UUIDv7 은 여전히 "거의 순차"인가.
@@ -25,7 +24,7 @@ public final class ConcurrencyLab {
     public static void run(Opt opt) throws Exception {
         int rows = opt.i("rows", 600_000);
         List<Ids> kinds = StructureLab.kinds(opt.str("kinds", "ai,v7,v4"));
-        int[] threads = { 1, 4, 8 };
+        int[] threads = {1, 4, 8};
         System.out.printf("%n== concurrency — 스레드 수와 PK (버퍼 풀 1GB, PK만, 합계 %,d행)%n", rows);
         List<String> lines = new ArrayList<>();
         try (Box box = Box.start(Box.Storage.VOLUME, "--innodb-buffer-pool-size=1G");
@@ -64,8 +63,13 @@ public final class ConcurrencyLab {
                         throw errs.get(0);
                     }
                     long[] leaf = Db.resident(c, t, "PRIMARY");
-                    lines.add(String.format("   %s%5d %9.0f %8s %7.0f%%", Text.pad(kind.label, 18), n, rows / sec,
-                            String.format("%,d", leaf[0]), 100.0 * leaf[1] / (leaf[0] * 16384.0)));
+                    lines.add(String.format(
+                            "   %s%5d %9.0f %8s %7.0f%%",
+                            Text.pad(kind.label, 18),
+                            n,
+                            rows / sec,
+                            String.format("%,d", leaf[0]),
+                            100.0 * leaf[1] / (leaf[0] * 16384.0)));
                     Db.exec(c, "DROP TABLE " + t);
                     Db.flushDirty(c, 60);
                 }

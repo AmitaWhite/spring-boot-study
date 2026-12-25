@@ -25,8 +25,7 @@ public final class Box {
     public static final String PASSWORD = "lab";
     public static final String DB = "mblab";
 
-    private Box() {
-    }
+    private Box() {}
 
     /** 접속 문자열. extra 는 "rewriteBatchedStatements=true" 처럼 드라이버 설정을 더한다. */
     public static String jdbcUrl(String extra) {
@@ -38,9 +37,27 @@ public final class Box {
     public static void up() {
         if (!running()) {
             sh(List.of("docker", "rm", "-f", NAME), true);
-            sh(List.of("docker", "run", "-d", "--name", NAME, "--memory", "1g", "-p", "127.0.0.1:" + PORT + ":3306",
-                    "--tmpfs", "/var/lib/mysql:rw,size=768m", "-e", "MYSQL_ROOT_PASSWORD=" + PASSWORD, "-e",
-                    "MYSQL_DATABASE=" + DB, "mysql:8.0", "--skip-log-bin", "--innodb-buffer-pool-size=256M"), false);
+            sh(
+                    List.of(
+                            "docker",
+                            "run",
+                            "-d",
+                            "--name",
+                            NAME,
+                            "--memory",
+                            "1g",
+                            "-p",
+                            "127.0.0.1:" + PORT + ":3306",
+                            "--tmpfs",
+                            "/var/lib/mysql:rw,size=768m",
+                            "-e",
+                            "MYSQL_ROOT_PASSWORD=" + PASSWORD,
+                            "-e",
+                            "MYSQL_DATABASE=" + DB,
+                            "mysql:8.0",
+                            "--skip-log-bin",
+                            "--innodb-buffer-pool-size=256M"),
+                    false);
         }
         long until = System.nanoTime() + 180_000_000_000L;
         while (true) {
@@ -49,8 +66,8 @@ public final class Box {
                 break;
             } catch (SQLException e) {
                 if (System.nanoTime() > until) {
-                    throw new IllegalStateException("MySQL 이 3분 안에 뜨지 않았다:\n"
-                            + sh(List.of("docker", "logs", "--tail", "30", NAME), true));
+                    throw new IllegalStateException(
+                            "MySQL 이 3분 안에 뜨지 않았다:\n" + sh(List.of("docker", "logs", "--tail", "30", NAME), true));
                 }
                 sleep(500);
             }
@@ -61,7 +78,9 @@ public final class Box {
     }
 
     static boolean running() {
-        return sh(List.of("docker", "inspect", "-f", "{{.State.Running}}", NAME), true).trim().equals("true");
+        return sh(List.of("docker", "inspect", "-f", "{{.State.Running}}", NAME), true)
+                .trim()
+                .equals("true");
     }
 
     public static void down() {
@@ -69,7 +88,8 @@ public final class Box {
     }
 
     public static String version() {
-        try (Connection c = connect(); ResultSet rs = c.createStatement().executeQuery("SELECT VERSION()")) {
+        try (Connection c = connect();
+                ResultSet rs = c.createStatement().executeQuery("SELECT VERSION()")) {
             rs.next();
             return rs.getString(1);
         } catch (SQLException e) {
@@ -90,7 +110,8 @@ public final class Box {
     }
 
     public static void exec(String... sqls) {
-        try (Connection c = connect(); Statement s = c.createStatement()) {
+        try (Connection c = connect();
+                Statement s = c.createStatement()) {
             for (String sql : sqls) {
                 s.execute(sql);
             }
@@ -100,7 +121,8 @@ public final class Box {
     }
 
     public static long longValue(String sql) {
-        try (Connection c = connect(); ResultSet rs = c.createStatement().executeQuery(sql)) {
+        try (Connection c = connect();
+                ResultSet rs = c.createStatement().executeQuery(sql)) {
             return rs.next() ? rs.getLong(1) : -1;
         } catch (SQLException e) {
             throw new IllegalStateException(sql, e);
@@ -121,7 +143,10 @@ public final class Box {
 
     /** general log 를 테이블(mysql.general_log)로 켜고 비운다. */
     public static void logOn() {
-        exec("SET GLOBAL log_output = 'TABLE'", "SET GLOBAL general_log = OFF", "TRUNCATE TABLE mysql.general_log",
+        exec(
+                "SET GLOBAL log_output = 'TABLE'",
+                "SET GLOBAL general_log = OFF",
+                "TRUNCATE TABLE mysql.general_log",
                 "SET GLOBAL general_log = ON");
     }
 
@@ -136,11 +161,13 @@ public final class Box {
                 + "WHERE command_type IN ('Query', 'Prepare', 'Execute') "
                 + "AND CONVERT(argument USING utf8mb4) LIKE ? "
                 + "AND CONVERT(argument USING utf8mb4) NOT LIKE '%general_log%' ORDER BY event_time";
-        try (Connection c = connect(); var ps = c.prepareStatement(sql)) {
+        try (Connection c = connect();
+                var ps = c.prepareStatement(sql)) {
             ps.setString(1, "%" + like + "%");
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    out.add(rs.getString(1) + " | " + rs.getString(2).replaceAll("\\s+", " ").trim());
+                    out.add(rs.getString(1) + " | "
+                            + rs.getString(2).replaceAll("\\s+", " ").trim());
                 }
             }
         } catch (SQLException e) {
@@ -153,10 +180,13 @@ public final class Box {
     public static void traceDump() {
         String sql = "SELECT thread_id, command_type, CONVERT(argument USING utf8mb4) FROM mysql.general_log "
                 + "WHERE command_type IN ('Query', 'Prepare', 'Execute') ORDER BY event_time";
-        try (Connection c = connect(); ResultSet rs = c.createStatement().executeQuery(sql)) {
+        try (Connection c = connect();
+                ResultSet rs = c.createStatement().executeQuery(sql)) {
             while (rs.next()) {
                 String a = rs.getString(3).replaceAll("\\s+", " ").trim();
-                if (a.startsWith("SHOW") || a.startsWith("TRUNCATE") || a.contains("COUNT(*)")
+                if (a.startsWith("SHOW")
+                        || a.startsWith("TRUNCATE")
+                        || a.contains("COUNT(*)")
                         || a.contains("general_log")) {
                     continue;
                 }

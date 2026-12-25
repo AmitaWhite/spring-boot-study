@@ -38,15 +38,17 @@ public final class Counter implements AutoCloseable {
     /** start() 뒤의 차이: [Com_select, Com_insert, Questions(보정)] */
     public long[] stop() {
         Map<String, Long> after = read();
-        return new long[] {after.get("Com_select") - before.get("Com_select"),
-                after.get("Com_insert") - before.get("Com_insert"),
-                after.get("Questions") - before.get("Questions") - base};
+        return new long[] {
+            after.get("Com_select") - before.get("Com_select"),
+            after.get("Com_insert") - before.get("Com_insert"),
+            after.get("Questions") - before.get("Questions") - base
+        };
     }
 
     private Map<String, Long> read() {
         Map<String, Long> m = new HashMap<>();
-        try (ResultSet rs = c.createStatement().executeQuery(
-                "SHOW GLOBAL STATUS WHERE Variable_name IN ('Com_select', 'Com_insert', 'Questions')")) {
+        try (ResultSet rs = c.createStatement()
+                .executeQuery("SHOW GLOBAL STATUS WHERE Variable_name IN ('Com_select', 'Com_insert', 'Questions')")) {
             while (rs.next()) {
                 m.put(rs.getString(1), rs.getLong(2));
             }

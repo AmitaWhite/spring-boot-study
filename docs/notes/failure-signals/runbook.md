@@ -260,11 +260,11 @@ MySQL에서의 ⓑ · ⓒ 전체:
       ### Cause: java.sql.SQLIntegrityConstraintViolationException: Duplicate
           entry '1-A' for key 'order_item.PRIMARY'
       ; Duplicate entry '1-A' for key 'order_item.PRIMARY'
-        at com.example.demo.notes.fail.sc.TraceLab.saveWith(TraceLab.java:73)
+        at com.example.demo.notes.fail.sc.TraceLab.saveWith(TraceLab.java:74)
         at com.example.demo.notes.fail.sc.TraceLab.lambda$run$0(TraceLab.
             java:39)
-        at com.example.demo.notes.fail.sc.TraceLab.run(TraceLab.java:39)
-        at com.example.demo.notes.fail.FailLab.main(FailLab.java:75)
+        at com.example.demo.notes.fail.sc.TraceLab.run(TraceLab.java:40)
+        at com.example.demo.notes.fail.FailLab.main(FailLab.java:74)
       Caused by: java.sql.SQLIntegrityConstraintViolationException: Duplicate
           entry '1-A' for key 'order_item.PRIMARY'
       (전체 43줄 중 13줄만 보였다)

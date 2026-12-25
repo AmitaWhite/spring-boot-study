@@ -1,19 +1,17 @@
 package com.example.demo.notes.mb.sc;
 
+import com.example.demo.notes.mb.app.CacheService;
+import com.example.demo.notes.mb.app.MbApp;
+import com.example.demo.notes.mb.common.Box;
+import com.example.demo.notes.mb.common.Counter;
+import com.example.demo.notes.mb.common.Text;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Function;
-
 import org.springframework.context.ConfigurableApplicationContext;
-
-import com.example.demo.notes.mb.app.CacheService;
-import com.example.demo.notes.mb.app.MbApp;
-import com.example.demo.notes.mb.common.Box;
-import com.example.demo.notes.mb.common.Counter;
-import com.example.demo.notes.mb.common.Text;
 
 /**
  * 5절: 1차 캐시(SqlSession 로컬 캐시). 같은 select 두 번 사이에 다른 커넥션이 id=1 의 이름을
@@ -21,11 +19,11 @@ import com.example.demo.notes.mb.common.Text;
  */
 public final class CacheLab {
 
-    private CacheLab() {
-    }
+    private CacheLab() {}
 
     /** 다른 커넥션(자동 커밋)이 바꾼다. 미리 열어 둔 커넥션이라 접속 때의 select 가 섞이지 않는다 */
     static Connection other;
+
     static final Runnable OTHER = () -> {
         try (Statement st = other.createStatement()) {
             st.executeUpdate("UPDATE member SET name = 'kim-2' WHERE id = 1");
@@ -34,8 +32,7 @@ public final class CacheLab {
         }
     };
 
-    record Case(String name, Function<CacheService, Object[]> call) {
-    }
+    record Case(String name, Function<CacheService, Object[]> call) {}
 
     public static void run(int reps) {
         SqlLab.seed();
@@ -52,7 +49,8 @@ public final class CacheLab {
                 new Case("트랜잭션 안 (REPEATABLE READ)", c -> c.inTx(OTHER)),
                 new Case("트랜잭션 안 (READ COMMITTED)", c -> c.inTxRc(OTHER)),
                 new Case("첫 결과의 이름을 바꾸고 다시", CacheService::mutate));
-        try (Counter cnt = new Counter(); Connection o = Box.connect()) {
+        try (Counter cnt = new Counter();
+                Connection o = Box.connect()) {
             other = o;
             System.out.println();
             System.out.println("## localCacheScope=SESSION (기본값)");
@@ -61,8 +59,8 @@ public final class CacheLab {
             }
             System.out.println();
             System.out.println("## localCacheScope=STATEMENT");
-            try (ConfigurableApplicationContext ctx = MbApp.start(null,
-                    "mybatis.configuration.local-cache-scope", "statement")) {
+            try (ConfigurableApplicationContext ctx =
+                    MbApp.start(null, "mybatis.configuration.local-cache-scope", "statement")) {
                 table(ctx.getBean(CacheService.class), statement, cnt, reps);
             }
         } catch (SQLException e) {
@@ -75,8 +73,12 @@ public final class CacheLab {
     }
 
     static void table(CacheService svc, List<Case> cases, Counter cnt, int reps) {
-        System.out.println(Text.l("경우", 30) + Text.l("첫째", 7) + Text.l("둘째", 7) + Text.l("같음", 7)
-                + Text.r("조회", 4) + Text.r("전체", 5));
+        System.out.println(Text.l("경우", 30)
+                + Text.l("첫째", 7)
+                + Text.l("둘째", 7)
+                + Text.l("같음", 7)
+                + Text.r("조회", 4)
+                + Text.r("전체", 5));
         for (Case c : cases) {
             List<String> lines = new ArrayList<>();
             List<String> driver = new ArrayList<>();

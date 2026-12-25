@@ -5,8 +5,7 @@ import java.util.function.BooleanSupplier;
 /** 동시 요청 흉내. 1단계에서 직접 만들고 2 ~ 6단계 테스트가 쓴다. */
 public final class Concurrent {
 
-    private Concurrent() {
-    }
+    private Concurrent() {}
 
     /**
      * action 을 tasks 번, threads 개 스레드로 "동시에" 실행하고 true 를 돌려준 횟수를 센다.

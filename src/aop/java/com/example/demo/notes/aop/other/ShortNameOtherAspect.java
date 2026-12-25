@@ -12,7 +12,7 @@ import org.aspectj.lang.annotation.Aspect;
  */
 @Aspect
 public class ShortNameOtherAspect {
-    static final Class<?> IMPORTED = Timed.class;   // import 가 쓰이게 둔 줄
+    static final Class<?> IMPORTED = Timed.class; // import 가 쓰이게 둔 줄
 
     @Around("@annotation(Timed)")
     public Object around(ProceedingJoinPoint pjp) throws Throwable {

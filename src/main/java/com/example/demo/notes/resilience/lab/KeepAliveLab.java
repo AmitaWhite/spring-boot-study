@@ -1,10 +1,5 @@
 package com.example.demo.notes.resilience.lab;
 
-import javax.net.ssl.KeyManagerFactory;
-import javax.net.ssl.SSLContext;
-import javax.net.ssl.SSLSocket;
-import javax.net.ssl.SSLSocketFactory;
-import javax.net.ssl.TrustManagerFactory;
 import java.io.BufferedInputStream;
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -17,6 +12,11 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyStore;
+import javax.net.ssl.KeyManagerFactory;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLSocket;
+import javax.net.ssl.SSLSocketFactory;
+import javax.net.ssl.TrustManagerFactory;
 
 /**
  * 실험 3 — 연결을 매번 새로 맺으면 얼마나 손해인가 (keep-alive · TLS · TIME_WAIT)
@@ -29,35 +29,28 @@ import java.security.KeyStore;
  */
 public final class KeepAliveLab {
 
-    private KeepAliveLab() {
-    }
+    private KeepAliveLab() {}
 
     private static final int N = 2000;
     private static final int WARMUP = 1000;
 
     public static void run() throws Exception {
         SSLContext tls = selfSignedContext();
-        try (Downstream http = new Downstream(); Downstream https = new Downstream(tls)) {
+        try (Downstream http = new Downstream();
+                Downstream https = new Downstream(tls)) {
             SSLSocketFactory sf = tls.getSocketFactory();
-            System.out.println("요청 " + N + "번씩, 순서대로 (앞에 같은 방식으로 " + WARMUP
-                    + "번 워밍업). 서버는 같은 JVM 의 127.0.0.1");
-            System.out.println("TLS: 자체 서명 인증서 (EC P-256), 프로토콜 "
-                    + protocolOf(sf, https.port()));
+            System.out.println("요청 " + N + "번씩, 순서대로 (앞에 같은 방식으로 " + WARMUP + "번 워밍업). 서버는 같은 JVM 의 127.0.0.1");
+            System.out.println("TLS: 자체 서명 인증서 (EC P-256), 프로토콜 " + protocolOf(sf, https.port()));
             System.out.println();
-            System.out.println(Stats.pad("방식", 36) + Stats.pad("평균", 10)
-                    + Stats.pad("p99", 10) + "서버가 본 연결 수");
+            System.out.println(Stats.pad("방식", 36) + Stats.pad("평균", 10) + Stats.pad("p99", 10) + "서버가 본 연결 수");
 
             measure("HTTP  · 요청마다 새 연결", http, () -> new Conn(http.port(), null, null), true);
             measure("HTTP  · keep-alive (연결 1개)", http, () -> new Conn(http.port(), null, null), false);
             // host 를 안 넘기면 JDK 가 세션을 재개(resumption)하지 않는다 → 매번 전체 핸드셰이크
-            measure("HTTPS · 새 연결, 전체 핸드셰이크", https,
-                    () -> new Conn(https.port(), sf, null), true);
+            measure("HTTPS · 새 연결, 전체 핸드셰이크", https, () -> new Conn(https.port(), sf, null), true);
             // host:port 를 넘기면 지난 세션 티켓으로 핸드셰이크를 줄인다 (TLS 1.3 PSK 재개)
-            measure("HTTPS · 새 연결, 세션 재개", https,
-                    () -> new Conn(https.port(), sf, "127.0.0.1"), true);
-            measure("HTTPS · keep-alive (연결 1개)", https,
-                    () -> new Conn(https.port(), sf, null), false);
-
+            measure("HTTPS · 새 연결, 세션 재개", https, () -> new Conn(https.port(), sf, "127.0.0.1"), true);
+            measure("HTTPS · keep-alive (연결 1개)", https, () -> new Conn(https.port(), sf, null), false);
         }
         System.out.println();
         timeWaitDecay();
@@ -96,8 +89,7 @@ public final class KeepAliveLab {
         Conn open() throws IOException;
     }
 
-    private static void measure(String label, Downstream server, ConnFactory f, boolean fresh)
-            throws IOException {
+    private static void measure(String label, Downstream server, ConnFactory f, boolean fresh) throws IOException {
         for (int round = 0; round < 2; round++) {
             boolean warm = round == 0;
             int n = warm ? WARMUP : N;
@@ -119,8 +111,10 @@ public final class KeepAliveLab {
                 shared.close();
             }
             if (!warm) {
-                System.out.println(Stats.pad(label, 36) + Stats.pad(Stats.ms(st.avg()), 10)
-                        + Stats.pad(Stats.ms(st.pct(0.99)), 10) + server.connections());
+                System.out.println(Stats.pad(label, 36)
+                        + Stats.pad(Stats.ms(st.avg()), 10)
+                        + Stats.pad(Stats.ms(st.pct(0.99)), 10)
+                        + server.connections());
             }
         }
     }
@@ -147,8 +141,8 @@ public final class KeepAliveLab {
         }
 
         void get(boolean close) throws IOException {
-            String req = "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: "
-                    + (close ? "close" : "keep-alive") + "\r\n\r\n";
+            String req =
+                    "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: " + (close ? "close" : "keep-alive") + "\r\n\r\n";
             out.write(req.getBytes(StandardCharsets.US_ASCII));
             out.flush();
             int len = -1;
@@ -220,13 +214,33 @@ public final class KeepAliveLab {
     static SSLContext selfSignedContext() throws Exception {
         Path dir = Files.createTempDirectory("netlab-tls");
         Path ks = dir.resolve("lab.p12");
-        String keytool = Path.of(System.getProperty("java.home"), "bin", "keytool").toString();
-        Process p = new ProcessBuilder(keytool, "-genkeypair", "-alias", "lab",
-                "-keyalg", "EC", "-groupname", "secp256r1", "-dname", "CN=localhost",
-                "-ext", "san=dns:localhost,ip:127.0.0.1", "-validity", "2",
-                "-storetype", "PKCS12", "-keystore", ks.toString(),
-                "-storepass", "changeit", "-keypass", "changeit")
-                .redirectErrorStream(true).start();
+        String keytool =
+                Path.of(System.getProperty("java.home"), "bin", "keytool").toString();
+        Process p = new ProcessBuilder(
+                        keytool,
+                        "-genkeypair",
+                        "-alias",
+                        "lab",
+                        "-keyalg",
+                        "EC",
+                        "-groupname",
+                        "secp256r1",
+                        "-dname",
+                        "CN=localhost",
+                        "-ext",
+                        "san=dns:localhost,ip:127.0.0.1",
+                        "-validity",
+                        "2",
+                        "-storetype",
+                        "PKCS12",
+                        "-keystore",
+                        ks.toString(),
+                        "-storepass",
+                        "changeit",
+                        "-keypass",
+                        "changeit")
+                .redirectErrorStream(true)
+                .start();
         p.getInputStream().readAllBytes();
         if (p.waitFor() != 0) {
             throw new IllegalStateException("keytool 실패");

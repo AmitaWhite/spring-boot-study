@@ -1,9 +1,8 @@
 package com.example.demo.notes.sched.sc;
 
-import java.util.List;
-
 import com.example.demo.notes.sched.common.Proc;
 import com.example.demo.notes.sched.common.Text;
+import java.util.List;
 
 /**
  * 3절 — 같은 cron "0 0 3 * * *" 를 JVM 기본 시간대만 바꿔 띄우고, 스케줄러가 잡은 다음 실행 시각을 본다.
@@ -11,8 +10,7 @@ import com.example.demo.notes.sched.common.Text;
  */
 public final class ZoneLab {
 
-    private ZoneLab() {
-    }
+    private ZoneLab() {}
 
     public static void run(Lab lab) {
         System.out.println("작업 둘: @Scheduled(cron = \"0 0 3 * * *\") noZone · 같은 식에 zone = \"Asia/Seoul\" seoulZone");
@@ -35,7 +33,10 @@ public final class ZoneLab {
                         }
                         com.example.demo.notes.sched.common.Box.sleep(20);
                     }
-                    lines = p.infos().stream().filter(s -> s.startsWith("JVM") || s.startsWith("다음")).sorted().toList();
+                    lines = p.infos().stream()
+                            .filter(s -> s.startsWith("JVM") || s.startsWith("다음"))
+                            .sorted()
+                            .toList();
                 } finally {
                     p.kill();
                     p.waitExit(10_000);
@@ -46,8 +47,8 @@ public final class ZoneLab {
                     for (String l : lines) {
                         if (l.startsWith("다음")) {
                             String[] f = l.substring(3).split(" \\| ");
-                            System.out.println("   " + Text.pad(f[0], 10) + "  \"" + f[1] + "\"  다음 실행 " + f[2]
-                                    + " = " + f[3]);
+                            System.out.println(
+                                    "   " + Text.pad(f[0], 10) + "  \"" + f[1] + "\"  다음 실행 " + f[2] + " = " + f[3]);
                         } else {
                             System.out.println("   " + l);
                         }

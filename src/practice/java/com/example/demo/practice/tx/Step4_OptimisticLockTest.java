@@ -25,8 +25,11 @@ import org.springframework.boot.test.context.SpringBootTest;
 @SpringBootTest
 class Step4_OptimisticLockTest {
 
-    @Autowired OptimisticRetry retry;
-    @Autowired OptimisticStockRepository stocks;
+    @Autowired
+    OptimisticRetry retry;
+
+    @Autowired
+    OptimisticStockRepository stocks;
 
     @BeforeEach
     void 재고_50개() {

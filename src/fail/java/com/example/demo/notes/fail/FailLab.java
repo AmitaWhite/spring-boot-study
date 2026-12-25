@@ -24,8 +24,7 @@ import org.springframework.context.ConfigurableApplicationContext;
  */
 public final class FailLab {
 
-    private FailLab() {
-    }
+    private FailLab() {}
 
     public static void main(String[] args) {
         Map<String, String> opt = new HashMap<>();
@@ -75,8 +74,9 @@ public final class FailLab {
                 case "trace" -> TraceLab.run(ctx);
                 case "zero" -> ZeroLab.run(ctx, db);
                 case "where" -> WhereLab.run(ctx);
-                default -> System.out.println("모르는 시나리오: " + scenario
-                        + " (signals · fix · join · catch · loop · trace · zero · where)");
+                default ->
+                    System.out.println(
+                            "모르는 시나리오: " + scenario + " (signals · fix · join · catch · loop · trace · zero · where)");
             }
         }
     }

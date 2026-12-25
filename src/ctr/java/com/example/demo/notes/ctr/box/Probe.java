@@ -19,10 +19,13 @@ public final class Probe {
             return;
         }
         var hs = ManagementFactory.getPlatformMXBean(HotSpotDiagnosticMXBean.class);
-        String gc = flag(hs, "UseSerialGC").equals("true") ? "Serial"
-                : flag(hs, "UseG1GC").equals("true") ? "G1"
-                : flag(hs, "UseParallelGC").equals("true") ? "Parallel"
-                : flag(hs, "UseZGC").equals("true") ? "Z" : "?";
+        String gc = flag(hs, "UseSerialGC").equals("true")
+                ? "Serial"
+                : flag(hs, "UseG1GC").equals("true")
+                        ? "G1"
+                        : flag(hs, "UseParallelGC").equals("true")
+                                ? "Parallel"
+                                : flag(hs, "UseZGC").equals("true") ? "Z" : "?";
         long maxHeap = Long.parseLong(flag(hs, "MaxHeapSize"));
         System.out.println("KV cpus=" + Runtime.getRuntime().availableProcessors()
                 + ";heapMb=" + (maxHeap >> 20)
@@ -46,13 +49,14 @@ public final class Probe {
         long t0 = System.nanoTime();
         int last = Runtime.getRuntime().availableProcessors();
         var hs = ManagementFactory.getPlatformMXBean(HotSpotDiagnosticMXBean.class);
-        System.out.println("WATCH start cpus=" + last + " pgc=" + flag(hs, "ParallelGCThreads")
-                + " fj=" + ForkJoinPool.commonPool().getParallelism());
+        System.out.println("WATCH start cpus=" + last + " pgc=" + flag(hs, "ParallelGCThreads") + " fj="
+                + ForkJoinPool.commonPool().getParallelism());
         System.out.flush();
         while (System.nanoTime() - t0 < seconds * 1_000_000_000L) {
             int now = Runtime.getRuntime().availableProcessors();
             if (now != last) {
-                System.out.println("WATCH change cpus=" + last + "->" + now + " cpuMax=" + Cg.read("cpu.max").replace(' ', '/')
+                System.out.println("WATCH change cpus=" + last + "->" + now + " cpuMax="
+                        + Cg.read("cpu.max").replace(' ', '/')
                         + " pgc=" + flag(hs, "ParallelGCThreads")
                         + " fj=" + ForkJoinPool.commonPool().getParallelism());
                 System.out.flush();

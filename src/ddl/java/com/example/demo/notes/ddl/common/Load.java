@@ -1,5 +1,6 @@
 package com.example.demo.notes.ddl.common;
 
+import com.zaxxer.hikari.HikariDataSource;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -15,8 +16,6 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 
-import com.zaxxer.hikari.HikariDataSource;
-
 /**
  * 앱 흉내 부하: 열린 루프로 읽기(PK 조회)와 쓰기(PK 로 UPDATE 한 행)를 섞어 보낸다.
  *
@@ -27,11 +26,9 @@ import com.zaxxer.hikari.HikariDataSource;
  */
 public final class Load {
 
-    public record Sample(long atMs, long latNanos, boolean write, boolean ok, String err) {
-    }
+    public record Sample(long atMs, long latNanos, boolean write, boolean ok, String err) {}
 
-    public record Probe(long atMs, long mdlWaiting, int poolWaiting) {
-    }
+    public record Probe(long atMs, long mdlWaiting, int poolWaiting) {}
 
     /** 정해 둔 시각에 할 일. 시작 · 끝 시각과 결과를 남긴다. */
     public static final class Event {
@@ -72,6 +69,7 @@ public final class Load {
     public volatile long stopAtMs = Long.MAX_VALUE;
     /** 쓰기 한 번이 고치는 행 수(id 부터 연속). 1 이면 한 행. 배치 작업 흉내는 20 처럼 준다. */
     public int writeSpan = 1;
+
     private long startNanos;
 
     public Load(HikariDataSource ds, double readRate, double writeRate, int rows) {
@@ -101,8 +99,8 @@ public final class Load {
         long interval = (long) (1e9 / rate);
         long n = (long) (rate * durationMs / 1000.0);
         int every = writeRate > 0 ? (int) Math.round(rate / writeRate) : Integer.MAX_VALUE;
-        ExecutorService ex = Executors.newFixedThreadPool(200,
-                Thread.ofPlatform().daemon(true).name("load-", 0).factory());
+        ExecutorService ex = Executors.newFixedThreadPool(
+                200, Thread.ofPlatform().daemon(true).name("load-", 0).factory());
         AtomicLong inFlight = new AtomicLong();
         Map<Long, Long> pending = new ConcurrentHashMap<>();
         AtomicBoolean closed = new AtomicBoolean();
@@ -110,8 +108,9 @@ public final class Load {
         startNanos = System.nanoTime() + 50_000_000L;
 
         Thread sampler = Thread.ofPlatform().daemon(true).start(() -> {
-            try (Connection c = Box.connect(); PreparedStatement ps = c.prepareStatement(
-                    "SELECT COUNT(*) FROM information_schema.processlist WHERE state = 'Waiting for table metadata lock'")) {
+            try (Connection c = Box.connect();
+                    PreparedStatement ps = c.prepareStatement(
+                            "SELECT COUNT(*) FROM information_schema.processlist WHERE state = 'Waiting for table metadata lock'")) {
                 while (!done.get()) {
                     long m;
                     try (ResultSet rs = ps.executeQuery()) {
@@ -163,14 +162,15 @@ public final class Load {
                 String err = null;
                 try (Connection c = ds.getConnection()) {
                     if (write) {
-                        try (PreparedStatement ps = c.prepareStatement(
-                                "UPDATE orders SET amount = amount + 1 WHERE id >= ? AND id < ?")) {
+                        try (PreparedStatement ps =
+                                c.prepareStatement("UPDATE orders SET amount = amount + 1 WHERE id >= ? AND id < ?")) {
                             ps.setLong(1, id);
                             ps.setLong(2, id + writeSpan);
                             ps.executeUpdate();
                         }
                     } else {
-                        try (PreparedStatement ps = c.prepareStatement("SELECT id, amount, memo FROM orders WHERE id = ?")) {
+                        try (PreparedStatement ps =
+                                c.prepareStatement("SELECT id, amount, memo FROM orders WHERE id = ?")) {
                             ps.setLong(1, id);
                             try (ResultSet rs = ps.executeQuery()) {
                                 rs.next();
@@ -198,8 +198,8 @@ public final class Load {
             closed.set(true);
             long end = System.nanoTime();
             for (var e : pending.entrySet()) {
-                samples.add(new Sample((e.getValue() - startNanos) / 1_000_000, end - e.getValue(), false, false,
-                        "incomplete"));
+                samples.add(new Sample(
+                        (e.getValue() - startNanos) / 1_000_000, end - e.getValue(), false, false, "incomplete"));
                 incomplete++;
             }
         }
@@ -244,14 +244,20 @@ public final class Load {
 
     public long mdlMax(long fromMs, long toMs) {
         synchronized (probes) {
-            return probes.stream().filter(p -> p.atMs >= fromMs && p.atMs < toMs).mapToLong(Probe::mdlWaiting).max()
+            return probes.stream()
+                    .filter(p -> p.atMs >= fromMs && p.atMs < toMs)
+                    .mapToLong(Probe::mdlWaiting)
+                    .max()
                     .orElse(0);
         }
     }
 
     public int poolMax(long fromMs, long toMs) {
         synchronized (probes) {
-            return probes.stream().filter(p -> p.atMs >= fromMs && p.atMs < toMs).mapToInt(Probe::poolWaiting).max()
+            return probes.stream()
+                    .filter(p -> p.atMs >= fromMs && p.atMs < toMs)
+                    .mapToInt(Probe::poolWaiting)
+                    .max()
                     .orElse(0);
         }
     }
@@ -306,7 +312,8 @@ public final class Load {
         double rate = readRate + writeRate;
         long interval = (long) (1e9 / rate);
         boolean bad = sendLag.pct(99) > 1_000_000 || sendLag.max() > Math.max(interval * 5, 5_000_000);
-        return String.format("송신 지연 p99 %s · 최대 %s%s", Lat.ms(sendLag.pct(99)), Lat.ms(sendLag.max()),
-                bad ? " ← 부하기가 밀림, 이 실행은 버린다" : "");
+        return String.format(
+                "송신 지연 p99 %s · 최대 %s%s",
+                Lat.ms(sendLag.pct(99)), Lat.ms(sendLag.max()), bad ? " ← 부하기가 밀림, 이 실행은 버린다" : "");
     }
 }

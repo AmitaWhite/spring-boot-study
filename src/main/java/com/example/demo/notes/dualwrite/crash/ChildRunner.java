@@ -1,7 +1,8 @@
 package com.example.demo.notes.dualwrite.crash;
 
+import com.example.demo.notes.dualwrite.common.BrokerClient;
+import com.example.demo.notes.dualwrite.common.Relay;
 import java.util.Random;
-
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -9,9 +10,6 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.core.env.Environment;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.support.TransactionTemplate;
-
-import com.example.demo.notes.dualwrite.common.BrokerClient;
-import com.example.demo.notes.dualwrite.common.Relay;
 
 /**
  * 자식 프로세스의 할 일. 표준 출력의 READY · DONE 줄을 부모가 읽는다.
@@ -26,8 +24,8 @@ public class ChildRunner {
     }
 
     @Bean
-    CommandLineRunner childMain(Environment env, OrderService orders, JdbcTemplate jdbc, TransactionTemplate tx,
-            BrokerClient broker) {
+    CommandLineRunner childMain(
+            Environment env, OrderService orders, JdbcTemplate jdbc, TransactionTemplate tx, BrokerClient broker) {
         return args -> {
             String role = env.getProperty("dw.role", "produce");
             Relay relay = new Relay(jdbc, tx, broker, Relay.Mode.SKIPLOCKED, 10);
@@ -42,13 +40,15 @@ public class ChildRunner {
             Random rnd = new Random(env.getProperty("dw.seed", Long.class, 29L));
 
             if (strategy.equals("outbox")) {
-                Thread t = new Thread(() -> {
-                    while (true) {
-                        if (relay.pollOnce() == 0) {
-                            sleep(20);
-                        }
-                    }
-                }, "relay");
+                Thread t = new Thread(
+                        () -> {
+                            while (true) {
+                                if (relay.pollOnce() == 0) {
+                                    sleep(20);
+                                }
+                            }
+                        },
+                        "relay");
                 t.setDaemon(true);
                 t.start();
             }

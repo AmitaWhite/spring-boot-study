@@ -1,5 +1,12 @@
 package com.example.demo.notes.sieve.sc;
 
+import com.example.demo.notes.sieve.common.Opt;
+import com.example.demo.notes.sieve.common.Text;
+import com.example.demo.notes.sieve.pol.Lru;
+import com.example.demo.notes.sieve.pol.Sieve;
+import com.example.demo.notes.sieve.work.Work;
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -8,14 +15,6 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.atomic.LongAdder;
-
-import com.example.demo.notes.sieve.common.Opt;
-import com.example.demo.notes.sieve.common.Text;
-import com.example.demo.notes.sieve.pol.Lru;
-import com.example.demo.notes.sieve.pol.Sieve;
-import com.example.demo.notes.sieve.work.Work;
-import com.github.benmanes.caffeine.cache.Cache;
-import com.github.benmanes.caffeine.cache.Caffeine;
 
 /**
  * P1 여러 스레드가 캐시 하나를 함께 쓸 때의 처리량(초당 요청 수). 뒤에 DB 는 없다(미스면 바로 넣는다).
@@ -32,8 +31,7 @@ import com.github.benmanes.caffeine.cache.Caffeine;
  */
 public final class SpeedLab {
 
-    private SpeedLab() {
-    }
+    private SpeedLab() {}
 
     interface C {
         boolean access(int k);
@@ -162,7 +160,8 @@ public final class SpeedLab {
                 };
             }
             case "Caffeine": {
-                Cache<Integer, Boolean> c = Caffeine.newBuilder().maximumSize(cap).build();
+                Cache<Integer, Boolean> c =
+                        Caffeine.newBuilder().maximumSize(cap).build();
                 return k -> {
                     if (c.getIfPresent(k) != null) {
                         return true;
@@ -185,17 +184,20 @@ public final class SpeedLab {
         int cap = (int) Math.round(n * size / 100);
         String[] ths = o.str("threads", "1,2,4,8").split(",");
         // -Pargs 는 공백으로 잘리므로 공백 없는 별칭(흔한LRU, SIEVE(적중무잠금))도 받는다
-        List<String> impls = java.util.Arrays.stream(o.str("impls",
-                "흔한 LRU,LRU(잠금),SIEVE(잠금),SIEVE(적중 무잠금),Caffeine").split(","))
-                .map(x -> x.replace("흔한LRU", "흔한 LRU").replace("적중무잠금", "적중 무잠금")).toList();
+        List<String> impls = java.util.Arrays.stream(o.str("impls", "흔한 LRU,LRU(잠금),SIEVE(잠금),SIEVE(적중 무잠금),Caffeine")
+                        .split(","))
+                .map(x -> x.replace("흔한LRU", "흔한 LRU").replace("적중무잠금", "적중 무잠금"))
+                .toList();
         int maxT = Integer.parseInt(ths[ths.length - 1]);
         int[][] streams = new int[maxT][];
         for (int t = 0; t < maxT; t++) {
             streams[t] = Work.zipf(n, s, len, 100 + t, 1);
         }
         int[] warmSt = Work.zipf(n, s, len, 99, 1);
-        System.out.printf("## P1 처리량 — 키 %,d개, 크기 %.0f%% (%,d개), Zipf %.1f, 스레드마다 요청 %,d번, "
-                + "1번 버리고 %d번 중앙값, 단위 백만 요청/초 (괄호: 미스 비율 %%)%n", n, size, cap, s, len, runs);
+        System.out.printf(
+                "## P1 처리량 — 키 %,d개, 크기 %.0f%% (%,d개), Zipf %.1f, 스레드마다 요청 %,d번, "
+                        + "1번 버리고 %d번 중앙값, 단위 백만 요청/초 (괄호: 미스 비율 %%)%n",
+                n, size, cap, s, len, runs);
         StringBuilder h = new StringBuilder(Text.pad("구현", 22));
         for (String t : ths) {
             h.append(Text.rpad(t + "스레드", 16));

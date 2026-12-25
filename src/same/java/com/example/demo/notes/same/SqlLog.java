@@ -35,7 +35,9 @@ public class SqlLog implements StatementInspector {
 
     public static int stop() {
         on = false;
-        synchronized (seen) { return seen.size(); }
+        synchronized (seen) {
+            return seen.size();
+        }
     }
 
     /** 아직 안 찍은 SQL 을 꺼낸다. */

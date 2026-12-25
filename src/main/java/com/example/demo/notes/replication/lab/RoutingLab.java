@@ -1,17 +1,17 @@
 package com.example.demo.notes.replication.lab;
 
+import com.example.demo.notes.replication.common.Rig;
+import com.example.demo.notes.replication.common.Text;
+import com.example.demo.notes.replication.lab.entity.RpProduct;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.EntityManagerFactory;
 import java.sql.SQLException;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 import java.util.function.Function;
-
 import javax.sql.DataSource;
-
-import jakarta.persistence.EntityManager;
-import jakarta.persistence.EntityManagerFactory;
-
 import org.springframework.aop.framework.ProxyFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Profile;
@@ -27,10 +27,6 @@ import org.springframework.transaction.annotation.AnnotationTransactionAttribute
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.interceptor.TransactionInterceptor;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
-
-import com.example.demo.notes.replication.common.Rig;
-import com.example.demo.notes.replication.common.Text;
-import com.example.demo.notes.replication.lab.entity.RpProduct;
 
 /**
  * 3절 — readOnly = true 는 정말 레플리카로 가나.
@@ -74,8 +70,12 @@ public class RoutingLab {
             return p;
         }));
 
-        List<String> cases = List.of("① readOnly 메서드", "② 쓰기 메서드", "③ 쓰기 안에서 readOnly 호출",
-                "④ readOnly 안에서 쓰기 호출", "⑤ 클래스 readOnly + 메서드 쓰기");
+        List<String> cases = List.of(
+                "① readOnly 메서드",
+                "② 쓰기 메서드",
+                "③ 쓰기 안에서 readOnly 호출",
+                "④ readOnly 안에서 쓰기 호출",
+                "⑤ 클래스 readOnly + 메서드 쓰기");
         System.out.println("   (a) 라우팅만 · (b) 라우팅 + Lazy · (c) Lazy + readOnlyDS");
         StringBuilder head = new StringBuilder("   " + Text.pad("경우", 32));
         for (String w : wirings.keySet()) {
@@ -94,7 +94,8 @@ public class RoutingLab {
         System.out.println();
         System.out.println("   readOnly 메서드에서 JPA 엔티티를 고치면 (재고 100 → 99 시도, 원본 값 확인)");
         for (Map.Entry<String, Wiring> e : wirings.entrySet()) {
-            System.out.printf("   %s %s%n", Text.pad(e.getKey(), 24), e.getValue().jpaChangeInReadOnly());
+            System.out.printf(
+                    "   %s %s%n", Text.pad(e.getKey(), 24), e.getValue().jpaChangeInReadOnly());
         }
         replicaWrite(wirings.get("(c) Lazy + readOnlyDS"));
         for (Wiring w : wirings.values()) {
@@ -122,12 +123,18 @@ public class RoutingLab {
             rig.src().update("INSERT INTO noise (v) VALUES (3)");
             Thread.sleep(1000);
             Map<String, Object> st = rep.queryForList("SHOW REPLICA STATUS").get(0);
-            String err = rep.queryForList("SELECT LAST_ERROR_MESSAGE FROM"
-                    + " performance_schema.replication_applier_status_by_worker WHERE LAST_ERROR_NUMBER <> 0",
-                    String.class).stream().findFirst().orElse("");
+            String err = rep
+                    .queryForList(
+                            "SELECT LAST_ERROR_MESSAGE FROM"
+                                    + " performance_schema.replication_applier_status_by_worker WHERE LAST_ERROR_NUMBER <> 0",
+                            String.class)
+                    .stream()
+                    .findFirst()
+                    .orElse("");
             int dup = err.indexOf("Duplicate entry");
             err = dup >= 0 ? err.substring(dup, err.indexOf("'", err.indexOf("for key '") + 9) + 1) : err;
-            System.out.printf("   원본이 다음 행을 넣은 뒤 레플리카: 적용 스레드 %s · 오류 %s%n",
+            System.out.printf(
+                    "   원본이 다음 행을 넣은 뒤 레플리카: 적용 스레드 %s · 오류 %s%n",
                     st.get("Replica_SQL_Running"), st.get("Last_SQL_Errno"));
             System.out.println("     " + (err.length() > 110 ? err.substring(0, 110) + "…" : err));
         } finally {
@@ -153,7 +160,8 @@ public class RoutingLab {
         rig.awaitCaughtUp(30);
         rep.execute("SET GLOBAL super_read_only = ON");
         Map<String, Object> st = rep.queryForList("SHOW REPLICA STATUS").get(0);
-        System.out.printf("   복구 뒤: 적용 스레드 %s · 오류 %s · super_read_only 다시 켬%n",
+        System.out.printf(
+                "   복구 뒤: 적용 스레드 %s · 오류 %s · super_read_only 다시 켬%n",
                 st.get("Replica_SQL_Running"), st.get("Last_SQL_Errno"));
     }
 
@@ -247,7 +255,8 @@ public class RoutingLab {
                 count.merge(got, 1, Integer::sum);
             }
             StringBuilder sb = new StringBuilder();
-            count.forEach((k, v) -> sb.append(sb.isEmpty() ? "" : " · ").append(k).append("×").append(v));
+            count.forEach((k, v) ->
+                    sb.append(sb.isEmpty() ? "" : " · ").append(k).append("×").append(v));
             return sb.toString();
         }
 

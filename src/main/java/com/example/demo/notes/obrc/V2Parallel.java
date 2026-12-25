@@ -20,7 +20,8 @@ public class V2Parallel {
 
     public static void main(String[] args) throws Exception {
         String path = args[0];
-        int threads = args.length > 1 ? Integer.parseInt(args[1])
+        int threads = args.length > 1
+                ? Integer.parseInt(args[1])
                 : Runtime.getRuntime().availableProcessors();
         long[] bounds = chunkBounds(path, threads);
 

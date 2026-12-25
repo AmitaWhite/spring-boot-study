@@ -32,12 +32,13 @@ public class CtrApp {
         var os = (com.sun.management.OperatingSystemMXBean) ManagementFactory.getOperatingSystemMXBean();
         var st = Cg.kv("cpu.stat");
         var hs = ManagementFactory.getPlatformMXBean(com.sun.management.HotSpotDiagnosticMXBean.class);
-        System.out.println("READY heapMb=" + (Long.parseLong(hs.getVMOption("MaxHeapSize").getValue()) >> 20)
-                + " uptimeMs=" + ManagementFactory.getRuntimeMXBean().getUptime()
-                + " cpuMs=" + os.getProcessCpuTime() / 1_000_000
-                + " throttled=" + st.getOrDefault("nr_throttled", -1L)
-                + " throttledMs=" + st.getOrDefault("throttled_usec", -1000L) / 1000
-                + " cur=" + Cg.memMb());
+        System.out.println(
+                "READY heapMb=" + (Long.parseLong(hs.getVMOption("MaxHeapSize").getValue()) >> 20)
+                        + " uptimeMs=" + ManagementFactory.getRuntimeMXBean().getUptime()
+                        + " cpuMs=" + os.getProcessCpuTime() / 1_000_000
+                        + " throttled=" + st.getOrDefault("nr_throttled", -1L)
+                        + " throttledMs=" + st.getOrDefault("throttled_usec", -1000L) / 1000
+                        + " cur=" + Cg.memMb());
         System.out.flush();
     }
 

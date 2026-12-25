@@ -28,8 +28,11 @@ public class OrderService {
     private final MailSender mailSender;
     private final OrderHistoryRepository histories;
 
-    public OrderService(StockRepository stocks, PaymentClient paymentClient,
-                        MailSender mailSender, OrderHistoryRepository histories) {
+    public OrderService(
+            StockRepository stocks,
+            PaymentClient paymentClient,
+            MailSender mailSender,
+            OrderHistoryRepository histories) {
         this.stocks = stocks;
         this.paymentClient = paymentClient;
         this.mailSender = mailSender;
@@ -38,7 +41,7 @@ public class OrderService {
 
     @Transactional
     public synchronized void order(Long productId, int quantity) throws PaymentException {
-        saveHistory(productId, quantity);                 // 실패해도 남아야 하는 "주문 시도" 기록
+        saveHistory(productId, quantity); // 실패해도 남아야 하는 "주문 시도" 기록
 
         Stock stock = stocks.findById(productId).orElseThrow();
         if (stock.getQuantity() < quantity) {
@@ -46,7 +49,7 @@ public class OrderService {
         }
         stock.setQuantity(stock.getQuantity() - quantity);
 
-        paymentClient.pay(productId, quantity);           // 외부 결제 API. 실패하면 PaymentException
+        paymentClient.pay(productId, quantity); // 외부 결제 API. 실패하면 PaymentException
         mailSender.send(productId, "주문 완료");
     }
 

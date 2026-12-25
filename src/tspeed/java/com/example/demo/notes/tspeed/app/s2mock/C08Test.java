@@ -3,7 +3,6 @@ package com.example.demo.notes.tspeed.app.s2mock;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.given;
-import static org.mockito.Mockito.verify;
 
 import com.example.demo.notes.tspeed.app.ext.PriceClient;
 import com.example.demo.notes.tspeed.app.member.MemberService;
@@ -17,15 +16,15 @@ import org.springframework.boot.test.mock.mockito.MockBean;
 @SuppressWarnings("removal")
 class C08Test {
 
-	@Autowired
-	MemberService memberService;
+    @Autowired
+    MemberService memberService;
 
-	@MockBean
-	PriceClient priceClient;
+    @MockBean
+    PriceClient priceClient;
 
-	@Test
-	void welcomePriceFromMock() {
-		given(priceClient.price(anyString())).willReturn(1000);
-		assertThat(memberService.welcomePrice()).isEqualTo(1000);
-	}
+    @Test
+    void welcomePriceFromMock() {
+        given(priceClient.price(anyString())).willReturn(1000);
+        assertThat(memberService.welcomePrice()).isEqualTo(1000);
+    }
 }

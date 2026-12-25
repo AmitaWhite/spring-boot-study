@@ -1,12 +1,11 @@
 package com.example.demo.notes.deploy.lab;
 
-import java.util.ArrayList;
-import java.util.List;
-
 import com.example.demo.notes.deploy.common.Opt;
 import com.example.demo.notes.deploy.common.Proc;
 import com.example.demo.notes.deploy.common.Raw;
 import com.example.demo.notes.deploy.common.Text;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * A4. 202 를 받았는데 일이 사라지나? — @Async 작업과 종료.
@@ -17,13 +16,12 @@ import com.example.demo.notes.deploy.common.Text;
  */
 public final class AsyncLab {
 
-    private AsyncLab() {
-    }
+    private AsyncLab() {}
 
-    record Cond(String name, int n, List<String> args) {
-    }
+    record Cond(String name, int n, List<String> args) {}
 
-    static final List<String> AWAIT = List.of("--spring.task.execution.shutdown.await-termination=true",
+    static final List<String> AWAIT = List.of(
+            "--spring.task.execution.shutdown.await-termination=true",
             "--spring.task.execution.shutdown.await-termination-period=60s");
 
     static List<String> plus(List<String> a, String b) {
@@ -58,12 +56,13 @@ public final class AsyncLab {
         for (Cond c : conds) {
             for (int r = 1; r <= reps; r++) {
                 String tag = switch (c.name) {
-                    case "기본" -> "def";
-                    case "await 60s" -> "await";
-                    case "가상 스레드" -> "vt";
-                    case "단계 60s" -> "phase60";
-                    default -> "await-dep";
-                } + "-" + c.n;
+                            case "기본" -> "def";
+                            case "await 60s" -> "await";
+                            case "가상 스레드" -> "vt";
+                            case "단계 60s" -> "phase60";
+                            default -> "await-dep";
+                        }
+                        + "-" + c.n;
                 Target t = Target.start("a4-" + tag + "-" + r, c.args);
                 Raw.Reply w = Raw.once(t.port, "POST", "/work?n=" + c.n + "&ms=2000&jitter=500", 30_000);
                 Proc.sleep(300);
@@ -72,11 +71,14 @@ public final class AsyncLab {
                 int code = t.proc.waitExit(180_000);
                 double sec = (System.nanoTime() - t0) / 1e9;
                 int accepted = w.body().startsWith("accepted=")
-                        ? Integer.parseInt(w.body().split(" ")[0].substring(9)) : -1;
-                System.out.println(Text.pad(c.name + " · " + c.n + " #" + r, 22) + Text.rpad(String.valueOf(accepted), 9)
+                        ? Integer.parseInt(w.body().split(" ")[0].substring(9))
+                        : -1;
+                System.out.println(Text.pad(c.name + " · " + c.n + " #" + r, 22)
+                        + Text.rpad(String.valueOf(accepted), 9)
                         + Text.rpad(String.valueOf(t.rows("jobs")), 7)
                         + Text.rpad(String.valueOf(t.proc.count("job-interrupted")), 10)
-                        + Text.rpad(String.format("%.2f", sec), 12) + Text.rpad(String.valueOf(code), 6));
+                        + Text.rpad(String.format("%.2f", sec), 12)
+                        + Text.rpad(String.valueOf(code), 6));
                 List<String> notes = new ArrayList<>();
                 int failed = t.proc.count("job-failed");
                 if (failed > 0) {

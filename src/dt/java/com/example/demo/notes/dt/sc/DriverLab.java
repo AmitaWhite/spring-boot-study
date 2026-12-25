@@ -1,5 +1,8 @@
 package com.example.demo.notes.dt.sc;
 
+import com.example.demo.notes.dt.common.Box;
+import com.example.demo.notes.dt.common.Reps;
+import com.example.demo.notes.dt.common.Text;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -16,10 +19,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.TimeZone;
 
-import com.example.demo.notes.dt.common.Box;
-import com.example.demo.notes.dt.common.Reps;
-import com.example.demo.notes.dt.common.Text;
-
 /**
  * 4-1절: 드라이버 기본 설정에서 자바 타입 다섯이 어떤 SQL 리터럴이 되나.
  *
@@ -32,8 +31,7 @@ public final class DriverLab {
     static final Instant X = Instant.parse("2026-12-24T01:00:00Z");
     static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
 
-    private DriverLab() {
-    }
+    private DriverLab() {}
 
     /** 넣을 값: 이름 → 객체 */
     static Map<String, Object> values() {
@@ -61,8 +59,10 @@ public final class DriverLab {
     }
 
     static void body(List<String> out) throws SQLException {
-        Box.exec("DROP TABLE IF EXISTS drv", "CREATE TABLE drv (id INT PRIMARY KEY AUTO_INCREMENT, "
-                + "kind VARCHAR(20), dt DATETIME NULL, ts TIMESTAMP NULL)");
+        Box.exec(
+                "DROP TABLE IF EXISTS drv",
+                "CREATE TABLE drv (id INT PRIMARY KEY AUTO_INCREMENT, "
+                        + "kind VARCHAR(20), dt DATETIME NULL, ts TIMESTAMP NULL)");
         Map<String, Object> vals = values();
         try (Connection c = Box.connect()) {
             out.add("");
@@ -86,7 +86,8 @@ public final class DriverLab {
             out.add("");
             out.add("## (2) 서버에 남은 값 — 다른 연결에서 time_zone='+00:00' 으로, 문자열로 읽음");
             out.add("   " + Text.l("넣은 타입", 16) + Text.l("DATETIME", 21) + Text.l("TIMESTAMP (UTC)", 21) + "순간 - X");
-            try (Connection o = Box.connect(); Statement s = o.createStatement()) {
+            try (Connection o = Box.connect();
+                    Statement s = o.createStatement()) {
                 s.execute("SET time_zone = '+00:00'");
                 try (ResultSet rs = s.executeQuery("SELECT kind, CAST(dt AS CHAR), CAST(ts AS CHAR), "
                         + "UNIX_TIMESTAMP(ts) - " + X.getEpochSecond() + " FROM drv ORDER BY id")) {
@@ -129,7 +130,8 @@ public final class DriverLab {
     }
 
     static String str(Connection c, String sql) throws SQLException {
-        try (Statement s = c.createStatement(); ResultSet rs = s.executeQuery(sql)) {
+        try (Statement s = c.createStatement();
+                ResultSet rs = s.executeQuery(sql)) {
             return rs.next() ? rs.getString(1) : null;
         }
     }

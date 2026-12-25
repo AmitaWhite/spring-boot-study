@@ -49,9 +49,14 @@ public final class GcWork {
             gcCount += Math.max(0, g.getCollectionCount());
             gcMs += Math.max(0, g.getCollectionTime());
         }
-        System.out.printf("KV wallS=%.2f;cpuS=%.2f;throttled=%d;throttledMs=%.0f;gcCount=%d;gcMxMs=%d;sink=%d%n", wallS, cpuS,
+        System.out.printf(
+                "KV wallS=%.2f;cpuS=%.2f;throttled=%d;throttledMs=%.0f;gcCount=%d;gcMxMs=%d;sink=%d%n",
+                wallS,
+                cpuS,
                 s1.getOrDefault("nr_throttled", 0L) - s0.getOrDefault("nr_throttled", 0L),
                 (s1.getOrDefault("throttled_usec", 0L) - s0.getOrDefault("throttled_usec", 0L)) / 1000.0,
-                gcCount, gcMs, sink & 1);
+                gcCount,
+                gcMs,
+                sink & 1);
     }
 }

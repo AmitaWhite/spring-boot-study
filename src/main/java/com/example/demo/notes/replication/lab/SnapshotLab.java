@@ -1,7 +1,7 @@
 package com.example.demo.notes.replication.lab;
 
+import com.example.demo.notes.replication.common.Rig;
 import javax.sql.DataSource;
-
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Profile;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -9,8 +9,6 @@ import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
-
-import com.example.demo.notes.replication.common.Rig;
 
 /**
  * 6절 — "조금 기다렸다가 다시 읽으면 되지 않나?" 같은 트랜잭션 안에서라면 안 된다.
@@ -64,7 +62,7 @@ public class SnapshotLab {
                     Thread.currentThread().interrupt();
                 }
                 long second = rep.queryForObject("SELECT v FROM probe WHERE id = 1", Long.class);
-                return new long[] { first, second };
+                return new long[] {first, second};
             });
             long third = rep.queryForObject("SELECT v FROM probe WHERE id = 1", Long.class);
             old[0] += seen[0] == before ? 1 : 0;

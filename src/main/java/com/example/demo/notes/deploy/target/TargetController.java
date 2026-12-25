@@ -2,7 +2,6 @@ package com.example.demo.notes.deploy.target;
 
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicLong;
-
 import org.springframework.context.annotation.Profile;
 import org.springframework.core.task.TaskRejectedException;
 import org.springframework.http.ResponseEntity;
@@ -31,12 +30,16 @@ class TargetController {
         this.jobs = jobs;
     }
 
-    @RequestMapping(value = "/hello", method = {RequestMethod.GET, RequestMethod.POST})
+    @RequestMapping(
+            value = "/hello",
+            method = {RequestMethod.GET, RequestMethod.POST})
     String hello() {
         return "hi";
     }
 
-    @RequestMapping(value = "/slow", method = {RequestMethod.GET, RequestMethod.POST})
+    @RequestMapping(
+            value = "/slow",
+            method = {RequestMethod.GET, RequestMethod.POST})
     String slow(@RequestParam long ms, @RequestParam(defaultValue = "-") String id) {
         DeployTargetApp.ev("handler-start slow " + id);
         try {
@@ -65,8 +68,8 @@ class TargetController {
     }
 
     @PostMapping("/work")
-    ResponseEntity<String> work(@RequestParam int n, @RequestParam long ms,
-            @RequestParam(defaultValue = "0") long jitter) {
+    ResponseEntity<String> work(
+            @RequestParam int n, @RequestParam long ms, @RequestParam(defaultValue = "0") long jitter) {
         int accepted = 0;
         int rejected = 0;
         for (int i = 0; i < n; i++) {
@@ -80,7 +83,8 @@ class TargetController {
         }
         DeployTargetApp.ev("work accepted=" + accepted + " rejected=" + rejected);
         String body = "accepted=" + accepted + " rejected=" + rejected;
-        return accepted == 0 && rejected > 0 ? ResponseEntity.status(503).body(body)
+        return accepted == 0 && rejected > 0
+                ? ResponseEntity.status(503).body(body)
                 : ResponseEntity.accepted().body(body);
     }
 }

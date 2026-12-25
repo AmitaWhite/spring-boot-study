@@ -1,10 +1,8 @@
 package com.example.demo.coffee;
 
-import java.util.List;
-
-import org.springframework.stereotype.Component;
-
 import jakarta.annotation.PostConstruct;
+import java.util.List;
+import org.springframework.stereotype.Component;
 
 @Component
 public class DataLoader {
@@ -16,10 +14,6 @@ public class DataLoader {
 
     @PostConstruct
     public void loadData() {
-        coffeeRepository.saveAll(List.of(
-                new Coffee("Espresso"),
-                new Coffee("Latte"),
-                new Coffee("Cappuccino")));
+        coffeeRepository.saveAll(List.of(new Coffee("Espresso"), new Coffee("Latte"), new Coffee("Cappuccino")));
     }
-
 }

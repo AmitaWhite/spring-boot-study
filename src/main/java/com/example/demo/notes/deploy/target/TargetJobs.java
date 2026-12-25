@@ -1,7 +1,6 @@
 package com.example.demo.notes.deploy.target;
 
 import jakarta.annotation.PostConstruct;
-
 import org.springframework.context.annotation.Profile;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Async;

@@ -16,8 +16,7 @@ import java.lang.annotation.Target;
  */
 public final class Broken {
 
-    private Broken() {
-    }
+    private Broken() {}
 
     static boolean looksLikePhone(String v) {
         return v == null || v.matches("^01[016789]-?\\d{3,4}-?\\d{4}$");
@@ -92,19 +91,14 @@ public final class Broken {
         }
     }
 
-    public record FormNoMessage(@PhoneNoMessage String phone) {
-    }
+    public record FormNoMessage(@PhoneNoMessage String phone) {}
 
-    public record FormNoGroups(@PhoneNoGroups String phone) {
-    }
+    public record FormNoGroups(@PhoneNoGroups String phone) {}
 
-    public record FormNoPayload(@PhoneNoPayload String phone) {
-    }
+    public record FormNoPayload(@PhoneNoPayload String phone) {}
 
-    public record FormNoRet(@PhoneNoRet String phone) {
-    }
+    public record FormNoRet(@PhoneNoRet String phone) {}
 
     /** 2-3: @Phone 을 Long 에 붙인 실수. PhoneValidator 의 T 는 String 이다 */
-    public record FormLong(@Phone Long phone) {
-    }
+    public record FormLong(@Phone Long phone) {}
 }

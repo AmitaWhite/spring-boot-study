@@ -75,9 +75,12 @@ public class V1Bytes {
         StringBuilder sb = new StringBuilder("{");
         new TreeMap<>(map).forEach((name, a) -> {
             if (sb.length() > 1) sb.append(", ");
-            sb.append(name).append('=')
-                    .append(a.min / 10.0).append('/')
-                    .append(Math.round((double) a.sum / a.count) / 10.0).append('/')
+            sb.append(name)
+                    .append('=')
+                    .append(a.min / 10.0)
+                    .append('/')
+                    .append(Math.round((double) a.sum / a.count) / 10.0)
+                    .append('/')
                     .append(a.max / 10.0);
         });
         System.out.println(sb.append('}'));

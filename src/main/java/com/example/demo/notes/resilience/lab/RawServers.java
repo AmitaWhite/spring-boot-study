@@ -20,8 +20,7 @@ import java.util.List;
  */
 public final class RawServers {
 
-    private RawServers() {
-    }
+    private RawServers() {}
 
     /** 응답을 안 보내는 서버. 받은 소켓은 닫지 않고 쥐고 있는다. */
     public static ServerSocket blackHole() throws IOException {
@@ -51,8 +50,7 @@ public final class RawServers {
      * @param bodyBytes   본문 길이 (= 몇 번 흘릴지)
      * @param everyMs     몇 ms 마다 1바이트
      */
-    public static ServerSocket drip(boolean dripHeaders, int bodyBytes, int everyMs)
-            throws IOException {
+    public static ServerSocket drip(boolean dripHeaders, int bodyBytes, int everyMs) throws IOException {
         ServerSocket ss = new ServerSocket(0, 50, InetAddress.getLoopbackAddress());
         Thread.ofVirtual().start(() -> {
             while (!ss.isClosed()) {
@@ -71,8 +69,8 @@ public final class RawServers {
         try (s) {
             readRequestHead(s.getInputStream());
             OutputStream out = s.getOutputStream();
-            String head = "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n"
-                    + "Content-Length: " + bodyBytes + "\r\nConnection: close\r\n\r\n";
+            String head = "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n" + "Content-Length: " + bodyBytes
+                    + "\r\nConnection: close\r\n\r\n";
             byte[] h = head.getBytes(StandardCharsets.US_ASCII);
             if (dripHeaders) {
                 for (byte b : h) {
@@ -107,8 +105,7 @@ public final class RawServers {
 
         public Full() throws IOException {
             server = new ServerSocket(0, 1, InetAddress.getLoopbackAddress());
-            InetSocketAddress addr = new InetSocketAddress(
-                    InetAddress.getLoopbackAddress(), server.getLocalPort());
+            InetSocketAddress addr = new InetSocketAddress(InetAddress.getLoopbackAddress(), server.getLocalPort());
             for (int i = 0; i < 64; i++) {
                 Socket s = new Socket();
                 try {

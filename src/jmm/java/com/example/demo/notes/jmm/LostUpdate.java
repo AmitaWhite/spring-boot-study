@@ -1,7 +1,6 @@
 package com.example.demo.notes.jmm;
 
 import java.util.concurrent.atomic.AtomicInteger;
-
 import org.openjdk.jcstress.annotations.*;
 import org.openjdk.jcstress.infra.results.I_Result;
 
@@ -14,9 +13,21 @@ public class LostUpdate {
     @State
     public static class Plain {
         int x;
-        @Actor public void a() { x++; }
-        @Actor public void b() { x++; }
-        @Arbiter public void end(I_Result r) { r.r1 = x; }
+
+        @Actor
+        public void a() {
+            x++;
+        }
+
+        @Actor
+        public void b() {
+            x++;
+        }
+
+        @Arbiter
+        public void end(I_Result r) {
+            r.r1 = x;
+        }
     }
 
     @JCStressTest
@@ -25,9 +36,21 @@ public class LostUpdate {
     @State
     public static class Volatile {
         volatile int x;
-        @Actor public void a() { x++; }
-        @Actor public void b() { x++; }
-        @Arbiter public void end(I_Result r) { r.r1 = x; }
+
+        @Actor
+        public void a() {
+            x++;
+        }
+
+        @Actor
+        public void b() {
+            x++;
+        }
+
+        @Arbiter
+        public void end(I_Result r) {
+            r.r1 = x;
+        }
     }
 
     @JCStressTest
@@ -36,8 +59,20 @@ public class LostUpdate {
     @State
     public static class Atomic {
         final AtomicInteger x = new AtomicInteger();
-        @Actor public void a() { x.incrementAndGet(); }
-        @Actor public void b() { x.incrementAndGet(); }
-        @Arbiter public void end(I_Result r) { r.r1 = x.get(); }
+
+        @Actor
+        public void a() {
+            x.incrementAndGet();
+        }
+
+        @Actor
+        public void b() {
+            x.incrementAndGet();
+        }
+
+        @Arbiter
+        public void end(I_Result r) {
+            r.r1 = x.get();
+        }
     }
 }

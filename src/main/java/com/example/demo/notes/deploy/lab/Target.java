@@ -1,5 +1,6 @@
 package com.example.demo.notes.deploy.lab;
 
+import com.example.demo.notes.deploy.common.Proc;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -12,8 +13,6 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.stream.Stream;
-
-import com.example.demo.notes.deploy.common.Proc;
 
 /** 셧다운 실험 대상 앱(DeployTargetApp)을 띄우고, 내려간 뒤 DB 를 연다. */
 public final class Target {
@@ -38,9 +37,14 @@ public final class Target {
         int port = Proc.freePort();
         Path db = ROOT.resolve("db-" + name);
         wipe(db);
-        List<String> cmd = new ArrayList<>(List.of(Proc.java(), "-cp", System.getProperty("java.class.path"),
+        List<String> cmd = new ArrayList<>(List.of(
+                Proc.java(),
+                "-cp",
+                System.getProperty("java.class.path"),
                 "com.example.demo.notes.deploy.target.DeployTargetApp",
-                "--spring.config.name=deploy-lab", "--server.port=" + port, "--deploy.db=" + db));
+                "--spring.config.name=deploy-lab",
+                "--server.port=" + port,
+                "--deploy.db=" + db));
         cmd.addAll(extra);
         cmd.addAll(EXTRA);
         Proc p = Proc.start(cmd, ROOT.resolve("logs").resolve(name + ".log"));

@@ -19,8 +19,11 @@ public class ProfLab {
     public static void main(String[] args) throws Exception {
         String scenario = args.length > 0 ? args[0] : "cpu";
         String variant = args.length > 1 ? args[1] : "both";
-        System.out.printf("# profLab %s · JDK %s · 코어 %d · pid %d%n", scenario,
-                Runtime.version().feature(), Runtime.getRuntime().availableProcessors(),
+        System.out.printf(
+                "# profLab %s · JDK %s · 코어 %d · pid %d%n",
+                scenario,
+                Runtime.version().feature(),
+                Runtime.getRuntime().availableProcessors(),
                 ProcessHandle.current().pid());
         Map<String, Runnable> s = Map.of(
                 "cpu", () -> CpuBatch.run(variant),
@@ -33,13 +36,14 @@ public class ProfLab {
 
     /** 프로세스 전체가 쓴 CPU 시간(ns). JIT · GC 스레드 몫도 들어 있다. */
     static long processCpuNanos() {
-        var os = (com.sun.management.OperatingSystemMXBean)
-                ManagementFactory.getOperatingSystemMXBean();
+        var os = (com.sun.management.OperatingSystemMXBean) ManagementFactory.getOperatingSystemMXBean();
         return os.getProcessCpuTime();
     }
 
     record Result<T>(T value, long wallMs, long cpuMs) {
-        double ratio() { return wallMs == 0 ? 0 : (double) cpuMs / wallMs; }
+        double ratio() {
+            return wallMs == 0 ? 0 : (double) cpuMs / wallMs;
+        }
     }
 
     static <T> Result<T> measure(Supplier<T> work) {
@@ -56,8 +60,7 @@ public class ProfLab {
     }
 
     static void row(String name, Result<?> r) {
-        System.out.printf("  %s %9d %7d %10.2f   %s%n",
-                pad(name, 10), r.wallMs(), r.cpuMs(), r.ratio(), r.value());
+        System.out.printf("  %s %9d %7d %10.2f   %s%n", pad(name, 10), r.wallMs(), r.cpuMs(), r.ratio(), r.value());
     }
 
     /** 한글은 두 칸으로 쳐서 오른쪽을 공백으로 채운다 (열 맞춤). */

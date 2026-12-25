@@ -1,5 +1,11 @@
 package com.example.demo.notes.cache.sc;
 
+import com.example.demo.notes.cache.app.Boot;
+import com.example.demo.notes.cache.app.Product;
+import com.example.demo.notes.cache.app.ProductMapper;
+import com.example.demo.notes.cache.common.Box;
+import com.example.demo.notes.cache.common.Opt;
+import com.example.demo.notes.cache.common.Text;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -11,7 +17,6 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
-
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.config.BeanPostProcessor;
 import org.springframework.boot.autoconfigure.cache.RedisCacheManagerBuilderCustomizer;
@@ -32,13 +37,6 @@ import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import com.example.demo.notes.cache.app.Boot;
-import com.example.demo.notes.cache.app.Product;
-import com.example.demo.notes.cache.app.ProductMapper;
-import com.example.demo.notes.cache.common.Box;
-import com.example.demo.notes.cache.common.Opt;
-import com.example.demo.notes.cache.common.Text;
-
 /**
  * S5 "수정했는데 옛날 값이 나와요" — 무효화 순서 · 트랜잭션 · 롤백.
  *
@@ -51,8 +49,7 @@ import com.example.demo.notes.cache.common.Text;
  */
 public final class InvalidLab {
 
-    private InvalidLab() {
-    }
+    private InvalidLab() {}
 
     // ---------------------------------------------------------------- 공통 빈
 
@@ -89,8 +86,10 @@ public final class InvalidLab {
 
         @Autowired
         ProductMapper mapper;
+
         @Autowired
         Evictor evictor;
+
         @Autowired
         ApplicationEventPublisher events;
 
@@ -134,12 +133,10 @@ public final class InvalidLab {
 
     public static class Evictor {
         @CacheEvict(value = "product", key = "#id")
-        public void evict(long id) {
-        }
+        public void evict(long id) {}
     }
 
-    public record Changed(long id) {
-    }
+    public record Changed(long id) {}
 
     public static class AfterCommitListener {
         @Autowired
@@ -284,14 +281,12 @@ public final class InvalidLab {
     /** 캐시가 바깥: 트랜잭션(안쪽)이 커밋한 뒤 evict. */
     @EnableCaching(order = 0)
     @EnableTransactionManagement(order = 100)
-    public static class CacheOuter {
-    }
+    public static class CacheOuter {}
 
     /** 트랜잭션이 바깥: evict 가 트랜잭션 안(커밋 전)에서. */
     @EnableCaching(order = 200)
     @EnableTransactionManagement(order = 100)
-    public static class TxOuter {
-    }
+    public static class TxOuter {}
 
     /** RedisCacheManager.transactionAware(): evict · put 을 커밋 뒤로 미룬다. */
     public static class TxAware {
@@ -307,8 +302,7 @@ public final class InvalidLab {
         void write(Ctx c, long id, int price);
     }
 
-    record Cond(String name, Write w, Class<?>... extra) {
-    }
+    record Cond(String name, Write w, Class<?>... extra) {}
 
     static final class Ctx {
         final ConfigurableApplicationContext ctx;
@@ -328,7 +322,8 @@ public final class InvalidLab {
             mapper = ctx.getBean(ProductMapper.class);
             cache = ctx.getBean(CacheManager.class).getCache("product");
             Cache inner = cache instanceof org.springframework.cache.transaction.TransactionAwareCacheDecorator t
-                    ? t.getTargetCache() : cache;
+                    ? t.getTargetCache()
+                    : cache;
             raw = inner instanceof Recording r ? r.d : inner; // 판정용: evict 기록에 섞이지 않게
             tx = ctx.getBean(TransactionTemplate.class);
         }
@@ -338,8 +333,14 @@ public final class InvalidLab {
         Map<String, Object> p = Boot.base();
         p.put("spring.cache.type", "redis");
         p.put("spring.datasource.hikari.maximum-pool-size", "20");
-        List<Class<?>> cls = new ArrayList<>(List.of(Reader.class, Writer.class, Evictor.class,
-                AfterCommitListener.class, Putter.class, PutOuter.class, EvictRecorder.class));
+        List<Class<?>> cls = new ArrayList<>(List.of(
+                Reader.class,
+                Writer.class,
+                Evictor.class,
+                AfterCommitListener.class,
+                Putter.class,
+                PutOuter.class,
+                EvictRecorder.class));
         cls.addAll(List.of(extra));
         return Boot.start(p, false, cls.toArray(Class<?>[]::new));
     }
@@ -392,13 +393,13 @@ public final class InvalidLab {
                     Long.class);
             st.delete(key);
             String token = "t-" + System.nanoTime();
-            boolean got = Boolean.TRUE.equals(st.opsForValue().setIfAbsent("lease:" + key, token,
-                    java.time.Duration.ofSeconds(2)));
+            boolean got = Boolean.TRUE.equals(
+                    st.opsForValue().setIfAbsent("lease:" + key, token, java.time.Duration.ofSeconds(2)));
             Product old = c.mapper.findById(id);
             c.writer.update(id, 8888); // 쓰는 쪽: DB 갱신 → 값 DEL + lease DEL
             st.delete(List.of(key, "lease:" + key));
-            Long filled = st.execute(fillIfLease, List.of(key, "lease:" + key), token,
-                    "v" + old.getVersion() + "|" + old.getPrice());
+            Long filled = st.execute(
+                    fillIfLease, List.of(key, "lease:" + key), token, "v" + old.getVersion() + "|" + old.getPrice());
             Product now = c.mapper.findById(id);
             System.out.println("T2 같은 순서 + lease: lease 받음 " + got + ", 늦은 채우기 " + (filled == 1 ? "들어감" : "거절됨")
                     + ", 캐시 " + st.opsForValue().get(key) + " / DB v" + now.getVersion() + "|" + now.getPrice());
@@ -411,14 +412,14 @@ public final class InvalidLab {
                             + "if cur and tonumber(string.match(cur, '^v(%d+)')) >= tonumber(ARGV[1]) then return 0 end; "
                             + "redis.call('SET', KEYS[1], ARGV[2]); return 1",
                     Long.class);
-            for (boolean versioned : new boolean[] { false, true }) {
+            for (boolean versioned : new boolean[] {false, true}) {
                 st.delete(key);
                 c.writer.update(id, 100);
                 Product a = c.mapper.findById(id); // 쓰기 A 커밋(version n)
                 c.writer.update(id, 200);
                 Product b = c.mapper.findById(id); // 쓰기 B 커밋(version n+1)
                 // B 가 먼저 SET, A 가 늦게 SET
-                for (Product x : new Product[] { b, a }) {
+                for (Product x : new Product[] {b, a}) {
                     String v = "v" + x.getVersion() + "|" + x.getPrice();
                     if (versioned) {
                         st.execute(setIfNewer, List.of(key), String.valueOf(x.getVersion()), v);
@@ -426,8 +427,8 @@ public final class InvalidLab {
                         st.opsForValue().set(key, v);
                     }
                 }
-                System.out.println((versioned ? "T4 DB→SET + 버전 비교 SET" : "T3 DB→SET, 두 쓰기의 SET 순서가 뒤집힘")
-                        + ": 캐시 " + st.opsForValue().get(key) + " / DB v" + b.getVersion() + "|" + b.getPrice());
+                System.out.println((versioned ? "T4 DB→SET + 버전 비교 SET" : "T3 DB→SET, 두 쓰기의 SET 순서가 뒤집힘") + ": 캐시 "
+                        + st.opsForValue().get(key) + " / DB v" + b.getVersion() + "|" + b.getPrice());
             }
 
             // T5: 상품 하나를 고치고 그 상품 캐시만 지우면, 목록 캐시는?
@@ -471,9 +472,13 @@ public final class InvalidLab {
                     c.cache.evict(id);
                 }),
                 new Cond("같은 메서드 @Transactional+@CacheEvict, 기본 order", (c, id, p) -> c.writer.updateAndEvict(id, p)),
-                new Cond("같은 메서드, 캐시가 바깥(order 0 < 100)", (c, id, p) -> c.writer.updateAndEvict(id, p),
+                new Cond(
+                        "같은 메서드, 캐시가 바깥(order 0 < 100)",
+                        (c, id, p) -> c.writer.updateAndEvict(id, p),
                         CacheOuter.class),
-                new Cond("같은 메서드, 트랜잭션이 바깥(order 200 > 100)", (c, id, p) -> c.writer.updateAndEvict(id, p),
+                new Cond(
+                        "같은 메서드, 트랜잭션이 바깥(order 200 > 100)",
+                        (c, id, p) -> c.writer.updateAndEvict(id, p),
                         TxOuter.class),
                 new Cond("바깥 @Transactional → 다른 빈의 @CacheEvict", (c, id, p) -> c.writer.updateThenCallEvictor(id, p)),
                 new Cond("위 + transactionAware()", (c, id, p) -> c.writer.updateThenCallEvictor(id, p), TxAware.class),
@@ -491,14 +496,13 @@ public final class InvalidLab {
                     c.cache.evict(id);
                 }));
         System.out.println("## S5-2 통계 — 리더 8개 · 인기 키 20개, 쓰기 " + writes + "번, 쓰기마다 정착 100ms 뒤 판정");
-        System.out.println("지연 주입: 리더는 DB 읽기 뒤 " + readDelay + "ms 쉬고 캐시에 넣고, 라이터는 트랜잭션 안에서 " + work
-                + "ms 일을 더 한다");
-        System.out.println(Text.pad("조건", 52) + Text.rpad("자연", 8) + Text.rpad("지연 주입", 11)
-                + Text.rpad("실제 DEL: 커밋 전 / 뒤", 24));
+        System.out.println("지연 주입: 리더는 DB 읽기 뒤 " + readDelay + "ms 쉬고 캐시에 넣고, 라이터는 트랜잭션 안에서 " + work + "ms 일을 더 한다");
+        System.out.println(
+                Text.pad("조건", 52) + Text.rpad("자연", 8) + Text.rpad("지연 주입", 11) + Text.rpad("실제 DEL: 커밋 전 / 뒤", 24));
         for (Cond cond : conds) {
             StringBuilder row = new StringBuilder(Text.pad(cond.name, 52));
             String txShare = "";
-            for (boolean delay : new boolean[] { false, true }) {
+            for (boolean delay : new boolean[] {false, true}) {
                 Box.seed();
                 Box.redisCli("FLUSHALL");
                 try (ConfigurableApplicationContext ctx = start(cond.extra)) {
@@ -589,8 +593,7 @@ public final class InvalidLab {
                     }
                 }
             }
-            System.out.println("@CachePut 뒤 바깥 트랜잭션 롤백: 롤백 " + rolled + "번 중 커밋된 적 없는 값이 캐시에 남은 것 " + left
-                    + "번");
+            System.out.println("@CachePut 뒤 바깥 트랜잭션 롤백: 롤백 " + rolled + "번 중 커밋된 적 없는 값이 캐시에 남은 것 " + left + "번");
         }
     }
 

@@ -17,15 +17,20 @@ import lombok.ToString;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @ToString(onlyExplicitlyIncluded = true)
 public class Shelf {
-    @Id @GeneratedValue
+    @Id
+    @GeneratedValue
     @ToString.Include
     private Long id;
+
     @ToString.Include
     private String name;
+
     @OneToMany(mappedBy = "shelf")
     private List<Book> books = new ArrayList<>();
 
-    public Shelf(String name) { this.name = name; }
+    public Shelf(String name) {
+        this.name = name;
+    }
 
     @Override
     public final boolean equals(Object o) {
@@ -37,5 +42,7 @@ public class Shelf {
     }
 
     @Override
-    public final int hashCode() { return Book.realClass(this).hashCode(); }
+    public final int hashCode() {
+        return Book.realClass(this).hashCode();
+    }
 }

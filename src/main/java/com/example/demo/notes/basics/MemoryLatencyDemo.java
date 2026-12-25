@@ -14,16 +14,16 @@ import java.util.Random;
 public class MemoryLatencyDemo {
 
     public static void main(String[] args) {
-        long[] sizesKb = { 16, 32, 128, 256, 1024, 4096, 8192, 32768, 131072 };
+        long[] sizesKb = {16, 32, 128, 256, 1024, 4096, 8192, 32768, 131072};
         System.out.printf("%10s %12s %14s%n", "배열 크기", "무작위(ns)", "순서대로(ns)");
         for (long kb : sizesKb) {
-            int n = (int) (kb * 1024 / 4);           // int 4바이트
+            int n = (int) (kb * 1024 / 4); // int 4바이트
             int[] next = randomCycle(n);
             int[] seq = new int[n];
             for (int i = 0; i < n; i++) {
-                seq[i] = (i + 1) % n;                // 바로 옆 칸으로
+                seq[i] = (i + 1) % n; // 바로 옆 칸으로
             }
-            chase(next, 5_000_000);                  // 워밍업 (JIT 컴파일 + 캐시 채우기)
+            chase(next, 5_000_000); // 워밍업 (JIT 컴파일 + 캐시 채우기)
             chase(seq, 5_000_000);
             double random = measure(next);
             double sequential = measure(seq);
@@ -37,7 +37,7 @@ public class MemoryLatencyDemo {
         int sink = chase(next, steps);
         long t1 = System.nanoTime();
         if (sink == -1) {
-            System.out.println();                    // 결과를 쓰는 척해서 JIT 가 루프를 지우지 못하게
+            System.out.println(); // 결과를 쓰는 척해서 JIT 가 루프를 지우지 못하게
         }
         return (double) (t1 - t0) / steps;
     }

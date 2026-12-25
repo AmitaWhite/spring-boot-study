@@ -8,5 +8,4 @@ import org.springframework.stereotype.Component;
 /** 4절. MyService 에서 @Retention 만 뺐다(기본값 CLASS). */
 @Component
 @Target(TYPE)
-public @interface MyServiceNoRet {
-}
+public @interface MyServiceNoRet {}

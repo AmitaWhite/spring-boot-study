@@ -1,14 +1,12 @@
 package com.example.demo.notes.lifecycle;
 
+import com.example.demo.coffee.CoffeeRepository;
+import jakarta.annotation.PostConstruct;
+import jakarta.annotation.PreDestroy;
 import org.springframework.beans.factory.BeanNameAware;
 import org.springframework.beans.factory.DisposableBean;
 import org.springframework.beans.factory.InitializingBean;
 import org.springframework.stereotype.Component;
-
-import com.example.demo.coffee.CoffeeRepository;
-
-import jakarta.annotation.PostConstruct;
-import jakarta.annotation.PreDestroy;
 
 /**
  * Bean 생명주기의 각 단계를 콘솔 로그로 드러내는 학습용 빈.

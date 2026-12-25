@@ -20,8 +20,7 @@ import org.springframework.context.ConfigurableApplicationContext;
  */
 public final class CommitLab {
 
-    private CommitLab() {
-    }
+    private CommitLab() {}
 
     public static void main(String[] args) throws Exception {
         Map<String, String> opt = new HashMap<>();
@@ -43,8 +42,7 @@ public final class CommitLab {
         p.put("logging.pattern.console", "      [log] %logger{0}: %msg%n%ex{short}");
         // rewriteBatchedStatements: JDBC 배치를 INSERT ... VALUES (...),(...) 한 문장으로 묶는다 (3절 ④)
         // 포트는 --cm.port 로 바꾼다 (4절 대조 실험: binlog 끈 MySQL 3312)
-        p.put("spring.datasource.url",
-                "jdbc:mysql://127.0.0.1:${cm.port:3311}/commit?rewriteBatchedStatements=true");
+        p.put("spring.datasource.url", "jdbc:mysql://127.0.0.1:${cm.port:3311}/commit?rewriteBatchedStatements=true");
         p.put("spring.datasource.username", "root");
         p.put("spring.datasource.password", "commit");
         p.put("spring.datasource.hikari.maximum-pool-size", "20");
@@ -59,8 +57,7 @@ public final class CommitLab {
                 case "big" -> BigTxLab.run(lab);
                 case "threads" -> ThreadsLab.run(lab);
                 case "order" -> OrderLab.run(lab, ctx);
-                default -> System.out.println("모르는 시나리오: " + scenario
-                        + " (loop · big · threads · order)");
+                default -> System.out.println("모르는 시나리오: " + scenario + " (loop · big · threads · order)");
             }
         }
     }

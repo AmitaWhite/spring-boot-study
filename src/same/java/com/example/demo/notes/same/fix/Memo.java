@@ -12,9 +12,13 @@ import lombok.NoArgsConstructor;
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Memo {
-    @Id @GeneratedValue
+    @Id
+    @GeneratedValue
     private Long id;
+
     private String text;
 
-    public Memo(String text) { this.text = text; }
+    public Memo(String text) {
+        this.text = text;
+    }
 }

@@ -1,13 +1,12 @@
 package com.example.demo.notes.tx.lab;
 
-import org.springframework.context.annotation.Profile;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-
 import com.example.demo.notes.tx.domain.Stock;
 import com.example.demo.notes.tx.domain.StockRepository;
 import com.example.demo.notes.tx.domain.VersionedStock;
 import com.example.demo.notes.tx.domain.VersionedStockRepository;
+import org.springframework.context.annotation.Profile;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 /** 재고 하나 팔기 — 같은 일을 잠금 전략만 바꿔 여섯 가지로. */
 @Service

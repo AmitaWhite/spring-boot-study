@@ -24,16 +24,19 @@ final class Recorder {
 
     static final String MODE = System.getProperty("prof.rec", "");
     static final String OUT = System.getProperty("prof.out", "build/prof/profile");
-    static final String ASPROF = System.getProperty("prof.asprof",
-            "build/tools/async-profiler-4.6-macos/bin/asprof");
+    static final String ASPROF = System.getProperty("prof.asprof", "build/tools/async-profiler-4.6-macos/bin/asprof");
 
     private static Recording jfr;
     private static boolean on;
 
-    static boolean active() { return !MODE.isEmpty(); }
+    static boolean active() {
+        return !MODE.isEmpty();
+    }
 
     /** 프로파일할 때는 라운드를 늘린다: 앞 warm 라운드는 기록하지 않고, 그 뒤 rec 라운드만 기록한다. */
-    static int rounds(int normal, int warm, int rec) { return active() ? warm + rec : normal; }
+    static int rounds(int normal, int warm, int rec) {
+        return active() ? warm + rec : normal;
+    }
 
     /**
      * 라운드 시작마다 부른다(시간을 재기 전에).
@@ -52,7 +55,7 @@ final class Recorder {
                 if (Boolean.getBoolean("prof.sock0")) {
                     jfr.enable("jdk.SocketRead").withThreshold(Duration.ZERO);
                 }
-                if (Boolean.getBoolean("prof.mon0")) {   // 5-2절: synchronized 대기를 문턱 없이
+                if (Boolean.getBoolean("prof.mon0")) { // 5-2절: synchronized 대기를 문턱 없이
                     jfr.enable("jdk.JavaMonitorEnter").withThreshold(Duration.ZERO);
                 }
                 jfr.start();
@@ -61,9 +64,12 @@ final class Recorder {
             } else {
                 throw new IllegalArgumentException("prof.rec: jfr · ap-cpu · ap-wall");
             }
-        } catch (Exception e) { throw new RuntimeException(e); }
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
         on = true;
-        System.out.printf("  — %d라운드부터 기록 (%s → %s)%n", round, MODE, Path.of(OUT).getFileName());
+        System.out.printf(
+                "  — %d라운드부터 기록 (%s → %s)%n", round, MODE, Path.of(OUT).getFileName());
     }
 
     private static void preload() {
@@ -77,7 +83,9 @@ final class Recorder {
             } else if (MODE.startsWith("ap-")) {
                 asprof("status");
             }
-        } catch (Exception e) { throw new RuntimeException(e); }
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
     }
 
     /** 시나리오가 끝나면 부른다. */
@@ -92,7 +100,9 @@ final class Recorder {
                 String fmt = OUT.endsWith(".collapsed") ? "collapsed" : "flamegraph";
                 asprof("stop", "-o", fmt, "-f", Path.of(OUT).toAbsolutePath().toString());
             }
-        } catch (Exception e) { throw new RuntimeException(e); }
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
         on = false;
         System.out.println("  — 기록 끝");
     }

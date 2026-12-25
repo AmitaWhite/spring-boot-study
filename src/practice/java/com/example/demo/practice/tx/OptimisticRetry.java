@@ -1,7 +1,6 @@
 package com.example.demo.practice.tx;
 
 import java.util.concurrent.atomic.AtomicLong;
-
 import org.springframework.stereotype.Component;
 
 /**

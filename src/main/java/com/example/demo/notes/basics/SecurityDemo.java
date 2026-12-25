@@ -64,7 +64,8 @@ public class SecurityDemo {
                 String sql = "SELECT name FROM users WHERE name = '" + in[0] + "' AND pw = '" + in[1] + "'";
                 System.out.println("name=" + in[0] + " | pw=" + in[1]);
                 System.out.println("  " + sql.substring("SELECT name FROM users ".length()));
-                try (Statement s = c.createStatement(); ResultSet rs = s.executeQuery(sql)) {
+                try (Statement s = c.createStatement();
+                        ResultSet rs = s.executeQuery(sql)) {
                     System.out.println("  → " + names(rs));
                 }
             }
@@ -72,8 +73,7 @@ public class SecurityDemo {
             System.out.println();
             System.out.println("## (2) 자리표시자 — PreparedStatement");
             for (String[] in : inputs) {
-                try (PreparedStatement p = c.prepareStatement(
-                        "SELECT name FROM users WHERE name = ? AND pw = ?")) {
+                try (PreparedStatement p = c.prepareStatement("SELECT name FROM users WHERE name = ? AND pw = ?")) {
                     p.setString(1, in[0]);
                     p.setString(2, in[1]);
                     try (ResultSet rs = p.executeQuery()) {
@@ -92,7 +92,8 @@ public class SecurityDemo {
                     }
                 } catch (java.sql.SQLException e) {
                     String first = e.getMessage().lines().findFirst().orElse("");
-                    System.out.println("ORDER BY ?(" + col + ") → " + e.getClass().getSimpleName());
+                    System.out.println(
+                            "ORDER BY ?(" + col + ") → " + e.getClass().getSimpleName());
                     System.out.println("  " + first.replace("; SQL statement:", ""));
                 }
             }
@@ -106,7 +107,7 @@ public class SecurityDemo {
                     continue;
                 }
                 try (Statement s = c.createStatement();
-                     ResultSet rs = s.executeQuery("SELECT name FROM users ORDER BY " + orderBy)) {
+                        ResultSet rs = s.executeQuery("SELECT name FROM users ORDER BY " + orderBy)) {
                     System.out.println("sort=" + sort + " → ORDER BY " + orderBy + " → " + names(rs));
                 }
             }
@@ -142,8 +143,10 @@ public class SecurityDemo {
         HexFormat hex = HexFormat.of();
 
         System.out.println("## (1) SHA-256 — 같은 비밀번호를 쓰는 두 사람");
-        System.out.println("alice apple → " + hex.formatHex(sha256("apple".getBytes())).substring(0, 32) + "…");
-        System.out.println("bob   apple → " + hex.formatHex(sha256("apple".getBytes())).substring(0, 32) + "…");
+        System.out.println(
+                "alice apple → " + hex.formatHex(sha256("apple".getBytes())).substring(0, 32) + "…");
+        System.out.println(
+                "bob   apple → " + hex.formatHex(sha256("apple".getBytes())).substring(0, 32) + "…");
 
         System.out.println();
         System.out.println("## (2) 사람마다 다른 솔트를 앞에 붙이면");
@@ -177,11 +180,10 @@ public class SecurityDemo {
         // 한글은 화면에서 두 칸이라 머리 줄은 손으로 맞췄다
         System.out.println("방식" + " ".repeat(14) + " " + " ".repeat(7) + "1회" + "  " + "1초에 몇 번");
         System.out.printf("%-18s %10s %12s%n", "SHA-256 x1", fmt(shaNs), perSec(shaNs));
-        for (int iter : new int[]{1_000, 10_000, 100_000, 600_000}) {
+        for (int iter : new int[] {1_000, 10_000, 100_000, 600_000}) {
             int warm = iter <= 1_000 ? 500 : iter <= 10_000 ? 50 : 3;
             double ns = medianNanos(() -> pbkdf2("apple", salt, iter), warm, 21, 1);
-            System.out.printf("%-18s %10s %12s%n",
-                    "PBKDF2 x" + String.format("%,d", iter), fmt(ns), perSec(ns));
+            System.out.printf("%-18s %10s %12s%n", "PBKDF2 x" + String.format("%,d", iter), fmt(ns), perSec(ns));
         }
 
         System.out.println();
@@ -197,8 +199,8 @@ public class SecurityDemo {
         byte[] ct = enc.doFinal("apple".getBytes());
         Cipher dec = Cipher.getInstance("AES/GCM/NoPadding");
         dec.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(128, iv));
-        System.out.println("AES → " + Base64.getEncoder().encodeToString(ct)
-                + " → 열쇠로 복호화 → " + new String(dec.doFinal(ct), StandardCharsets.UTF_8));
+        System.out.println("AES → " + Base64.getEncoder().encodeToString(ct) + " → 열쇠로 복호화 → "
+                + new String(dec.doFinal(ct), StandardCharsets.UTF_8));
         SecretKey other = KeyGenerator.getInstance("AES").generateKey();
         Cipher wrong = Cipher.getInstance("AES/GCM/NoPadding");
         wrong.init(Cipher.DECRYPT_MODE, other, new GCMParameterSpec(128, iv));
@@ -207,8 +209,8 @@ public class SecurityDemo {
         } catch (Exception e) {
             System.out.println("AES 다른 열쇠로 복호화 → " + e.getClass().getSimpleName());
         }
-        System.out.println("SHA-256 → " + hex.formatHex(sha256("apple".getBytes())).substring(0, 24)
-                + "… → 되돌리는 함수가 없다");
+        System.out.println(
+                "SHA-256 → " + hex.formatHex(sha256("apple".getBytes())).substring(0, 24) + "… → 되돌리는 함수가 없다");
     }
 
     static byte[] sha256(byte[] in) {
@@ -222,7 +224,9 @@ public class SecurityDemo {
     static byte[] pbkdf2(String pw, byte[] salt, int iter) {
         try {
             PBEKeySpec spec = new PBEKeySpec(pw.toCharArray(), salt, iter, 256);
-            return SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).getEncoded();
+            return SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+                    .generateSecret(spec)
+                    .getEncoded();
         } catch (Exception e) {
             throw new IllegalStateException(e);
         }

@@ -19,7 +19,9 @@ import org.openjdk.jmh.annotations.State;
  */
 @BenchmarkMode(Mode.Throughput)
 @OutputTimeUnit(TimeUnit.MICROSECONDS)
-@Fork(value = 1, jvmArgsAppend = {"-XX:-RestrictContended"})
+@Fork(
+        value = 1,
+        jvmArgsAppend = {"-XX:-RestrictContended"})
 public class Fields {
 
     @State(Scope.Group)
@@ -30,19 +32,38 @@ public class Fields {
 
     @State(Scope.Group)
     public static class PaddedStats {
-        @jdk.internal.vm.annotation.Contended volatile long hits;
-        @jdk.internal.vm.annotation.Contended volatile long misses;
+        @jdk.internal.vm.annotation.Contended
+        volatile long hits;
+
+        @jdk.internal.vm.annotation.Contended
+        volatile long misses;
     }
 
-    @Benchmark @Group("adjacent") @GroupThreads(1)
-    public void hit(Stats s) { s.hits++; }
+    @Benchmark
+    @Group("adjacent")
+    @GroupThreads(1)
+    public void hit(Stats s) {
+        s.hits++;
+    }
 
-    @Benchmark @Group("adjacent") @GroupThreads(1)
-    public void miss(Stats s) { s.misses++; }
+    @Benchmark
+    @Group("adjacent")
+    @GroupThreads(1)
+    public void miss(Stats s) {
+        s.misses++;
+    }
 
-    @Benchmark @Group("contended") @GroupThreads(1)
-    public void hitPadded(PaddedStats s) { s.hits++; }
+    @Benchmark
+    @Group("contended")
+    @GroupThreads(1)
+    public void hitPadded(PaddedStats s) {
+        s.hits++;
+    }
 
-    @Benchmark @Group("contended") @GroupThreads(1)
-    public void missPadded(PaddedStats s) { s.misses++; }
+    @Benchmark
+    @Group("contended")
+    @GroupThreads(1)
+    public void missPadded(PaddedStats s) {
+        s.misses++;
+    }
 }

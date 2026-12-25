@@ -511,7 +511,7 @@ r$BoundedAsyncReporter flush
 refused (가짜 수집기 꺼짐))
     [자식] java.net.ConnectException: Connection refused (가짜 수집기 꺼짐)
     [자식]     at com.example.demo.notes.obs.micro.TraceConds$CountingSen
-der.send(TraceConds.java:60)
+der.send(TraceConds.java:59)
     ...
 (tr-always-down 자식마다 위 경고가 한 번씩, 5번. 진행 줄 50줄 생략)
 

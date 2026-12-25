@@ -1,5 +1,8 @@
 package com.example.demo.notes.dt.sc;
 
+import com.example.demo.notes.dt.common.Box;
+import com.example.demo.notes.dt.common.Reps;
+import com.example.demo.notes.dt.common.Text;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -10,10 +13,6 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.TimeZone;
-
-import com.example.demo.notes.dt.common.Box;
-import com.example.demo.notes.dt.common.Reps;
-import com.example.demo.notes.dt.common.Text;
 
 /**
  * 4-4절 뒷부분: 데이터가 쌓인 뒤에 설정을 바꾸면 이미 적힌 행은 어떻게 읽히나.
@@ -31,8 +30,7 @@ public final class ChangeLab {
     static final LocalDateTime WALL = LocalDateTime.of(2026, 12, 24, 10, 0);
 
     /** sessionTz: 연결한 뒤 SET time_zone 으로 보낼 값 (없으면 null) */
-    record Reader(String id, String url, String sessionTz) {
-    }
+    record Reader(String id, String url, String sessionTz) {}
 
     static final List<Reader> READERS = List.of(
             new Reader("(A)", "", null),
@@ -42,8 +40,7 @@ public final class ChangeLab {
             new Reader("(D)", "connectionTimeZone=SERVER", null),
             new Reader("(E)", "forceConnectionTimeZoneToSession=true", null));
 
-    private ChangeLab() {
-    }
+    private ChangeLab() {}
 
     public static void run(int reps) {
         TimeZone start = TimeZone.getDefault();
@@ -76,8 +73,9 @@ public final class ChangeLab {
     }
 
     static void body(List<String> out) throws SQLException {
-        Box.exec("DROP TABLE IF EXISTS chg", "CREATE TABLE chg (kind VARCHAR(10) PRIMARY KEY, "
-                + "dt DATETIME NULL, ts TIMESTAMP NULL)");
+        Box.exec(
+                "DROP TABLE IF EXISTS chg",
+                "CREATE TABLE chg (kind VARCHAR(10) PRIMARY KEY, " + "dt DATETIME NULL, ts TIMESTAMP NULL)");
         insert("", "A", Timestamp.from(X));
         insert("serverTimezone=UTC", "C", Timestamp.from(X));
         insert("", "LDT", WALL);
@@ -87,7 +85,8 @@ public final class ChangeLab {
         out.add("   " + Text.l("읽는 설정", 11) + Text.l("A행 TS", 9) + Text.l("A행 DT", 9) + Text.l("C행 TS", 9)
                 + Text.l("C행 DT", 9) + "LDT행 DT");
         for (Reader rd : READERS) {
-            try (Connection c = Box.connect(rd.url); Statement s = c.createStatement()) {
+            try (Connection c = Box.connect(rd.url);
+                    Statement s = c.createStatement()) {
                 if (rd.sessionTz != null) {
                     s.execute("SET time_zone = '" + rd.sessionTz + "'");
                 }
@@ -112,7 +111,8 @@ public final class ChangeLab {
         Box.exec("DROP TABLE IF EXISTS chg2", "CREATE TABLE chg2 (id INT PRIMARY KEY, ts TIMESTAMP NULL)");
         for (String set : new String[] {"+09:00", null}) {
             Box.exec("DELETE FROM chg2");
-            try (Connection c = Box.connect("connectionTimeZone=SERVER"); Statement s = c.createStatement()) {
+            try (Connection c = Box.connect("connectionTimeZone=SERVER");
+                    Statement s = c.createStatement()) {
                 if (set != null) {
                     s.execute("SET time_zone = '" + set + "'");
                 }

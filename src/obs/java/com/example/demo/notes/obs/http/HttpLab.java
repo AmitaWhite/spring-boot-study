@@ -45,8 +45,7 @@ import java.util.concurrent.atomic.AtomicLong;
  */
 public final class HttpLab {
 
-    private HttpLab() {
-    }
+    private HttpLab() {}
 
     static final PrintStream OUT = new PrintStream(System.out, true, StandardCharsets.UTF_8);
 
@@ -62,23 +61,24 @@ public final class HttpLab {
             // 확인 실험: 관측마다 만드는 롱태스크 타이머(http.server.requests.active)만 끈다
             case "noltt" -> List.of(noTrace, "--management.observations.long-task-timer.enabled=false");
             case "log2" -> List.of(noTrace, "--obs.log-lines=2");
-            case "log2-async" -> List.of(noTrace, "--obs.log-lines=2", "--logging.config=classpath:obs-async-logback.xml");
+            case "log2-async" ->
+                List.of(noTrace, "--obs.log-lines=2", "--logging.config=classpath:obs-async-logback.xml");
             // 비동기 어펜더 기본값 (큐가 80% 차면 INFO 를 버림): 로그 B/건으로 버린 줄을 본다
-            case "log2-async-dflt" -> List.of(noTrace, "--obs.log-lines=2",
-                    "--logging.config=classpath:obs-async-dflt-logback.xml");
+            case "log2-async-dflt" ->
+                List.of(noTrace, "--obs.log-lines=2", "--logging.config=classpath:obs-async-dflt-logback.xml");
             // log2 와 같지만 앱의 stdout 을 버린다 (/dev/null): 파일 write 를 빼면 무엇이 남나
             case "log2-null" -> List.of(noTrace, "--obs.log-lines=2");
             // Boot 기본 샘플링 10% (management.tracing.sampling.probability 기본 0.1)
             case "trace10-log2" -> List.of(zipkin, "--obs.log-lines=2");
-            case "trace100-log2" -> List.of(zipkin, "--obs.log-lines=2",
-                    "--management.tracing.sampling.probability=1.0");
+            case "trace100-log2" ->
+                List.of(zipkin, "--obs.log-lines=2", "--management.tracing.sampling.probability=1.0");
             default -> throw new IllegalArgumentException(cond);
         };
     }
 
     public static void run(Opt o, Path out) throws Exception {
-        List<String> conds = List.of(o.str("conds",
-                "noobs,log2,log2-async,trace10-log2,trace100-log2,base-scrape").split(","));
+        List<String> conds = List.of(o.str("conds", "noobs,log2,log2-async,trace10-log2,trace100-log2,base-scrape")
+                .split(","));
         int reps = o.i("reps", 3);
         double warm = o.d("warm", 20);
         double open = o.d("open", 20);
@@ -126,8 +126,9 @@ public final class HttpLab {
                 row.put("prev", k == 0 ? "-" : order.get(k - 1));
                 m.forEach((kk, v) -> row.put(kk, String.format("%.3f", v)));
                 rows.add(row);
-                OUT.printf("  %d %-13s 앱 CPU %5.1f µs  p50 %.3f  p99 %.3f ms  포화 %,6.0f%n", round, c,
-                        m.get("thrCpuUs"), m.get("p50"), m.get("p99"), m.get("satRps"));
+                OUT.printf(
+                        "  %d %-13s 앱 CPU %5.1f µs  p50 %.3f  p99 %.3f ms  포화 %,6.0f%n",
+                        round, c, m.get("thrCpuUs"), m.get("p50"), m.get("p99"), m.get("satRps"));
             }
         }
         zipkin.stop(0);
@@ -137,18 +138,36 @@ public final class HttpLab {
 
     // ------------------------------------------------------------------ 한 번 실행
 
-    static Map<String, Double> once(String cond, long iters, int zport, Path out, double warm, double open,
-            double sat, int rate, AtomicLong zipBytes, AtomicLong zipPosts) throws Exception {
+    static Map<String, Double> once(
+            String cond,
+            long iters,
+            int zport,
+            Path out,
+            double warm,
+            double open,
+            double sat,
+            int rate,
+            AtomicLong zipBytes,
+            AtomicLong zipPosts)
+            throws Exception {
         for (int attempt = 1; ; attempt++) {
             int port;
             try (ServerSocket s = new ServerSocket(0)) {
                 port = s.getLocalPort();
             }
             Path log = out.resolve("app-" + cond + "-" + System.nanoTime() + ".log");
-            List<String> cmd = new ArrayList<>(List.of(ProcessHandle.current().info().command().orElse("java"),
-                    "-Xms512m", "-Xmx512m", "-XX:+UseG1GC", "-cp", System.getProperty("java.class.path"),
-                    "com.example.demo.notes.obs.http.ObsApp", "--server.port=" + port, "--obs.work-iters=" + iters,
-                    "--management.endpoints.web.exposure.include=prometheus", "--spring.main.banner-mode=off",
+            List<String> cmd = new ArrayList<>(List.of(
+                    ProcessHandle.current().info().command().orElse("java"),
+                    "-Xms512m",
+                    "-Xmx512m",
+                    "-XX:+UseG1GC",
+                    "-cp",
+                    System.getProperty("java.class.path"),
+                    "com.example.demo.notes.obs.http.ObsApp",
+                    "--server.port=" + port,
+                    "--obs.work-iters=" + iters,
+                    "--management.endpoints.web.exposure.include=prometheus",
+                    "--spring.main.banner-mode=off",
                     // Tomcat 기본은 연결 하나에 100건을 받으면 끊는다. 부하기를 단순하게 두려고 끄지 않게 한다.
                     "--server.tomcat.max-keep-alive-requests=-1"));
             cmd.addAll(props(cond, zport));
@@ -195,8 +214,17 @@ public final class HttpLab {
         return false;
     }
 
-    static Map<String, Double> measure(String cond, int port, double warm, double open, double sat, int rate,
-            Path log, AtomicLong zipBytes, AtomicLong zipPosts) throws Exception {
+    static Map<String, Double> measure(
+            String cond,
+            int port,
+            double warm,
+            double open,
+            double sat,
+            int rate,
+            Path log,
+            AtomicLong zipBytes,
+            AtomicLong zipPosts)
+            throws Exception {
         Map<String, Double> m = new LinkedHashMap<>();
         closed(port, 16, warm);
         if (open > 0) {
@@ -443,7 +471,10 @@ public final class HttpLab {
             while ((b = in.read()) >= 0) {
                 head.append((char) b);
                 int n = head.length();
-                if (n >= 4 && head.charAt(n - 1) == '\n' && head.charAt(n - 2) == '\r' && head.charAt(n - 3) == '\n'
+                if (n >= 4
+                        && head.charAt(n - 1) == '\n'
+                        && head.charAt(n - 2) == '\r'
+                        && head.charAt(n - 3) == '\n'
                         && head.charAt(n - 4) == '\r') {
                     break;
                 }
@@ -476,8 +507,23 @@ public final class HttpLab {
 
     // ------------------------------------------------------------------ 요약
 
-    static final String[] METRICS = {"thrCpuUs", "cpuUs", "allocKB", "p50", "p99", "p999", "max", "satRps", "gc",
-            "logBPerReq", "zipkinBPerReq", "lateP99Us", "workUs", "over5ms", "lateMaxMs"};
+    static final String[] METRICS = {
+        "thrCpuUs",
+        "cpuUs",
+        "allocKB",
+        "p50",
+        "p99",
+        "p999",
+        "max",
+        "satRps",
+        "gc",
+        "logBPerReq",
+        "zipkinBPerReq",
+        "lateP99Us",
+        "workUs",
+        "over5ms",
+        "lateMaxMs"
+    };
 
     static void summarize(List<Map<String, String>> rows, List<String> conds, int reps, int rate) {
         // 라운드별 base: 처음과 끝 두 번. 차이(Δ)는 같은 라운드 base 평균과 비교한다.
@@ -486,7 +532,8 @@ public final class HttpLab {
         for (int round = 1; round <= reps; round++) {
             List<Map<String, String>> b = new ArrayList<>();
             for (Map<String, String> r : rows) {
-                if (r.get("round").equals(String.valueOf(round)) && r.get("cond").equals("base")) {
+                if (r.get("round").equals(String.valueOf(round))
+                        && r.get("cond").equals("base")) {
                     b.add(r);
                 }
             }
@@ -508,11 +555,16 @@ public final class HttpLab {
         all.addAll(conds);
         OUT.println();
         OUT.println("① 요청 하나에 드는 서버 CPU · 할당 (중앙값 [범위], Δ 는 같은 라운드 base 대비)");
-        OUT.println(Text.pad("조건", 16) + Text.rpad("앱 CPU µs", 20) + Text.rpad("Δ", 15) + Text.rpad("프로세스", 10)
-                + Text.rpad("할당 KB", 9) + Text.rpad("GC", 5));
+        OUT.println(Text.pad("조건", 16)
+                + Text.rpad("앱 CPU µs", 20)
+                + Text.rpad("Δ", 15)
+                + Text.rpad("프로세스", 10)
+                + Text.rpad("할당 KB", 9)
+                + Text.rpad("GC", 5));
         for (String c : all) {
             Map<String, List<Double>> v = values(rows, c);
-            OUT.println(Text.pad(c, 16) + Text.rpad(mmm(v.get("thrCpuUs"), 1), 20)
+            OUT.println(Text.pad(c, 16)
+                    + Text.rpad(mmm(v.get("thrCpuUs"), 1), 20)
                     + Text.rpad(delta(rows, c, "thrCpuUs", base, aa, 1), 15)
                     + Text.rpad(String.format("%.0f", Text.median(v.get("cpuUs"))), 10)
                     + Text.rpad(String.format("%.1f", Text.median(v.get("allocKB"))), 9)
@@ -520,18 +572,28 @@ public final class HttpLab {
         }
         OUT.println();
         OUT.println("② 지연 (ms, 보내려던 시각부터) · 포화 · 바이트 (중앙값)");
-        OUT.println(Text.pad("조건", 16) + Text.rpad("p50", 7) + Text.rpad("p99", 7) + Text.rpad("p99.9", 7)
-                + Text.rpad("최대", 7) + Text.rpad("포화 건/초", 11) + Text.rpad("Δ", 8) + Text.rpad("로그 B", 7)
+        OUT.println(Text.pad("조건", 16)
+                + Text.rpad("p50", 7)
+                + Text.rpad("p99", 7)
+                + Text.rpad("p99.9", 7)
+                + Text.rpad("최대", 7)
+                + Text.rpad("포화 건/초", 11)
+                + Text.rpad("Δ", 8)
+                + Text.rpad("로그 B", 7)
                 + Text.rpad("스팬 B", 7));
         for (String c : all) {
             Map<String, List<Double>> v = values(rows, c);
-            OUT.println(Text.pad(c, 16) + Text.rpad(String.format("%.3f", Text.median(v.get("p50"))), 7)
+            OUT.println(Text.pad(c, 16)
+                    + Text.rpad(String.format("%.3f", Text.median(v.get("p50"))), 7)
                     + Text.rpad(String.format("%.3f", Text.median(v.get("p99"))), 7)
                     + Text.rpad(String.format("%.2f", Text.median(v.get("p999"))), 7)
                     + Text.rpad(String.format("%.1f", Text.median(v.get("max"))), 7)
                     + Text.rpad(String.format("%.0f", Text.median(v.get("satRps"))), 11)
-                    + Text.rpad(c.equals("base") ? "" : String.format("%+.0f", Text.median(deltas(rows, c, "satRps",
-                            base))), 8)
+                    + Text.rpad(
+                            c.equals("base")
+                                    ? ""
+                                    : String.format("%+.0f", Text.median(deltas(rows, c, "satRps", base))),
+                            8)
                     + Text.rpad(String.format("%.0f", Text.median(v.get("logBPerReq"))), 7)
                     + Text.rpad(String.format("%.0f", Text.median(v.get("zipkinBPerReq"))), 7));
         }
@@ -564,19 +626,25 @@ public final class HttpLab {
         return v;
     }
 
-    static List<Double> deltas(List<Map<String, String>> rows, String c, String k,
-            Map<Integer, Map<String, Double>> base) {
+    static List<Double> deltas(
+            List<Map<String, String>> rows, String c, String k, Map<Integer, Map<String, Double>> base) {
         List<Double> d = new ArrayList<>();
         for (Map<String, String> r : rows) {
             if (r.get("cond").equals(c)) {
-                d.add(Double.parseDouble(r.get(k)) - base.get(Integer.parseInt(r.get("round"))).get(k));
+                d.add(Double.parseDouble(r.get(k))
+                        - base.get(Integer.parseInt(r.get("round"))).get(k));
             }
         }
         return d;
     }
 
-    static String delta(List<Map<String, String>> rows, String c, String k, Map<Integer, Map<String, Double>> base,
-            Map<String, List<Double>> aa, int dec) {
+    static String delta(
+            List<Map<String, String>> rows,
+            String c,
+            String k,
+            Map<Integer, Map<String, Double>> base,
+            Map<String, List<Double>> aa,
+            int dec) {
         if (c.equals("base")) {
             return "";
         }

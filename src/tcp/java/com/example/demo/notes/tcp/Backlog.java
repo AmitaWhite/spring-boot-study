@@ -30,8 +30,8 @@ public class Backlog {
                     result = e.getClass().getSimpleName() + ": " + e.getMessage();
                 }
                 long t1 = System.nanoTime();
-                System.out.printf("연결 %d: %,6.0fms에 시작 → connect %,6.0fms  %s%n",
-                        i, (t0 - start) / 1e6, (t1 - t0) / 1e6, result);
+                System.out.printf(
+                        "연결 %d: %,6.0fms에 시작 → connect %,6.0fms  %s%n", i, (t0 - start) / 1e6, (t1 - t0) / 1e6, result);
             }
         }
     }

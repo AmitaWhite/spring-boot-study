@@ -236,12 +236,12 @@ grep -rn --include='*.java' 'notes.aop.Timed)' src/aop/java | sort
 ```
 
 ```text
-src/aop/java/com/example/demo/notes/aop/Aspects.java:103:        @Around("@annotation(com.example.demo.notes.aop.Timed)")
-src/aop/java/com/example/demo/notes/aop/Aspects.java:123:        @Around("@annotation(com.example.demo.notes.aop.Timed) && execution(int *(..))")
-src/aop/java/com/example/demo/notes/aop/Aspects.java:129:        @Around("@annotation(com.example.demo.notes.aop.Timed)"
-src/aop/java/com/example/demo/notes/aop/Aspects.java:169:        @Around("@annotation(com.example.demo.notes.aop.Timed)")
-src/aop/java/com/example/demo/notes/aop/Aspects.java:195:        @Around("@within(com.example.demo.notes.aop.Timed)")
-src/aop/java/com/example/demo/notes/aop/Aspects.java:25:        @Around("@annotation(com.example.demo.notes.aop.Timed)")
+src/aop/java/com/example/demo/notes/aop/Aspects.java:102:        @Around("@annotation(com.example.demo.notes.aop.Timed)")
+src/aop/java/com/example/demo/notes/aop/Aspects.java:121:        @Around("@annotation(com.example.demo.notes.aop.Timed) && execution(int *(..))")
+src/aop/java/com/example/demo/notes/aop/Aspects.java:127:        @Around("@annotation(com.example.demo.notes.aop.Timed)"
+src/aop/java/com/example/demo/notes/aop/Aspects.java:167:        @Around("@annotation(com.example.demo.notes.aop.Timed)")
+src/aop/java/com/example/demo/notes/aop/Aspects.java:193:        @Around("@within(com.example.demo.notes.aop.Timed)")
+src/aop/java/com/example/demo/notes/aop/Aspects.java:24:        @Around("@annotation(com.example.demo.notes.aop.Timed)")
 src/aop/java/com/example/demo/notes/aop/lib/LibAspect.java:16:    @Around("@annotation(com.example.demo.notes.aop.Timed)")
 src/aop/java/com/example/demo/notes/aop/reader/NoComponentAspect.java:11:    @Around("@annotation(com.example.demo.notes.aop.Timed)")
 ```
@@ -251,46 +251,46 @@ grep -rn --include='*.java' -E '"@(annotation|within)\(' src/aop/java | sort
 ```
 
 ```text
-src/aop/java/com/example/demo/notes/aop/AopLab.java:303:                    @Around("@annotation(Timed)")
-src/aop/java/com/example/demo/notes/aop/Aspects.java:103:        @Around("@annotation(com.example.demo.notes.aop.Timed)")
-src/aop/java/com/example/demo/notes/aop/Aspects.java:123:        @Around("@annotation(com.example.demo.notes.aop.Timed) && execution(int *(..))")
-src/aop/java/com/example/demo/notes/aop/Aspects.java:129:        @Around("@annotation(com.example.demo.notes.aop.Timed)"
-src/aop/java/com/example/demo/notes/aop/Aspects.java:142:        @Around("@annotation(com.example.demo.notes.aop.TimedNoRet)")
-src/aop/java/com/example/demo/notes/aop/Aspects.java:157:        @Around("@annotation(t)")
-src/aop/java/com/example/demo/notes/aop/Aspects.java:169:        @Around("@annotation(com.example.demo.notes.aop.Timed)")
-src/aop/java/com/example/demo/notes/aop/Aspects.java:195:        @Around("@within(com.example.demo.notes.aop.Timed)")
-src/aop/java/com/example/demo/notes/aop/Aspects.java:207:        @Around("@annotation(com.example.demo.notes.aop.TimedOrder)")
-src/aop/java/com/example/demo/notes/aop/Aspects.java:25:        @Around("@annotation(com.example.demo.notes.aop.Timed)")
-src/aop/java/com/example/demo/notes/aop/Aspects.java:42:        @Around("@annotation(timed)")
-src/aop/java/com/example/demo/notes/aop/Aspects.java:57:        @Around("@annotation(com.example.demo.notes.aop.Timd)")
-src/aop/java/com/example/demo/notes/aop/Aspects.java:67:        @Around("@annotation(Timed)")
-src/aop/java/com/example/demo/notes/aop/Aspects.java:81:        @Around("@annotation(time)")
+src/aop/java/com/example/demo/notes/aop/AopLab.java:305:                    @Around("@annotation(Timed)")
+src/aop/java/com/example/demo/notes/aop/Aspects.java:102:        @Around("@annotation(com.example.demo.notes.aop.Timed)")
+src/aop/java/com/example/demo/notes/aop/Aspects.java:121:        @Around("@annotation(com.example.demo.notes.aop.Timed) && execution(int *(..))")
+src/aop/java/com/example/demo/notes/aop/Aspects.java:127:        @Around("@annotation(com.example.demo.notes.aop.Timed)"
+src/aop/java/com/example/demo/notes/aop/Aspects.java:140:        @Around("@annotation(com.example.demo.notes.aop.TimedNoRet)")
+src/aop/java/com/example/demo/notes/aop/Aspects.java:155:        @Around("@annotation(t)")
+src/aop/java/com/example/demo/notes/aop/Aspects.java:167:        @Around("@annotation(com.example.demo.notes.aop.Timed)")
+src/aop/java/com/example/demo/notes/aop/Aspects.java:193:        @Around("@within(com.example.demo.notes.aop.Timed)")
+src/aop/java/com/example/demo/notes/aop/Aspects.java:205:        @Around("@annotation(com.example.demo.notes.aop.TimedOrder)")
+src/aop/java/com/example/demo/notes/aop/Aspects.java:24:        @Around("@annotation(com.example.demo.notes.aop.Timed)")
+src/aop/java/com/example/demo/notes/aop/Aspects.java:41:        @Around("@annotation(timed)")
+src/aop/java/com/example/demo/notes/aop/Aspects.java:56:        @Around("@annotation(com.example.demo.notes.aop.Timd)")
+src/aop/java/com/example/demo/notes/aop/Aspects.java:66:        @Around("@annotation(Timed)")
+src/aop/java/com/example/demo/notes/aop/Aspects.java:80:        @Around("@annotation(time)")
 src/aop/java/com/example/demo/notes/aop/lib/LibAspect.java:16:    @Around("@annotation(com.example.demo.notes.aop.Timed)")
 src/aop/java/com/example/demo/notes/aop/other/ShortNameOtherAspect.java:10: * 2절. ShortNameAspect 와 같은 포인트컷 "@annotation(Timed)" 인데, 애스펙트가 다른 패키지에 있다.
 src/aop/java/com/example/demo/notes/aop/other/ShortNameOtherAspect.java:17:    @Around("@annotation(Timed)")
 src/aop/java/com/example/demo/notes/aop/reader/NoComponentAspect.java:11:    @Around("@annotation(com.example.demo.notes.aop.Timed)")
 ```
 
-(`AopLab.java`의 줄은 ② (5)에서 컴파일만 해 보는 문자열이다. `ShortNameOtherAspect.java:10`은 주석이다. `Aspects.java:129`는 줄이 둘로 나뉜 포인트컷의 앞부분이다.)
+(`AopLab.java`의 줄은 ② (5)에서 컴파일만 해 보는 문자열이다. `ShortNameOtherAspect.java:10`은 주석이다. `Aspects.java:127`는 줄이 둘로 나뉜 포인트컷의 앞부분이다.)
 
 ```bash
 grep -rn --include='*.java' 'Timed.class' src/aop/java | sort
 ```
 
 ```text
-src/aop/java/com/example/demo/notes/aop/AopLab.java:609:                    name + "()", ann(m.getAnnotation(Timed.class)),
-src/aop/java/com/example/demo/notes/aop/AopLab.java:610:                    ann(AnnotatedElementUtils.findMergedAnnotation(m, Timed.class)));
-src/aop/java/com/example/demo/notes/aop/Aspects.java:175:                    + " · getAnnotation → " + value(sig.getAnnotation(Timed.class)));
-src/aop/java/com/example/demo/notes/aop/Aspects.java:177:                    + " · getAnnotation → " + value(most.getAnnotation(Timed.class)));
-src/aop/java/com/example/demo/notes/aop/Aspects.java:179:                    + value(AnnotatedElementUtils.findMergedAnnotation(most, Timed.class)));
-src/aop/java/com/example/demo/notes/aop/Aspects.java:77:     *  클래스 파일 Timed.class 를 잘못 집어 다른 오류가 난다 — 이 노트의 관심사가 아니다.)
+src/aop/java/com/example/demo/notes/aop/AopLab.java:631:                    ann(m.getAnnotation(Timed.class)),
+src/aop/java/com/example/demo/notes/aop/AopLab.java:632:                    ann(AnnotatedElementUtils.findMergedAnnotation(m, Timed.class)));
+src/aop/java/com/example/demo/notes/aop/Aspects.java:173:                    + value(sig.getAnnotation(Timed.class)));
+src/aop/java/com/example/demo/notes/aop/Aspects.java:175:                    + value(most.getAnnotation(Timed.class)));
+src/aop/java/com/example/demo/notes/aop/Aspects.java:177:                    + value(AnnotatedElementUtils.findMergedAnnotation(most, Timed.class)));
+src/aop/java/com/example/demo/notes/aop/Aspects.java:76:     *  클래스 파일 Timed.class 를 잘못 집어 다른 오류가 난다 — 이 노트의 관심사가 아니다.)
 src/aop/java/com/example/demo/notes/aop/TimedOrder.java:15:    @AliasFor(annotation = Timed.class, attribute = "value")
 src/aop/java/com/example/demo/notes/aop/WebApp.java:100:                    + " · hasMethodAnnotation=" + hm.hasMethodAnnotation(Timed.class));
 src/aop/java/com/example/demo/notes/aop/WebApp.java:102:                    + AopLab.ann(hm.getBeanType().getAnnotation(Timed.class)));
 src/aop/java/com/example/demo/notes/aop/WebApp.java:104:                    + AopLab.ann(AnnotatedElementUtils.findMergedAnnotation(hm.getBeanType(), Timed.class)));
 src/aop/java/com/example/demo/notes/aop/WebApp.java:97:                    + AopLab.ann(hm.getMethod().getAnnotation(Timed.class)));
 src/aop/java/com/example/demo/notes/aop/WebApp.java:99:                    + AopLab.ann(hm.getMethodAnnotation(Timed.class))
-src/aop/java/com/example/demo/notes/aop/other/ShortNameOtherAspect.java:15:    static final Class<?> IMPORTED = Timed.class;   // import 가 쓰이게 둔 줄
+src/aop/java/com/example/demo/notes/aop/other/ShortNameOtherAspect.java:15:    static final Class<?> IMPORTED = Timed.class; // import 가 쓰이게 둔 줄
 ```
 
 ## ③ 호출 경로 — call · advice

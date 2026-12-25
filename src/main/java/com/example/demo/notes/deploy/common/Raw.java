@@ -19,12 +19,10 @@ import java.nio.charset.StandardCharsets;
  */
 public final class Raw {
 
-    private Raw() {
-    }
+    private Raw() {}
 
     /** 결과 · 상태 코드(없으면 0) · 본문 · 걸린 시간(ns). */
-    public record Reply(Res res, int status, String body, long nanos, String note) {
-    }
+    public record Reply(Res res, int status, String body, long nanos, String note) {}
 
     private static final class Eof extends IOException {
         Eof() {
@@ -102,8 +100,8 @@ public final class Raw {
     }
 
     private static void write(OutputStream out, String method, String path, boolean keepAlive) throws IOException {
-        String req = method + " " + path + " HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 0\r\n"
-                + "Connection: " + (keepAlive ? "keep-alive" : "close") + "\r\n\r\n";
+        String req = method + " " + path + " HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 0\r\n" + "Connection: "
+                + (keepAlive ? "keep-alive" : "close") + "\r\n\r\n";
         out.write(req.getBytes(StandardCharsets.US_ASCII));
         out.flush();
     }

@@ -1,10 +1,9 @@
 package com.example.demo.notes.dualwrite.lab;
 
+import com.example.demo.notes.dualwrite.common.Schema;
 import java.sql.Connection;
 import java.util.List;
-
 import javax.sql.DataSource;
-
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.boot.SpringApplication;
 import org.springframework.context.ConfigurableApplicationContext;
@@ -12,8 +11,6 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.core.env.Environment;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
-
-import com.example.demo.notes.dualwrite.common.Schema;
 
 /**
  * 시나리오를 골라 실행하고 결과를 찍은 뒤 앱을 끝낸다.
@@ -36,9 +33,18 @@ public class DualWriteRunner implements CommandLineRunner {
     private final SkipProbeLab skipProbe;
     private final DeadlockLab deadlock;
 
-    public DualWriteRunner(ConfigurableApplicationContext ctx, Environment env, DataSource dataSource,
-            JdbcTemplate jdbc, CrashLab crash, RelayLab relay, ConsumerLab consumer, IdempotencyLab idem,
-            VersionLab version, SkipProbeLab skipProbe, DeadlockLab deadlock) {
+    public DualWriteRunner(
+            ConfigurableApplicationContext ctx,
+            Environment env,
+            DataSource dataSource,
+            JdbcTemplate jdbc,
+            CrashLab crash,
+            RelayLab relay,
+            ConsumerLab consumer,
+            IdempotencyLab idem,
+            VersionLab version,
+            SkipProbeLab skipProbe,
+            DeadlockLab deadlock) {
         this.ctx = ctx;
         this.env = env;
         this.dataSource = dataSource;
@@ -80,8 +86,11 @@ public class DualWriteRunner implements CommandLineRunner {
     private void printDatabase() throws Exception {
         try (Connection c = dataSource.getConnection()) {
             var meta = c.getMetaData();
-            System.out.printf("%nDB: %s %s · CPU %d개%n", meta.getDatabaseProductName(),
-                    meta.getDatabaseProductVersion().split(" ")[0], Runtime.getRuntime().availableProcessors());
+            System.out.printf(
+                    "%nDB: %s %s · CPU %d개%n",
+                    meta.getDatabaseProductName(),
+                    meta.getDatabaseProductVersion().split(" ")[0],
+                    Runtime.getRuntime().availableProcessors());
         }
     }
 }

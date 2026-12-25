@@ -1,17 +1,16 @@
 package com.example.demo.notes.resilience.cascade;
 
+import java.net.http.HttpClient;
+import java.time.Duration;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.client.RestClient;
-
-import java.net.http.HttpClient;
-import java.time.Duration;
-import java.util.concurrent.Semaphore;
-import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * 엔드포인트 두 개.
@@ -28,16 +27,16 @@ public class CascadeController {
     /** 실험 중에 바꾸는 설정 (CascadeLab 이 바꾼다) */
     static final class Settings {
         volatile String downstreamUrl;
-        volatile int timeoutMs;          // 0 이면 타임아웃 없음
-        volatile Semaphore bulkhead;     // null 이면 벌크헤드 없음
+        volatile int timeoutMs; // 0 이면 타임아웃 없음
+        volatile Semaphore bulkhead; // null 이면 벌크헤드 없음
     }
 
     static final Settings SETTINGS = new Settings();
     static final AtomicInteger IN_FLIGHT = new AtomicInteger();
     static final AtomicInteger PEAK_IN_FLIGHT = new AtomicInteger();
 
-    private static final HttpClient HTTP = HttpClient.newBuilder()
-            .connectTimeout(Duration.ofSeconds(1)).build();
+    private static final HttpClient HTTP =
+            HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(1)).build();
     private static final AtomicReference<RestClient> CLIENT = new AtomicReference<>();
     private static volatile int clientTimeout = -1;
 

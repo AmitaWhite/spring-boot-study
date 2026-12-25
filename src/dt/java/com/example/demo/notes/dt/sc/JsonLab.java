@@ -1,5 +1,8 @@
 package com.example.demo.notes.dt.sc;
 
+import com.example.demo.notes.dt.common.Reps;
+import com.example.demo.notes.dt.common.Text;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
@@ -12,17 +15,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TimeZone;
-
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
 import org.springframework.boot.autoconfigure.jackson.JacksonAutoConfiguration;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Configuration;
-
-import com.example.demo.notes.dt.common.Reps;
-import com.example.demo.notes.dt.common.Text;
-import com.fasterxml.jackson.databind.ObjectMapper;
 
 /**
  * 7절: JSON(Jackson). Spring Boot 가 자동 설정으로 만드는 ObjectMapper 를 그대로 꺼내 쓴다.
@@ -38,17 +36,17 @@ public final class JsonLab {
 
     @Configuration(proxyBeanMethods = false)
     @ImportAutoConfiguration(JacksonAutoConfiguration.class)
-    static class JsonApp {
-    }
+    static class JsonApp {}
 
-    private JsonLab() {
-    }
+    private JsonLab() {}
 
     static ObjectMapper boot(String... props) {
         List<String> all = new ArrayList<>(List.of("spring.main.banner-mode=off", "logging.level.root=WARN"));
         all.addAll(List.of(props));
         try (ConfigurableApplicationContext ctx = new SpringApplicationBuilder(JsonApp.class)
-                .web(WebApplicationType.NONE).properties(all.toArray(String[]::new)).run()) {
+                .web(WebApplicationType.NONE)
+                .properties(all.toArray(String[]::new))
+                .run()) {
             return ctx.getBean(ObjectMapper.class);
         }
     }
@@ -68,7 +66,8 @@ public final class JsonLab {
         Map<String, ObjectMapper> mappers = new LinkedHashMap<>();
         mappers.put("(a) Boot 기본값", boot());
         mappers.put("(b) spring.jackson.time-zone=Asia/Seoul", boot("spring.jackson.time-zone=Asia/Seoul"));
-        mappers.put("(c) spring.jackson.serialization.write-dates-as-timestamps=true",
+        mappers.put(
+                "(c) spring.jackson.serialization.write-dates-as-timestamps=true",
                 boot("spring.jackson.serialization.write-dates-as-timestamps=true"));
         mappers.put("(d) new ObjectMapper() — Boot 밖에서 직접 만든 것", new ObjectMapper());
         ObjectMapper noAdjust = boot("spring.jackson.deserialization.adjust-dates-to-context-time-zone=false");
@@ -110,16 +109,16 @@ public final class JsonLab {
             out.add("");
             out.add("## (2) 역직렬화 — 오프셋 없는 \"2026-12-24T10:00:00\" 을 받으면");
             out.add("   " + Text.l("읽는 타입", 15) + Text.l("(a) Boot 기본값", 28) + "(b) time-zone=Asia/Seoul");
-            for (Class<?> k : List.of(LocalDateTime.class, Instant.class, OffsetDateTime.class, ZonedDateTime.class,
-                    Date.class)) {
+            for (Class<?> k : List.of(
+                    LocalDateTime.class, Instant.class, OffsetDateTime.class, ZonedDateTime.class, Date.class)) {
                 out.add("   " + Text.l(k.getSimpleName(), 15) + Text.l(read(a, "\"2026-12-24T10:00:00\"", k), 28)
                         + read(b, "\"2026-12-24T10:00:00\"", k));
             }
             out.add("");
             out.add("## (3) 역직렬화 — 오프셋 있는 \"2026-12-24T10:00:00+09:00\" 을 받으면");
             out.add("   " + Text.l("읽는 타입", 15) + Text.l("(a) Boot 기본값", 28) + "(b) time-zone=Asia/Seoul");
-            for (Class<?> k : List.of(LocalDateTime.class, Instant.class, OffsetDateTime.class, ZonedDateTime.class,
-                    Date.class)) {
+            for (Class<?> k : List.of(
+                    LocalDateTime.class, Instant.class, OffsetDateTime.class, ZonedDateTime.class, Date.class)) {
                 out.add("   " + Text.l(k.getSimpleName(), 15)
                         + Text.l(read(a, "\"2026-12-24T10:00:00+09:00\"", k), 28)
                         + read(b, "\"2026-12-24T10:00:00+09:00\"", k));
@@ -133,14 +132,16 @@ public final class JsonLab {
             out.add("   (클라이언트 = JVM 기본 시간대만 바꾼 자바.");
             out.add("    오프셋 없는 문자열: LocalDateTime.parse 뒤 atZone(기본 시간대)");
             out.add("    오프셋 있는 문자열: OffsetDateTime.parse)");
-            out.add("   " + Text.l("클라이언트 시간대", 22) + Text.l("오프셋 없음: 순간 - X", 24)
-                    + "오프셋 +09:00: 순간 - X");
+            out.add("   " + Text.l("클라이언트 시간대", 22) + Text.l("오프셋 없음: 순간 - X", 24) + "오프셋 +09:00: 순간 - X");
             for (String z : List.of("Asia/Seoul", "UTC", "America/Los_Angeles")) {
                 TimeZone.setDefault(TimeZone.getTimeZone(z));
-                Instant noOffset = LocalDateTime.parse("2026-12-24T10:00:00").atZone(ZoneId.systemDefault())
+                Instant noOffset = LocalDateTime.parse("2026-12-24T10:00:00")
+                        .atZone(ZoneId.systemDefault())
                         .toInstant();
-                Instant withOffset = OffsetDateTime.parse("2026-12-24T10:00:00+09:00").toInstant();
-                out.add("   " + Text.l(z, 22) + Text.l(DriverLab.hours(noOffset.getEpochSecond() - X.getEpochSecond()), 24)
+                Instant withOffset =
+                        OffsetDateTime.parse("2026-12-24T10:00:00+09:00").toInstant();
+                out.add("   " + Text.l(z, 22)
+                        + Text.l(DriverLab.hours(noOffset.getEpochSecond() - X.getEpochSecond()), 24)
                         + DriverLab.hours(withOffset.getEpochSecond() - X.getEpochSecond()));
             }
             TimeZone.setDefault(TimeZone.getTimeZone(SEOUL));

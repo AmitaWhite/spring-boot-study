@@ -11,5 +11,4 @@ import java.lang.annotation.Target;
 @Inherited
 @Retention(RUNTIME)
 @Target(TYPE)
-public @interface Tagged {
-}
+public @interface Tagged {}

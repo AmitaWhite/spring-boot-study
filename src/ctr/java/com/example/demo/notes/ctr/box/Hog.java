@@ -41,8 +41,10 @@ public final class Hog {
                 System.exit(1);
             }
             if (held.size() % 16 == 0) {
-                say("HELD mb=" + held.size() + " cur=" + Cg.memMb() + " rss=" + Cg.rssMb()
-                        + " heapUsedMb=" + ((Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory()) >> 20));
+                say("HELD mb=" + held.size() + " cur=" + Cg.memMb() + " rss=" + Cg.rssMb() + " heapUsedMb="
+                        + ((Runtime.getRuntime().totalMemory()
+                                        - Runtime.getRuntime().freeMemory())
+                                >> 20));
             }
         }
     }
@@ -59,14 +61,15 @@ public final class Hog {
         }
         Thread.sleep(1000);
         long after = Cg.num("memory.current");
-        say("THREADS n=" + n + " curBeforeMb=" + (before >> 20) + " curAfterMb=" + (after >> 20)
-                + " perThreadKb=" + ((after - before) / n >> 10) + " rss=" + rss0 + "->" + Cg.rssMb());
+        say("THREADS n=" + n + " curBeforeMb=" + (before >> 20) + " curAfterMb=" + (after >> 20) + " perThreadKb="
+                + ((after - before) / n >> 10) + " rss=" + rss0 + "->" + Cg.rssMb());
     }
 
     private static void idle() throws InterruptedException {
         Thread.sleep(2000);
         var rt = Runtime.getRuntime();
-        say("IDLE cur=" + Cg.memMb() + " rss=" + Cg.rssMb() + " anonMb=" + (Cg.kv("memory.stat").getOrDefault("anon", 0L) >> 20)
-                + " heapCommittedMb=" + (rt.totalMemory() >> 20) + " heapMaxMb=" + (rt.maxMemory() >> 20));
+        say("IDLE cur=" + Cg.memMb() + " rss=" + Cg.rssMb() + " anonMb="
+                + (Cg.kv("memory.stat").getOrDefault("anon", 0L) >> 20) + " heapCommittedMb=" + (rt.totalMemory() >> 20)
+                + " heapMaxMb=" + (rt.maxMemory() >> 20));
     }
 }

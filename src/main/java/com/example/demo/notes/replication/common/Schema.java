@@ -8,21 +8,20 @@ import org.springframework.jdbc.core.JdbcTemplate;
  */
 public final class Schema {
 
-    private Schema() {
-    }
+    private Schema() {}
 
     public static void create(Rig rig) {
         JdbcTemplate src = rig.src();
-        for (String t : new String[] { "probe", "member", "member_nouniq", "rp_product", "big", "noise" }) {
+        for (String t : new String[] {"probe", "member", "member_nouniq", "rp_product", "big", "noise"}) {
             src.execute("DROP TABLE IF EXISTS " + t);
         }
         // 탐침: 한 줄의 v 를 계속 올리며 레플리카에 언제 보이는지 본다
         src.execute("CREATE TABLE probe (id INT PRIMARY KEY, v BIGINT NOT NULL)");
         // 가입: 이메일 유니크 있음 · 없음
-        src.execute("CREATE TABLE member (id BIGINT AUTO_INCREMENT PRIMARY KEY,"
-                + " email VARCHAR(64) NOT NULL UNIQUE)");
-        src.execute("CREATE TABLE member_nouniq (id BIGINT AUTO_INCREMENT PRIMARY KEY,"
-                + " email VARCHAR(64) NOT NULL)");
+        src.execute(
+                "CREATE TABLE member (id BIGINT AUTO_INCREMENT PRIMARY KEY," + " email VARCHAR(64) NOT NULL UNIQUE)");
+        src.execute(
+                "CREATE TABLE member_nouniq (id BIGINT AUTO_INCREMENT PRIMARY KEY," + " email VARCHAR(64) NOT NULL)");
         // 상품: 재고 + 낙관적 잠금 버전. RoutingLab 의 JPA 엔티티(RpProduct)도 이 표를 쓴다
         src.execute("CREATE TABLE rp_product (id BIGINT PRIMARY KEY, name VARCHAR(64) NOT NULL,"
                 + " stock INT NOT NULL, version BIGINT NOT NULL)");

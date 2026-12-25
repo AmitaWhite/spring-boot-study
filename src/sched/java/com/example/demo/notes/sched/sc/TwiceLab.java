@@ -1,14 +1,13 @@
 package com.example.demo.notes.sched.sc;
 
+import com.example.demo.notes.sched.common.Box;
+import com.example.demo.notes.sched.common.Proc;
+import com.example.demo.notes.sched.common.Text;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
-
-import com.example.demo.notes.sched.common.Box;
-import com.example.demo.notes.sched.common.Proc;
-import com.example.demo.notes.sched.common.Text;
 
 /**
  * 5절 — 같은 앱을 java 프로세스 둘(서버 A · B)로 띄우고, 같은 cron(같은 초 하나)으로 같은 일을 시킨다.
@@ -18,11 +17,9 @@ import com.example.demo.notes.sched.common.Text;
  */
 public final class TwiceLab {
 
-    private TwiceLab() {
-    }
+    private TwiceLab() {}
 
-    record V(String name, String lock, List<String> both, List<String> onlyB) {
-    }
+    record V(String name, String lock, List<String> both, List<String> onlyB) {}
 
     public static void run(Lab lab, boolean atLeast) {
         List<V> variants = new ArrayList<>();
@@ -31,13 +28,21 @@ public final class TwiceLab {
             variants.add(new V("GET_LOCK", "getlock", List.of(), List.of()));
             variants.add(new V("SKIP LOCKED", "skiplocked", List.of(), List.of()));
             variants.add(new V("ShedLock", "shedlock", List.of(), List.of()));
-            variants.add(new V("ShedLock 앱 시계 · B 시계 +60초 · B 0.3초 늦게", "shedlock", List.of("--sched.dbTime=false"),
+            variants.add(new V(
+                    "ShedLock 앱 시계 · B 시계 +60초 · B 0.3초 늦게",
+                    "shedlock",
+                    List.of("--sched.dbTime=false"),
                     List.of("--sched.clockSkewMs=60000", "--sched.skewMs=300")));
-            variants.add(new V("ShedLock DB 시계 · B 시계 +60초 · B 0.3초 늦게", "shedlock", List.of("--sched.dbTime=true"),
+            variants.add(new V(
+                    "ShedLock DB 시계 · B 시계 +60초 · B 0.3초 늦게",
+                    "shedlock",
+                    List.of("--sched.dbTime=true"),
                     List.of("--sched.clockSkewMs=60000", "--sched.skewMs=300")));
             // 정산의 UPDATE 에 상태 조건(AND settled = 0)을 붙이고 바뀐 행이 1일 때만 지급
             variants.add(new V("막지 않음 + 상태 조건", "none", List.of("--sched.guard=true"), List.of()));
-            variants.add(new V("ShedLock 앱 시계 · B 시계 +60초 · B 0.3초 늦게 + 상태 조건", "shedlock",
+            variants.add(new V(
+                    "ShedLock 앱 시계 · B 시계 +60초 · B 0.3초 늦게 + 상태 조건",
+                    "shedlock",
                     List.of("--sched.dbTime=false", "--sched.guard=true"),
                     List.of("--sched.clockSkewMs=60000", "--sched.skewMs=300")));
         } else {
@@ -61,15 +66,21 @@ public final class TwiceLab {
             for (int rep = 1; rep <= lab.reps; rep++) {
                 reset(atLeast, v.both().contains("--sched.unique=true"));
                 // 8초 뒤의 한 초를 cron 으로 준다. 두 프로세스가 그 안에 다 뜬다
-                ZonedDateTime fire = ZonedDateTime.now().truncatedTo(ChronoUnit.SECONDS).plusSeconds(8);
+                ZonedDateTime fire =
+                        ZonedDateTime.now().truncatedTo(ChronoUnit.SECONDS).plusSeconds(8);
                 String cron = fire.getSecond() + " " + fire.getMinute() + " " + fire.getHour() + " * * *";
                 long t0 = fire.toInstant().toEpochMilli();
                 List<Proc> ps = new ArrayList<>();
                 for (String s : List.of("A", "B")) {
                     List<String> args = Lab.db("lock");
-                    args.addAll(List.of("--logging.level.root=WARN", "--sched.server=" + s, "--sched.lock=" + v.lock(),
-                            "--sched.work=" + (atLeast ? "report" : "settle"), "--sched.cron=" + cron,
-                            "--sched.t0=" + t0, "--sched.rowMs=20"));
+                    args.addAll(List.of(
+                            "--logging.level.root=WARN",
+                            "--sched.server=" + s,
+                            "--sched.lock=" + v.lock(),
+                            "--sched.work=" + (atLeast ? "report" : "settle"),
+                            "--sched.cron=" + cron,
+                            "--sched.t0=" + t0,
+                            "--sched.rowMs=20"));
                     args.addAll(v.both());
                     if (s.equals("B")) {
                         args.addAll(v.onlyB());
@@ -81,9 +92,11 @@ public final class TwiceLab {
                 }
                 try {
                     for (Proc p : ps) {
-                        boolean ok = p.await(evs -> evs.stream().anyMatch(
-                                e -> e.what().startsWith("끝") || e.what().startsWith("건너뜀")
-                                        || e.what().startsWith("넣음")),
+                        boolean ok = p.await(
+                                evs -> evs.stream()
+                                        .anyMatch(e -> e.what().startsWith("끝")
+                                                || e.what().startsWith("건너뜀")
+                                                || e.what().startsWith("넣음")),
                                 40_000);
                         if (!ok) {
                             throw new IllegalStateException(p.name + " 가 끝나지 않았다:\n" + p.raw());
@@ -96,12 +109,14 @@ public final class TwiceLab {
                 }
                 if (rep == 1) {
                     for (Proc p : ps) {
-                        p.infos().stream().filter(s -> s.startsWith("ShedLock")).forEach(
-                                s -> System.out.println("   " + p.name + ": " + s));
+                        p.infos().stream()
+                                .filter(s -> s.startsWith("ShedLock"))
+                                .forEach(s -> System.out.println("   " + p.name + ": " + s));
                     }
                     List<Proc.Ev> all = new ArrayList<>();
                     ps.forEach(p -> all.addAll(p.events()));
-                    all.stream().filter(e -> !e.what().endsWith("건째") || e.what().startsWith("50건째"))
+                    all.stream()
+                            .filter(e -> !e.what().endsWith("건째") || e.what().startsWith("50건째"))
                             .sorted((a, b) -> Long.compare(a.epoch(), b.epoch()))
                             .forEach(e -> System.out.println("   " + Text.ev(e, true)));
                 }
@@ -127,7 +142,10 @@ public final class TwiceLab {
     }
 
     static void reset(boolean report, boolean unique) {
-        Box.exec("DROP TABLE IF EXISTS orders", "DROP TABLE IF EXISTS payout", "DROP TABLE IF EXISTS report",
+        Box.exec(
+                "DROP TABLE IF EXISTS orders",
+                "DROP TABLE IF EXISTS payout",
+                "DROP TABLE IF EXISTS report",
                 "DROP TABLE IF EXISTS shedlock",
                 "CREATE TABLE orders (id INT PRIMARY KEY, amount INT NOT NULL, settled TINYINT NOT NULL DEFAULT 0)",
                 "CREATE TABLE payout (id BIGINT AUTO_INCREMENT PRIMARY KEY, order_id INT NOT NULL, "
@@ -140,7 +158,12 @@ public final class TwiceLab {
                         + "locked_by VARCHAR(255) NOT NULL, PRIMARY KEY (name))");
         StringBuilder sb = new StringBuilder("INSERT INTO orders(id, amount) VALUES ");
         for (int i = 1; i <= 100; i++) {
-            sb.append(i > 1 ? "," : "").append("(").append(i).append(",").append(1000 * i).append(")");
+            sb.append(i > 1 ? "," : "")
+                    .append("(")
+                    .append(i)
+                    .append(",")
+                    .append(1000 * i)
+                    .append(")");
         }
         Box.exec(sb.toString());
     }

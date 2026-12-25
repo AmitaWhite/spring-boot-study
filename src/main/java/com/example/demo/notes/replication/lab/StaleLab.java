@@ -1,5 +1,8 @@
 package com.example.demo.notes.replication.lab;
 
+import com.example.demo.notes.replication.common.Rig;
+import com.example.demo.notes.replication.common.Stats;
+import com.example.demo.notes.replication.common.Text;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -8,17 +11,11 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Random;
-
 import javax.sql.DataSource;
-
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Profile;
 import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
-
-import com.example.demo.notes.replication.common.Rig;
-import com.example.demo.notes.replication.common.Stats;
-import com.example.demo.notes.replication.common.Text;
 
 /**
  * 4절 — 방금 쓴 걸 레플리카에서 읽으면 몇 번이나 옛 값인가.
@@ -35,7 +32,7 @@ import com.example.demo.notes.replication.common.Text;
 @Profile("replication")
 public class StaleLab {
 
-    static long[] DELTAS_MS = { 0, 3, 5, 7, 10, 15, 30 };
+    static long[] DELTAS_MS = {0, 3, 5, 7, 10, 15, 30};
 
     private final Rig rig;
     private final DataSource source;
@@ -47,7 +44,10 @@ public class StaleLab {
     private final Environment env;
     private String busyNote = "";
 
-    public StaleLab(Rig rig, @Qualifier("source") DataSource source, @Qualifier("replica") DataSource replica,
+    public StaleLab(
+            Rig rig,
+            @Qualifier("source") DataSource source,
+            @Qualifier("replica") DataSource replica,
             Environment env) {
         this.rig = rig;
         this.source = source;
@@ -59,14 +59,17 @@ public class StaleLab {
         this.park = "park".equals(env.getProperty("rp.stale.wait", "spin"));
         String ds = env.getProperty("rp.stale.deltas");
         if (ds != null) {
-            DELTAS_MS = java.util.Arrays.stream(ds.split(",")).mapToLong(Long::parseLong).toArray();
+            DELTAS_MS = java.util.Arrays.stream(ds.split(","))
+                    .mapToLong(Long::parseLong)
+                    .toArray();
         }
     }
 
     public void run() throws Exception {
         System.out.println();
         System.out.println("== stale — 원본에 쓰고 레플리카에서 읽으면");
-        try (Connection s = source.getConnection(); Connection r = replica.getConnection()) {
+        try (Connection s = source.getConnection();
+                Connection r = replica.getConnection()) {
             Probe p = new Probe(s, r);
             p.park = park;
             p.preRead = env.getProperty("rp.stale.preread", Boolean.class, false);
@@ -83,8 +86,9 @@ public class StaleLab {
                 busy = measure(p, "쓰기 부하");
                 n = noise.count();
             }
-            busyNote = String.format("   쓰기 부하 = 원본에 배경 INSERT 초당 %d건 목표 (실제 %,d건 / %.0f초)", noiseRate, n,
-                    (System.nanoTime() - t0) / 1e9);
+            busyNote = String.format(
+                    "   쓰기 부하 = 원본에 배경 INSERT 초당 %d건 목표 (실제 %,d건 / %.0f초)",
+                    noiseRate, n, (System.nanoTime() - t0) / 1e9);
             print(idle, busy);
         }
     }
@@ -135,10 +139,22 @@ public class StaleLab {
         for (Result r : rs) {
             double[] v = Stats.sorted(r.visible);
             double[] g = Stats.sorted(r.visibleGap);
-            System.out.printf("   %s 쉬지 않고  %6.2f  %6.2f  %6.2f  %6.2f  %6.1f%n", Text.pad(r.name, 9),
-                    Stats.pct(v, 50), Stats.pct(v, 90), Stats.pct(v, 99), Stats.pct(v, 99.9), v[v.length - 1]);
-            System.out.printf("   %s 1ms 쉬며   %6.2f  %6.2f  %6.2f  %6.2f  %6.1f%n", Text.pad("", 9),
-                    Stats.pct(g, 50), Stats.pct(g, 90), Stats.pct(g, 99), Stats.pct(g, 99.9), g[g.length - 1]);
+            System.out.printf(
+                    "   %s 쉬지 않고  %6.2f  %6.2f  %6.2f  %6.2f  %6.1f%n",
+                    Text.pad(r.name, 9),
+                    Stats.pct(v, 50),
+                    Stats.pct(v, 90),
+                    Stats.pct(v, 99),
+                    Stats.pct(v, 99.9),
+                    v[v.length - 1]);
+            System.out.printf(
+                    "   %s 1ms 쉬며   %6.2f  %6.2f  %6.2f  %6.2f  %6.1f%n",
+                    Text.pad("", 9),
+                    Stats.pct(g, 50),
+                    Stats.pct(g, 90),
+                    Stats.pct(g, 99),
+                    Stats.pct(g, 99.9),
+                    g[g.length - 1]);
         }
         for (Result r : rs) {
             System.out.printf("   첫 읽기가 옛 값 — %s %s%n", Text.pad(r.name, 9), Stats.ratio(r.firstStale, probes));
@@ -162,8 +178,13 @@ public class StaleLab {
                 }
                 pred = 100 * pred / perDelta;
                 predGap = 100 * predGap / perDelta;
-                System.out.printf("   %s %5d  %6.2f   %s %5.1f%%  %5.1f%%%n", Text.pad(d == 0 ? r.name : "", 9),
-                        DELTAS_MS[d], Stats.pct(a, 50), Text.pad(Stats.ratio(r.stale[d], perDelta), 28), pred,
+                System.out.printf(
+                        "   %s %5d  %6.2f   %s %5.1f%%  %5.1f%%%n",
+                        Text.pad(d == 0 ? r.name : "", 9),
+                        DELTAS_MS[d],
+                        Stats.pct(a, 50),
+                        Text.pad(Stats.ratio(r.stale[d], perDelta), 28),
+                        pred,
                         predGap);
             }
         }
@@ -201,11 +222,9 @@ public class StaleLab {
     /** 원본 커넥션 하나 · 레플리카 커넥션 하나로 쓰고 읽는 손잡이. 자동 커밋. */
     static final class Probe {
 
-        record Seen(double ms, int reads, double lastReadMs) {
-        }
+        record Seen(double ms, int reads, double lastReadMs) {}
 
-        record Once(double actualMs, boolean stale) {
-        }
+        record Once(double actualMs, boolean stale) {}
 
         private final PreparedStatement write;
         private final PreparedStatement read;
@@ -277,7 +296,7 @@ public class StaleLab {
             }
             if (park) {
                 // 잠들어 기다리기: 이 스레드는 CPU 를 내려놓는다
-                for (long left; (left = until - System.nanoTime()) > 0;) {
+                for (long left; (left = until - System.nanoTime()) > 0; ) {
                     java.util.concurrent.locks.LockSupport.parkNanos(left);
                 }
             } else {

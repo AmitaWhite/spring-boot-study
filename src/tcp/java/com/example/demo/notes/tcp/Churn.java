@@ -24,7 +24,7 @@ public class Churn {
             Socket c = null;
             try {
                 for (int i = 0; i < n; i++) {
-                    if (perSec > 0) {                    // 초당 perSec번 속도로 맞춘다
+                    if (perSec > 0) { // 초당 perSec번 속도로 맞춘다
                         long due = t0 + i * 1_000_000_000L / perSec;
                         while (System.nanoTime() < due) Thread.onSpinWait();
                     }
@@ -45,13 +45,13 @@ public class Churn {
             }
             double sec = (System.nanoTime() - t0) / 1e9;
             Thread.sleep(200);
-            System.out.printf("요청 %,d번 성공 · %.2f초 · 초당 %,.0f번 (%s, %s 먼저 닫음)%n",
-                    ok, sec, ok / sec, keep ? "연결 하나" : "요청마다 새 연결",
-                    serverCloses ? "서버" : "클라이언트");
+            System.out.printf(
+                    "요청 %,d번 성공 · %.2f초 · 초당 %,.0f번 (%s, %s 먼저 닫음)%n",
+                    ok, sec, ok / sec, keep ? "연결 하나" : "요청마다 새 연결", serverCloses ? "서버" : "클라이언트");
             if (stop != null) System.out.println("멈춘 이유: " + stop);
             System.out.println("TIME_WAIT 소켓: " + timeWait());
             int watch = args.length > 3 ? Integer.parseInt(args[3]) : 0;
-            for (int t = 10; t <= watch; t += 10) {     // 10초마다 다시 센다
+            for (int t = 10; t <= watch; t += 10) { // 10초마다 다시 센다
                 Thread.sleep(10_000);
                 System.out.printf("  %3d초 뒤 TIME_WAIT: %s%n", t, timeWait());
             }
@@ -82,10 +82,12 @@ public class Churn {
             Path p = Path.of(f);
             if (!Files.exists(p)) continue;
             found = true;
-            for (String line : Files.readAllLines(p).subList(1, Files.readAllLines(p).size())) {
+            for (String line :
+                    Files.readAllLines(p).subList(1, Files.readAllLines(p).size())) {
                 String[] c = line.trim().split("\\s+");
                 if (!c[3].equals("06")) continue;
-                if (c[1].endsWith(":2382")) server++; else client++;
+                if (c[1].endsWith(":2382")) server++;
+                else client++;
             }
         }
         if (!found) return "(Linux가 아니라 셀 수 없음)";

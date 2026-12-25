@@ -1,16 +1,15 @@
 package com.example.demo.notes.ddl.sc;
 
-import java.sql.Connection;
-import java.sql.SQLException;
-import java.sql.Statement;
-import java.util.Set;
-
 import com.example.demo.notes.ddl.common.Box;
 import com.example.demo.notes.ddl.common.Lat;
 import com.example.demo.notes.ddl.common.Load;
 import com.example.demo.notes.ddl.common.Opt;
 import com.example.demo.notes.ddl.common.Text;
 import com.zaxxer.hikari.HikariDataSource;
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.util.Set;
 
 /**
  * D2. ALTER 마다 MySQL 이 고르는 방법(INSTANT · INPLACE · COPY)과 그동안 읽기 · 쓰기가 받는 영향.
@@ -22,8 +21,7 @@ import com.zaxxer.hikari.HikariDataSource;
  */
 public final class AlgoLab {
 
-    record Op(String key, String name, String ddl) {
-    }
+    record Op(String key, String name, String ddl) {}
 
     static final Op[] OPS = {
         new Op("add", "열 추가 (끝에)", "ALTER TABLE %s ADD COLUMN note VARCHAR(20) NULL"),
@@ -40,16 +38,19 @@ public final class AlgoLab {
         new Op("rebuild", "테이블 다시 만들기 (ENGINE=InnoDB)", "ALTER TABLE %s ENGINE=InnoDB"),
     };
 
-    static final String[] TRY = { ", ALGORITHM=INSTANT", ", ALGORITHM=INPLACE, LOCK=NONE",
-        ", ALGORITHM=INPLACE, LOCK=SHARED", ", ALGORITHM=COPY" };
-    static final String[] TRY_NAME = { "INSTANT", "INPLACE (읽기·쓰기 허용)", "INPLACE (쓰기 막음)", "COPY" };
+    static final String[] TRY = {
+        ", ALGORITHM=INSTANT", ", ALGORITHM=INPLACE, LOCK=NONE", ", ALGORITHM=INPLACE, LOCK=SHARED", ", ALGORITHM=COPY"
+    };
+    static final String[] TRY_NAME = {"INSTANT", "INPLACE (읽기·쓰기 허용)", "INPLACE (쓰기 막음)", "COPY"};
 
     public static void run(Opt o) throws Exception {
         int rows = o.i("rows", 1_000_000);
         Set<String> only = o.has("only") ? Set.of(o.str("only", "").split(",")) : null;
         double wrate = o.i("wrate", 50); // 검토 뒤 확인: 0 이면 읽기만
         boolean tl = o.has("tl"); // 검토 뒤 확인: 1초 창 시간선(MDL 대기 · 풀 대기)
-        String warmup = o.has("warmup") ? "ALTER TABLE orders ADD COLUMN w0 INT NULL, ALGORITHM=INSTANT" : ""; // 검토 뒤 확인: 측정 전에 INSTANT 를 한 번 걸어 "시드 직후 첫 DDL" 을 빼 본다
+        String warmup = o.has("warmup")
+                ? "ALTER TABLE orders ADD COLUMN w0 INT NULL, ALGORITHM=INSTANT"
+                : ""; // 검토 뒤 확인: 측정 전에 INSTANT 를 한 번 걸어 "시드 직후 첫 DDL" 을 빼 본다
         Box.up();
         if (o.str("ahi", "").equals("off")) {
             Box.exec("SET GLOBAL innodb_adaptive_hash_index = OFF");
@@ -84,33 +85,46 @@ public final class AlgoLab {
                 String took = String.format("%.2f초", e.tookSec());
                 System.out.printf("### %s — %s%n", op.name, String.format(op.ddl, "orders"));
                 System.out.printf("  가장 가벼운 방법: %s · 걸린 시간 %s · %s%n", algo, took, e.result);
-                System.out.printf("  ALTER 전 3초: 쓰기 p99 %s · 최대 %s / 읽기 최대 %s%n", Lat.ms(before.writes.pct(99)),
-                        Lat.ms(before.writes.max()), Lat.ms(before.reads.max()));
-                System.out.printf("  ALTER 동안: 요청 %d · 성공 %s · 쓰기 p99 %s · 최대 %s / 읽기 p99 %s · 최대 %s · 실패 %s%n",
-                        in.count(), in.okPct(), in.writes.count() == 0 ? "-" : Lat.ms(in.writes.pct(99)),
+                System.out.printf(
+                        "  ALTER 전 3초: 쓰기 p99 %s · 최대 %s / 읽기 최대 %s%n",
+                        Lat.ms(before.writes.pct(99)), Lat.ms(before.writes.max()), Lat.ms(before.reads.max()));
+                System.out.printf(
+                        "  ALTER 동안: 요청 %d · 성공 %s · 쓰기 p99 %s · 최대 %s / 읽기 p99 %s · 최대 %s · 실패 %s%n",
+                        in.count(),
+                        in.okPct(),
+                        in.writes.count() == 0 ? "-" : Lat.ms(in.writes.pct(99)),
                         in.writes.count() == 0 ? "-" : Lat.ms(in.writes.max()),
                         in.reads.count() == 0 ? "-" : Lat.ms(in.reads.pct(99)),
-                        in.reads.count() == 0 ? "-" : Lat.ms(in.reads.max()), in.errs);
+                        in.reads.count() == 0 ? "-" : Lat.ms(in.reads.max()),
+                        in.errs);
                 if (tl) {
                     load.timeline(1000, to + 3000, from, to);
                 }
                 System.out.println("  " + load.sendCheck());
-                table.append(Text.pad(op.name, 40)).append(Text.pad(algo, 26)).append(Text.rpad(took, 9))
+                table.append(Text.pad(op.name, 40))
+                        .append(Text.pad(algo, 26))
+                        .append(Text.rpad(took, 9))
                         .append(Text.rpad(in.writes.count() == 0 ? "-" : Lat.ms(in.writes.max()), 10))
                         .append(Text.rpad(in.reads.count() == 0 ? "-" : Lat.ms(in.reads.max()), 10))
-                        .append("  ").append(e.result.replace("성공 ", "")).append('\n');
+                        .append("  ")
+                        .append(e.result.replace("성공 ", ""))
+                        .append('\n');
             }
         }
         System.out.println();
         System.out.println("### 요약 (ALTER 동안 쓰기 · 읽기의 최대 지연)");
-        System.out.println(Text.pad("ALTER", 40) + Text.pad("가장 가벼운 방법", 26) + Text.rpad("시간", 9)
-                + Text.rpad("쓰기 최대", 10) + Text.rpad("읽기 최대", 10));
+        System.out.println(Text.pad("ALTER", 40)
+                + Text.pad("가장 가벼운 방법", 26)
+                + Text.rpad("시간", 9)
+                + Text.rpad("쓰기 최대", 10)
+                + Text.rpad("읽기 최대", 10));
         System.out.print(table);
     }
 
     /** 10행짜리 표에 가벼운 방법부터 걸어 보고 처음 받아 준 것. */
     static String probe(Op op) throws SQLException {
-        try (Connection c = Box.connect(); Statement s = c.createStatement()) {
+        try (Connection c = Box.connect();
+                Statement s = c.createStatement()) {
             for (int k = 0; k < TRY.length; k++) {
                 s.execute("DROP TABLE IF EXISTS orders_probe");
                 s.execute("""

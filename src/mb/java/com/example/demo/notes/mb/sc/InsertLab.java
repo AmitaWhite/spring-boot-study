@@ -1,17 +1,15 @@
 package com.example.demo.notes.mb.sc;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.util.function.Consumer;
-
-import org.springframework.context.ConfigurableApplicationContext;
-
 import com.example.demo.notes.mb.app.InsertService;
 import com.example.demo.notes.mb.app.Item;
 import com.example.demo.notes.mb.app.MbApp;
 import com.example.demo.notes.mb.common.Box;
 import com.example.demo.notes.mb.common.Counter;
 import com.example.demo.notes.mb.common.Text;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Consumer;
+import org.springframework.context.ConfigurableApplicationContext;
 
 /**
  * 3절: 1만 행 넣기 — 반복문 · foreach · BATCH · BATCH + rewriteBatchedStatements.
@@ -19,11 +17,11 @@ import com.example.demo.notes.mb.common.Text;
  */
 public final class InsertLab {
 
-    private InsertLab() {
-    }
+    private InsertLab() {}
 
     static void table() {
-        Box.exec("DROP TABLE IF EXISTS bulk_item",
+        Box.exec(
+                "DROP TABLE IF EXISTS bulk_item",
                 "CREATE TABLE bulk_item (id BIGINT PRIMARY KEY AUTO_INCREMENT, order_no BIGINT NOT NULL, "
                         + "name VARCHAR(50) NOT NULL, price INT NOT NULL, qty INT NOT NULL)");
     }
@@ -77,7 +75,8 @@ public final class InsertLab {
     }
 
     static void measure(String name, int reps, int rows, Counter cnt, Consumer<List<Item>> call) {
-        String key = name.substring(1, name.indexOf(')')) + (name.contains("rewrite") && !name.startsWith("(d") ? "r" : "");
+        String key =
+                name.substring(1, name.indexOf(')')) + (name.contains("rewrite") && !name.startsWith("(d") ? "r" : "");
         if (!only.isEmpty() && !only.contains(key)) {
             return;
         }

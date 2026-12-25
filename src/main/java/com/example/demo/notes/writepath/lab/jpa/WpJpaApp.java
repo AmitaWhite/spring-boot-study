@@ -11,5 +11,4 @@ import org.springframework.context.annotation.Profile;
 @Profile("writepath")
 @SpringBootApplication
 @EntityScan(basePackageClasses = WpEntities.class)
-public class WpJpaApp {
-}
+public class WpJpaApp {}

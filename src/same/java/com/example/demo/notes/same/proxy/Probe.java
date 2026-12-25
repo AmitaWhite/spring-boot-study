@@ -5,5 +5,7 @@ public final class Probe {
     private Probe() {}
 
     /** a.canEqual(b) */
-    public static boolean canEqual(Item a, Object b) { return a.canEqual(b); }
+    public static boolean canEqual(Item a, Object b) {
+        return a.canEqual(b);
+    }
 }

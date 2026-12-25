@@ -49,8 +49,7 @@ public final class WebApp {
 
     static final int PORT = 18340;
 
-    private WebApp() {
-    }
+    private WebApp() {}
 
     @RestController
     public static class Api {
@@ -119,8 +118,7 @@ public final class WebApp {
         }
     }
 
-    public record Wrap(@Valid @Size(max = 2) List<Nested.Item> items) {
-    }
+    public record Wrap(@Valid @Size(max = 2) List<Nested.Item> items) {}
 
     /** 마지막으로 처리한 검증 예외(실험 출력용) */
     static volatile String last;
@@ -129,20 +127,23 @@ public final class WebApp {
     public static class ApiErrors extends ResponseEntityExceptionHandler {
 
         @Override
-        protected ResponseEntity<Object> handleMethodArgumentNotValid(MethodArgumentNotValidException e,
-                HttpHeaders headers, HttpStatusCode status, WebRequest request) {
+        protected ResponseEntity<Object> handleMethodArgumentNotValid(
+                MethodArgumentNotValidException e, HttpHeaders headers, HttpStatusCode status, WebRequest request) {
             last = describe(e);
             ProblemDetail p = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "입력값을 확인한다");
             p.setProperty("code", "INVALID");
-            p.setProperty("errors", e.getFieldErrors().stream()          // error-response 4-1 과 같다
-                    .map(f -> new FieldErr(f.getField(), f.getDefaultMessage()))
-                    .sorted(Comparator.comparing(FieldErr::field).thenComparing(FieldErr::message)).toList());
+            p.setProperty(
+                    "errors",
+                    e.getFieldErrors().stream() // error-response 4-1 과 같다
+                            .map(f -> new FieldErr(f.getField(), f.getDefaultMessage()))
+                            .sorted(Comparator.comparing(FieldErr::field).thenComparing(FieldErr::message))
+                            .toList());
             return ResponseEntity.badRequest().body(p);
         }
 
         @Override
-        protected ResponseEntity<Object> handleExceptionInternal(Exception ex, Object body, HttpHeaders headers,
-                HttpStatusCode statusCode, WebRequest request) {
+        protected ResponseEntity<Object> handleExceptionInternal(
+                Exception ex, Object body, HttpHeaders headers, HttpStatusCode statusCode, WebRequest request) {
             if (last == null) {
                 last = "MVC 예외: " + ex.getClass().getSimpleName();
                 if (ex instanceof HandlerMethodValidationException h) {
@@ -153,8 +154,10 @@ public final class WebApp {
                                             .map(x -> x instanceof FieldError fe
                                                     ? fe.getField() + ": " + fe.getDefaultMessage()
                                                     : x.getDefaultMessage())
-                                            .sorted().collect(Collectors.joining(" | ", "[", "]")))
-                            .sorted().collect(Collectors.joining());
+                                            .sorted()
+                                            .collect(Collectors.joining(" | ", "[", "]")))
+                            .sorted()
+                            .collect(Collectors.joining());
                 }
             }
             return super.handleExceptionInternal(ex, body, headers, statusCode, request);
@@ -171,8 +174,7 @@ public final class WebApp {
         }
     }
 
-    public record FieldErr(String field, String message) {
-    }
+    public record FieldErr(String field, String message) {}
 
     // ---- 실행 ----------------------------------------------------------------------
 
@@ -183,14 +185,20 @@ public final class WebApp {
     static final HttpClient CLIENT = HttpClient.newHttpClient();
 
     static void post(String path, String json) throws Exception {
-        send("POST " + path + "  본문 " + json, HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + PORT + path))
-                .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(json, StandardCharsets.UTF_8)).build());
+        send(
+                "POST " + path + "  본문 " + json,
+                HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + PORT + path))
+                        .header("Content-Type", "application/json")
+                        .POST(HttpRequest.BodyPublishers.ofString(json, StandardCharsets.UTF_8))
+                        .build());
     }
 
     static void get(String pathAndQuery) throws Exception {
-        send("GET " + pathAndQuery, HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + PORT + pathAndQuery))
-                .GET().build());
+        send(
+                "GET " + pathAndQuery,
+                HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + PORT + pathAndQuery))
+                        .GET()
+                        .build());
     }
 
     private static void send(String title, HttpRequest req) throws Exception {

@@ -24,8 +24,7 @@ public class IdentityItem {
 
     private int price;
 
-    protected IdentityItem() {
-    }
+    protected IdentityItem() {}
 
     public IdentityItem(String name, int price) {
         this.name = name;

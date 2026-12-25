@@ -12,30 +12,28 @@ import jakarta.validation.groups.Default;
  */
 public final class Groups {
 
-    private Groups() {
-    }
+    private Groups() {}
 
     /** Default 를 상속하지 않는 그룹 */
-    public interface OnCreate {
-    }
+    public interface OnCreate {}
 
-    public interface OnUpdate {
-    }
+    public interface OnUpdate {}
 
     /** Default 를 상속하는 그룹 */
-    public interface OnCreateD extends Default {
-    }
+    public interface OnCreateD extends Default {}
 
-    public interface OnUpdateD extends Default {
-    }
+    public interface OnUpdateD extends Default {}
 
     public record PostReq(
-            @Null(groups = OnCreate.class) @NotNull(groups = OnUpdate.class) Long id,
-            @NotBlank @Size(max = 100) String title) {          // groups 를 안 썼다 = Default
+            @Null(groups = OnCreate.class) @NotNull(groups = OnUpdate.class)
+            Long id,
+
+            @NotBlank @Size(max = 100) String title) { // groups 를 안 썼다 = Default
     }
 
     public record PostReqD(
-            @Null(groups = OnCreateD.class) @NotNull(groups = OnUpdateD.class) Long id,
-            @NotBlank @Size(max = 100) String title) {
-    }
+            @Null(groups = OnCreateD.class) @NotNull(groups = OnUpdateD.class)
+            Long id,
+
+            @NotBlank @Size(max = 100) String title) {}
 }

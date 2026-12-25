@@ -4,21 +4,19 @@ import static com.example.demo.notes.jpa.lab.Out.line;
 import static com.example.demo.notes.jpa.lab.Out.lpad;
 import static com.example.demo.notes.jpa.lab.Out.pad;
 
+import com.example.demo.notes.jpa.domain.OrderCustomerName;
+import com.example.demo.notes.jpa.domain.OrderLineCount;
+import com.example.demo.notes.jpa.domain.PurchaseOrder;
+import com.example.demo.notes.jpa.domain.PurchaseOrderRepository;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
-
 import org.springframework.context.annotation.Profile;
 import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
-
-import com.example.demo.notes.jpa.domain.OrderCustomerName;
-import com.example.demo.notes.jpa.domain.OrderLineCount;
-import com.example.demo.notes.jpa.domain.PurchaseOrder;
-import com.example.demo.notes.jpa.domain.PurchaseOrderRepository;
 
 /**
  * nplus1 — 주문 200건을 읽고 (A) 주문마다 고객 이름 (B) 주문마다 상품 줄 수를 읽는다.
@@ -57,9 +55,15 @@ public class NPlusOneLab {
             lab.session().setFetchBatchSize(100);
             return customerNames(query(ORDERS));
         });
-        a.put("⑥ DTO 프로젝션", () -> lab.em.createQuery("select new " + OrderCustomerName.class.getName()
-                + "(o.id, c.name) from PurchaseOrder o join o.customer c", OrderCustomerName.class)
-                .getResultList().size());
+        a.put(
+                "⑥ DTO 프로젝션",
+                () -> lab.em
+                        .createQuery(
+                                "select new " + OrderCustomerName.class.getName()
+                                        + "(o.id, c.name) from PurchaseOrder o join o.customer c",
+                                OrderCustomerName.class)
+                        .getResultList()
+                        .size());
 
         Map<String, Supplier<Integer>> b = new LinkedHashMap<>();
         b.put("① LAZY 그대로", () -> lineCount(query(ORDERS)));
@@ -73,9 +77,18 @@ public class NPlusOneLab {
             lab.session().setFetchBatchSize(100);
             return lineCount(query(ORDERS));
         });
-        b.put("⑥ DTO 프로젝션", () -> lab.em.createQuery("select new " + OrderLineCount.class.getName()
-                + "(o.id, count(l)) from PurchaseOrder o left join o.lines l group by o.id", OrderLineCount.class)
-                .getResultList().stream().mapToInt(r -> r.lineCount().intValue()).sum());
+        b.put(
+                "⑥ DTO 프로젝션",
+                () -> lab
+                        .em
+                        .createQuery(
+                                "select new " + OrderLineCount.class.getName()
+                                        + "(o.id, count(l)) from PurchaseOrder o left join o.lines l group by o.id",
+                                OrderLineCount.class)
+                        .getResultList()
+                        .stream()
+                        .mapToInt(r -> r.lineCount().intValue())
+                        .sum());
 
         var ra = table("(A) 주문마다 고객 이름 읽기 — 결과: 읽은 이름 수", a);
         line("  +N = 서로 다른 고객 수(100). 같은 고객의 두 번째 주문은 1차 캐시에서 꺼낸다");
@@ -99,10 +112,11 @@ public class NPlusOneLab {
             for (int i = 0; i < runs; i++) {
                 rs.add(lab.measure(() -> lab.call(e.getValue())));
             }
-            double[] ms = rs.stream().mapToDouble(LabSupport.Result::ms).sorted().toArray();
+            double[] ms =
+                    rs.stream().mapToDouble(LabSupport.Result::ms).sorted().toArray();
             var last = rs.get(rs.size() - 1);
-            line("  " + pad(e.getKey(), 30) + lpad(last.sql(), 6) + lpad(Out.ms(median(ms)), 8)
-                    + lpad(last.value(), 8) + lpad(last.jdbc().rows(), 9));
+            line("  " + pad(e.getKey(), 30) + lpad(last.sql(), 6) + lpad(Out.ms(median(ms)), 8) + lpad(last.value(), 8)
+                    + lpad(last.jdbc().rows(), 9));
             if (last.inspected() != last.sql()) {
                 line("    (StatementInspector 는 " + last.inspected() + "번 — JDBC 실행 수와 다름)");
             }
@@ -129,9 +143,10 @@ public class NPlusOneLab {
     private void queryOnly(String profile) {
         long lazy = lab.measure(() -> lab.call(() -> query(ORDERS).size())).sql();
         long eager = lab.measure(() -> lab.call(() -> {
-            lab.session().enableFetchProfile(profile);
-            return query(ORDERS).size();
-        })).sql();
+                    lab.session().enableFetchProfile(profile);
+                    return query(ORDERS).size();
+                }))
+                .sql();
         line("  연관을 안 읽고 getResultList() 만 해도: ① " + lazy + "번, ② " + eager + "번");
     }
 

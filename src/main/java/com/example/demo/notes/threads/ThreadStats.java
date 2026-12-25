@@ -13,8 +13,7 @@ import java.util.TreeMap;
  */
 public final class ThreadStats {
 
-    private ThreadStats() {
-    }
+    private ThreadStats() {}
 
     public static String snapshot(boolean resetPeak) {
         ThreadMXBean mx = ManagementFactory.getThreadMXBean();
@@ -23,10 +22,15 @@ public final class ThreadStats {
             groups.merge(t.getName().replaceAll("\\d+$", "*"), 1, Integer::sum);
         }
         StringBuilder sb = new StringBuilder();
-        sb.append("platformThreads=").append(mx.getThreadCount())
-                .append(" peak=").append(mx.getPeakThreadCount()).append('\n');
+        sb.append("platformThreads=")
+                .append(mx.getThreadCount())
+                .append(" peak=")
+                .append(mx.getPeakThreadCount())
+                .append('\n');
         groups.entrySet().stream()
-                .filter(e -> e.getValue() > 1 || e.getKey().contains("nio") || e.getKey().contains("worker"))
+                .filter(e -> e.getValue() > 1
+                        || e.getKey().contains("nio")
+                        || e.getKey().contains("worker"))
                 .forEach(e -> sb.append(String.format("  %-34s %d%n", e.getKey(), e.getValue())));
         if (resetPeak) {
             mx.resetPeakThreadCount();

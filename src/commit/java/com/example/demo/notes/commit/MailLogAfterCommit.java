@@ -33,14 +33,15 @@ public class MailLogAfterCommit {
     public void on(MailLogged e) throws SQLException {
         jdbc.update("INSERT INTO mail_log (item) VALUES (?)", e.item());
         System.out.println("    리스너: mail_log INSERT (새 트랜잭션 없이) — 오류 없음");
-        System.out.println("    리스너: 커넥션 autocommit = " + jdbc.execute(
-                (org.springframework.jdbc.core.ConnectionCallback<Boolean>) Connection::getAutoCommit));
+        System.out.println("    리스너: 커넥션 autocommit = "
+                + jdbc.execute((org.springframework.jdbc.core.ConnectionCallback<Boolean>) Connection::getAutoCommit));
         System.out.println("    리스너: 다른 커넥션에서 본 mail_log = " + countElsewhere() + "건");
     }
 
     /** 풀에서 다른 커넥션을 직접 꺼내 센다 (지금 트랜잭션과 무관한 눈). */
     int countElsewhere() throws SQLException {
-        try (Connection c = ds.getConnection(); Statement st = c.createStatement();
+        try (Connection c = ds.getConnection();
+                Statement st = c.createStatement();
                 ResultSet rs = st.executeQuery("SELECT COUNT(*) FROM mail_log")) {
             rs.next();
             return rs.getInt(1);

@@ -9,11 +9,11 @@ public class PlainProduct {
 
     @Id
     private Long id;
+
     private String name;
     private int price;
 
-    protected PlainProduct() {
-    }
+    protected PlainProduct() {}
 
     public PlainProduct(Long id, String name, int price) {
         this.id = id;

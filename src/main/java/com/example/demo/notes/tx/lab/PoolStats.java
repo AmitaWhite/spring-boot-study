@@ -1,14 +1,11 @@
 package com.example.demo.notes.tx.lab;
 
-import java.util.concurrent.atomic.AtomicInteger;
-
-import javax.sql.DataSource;
-
-import org.springframework.context.annotation.Profile;
-import org.springframework.stereotype.Component;
-
 import com.zaxxer.hikari.HikariDataSource;
 import com.zaxxer.hikari.HikariPoolMXBean;
+import java.util.concurrent.atomic.AtomicInteger;
+import javax.sql.DataSource;
+import org.springframework.context.annotation.Profile;
+import org.springframework.stereotype.Component;
 
 /** HikariCP 풀 상태를 읽는다: 사용 중 커넥션 수, 커넥션을 기다리는 스레드 수. */
 @Component

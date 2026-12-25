@@ -19,8 +19,13 @@ public class ProxyEchoController {
 
     @GetMapping("/threads/whoami")
     public String whoami(HttpServletRequest request) {
-        return String.format("instance=:%d  tomcatSaw=%s://%s  remoteAddr=%s  X-Forwarded-For=%s  X-Forwarded-Proto=%s%n",
-                port, request.getScheme(), request.getHeader("Host"), request.getRemoteAddr(),
-                request.getHeader("X-Forwarded-For"), request.getHeader("X-Forwarded-Proto"));
+        return String.format(
+                "instance=:%d  tomcatSaw=%s://%s  remoteAddr=%s  X-Forwarded-For=%s  X-Forwarded-Proto=%s%n",
+                port,
+                request.getScheme(),
+                request.getHeader("Host"),
+                request.getRemoteAddr(),
+                request.getHeader("X-Forwarded-For"),
+                request.getHeader("X-Forwarded-Proto"));
     }
 }

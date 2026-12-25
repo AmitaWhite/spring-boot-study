@@ -26,7 +26,9 @@ import java.util.stream.Stream;
 public final class Box implements AutoCloseable {
 
     public enum Storage {
-        VOLUME, BIND, TMPFS
+        VOLUME,
+        BIND,
+        TMPFS
     }
 
     public static final String NAME = "pk-lab";
@@ -53,18 +55,35 @@ public final class Box implements AutoCloseable {
      * - performance_schema 켬: 파일 읽기 지연을 보려고
      * - 커밋마다 redo fsync(innodb_flush_log_at_trx_commit=1)는 기본 그대로
      */
-    public static final List<String> BASE = List.of("--skip-log-bin", "--performance-schema=ON",
-            "--innodb-flush-method=O_DIRECT", "--innodb-change-buffering=none", "--innodb-adaptive-hash-index=OFF",
-            "--innodb-io-capacity=2000", "--innodb-io-capacity-max=4000", "--innodb-redo-log-capacity=1G");
+    public static final List<String> BASE = List.of(
+            "--skip-log-bin",
+            "--performance-schema=ON",
+            "--innodb-flush-method=O_DIRECT",
+            "--innodb-change-buffering=none",
+            "--innodb-adaptive-hash-index=OFF",
+            "--innodb-io-capacity=2000",
+            "--innodb-io-capacity-max=4000",
+            "--innodb-redo-log-capacity=1G");
 
     /** --wp.mysqld=--a=1,--b=2 로 모든 컨테이너에 덧붙일 mysqld 설정. */
     public static final List<String> MORE = new ArrayList<>();
 
     public static Box start(Storage storage, String... extra) {
         removeQuietly();
-        List<String> cmd = new ArrayList<>(List.of("docker", "run", "-d", "--name", NAME,
-                "--memory", storage == Storage.TMPFS ? "2560m" : "1536m", "-p", "127.0.0.1:" + PORT + ":3306",
-                "-e", "MYSQL_ROOT_PASSWORD=" + PASSWORD, "-e", "MYSQL_DATABASE=wp"));
+        List<String> cmd = new ArrayList<>(List.of(
+                "docker",
+                "run",
+                "-d",
+                "--name",
+                NAME,
+                "--memory",
+                storage == Storage.TMPFS ? "2560m" : "1536m",
+                "-p",
+                "127.0.0.1:" + PORT + ":3306",
+                "-e",
+                "MYSQL_ROOT_PASSWORD=" + PASSWORD,
+                "-e",
+                "MYSQL_DATABASE=wp"));
         switch (storage) {
             case VOLUME -> cmd.addAll(List.of("-v", VOLUME + ":/var/lib/mysql"));
             case BIND -> {
@@ -99,16 +118,21 @@ public final class Box implements AutoCloseable {
                 sleep(500);
             }
         }
-        throw new IllegalStateException("MySQL 이 3분 안에 뜨지 않았다:\n" + sh(List.of("docker", "logs", "--tail", "30", NAME)));
+        throw new IllegalStateException(
+                "MySQL 이 3분 안에 뜨지 않았다:\n" + sh(List.of("docker", "logs", "--tail", "30", NAME)));
     }
 
     public Connection connect() throws SQLException {
-        return DriverManager.getConnection("jdbc:mysql://127.0.0.1:" + PORT
-                + "/wp?rewriteBatchedStatements=true&useSSL=false&allowPublicKeyRetrieval=true", "root", PASSWORD);
+        return DriverManager.getConnection(
+                "jdbc:mysql://127.0.0.1:" + PORT
+                        + "/wp?rewriteBatchedStatements=true&useSSL=false&allowPublicKeyRetrieval=true",
+                "root",
+                PASSWORD);
     }
 
     public String jdbcUrl() {
-        return "jdbc:mysql://127.0.0.1:" + PORT + "/wp?rewriteBatchedStatements=true&useSSL=false&allowPublicKeyRetrieval=true";
+        return "jdbc:mysql://127.0.0.1:" + PORT
+                + "/wp?rewriteBatchedStatements=true&useSSL=false&allowPublicKeyRetrieval=true";
     }
 
     /** 컨테이너 안에서 명령 실행 (결과 문자열). */
@@ -123,10 +147,10 @@ public final class Box implements AutoCloseable {
         for (String line : exec("cat", "/proc/diskstats").split("\n")) {
             String[] f = line.trim().split("\\s+");
             if (f.length >= 20 && f[2].equals("vdb")) {
-                return new long[] { Long.parseLong(f[7]), Long.parseLong(f[9]), Long.parseLong(f[18]) };
+                return new long[] {Long.parseLong(f[7]), Long.parseLong(f[9]), Long.parseLong(f[18])};
             }
         }
-        return new long[] { 0, 0, 0 };
+        return new long[] {0, 0, 0};
     }
 
     /** 이 컨테이너가 VM 디스크(254:16 = vdb)에 쓴 바이트 (cgroup io.stat 의 wbytes). named volume 일 때만 뜻이 있다. */

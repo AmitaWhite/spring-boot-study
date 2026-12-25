@@ -1,23 +1,20 @@
 package com.example.demo.notes.cache.sc;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Map;
-
-import org.springframework.context.ConfigurableApplicationContext;
-
 import com.example.demo.notes.cache.app.Boot;
 import com.example.demo.notes.cache.app.QueryCounter;
 import com.example.demo.notes.cache.common.Box;
 import com.example.demo.notes.cache.common.Opt;
 import com.example.demo.notes.cache.common.Text;
 import com.example.demo.notes.cache.common.Zipf;
-
 import io.lettuce.core.RedisClient;
 import io.lettuce.core.RedisFuture;
 import io.lettuce.core.SetArgs;
 import io.lettuce.core.api.StatefulRedisConnection;
 import io.lettuce.core.api.async.RedisAsyncCommands;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import org.springframework.context.ConfigurableApplicationContext;
 
 /**
  * S9 Redis 가 꽉 차면 — maxmemory 와 교체 정책.
@@ -29,8 +26,7 @@ import io.lettuce.core.api.async.RedisAsyncCommands;
  */
 public final class PolicyLab {
 
-    private PolicyLab() {
-    }
+    private PolicyLab() {}
 
     static final int N = 100_000;
     static final String VALUE = "x".repeat(1000);
@@ -49,13 +45,17 @@ public final class PolicyLab {
             int fit = o.i("fit", 5000);
             long max = base + (long) fit * per;
             System.out.println("## S9 maxmemory · 교체 정책 — 값 1KB, 키 10만 개, Zipf s=1.0, 데우기 20만 · 측정 30만 요청");
-            System.out.println("빈 Redis used_memory " + base / 1024 + "KB, 키 하나 MEMORY USAGE " + per
-                    + "B → maxmemory " + max / 1024 + "KB (키 약 " + fit + "개 예상)");
+            System.out.println("빈 Redis used_memory " + base / 1024 + "KB, 키 하나 MEMORY USAGE " + per + "B → maxmemory "
+                    + max / 1024 + "KB (키 약 " + fit + "개 예상)");
             System.out.println(Text.pad("정책", 30) + Text.rpad("적중률", 8) + Text.rpad("키 수", 8) + Text.rpad("쫓겨남", 9)
                     + Text.rpad("SET 실패", 10) + "  scan 뒤 1만 요청 창 적중률(%) 1 · 2 · 3 · 5 · 10번째");
-            String[][] ps = { { "noeviction", "noeviction (Redis 기본)" }, { "allkeys-lru", "allkeys-lru" },
-                    { "allkeys-lfu", "allkeys-lfu" }, { "volatile-lru", "volatile-lru, TTL 없는 키" },
-                    { "volatile-lru-ttl", "volatile-lru, 모든 키 TTL 1시간" } };
+            String[][] ps = {
+                {"noeviction", "noeviction (Redis 기본)"},
+                {"allkeys-lru", "allkeys-lru"},
+                {"allkeys-lfu", "allkeys-lfu"},
+                {"volatile-lru", "volatile-lru, TTL 없는 키"},
+                {"volatile-lru-ttl", "volatile-lru, 모든 키 TTL 1시간"}
+            };
             for (String[] p : ps) {
                 c.sync().flushall();
                 c.sync().configSet("maxmemory", "0");

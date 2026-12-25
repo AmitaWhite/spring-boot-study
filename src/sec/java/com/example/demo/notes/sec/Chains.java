@@ -1,7 +1,5 @@
 package com.example.demo.notes.sec;
 
-import java.io.IOException;
-import java.util.concurrent.atomic.AtomicInteger;
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -9,15 +7,17 @@ import jakarta.servlet.ServletRequest;
 import jakarta.servlet.ServletResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
 import org.springframework.core.Ordered;
-import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.core.userdetails.User;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
@@ -40,9 +40,18 @@ public final class Chains {
     public static final class CountingEncoder implements PasswordEncoder {
         public static final AtomicInteger MATCHES = new AtomicInteger();
         private final BCryptPasswordEncoder bcrypt;
-        CountingEncoder(int cost) { this.bcrypt = new BCryptPasswordEncoder(cost); }
-        @Override public String encode(CharSequence raw) { return bcrypt.encode(raw); }
-        @Override public boolean matches(CharSequence raw, String encoded) {
+
+        CountingEncoder(int cost) {
+            this.bcrypt = new BCryptPasswordEncoder(cost);
+        }
+
+        @Override
+        public String encode(CharSequence raw) {
+            return bcrypt.encode(raw);
+        }
+
+        @Override
+        public boolean matches(CharSequence raw, String encoded) {
             MATCHES.incrementAndGet();
             return bcrypt.matches(raw, encoded);
         }
@@ -52,12 +61,22 @@ public final class Chains {
     @Configuration
     @Profile("!chain")
     static class Users {
-        @Bean PasswordEncoder passwordEncoder(@Value("${sec.bcrypt:10}") int cost) { return new CountingEncoder(cost); }
+        @Bean
+        PasswordEncoder passwordEncoder(@Value("${sec.bcrypt:10}") int cost) {
+            return new CountingEncoder(cost);
+        }
 
-        @Bean UserDetailsService users(PasswordEncoder enc) {
+        @Bean
+        UserDetailsService users(PasswordEncoder enc) {
             return new InMemoryUserDetailsManager(
-                    User.withUsername("user").password(enc.encode("pw")).roles("USER").build(),
-                    User.withUsername("admin").password(enc.encode("pw")).roles("USER", "ADMIN").build());
+                    User.withUsername("user")
+                            .password(enc.encode("pw"))
+                            .roles("USER")
+                            .build(),
+                    User.withUsername("admin")
+                            .password(enc.encode("pw"))
+                            .roles("USER", "ADMIN")
+                            .build());
         }
     }
 
@@ -65,15 +84,18 @@ public final class Chains {
     @Configuration
     @Profile({"deny", "thread", "inherit", "hash"})
     static class Api {
-        @Bean SecurityFilterChain api(HttpSecurity http, @Value("${sec.stateless:off}") String stateless) throws Exception {
-            http
-                    .authorizeHttpRequests(a -> a
-                            .requestMatchers("/public").permitAll()
-                            .requestMatchers("/admin").hasRole("ADMIN")   // 일부러 /admin 하나만 — 3-2절
-                            .anyRequest().authenticated())
+        @Bean
+        SecurityFilterChain api(HttpSecurity http, @Value("${sec.stateless:off}") String stateless) throws Exception {
+            http.authorizeHttpRequests(a -> a.requestMatchers("/public")
+                            .permitAll()
+                            .requestMatchers("/admin")
+                            .hasRole("ADMIN") // 일부러 /admin 하나만 — 3-2절
+                            .anyRequest()
+                            .authenticated())
                     .httpBasic(Customizer.withDefaults())
-                    .csrf(c -> c.disable());         // 이 시나리오들의 관심사가 아니다. csrf 시나리오에서 따로 본다
-            if (stateless.equals("on")) http.sessionManagement(m -> m.sessionCreationPolicy(SessionCreationPolicy.STATELESS));
+                    .csrf(c -> c.disable()); // 이 시나리오들의 관심사가 아니다. csrf 시나리오에서 따로 본다
+            if (stateless.equals("on"))
+                http.sessionManagement(m -> m.sessionCreationPolicy(SessionCreationPolicy.STATELESS));
             return http.build();
         }
     }
@@ -82,13 +104,17 @@ public final class Chains {
     @Configuration
     @Profile("csrf")
     static class Csrf {
-        @Bean SecurityFilterChain api(HttpSecurity http, @Value("${sec.csrf:on}") String csrf,
-                                      @Value("${sec.error:closed}") String error) throws Exception {
+        @Bean
+        SecurityFilterChain api(
+                HttpSecurity http, @Value("${sec.csrf:on}") String csrf, @Value("${sec.error:closed}") String error)
+                throws Exception {
             http.authorizeHttpRequests(a -> {
-                if (error.equals("open")) a.requestMatchers("/error").permitAll();   // 오류 페이지는 누구나
-                if (error.equals("dispatch")) a.dispatcherTypeMatchers(DispatcherType.ERROR).permitAll();  // 오류 디스패치만
-                a.anyRequest().authenticated();
-            }).httpBasic(Customizer.withDefaults());
+                        if (error.equals("open")) a.requestMatchers("/error").permitAll(); // 오류 페이지는 누구나
+                        if (error.equals("dispatch"))
+                            a.dispatcherTypeMatchers(DispatcherType.ERROR).permitAll(); // 오류 디스패치만
+                        a.anyRequest().authenticated();
+                    })
+                    .httpBasic(Customizer.withDefaults());
             if (csrf.equals("off")) http.csrf(c -> c.disable());
             return http.build();
         }
@@ -98,9 +124,9 @@ public final class Chains {
     @Configuration
     @Profile("form")
     static class Form {
-        @Bean SecurityFilterChain web(HttpSecurity http) throws Exception {
-            return http
-                    .authorizeHttpRequests(a -> a.anyRequest().authenticated())
+        @Bean
+        SecurityFilterChain web(HttpSecurity http) throws Exception {
+            return http.authorizeHttpRequests(a -> a.anyRequest().authenticated())
                     .formLogin(Customizer.withDefaults())
                     .build();
         }
@@ -111,6 +137,7 @@ public final class Chains {
     /** 요청마다 몇 번 불렸나, 그때 로그인 정보가 보였나를 적는 필터. */
     public static final class Trace {
         public static final StringBuilder LOG = new StringBuilder();
+
         static synchronized void hit(String who) {
             LOG.append(who).append('(').append(SecApp.who()).append(") ");
         }
@@ -118,7 +145,9 @@ public final class Chains {
 
     /** 흔한 실수 1 — GenericFilterBean 을 @Bean 으로도 등록하고 체인에도 넣는다. */
     public static final class PlainFilter extends GenericFilterBean {
-        @Override public void doFilter(ServletRequest req, ServletResponse res, FilterChain chain) throws IOException, ServletException {
+        @Override
+        public void doFilter(ServletRequest req, ServletResponse res, FilterChain chain)
+                throws IOException, ServletException {
             Trace.hit("plain");
             chain.doFilter(req, res);
         }
@@ -126,7 +155,9 @@ public final class Chains {
 
     /** 같은 일을 OncePerRequestFilter 로. 한 요청에 한 번만 돈다. */
     public static final class OnceFilter extends OncePerRequestFilter {
-        @Override protected void doFilterInternal(HttpServletRequest req, HttpServletResponse res, FilterChain chain) throws IOException, ServletException {
+        @Override
+        protected void doFilterInternal(HttpServletRequest req, HttpServletResponse res, FilterChain chain)
+                throws IOException, ServletException {
             Trace.hit("once");
             chain.doFilter(req, res);
         }
@@ -134,7 +165,9 @@ public final class Chains {
 
     /** 체인에 넣지 않고 @Bean 으로만 둔 필터. 서블릿 컨테이너 쪽(보안 체인 바깥)에서 돈다. */
     public static final class OutsideFilter extends GenericFilterBean {
-        @Override public void doFilter(ServletRequest req, ServletResponse res, FilterChain chain) throws IOException, ServletException {
+        @Override
+        public void doFilter(ServletRequest req, ServletResponse res, FilterChain chain)
+                throws IOException, ServletException {
             Trace.hit("outside");
             chain.doFilter(req, res);
         }
@@ -142,7 +175,9 @@ public final class Chains {
 
     /** 체인에만 넣고, Boot 의 자동 등록은 끈 필터. */
     public static final class ChainOnlyFilter extends GenericFilterBean {
-        @Override public void doFilter(ServletRequest req, ServletResponse res, FilterChain chain) throws IOException, ServletException {
+        @Override
+        public void doFilter(ServletRequest req, ServletResponse res, FilterChain chain)
+                throws IOException, ServletException {
             Trace.hit("chainOnly");
             chain.doFilter(req, res);
         }
@@ -157,11 +192,14 @@ public final class Chains {
     @Configuration
     @Profile("filter1")
     static class FilterExercise {
-        @Bean PlainFilter plainFilter() { return new PlainFilter(); }
+        @Bean
+        PlainFilter plainFilter() {
+            return new PlainFilter();
+        }
 
-        @Bean SecurityFilterChain api(HttpSecurity http, PlainFilter plain) throws Exception {
-            return http
-                    .authorizeHttpRequests(a -> a.anyRequest().authenticated())
+        @Bean
+        SecurityFilterChain api(HttpSecurity http, PlainFilter plain) throws Exception {
+            return http.authorizeHttpRequests(a -> a.anyRequest().authenticated())
                     .httpBasic(Customizer.withDefaults())
                     .csrf(c -> c.disable())
                     .addFilterBefore(plain, BasicAuthenticationFilter.class)
@@ -172,27 +210,46 @@ public final class Chains {
     @Configuration
     @Profile("filter")
     static class Filters {
-        @Bean PlainFilter plainFilter() { return new PlainFilter(); }
-        @Bean OnceFilter onceFilter() { return new OnceFilter(); }
-        @Bean OutsideFilter outsideFilter() { return new OutsideFilter(); }
+        @Bean
+        PlainFilter plainFilter() {
+            return new PlainFilter();
+        }
+
+        @Bean
+        OnceFilter onceFilter() {
+            return new OnceFilter();
+        }
+
+        @Bean
+        OutsideFilter outsideFilter() {
+            return new OutsideFilter();
+        }
 
         /** outside 의 자리: 기본은 맨 뒤(보안 체인 뒤). sec.outside=first 면 보안 체인 앞. */
-        @Bean FilterRegistrationBean<OutsideFilter> outsideRegistration(OutsideFilter f, @Value("${sec.outside:last}") String pos) {
+        @Bean
+        FilterRegistrationBean<OutsideFilter> outsideRegistration(
+                OutsideFilter f, @Value("${sec.outside:last}") String pos) {
             FilterRegistrationBean<OutsideFilter> reg = new FilterRegistrationBean<>(f);
             reg.setOrder(pos.equals("first") ? Ordered.HIGHEST_PRECEDENCE : Ordered.LOWEST_PRECEDENCE);
             return reg;
         }
 
-        @Bean FilterRegistrationBean<ChainOnlyFilter> chainOnlyRegistration(ChainOnlyFilter f) {
+        @Bean
+        FilterRegistrationBean<ChainOnlyFilter> chainOnlyRegistration(ChainOnlyFilter f) {
             FilterRegistrationBean<ChainOnlyFilter> reg = new FilterRegistrationBean<>(f);
-            reg.setEnabled(false);   // 서블릿 컨테이너에는 등록하지 않는다
+            reg.setEnabled(false); // 서블릿 컨테이너에는 등록하지 않는다
             return reg;
         }
-        @Bean ChainOnlyFilter chainOnlyFilter() { return new ChainOnlyFilter(); }
 
-        @Bean SecurityFilterChain api(HttpSecurity http, PlainFilter plain, OnceFilter once, ChainOnlyFilter chainOnly) throws Exception {
-            return http
-                    .authorizeHttpRequests(a -> a.anyRequest().authenticated())
+        @Bean
+        ChainOnlyFilter chainOnlyFilter() {
+            return new ChainOnlyFilter();
+        }
+
+        @Bean
+        SecurityFilterChain api(HttpSecurity http, PlainFilter plain, OnceFilter once, ChainOnlyFilter chainOnly)
+                throws Exception {
+            return http.authorizeHttpRequests(a -> a.anyRequest().authenticated())
                     .httpBasic(Customizer.withDefaults())
                     .csrf(c -> c.disable())
                     .addFilterBefore(plain, BasicAuthenticationFilter.class)

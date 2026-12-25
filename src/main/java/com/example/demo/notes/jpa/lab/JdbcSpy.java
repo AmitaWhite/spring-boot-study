@@ -13,9 +13,7 @@ import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-
 import javax.sql.DataSource;
-
 import org.springframework.beans.factory.config.BeanPostProcessor;
 import org.springframework.context.annotation.Profile;
 import org.springframework.jdbc.datasource.DelegatingDataSource;
@@ -124,7 +122,8 @@ public class JdbcSpy implements BeanPostProcessor {
             Object result = call(target, m, args);
             String name = m.getName();
             if (result instanceof Statement st
-                    && (name.equals("prepareStatement") || name.equals("prepareCall")
+                    && (name.equals("prepareStatement")
+                            || name.equals("prepareCall")
                             || name.equals("createStatement"))) {
                 String sql = args != null && args.length > 0 && args[0] instanceof String s ? s : null;
                 return statement(st, sql);
@@ -134,11 +133,12 @@ public class JdbcSpy implements BeanPostProcessor {
     }
 
     private static Statement statement(Statement target, String preparedSql) {
-        Class<?> type = target instanceof CallableStatement ? CallableStatement.class
+        Class<?> type = target instanceof CallableStatement
+                ? CallableStatement.class
                 : target instanceof PreparedStatement ? PreparedStatement.class : Statement.class;
         // addBatch 로 쌓인 행 수 (executeBatch 때 한꺼번에 센다)
-        int[] pending = { 0 };
-        String[] batchSql = { preparedSql };
+        int[] pending = {0};
+        String[] batchSql = {preparedSql};
         return (Statement) proxy(type, (p, m, args) -> {
             String name = m.getName();
             String sql = args != null && args.length > 0 && args[0] instanceof String s ? s : preparedSql;
@@ -155,8 +155,7 @@ public class JdbcSpy implements BeanPostProcessor {
                     pending[0] = 0;
                 }
                 case "execute", "executeQuery", "executeUpdate", "executeLargeUpdate" -> executed(sql, 1, true);
-                default -> {
-                }
+                default -> {}
             }
             Object result = call(target, m, args);
             if (result instanceof ResultSet rs && (name.equals("executeQuery") || name.equals("getResultSet"))) {
@@ -178,7 +177,7 @@ public class JdbcSpy implements BeanPostProcessor {
 
     @SuppressWarnings("unchecked")
     private static <T> T proxy(Class<T> type, InvocationHandler h) {
-        return (T) Proxy.newProxyInstance(JdbcSpy.class.getClassLoader(), new Class<?>[] { type }, h);
+        return (T) Proxy.newProxyInstance(JdbcSpy.class.getClassLoader(), new Class<?>[] {type}, h);
     }
 
     private static Object call(Object target, Method m, Object[] args) throws Throwable {

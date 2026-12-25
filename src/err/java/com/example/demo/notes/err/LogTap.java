@@ -40,13 +40,16 @@ final class LogTap {
         String stack = "";
         if (t != null) {
             StringBuilder chain = new StringBuilder(simple(t.getClassName()));
-            for (IThrowableProxy c = t.getCause(); c != null; c = c.getCause()) chain.append(" ← ").append(simple(c.getClassName()));
+            for (IThrowableProxy c = t.getCause(); c != null; c = c.getCause())
+                chain.append(" ← ").append(simple(c.getClassName()));
             stack = " [스택: " + chain + "]";
         }
         return (e.getLevel() == Level.ERROR ? "ERROR " : e.getLevel() + "  ") + shortName + " | " + msg + stack;
     }
 
-    static String simple(String className) { return className.substring(className.lastIndexOf('.') + 1); }
+    static String simple(String className) {
+        return className.substring(className.lastIndexOf('.') + 1);
+    }
 
     private LogTap() {}
 }

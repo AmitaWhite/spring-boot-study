@@ -8,15 +8,12 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
-
 import javax.sql.DataSource;
-
 import net.javacrumbs.shedlock.core.ClockProvider;
 import net.javacrumbs.shedlock.core.LockProvider;
 import net.javacrumbs.shedlock.provider.jdbctemplate.JdbcTemplateLockProvider;
 import net.javacrumbs.shedlock.spring.annotation.EnableSchedulerLock;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
-
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
@@ -37,8 +34,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  */
 final class LockJobs {
 
-    private LockJobs() {
-    }
+    private LockJobs() {}
 
     /** 실제 일. 락은 여기서 모른다. */
     @Component
@@ -93,11 +89,19 @@ final class LockJobs {
                     passed.incrementAndGet();
                     return;
                 }
-                jdbc.update("INSERT INTO payout(order_id, server, round, at_ms) VALUES (?, ?, ?, ?)", id, server, r,
+                jdbc.update(
+                        "INSERT INTO payout(order_id, server, round, at_ms) VALUES (?, ?, ?, ?)",
+                        id,
+                        server,
+                        r,
                         System.currentTimeMillis());
                 return;
             }
-            jdbc.update("INSERT INTO payout(order_id, server, round, at_ms) VALUES (?, ?, ?, ?)", id, server, r,
+            jdbc.update(
+                    "INSERT INTO payout(order_id, server, round, at_ms) VALUES (?, ?, ?, ?)",
+                    id,
+                    server,
+                    r,
                     System.currentTimeMillis());
             jdbc.update("UPDATE orders SET settled = 1 WHERE id = ?", id);
         }
@@ -114,8 +118,11 @@ final class LockJobs {
                     if (ids.isEmpty()) {
                         return 0;
                     }
-                    Ev.ev("정산", r, "묶음 " + ids.size() + "건 잠금 (id " + ids.get(0) + "~" + ids.get(ids.size() - 1)
-                            + ") conn=" + cid);
+                    Ev.ev(
+                            "정산",
+                            r,
+                            "묶음 " + ids.size() + "건 잠금 (id " + ids.get(0) + "~" + ids.get(ids.size() - 1) + ") conn="
+                                    + cid);
                     for (int id : ids) {
                         pay(id, r);
                         Ev.sleep(rowMs);
@@ -132,17 +139,20 @@ final class LockJobs {
         }
 
         void report(int r) {
-            int n = jdbc.update((unique ? "INSERT IGNORE" : "INSERT") + " INTO report(day, server, at_ms) "
-                    + "VALUES (CURDATE(), ?, ?)", server, System.currentTimeMillis());
+            int n = jdbc.update(
+                    (unique ? "INSERT IGNORE" : "INSERT") + " INTO report(day, server, at_ms) "
+                            + "VALUES (CURDATE(), ?, ?)",
+                    server,
+                    System.currentTimeMillis());
             Ev.sleep(50);
             Ev.ev("보고", r, "넣음 " + n + "행");
         }
 
         void run(String work, int r) {
             switch (work) {
-            case "settle" -> settleAll(r);
-            case "report" -> report(r);
-            default -> throw new IllegalArgumentException(work);
+                case "settle" -> settleAll(r);
+                case "report" -> report(r);
+                default -> throw new IllegalArgumentException(work);
             }
         }
     }
@@ -181,24 +191,25 @@ final class LockJobs {
             }
             Ev.ev("tick", r, "깨어남 lock=" + lock);
             switch (lock) {
-            case "none" -> work.run(what, r);
-            case "getlock" -> withGetLock(r);
-            case "skiplocked" -> work.settleSkipLocked(r);
-            case "shedlock" -> {
-                ShedGate gate = shed.getObject();
-                ShedGate.ENTERED.set(false);
-                gate.run(() -> work.run(what, r), r);
-                if (!ShedGate.ENTERED.get()) {
-                    Ev.ev("tick", r, "건너뜀 (ShedLock 이 잠겨 있음)");
+                case "none" -> work.run(what, r);
+                case "getlock" -> withGetLock(r);
+                case "skiplocked" -> work.settleSkipLocked(r);
+                case "shedlock" -> {
+                    ShedGate gate = shed.getObject();
+                    ShedGate.ENTERED.set(false);
+                    gate.run(() -> work.run(what, r), r);
+                    if (!ShedGate.ENTERED.get()) {
+                        Ev.ev("tick", r, "건너뜀 (ShedLock 이 잠겨 있음)");
+                    }
                 }
-            }
-            default -> throw new IllegalArgumentException(lock);
+                default -> throw new IllegalArgumentException(lock);
             }
         }
 
         /** MySQL GET_LOCK 은 연결(세션)에 붙는다. 같은 연결로 잡고 같은 연결로 놓는다. */
         void withGetLock(int r) throws SQLException {
-            try (Connection c = ds.getConnection(); Statement st = c.createStatement()) {
+            try (Connection c = ds.getConnection();
+                    Statement st = c.createStatement()) {
                 long cid = one(st, "SELECT CONNECTION_ID()");
                 long got = one(st, "SELECT GET_LOCK('job', 0)");
                 if (got != 1) {
@@ -252,7 +263,9 @@ final class LockJobs {
          * false 면 이 앱의 시계(ClockProvider)로 잰다. clockSkewMs 로 그 시계를 앞당겨 시계 차이를 흉내 낸다.
          */
         @Bean
-        LockProvider lockProvider(DataSource ds, @Value("${sched.dbTime:true}") boolean dbTime,
+        LockProvider lockProvider(
+                DataSource ds,
+                @Value("${sched.dbTime:true}") boolean dbTime,
                 @Value("${sched.clockSkewMs:0}") long skewMs) {
             if (skewMs != 0) {
                 ClockProvider.setClock(Clock.offset(Clock.systemUTC(), Duration.ofMillis(skewMs)));

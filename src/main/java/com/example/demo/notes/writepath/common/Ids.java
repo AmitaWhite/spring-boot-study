@@ -17,7 +17,6 @@ import java.util.UUID;
  * JDK 21 에는 UUIDv7 생성기가 없어서 직접 만든다. 생성기 하나는 스레드 하나가 쓴다.
  */
 public enum Ids {
-
     AI("BIGINT AUTO_INCREMENT", "① auto_increment"),
     TSID("BIGINT", "② 시간순 BIGINT"),
     V7("BINARY(16)", "③ UUIDv7"),
@@ -102,13 +101,16 @@ public enum Ids {
                 seq = secure.nextInt(1 << 11);
             }
             lastMs = ms;
-            long hi = (ms << 16) | (0x7L << 12) | seq;            // 48비트 시각 · 버전 7 · 12비트 순번
+            long hi = (ms << 16) | (0x7L << 12) | seq; // 48비트 시각 · 버전 7 · 12비트 순번
             long lo = (secure.nextLong() & 0x3FFF_FFFF_FFFF_FFFFL) | 0x8000_0000_0000_0000L; // 변형 10 + 62비트 난수
             return ByteBuffer.allocate(16).putLong(hi).putLong(lo).array();
         }
 
         private static byte[] bytes(UUID u) {
-            return ByteBuffer.allocate(16).putLong(u.getMostSignificantBits()).putLong(u.getLeastSignificantBits()).array();
+            return ByteBuffer.allocate(16)
+                    .putLong(u.getMostSignificantBits())
+                    .putLong(u.getLeastSignificantBits())
+                    .array();
         }
 
         /** 행의 나머지 값에 쓰는 난수 (시드 고정). */

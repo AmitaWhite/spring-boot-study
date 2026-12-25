@@ -3,11 +3,10 @@ package com.example.demo.notes.jpa.lab;
 import static com.example.demo.notes.jpa.lab.Out.line;
 import static com.example.demo.notes.jpa.lab.Out.pad;
 
-import org.springframework.context.annotation.Profile;
-import org.springframework.stereotype.Component;
-
 import com.example.demo.notes.jpa.domain.Customer;
 import com.example.demo.notes.jpa.domain.CustomerRepository;
+import org.springframework.context.annotation.Profile;
+import org.springframework.stereotype.Component;
 
 /**
  * bulk — JPQL 벌크 UPDATE 는 영속성 컨텍스트를 건너뛰고 DB 에 바로 실행된다.
@@ -34,19 +33,26 @@ public class BulkLab {
         line("① EntityManager: 고객을 읽고 → update Customer set grade='VIP'");
         lab.run(() -> {
             Customer c = lab.em.find(Customer.class, id);
-            int n = lab.em.createQuery("update Customer c set c.grade = :g").setParameter("g", "VIP")
+            int n = lab.em
+                    .createQuery("update Customer c set c.grade = :g")
+                    .setParameter("g", "VIP")
                     .executeUpdate();
             line("  바뀐 행 " + n + "개");
             show("읽어 둔 객체의 grade", c.getGrade(), "");
             var again = lab.measure(() -> lab.em.find(Customer.class, id));
-            show("다시 find (SQL " + again.sql() + "번, 같은 객체 " + (again.value() == c) + ")",
-                    again.value().getGrade(), "");
+            show(
+                    "다시 find (SQL " + again.sql() + "번, 같은 객체 " + (again.value() == c) + ")",
+                    again.value().getGrade(),
+                    "");
             var jpql = lab.measure(() -> lab.em
                     .createQuery("select c from Customer c where c.id = :id", Customer.class)
-                    .setParameter("id", id).getSingleResult());
+                    .setParameter("id", id)
+                    .getSingleResult());
             show("JPQL 로 다시 조회 (SQL " + jpql.sql() + "번)", jpql.value().getGrade(), "← DB 를 읽고도 옛 값");
-            String db = lab.em.createQuery("select c.grade from Customer c where c.id = :id", String.class)
-                    .setParameter("id", id).getSingleResult();
+            String db = lab.em
+                    .createQuery("select c.grade from Customer c where c.id = :id", String.class)
+                    .setParameter("id", id)
+                    .getSingleResult();
             show("grade 컬럼만 조회 (스칼라)", db, "← DB 의 실제 값");
             lab.em.clear();
             var cleared = lab.measure(() -> lab.em.find(Customer.class, id));
@@ -79,7 +85,8 @@ public class BulkLab {
         lab.run(() -> {
             Customer c = lab.em.find(Customer.class, id);
             c.changeName("벌크-전-변경");
-            var r = lab.measure(() -> lab.em.createQuery("update Customer c set c.grade = 'BRONZE'")
+            var r = lab.measure(() -> lab.em
+                    .createQuery("update Customer c set c.grade = 'BRONZE'")
                     .executeUpdate());
             line("  executeUpdate 한 번에 SQL " + r.sql() + "번 — 실행 순서:");
             Out.sqls(r.jdbc().sqls(), 4);

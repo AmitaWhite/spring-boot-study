@@ -1,14 +1,13 @@
 package com.example.demo.notes.ddl.sc;
 
-import java.sql.Connection;
-import java.sql.SQLException;
-import java.sql.Statement;
-
 import com.example.demo.notes.ddl.common.Box;
 import com.example.demo.notes.ddl.common.Lat;
 import com.example.demo.notes.ddl.common.Load;
 import com.example.demo.notes.ddl.common.Opt;
 import com.zaxxer.hikari.HikariDataSource;
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.sql.Statement;
 
 /**
  * D3. INSTANT 에는 횟수 제한이 있다.
@@ -26,7 +25,8 @@ public final class InstantLab {
         int n = 0;
         String err = null;
         long t0 = System.nanoTime();
-        try (Connection c = Box.connect(); Statement s = c.createStatement()) {
+        try (Connection c = Box.connect();
+                Statement s = c.createStatement()) {
             while (n < 200) {
                 String col = "c" + n;
                 try {
@@ -43,8 +43,9 @@ public final class InstantLab {
                 }
             }
         }
-        System.out.printf("  INSTANT 를 %d번 했다(추가 · 삭제 번갈아, %.2f초). TOTAL_ROW_VERSIONS = %d%n", n,
-                (System.nanoTime() - t0) / 1e9, versions());
+        System.out.printf(
+                "  INSTANT 를 %d번 했다(추가 · 삭제 번갈아, %.2f초). TOTAL_ROW_VERSIONS = %d%n",
+                n, (System.nanoTime() - t0) / 1e9, versions());
         System.out.println("  다음 INSTANT: " + err);
         System.out.println();
         System.out.println("  이제 ALGORITHM 을 적지 않고 같은 열 추가를 건다. 읽기 100 + 쓰기 50 회/초 부하 중.");
@@ -58,11 +59,13 @@ public final class InstantLab {
             });
             load.run(300_000, 60_000);
             Load.Stat in = load.stat(e.startMs, Math.max(e.endMs, e.startMs + 1));
-            System.out.printf("  결과: %s · 걸린 시간 %.2f초 · 뒤의 TOTAL_ROW_VERSIONS = %d%n", e.result, e.tookSec(),
-                    versions());
-            System.out.printf("  ALTER 동안 쓰기 최대 %s · 읽기 최대 %s · 실패 %s%n",
+            System.out.printf(
+                    "  결과: %s · 걸린 시간 %.2f초 · 뒤의 TOTAL_ROW_VERSIONS = %d%n", e.result, e.tookSec(), versions());
+            System.out.printf(
+                    "  ALTER 동안 쓰기 최대 %s · 읽기 최대 %s · 실패 %s%n",
                     in.writes.count() == 0 ? "-" : Lat.ms(in.writes.max()),
-                    in.reads.count() == 0 ? "-" : Lat.ms(in.reads.max()), in.errs);
+                    in.reads.count() == 0 ? "-" : Lat.ms(in.reads.max()),
+                    in.errs);
             System.out.println("  " + load.sendCheck());
         }
         System.out.println();
@@ -74,7 +77,7 @@ public final class InstantLab {
     }
 
     static long versions() {
-        return Box.longValue("SELECT total_row_versions FROM information_schema.innodb_tables "
-                + "WHERE name = 'ddllab/orders'");
+        return Box.longValue(
+                "SELECT total_row_versions FROM information_schema.innodb_tables " + "WHERE name = 'ddllab/orders'");
     }
 }

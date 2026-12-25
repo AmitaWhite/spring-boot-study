@@ -1,18 +1,17 @@
 package com.example.demo.notes.ddl.sc;
 
-import java.sql.Connection;
-import java.sql.Statement;
-import java.util.List;
-import java.util.Set;
-import java.util.concurrent.CountDownLatch;
-import java.util.function.Consumer;
-
 import com.example.demo.notes.ddl.common.Box;
 import com.example.demo.notes.ddl.common.Lat;
 import com.example.demo.notes.ddl.common.Load;
 import com.example.demo.notes.ddl.common.Opt;
 import com.example.demo.notes.ddl.common.Text;
 import com.zaxxer.hikari.HikariDataSource;
+import java.sql.Connection;
+import java.sql.Statement;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.function.Consumer;
 
 /**
  * D1. 메타데이터 락(MDL) 대기열 — "0.06초짜리 ALTER 가 서비스를 세운다".
@@ -44,8 +43,14 @@ public final class MdlLab {
         Box.seed(rows);
         String alter = "ALTER TABLE orders ADD COLUMN note VARCHAR(20) NULL";
         String[] names = {
-            "", "ALTER 만", "긴 트랜잭션만", "긴 트랜잭션 + ALTER", "긴 트랜잭션 + ALTER (lock_wait_timeout 3초)",
-            "긴 트랜잭션 + ALTER (3초 타임아웃, 5초마다 다시)", "INPLACE 재구성 도중 긴 트랜잭션 시작" };
+            "",
+            "ALTER 만",
+            "긴 트랜잭션만",
+            "긴 트랜잭션 + ALTER",
+            "긴 트랜잭션 + ALTER (lock_wait_timeout 3초)",
+            "긴 트랜잭션 + ALTER (3초 타임아웃, 5초마다 다시)",
+            "INPLACE 재구성 도중 긴 트랜잭션 시작"
+        };
         StringBuilder summary = new StringBuilder();
         for (int k = 1; k <= 6; k++) {
             if (!only.contains(String.valueOf(k))) {
@@ -80,8 +85,12 @@ public final class MdlLab {
                 }
                 load.run(40_000, 60_000);
                 for (Load.Event e : load.events) {
-                    System.out.printf("  %-6s %s → %s초 %s%n", (e.atMs / 1000) + "초", e.name,
-                            e.endMs < 0 ? "?" : String.format("%.2f", e.endMs / 1000.0), e.result);
+                    System.out.printf(
+                            "  %-6s %s → %s초 %s%n",
+                            (e.atMs / 1000) + "초",
+                            e.name,
+                            e.endMs < 0 ? "?" : String.format("%.2f", e.endMs / 1000.0),
+                            e.result);
                 }
                 long mFrom = ddl != null ? ddl.atMs : txFrom;
                 long mTo = ddl != null && ddl.endMs > 0 ? Math.max(ddl.endMs, mFrom + 1) : 30_000;
@@ -91,35 +100,48 @@ public final class MdlLab {
                 load.timeline(2000, 42_000, mFrom, mTo);
                 Load.Stat all = load.stat(0, 40_000);
                 Load.Stat in = load.stat(mFrom, Math.max(mTo, mFrom + 1000));
-                System.out.printf("  전체 %d 요청: 성공 %s · p99 %s · 최대 %s · 동시 최대 %d · 실패 %s · 미완료 %d%n",
-                        all.count(), all.okPct(), Lat.ms(all.all.pct(99)), Lat.ms(all.all.max()), load.maxInFlight.get(),
-                        all.errs, load.incomplete);
+                System.out.printf(
+                        "  전체 %d 요청: 성공 %s · p99 %s · 최대 %s · 동시 최대 %d · 실패 %s · 미완료 %d%n",
+                        all.count(),
+                        all.okPct(),
+                        Lat.ms(all.all.pct(99)),
+                        Lat.ms(all.all.max()),
+                        load.maxInFlight.get(),
+                        all.errs,
+                        load.incomplete);
                 System.out.println("  " + load.sendCheck());
                 summary.append(Text.pad(k + ". " + names[k], 50))
                         .append(Text.rpad(Lat.ms(all.all.pct(99)), 10))
                         .append(Text.rpad(Lat.ms(all.all.max()), 10))
                         .append(Text.rpad(String.valueOf(load.mdlMax(0, 45_000)), 6))
                         .append(Text.rpad(ddl == null ? "-" : String.format("%.2f초", ddl.tookSec()), 10))
-                        .append("  ").append(ddl == null ? "" : ddl.result).append('\n');
+                        .append("  ")
+                        .append(ddl == null ? "" : ddl.result)
+                        .append('\n');
                 tx.close();
             }
             System.out.println();
         }
         System.out.println("### 요약");
-        System.out.println(Text.pad("조건", 50) + Text.rpad("p99", 10) + Text.rpad("최대", 10) + Text.rpad("MDL", 6)
+        System.out.println(Text.pad("조건", 50)
+                + Text.rpad("p99", 10)
+                + Text.rpad("최대", 10)
+                + Text.rpad("MDL", 6)
                 + Text.rpad("ALTER", 10));
         System.out.print(summary);
     }
 
     static void warm(HikariDataSource ds) throws Exception {
-        try (Connection c = ds.getConnection(); Statement s = c.createStatement()) {
+        try (Connection c = ds.getConnection();
+                Statement s = c.createStatement()) {
             s.executeQuery("SELECT COUNT(*) FROM orders WHERE id < 1000").close();
         }
     }
 
     /** sec > 0 이면 그 세션의 lock_wait_timeout 을 sec 초로. */
     static String ddl(String sql, int sec) throws Exception {
-        try (Connection c = Box.connect(); Statement s = c.createStatement()) {
+        try (Connection c = Box.connect();
+                Statement s = c.createStatement()) {
             if (sec > 0) {
                 s.execute("SET SESSION lock_wait_timeout = " + sec);
             }
@@ -147,19 +169,30 @@ public final class MdlLab {
     static String diagnose() throws Exception {
         try (Connection c = Box.connect()) {
             System.out.println("    -- 15초: performance_schema.metadata_locks (orders, 종류 · 상태별 수)");
-            print(c, "SELECT lock_type, lock_status, COUNT(*) AS n FROM performance_schema.metadata_locks "
-                    + "WHERE object_schema = 'ddllab' AND object_name = 'orders' GROUP BY lock_type, lock_status "
-                    + "ORDER BY lock_status, lock_type", s -> System.out.println("    " + s));
+            print(
+                    c,
+                    "SELECT lock_type, lock_status, COUNT(*) AS n FROM performance_schema.metadata_locks "
+                            + "WHERE object_schema = 'ddllab' AND object_name = 'orders' GROUP BY lock_type, lock_status "
+                            + "ORDER BY lock_status, lock_type",
+                    s -> System.out.println("    " + s));
             System.out.println("    -- 15초: processlist 상태별 수");
-            print(c, "SELECT state, command, COUNT(*) AS n FROM information_schema.processlist "
-                    + "WHERE db = 'ddllab' GROUP BY state, command ORDER BY n DESC", s -> System.out.println("    " + s));
+            print(
+                    c,
+                    "SELECT state, command, COUNT(*) AS n FROM information_schema.processlist "
+                            + "WHERE db = 'ddllab' GROUP BY state, command ORDER BY n DESC",
+                    s -> System.out.println("    " + s));
             System.out.println("    -- 15초: sys.schema_table_lock_waits (첫 줄)");
-            print(c, "SELECT waiting_pid, LEFT(waiting_query, 40) AS waiting_query, waiting_lock_type, blocking_pid, "
-                    + "blocking_lock_type, sql_kill_blocking_connection FROM sys.schema_table_lock_waits "
-                    + "WHERE waiting_query LIKE 'ALTER%' AND blocking_pid <> waiting_pid LIMIT 1", s -> System.out.println("    " + s));
+            print(
+                    c,
+                    "SELECT waiting_pid, LEFT(waiting_query, 40) AS waiting_query, waiting_lock_type, blocking_pid, "
+                            + "blocking_lock_type, sql_kill_blocking_connection FROM sys.schema_table_lock_waits "
+                            + "WHERE waiting_query LIKE 'ALTER%' AND blocking_pid <> waiting_pid LIMIT 1",
+                    s -> System.out.println("    " + s));
             System.out.println("    -- 15초: information_schema.innodb_trx (5초 넘은 트랜잭션)");
-            print(c, "SELECT trx_mysql_thread_id, trx_state, TIMESTAMPDIFF(SECOND, trx_started, NOW()) AS sec, "
-                    + "trx_query FROM information_schema.innodb_trx WHERE trx_started < NOW() - INTERVAL 5 SECOND",
+            print(
+                    c,
+                    "SELECT trx_mysql_thread_id, trx_state, TIMESTAMPDIFF(SECOND, trx_started, NOW()) AS sec, "
+                            + "trx_query FROM information_schema.innodb_trx WHERE trx_started < NOW() - INTERVAL 5 SECOND",
                     s -> System.out.println("    " + s));
         }
         return "출력함";

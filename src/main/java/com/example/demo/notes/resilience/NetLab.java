@@ -7,7 +7,6 @@ import com.example.demo.notes.resilience.lab.KeepAliveLab;
 import com.example.demo.notes.resilience.lab.PoolLab;
 import com.example.demo.notes.resilience.lab.RetryLab;
 import com.example.demo.notes.resilience.lab.TimeoutLab;
-
 import java.util.Arrays;
 import java.util.List;
 
@@ -25,8 +24,7 @@ import java.util.List;
  */
 public final class NetLab {
 
-    private NetLab() {
-    }
+    private NetLab() {}
 
     public static void main(String[] args) throws Exception {
         String scenario = "defaults";

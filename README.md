@@ -171,6 +171,15 @@ JAVA_HOME=$(/usr/libexec/java_home -v 17) ./gradlew bootRun
 ./gradlew bootRun --args='--server.port=8081'
 ```
 
+### 코드 포맷
+
+Java 코드는 레포 전체가 한 규칙(Palantir Java Format, 4칸 공백 · 120자)을 따른다. 설정은 [gradle/format.gradle](gradle/format.gradle) 한 곳이고, 레포 루트와 `book-practice`가 함께 쓴다.
+
+- **컴파일할 때 자동으로** 포맷된다. `build` · `bootRun` · `test` · 노트의 `*Lab`이 모두 컴파일을 거치므로 따로 할 일이 없다.
+- 바로 포맷하고 싶으면 `./gradlew format`(= `spotlessApply`), 검사만 하려면 `./gradlew spotlessCheck`.
+- GitHub에 올리면 CI([.github/workflows/format.yml](.github/workflows/format.yml))가 검사만 한다. 실패하면 `./gradlew format` 후 커밋한다.
+- IntelliJ에서 저장할 때도 맞추려면 플러그인 *palantir-java-format*을 켠다(없어도 컴파일 때 맞춰진다).
+
 ---
 
 ## 엔드포인트

@@ -1,12 +1,11 @@
 package com.example.demo.notes.tx.lab;
 
+import com.example.demo.notes.tx.domain.AuditLog;
+import com.example.demo.notes.tx.domain.AuditLogRepository;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
-
-import com.example.demo.notes.tx.domain.AuditLog;
-import com.example.demo.notes.tx.domain.AuditLogRepository;
 
 /** 전파(propagation) 실험의 "안쪽" 메서드들. 반드시 다른 빈이어야 프록시를 거친다. */
 @Service
@@ -31,8 +30,7 @@ public class AuditService {
     public void requiresNew(String message) {
         logs.save(new AuditLog(message));
         logs.flush();
-        System.out.printf("    [안쪽] 트랜잭션=%s, 사용 중 커넥션=%d%n",
-                TxNames.current(), pool.active());
+        System.out.printf("    [안쪽] 트랜잭션=%s, 사용 중 커넥션=%d%n", TxNames.current(), pool.active());
     }
 
     /** 위와 같지만 출력 없이 — 커넥션 풀 실험에서 수십 번 불린다. */

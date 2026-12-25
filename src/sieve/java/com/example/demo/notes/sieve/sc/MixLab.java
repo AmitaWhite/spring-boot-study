@@ -1,14 +1,13 @@
 package com.example.demo.notes.sieve.sc;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Map;
-import java.util.TreeMap;
-
 import com.example.demo.notes.sieve.common.Opt;
 import com.example.demo.notes.sieve.common.Text;
 import com.example.demo.notes.sieve.pol.Policy;
 import com.example.demo.notes.sieve.work.Work;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 
 /**
  * M1 ~ M3: Zipf(1.0) 에 다른 모양을 섞었을 때. 크기 1% · 10%, seed 3개 중앙값.
@@ -23,8 +22,7 @@ import com.example.demo.notes.sieve.work.Work;
  */
 public final class MixLab {
 
-    private MixLab() {
-    }
+    private MixLab() {}
 
     public static void run(Opt o) {
         int n = o.i("keys", 1_000_000);
@@ -37,8 +35,9 @@ public final class MixLab {
         double s = 1.0;
 
         if (part.equals("all") || part.equals("onehit")) {
-            System.out.printf("## M1 새 키 섞기 — Zipf %.1f, 키 %,d개, 요청 %,d번(앞 %,d번 버림), "
-                    + "다시 오는 키 요청의 미스 비율 %%, seed %d개 중앙값%n", s, n, reqs, warm, seeds);
+            System.out.printf(
+                    "## M1 새 키 섞기 — Zipf %.1f, 키 %,d개, 요청 %,d번(앞 %,d번 버림), " + "다시 오는 키 요청의 미스 비율 %%, seed %d개 중앙값%n",
+                    s, n, reqs, warm, seeds);
             String[] fracs = o.str("fracs", "0,0.2,0.4").split(",");
             Map<String, List<Double>> res = new TreeMap<>();
             for (String fStr : fracs) {
@@ -57,17 +56,17 @@ public final class MixLab {
             double se = o.d("scanevery", 20);
             double sl = o.d("scanlen", 2);
             boolean old = o.str("scanmode", "fresh").equals("old");
-            System.out.printf("## M2 한 번 훑기 — Zipf %.1f, Zipf 요청 (%s×크기)번마다 %s (%s×크기)개, "
-                    + "Zipf 요청의 미스 비율 %%, seed %d개 중앙값%n", s, Text.num(se), old ? "기존 키를 이어서" : "처음 보는 키",
-                    Text.num(sl), seeds);
+            System.out.printf(
+                    "## M2 한 번 훑기 — Zipf %.1f, Zipf 요청 (%s×크기)번마다 %s (%s×크기)개, " + "Zipf 요청의 미스 비율 %%, seed %d개 중앙값%n",
+                    s, Text.num(se), old ? "기존 키를 이어서" : "처음 보는 키", Text.num(sl), seeds);
             Map<String, List<Double>> res = new TreeMap<>();
-            String[] modes = { "없음", "있음" };
+            String[] modes = {"없음", "있음"};
             for (int seed = 1; seed <= seeds; seed++) {
                 for (String sz : sizes) {
                     int cap = cap(n, sz);
                     boolean[] mark = new boolean[reqs];
-                    int[] st = Work.scan(n, s, reqs, (int) Math.round(se * cap), (int) Math.round(sl * cap), seed, mark,
-                            old);
+                    int[] st = Work.scan(
+                            n, s, reqs, (int) Math.round(se * cap), (int) Math.round(sl * cap), seed, mark, old);
                     int[] base = Work.zipf(n, s, reqs, seed);
                     runAll(pols, res, "없음|" + sz, base, cap, warm, null);
                     runAll(pols, res, "있음|" + sz, st, cap, warm, mark);
@@ -83,7 +82,8 @@ public final class MixLab {
             if (ls > 0) {
                 System.out.printf("(고리는 %,d번째 요청부터 섞는다)%n", ls);
             }
-            System.out.printf("## M3 되풀이 고리 — Zipf %.1f %.0f%% + 키 (%s×크기)개를 차례로 도는 요청 %.0f%%, ",
+            System.out.printf(
+                    "## M3 되풀이 고리 — Zipf %.1f %.0f%% + 키 (%s×크기)개를 차례로 도는 요청 %.0f%%, ",
                     s, 100 * (1 - lf), Text.num(lx), 100 * lf);
             System.out.printf("미스 비율 %%, seed %d개 중앙값%n", seeds);
             Map<String, List<Double>> res = new TreeMap<>();
@@ -114,8 +114,10 @@ public final class MixLab {
                             }
                         }
                         synchronized (res) {
-                            res.computeIfAbsent("고리|" + sz + "|" + p, k -> new ArrayList<>()).add(100.0 * lm / ln);
-                            res.computeIfAbsent("Zipf|" + sz + "|" + p, k -> new ArrayList<>()).add(100.0 * zm / zn);
+                            res.computeIfAbsent("고리|" + sz + "|" + p, k -> new ArrayList<>())
+                                    .add(100.0 * lm / ln);
+                            res.computeIfAbsent("Zipf|" + sz + "|" + p, k -> new ArrayList<>())
+                                    .add(100.0 * zm / zn);
                             res.computeIfAbsent("전체|" + sz + "|" + p, k -> new ArrayList<>())
                                     .add(100.0 * (lm + zm) / (ln + zn));
                         }
@@ -123,7 +125,7 @@ public final class MixLab {
                     System.err.printf("  loop seed=%d 크기=%s%% 끝%n", seed, sz);
                 }
             }
-            table(pols, res, new String[] { "고리", "Zipf", "전체" }, sizes, "요청");
+            table(pols, res, new String[] {"고리", "Zipf", "전체"}, sizes, "요청");
         }
     }
 
@@ -131,8 +133,8 @@ public final class MixLab {
         return Math.max(1, (int) Math.round(n * Double.parseDouble(sz) / 100.0));
     }
 
-    static void runAll(List<String> pols, Map<String, List<Double>> res, String tag, int[] st, int cap, int warm,
-            boolean[] skip) {
+    static void runAll(
+            List<String> pols, Map<String, List<Double>> res, String tag, int[] st, int cap, int warm, boolean[] skip) {
         pols.parallelStream().forEach(p -> {
             double m = Sim.missPct(Sim.make(p, cap, st), st, warm, skip);
             synchronized (res) {

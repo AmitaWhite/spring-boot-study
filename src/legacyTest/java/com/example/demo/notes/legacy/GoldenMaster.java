@@ -21,13 +21,19 @@ public final class GoldenMaster {
 
     /** 주문 한 건과 그날의 날짜. 등급은 고객 번호로 정한다(번호 % 3: 0 BASIC · 1 GOLD · 2 VIP). */
     public record Case(int no, Order order, LocalDate day) {
-        public Grade grade() { return gradeOf(order.customerId()); }
+        public Grade grade() {
+            return gradeOf(order.customerId());
+        }
 
         /** 예: "#121 VIP 일 900×2 4900 900 9900 쿠폰 50000" (수량 1은 생략) */
         public String describe() {
             StringBuilder sb = new StringBuilder();
-            sb.append('#').append(no).append(' ').append(grade()).append(' ')
-              .append(day.getDayOfWeek().getDisplayName(TextStyle.SHORT, Locale.KOREAN));
+            sb.append('#')
+                    .append(no)
+                    .append(' ')
+                    .append(grade())
+                    .append(' ')
+                    .append(day.getDayOfWeek().getDisplayName(TextStyle.SHORT, Locale.KOREAN));
             for (Line l : order.lines()) {
                 sb.append(' ').append(l.unitPrice());
                 if (l.qty() > 1) sb.append('×').append(l.qty());

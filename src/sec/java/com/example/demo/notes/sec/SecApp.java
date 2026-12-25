@@ -34,13 +34,19 @@ public class SecApp {
                 Executors.newFixedThreadPool(1, r -> new Thread(r, "work-wrapped")));
 
         @GetMapping("/hello")
-        String hello() { return "hello " + who(); }
+        String hello() {
+            return "hello " + who();
+        }
 
         @GetMapping("/admin/users")
-        String adminUsers() { return "admin users for " + who(); }
+        String adminUsers() {
+            return "admin users for " + who();
+        }
 
         @GetMapping("/admin")
-        String admin() { return "admin page for " + who(); }
+        String admin() {
+            return "admin page for " + who();
+        }
 
         @GetMapping("/cached")
         org.springframework.http.ResponseEntity<String> cached() {
@@ -50,13 +56,19 @@ public class SecApp {
         }
 
         @GetMapping("/public")
-        String pub() { return "public (" + who() + ")"; }
+        String pub() {
+            return "public (" + who() + ")";
+        }
 
         @PostMapping("/orders")
-        String order() { return "order saved by " + who(); }
+        String order() {
+            return "order saved by " + who();
+        }
 
         @GetMapping("/csrf")
-        String csrf(CsrfToken token) { return token.getHeaderName() + "=" + token.getToken(); }
+        String csrf(CsrfToken token) {
+            return token.getHeaderName() + "=" + token.getToken();
+        }
 
         @GetMapping("/me/async")
         String async(@RequestParam(defaultValue = "plain") String mode) throws Exception {
@@ -71,7 +83,9 @@ public class SecApp {
         }
     }
 
-    static String here() { return Thread.currentThread().getName().replaceAll("ForkJoinPool.commonPool-", "") + "=" + who(); }
+    static String here() {
+        return Thread.currentThread().getName().replaceAll("ForkJoinPool.commonPool-", "") + "=" + who();
+    }
 
     static String who() {
         Authentication a = SecurityContextHolder.getContext().getAuthentication();

@@ -18,16 +18,21 @@ import org.junit.jupiter.api.Test;
 class GoldenMasterTest {
 
     @AfterEach
-    void reset() { Seams.reset(); }
+    void reset() {
+        Seams.reset();
+    }
 
     @Test
     void 기록과_같다() throws IOException {
         List<String> master;
         try (InputStream in = getClass().getResourceAsStream("/golden/orders.txt")) {
-            master = new String(in.readAllBytes(), StandardCharsets.UTF_8).lines().toList();
+            master = new String(in.readAllBytes(), StandardCharsets.UTF_8)
+                    .lines()
+                    .toList();
         }
         List<GoldenMaster.Case> cases = GoldenMaster.cases(LegacyLab.SEED, LegacyLab.N);
-        if (master.size() != cases.size()) fail("기록은 " + master.size() + "줄, 주문은 " + cases.size() + "건 — 기록과 생성기가 어긋났다");
+        if (master.size() != cases.size())
+            fail("기록은 " + master.size() + "줄, 주문은 " + cases.size() + "건 — 기록과 생성기가 어긋났다");
         ToLongFunction<Order> impl = Refactors.current();
         List<String> diffs = new ArrayList<>();
         for (int i = 0; i < cases.size(); i++) {

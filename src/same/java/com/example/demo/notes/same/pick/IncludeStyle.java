@@ -8,8 +8,9 @@ import lombok.EqualsAndHashCode;
 public class IncludeStyle {
     @EqualsAndHashCode.Include
     private final String email;
+
     private final String nickname;
-    private final LocalDateTime lastLoginAt;   // 나중에 더함
+    private final LocalDateTime lastLoginAt; // 나중에 더함
 
     public IncludeStyle(String email, String nickname, LocalDateTime lastLoginAt) {
         this.email = email;

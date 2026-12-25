@@ -1,14 +1,12 @@
 package com.example.demo.notes.lifecycle;
 
+import com.example.demo.coffee.CoffeeRepository;
+import jakarta.annotation.PostConstruct;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
-
-import com.example.demo.coffee.CoffeeRepository;
-
-import jakarta.annotation.PostConstruct;
 
 /**
  * 초기화 훅 3종의 실행 시점 차이를 드러내는 빈.
@@ -41,8 +39,7 @@ public class StartupOrderRunner implements ApplicationRunner {
     @Override
     public void run(ApplicationArguments args) {
         long count = coffeeRepository.count();
-        System.out.println(TAG + " (B) ApplicationRunner — 웹 서버 기동 완료. "
-                + "DataLoader가 넣은 커피 = " + count + "건");
+        System.out.println(TAG + " (B) ApplicationRunner — 웹 서버 기동 완료. " + "DataLoader가 넣은 커피 = " + count + "건");
         System.out.println(TAG + "     전달된 실행 인자 = " + args.getSourceArgs().length + "개");
     }
 

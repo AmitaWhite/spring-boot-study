@@ -1,7 +1,9 @@
 package com.example.demo.notes.page.sc;
 
+import com.example.demo.notes.page.common.Box;
+import com.example.demo.notes.page.common.Q;
+import com.example.demo.notes.page.common.Text;
 import java.sql.Connection;
-import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -10,18 +12,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.example.demo.notes.page.common.Box;
-import com.example.demo.notes.page.common.Q;
-import com.example.demo.notes.page.common.Text;
-
 /**
  * 6절: 정렬 키가 유일하지 않으면 — 동률(같은 created_at)이 많은 키로만 정렬해 앞 1000행을 페이지로 넘긴다.
  * 모은 id 에서 중복 · 누락을 센다. 정답 집합은 (created_at DESC, id DESC) 상위 1000행이다.
  */
 public final class TieLab {
 
-    private TieLab() {
-    }
+    private TieLab() {}
 
     record Plan(String name, String where, String order) {
         String sql(int size, long offset) {
@@ -40,8 +37,18 @@ public final class TieLab {
         Plan allId = new Plan("전체, + id", "", "created_at DESC, id DESC");
         List<Plan> plans = List.of(one, two, twoId, all, allId);
         // (계획, size) 쌍. 인덱스 순서로 못 읽는 계획은 페이지마다 90만 ~ 100만 행을 정렬해서 느리므로 경우를 줄였다
-        Object[][] cases = {{one, 10}, {one, 20}, {one, 50}, {two, 10}, {two, 20}, {two, 50}, {twoId, 20},
-                {all, 20}, {all, 25}, {allId, 25}};
+        Object[][] cases = {
+            {one, 10},
+            {one, 20},
+            {one, 50},
+            {two, 10},
+            {two, 20},
+            {two, 50},
+            {twoId, 20},
+            {all, 20},
+            {all, 25},
+            {allId, 25}
+        };
         try (Connection c = Box.connect()) {
             System.out.println();
             System.out.println("## 쿼리 꼴: SELECT * FROM posts [WHERE …] ORDER BY … LIMIT size OFFSET k");
@@ -70,13 +77,18 @@ public final class TieLab {
                 }
                 Set<Long> distinct = new HashSet<>(got);
                 long dup = got.size() - distinct.size();
-                long missing = truth.stream().filter(id -> !distinct.contains(id)).count();
-                String ex = pagesOf.entrySet().stream().filter(e -> e.getValue().size() > 1).findFirst()
-                        .map(e -> "id " + e.getKey() + " → " + e.getValue() + "페이지").orElse("");
+                long missing =
+                        truth.stream().filter(id -> !distinct.contains(id)).count();
+                String ex = pagesOf.entrySet().stream()
+                        .filter(e -> e.getValue().size() > 1)
+                        .findFirst()
+                        .map(e -> "id " + e.getKey() + " → " + e.getValue() + "페이지")
+                        .orElse("");
                 System.out.println(Text.l(p.name, 28) + Text.l(size, 6) + Text.l(dup, 6) + Text.l(missing, 6) + ex);
             }
             for (Plan p : List.of(one, two, all)) {
-                String q = "SELECT created_at FROM posts " + p.where + "ORDER BY created_at DESC, id DESC LIMIT 1 OFFSET ";
+                String q =
+                        "SELECT created_at FROM posts " + p.where + "ORDER BY created_at DESC, id DESC LIMIT 1 OFFSET ";
                 String[] edge = Q.row(c, "SELECT (" + q + "999) = (" + q + "1000)");
                 System.out.println("(" + p.name.replace(", created_at 만", "") + ": 1000번째와 1001번째 행의 created_at 이 "
                         + ("1".equals(edge[0]) ? "같다" : "다르다") + ")");
@@ -116,11 +128,13 @@ public final class TieLab {
             Q.exec(c, "SET optimizer_trace = 'enabled=on'");
             for (int[] ol : new int[][] {{20, 20}, {80, 20}, {100, 20}, {180, 20}, {980, 20}}) {
                 Q.run(c, two.sql(ol[1], ol[0]));
-                String[] t = Q.row(c, "SELECT JSON_EXTRACT(trace, '$**.filesort_priority_queue_optimization.chosen'), "
-                        + "JSON_UNQUOTE(JSON_EXTRACT(trace, '$**.filesort_summary.sort_algorithm')), "
-                        + "JSON_EXTRACT(trace, '$**.filesort_summary.num_initial_chunks_spilled_to_disk'), "
-                        + "JSON_EXTRACT(trace, '$**.filesort_summary.max_rows_per_buffer') "
-                        + "FROM information_schema.OPTIMIZER_TRACE");
+                String[] t = Q.row(
+                        c,
+                        "SELECT JSON_EXTRACT(trace, '$**.filesort_priority_queue_optimization.chosen'), "
+                                + "JSON_UNQUOTE(JSON_EXTRACT(trace, '$**.filesort_summary.sort_algorithm')), "
+                                + "JSON_EXTRACT(trace, '$**.filesort_summary.num_initial_chunks_spilled_to_disk'), "
+                                + "JSON_EXTRACT(trace, '$**.filesort_summary.max_rows_per_buffer') "
+                                + "FROM information_schema.OPTIMIZER_TRACE");
                 String chosen = t[0] != null && t[0].contains("true") ? "골랐다" : "안 골랐다";
                 System.out.println(Text.l(ol[0] + ol[1], 14) + Text.l(chosen, 14) + t[1].replaceAll("[\\[\\]\"]", "")
                         + ", 디스크 조각 " + t[2].replaceAll("[\\[\\]]", "") + ", 버퍼에 든 행 "

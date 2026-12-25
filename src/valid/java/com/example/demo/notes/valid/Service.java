@@ -11,11 +11,9 @@ import org.springframework.validation.annotation.Validated;
  */
 public final class Service {
 
-    private Service() {
-    }
+    private Service() {}
 
-    public record JoinReq(@NotBlank String email) {
-    }
+    public record JoinReq(@NotBlank String email) {}
 
     // ---- Hibernate Validator 를 직접 부를 때(메서드 검증) ----
 
@@ -26,8 +24,7 @@ public final class Service {
 
     public static class OnlyIfaceImpl implements OnlyIface {
         @Override
-        public void join(JoinReq r) {
-        }
+        public void join(JoinReq r) {}
     }
 
     /** 구현에만 @Valid */
@@ -37,8 +34,7 @@ public final class Service {
 
     public static class OnlyImpl implements OnlyImplApi {
         @Override
-        public void join(@Valid JoinReq r) {
-        }
+        public void join(@Valid JoinReq r) {}
     }
 
     /** 둘 다 @NotNull */
@@ -48,8 +44,7 @@ public final class Service {
 
     public static class Both implements BothApi {
         @Override
-        public void find(@NotNull Long id) {
-        }
+        public void find(@NotNull Long id) {}
     }
 
     // ---- Spring 의 @Validated 빈 ----

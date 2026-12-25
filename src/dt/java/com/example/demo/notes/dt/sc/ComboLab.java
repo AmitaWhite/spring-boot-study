@@ -1,5 +1,8 @@
 package com.example.demo.notes.dt.sc;
 
+import com.example.demo.notes.dt.common.Box;
+import com.example.demo.notes.dt.common.Reps;
+import com.example.demo.notes.dt.common.Text;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -11,10 +14,6 @@ import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.TimeZone;
-
-import com.example.demo.notes.dt.common.Box;
-import com.example.demo.notes.dt.common.Reps;
-import com.example.demo.notes.dt.common.Text;
 
 /**
  * 4-2 · 4-3절: 드라이버 설정 조합 여섯에서 "9시간 밀림"이 어디서 생기나.
@@ -28,8 +27,7 @@ public final class ComboLab {
     static final Instant X = Instant.parse("2026-12-24T01:00:00Z");
     static final LocalDateTime WALL = LocalDateTime.of(2026, 12, 24, 10, 0);
 
-    record Combo(String id, String url) {
-    }
+    record Combo(String id, String url) {}
 
     static final List<Combo> COMBOS = List.of(
             new Combo("A", ""),
@@ -39,8 +37,7 @@ public final class ComboLab {
             new Combo("E", "forceConnectionTimeZoneToSession=true"),
             new Combo("F", "serverTimezone=UTC&preserveInstants=false"));
 
-    private ComboLab() {
-    }
+    private ComboLab() {}
 
     /** server: null 이면 서버 기본값(SYSTEM = UTC). "+09:00" 이면 실험 동안 SET GLOBAL time_zone 으로 바꾸고, 끝나면 처음 값으로 */
     public static void run(int reps, String server) {
@@ -98,8 +95,9 @@ public final class ComboLab {
         StringBuilder ldtDt = new StringBuilder("LDT→DT ");
         List<String> sets = new java.util.ArrayList<>();
         for (Combo combo : COMBOS) {
-            Box.exec("DROP TABLE IF EXISTS cmb", "CREATE TABLE cmb (kind VARCHAR(10) PRIMARY KEY, "
-                    + "dt DATETIME NULL, ts TIMESTAMP NULL)");
+            Box.exec(
+                    "DROP TABLE IF EXISTS cmb",
+                    "CREATE TABLE cmb (kind VARCHAR(10) PRIMARY KEY, " + "dt DATETIME NULL, ts TIMESTAMP NULL)");
             TimeZone.setDefault(TimeZone.getTimeZone(ZoneId.of("Asia/Seoul")));
             String session;
             long tsSeoul;
@@ -130,7 +128,8 @@ public final class ComboLab {
             long tsServer;
             long ldtServer;
             String dtValue;
-            try (Connection o = Box.connect(); Statement s = o.createStatement()) {
+            try (Connection o = Box.connect();
+                    Statement s = o.createStatement()) {
                 s.execute("SET time_zone = '+00:00'");
                 try (ResultSet rs = s.executeQuery("SELECT kind, UNIX_TIMESTAMP(ts) - " + X.getEpochSecond()
                         + ", DATE_FORMAT(dt, '%H:%i') FROM cmb ORDER BY kind DESC")) {
@@ -149,9 +148,15 @@ public final class ComboLab {
                 tsUtc = read(c, "ts");
                 dtUtc = read(c, "dt");
             }
-            out.add(Text.l("(" + combo.id + ")", 5) + Text.l(session, 12) + Text.l(h(tsServer), 9)
-                    + Text.l(h(tsSeoul), 10) + Text.l(h(tsUtc), 9) + Text.l(dtValue, 7) + Text.l(h(dtSeoul), 10)
-                    + Text.l(h(dtUtc), 9) + h(ldtServer));
+            out.add(Text.l("(" + combo.id + ")", 5)
+                    + Text.l(session, 12)
+                    + Text.l(h(tsServer), 9)
+                    + Text.l(h(tsSeoul), 10)
+                    + Text.l(h(tsUtc), 9)
+                    + Text.l(dtValue, 7)
+                    + Text.l(h(dtSeoul), 10)
+                    + Text.l(h(dtUtc), 9)
+                    + h(ldtServer));
         }
         out.add(ldtDt.toString());
         out.add("");
@@ -174,7 +179,8 @@ public final class ComboLab {
     }
 
     static String str(Connection c, String sql) throws SQLException {
-        try (Statement s = c.createStatement(); ResultSet rs = s.executeQuery(sql)) {
+        try (Statement s = c.createStatement();
+                ResultSet rs = s.executeQuery(sql)) {
             return rs.next() ? rs.getString(1) : null;
         }
     }

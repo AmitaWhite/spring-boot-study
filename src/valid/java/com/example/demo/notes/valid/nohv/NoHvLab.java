@@ -27,11 +27,9 @@ public final class NoHvLab {
 
     @SpringBootConfiguration
     @EnableAutoConfiguration
-    public static class App {
-    }
+    public static class App {}
 
-    public record JoinReq(@NotBlank String email) {
-    }
+    public record JoinReq(@NotBlank String email) {}
 
     @RestController
     public static class Api {
@@ -45,13 +43,15 @@ public final class NoHvLab {
         Locale.setDefault(Locale.ENGLISH);
         System.out.println("## 실행 클래스패스에 hibernate-validator 가 없는 앱");
         System.out.println("  HibernateValidator 클래스가 있나: "
-                + (NoHvLab.class.getClassLoader().getResource("org/hibernate/validator/HibernateValidator.class") != null));
+                + (NoHvLab.class.getClassLoader().getResource("org/hibernate/validator/HibernateValidator.class")
+                        != null));
         System.out.println("  jakarta.validation.Valid 클래스가 있나: "
                 + (NoHvLab.class.getClassLoader().getResource("jakarta/validation/Valid.class") != null));
         try (ConfigurableApplicationContext ctx = new SpringApplicationBuilder(App.class, Api.class)
                 .web(WebApplicationType.SERVLET)
                 .logStartupInfo(false)
-                .properties("logging.level.root=WARN",
+                .properties(
+                        "logging.level.root=WARN",
                         "logging.pattern.console=%-5level [%logger{0}] %msg%nopex%n",
                         "spring.main.banner-mode=off",
                         "server.address=127.0.0.1",
@@ -63,11 +63,14 @@ public final class NoHvLab {
             System.out.println("  앱 시작: 성공 · mvcValidator 빈: "
                     + ctx.getBean("mvcValidator").getClass().getSimpleName());
             System.out.println();
-            HttpResponse<String> res = HttpClient.newHttpClient().send(
-                    HttpRequest.newBuilder(URI.create("http://127.0.0.1:18340/join"))
-                            .header("Content-Type", "application/json")
-                            .POST(HttpRequest.BodyPublishers.ofString("{\"email\":\"\"}", StandardCharsets.UTF_8)).build(),
-                    HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            HttpResponse<String> res = HttpClient.newHttpClient()
+                    .send(
+                            HttpRequest.newBuilder(URI.create("http://127.0.0.1:18340/join"))
+                                    .header("Content-Type", "application/json")
+                                    .POST(HttpRequest.BodyPublishers.ofString(
+                                            "{\"email\":\"\"}", StandardCharsets.UTF_8))
+                                    .build(),
+                            HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
             System.out.println("POST /join  본문 {\"email\":\"\"}");
             System.out.println("  → " + res.statusCode());
             System.out.println("  본문: " + res.body());

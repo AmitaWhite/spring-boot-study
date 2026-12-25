@@ -16,13 +16,12 @@ import org.springframework.transaction.support.TransactionTemplate;
 /** zero — mapper 반환값은 언제 0 이 되나. 그리고 BATCH 실행기 */
 public final class ZeroLab {
 
-    private ZeroLab() {
-    }
+    private ZeroLab() {}
 
     public static void run(ApplicationContext ctx, String dbName) throws RuntimeException {
         Db db = ctx.getBean(Db.class);
         ZeroMapper m = ctx.getBean(ZeroMapper.class);
-        db.reset();   // coupon: WELCOME(used=0)
+        db.reset(); // coupon: WELCOME(used=0)
 
         System.out.println("## (1) 같은 mapper, 여러 상황의 반환값 (쿠폰 WELCOME 하나가 있다)");
         p("INSERT 새 코드 NEW", () -> m.insert("NEW"));
@@ -39,8 +38,8 @@ public final class ZeroLab {
             System.out.println("## (2) MySQL 같은 값 UPDATE — 드라이버 설정 useAffectedRows");
             for (String extra : new String[] {"", "?useAffectedRows=true"}) {
                 try (Connection c = DriverManager.getConnection(
-                        "jdbc:mysql://127.0.0.1:3309/fail" + extra, "root", "fail");
-                     Statement s = c.createStatement()) {
+                                "jdbc:mysql://127.0.0.1:3309/fail" + extra, "root", "fail");
+                        Statement s = c.createStatement()) {
                     int n = s.executeUpdate("UPDATE coupon SET used = 1 WHERE code = 'WELCOME'");
                     System.out.printf("   %-24s → %d%n", extra.isEmpty() ? "기본값" : extra, n);
                 } catch (Exception e) {
@@ -52,8 +51,7 @@ public final class ZeroLab {
         System.out.println();
         System.out.println("## (3) BATCH 실행기 — 상품 A, B, A 를 한 트랜잭션에서");
         db.reset();
-        SqlSessionTemplate batch = new SqlSessionTemplate(
-                ctx.getBean(SqlSessionFactory.class), ExecutorType.BATCH);
+        SqlSessionTemplate batch = new SqlSessionTemplate(ctx.getBean(SqlSessionFactory.class), ExecutorType.BATCH);
         ItemMapper bm = batch.getMapper(ItemMapper.class);
         TransactionTemplate tx = ctx.getBean(TransactionTemplate.class);
         try {
@@ -71,8 +69,7 @@ public final class ZeroLab {
             for (StackTraceElement el : e.getStackTrace()) {
                 String cls = el.getClassName();
                 if (cls.contains("mybatis") || cls.contains("transaction") || cls.contains("notes.fail")) {
-                    System.out.println("       " + cls.substring(cls.lastIndexOf('.') + 1)
-                            + "." + el.getMethodName());
+                    System.out.println("       " + cls.substring(cls.lastIndexOf('.') + 1) + "." + el.getMethodName());
                     if (++shown == 6) {
                         break;
                     }

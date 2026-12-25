@@ -1,11 +1,10 @@
 package com.example.demo.notes.tx.lab;
 
+import com.example.demo.notes.tx.domain.AuditLog;
+import com.example.demo.notes.tx.domain.AuditLogRepository;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-
-import com.example.demo.notes.tx.domain.AuditLog;
-import com.example.demo.notes.tx.domain.AuditLogRepository;
 
 /** 전파 실험의 "바깥" 메서드들. */
 @Service
@@ -51,8 +50,7 @@ public class PropagationLab {
     @Transactional
     public void auditThenOuterFails() {
         logs.save(new AuditLog("바깥: 주문 저장"));
-        System.out.printf("    [바깥] 트랜잭션=%s, 사용 중 커넥션=%d%n",
-                TxNames.current(), pool.active());
+        System.out.printf("    [바깥] 트랜잭션=%s, 사용 중 커넥션=%d%n", TxNames.current(), pool.active());
         inner.requiresNew("안쪽: 감사 로그(시도 기록)");
         throw new IllegalStateException("바깥에서 실패");
     }
@@ -64,7 +62,7 @@ public class PropagationLab {
     }
 
     private static boolean currentRollbackOnly() {
-        return org.springframework.transaction.interceptor.TransactionAspectSupport
-                .currentTransactionStatus().isRollbackOnly();
+        return org.springframework.transaction.interceptor.TransactionAspectSupport.currentTransactionStatus()
+                .isRollbackOnly();
     }
 }

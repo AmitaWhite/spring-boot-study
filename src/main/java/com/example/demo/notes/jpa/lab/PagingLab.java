@@ -4,21 +4,17 @@ import static com.example.demo.notes.jpa.lab.Out.line;
 import static com.example.demo.notes.jpa.lab.Out.lpad;
 import static com.example.demo.notes.jpa.lab.Out.pad;
 
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import com.example.demo.notes.jpa.domain.Customer;
+import com.example.demo.notes.jpa.domain.CustomerRepository;
 import java.util.List;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
-
 import org.springframework.context.annotation.Profile;
-import org.springframework.stereotype.Component;
-
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
-
-import com.example.demo.notes.jpa.domain.Customer;
-import com.example.demo.notes.jpa.domain.CustomerRepository;
-
-import ch.qos.logback.classic.spi.ILoggingEvent;
+import org.springframework.stereotype.Component;
 
 /**
  * paging — 컬렉션 fetch join 에 페이징을 걸면 Hibernate 는 SQL 에 limit 을 못 붙인다.
@@ -45,21 +41,32 @@ public class PagingLab {
         Supplier<int[]> fetchJoinPaging = () -> {
             List<Customer> page = lab.em
                     .createQuery("select c from Customer c join fetch c.orders order by c.id", Customer.class)
-                    .setFirstResult(0).setMaxResults(10).getResultList();
+                    .setFirstResult(0)
+                    .setMaxResults(10)
+                    .getResultList();
             return orders(page);
         };
         Supplier<int[]> batchFetch = () -> {
             lab.session().setFetchBatchSize(100);
-            List<Customer> page = lab.em.createQuery("select c from Customer c order by c.id", Customer.class)
-                    .setFirstResult(0).setMaxResults(10).getResultList();
+            List<Customer> page = lab.em
+                    .createQuery("select c from Customer c order by c.id", Customer.class)
+                    .setFirstResult(0)
+                    .setMaxResults(10)
+                    .getResultList();
             return orders(page);
         };
         Supplier<int[]> idsFirst = () -> {
-            List<Long> ids = lab.em.createQuery("select c.id from Customer c order by c.id", Long.class)
-                    .setFirstResult(0).setMaxResults(10).getResultList();
-            List<Customer> page = lab.em.createQuery(
-                    "select c from Customer c join fetch c.orders where c.id in :ids order by c.id", Customer.class)
-                    .setParameter("ids", ids).getResultList();
+            List<Long> ids = lab.em
+                    .createQuery("select c.id from Customer c order by c.id", Long.class)
+                    .setFirstResult(0)
+                    .setMaxResults(10)
+                    .getResultList();
+            List<Customer> page = lab.em
+                    .createQuery(
+                            "select c from Customer c join fetch c.orders where c.id in :ids order by c.id",
+                            Customer.class)
+                    .setParameter("ids", ids)
+                    .getResultList();
             return orders(page);
         };
 
@@ -119,7 +126,9 @@ public class PagingLab {
             Out.wrap(w.getFormattedMessage());
         }
         line("④ 에서 남긴 경고: " + graphWarnings.size() + "건"
-                + (graphWarnings.isEmpty() ? "" : " — " + graphWarnings.get(0).getFormattedMessage().split(":")[0]));
+                + (graphWarnings.isEmpty()
+                        ? ""
+                        : " — " + graphWarnings.get(0).getFormattedMessage().split(":")[0]));
     }
 
     private static int[] orders(List<Customer> page) {
@@ -127,12 +136,15 @@ public class PagingLab {
         for (Customer c : page) {
             n += c.getOrders().size();
         }
-        return new int[] { page.size(), n };
+        return new int[] {page.size(), n};
     }
 
     private void row(String label, LabSupport.Result<int[]> r) {
         int[] v = r.value();
-        line(pad(label, 30) + lpad(r.sql(), 5) + lpad(r.jdbc().rows(), 9) + lpad(v[0] + "/" + v[1], 10)
+        line(pad(label, 30)
+                + lpad(r.sql(), 5)
+                + lpad(r.jdbc().rows(), 9)
+                + lpad(v[0] + "/" + v[1], 10)
                 + lpad(Out.ms(r.ms()), 7));
     }
 

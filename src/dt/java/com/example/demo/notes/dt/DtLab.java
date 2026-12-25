@@ -1,12 +1,5 @@
 package com.example.demo.notes.dt;
 
-import java.time.ZonedDateTime;
-import java.time.format.DateTimeFormatter;
-import java.util.HashMap;
-import java.util.Map;
-import java.util.Set;
-import java.util.TimeZone;
-
 import com.example.demo.notes.dt.common.Box;
 import com.example.demo.notes.dt.sc.ChangeLab;
 import com.example.demo.notes.dt.sc.ColumnLab;
@@ -17,6 +10,12 @@ import com.example.demo.notes.dt.sc.JpaLab;
 import com.example.demo.notes.dt.sc.JsonLab;
 import com.example.demo.notes.dt.sc.NowLab;
 import com.example.demo.notes.dt.sc.TodayLab;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Set;
+import java.util.TimeZone;
 
 /**
  * docs/notes/datetime 의 실험 지휘자.
@@ -31,8 +30,7 @@ public final class DtLab {
 
     private static final Set<String> NEEDS_DB = Set.of("column", "driver", "combo", "jpa", "change", "today", "frac");
 
-    private DtLab() {
-    }
+    private DtLab() {}
 
     public static void main(String[] args) {
         Map<String, String> opt = new HashMap<>();
@@ -54,8 +52,8 @@ public final class DtLab {
         }
         System.out.println("# dtLab " + scenario + " · "
                 + ZonedDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss xxx")));
-        System.out.println("# JDK " + Runtime.version().feature() + " · JVM 기본 시간대 " + startTz
-                + " (user.timezone=" + System.getProperty("user.timezone") + ") · 반복 " + reps + "회");
+        System.out.println("# JDK " + Runtime.version().feature() + " · JVM 기본 시간대 " + startTz + " (user.timezone="
+                + System.getProperty("user.timezone") + ") · 반복 " + reps + "회");
         if (NEEDS_DB.contains(scenario)) {
             System.out.println("# MySQL " + Box.version() + " · Connector/J " + Box.driverVersion());
         }
@@ -69,9 +67,9 @@ public final class DtLab {
             case "today" -> TodayLab.run(reps);
             case "frac" -> FracLab.run(reps);
             case "json" -> JsonLab.run(reps);
-            default -> System.out.println(
-                    "모르는 시나리오: " + scenario
-                            + " (now · column · driver · combo · jpa · change · today · frac · json · down)");
+            default ->
+                System.out.println("모르는 시나리오: " + scenario
+                        + " (now · column · driver · combo · jpa · change · today · frac · json · down)");
         }
     }
 }

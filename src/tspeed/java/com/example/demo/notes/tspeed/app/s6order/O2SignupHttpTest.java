@@ -7,7 +7,6 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -20,20 +19,21 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 class O2SignupHttpTest {
 
-	@LocalServerPort
-	int port;
+    @LocalServerPort
+    int port;
 
-	@Autowired
-	MemberRepository members;
+    @Autowired
+    MemberRepository members;
 
-	@Test
-	void signup() throws Exception {
-		HttpRequest req = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/members"))
-				.header("Content-Type", "application/json")
-				.POST(HttpRequest.BodyPublishers.ofString("{\"email\":\"bob@x\",\"name\":\"n\"}"))
-				.build();
-		int status = HttpClient.newHttpClient().send(req, HttpResponse.BodyHandlers.ofString())
-				.statusCode();
-		assertThat(status).isEqualTo(201);
-	}
+    @Test
+    void signup() throws Exception {
+        HttpRequest req = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/members"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString("{\"email\":\"bob@x\",\"name\":\"n\"}"))
+                .build();
+        int status = HttpClient.newHttpClient()
+                .send(req, HttpResponse.BodyHandlers.ofString())
+                .statusCode();
+        assertThat(status).isEqualTo(201);
+    }
 }

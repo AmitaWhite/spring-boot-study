@@ -24,11 +24,17 @@ public class Counter {
     long locked;
 
     @Benchmark
-    public long atomicLong() { return atomic.incrementAndGet(); }
+    public long atomicLong() {
+        return atomic.incrementAndGet();
+    }
 
     @Benchmark
-    public void longAdder() { adder.increment(); }
+    public void longAdder() {
+        adder.increment();
+    }
 
     @Benchmark
-    public synchronized void synchronizedLong() { locked++; }
+    public synchronized void synchronizedLong() {
+        locked++;
+    }
 }

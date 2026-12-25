@@ -5,5 +5,4 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 
 @SpringBootApplication
 @MapperScan("com.example.demo.notes.fail.mapper")
-public class FailApp {
-}
+public class FailApp {}

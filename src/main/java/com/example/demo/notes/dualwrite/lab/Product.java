@@ -10,6 +10,7 @@ public class Product {
 
     @Id
     private Long id;
+
     private String name;
     private int price;
 
@@ -17,8 +18,7 @@ public class Product {
     @Version
     private Long version;
 
-    protected Product() {
-    }
+    protected Product() {}
 
     public Product(Long id, String name, int price) {
         this.id = id;

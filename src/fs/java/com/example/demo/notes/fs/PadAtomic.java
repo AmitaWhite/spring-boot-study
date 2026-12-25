@@ -42,12 +42,12 @@ public class PadAtomic {
 
         @Setup
         public void setup(PadAtomic p) {
-            idx = 16 + p.next.getAndIncrement() * p.stride;   // 앞 16칸은 배열 머리와 떨어뜨린다
+            idx = 16 + p.next.getAndIncrement() * p.stride; // 앞 16칸은 배열 머리와 떨어뜨린다
         }
     }
 
     @Benchmark
     public void inc(Me me) {
-        cells.incrementAndGet(me.idx);   // 원자적으로 올린다(내 칸만)
+        cells.incrementAndGet(me.idx); // 원자적으로 올린다(내 칸만)
     }
 }

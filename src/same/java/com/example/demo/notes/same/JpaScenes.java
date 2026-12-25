@@ -56,15 +56,18 @@ final class JpaScenes {
             p("  members 클래스 → " + t.getMembers().getClass().getSimpleName());
             p("  team.hashCode()  " + call(t::hashCode));
             p("  team.toString()  " + call(t::toString));
-            txRun(emf, em -> { em.persist(t); t.getMembers().forEach(em::persist); });
+            txRun(emf, em -> {
+                em.persist(t);
+                t.getMembers().forEach(em::persist);
+            });
             Long teamId = t.getId();
             Long memberId = t.getMembers().get(0).getId();
 
             h("(2) 다시 읽은 뒤 — 새 EntityManager 에서 find(Team)");
             txRun(emf, em -> {
                 Team r = em.find(Team.class, teamId);
-                p("  members 클래스 → " + r.getMembers().getClass().getSimpleName()
-                        + " · 초기화됐나 " + initialized(r.getMembers()));
+                p("  members 클래스 → " + r.getMembers().getClass().getSimpleName() + " · 초기화됐나 "
+                        + initialized(r.getMembers()));
                 SqlLog.start();
                 p("  team.hashCode()  " + call(() -> "정수 하나 (예외 없음)" + noop(r.hashCode())));
                 p("    SQL " + SqlLog.stop() + "번 · members 초기화됐나 " + initialized(r.getMembers()));
@@ -79,8 +82,8 @@ final class JpaScenes {
             h("(3) 다시 읽은 뒤 — 새 EntityManager 에서 find(Member), team 은 프록시");
             txRun(emf, em -> {
                 Member m = em.find(Member.class, memberId);
-                p("  member.getTeam() 프록시인가 → " + SameLab.isProxy(m.getTeam())
-                        + " · 초기화됐나 " + initialized(m.getTeam()));
+                p("  member.getTeam() 프록시인가 → " + SameLab.isProxy(m.getTeam()) + " · 초기화됐나 "
+                        + initialized(m.getTeam()));
                 SqlLog.start();
                 p("  member.hashCode()  " + call(() -> "정수 하나 (예외 없음)" + noop(m.hashCode())));
                 p("    SQL " + SqlLog.stop() + "번 · team 초기화됐나 " + initialized(m.getTeam()));
@@ -95,8 +98,8 @@ final class JpaScenes {
             });
             txRun(emf, em -> {
                 SetTeam r = em.find(SetTeam.class, st.getId());
-                p("  members 클래스 → " + r.getMembers().getClass().getSimpleName()
-                        + " · 초기화됐나 " + initialized(r.getMembers()));
+                p("  members 클래스 → " + r.getMembers().getClass().getSimpleName() + " · 초기화됐나 "
+                        + initialized(r.getMembers()));
                 SqlLog.start();
                 p("  team.hashCode()  " + call(r::hashCode));
                 p("    SQL " + SqlLog.stop() + "번");
@@ -110,11 +113,14 @@ final class JpaScenes {
             ListTeam lt = new ListTeam("D");
             new ListMember("kim", lt);
             new ListMember("lee", lt);
-            txRun(emf, em -> { em.persist(lt); lt.getMembers().forEach(em::persist); });
+            txRun(emf, em -> {
+                em.persist(lt);
+                lt.getMembers().forEach(em::persist);
+            });
             txRun(emf, em -> {
                 ListTeam r = em.find(ListTeam.class, lt.getId());
-                p("  members 클래스 → " + r.getMembers().getClass().getSimpleName()
-                        + " · 초기화됐나 " + initialized(r.getMembers()));
+                p("  members 클래스 → " + r.getMembers().getClass().getSimpleName() + " · 초기화됐나 "
+                        + initialized(r.getMembers()));
                 SqlLog.start();
                 p("  team.hashCode()  " + call(r::hashCode));
                 p("    SQL " + SqlLog.stop() + "번 · members 초기화됐나 " + initialized(r.getMembers()));
@@ -123,13 +129,16 @@ final class JpaScenes {
             h("(7) 같은 행의 Team 을 EntityManager 둘에서 따로 읽어 equals (List · bag)");
             Team r1 = SameLab.tx(emf, em -> em.find(Team.class, teamId));
             Team r2 = SameLab.tx(emf, em -> em.find(Team.class, teamId));
-            p("  id · name 같나 → " + (r1.getId().equals(r2.getId()) && r1.getName().equals(r2.getName())));
+            p("  id · name 같나 → "
+                    + (r1.getId().equals(r2.getId()) && r1.getName().equals(r2.getName())));
             p("  r1.equals(r2)  " + call(() -> r1.equals(r2)));
             p("  r1.getMembers().equals(r2.getMembers()) → " + r1.getMembers().equals(r2.getMembers()));
         }
     }
 
-    static String noop(int ignored) { return ""; }
+    static String noop(int ignored) {
+        return "";
+    }
 
     // ------------------------------------------------------------------ 5-2
 
@@ -272,7 +281,10 @@ final class JpaScenes {
             new Book("lee", shelf);
             p("  저장 전 shelf.hashCode()  " + call(() -> "정수 하나 (예외 없음)" + noop(shelf.hashCode())));
             p("  저장 전 shelf.toString()  " + call(shelf::toString));
-            txRun(emf, em -> { em.persist(shelf); shelf.getBooks().forEach(em::persist); });
+            txRun(emf, em -> {
+                em.persist(shelf);
+                shelf.getBooks().forEach(em::persist);
+            });
             txRun(emf, em -> {
                 Shelf r = em.find(Shelf.class, shelf.getId());
                 SqlLog.start();
@@ -281,12 +293,14 @@ final class JpaScenes {
                 p("    SQL " + SqlLog.stop() + "번");
             });
 
-            scene(emf, "A. Book — id + 실제 클래스 + 클래스 상수 hashCode", Book.class,
-                    k -> new Book(k, null), Book::getId);
-            scene(emf, "B. Account — @NaturalId email 하나만 (Lombok @Include)", Account.class,
-                    k -> new Account(k + "@example.com", k), Account::getId);
-            scene(emf, "C. Memo — 재정의 안 함 (Object 그대로)", Memo.class,
-                    Memo::new, Memo::getId);
+            scene(emf, "A. Book — id + 실제 클래스 + 클래스 상수 hashCode", Book.class, k -> new Book(k, null), Book::getId);
+            scene(
+                    emf,
+                    "B. Account — @NaturalId email 하나만 (Lombok @Include)",
+                    Account.class,
+                    k -> new Account(k + "@example.com", k),
+                    Account::getId);
+            scene(emf, "C. Memo — 재정의 안 함 (Object 그대로)", Memo.class, Memo::new, Memo::getId);
 
             h("A 의 비용 — 서로 다른 Book 둘의 hashCode");
             Book b1 = new Book("x", null);
@@ -295,8 +309,8 @@ final class JpaScenes {
         }
     }
 
-    static <T> void scene(EntityManagerFactory emf, String title, Class<T> type,
-                          Function<String, T> make, Function<T, Long> idOf) {
+    static <T> void scene(
+            EntityManagerFactory emf, String title, Class<T> type, Function<String, T> make, Function<T, Long> idOf) {
         h(title);
         // ② 프록시
         T saved = make.apply("kim");
@@ -352,11 +366,17 @@ final class JpaScenes {
         h("(1) @Data 엔티티 Coupon 이 가진 것 — javap -p");
         String classes;
         try {
-            classes = Path.of(Coupon.class.getProtectionDomain().getCodeSource().getLocation().toURI()).toString();
+            classes = Path.of(Coupon.class
+                            .getProtectionDomain()
+                            .getCodeSource()
+                            .getLocation()
+                            .toURI())
+                    .toString();
         } catch (Exception e) {
             throw new IllegalStateException(e);
         }
-        for (String line : SameLab.tool("javap", "-p", "-cp", classes, SameLab.PKG + "data.Coupon")) p("  " + mask(line));
+        for (String line : SameLab.tool("javap", "-p", "-cp", classes, SameLab.PKG + "data.Coupon"))
+            p("  " + mask(line));
 
         h("(2) 컨텍스트 띄우기 (EntityInstantiatorPojoStandard 로그만 INFO 로 연다 — Boot 기본 레벨이 INFO)");
         ConfigurableApplicationContext ctx;
@@ -372,11 +392,17 @@ final class JpaScenes {
         try (ctx) {
             EntityManagerFactory emf = ctx.getBean(EntityManagerFactory.class);
             h("(3) persist(new Coupon(1L, \"A100\")) 후 커밋");
-            p("  " + call(() -> { txRun(emf, em -> em.persist(new Coupon(1L, "A100"))); return "성공"; }));
+            p("  "
+                    + call(() -> {
+                        txRun(emf, em -> em.persist(new Coupon(1L, "A100")));
+                        return "성공";
+                    }));
             h("(4) 새 EntityManager 에서 find(Coupon.class, 1L)");
             p("  " + callChain(() -> tx(emf, em -> em.find(Coupon.class, 1L))));
             h("(5) 새 EntityManager 에서 getReference(Coupon.class, 1L).getCode()");
-            p("  " + callChain(() -> tx(emf, em -> em.getReference(Coupon.class, 1L).getCode())));
+            p("  "
+                    + callChain(() ->
+                            tx(emf, em -> em.getReference(Coupon.class, 1L).getCode())));
         }
     }
 

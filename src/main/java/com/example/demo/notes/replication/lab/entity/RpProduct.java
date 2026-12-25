@@ -23,8 +23,7 @@ public class RpProduct {
     @Version
     private long version;
 
-    protected RpProduct() {
-    }
+    protected RpProduct() {}
 
     public RpProduct(Long id, String name, int stock) {
         this.id = id;

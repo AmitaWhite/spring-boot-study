@@ -18,8 +18,7 @@ import java.util.function.Predicate;
 public final class Proc {
 
     /** 앱이 찍은 사건 한 줄. ms 는 앱이 정한 기준(t0)부터. */
-    public record Ev(long epoch, long ms, String thread, String server, String job, int round, String what) {
-    }
+    public record Ev(long epoch, long ms, String thread, String server, String job, int round, String what) {}
 
     public final String name;
     public final Path log;
@@ -47,7 +46,10 @@ public final class Proc {
             cmd.add("com.example.demo.notes.sched.app.SchedApp");
             cmd.add("--spring.main.keep-alive=true");
             cmd.addAll(args);
-            Process p = new ProcessBuilder(cmd).redirectErrorStream(true).redirectOutput(log.toFile()).start();
+            Process p = new ProcessBuilder(cmd)
+                    .redirectErrorStream(true)
+                    .redirectOutput(log.toFile())
+                    .start();
             return new Proc(name, log, p);
         } catch (IOException e) {
             throw new IllegalStateException(e);
@@ -68,8 +70,14 @@ public final class Proc {
             if (l.startsWith("EV|")) {
                 String[] f = l.split("\\|", 8);
                 if (f.length == 8) {
-                    out.add(new Ev(Long.parseLong(f[1]), Long.parseLong(f[2]), f[3], f[4], f[5],
-                            Integer.parseInt(f[6]), f[7]));
+                    out.add(new Ev(
+                            Long.parseLong(f[1]),
+                            Long.parseLong(f[2]),
+                            f[3],
+                            f[4],
+                            f[5],
+                            Integer.parseInt(f[6]),
+                            f[7]));
                 }
             }
         }

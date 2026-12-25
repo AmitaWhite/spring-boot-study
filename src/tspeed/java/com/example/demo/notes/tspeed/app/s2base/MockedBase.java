@@ -11,12 +11,12 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 @SpringBootTest
 abstract class MockedBase {
 
-	@Autowired
-	protected MemberService memberService;
+    @Autowired
+    protected MemberService memberService;
 
-	@MockitoBean
-	protected PriceClient priceClient;
+    @MockitoBean
+    protected PriceClient priceClient;
 
-	@MockitoBean
-	protected MailSender mailSender;
+    @MockitoBean
+    protected MailSender mailSender;
 }

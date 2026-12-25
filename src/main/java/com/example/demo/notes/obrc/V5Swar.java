@@ -10,7 +10,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicInteger;
-
 import sun.misc.Unsafe;
 
 /**
@@ -43,8 +42,8 @@ public class V5Swar {
     }
 
     static final long CHUNK = 32L << 20;
-    static final int OVERLAP = 128;          // 조각 끝 너머를 8바이트씩 읽어도 안전하도록 더 매핑
-    static final long SEMIS = 0x3B3B3B3B3B3B3B3BL;   // ';' 여덟 개
+    static final int OVERLAP = 128; // 조각 끝 너머를 8바이트씩 읽어도 안전하도록 더 매핑
+    static final long SEMIS = 0x3B3B3B3B3B3B3B3BL; // ';' 여덟 개
     static final long ONES = 0x0101010101010101L;
     static final long HIGHS = 0x8080808080808080L;
 
@@ -63,7 +62,10 @@ public class V5Swar {
                 if (k == null) {
                     keys[i] = copyKey(addr, len);
                     lens[i] = len;
-                    mins[i] = t; maxs[i] = t; sums[i] = t; counts[i] = 1;
+                    mins[i] = t;
+                    maxs[i] = t;
+                    sums[i] = t;
+                    counts[i] = 1;
                     return;
                 }
                 if (lens[i] == len && sameKey(k, addr, len)) {
@@ -86,7 +88,10 @@ public class V5Swar {
                 if (k == null) {
                     keys[i] = java.util.Arrays.copyOf(words, n);
                     lens[i] = len;
-                    mins[i] = t; maxs[i] = t; sums[i] = t; counts[i] = 1;
+                    mins[i] = t;
+                    maxs[i] = t;
+                    sums[i] = t;
+                    counts[i] = 1;
                     return;
                 }
                 if (lens[i] == len && java.util.Arrays.equals(k, 0, n, words, 0, n)) {
@@ -125,8 +130,7 @@ public class V5Swar {
                 if (keys[i] == null) continue;
                 byte[] b = new byte[lens[i]];
                 for (int j = 0; j < b.length; j++) b[j] = (byte) (keys[i][j >>> 3] >>> ((j & 7) << 3));
-                V1Bytes.Agg a = out.computeIfAbsent(
-                        new String(b, StandardCharsets.UTF_8), x -> new V1Bytes.Agg());
+                V1Bytes.Agg a = out.computeIfAbsent(new String(b, StandardCharsets.UTF_8), x -> new V1Bytes.Agg());
                 a.min = Math.min(a.min, mins[i]);
                 a.max = Math.max(a.max, maxs[i]);
                 a.sum += sums[i];
@@ -137,7 +141,8 @@ public class V5Swar {
 
     public static void main(String[] args) throws Exception {
         String path = args[0];
-        int threads = args.length > 1 ? Integer.parseInt(args[1])
+        int threads = args.length > 1
+                ? Integer.parseInt(args[1])
                 : Runtime.getRuntime().availableProcessors();
         long size;
         try (RandomAccessFile f = new RandomAccessFile(path, "r")) {
@@ -176,13 +181,13 @@ public class V5Swar {
             throw new RuntimeException(e);
         }
         long base = U.getLong(bb, ADDRESS_OFFSET);
-        long end = base + (to - from);                 // 이 조각이 맡은 줄은 여기까지
-        long safe = base + bb.limit() - OVERLAP;       // 여기 전까지는 8바이트씩 읽어도 매핑 안
+        long end = base + (to - from); // 이 조각이 맡은 줄은 여기까지
+        long safe = base + bb.limit() - OVERLAP; // 여기 전까지는 8바이트씩 읽어도 매핑 안
         long p = base;
         while (p < end) {
             p = p < safe ? fastLine(p, table) : slowLine(p, table);
         }
-        Reference.reachabilityFence(bb);               // 다 읽기 전에 GC 가 매핑을 풀지 않게
+        Reference.reachabilityFence(bb); // 다 읽기 전에 GC 가 매핑을 풀지 않게
     }
 
     /** 한 줄 처리, 다음 줄 시작 주소를 돌려준다. */
@@ -191,10 +196,10 @@ public class V5Swar {
         long h = 0;
         while (true) {
             long w = U.getLong(p);
-            long x = w ^ SEMIS;                        // ';' 인 바이트만 0이 된다
-            long m = (x - ONES) & ~x & HIGHS;          // 0인 바이트 자리에 최상위 비트가 켜진다
+            long x = w ^ SEMIS; // ';' 인 바이트만 0이 된다
+            long m = (x - ONES) & ~x & HIGHS; // 0인 바이트 자리에 최상위 비트가 켜진다
             if (m != 0) {
-                int k = Long.numberOfTrailingZeros(m) >>> 3;   // 이 8바이트 중 ';' 앞 바이트 수
+                int k = Long.numberOfTrailingZeros(m) >>> 3; // 이 8바이트 중 ';' 앞 바이트 수
                 h = (h ^ (w & ((1L << (k << 3)) - 1))) * 0x9E3779B97F4A7C15L;
                 p += k;
                 break;
@@ -207,8 +212,8 @@ public class V5Swar {
 
         // ---- 기온: ';' 다음 8바이트를 한 번에 ----
         long word = U.getLong(p + 1);
-        int dot = Long.numberOfTrailingZeros(~word & 0x10101000L);   // '.' 의 비트 위치
-        long signed = (~word << 59) >> 63;                          // '-' 면 -1, 아니면 0
+        int dot = Long.numberOfTrailingZeros(~word & 0x10101000L); // '.' 의 비트 위치
+        long signed = (~word << 59) >> 63; // '-' 면 -1, 아니면 0
         long designMask = ~(signed & 0xFF);
         long digits = ((word & designMask) << (28 - dot)) & 0x0F000F0F00L;
         long abs = ((digits * 0x640a0001L) >>> 32) & 0x3FF;
@@ -220,7 +225,7 @@ public class V5Swar {
 
     /** 매핑 끝 근처: 8바이트를 넘겨 읽지 않도록 한 바이트씩. 해시·키는 fastLine 과 같게 만든다. */
     static long slowLine(long start, Table table) {
-        long[] words = new long[16];                   // 이름 최대 128바이트 가정 (끝부분 몇 줄만 지나감)
+        long[] words = new long[16]; // 이름 최대 128바이트 가정 (끝부분 몇 줄만 지나감)
         long p = start;
         long h = 0;
         int nw = 0;
@@ -234,7 +239,10 @@ public class V5Swar {
             }
             h = (h ^ w) * 0x9E3779B97F4A7C15L;
             if (k > 0) words[nw++] = w;
-            if (k < 8) { p += k; break; }
+            if (k < 8) {
+                p += k;
+                break;
+            }
             p += 8;
         }
         int len = (int) (p - start);

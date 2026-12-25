@@ -3,7 +3,6 @@ package com.example.demo.notes.replication.common;
 import java.io.IOException;
 import java.util.List;
 import java.util.Map;
-
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Profile;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -88,8 +87,8 @@ public class Rig {
 
     /** 하트비트 지연(µs): 레플리카 시계로 지금 − 레플리카에 보이는 마지막 하트비트 시각. */
     public long heartbeatLagMicros() {
-        Long v = rep.queryForObject("SELECT TIMESTAMPDIFF(MICROSECOND, ts, NOW(6)) FROM heartbeat WHERE id = 1",
-                Long.class);
+        Long v = rep.queryForObject(
+                "SELECT TIMESTAMPDIFF(MICROSECOND, ts, NOW(6)) FROM heartbeat WHERE id = 1", Long.class);
         return v == null ? -1 : v;
     }
 
@@ -137,7 +136,8 @@ public class Rig {
                 }
                 ps.executeUpdate();
             }
-            var changes = con.unwrap(com.mysql.cj.MysqlConnection.class).getServerSessionStateController()
+            var changes = con.unwrap(com.mysql.cj.MysqlConnection.class)
+                    .getServerSessionStateController()
                     .getSessionStateChanges();
             if (changes != null) {
                 for (var ch : changes.getSessionStateChangesList()) {

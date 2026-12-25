@@ -21,7 +21,7 @@ public class V3OwnHashTable {
 
     /** 관측소 이름(바이트) → 집계. 크기는 2의 거듭제곱, 충돌하면 다음 칸. */
     static final class Table {
-        static final int SIZE = 1 << 14;              // 16,384칸 (관측소 최대 1만 개 가정)
+        static final int SIZE = 1 << 14; // 16,384칸 (관측소 최대 1만 개 가정)
         final byte[][] names = new byte[SIZE][];
         final int[] hashes = new int[SIZE];
         final int[] mins = new int[SIZE], maxs = new int[SIZE];
@@ -31,14 +31,16 @@ public class V3OwnHashTable {
             int i = hash & (SIZE - 1);
             while (true) {
                 byte[] n = names[i];
-                if (n == null) {                       // 처음 보는 이름: 여기서만 할당
+                if (n == null) { // 처음 보는 이름: 여기서만 할당
                     names[i] = Arrays.copyOfRange(buf, off, off + len);
                     hashes[i] = hash;
-                    mins[i] = t; maxs[i] = t; sums[i] = t; counts[i] = 1;
+                    mins[i] = t;
+                    maxs[i] = t;
+                    sums[i] = t;
+                    counts[i] = 1;
                     return;
                 }
-                if (hashes[i] == hash && n.length == len
-                        && Arrays.equals(n, 0, len, buf, off, off + len)) {
+                if (hashes[i] == hash && n.length == len && Arrays.equals(n, 0, len, buf, off, off + len)) {
                     if (t < mins[i]) mins[i] = t;
                     if (t > maxs[i]) maxs[i] = t;
                     sums[i] += t;
@@ -52,8 +54,8 @@ public class V3OwnHashTable {
         void mergeInto(TreeMap<String, V1Bytes.Agg> out) {
             for (int i = 0; i < SIZE; i++) {
                 if (names[i] == null) continue;
-                V1Bytes.Agg a = out.computeIfAbsent(
-                        new String(names[i], StandardCharsets.UTF_8), k -> new V1Bytes.Agg());
+                V1Bytes.Agg a =
+                        out.computeIfAbsent(new String(names[i], StandardCharsets.UTF_8), k -> new V1Bytes.Agg());
                 a.min = Math.min(a.min, mins[i]);
                 a.max = Math.max(a.max, maxs[i]);
                 a.sum += sums[i];
@@ -64,7 +66,8 @@ public class V3OwnHashTable {
 
     public static void main(String[] args) throws Exception {
         String path = args[0];
-        int threads = args.length > 1 ? Integer.parseInt(args[1])
+        int threads = args.length > 1
+                ? Integer.parseInt(args[1])
                 : Runtime.getRuntime().availableProcessors();
         long[] bounds = V2Parallel.chunkBounds(path, threads);
 
@@ -102,7 +105,7 @@ public class V3OwnHashTable {
                     int hash = 0;
                     int semi = pos;
                     byte b;
-                    while ((b = buf[semi]) != ';') {   // 훑으면서 해시
+                    while ((b = buf[semi]) != ';') { // 훑으면서 해시
                         hash = 31 * hash + b;
                         semi++;
                     }

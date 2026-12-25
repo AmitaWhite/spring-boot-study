@@ -57,7 +57,7 @@ public DataLoader() {          // ← 인자 제거
 **기대 출력**
 
 ```text
-DataLoader.java:15: error:
+DataLoader.java:12: error:
     variable coffeeRepository might not have been initialized
 ```
 

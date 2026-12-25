@@ -1,5 +1,7 @@
 package com.example.demo.notes.jwt;
 
+import com.nimbusds.jose.jwk.source.ImmutableSecret;
+import jakarta.servlet.http.Cookie;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -8,8 +10,6 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import javax.crypto.spec.SecretKeySpec;
-import com.nimbusds.jose.jwk.source.ImmutableSecret;
-import jakarta.servlet.http.Cookie;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.context.annotation.Bean;
@@ -53,19 +53,27 @@ public class JwtApp {
 
     /** HS256 비밀 키. 실험이라 코드에 둔다 — 실제로는 이렇게 하지 않는다(노트 2절). 34바이트. */
     static final byte[] SECRET = "jwt-lab-secret-0123456789abcdefghij".getBytes(StandardCharsets.UTF_8);
+
     static final Set<String> DENY = ConcurrentHashMap.newKeySet();
     static final Map<String, String> ROLES = new ConcurrentHashMap<>();
 
     static NimbusJwtDecoder decoder(byte[] secret) {
         return NimbusJwtDecoder.withSecretKey(new SecretKeySpec(secret, "HmacSHA256"))
-                .macAlgorithm(MacAlgorithm.HS256).build();
+                .macAlgorithm(MacAlgorithm.HS256)
+                .build();
     }
 
     static String issue(JwtEncoder enc, String user, String role, Instant now) {
         JwtClaimsSet claims = JwtClaimsSet.builder()
-                .subject(user).claim("role", role).issuedAt(now)
-                .expiresAt(now.plus(15, ChronoUnit.MINUTES)).id(UUID.randomUUID().toString()).build();
-        return enc.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), claims)).getTokenValue();
+                .subject(user)
+                .claim("role", role)
+                .issuedAt(now)
+                .expiresAt(now.plus(15, ChronoUnit.MINUTES))
+                .id(UUID.randomUUID().toString())
+                .build();
+        return enc.encode(JwtEncoderParameters.from(
+                        JwsHeader.with(MacAlgorithm.HS256).build(), claims))
+                .getTokenValue();
     }
 
     @Bean
@@ -84,7 +92,9 @@ public class JwtApp {
     }
 
     @Bean
-    JwtEncoder jwtEncoder() { return new NimbusJwtEncoder(new ImmutableSecret<>(SECRET)); }
+    JwtEncoder jwtEncoder() {
+        return new NimbusJwtEncoder(new ImmutableSecret<>(SECRET));
+    }
 
     @Bean
     SecurityFilterChain chain(HttpSecurity http, @Value("${jwt.cookie:false}") boolean cookie) throws Exception {
@@ -93,10 +103,12 @@ public class JwtApp {
         g.setAuthorityPrefix("ROLE_");
         JwtAuthenticationConverter c = new JwtAuthenticationConverter();
         c.setJwtGrantedAuthoritiesConverter(g);
-        http.authorizeHttpRequests(a -> a
-                        .requestMatchers("/api/login").permitAll()
-                        .requestMatchers("/api/admin").hasRole("ADMIN")
-                        .anyRequest().authenticated())
+        http.authorizeHttpRequests(a -> a.requestMatchers("/api/login")
+                        .permitAll()
+                        .requestMatchers("/api/admin")
+                        .hasRole("ADMIN")
+                        .anyRequest()
+                        .authenticated())
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .csrf(cs -> cs.ignoringRequestMatchers("/api/login"))
                 .oauth2ResourceServer(o -> {
@@ -115,7 +127,10 @@ public class JwtApp {
     @RestController
     static class Api {
         private final JwtEncoder enc;
-        Api(JwtEncoder enc) { this.enc = enc; }
+
+        Api(JwtEncoder enc) {
+            this.enc = enc;
+        }
 
         @PostMapping("/api/login")
         String login(@RequestParam String user) {
@@ -123,15 +138,19 @@ public class JwtApp {
         }
 
         @GetMapping("/api/me")
-        String me(Authentication a) { return a.getName() + " " + a.getAuthorities(); }
+        String me(Authentication a) {
+            return a.getName() + " " + a.getAuthorities();
+        }
 
         @GetMapping("/api/admin")
-        String admin(Authentication a) { return "admin page for " + a.getName(); }
+        String admin(Authentication a) {
+            return "admin page for " + a.getName();
+        }
 
         @PostMapping("/api/logout")
         String logout(Authentication a) {
             Jwt jwt = (Jwt) a.getPrincipal();
-            DENY.add(jwt.getId());   // jwt.deny=false 면 아무도 이 목록을 보지 않는다
+            DENY.add(jwt.getId()); // jwt.deny=false 면 아무도 이 목록을 보지 않는다
             return "bye " + a.getName();
         }
 
@@ -142,6 +161,8 @@ public class JwtApp {
         }
 
         @PostMapping("/api/transfer")
-        String transfer(Authentication a) { return "transferred by " + a.getName(); }
+        String transfer(Authentication a) {
+            return "transferred by " + a.getName();
+        }
     }
 }

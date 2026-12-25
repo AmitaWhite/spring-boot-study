@@ -28,8 +28,8 @@ import com.example.demo.notes.valid.Pw.JoinB;
 import com.example.demo.notes.valid.Pw.JoinC;
 import com.example.demo.notes.valid.jpa.EmailEntity;
 import com.example.demo.notes.valid.jpa.EmailRepo;
-import com.example.demo.notes.valid.jpa.IdPhoneRepo;
 import com.example.demo.notes.valid.jpa.IdPhoneEntity;
+import com.example.demo.notes.valid.jpa.IdPhoneRepo;
 import com.example.demo.notes.valid.jpa.PhoneEntity;
 import com.example.demo.notes.valid.jpa.PhoneRepo;
 import jakarta.validation.ConstraintViolation;
@@ -88,8 +88,7 @@ public final class ValidLab {
 
     @SpringBootConfiguration
     @EnableAutoConfiguration
-    public static class Base {
-    }
+    public static class Base {}
 
     static final List<String> EXTRA = new ArrayList<>();
 
@@ -123,8 +122,9 @@ public final class ValidLab {
             case "list" -> list();
             case "jpa" -> jpa();
             case "model" -> model();
-            default -> System.out.println(
-                    "define | type | nulls | classlevel | groups | compose | message | inject | share | nested | list | service | path | javax | jpa | model (nohv)");
+            default ->
+                System.out.println(
+                        "define | type | nulls | classlevel | groups | compose | message | inject | share | nested | list | service | path | javax | jpa | model (nohv)");
         }
         System.exit(0);
     }
@@ -160,15 +160,14 @@ public final class ValidLab {
 
     // ---- 3절 -------------------------------------------------------------------------
 
-    public record Optional(@Phone String phone) {
-    }
+    public record Optional(@Phone String phone) {}
 
-    public record Required(@NotBlank @Phone String phone) {
-    }
+    public record Required(@NotBlank @Phone String phone) {}
 
-    public record Builtins(@Size(min = 2) String size, @Pattern(regexp = "^01.*") String pattern,
-            @Email String email) {
-    }
+    public record Builtins(
+            @Size(min = 2) String size,
+            @Pattern(regexp = "^01.*") String pattern,
+            @Email String email) {}
 
     static void nulls() {
         System.out.println("## (1) @Phone 만 — 선택 입력");
@@ -236,8 +235,8 @@ public final class ValidLab {
             check("\"" + v + "\"", new Nickname.Form(v, v));
         }
         System.out.println("## (비교) 로캘을 KOREAN 으로 만든 Validator — \"가\"");
-        HibernateValidatorConfiguration conf = Validation.byProvider(HibernateValidator.class).configure()
-                .defaultLocale(Locale.KOREAN);
+        HibernateValidatorConfiguration conf =
+                Validation.byProvider(HibernateValidator.class).configure().defaultLocale(Locale.KOREAN);
         try (ValidatorFactory ko = conf.buildValidatorFactory()) {
             print("\"가\"", () -> ko.getValidator().validate(new Nickname.Form("가", "가")));
         }
@@ -252,7 +251,8 @@ public final class ValidLab {
         System.out.println("## (2) 사용자 입력을 메시지에 — 기본 설정 (Hibernate Validator 8)");
         names();
         System.out.println("## (3) 같은 것을 custom_violation_expression_language_feature_level=bean-methods 로");
-        HibernateValidatorConfiguration conf = Validation.byProvider(HibernateValidator.class).configure()
+        HibernateValidatorConfiguration conf = Validation.byProvider(HibernateValidator.class)
+                .configure()
                 .addProperty("hibernate.validator.custom_violation_expression_language_feature_level", "bean-methods");
         try (ValidatorFactory loose = conf.buildValidatorFactory()) {
             for (String in : INPUTS) {
@@ -286,14 +286,17 @@ public final class ValidLab {
         System.out.println("## (1) Spring 이 만든 Validator — Boot 컨텍스트의 jakarta.validation.Validator 빈");
         try (ConfigurableApplicationContext ctx = boot(false, List.of(), MemberRepo.class)) {
             Validator springValidator = ctx.getBean(Validator.class);
-            System.out.println("  Validator 빈의 클래스: " + springValidator.getClass().getSimpleName());
+            System.out.println(
+                    "  Validator 빈의 클래스: " + springValidator.getClass().getSimpleName());
             UniqueEmailValidator.INSTANCES.clear();
             print("JoinForm(\"kim@example.com\")", () -> springValidator.validate(new JoinForm("kim@example.com")));
             print("JoinForm(\"lee@example.com\")", () -> springValidator.validate(new JoinForm("lee@example.com")));
             print("JoinForm(\"park@example.com\")", () -> springValidator.validate(new JoinForm("park@example.com")));
-            System.out.println("  UniqueEmailValidator 빈 개수: " + ctx.getBeansOfType(UniqueEmailValidator.class).size()
-                    + " · 검사 세 번에 쓰인 인스턴스: " + UniqueEmailValidator.INSTANCES.size() + "개");
-            print("CtorJoinForm(\"kim@example.com\")  — 생성자 주입 검사기",
+            System.out.println("  UniqueEmailValidator 빈 개수: "
+                    + ctx.getBeansOfType(UniqueEmailValidator.class).size() + " · 검사 세 번에 쓰인 인스턴스: "
+                    + UniqueEmailValidator.INSTANCES.size() + "개");
+            print(
+                    "CtorJoinForm(\"kim@example.com\")  — 생성자 주입 검사기",
                     () -> springValidator.validate(new CtorJoinForm("kim@example.com")));
         }
         System.out.println();
@@ -313,12 +316,14 @@ public final class ValidLab {
 
     // ---- 8절 ------------------------------------------------------------------------
 
-    public record ShareForm(@Phone String a, @Phone String b, @Phone String c,
-            @Phone(allowHyphen = false) String d, @Phone(message = "다른 문구") String e) {
-    }
+    public record ShareForm(
+            @Phone String a,
+            @Phone String b,
+            @Phone String c,
+            @Phone(allowHyphen = false) String d,
+            @Phone(message = "다른 문구") String e) {}
 
-    public record OtherForm(@Phone String x) {
-    }
+    public record OtherForm(@Phone String x) {}
 
     static void share() throws Exception {
         String ok = "010-1234-5678";
@@ -355,14 +360,17 @@ public final class ValidLab {
     static void nested() throws Exception {
         System.out.println("## (1) Validator 를 직접 — 주소 city=\"\" · 둘째 품목 name=\"\" qty=0 · 둘째 전화 \"abc\"");
         List<Item> items = List.of(new Item("펜", 1), new Item("", 0));
-        check("OrderForm", new OrderForm(new Address(""), new Address(""), items, items,
-                List.of("010-1234-5678", "abc")));
+        check(
+                "OrderForm",
+                new OrderForm(new Address(""), new Address(""), items, items, List.of("010-1234-5678", "abc")));
         System.out.println("## (2) HTTP — 같은 본문");
         try (ConfigurableApplicationContext ctx = WebApp.start()) {
-            WebApp.post("/orders", "{\"home\":{\"city\":\"\"},\"office\":{\"city\":\"\"},"
-                    + "\"items\":[{\"name\":\"펜\",\"qty\":1},{\"name\":\"\",\"qty\":0}],"
-                    + "\"checkedItems\":[{\"name\":\"펜\",\"qty\":1},{\"name\":\"\",\"qty\":0}],"
-                    + "\"phones\":[\"010-1234-5678\",\"abc\"]}");
+            WebApp.post(
+                    "/orders",
+                    "{\"home\":{\"city\":\"\"},\"office\":{\"city\":\"\"},"
+                            + "\"items\":[{\"name\":\"펜\",\"qty\":1},{\"name\":\"\",\"qty\":0}],"
+                            + "\"checkedItems\":[{\"name\":\"펜\",\"qty\":1},{\"name\":\"\",\"qty\":0}],"
+                            + "\"phones\":[\"010-1234-5678\",\"abc\"]}");
         }
     }
 
@@ -370,7 +378,8 @@ public final class ValidLab {
         System.out.println("## 본문이 목록일 때 — 둘째 품목 name=\"\" qty=0 / 품목 셋");
         try (ConfigurableApplicationContext ctx = WebApp.start()) {
             WebApp.post("/bulk", "[{\"name\":\"펜\",\"qty\":1},{\"name\":\"\",\"qty\":0}]");
-            WebApp.post("/bulk-size", "[{\"name\":\"a\",\"qty\":1},{\"name\":\"b\",\"qty\":1},{\"name\":\"c\",\"qty\":1}]");
+            WebApp.post(
+                    "/bulk-size", "[{\"name\":\"a\",\"qty\":1},{\"name\":\"b\",\"qty\":1},{\"name\":\"c\",\"qty\":1}]");
             WebApp.post("/wrap", "{\"items\":[{\"name\":\"펜\",\"qty\":1},{\"name\":\"\",\"qty\":0}]}");
         }
     }
@@ -387,8 +396,8 @@ public final class ValidLab {
     static void path() throws Exception {
         Method join = JoinService.class.getMethod("join", JoinReq.class);
         System.out.println("## join(JoinReq req) 의 매개변수 이름 — 클래스 파일에 남았나");
-        System.out.println("  getParameters()[0] = " + join.getParameters()[0].getName()
-                + " · isNamePresent=" + join.getParameters()[0].isNamePresent());
+        System.out.println("  getParameters()[0] = " + join.getParameters()[0].getName() + " · isNamePresent="
+                + join.getParameters()[0].isNamePresent());
         System.out.println("## (1) Spring 의 메서드 검증 — @Validated 빈 JoinService.join(new JoinReq(\"abc\"))");
         try (ConfigurableApplicationContext ctx = boot(false, List.of(), JoinService.class)) {
             JoinService svc = ctx.getBean(JoinService.class);
@@ -400,23 +409,36 @@ public final class ValidLab {
             }
         }
         System.out.println("## (2) Hibernate Validator 를 직접 — getExecutableValidator().validateParameters(…)");
-        print("join(new JoinReq(\"abc\"))", () -> validator().forExecutables()
-                .validateParameters(new JoinService(), join, new Object[] {new JoinReq("abc")}));
+        print(
+                "join(new JoinReq(\"abc\"))",
+                () -> validator()
+                        .forExecutables()
+                        .validateParameters(new JoinService(), join, new Object[] {new JoinReq("abc")}));
     }
 
     static void service() throws Exception {
         Service.JoinReq blank = new Service.JoinReq("");
         System.out.println("## (1) Hibernate Validator 를 직접 — getExecutableValidator().validateParameters(…)");
         var ev = validator().forExecutables();
-        print("인터페이스에만 @Valid — OnlyIfaceImpl.join(\"\")", () -> ev.validateParameters(new Service.OnlyIfaceImpl(),
-                Service.OnlyIfaceImpl.class.getMethod("join", Service.JoinReq.class), new Object[] {blank}));
-        print("구현에만 @Valid — OnlyImpl.join(\"\")", () -> ev.validateParameters(new Service.OnlyImpl(),
-                Service.OnlyImpl.class.getMethod("join", Service.JoinReq.class), new Object[] {blank}));
-        print("둘 다 @NotNull — Both.find(null)", () -> ev.validateParameters(new Service.Both(),
-                Service.Both.class.getMethod("find", Long.class), new Object[] {null}));
+        print(
+                "인터페이스에만 @Valid — OnlyIfaceImpl.join(\"\")",
+                () -> ev.validateParameters(
+                        new Service.OnlyIfaceImpl(),
+                        Service.OnlyIfaceImpl.class.getMethod("join", Service.JoinReq.class),
+                        new Object[] {blank}));
+        print(
+                "구현에만 @Valid — OnlyImpl.join(\"\")",
+                () -> ev.validateParameters(
+                        new Service.OnlyImpl(),
+                        Service.OnlyImpl.class.getMethod("join", Service.JoinReq.class),
+                        new Object[] {blank}));
+        print(
+                "둘 다 @NotNull — Both.find(null)",
+                () -> ev.validateParameters(
+                        new Service.Both(), Service.Both.class.getMethod("find", Long.class), new Object[] {null}));
         System.out.println("## (2) Spring 의 @Validated 빈 — 인터페이스로 주입받아 부른다");
-        try (ConfigurableApplicationContext ctx = boot(false, List.of(), Service.MemberServiceImpl.class,
-                Service.PlainServiceImpl.class)) {
+        try (ConfigurableApplicationContext ctx =
+                boot(false, List.of(), Service.MemberServiceImpl.class, Service.PlainServiceImpl.class)) {
             Service.MemberService ms = ctx.getBean(Service.MemberService.class);
             Service.PlainService ps = ctx.getBean(Service.PlainService.class);
             call("MemberService.join(\"\")        — 구현에만 @Valid", () -> ms.join(blank));
@@ -458,7 +480,8 @@ public final class ValidLab {
             System.out.println("## (2) PhoneRepo.save(new PhoneEntity(\"010-1234-5678\"))");
             attempt(() -> phones.save(new PhoneEntity("010-1234-5678")));
             System.out.println("    저장된 행: " + phones.count());
-            System.out.println("## (3) EmailRepo.save(new EmailEntity(\"lee@example.com\"))  — 엔티티 필드에 @UniqueEmail (7절)");
+            System.out.println(
+                    "## (3) EmailRepo.save(new EmailEntity(\"lee@example.com\"))  — 엔티티 필드에 @UniqueEmail (7절)");
             attempt(() -> emails.save(new EmailEntity("lee@example.com")));
             System.out.println("    저장된 행: " + emails.count());
         }
@@ -470,7 +493,9 @@ public final class ValidLab {
             WebApp.get("/model?phone=abc");
         }
         System.out.println("  MethodArgumentNotValidException 의 부모 클래스: "
-                + org.springframework.web.bind.MethodArgumentNotValidException.class.getSuperclass().getName());
+                + org.springframework.web.bind.MethodArgumentNotValidException.class
+                        .getSuperclass()
+                        .getName());
     }
 
     // ---- 공통 ------------------------------------------------------------------------
@@ -528,7 +553,10 @@ public final class ValidLab {
         System.out.println("    → 위반 " + vs.size() + "건");
         vs.stream()
                 .map(v -> "      경로 " + quote(v.getPropertyPath().toString()) + " · @"
-                        + v.getConstraintDescriptor().getAnnotation().annotationType().getSimpleName()
+                        + v.getConstraintDescriptor()
+                                .getAnnotation()
+                                .annotationType()
+                                .getSimpleName()
                         + " · " + v.getMessage())
                 .sorted()
                 .forEach(System.out::println);
@@ -569,19 +597,24 @@ public final class ValidLab {
     }
 
     static String names(Annotation[] anns) {
-        return Arrays.stream(anns).map(a -> "@" + a.annotationType().getName())
-                .sorted(Comparator.naturalOrder()).collect(Collectors.joining(", ", "[", "]"));
+        return Arrays.stream(anns)
+                .map(a -> "@" + a.annotationType().getName())
+                .sorted(Comparator.naturalOrder())
+                .collect(Collectors.joining(", ", "[", "]"));
     }
 
     /** Boot 를 띄우기 전(순수 Validator 실험)의 로그도 Boot 실험과 같은 모양 · WARN 이상으로 */
     static void quietLogs() {
-        ch.qos.logback.classic.LoggerContext lc = (ch.qos.logback.classic.LoggerContext) LoggerFactory.getILoggerFactory();
+        ch.qos.logback.classic.LoggerContext lc =
+                (ch.qos.logback.classic.LoggerContext) LoggerFactory.getILoggerFactory();
         lc.reset();
-        ch.qos.logback.classic.encoder.PatternLayoutEncoder enc = new ch.qos.logback.classic.encoder.PatternLayoutEncoder();
+        ch.qos.logback.classic.encoder.PatternLayoutEncoder enc =
+                new ch.qos.logback.classic.encoder.PatternLayoutEncoder();
         enc.setContext(lc);
         enc.setPattern("%-5level [%logger{0}] %msg%nopex%n");
         enc.start();
-        ch.qos.logback.core.ConsoleAppender<ch.qos.logback.classic.spi.ILoggingEvent> out = new ch.qos.logback.core.ConsoleAppender<>();
+        ch.qos.logback.core.ConsoleAppender<ch.qos.logback.classic.spi.ILoggingEvent> out =
+                new ch.qos.logback.core.ConsoleAppender<>();
         out.setContext(lc);
         out.setEncoder(enc);
         out.start();

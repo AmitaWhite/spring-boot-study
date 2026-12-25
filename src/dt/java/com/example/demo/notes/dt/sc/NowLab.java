@@ -1,5 +1,6 @@
 package com.example.demo.notes.dt.sc;
 
+import com.example.demo.notes.dt.common.Text;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -9,8 +10,6 @@ import java.time.temporal.ChronoUnit;
 import java.util.Date;
 import java.util.List;
 import java.util.TimeZone;
-
-import com.example.demo.notes.dt.common.Text;
 
 /**
  * 2절: JVM 기본 시간대(time zone)를 바꾸면 무엇이 바뀌나.
@@ -23,12 +22,16 @@ public final class NowLab {
 
     private static final List<String> ZONES = List.of("Asia/Seoul", "UTC");
 
-    private NowLab() {
-    }
+    private NowLab() {}
 
-    record Snap(String zone, Instant instant, LocalDateTime ldt, ZonedDateTime zdt, Date date, String dateText,
-            long millis) {
-    }
+    record Snap(
+            String zone,
+            Instant instant,
+            LocalDateTime ldt,
+            ZonedDateTime zdt,
+            Date date,
+            String dateText,
+            long millis) {}
 
     static Snap take(String zone) {
         TimeZone.setDefault(TimeZone.getTimeZone(zone));
@@ -54,9 +57,14 @@ public final class NowLab {
             if (r == 1) {
                 first = new Snap[] {a, b};
             }
-            rows[r - 1] = new String[] {String.valueOf(r), diff(a.instant, b.instant), diff(a.ldt, b.ldt),
-                    diff(a.zdt.toInstant(), b.zdt.toInstant()), diff(a.date.toInstant(), b.date.toInstant()),
-                    "+" + (b.millis - a.millis) + "ms"};
+            rows[r - 1] = new String[] {
+                String.valueOf(r),
+                diff(a.instant, b.instant),
+                diff(a.ldt, b.ldt),
+                diff(a.zdt.toInstant(), b.zdt.toInstant()),
+                diff(a.date.toInstant(), b.date.toInstant()),
+                "+" + (b.millis - a.millis) + "ms"
+            };
             sleep(300);
         }
         for (Snap s : first) {
@@ -69,11 +77,15 @@ public final class NowLab {
         }
         System.out.println();
         System.out.println("UTC 쪽 값 - 서울 쪽 값 (예열 1회 뒤 " + reps + "회. 두 번 찍는 사이의 경과가 섞인다)");
-        System.out.println(Text.l("회", 4) + Text.l("Instant", 13) + Text.l("LocalDateTime", 17)
-                + Text.l("Zoned 순간", 13) + Text.l("Date 순간", 13) + "millis");
+        System.out.println(Text.l("회", 4) + Text.l("Instant", 13) + Text.l("LocalDateTime", 17) + Text.l("Zoned 순간", 13)
+                + Text.l("Date 순간", 13) + "millis");
         for (String[] row : rows) {
-            System.out.println(Text.l(row[0], 4) + Text.l(row[1], 13) + Text.l(row[2], 17) + Text.l(row[3], 13)
-                    + Text.l(row[4], 13) + row[5]);
+            System.out.println(Text.l(row[0], 4)
+                    + Text.l(row[1], 13)
+                    + Text.l(row[2], 17)
+                    + Text.l(row[3], 13)
+                    + Text.l(row[4], 13)
+                    + row[5]);
         }
 
         System.out.println();

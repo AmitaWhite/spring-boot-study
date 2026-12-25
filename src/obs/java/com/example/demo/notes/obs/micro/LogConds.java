@@ -19,8 +19,7 @@ import org.slf4j.Logger;
  */
 final class LogConds {
 
-    private LogConds() {
-    }
+    private LogConds() {}
 
     /**
      * toString 이 공짜가 아닌 인자. Lombok @ToString 이 만드는 모양을 손으로 쓴다.
@@ -62,8 +61,9 @@ final class LogConds {
             case "caller" -> Logs.file(ctx, file, pat.replace("%m%n", "%m %C{1}.%M:%L%n"), true);
             case "file-async" -> asyncRef[0] = Logs.async(ctx, Logs.file(ctx, file, pat, true), 256, 0, false);
             case "file-async-dflt" -> asyncRef[0] = Logs.async(ctx, Logs.file(ctx, file, pat, true), 256, -1, false);
-            case "caller-async" -> asyncRef[0] = Logs.async(ctx,
-                    Logs.file(ctx, file, pat.replace("%m%n", "%m %C{1}.%M:%L%n"), true), 256, 0, false);
+            case "caller-async" ->
+                asyncRef[0] = Logs.async(
+                        ctx, Logs.file(ctx, file, pat.replace("%m%n", "%m %C{1}.%M:%L%n"), true), 256, 0, false);
             case "stdout-pipe" -> Logs.console(ctx, pat);
             default -> throw new IllegalArgumentException(cond);
         };
@@ -71,22 +71,25 @@ final class LogConds {
         AsyncAppender async = asyncRef[0];
         Child.Cond c = switch (cond) {
             case "none" -> LogConds::base;
-            case "off-param" -> i -> {
-                Order o = ORDERS[(int) (i & 1023)];
-                log.debug("order {} by {}", o, o.user());
-                return base(i);
-            };
-            case "off-concat" -> i -> {
-                Order o = ORDERS[(int) (i & 1023)];
-                log.debug("order " + o + " by " + o.user());
-                return base(i);
-            };
-            default -> i -> {
-                Order o = ORDERS[(int) (i & 1023)];
-                calls++;
-                log.info("order {} paid, qty={} cents={}", o.id(), o.qty(), o.cents());
-                return base(i);
-            };
+            case "off-param" ->
+                i -> {
+                    Order o = ORDERS[(int) (i & 1023)];
+                    log.debug("order {} by {}", o, o.user());
+                    return base(i);
+                };
+            case "off-concat" ->
+                i -> {
+                    Order o = ORDERS[(int) (i & 1023)];
+                    log.debug("order " + o + " by " + o.user());
+                    return base(i);
+                };
+            default ->
+                i -> {
+                    Order o = ORDERS[(int) (i & 1023)];
+                    calls++;
+                    log.info("order {} paid, qty={} cents={}", o.id(), o.qty(), o.cents());
+                    return base(i);
+                };
         };
         return new Child.Cond() {
             @Override
@@ -172,16 +175,18 @@ final class LogConds {
         return switch (cond) {
             case "none" -> LogConds::base;
             case "ex-new" -> i -> deep(depth, i).hashCode() ^ base(i);
-            case "ex-msg" -> i -> {
-                RuntimeException e = deep(depth, i);
-                log.error("order {} failed: {}", ORDERS[(int) (i & 1023)].id(), e.getMessage());
-                return e.hashCode() ^ base(i);
-            };
-            case "ex-stack" -> i -> {
-                RuntimeException e = deep(depth, i);
-                log.error("order {} failed", ORDERS[(int) (i & 1023)].id(), e);
-                return e.hashCode() ^ base(i);
-            };
+            case "ex-msg" ->
+                i -> {
+                    RuntimeException e = deep(depth, i);
+                    log.error("order {} failed: {}", ORDERS[(int) (i & 1023)].id(), e.getMessage());
+                    return e.hashCode() ^ base(i);
+                };
+            case "ex-stack" ->
+                i -> {
+                    RuntimeException e = deep(depth, i);
+                    log.error("order {} failed", ORDERS[(int) (i & 1023)].id(), e);
+                    return e.hashCode() ^ base(i);
+                };
             default -> throw new IllegalArgumentException(cond);
         };
     }

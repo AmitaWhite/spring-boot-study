@@ -18,11 +18,16 @@ import lombok.ToString;
 @EqualsAndHashCode
 @ToString
 public class Team {
-    @Id @GeneratedValue
+    @Id
+    @GeneratedValue
     private Long id;
+
     private String name;
+
     @OneToMany(mappedBy = "team")
     private List<Member> members = new ArrayList<>();
 
-    public Team(String name) { this.name = name; }
+    public Team(String name) {
+        this.name = name;
+    }
 }

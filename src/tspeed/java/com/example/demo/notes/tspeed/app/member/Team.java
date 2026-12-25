@@ -13,31 +13,30 @@ import java.util.List;
 @Table(name = "teams")
 public class Team {
 
-	@Id
-	@GeneratedValue(strategy = GenerationType.IDENTITY)
-	private Long id;
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
 
-	private String name;
+    private String name;
 
-	@OneToMany(mappedBy = "team") // 기본이 지연 로딩(LAZY)
-	private List<Member> members = new ArrayList<>();
+    @OneToMany(mappedBy = "team") // 기본이 지연 로딩(LAZY)
+    private List<Member> members = new ArrayList<>();
 
-	protected Team() {
-	}
+    protected Team() {}
 
-	public Team(String name) {
-		this.name = name;
-	}
+    public Team(String name) {
+        this.name = name;
+    }
 
-	public Long getId() {
-		return id;
-	}
+    public Long getId() {
+        return id;
+    }
 
-	public String getName() {
-		return name;
-	}
+    public String getName() {
+        return name;
+    }
 
-	public List<Member> getMembers() {
-		return members;
-	}
+    public List<Member> getMembers() {
+        return members;
+    }
 }

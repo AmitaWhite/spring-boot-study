@@ -11,5 +11,4 @@ import org.springframework.stereotype.Component;
 @Component
 @Retention(RUNTIME)
 @Target(TYPE)
-public @interface MyService {
-}
+public @interface MyService {}

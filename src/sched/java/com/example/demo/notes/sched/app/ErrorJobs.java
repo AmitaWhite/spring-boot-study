@@ -1,7 +1,6 @@
 package com.example.demo.notes.sched.app;
 
 import java.util.concurrent.atomic.AtomicInteger;
-
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.task.ThreadPoolTaskSchedulerCustomizer;
 import org.springframework.context.annotation.Bean;
@@ -36,8 +35,8 @@ class ErrorJobs {
         @Bean
         ThreadPoolTaskSchedulerCustomizer errorHandler() {
             AtomicInteger failures = new AtomicInteger();
-            return scheduler -> scheduler.setErrorHandler(t -> Ev.ev("핸들러", failures.incrementAndGet(),
-                    "실패 " + t.getClass().getSimpleName() + ": " + t.getMessage()));
+            return scheduler -> scheduler.setErrorHandler(t -> Ev.ev(
+                    "핸들러", failures.incrementAndGet(), "실패 " + t.getClass().getSimpleName() + ": " + t.getMessage()));
         }
     }
 }

@@ -40,8 +40,7 @@ final class Lab {
     }
 
     void insert(int i) {
-        jdbc.update("INSERT INTO orders (item, qty, note) VALUES (?, ?, ?)",
-                "item-" + i, i % 10 + 1, NOTE);
+        jdbc.update("INSERT INTO orders (item, qty, note) VALUES (?, ?, ?)", "item-" + i, i % 10 + 1, NOTE);
     }
 
     static final String NOTE = "x".repeat(100);
@@ -54,8 +53,8 @@ final class Lab {
     void settle() throws InterruptedException {
         long end = System.currentTimeMillis() + 30_000;
         while (System.currentTimeMillis() < end) {
-            Long dirty = jdbc.query("SHOW GLOBAL STATUS LIKE 'Innodb_buffer_pool_pages_dirty'",
-                    rs -> rs.next() ? rs.getLong(2) : 0L);
+            Long dirty = jdbc.query(
+                    "SHOW GLOBAL STATUS LIKE 'Innodb_buffer_pool_pages_dirty'", rs -> rs.next() ? rs.getLong(2) : 0L);
             if (dirty != null && dirty < 100) {
                 return;
             }
@@ -65,12 +64,14 @@ final class Lab {
 
     Map<String, Long> counters() {
         Map<String, Long> m = new LinkedHashMap<>();
-        jdbc.query("SHOW GLOBAL STATUS WHERE Variable_name IN"
+        jdbc.query(
+                "SHOW GLOBAL STATUS WHERE Variable_name IN"
                         + " ('Innodb_os_log_fsyncs','Binlog_cache_disk_use','Com_insert')",
                 rs -> {
                     m.put(rs.getString(1), rs.getLong(2));
                 });
-        jdbc.query("SELECT IFNULL(SUM(COUNT_MISC),0), IFNULL(SUM(SUM_NUMBER_OF_BYTES_WRITE),0)"
+        jdbc.query(
+                "SELECT IFNULL(SUM(COUNT_MISC),0), IFNULL(SUM(SUM_NUMBER_OF_BYTES_WRITE),0)"
                         + " FROM performance_schema.file_summary_by_event_name"
                         + " WHERE EVENT_NAME='wait/io/file/sql/binlog'",
                 rs -> {
@@ -90,8 +91,13 @@ final class Lab {
     static String pad(String s, int width) {
         int w = 0;
         for (char c : s.toCharArray()) {
-            w += (c >= 0x1100 && (c <= 0x115F || (c >= 0x2E80 && c <= 0xA4CF)
-                    || (c >= 0xAC00 && c <= 0xD7A3) || (c >= 0xFF00 && c <= 0xFF60))) ? 2 : 1;
+            w += (c >= 0x1100
+                            && (c <= 0x115F
+                                    || (c >= 0x2E80 && c <= 0xA4CF)
+                                    || (c >= 0xAC00 && c <= 0xD7A3)
+                                    || (c >= 0xFF00 && c <= 0xFF60)))
+                    ? 2
+                    : 1;
         }
         return s + " ".repeat(Math.max(0, width - w));
     }

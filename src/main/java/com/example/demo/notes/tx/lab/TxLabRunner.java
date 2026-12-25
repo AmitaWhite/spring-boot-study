@@ -1,5 +1,10 @@
 package com.example.demo.notes.tx.lab;
 
+import com.example.demo.notes.tx.domain.AuditLogRepository;
+import com.example.demo.notes.tx.domain.Stock;
+import com.example.demo.notes.tx.domain.StockRepository;
+import com.example.demo.notes.tx.domain.VersionedStock;
+import com.example.demo.notes.tx.domain.VersionedStockRepository;
 import java.sql.Connection;
 import java.util.ArrayList;
 import java.util.List;
@@ -8,9 +13,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.function.LongPredicate;
-
 import javax.sql.DataSource;
-
 import org.springframework.aop.support.AopUtils;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.boot.SpringApplication;
@@ -19,12 +22,6 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
-
-import com.example.demo.notes.tx.domain.AuditLogRepository;
-import com.example.demo.notes.tx.domain.Stock;
-import com.example.demo.notes.tx.domain.StockRepository;
-import com.example.demo.notes.tx.domain.VersionedStock;
-import com.example.demo.notes.tx.domain.VersionedStockRepository;
 
 /**
  * 시나리오를 골라 실행하고 결과를 표로 찍은 뒤 앱을 끝낸다.
@@ -51,10 +48,22 @@ public class TxLabRunner implements CommandLineRunner {
     private final PoolStats pool;
     private final DataSource dataSource;
 
-    public TxLabRunner(ConfigurableApplicationContext ctx, Environment env, StockRepository stocks,
-            VersionedStockRepository versioned, AuditLogRepository logs, StockService stockService,
-            StockFacades facades, PropagationLab propagation, RollbackLab rollback, SelfInvocationLab self,
-            ReadOnlyLab readOnly, EventLab events, PoolLab poolLab, PoolStats pool, DataSource dataSource) {
+    public TxLabRunner(
+            ConfigurableApplicationContext ctx,
+            Environment env,
+            StockRepository stocks,
+            VersionedStockRepository versioned,
+            AuditLogRepository logs,
+            StockService stockService,
+            StockFacades facades,
+            PropagationLab propagation,
+            RollbackLab rollback,
+            SelfInvocationLab self,
+            ReadOnlyLab readOnly,
+            EventLab events,
+            PoolLab poolLab,
+            PoolStats pool,
+            DataSource dataSource) {
         this.ctx = ctx;
         this.env = env;
         this.stocks = stocks;
@@ -85,8 +94,8 @@ public class TxLabRunner implements CommandLineRunner {
                 case Connection.TRANSACTION_SERIALIZABLE -> "SERIALIZABLE";
                 default -> "READ UNCOMMITTED";
             };
-            System.out.printf("%nDB: %s %s, 기본 격리 수준 %s%n", meta.getDatabaseProductName(),
-                    meta.getDatabaseProductVersion(), iso);
+            System.out.printf(
+                    "%nDB: %s %s, 기본 격리 수준 %s%n", meta.getDatabaseProductName(), meta.getDatabaseProductVersion(), iso);
         }
     }
 
@@ -94,8 +103,8 @@ public class TxLabRunner implements CommandLineRunner {
     public void run(String... args) throws Exception {
         printDatabase();
         String scenario = env.getProperty("tx.scenario", "all");
-        List<String> all = List.of("proxy", "rollback", "propagation", "readonly", "event", "stock", "pool",
-                "longtx", "acquire");
+        List<String> all =
+                List.of("proxy", "rollback", "propagation", "readonly", "event", "stock", "pool", "longtx", "acquire");
         for (String s : scenario.equals("all") ? all : List.of(scenario.split(","))) {
             switch (s) {
                 case "proxy" -> proxy();
@@ -123,8 +132,7 @@ public class TxLabRunner implements CommandLineRunner {
         System.out.println("  프록시 뒤의 진짜 클래스:");
         System.out.println("    " + AopUtils.getTargetClass(bean).getName());
         System.out.println("  AopUtils.isAopProxy  = " + AopUtils.isAopProxy(bean));
-        System.out.println("  러너 안 트랜잭션 활성  = "
-                + TransactionSynchronizationManager.isActualTransactionActive());
+        System.out.println("  러너 안 트랜잭션 활성  = " + TransactionSynchronizationManager.isActualTransactionActive());
 
         System.out.println();
         System.out.println("  ① 바깥에서 프록시를 거쳐 inner() 호출");
@@ -213,15 +221,12 @@ public class TxLabRunner implements CommandLineRunner {
     void stock() throws Exception {
         int threads = env.getProperty("tx.threads", Integer.class, 32);
         int orders = 100;
-        for (int initial : new int[] { 100, 50 }) {
+        for (int initial : new int[] {100, 50}) {
             title("stock — 재고 " + initial + "개에 주문 " + orders + "건, 스레드 " + threads + "개");
-            System.out.println("  " + pad("전략", 26) + lpad("판매", 6) + lpad("남음", 6) + lpad("실패", 6)
-                    + lpad("ms", 7));
+            System.out.println("  " + pad("전략", 26) + lpad("판매", 6) + lpad("남음", 6) + lpad("실패", 6) + lpad("ms", 7));
             stockCase("① 잠금 없음", initial, orders, threads, false, stockService::naive);
-            stockCase("② synchronized (tx 안)", initial, orders, threads, false,
-                    stockService::synchronizedInsideTx);
-            stockCase("③ synchronized (tx 밖)", initial, orders, threads, false,
-                    facades::synchronizedOutsideTx);
+            stockCase("② synchronized (tx 안)", initial, orders, threads, false, stockService::synchronizedInsideTx);
+            stockCase("③ synchronized (tx 밖)", initial, orders, threads, false, facades::synchronizedOutsideTx);
             stockCase("④ 비관적 FOR UPDATE", initial, orders, threads, false, stockService::pessimistic);
             facades.optimisticRetries.set(0);
             stockCase("⑤ 낙관적 @Version+재시도", initial, orders, threads, true, facades::optimisticWithRetry);
@@ -230,8 +235,8 @@ public class TxLabRunner implements CommandLineRunner {
         }
     }
 
-    private void stockCase(String name, int initial, int orders, int threads, boolean useVersioned,
-            LongPredicate order) throws Exception {
+    private void stockCase(String name, int initial, int orders, int threads, boolean useVersioned, LongPredicate order)
+            throws Exception {
         stocks.deleteAllInBatch();
         versioned.deleteAllInBatch();
         stocks.save(new Stock(1L, initial));
@@ -265,11 +270,11 @@ public class TxLabRunner implements CommandLineRunner {
         }
         long ms = (System.nanoTime() - t0) / 1_000_000;
         pool.shutdown();
-        int left = useVersioned ? versioned.findById(1L).orElseThrow().getQuantity()
+        int left = useVersioned
+                ? versioned.findById(1L).orElseThrow().getQuantity()
                 : stocks.findById(1L).orElseThrow().getQuantity();
         String mark = (sold + left == initial) ? "" : "  ← 안 맞음";
-        System.out.println("  " + pad(name, 26) + lpad(sold, 6) + lpad(left, 6) + lpad(failed, 6) + lpad(ms, 7)
-                + mark);
+        System.out.println("  " + pad(name, 26) + lpad(sold, 6) + lpad(left, 6) + lpad(failed, 6) + lpad(ms, 7) + mark);
         if (firstError != null) {
             System.out.println("      첫 실패:");
             wrap(firstError);
@@ -281,7 +286,7 @@ public class TxLabRunner implements CommandLineRunner {
     void poolDeadlock() throws Exception {
         title("pool — 커넥션을 쥔 채 REQUIRES_NEW (풀 " + pool.maxPool() + "개)");
         System.out.println("  " + pad("동시 요청", 10) + lpad("성공", 6) + lpad("실패", 6) + lpad("ms", 8));
-        for (int n : new int[] { 5, 9, 10, 12 }) {
+        for (int n : new int[] {5, 9, 10, 12}) {
             concurrent(n, n, () -> poolLab.outerThenRequiresNew(300), null);
         }
     }
@@ -328,8 +333,8 @@ public class TxLabRunner implements CommandLineRunner {
             }
             long ms = (System.nanoTime() - t0) / 1_000_000;
             if (label == null) {
-                System.out.println("  " + pad(String.valueOf(requests), 10) + lpad(ok, 6) + lpad(fail, 6)
-                        + lpad(ms, 8));
+                System.out.println(
+                        "  " + pad(String.valueOf(requests), 10) + lpad(ok, 6) + lpad(fail, 6) + lpad(ms, 8));
             } else {
                 System.out.println("  " + pad(label, 14) + lpad(ok, 6) + lpad(fail, 6) + lpad(ms, 7)
                         + lpad(s.maxActive.get(), 11) + lpad(s.maxWaiting.get(), 11));
@@ -403,8 +408,7 @@ public class TxLabRunner implements CommandLineRunner {
     static int width(String s) {
         int w = 0;
         for (char c : s.toCharArray()) {
-            w += (c >= 0x1100 && c <= 0x115F) || (c >= 0xAC00 && c <= 0xD7A3) || (c >= 0x3130 && c <= 0x318F)
-                    ? 2 : 1;
+            w += (c >= 0x1100 && c <= 0x115F) || (c >= 0xAC00 && c <= 0xD7A3) || (c >= 0x3130 && c <= 0x318F) ? 2 : 1;
         }
         return w;
     }

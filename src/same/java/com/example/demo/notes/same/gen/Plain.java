@@ -7,8 +7,8 @@ import lombok.EqualsAndHashCode;
 public class Plain {
     private String name;
     private int age;
-    private transient String cache;   // transient
-    private static int count;         // static
+    private transient String cache; // transient
+    private static int count; // static
 
     public Plain(String name, int age) {
         this.name = name;

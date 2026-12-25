@@ -130,7 +130,7 @@
   <li data-k="c1" class="hl">java.lang.Thread.State: RUNNABLE</li>
   <li data-k="wait">at sun.nio.ch.SocketDispatcher.read0(Native Method)</li>
   <li data-k="quiet">… MySQL 드라이버 …</li>
-  <li data-k="quiet">at …DbBatch.slow(DbBatch.java:62)</li>
+  <li data-k="quiet">at …DbBatch.slow(DbBatch.java:63)</li>
 </ol>
 <p>상태는 <b>RUNNABLE</b>인데 맨 위는 소켓 읽기예요. 자바는 네트워크를 기다리는 스레드도 RUNNABLE로 보여요. 상태 대신 맨 위 프레임을 보고, 두 장의 <code>cpu=</code> · <code>elapsed=</code> 차이를 나눠요(첫 장과 열째 장: 0.73초 ÷ 6.1초 = 0.12). 한 장의 값은 스레드가 생긴 뒤부터 쌓인 것이라 시작 시간이 섞여요.</p>
 <h3><span class="step">함정</span>JFR 소켓 이벤트가 비어 있어요</h3>

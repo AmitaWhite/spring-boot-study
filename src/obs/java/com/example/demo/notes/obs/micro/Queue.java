@@ -24,8 +24,7 @@ import org.slf4j.Logger;
  */
 final class Queue {
 
-    private Queue() {
-    }
+    private Queue() {}
 
     /** 일부러 느린 어펜더. sleep 이 아니라 바쁜 대기 (stop() 의 interrupt 에 일찍 깨지 않게). */
     static final class Slow extends AppenderBase<ILoggingEvent> {

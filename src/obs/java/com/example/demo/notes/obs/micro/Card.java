@@ -23,8 +23,7 @@ import java.util.concurrent.TimeUnit;
  */
 final class Card {
 
-    private Card() {
-    }
+    private Card() {}
 
     static void run(String cond, Map<String, String> kv) throws InterruptedException {
         String[] p = cond.split("-");
@@ -34,8 +33,9 @@ final class Card {
         long heap0 = usedAfterGc();
         PrometheusMeterRegistry reg = new PrometheusMeterRegistry(PrometheusConfig.DEFAULT);
         if (cap) {
-            reg.config().meterFilter(
-                    MeterFilter.maximumAllowableTags("http.server.requests", "user", 100, MeterFilter.deny()));
+            reg.config()
+                    .meterFilter(
+                            MeterFilter.maximumAllowableTags("http.server.requests", "user", 100, MeterFilter.deny()));
         }
         String[] base = MetricConds.tags("/orders/{id}");
         for (int u = 0; u < n; u++) {
@@ -72,7 +72,9 @@ final class Card {
         kv.put("scrapeMs", Child.f(com.example.demo.notes.obs.common.Text.median(ms)));
         kv.put("scrapeAllocMB", Child.f(allocB / 10.0 / 1e6));
         kv.put("heapMB", Child.f((heap1 - heap0) / 1e6));
-        kv.put("heapPerSeriesB", Child.f((heap1 - heap0) / (double) Math.max(1, reg.getMeters().size())));
+        kv.put(
+                "heapPerSeriesB",
+                Child.f((heap1 - heap0) / (double) Math.max(1, reg.getMeters().size())));
     }
 
     static long usedAfterGc() throws InterruptedException {

@@ -24,8 +24,12 @@ public class OrderFacade {
     /** 마지막 호출이 끝나기 직전의 rollback-only 표시 (예외로 끝나면 null) */
     public static volatile Boolean lastRollbackOnly;
 
-    public OrderFacade(OrderService orders, ItemService items, DeliveryService delivery,
-                       PointService points, CouponService coupons) {
+    public OrderFacade(
+            OrderService orders,
+            ItemService items,
+            DeliveryService delivery,
+            PointService points,
+            CouponService coupons) {
         this.orders = orders;
         this.items = items;
         this.delivery = delivery;

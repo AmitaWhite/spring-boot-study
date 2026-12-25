@@ -29,8 +29,7 @@ public final class Box {
     public static final String DB = "cachelab";
     public static final int ROWS = 100_000;
 
-    private Box() {
-    }
+    private Box() {}
 
     public static String jdbcUrl() {
         return "jdbc:mysql://127.0.0.1:" + MYSQL_PORT + "/" + DB
@@ -58,13 +57,29 @@ public final class Box {
     }
 
     static boolean running(String name) {
-        return sh(List.of("docker", "inspect", "-f", "{{.State.Running}}", name), true).trim().equals("true");
+        return sh(List.of("docker", "inspect", "-f", "{{.State.Running}}", name), true)
+                .trim()
+                .equals("true");
     }
 
     public static void redisUp() {
         sh(List.of("docker", "rm", "-f", REDIS), true);
-        sh(List.of("docker", "run", "-d", "--name", REDIS, "--memory", "512m", "-p", "127.0.0.1:" + REDIS_PORT + ":6379",
-                "redis:7-alpine", "redis-server", "--save", "", "--appendonly", "no"));
+        sh(List.of(
+                "docker",
+                "run",
+                "-d",
+                "--name",
+                REDIS,
+                "--memory",
+                "512m",
+                "-p",
+                "127.0.0.1:" + REDIS_PORT + ":6379",
+                "redis:7-alpine",
+                "redis-server",
+                "--save",
+                "",
+                "--appendonly",
+                "no"));
         long until = System.nanoTime() + 60_000_000_000L;
         while (System.nanoTime() < until) {
             if (sh(List.of("docker", "exec", REDIS, "redis-cli", "PING"), true).contains("PONG")) {
@@ -77,9 +92,25 @@ public final class Box {
 
     public static void mysqlUp() {
         sh(List.of("docker", "rm", "-f", MYSQL), true);
-        sh(List.of("docker", "run", "-d", "--name", MYSQL, "--memory", "1536m", "-p", "127.0.0.1:" + MYSQL_PORT + ":3306",
-                "--tmpfs", "/var/lib/mysql:rw,size=1g", "-e", "MYSQL_ROOT_PASSWORD=" + PASSWORD, "-e",
-                "MYSQL_DATABASE=" + DB, "mysql:8.0", "--skip-log-bin", "--max-connections=500"));
+        sh(List.of(
+                "docker",
+                "run",
+                "-d",
+                "--name",
+                MYSQL,
+                "--memory",
+                "1536m",
+                "-p",
+                "127.0.0.1:" + MYSQL_PORT + ":3306",
+                "--tmpfs",
+                "/var/lib/mysql:rw,size=1g",
+                "-e",
+                "MYSQL_ROOT_PASSWORD=" + PASSWORD,
+                "-e",
+                "MYSQL_DATABASE=" + DB,
+                "mysql:8.0",
+                "--skip-log-bin",
+                "--max-connections=500"));
         long until = System.nanoTime() + 180_000_000_000L;
         while (true) {
             try (Connection c = connect()) {
@@ -87,8 +118,8 @@ public final class Box {
                 break;
             } catch (SQLException e) {
                 if (System.nanoTime() > until) {
-                    throw new IllegalStateException("MySQL 이 3분 안에 뜨지 않았다:\n"
-                            + sh(List.of("docker", "logs", "--tail", "30", MYSQL), true));
+                    throw new IllegalStateException(
+                            "MySQL 이 3분 안에 뜨지 않았다:\n" + sh(List.of("docker", "logs", "--tail", "30", MYSQL), true));
                 }
                 sleep(500);
             }
@@ -98,7 +129,8 @@ public final class Box {
 
     /** products 10만 행. 값은 id 로 정해져서 매번 같다. */
     public static void seed() {
-        try (Connection c = connect(); Statement s = c.createStatement()) {
+        try (Connection c = connect();
+                Statement s = c.createStatement()) {
             s.execute("DROP TABLE IF EXISTS products");
             s.execute("""
                     CREATE TABLE products (
@@ -147,7 +179,8 @@ public final class Box {
 
     /** MySQL 전역 상태(예: Com_select). */
     public static long mysqlStatus(String name) {
-        try (Connection c = connect(); var rs = c.createStatement().executeQuery("SHOW GLOBAL STATUS LIKE '" + name + "'")) {
+        try (Connection c = connect();
+                var rs = c.createStatement().executeQuery("SHOW GLOBAL STATUS LIKE '" + name + "'")) {
             return rs.next() ? rs.getLong(2) : -1;
         } catch (SQLException e) {
             throw new IllegalStateException(e);

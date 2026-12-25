@@ -1,13 +1,11 @@
 package com.example.demo.notes.tx.lab;
 
+import com.example.demo.notes.tx.domain.AuditLog;
+import com.example.demo.notes.tx.domain.AuditLogRepository;
 import java.io.IOException;
-
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-
-import com.example.demo.notes.tx.domain.AuditLog;
-import com.example.demo.notes.tx.domain.AuditLogRepository;
 
 /** 어떤 예외일 때 롤백되는가. 각 메서드는 저장 하나를 하고 예외를 던진다. */
 @Service

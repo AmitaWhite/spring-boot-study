@@ -20,20 +20,21 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 class H1MockMvcTxTest {
 
-	@Autowired
-	MockMvc mvc;
+    @Autowired
+    MockMvc mvc;
 
-	@Autowired
-	MemberRepository members;
+    @Autowired
+    MemberRepository members;
 
-	@Test
-	void signup() throws Exception {
-		mvc.perform(post("/members").contentType(MediaType.APPLICATION_JSON)
-				.content("{\"email\":\"alice@x\",\"name\":\"n\"}"))
-				.andExpect(status().isCreated());
-		Report.note("가입을 처리한 스레드: " + Seen.thread
-				+ " · 테스트 스레드: " + Thread.currentThread().getName());
-		Report.note("가입을 처리한 트랜잭션: " + Seen.tx);
-		Report.note("테스트 안에서 센 회원 행: " + members.count());
-	}
+    @Test
+    void signup() throws Exception {
+        mvc.perform(post("/members")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"alice@x\",\"name\":\"n\"}"))
+                .andExpect(status().isCreated());
+        Report.note("가입을 처리한 스레드: " + Seen.thread + " · 테스트 스레드: "
+                + Thread.currentThread().getName());
+        Report.note("가입을 처리한 트랜잭션: " + Seen.tx);
+        Report.note("테스트 안에서 센 회원 행: " + members.count());
+    }
 }

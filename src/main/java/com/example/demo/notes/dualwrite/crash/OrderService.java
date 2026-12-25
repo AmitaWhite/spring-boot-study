@@ -1,5 +1,6 @@
 package com.example.demo.notes.dualwrite.crash;
 
+import com.example.demo.notes.dualwrite.common.BrokerClient;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Profile;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -7,8 +8,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
-
-import com.example.demo.notes.dualwrite.common.BrokerClient;
 
 /**
  * 주문 하나 = DB 에 주문 저장 + 브로커에 "주문됨" 메시지. 이 둘을 세 가지 방식으로.
@@ -21,15 +20,17 @@ import com.example.demo.notes.dualwrite.common.BrokerClient;
 public class OrderService {
 
     /** 커밋된 뒤에 보낼 메시지 (AFTER_COMMIT 리스너가 받는다). */
-    public record OrderPlaced(long orderId) {
-    }
+    public record OrderPlaced(long orderId) {}
 
     private final JdbcTemplate jdbc;
     private final BrokerClient broker;
     private final ApplicationEventPublisher events;
     private final long workMs;
 
-    public OrderService(JdbcTemplate jdbc, BrokerClient broker, ApplicationEventPublisher events,
+    public OrderService(
+            JdbcTemplate jdbc,
+            BrokerClient broker,
+            ApplicationEventPublisher events,
             org.springframework.core.env.Environment env) {
         this.jdbc = jdbc;
         this.broker = broker;
@@ -64,8 +65,7 @@ public class OrderService {
     @Transactional
     public void outbox(long id, boolean fail) {
         insertOrder(id);
-        jdbc.update("INSERT INTO outbox (aggregate_id, payload, status) VALUES (?, ?, 'NEW')", id,
-                String.valueOf(id));
+        jdbc.update("INSERT INTO outbox (aggregate_id, payload, status) VALUES (?, ?, 'NEW')", id, String.valueOf(id));
         work();
         failIf(fail);
     }

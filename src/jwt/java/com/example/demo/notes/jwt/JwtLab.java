@@ -1,5 +1,6 @@
 package com.example.demo.notes.jwt;
 
+import com.nimbusds.jose.jwk.source.ImmutableSecret;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -10,7 +11,6 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.Base64;
-import com.nimbusds.jose.jwk.source.ImmutableSecret;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
@@ -40,7 +40,9 @@ public final class JwtLab {
     public static void main(String[] args) throws Exception {
         String scenario = "see";
         for (String a : args) if (a.startsWith("--jwt.scenario=")) scenario = a.substring(15);
-        System.out.println("# 실행 " + LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")) + " · scenario=" + scenario);
+        System.out.println("# 실행 "
+                + LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"))
+                + " · scenario=" + scenario);
         switch (scenario) {
             case "see" -> see();
             case "sign" -> sign();
@@ -55,16 +57,23 @@ public final class JwtLab {
     // ---- 1절 ---------------------------------------------------------------
     static void see() {
         NimbusJwtEncoder enc = new NimbusJwtEncoder(new ImmutableSecret<>(JwtApp.SECRET));
-        Instant iat = Instant.parse("2026-12-25T00:00:00Z");   // 출력이 매번 같도록 시각을 고정
+        Instant iat = Instant.parse("2026-12-25T00:00:00Z"); // 출력이 매번 같도록 시각을 고정
         JwtClaimsSet claims = JwtClaimsSet.builder()
-                .subject("kim").claim("role", "USER").claim("email", "kim@example.com")
-                .issuedAt(iat).expiresAt(iat.plusSeconds(900)).id("a1b2c3").build();
-        String t = enc.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), claims))
+                .subject("kim")
+                .claim("role", "USER")
+                .claim("email", "kim@example.com")
+                .issuedAt(iat)
+                .expiresAt(iat.plusSeconds(900))
+                .id("a1b2c3")
+                .build();
+        String t = enc.encode(JwtEncoderParameters.from(
+                        JwsHeader.with(MacAlgorithm.HS256).build(), claims))
                 .getTokenValue();
         System.out.println("## (1) 발급한 토큰 (" + t.length() + "자, 76자씩 끊어 찍음)");
         for (int i = 0; i < t.length(); i += 76) System.out.println(t.substring(i, Math.min(t.length(), i + 76)));
         String[] p = t.split("\\.");
-        System.out.println("## (2) 점(.)으로 나눈 세 조각의 길이: " + p[0].length() + " · " + p[1].length() + " · " + p[2].length());
+        System.out.println(
+                "## (2) 점(.)으로 나눈 세 조각의 길이: " + p[0].length() + " · " + p[1].length() + " · " + p[2].length());
         System.out.println("## (3) 키 없이 Base64URL 로 풀면");
         System.out.println("header : " + b64(p[0]));
         String pl = b64(p[1]);
@@ -83,7 +92,8 @@ public final class JwtLab {
         String forged = p[0] + "." + enc64(payload.replace("\"USER\"", "\"ADMIN\"")) + "." + p[2];
         String none = enc64("{\"alg\":\"none\"}") + "." + enc64(payload.replace("\"USER\"", "\"ADMIN\"")) + ".";
         byte[] other = "another-secret-0123456789abcdefghij".getBytes(StandardCharsets.UTF_8);
-        String otherKey = JwtApp.issue(new NimbusJwtEncoder(new ImmutableSecret<>(other)), "kim", "ADMIN", Instant.now());
+        String otherKey =
+                JwtApp.issue(new NimbusJwtEncoder(new ImmutableSecret<>(other)), "kim", "ADMIN", Instant.now());
         System.out.println("## (1) 디코더를 직접 부르면");
         tryDecode(dec, "원래 토큰", ok);
         wrap("고친 payload: " + b64(forged.split("\\.")[1]));
@@ -91,19 +101,29 @@ public final class JwtLab {
         tryDecode(dec, "alg none", none);
         tryDecode(dec, "다른 키", otherKey);
         // alg none 을 막은 것이 macAlgorithm 설정인지 가려 본다: HS512 만 받는 디코더, HS384 로 서명한 토큰
-        NimbusJwtDecoder hs512 = NimbusJwtDecoder.withSecretKey(new javax.crypto.spec.SecretKeySpec(JwtApp.SECRET, "HmacSHA512"))
-                .macAlgorithm(MacAlgorithm.HS512).build();
+        NimbusJwtDecoder hs512 = NimbusJwtDecoder.withSecretKey(
+                        new javax.crypto.spec.SecretKeySpec(JwtApp.SECRET, "HmacSHA512"))
+                .macAlgorithm(MacAlgorithm.HS512)
+                .build();
         tryDecode(hs512, "alg none (HS512 디코더)", none);
-        byte[] k48 = (new String(JwtApp.SECRET, StandardCharsets.UTF_8) + "-0123456789abc").getBytes(StandardCharsets.UTF_8);
-        JwtClaimsSet c384 = JwtClaimsSet.builder().subject("kim").claim("role", "USER")
-                .issuedAt(Instant.now()).expiresAt(Instant.now().plusSeconds(900)).build();
+        byte[] k48 =
+                (new String(JwtApp.SECRET, StandardCharsets.UTF_8) + "-0123456789abc").getBytes(StandardCharsets.UTF_8);
+        JwtClaimsSet c384 = JwtClaimsSet.builder()
+                .subject("kim")
+                .claim("role", "USER")
+                .issuedAt(Instant.now())
+                .expiresAt(Instant.now().plusSeconds(900))
+                .build();
         String hs384 = new NimbusJwtEncoder(new ImmutableSecret<>(k48))
-                .encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS384).build(), c384)).getTokenValue();
+                .encode(JwtEncoderParameters.from(
+                        JwsHeader.with(MacAlgorithm.HS384).build(), c384))
+                .getTokenValue();
         tryDecode(JwtApp.decoder(k48), "HS384 토큰 (HS256 디코더)", hs384);
 
         System.out.println("## (2) 서버에 보내면 (GET /api/me, Authorization: Bearer)");
         try (ConfigurableApplicationContext ctx = start()) {
-            for (String[] c : new String[][]{{"원래 토큰", ok}, {"role 고침", forged}, {"alg none", none}, {"다른 키", otherKey}}) {
+            for (String[] c :
+                    new String[][] {{"원래 토큰", ok}, {"role 고침", forged}, {"alg none", none}, {"다른 키", otherKey}}) {
                 HttpResponse<String> r = get("/api/me", "Authorization", "Bearer " + c[1]);
                 System.out.println(c[0] + " -> " + r.statusCode() + " " + r.body());
                 r.headers().firstValue("WWW-Authenticate").ifPresent(h -> wrap("  WWW-Authenticate: " + h));
@@ -111,7 +131,7 @@ public final class JwtLab {
         }
 
         System.out.println("## (3) 키가 짧으면 (HS256 은 256비트 = 32바이트 이상)");
-        for (int n : new int[]{16, 31, 32}) {
+        for (int n : new int[] {16, 31, 32}) {
             byte[] k = new byte[n];
             for (int i = 0; i < n; i++) k[i] = (byte) ('a' + i % 26);
             String r, mine = null;
@@ -142,16 +162,19 @@ public final class JwtLab {
     // ---- 3절 ---------------------------------------------------------------
     static void exp() {
         NimbusJwtEncoder enc = new NimbusJwtEncoder(new ImmutableSecret<>(JwtApp.SECRET));
-        NimbusJwtDecoder dec = JwtApp.decoder(JwtApp.SECRET);   // 기본 검증기(JwtValidators.createDefault)
+        NimbusJwtDecoder dec = JwtApp.decoder(JwtApp.SECRET); // 기본 검증기(JwtValidators.createDefault)
         System.out.println("## (1) exp = 지금 + d초 인 토큰을 기본 디코더로");
-        for (int d : new int[]{5, -1, -30, -55, -65, -90, -3600}) {
+        for (int d : new int[] {5, -1, -30, -55, -65, -90, -3600}) {
             Instant now = Instant.now();
             tryDecode(dec, "exp " + sign(d) + "s", token(enc, now.plusSeconds(d - 900), now.plusSeconds(d), null));
         }
         System.out.println("## (2) nbf = 지금 + d초 (발급 서버의 시계가 d초 앞섰다)");
-        for (int d : new int[]{30, 55, 65, 120}) {
+        for (int d : new int[] {30, 55, 65, 120}) {
             Instant now = Instant.now();
-            tryDecode(dec, "nbf " + sign(d) + "s", token(enc, now.plusSeconds(d), now.plusSeconds(900 + d), now.plusSeconds(d)));
+            tryDecode(
+                    dec,
+                    "nbf " + sign(d) + "s",
+                    token(enc, now.plusSeconds(d), now.plusSeconds(900 + d), now.plusSeconds(d)));
         }
         System.out.println("## (3) iat = 지금 + 1시간 (nbf 없음) — iat 는 보나");
         Instant now = Instant.now();
@@ -159,14 +182,14 @@ public final class JwtLab {
         System.out.println("## (4) 허용 시간을 0 으로 (new JwtTimestampValidator(Duration.ZERO))");
         NimbusJwtDecoder strict = JwtApp.decoder(JwtApp.SECRET);
         strict.setJwtValidator(new DelegatingOAuth2TokenValidator<Jwt>(new JwtTimestampValidator(Duration.ZERO)));
-        for (int d : new int[]{2, -1}) {
+        for (int d : new int[] {2, -1}) {
             Instant n = Instant.now();
             tryDecode(strict, "exp " + sign(d) + "s", token(enc, n.minusSeconds(900), n.plusSeconds(d), null));
         }
         System.out.println("## (5) 시계를 고정하고 경계를 1초씩 (exp = T, 검증 시계 = T + s초)");
         Instant t0 = Instant.now().truncatedTo(ChronoUnit.SECONDS);
         String fixedTok = token(enc, t0.minusSeconds(900), t0, null);
-        for (int sec : new int[]{59, 60, 61}) {
+        for (int sec : new int[] {59, 60, 61}) {
             NimbusJwtDecoder fixed = JwtApp.decoder(JwtApp.SECRET);
             JwtTimestampValidator v = new JwtTimestampValidator();
             v.setClock(java.time.Clock.fixed(t0.plusSeconds(sec), java.time.ZoneOffset.UTC));
@@ -247,9 +270,15 @@ public final class JwtLab {
 
     // ---- 도우미 ------------------------------------------------------------
     static String token(NimbusJwtEncoder enc, Instant iat, Instant exp, Instant nbf) {
-        JwtClaimsSet.Builder b = JwtClaimsSet.builder().subject("kim").claim("role", "USER").issuedAt(iat).expiresAt(exp);
+        JwtClaimsSet.Builder b = JwtClaimsSet.builder()
+                .subject("kim")
+                .claim("role", "USER")
+                .issuedAt(iat)
+                .expiresAt(exp);
         if (nbf != null) b.notBefore(nbf);
-        return enc.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), b.build())).getTokenValue();
+        return enc.encode(JwtEncoderParameters.from(
+                        JwsHeader.with(MacAlgorithm.HS256).build(), b.build()))
+                .getTokenValue();
     }
 
     static void tryDecode(NimbusJwtDecoder dec, String label, String token) {
@@ -285,9 +314,13 @@ public final class JwtLab {
         System.out.println(line);
     }
 
-    static String sign(int d) { return d > 0 ? "+" + d : String.valueOf(d); }
+    static String sign(int d) {
+        return d > 0 ? "+" + d : String.valueOf(d);
+    }
 
-    static String b64(String s) { return new String(Base64.getUrlDecoder().decode(s), StandardCharsets.UTF_8); }
+    static String b64(String s) {
+        return new String(Base64.getUrlDecoder().decode(s), StandardCharsets.UTF_8);
+    }
 
     static String enc64(String s) {
         return Base64.getUrlEncoder().withoutPadding().encodeToString(s.getBytes(StandardCharsets.UTF_8));
@@ -299,8 +332,10 @@ public final class JwtLab {
         args[1] = "--server.address=127.0.0.1";
         args[2] = "--spring.main.banner-mode=off";
         System.arraycopy(extra, 0, args, 3, extra.length);
-        return new SpringApplicationBuilder(JwtApp.class).logStartupInfo(false)
-                .properties("logging.level.root=WARN").run(args);
+        return new SpringApplicationBuilder(JwtApp.class)
+                .logStartupInfo(false)
+                .properties("logging.level.root=WARN")
+                .run(args);
     }
 
     static void show(String label, HttpResponse<String> r) {

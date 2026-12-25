@@ -20,8 +20,8 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
-import java.util.SplittableRandom;
 import java.util.Set;
+import java.util.SplittableRandom;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
@@ -46,8 +46,7 @@ public final class ObsLab {
     /** --ob.batches 를 주면 ③에 묶음 평균 · 느린 묶음 비율을 같이 찍는다 */
     static boolean BATCH_DETAIL;
 
-    private ObsLab() {
-    }
+    private ObsLab() {}
 
     static final PrintStream OUT = new PrintStream(System.out, true, StandardCharsets.UTF_8);
 
@@ -61,8 +60,9 @@ public final class ObsLab {
         Opt o = new Opt(args);
         BATCH_DETAIL = o.has("batches");
         String sc = o.str("scenario", "log");
-        Path out = Path.of(o.str("out", "build/obs-runs/" + sc + "-"
-                + LocalDateTime.now().format(DateTimeFormatter.ofPattern("MMdd-HHmmss"))));
+        Path out = Path.of(o.str(
+                "out",
+                "build/obs-runs/" + sc + "-" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("MMdd-HHmmss"))));
         Files.createDirectories(out);
         env(out, "before");
         if (sc.equals("http")) {
@@ -77,8 +77,16 @@ public final class ObsLab {
         boolean timed = true;
         switch (sc) {
             case "log" -> {
-                c1 = List.of("off-param", "off-concat", "file-sync", "file-buf", "file-async", "file-async-dflt",
-                        "caller", "caller-async", "stdout-pipe");
+                c1 = List.of(
+                        "off-param",
+                        "off-concat",
+                        "file-sync",
+                        "file-buf",
+                        "file-async",
+                        "file-async-dflt",
+                        "caller",
+                        "caller-async",
+                        "stdout-pipe");
                 c4 = List.of("none", "file-sync", "file-async");
                 reps = 5;
                 warmMax = "3";
@@ -89,19 +97,33 @@ public final class ObsLab {
                 warmMax = "3";
             }
             case "metric" -> {
-                c1 = List.of("counter", "timer", "timer-clock", "timer-lookup", "timer-hist", "timer-pct",
-                        "lookup-allowed", "lookup-denied");
+                c1 = List.of(
+                        "counter",
+                        "timer",
+                        "timer-clock",
+                        "timer-lookup",
+                        "timer-hist",
+                        "timer-pct",
+                        "lookup-allowed",
+                        "lookup-denied");
                 c4 = List.of("none", "timer", "timer-hist", "timer-pct", "lookup-denied");
                 reps = 5;
             }
             case "trace" -> {
-                c1 = List.of("obs-noop", "obs-meter", "tr-never", "tr-never-nomdc", "tr-always", "tr-always-nomdc",
-                        "tr-always-x5", "tr-always-down");
+                c1 = List.of(
+                        "obs-noop",
+                        "obs-meter",
+                        "tr-never",
+                        "tr-never-nomdc",
+                        "tr-always",
+                        "tr-always-nomdc",
+                        "tr-always-x5",
+                        "tr-always-down");
                 reps = 5;
             }
             case "card" -> {
-                c1 = List.of("card-10", "card-1000", "card-10000", "card-10-h", "card-1000-h", "card-10000-h",
-                        "cap-10000");
+                c1 = List.of(
+                        "card-10", "card-1000", "card-10000", "card-10-h", "card-1000-h", "card-10000-h", "cap-10000");
                 reps = 3;
                 timed = false;
             }
@@ -118,13 +140,16 @@ public final class ObsLab {
             default -> throw new IllegalArgumentException(sc);
         }
         Map<String, String> pairsDefault = Map.of(
-                "log", "file-sync:file-buf,file-sync:file-async,file-sync:caller,file-async:caller-async,"
-                        + "off-param:off-concat,file-sync:stdout-pipe,file-sync@4:file-async@4",
+                "log",
+                        "file-sync:file-buf,file-sync:file-async,file-sync:caller,file-async:caller-async,"
+                                + "off-param:off-concat,file-sync:stdout-pipe,file-sync@4:file-async@4",
                 "err", "ex-new:ex-msg,ex-msg:ex-stack",
-                "metric", "counter:timer,timer:timer-clock,timer:timer-hist,timer:timer-pct,timer:timer-lookup,"
-                        + "lookup-allowed:lookup-denied,timer@4:timer-hist@4,timer@4:timer-pct@4",
-                "trace", "obs-noop:obs-meter,obs-meter:tr-never,tr-never-nomdc:tr-never,tr-never:tr-always,"
-                        + "tr-always-nomdc:tr-always,tr-always:tr-always-x5,tr-always:tr-always-down");
+                "metric",
+                        "counter:timer,timer:timer-clock,timer:timer-hist,timer:timer-pct,timer:timer-lookup,"
+                                + "lookup-allowed:lookup-denied,timer@4:timer-hist@4,timer@4:timer-pct@4",
+                "trace",
+                        "obs-noop:obs-meter,obs-meter:tr-never,tr-never-nomdc:tr-never,tr-never:tr-always,"
+                                + "tr-always-nomdc:tr-always,tr-always:tr-always-x5,tr-always:tr-always-down");
         String pairs = o.str("pairs", pairsDefault.getOrDefault(sc, ""));
         if (o.has("conds")) {
             c1 = List.of(o.str("conds", "").split(","));
@@ -135,8 +160,7 @@ public final class ObsLab {
         }
         reps = o.i("reps", reps);
         String exp = sc;
-        OUT.printf("시나리오 %s · 라운드 %d · 조건 %d개(1스레드) + %d개(4스레드) · 결과 %s%n", sc, reps, c1.size(),
-                c4.size(), out);
+        OUT.printf("시나리오 %s · 라운드 %d · 조건 %d개(1스레드) + %d개(4스레드) · 결과 %s%n", sc, reps, c1.size(), c4.size(), out);
         List<Map<String, String>> rows = new ArrayList<>();
         int forkNo = 0;
         for (int round = 1; round <= reps; round++) {
@@ -176,8 +200,9 @@ public final class ObsLab {
 
     static String brief(Map<String, String> kv) {
         if (kv.containsKey("ns")) {
-            return String.format("%10s ns/op  %8s B/op(전체)%s", kv.get("ns"), kv.get("allB"),
-                    "true".equals(kv.get("warmCapped")) ? "  (워밍업 미수렴)" : "");
+            return String.format(
+                    "%10s ns/op  %8s B/op(전체)%s",
+                    kv.get("ns"), kv.get("allB"), "true".equals(kv.get("warmCapped")) ? "  (워밍업 미수렴)" : "");
         }
         StringBuilder sb = new StringBuilder();
         kv.forEach((k, v) -> {
@@ -193,10 +218,21 @@ public final class ObsLab {
             throws IOException, InterruptedException {
         Path file = out.resolve("obs-" + n + ".log").toAbsolutePath();
         String java = ProcessHandle.current().info().command().orElse("java");
-        List<String> cmd = new ArrayList<>(List.of(java, "-Xms512m", "-Xmx512m", "-XX:+UseG1GC",
-                "-Dob.warmMax=" + warmMax, "-Dob.batches=" + o.str("batches", "10"), "-cp", System.getProperty("java.class.path"),
-                "com.example.demo.notes.obs.micro.Child", "--ob.exp=" + exp, "--ob.cond=" + f.cond(),
-                "--ob.threads=" + f.threads(), "--ob.file=" + file, "--ob.sec=" + o.str("sec", "2")));
+        List<String> cmd = new ArrayList<>(List.of(
+                java,
+                "-Xms512m",
+                "-Xmx512m",
+                "-XX:+UseG1GC",
+                "-Dob.warmMax=" + warmMax,
+                "-Dob.batches=" + o.str("batches", "10"),
+                "-cp",
+                System.getProperty("java.class.path"),
+                "com.example.demo.notes.obs.micro.Child",
+                "--ob.exp=" + exp,
+                "--ob.cond=" + f.cond(),
+                "--ob.threads=" + f.threads(),
+                "--ob.file=" + file,
+                "--ob.sec=" + o.str("sec", "2")));
         ProcessBuilder pb = new ProcessBuilder(cmd);
         boolean pipe = f.cond().equals("stdout-pipe");
         pb.redirectOutput(pipe ? ProcessBuilder.Redirect.PIPE : ProcessBuilder.Redirect.DISCARD);
@@ -263,7 +299,8 @@ public final class ObsLab {
         for (int round = 1; round <= reps; round++) {
             List<Double> b = new ArrayList<>();
             for (Map<String, String> kv : rows) {
-                if (kv.get("round").equals(String.valueOf(round)) && kv.get("cond").equals("none")) {
+                if (kv.get("round").equals(String.valueOf(round))
+                        && kv.get("cond").equals("none")) {
                     if (kv.get("threads").equals("1")) {
                         b.add(d(kv, "ns"));
                     } else {
@@ -276,7 +313,8 @@ public final class ObsLab {
         }
         double aaMax = aa.stream().mapToDouble(Math::abs).max().orElse(0);
         OUT.println();
-        OUT.printf("A/A (같은 라운드 기준 두 번의 차이, ns): %s → 잡음 바닥 |최대| %.2f ns%n",
+        OUT.printf(
+                "A/A (같은 라운드 기준 두 번의 차이, ns): %s → 잡음 바닥 |최대| %.2f ns%n",
                 aa.stream().map(x -> String.format("%+.2f", x)).toList(), aaMax);
         OUT.println();
         List<String> keys = new ArrayList<>();
@@ -311,7 +349,8 @@ public final class ObsLab {
                 if (key.equals("none") || key.equals("none@4")) {
                     continue;
                 }
-                double b = kv.get("threads").equals("1") ? (base1.get(round)[0] + base1.get(round)[1]) / 2
+                double b = kv.get("threads").equals("1")
+                        ? (base1.get(round)[0] + base1.get(round)[1]) / 2
                         : base4.getOrDefault(round, Double.NaN);
                 delta.add(v - b);
             }
@@ -330,28 +369,41 @@ public final class ObsLab {
                 verdict = Math.abs(md) > 2 * aaMax && same == delta.size() ? "차이" : "구분 못 함";
             }
             t1.add(Text.pad(key, 18)
-                    + Text.rpad(String.format("%s [%s–%s]", fmt(Text.median(ns)), fmt(Text.min(ns)),
-                            fmt(Text.max(ns))), 24)
+                    + Text.rpad(
+                            String.format("%s [%s–%s]", fmt(Text.median(ns)), fmt(Text.min(ns)), fmt(Text.max(ns))), 24)
                     + Text.rpad(dl, 11) + Text.rpad(dir, 6) + "  " + verdict + (capped ? " (워밍업 미수렴)" : ""));
-            t2.add(Text.pad(key, 18) + Text.rpad(fmt(Text.median(thrB)), 10) + Text.rpad(fmt(Text.median(allB)), 10)
-                    + Text.rpad(fmt(Text.median(thrCpu)), 10) + Text.rpad(fmt(Text.median(cpu)), 10)
+            t2.add(Text.pad(key, 18)
+                    + Text.rpad(fmt(Text.median(thrB)), 10)
+                    + Text.rpad(fmt(Text.median(allB)), 10)
+                    + Text.rpad(fmt(Text.median(thrCpu)), 10)
+                    + Text.rpad(fmt(Text.median(cpu)), 10)
                     + Text.rpad(fmt(Text.median(gc)), 8));
         }
         OUT.println("① 시간 (ns/op, 라운드 중앙값 [범위]) · Δ = 같은 라운드 기준 대비");
-        OUT.println(Text.pad("조건", 18) + Text.rpad("ns/op", 24) + Text.rpad("Δ", 11) + Text.rpad("방향", 6)
-                + "  판정");
+        OUT.println(Text.pad("조건", 18) + Text.rpad("ns/op", 24) + Text.rpad("Δ", 11) + Text.rpad("방향", 6) + "  판정");
         t1.forEach(OUT::println);
         OUT.println("판정 '차이' = |Δ 중앙값| > A/A 최대×2 이고 모든 라운드가 같은 방향."
                 + (c4.isEmpty() ? "" : " @4 는 none@4 대비, 판정은 1스레드 A/A 로."));
         OUT.println();
         OUT.println("② 할당 · CPU (op 하나당, 라운드 중앙값)");
-        OUT.println(Text.pad("조건", 18) + Text.rpad("B 호출", 10) + Text.rpad("B 전체", 10) + Text.rpad("CPU 호출", 10)
-                + Text.rpad("CPU 전체", 10) + Text.rpad("GC/백만", 8));
+        OUT.println(Text.pad("조건", 18)
+                + Text.rpad("B 호출", 10)
+                + Text.rpad("B 전체", 10)
+                + Text.rpad("CPU 호출", 10)
+                + Text.rpad("CPU 전체", 10)
+                + Text.rpad("GC/백만", 8));
         t2.forEach(OUT::println);
         OUT.println("호출 = 부른 스레드만, 전체 = JVM 모든 스레드(비동기 일꾼 포함) · CPU 는 ns · @4 는 호출 칸이 없다.");
         // 조건별 덧붙임 값 (쓴 줄 / 보낸 줄, 버린 스팬 등)
-        Set<String> extra = new LinkedHashSet<>(List.of("written", "sent", "bytesPerLine", "spansReported",
-                "spansDropped", "messagesDropped", "sentBytes", "pipedMB"));
+        Set<String> extra = new LinkedHashSet<>(List.of(
+                "written",
+                "sent",
+                "bytesPerLine",
+                "spansReported",
+                "spansDropped",
+                "messagesDropped",
+                "sentBytes",
+                "pipedMB"));
         if (BATCH_DETAIL) {
             extra.addAll(List.of("nsMean", "slowFrac"));
         }
@@ -400,7 +452,8 @@ public final class ObsLab {
                 continue;
             }
             double md = Text.median(d);
-            long same = d.stream().filter(x -> Math.signum(x) == Math.signum(md)).count();
+            long same =
+                    d.stream().filter(x -> Math.signum(x) == Math.signum(md)).count();
             List<Double> av = new ArrayList<>(a.values());
             List<Double> bv = new ArrayList<>(b.values());
             double spread = Math.max(Text.max(av) - Text.min(av), Text.max(bv) - Text.min(bv));
@@ -434,7 +487,8 @@ public final class ObsLab {
             for (Map<String, String> kv : rows) {
                 if (kv.get("cond").equals(c)) {
                     kv.forEach((k, v) -> {
-                        if (!Set.of("exp", "cond", "threads", "round", "pos", "prev").contains(k)) {
+                        if (!Set.of("exp", "cond", "threads", "round", "pos", "prev")
+                                .contains(k)) {
                             vals.computeIfAbsent(k, x -> new ArrayList<>()).add(v);
                         }
                     });
@@ -465,7 +519,10 @@ public final class ObsLab {
             sb.append(new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8));
             p.waitFor();
         }
-        Files.writeString(out.resolve("env.txt"), sb, java.nio.file.StandardOpenOption.CREATE,
+        Files.writeString(
+                out.resolve("env.txt"),
+                sb,
+                java.nio.file.StandardOpenOption.CREATE,
                 java.nio.file.StandardOpenOption.APPEND);
     }
 }

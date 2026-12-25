@@ -16,12 +16,12 @@ class CpuBatch {
     static final String REGEX = "ORD-\\d{6},\\d{1,7},[A-Z]{3}";
     static final Pattern COMPILED = Pattern.compile(REGEX);
     static final int ROWS = 200_000;
-    static final int ROUNDS = 5;   // 같은 일을 다섯 라운드 (JIT이 자리 잡은 뒤를 보려고)
+    static final int ROUNDS = 5; // 같은 일을 다섯 라운드 (JIT이 자리 잡은 뒤를 보려고)
 
     static List<String> lines() {
         List<String> l = new ArrayList<>(ROWS);
         for (int i = 0; i < ROWS; i++) {
-            String city = (i % 97 == 0) ? "seoul" : "SEL";   // 97줄에 한 줄은 틀린 줄
+            String city = (i % 97 == 0) ? "seoul" : "SEL"; // 97줄에 한 줄은 틀린 줄
             l.add("ORD-%06d,%d,%s".formatted(i, (i * 7919) % 1_000_000, city));
         }
         return l;
@@ -30,7 +30,7 @@ class CpuBatch {
     static long slow(List<String> lines) {
         long h = 0;
         for (String line : lines) {
-            if (!line.matches(REGEX)) continue;             // 부를 때마다 Pattern.compile
+            if (!line.matches(REGEX)) continue; // 부를 때마다 Pattern.compile
             String[] f = line.split(",");
             String out = String.format("%s|%,d원|%s", f[0], Long.parseLong(f[1]), f[2]);
             h = h * 31 + out.hashCode();
@@ -93,7 +93,7 @@ class CpuBatch {
 
     static void run(String variant) {
         List<String> lines = lines();
-        int rounds = Recorder.rounds(ROUNDS, 3, 7);   // 프로파일할 땐 3라운드 예열 뒤 7라운드만 기록
+        int rounds = Recorder.rounds(ROUNDS, 3, 7); // 프로파일할 땐 3라운드 예열 뒤 7라운드만 기록
         System.out.printf("## 3절 · 주문 줄 %,d개 검사 + 보고서 한 줄씩, %d라운드%n", ROWS, rounds);
         ProfLab.header();
         for (int round = 1; round <= rounds; round++) {

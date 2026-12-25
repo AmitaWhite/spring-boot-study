@@ -1,5 +1,15 @@
 package com.example.demo.notes.cache.sc;
 
+import com.example.demo.notes.cache.app.Boot;
+import com.example.demo.notes.cache.app.Product;
+import com.example.demo.notes.cache.app.ProductMapper;
+import com.example.demo.notes.cache.app.QueryCounter;
+import com.example.demo.notes.cache.common.Box;
+import com.example.demo.notes.cache.common.Lat;
+import com.example.demo.notes.cache.common.OpenLoop;
+import com.example.demo.notes.cache.common.Opt;
+import com.example.demo.notes.cache.common.Text;
+import com.zaxxer.hikari.HikariDataSource;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -9,7 +19,6 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.LongConsumer;
-
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
@@ -21,17 +30,6 @@ import org.springframework.data.redis.cache.RedisCacheManager;
 import org.springframework.data.redis.cache.RedisCacheWriter;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
-
-import com.example.demo.notes.cache.app.Boot;
-import com.example.demo.notes.cache.app.Product;
-import com.example.demo.notes.cache.app.ProductMapper;
-import com.example.demo.notes.cache.app.QueryCounter;
-import com.example.demo.notes.cache.common.Box;
-import com.example.demo.notes.cache.common.Lat;
-import com.example.demo.notes.cache.common.OpenLoop;
-import com.example.demo.notes.cache.common.Opt;
-import com.example.demo.notes.cache.common.Text;
-import com.zaxxer.hikari.HikariDataSource;
 
 /**
  * S6 스탬피드 — 인기 키 하나가 만료되는 순간 DB 로 몰리는 조회.
@@ -48,8 +46,7 @@ import com.zaxxer.hikari.HikariDataSource;
  */
 public final class StampedeLab {
 
-    private StampedeLab() {
-    }
+    private StampedeLab() {}
 
     static final long HOT = 42;
     static volatile double recomputeSec = 0.2;
@@ -79,7 +76,8 @@ public final class StampedeLab {
         @Bean
         RedisCacheManager cacheManager(RedisConnectionFactory cf) {
             return RedisCacheManager.builder(RedisCacheWriter.lockingRedisCacheWriter(cf))
-                    .cacheDefaults(RedisCacheConfiguration.defaultCacheConfig()).build();
+                    .cacheDefaults(RedisCacheConfiguration.defaultCacheConfig())
+                    .build();
         }
     }
 
@@ -89,8 +87,10 @@ public final class StampedeLab {
     public static class Aside {
         @Autowired
         StringRedisTemplate redis;
+
         @Autowired
         ProductMapper mapper;
+
         final AtomicLong stale = new AtomicLong();
         final SplittableRandom rnd = new SplittableRandom(5);
         static volatile long softTtlMs = 3000;
@@ -225,19 +225,26 @@ public final class StampedeLab {
         void now();
     }
 
-    record Result(double queriesPerExpiry, Lat hot, Lat other, long maxInDb, long maxAwaiting, long errors,
-            String send) {
-    }
+    record Result(
+            double queriesPerExpiry, Lat hot, Lat other, long maxInDb, long maxAwaiting, long errors, String send) {}
 
     /** λ 로 인기 키를, otherRate 로 다른 키 100개를 요청하며 3초마다 만료. */
-    static Result measure(ConfigurableApplicationContext ctx, double rate, double otherRate, int expiries, Hot hot,
-            Expire expire) throws Exception {
+    static Result measure(
+            ConfigurableApplicationContext ctx, double rate, double otherRate, int expiries, Hot hot, Expire expire)
+            throws Exception {
         return measure(ctx, rate, otherRate, expiries, hot, hot, expire);
     }
 
     /** other: 옆 요청(다른 키)을 처리하는 방법. 만료가 없는 길로 보내야 인기 키의 조회 수만 센다. */
-    static Result measure(ConfigurableApplicationContext ctx, double rate, double otherRate, int expiries, Hot hot,
-            Hot other, Expire expire) throws Exception {
+    static Result measure(
+            ConfigurableApplicationContext ctx,
+            double rate,
+            double otherRate,
+            int expiries,
+            Hot hot,
+            Hot other,
+            Expire expire)
+            throws Exception {
         QueryCounter qc = ctx.getBean(QueryCounter.class);
         HikariDataSource ds = ctx.getBean(HikariDataSource.class);
         // 데우기: 인기 키 · 다른 키를 채우고, JIT 를 조금 돌린다
@@ -268,24 +275,31 @@ public final class StampedeLab {
                 expire.now(); // 첫 만료는 0.5초, 그 뒤 3초마다
             }
         };
-        CompletableFuture<OpenLoop> others = otherRate <= 0 ? null
-                : CompletableFuture.supplyAsync(() -> OpenLoop.run(otherRate, durationMs, 5000, 30_000,
-                        i -> other.get(1000 + i % 100)));
+        CompletableFuture<OpenLoop> others = otherRate <= 0
+                ? null
+                : CompletableFuture.supplyAsync(
+                        () -> OpenLoop.run(otherRate, durationMs, 5000, 30_000, i -> other.get(1000 + i % 100)));
         OpenLoop hl = OpenLoop.run(rate, durationMs, 5000, 30_000, i -> hot.get(HOT), tick);
         OpenLoop ol = others == null ? null : others.get(60, TimeUnit.SECONDS);
         sampler.interrupt();
-        return new Result((double) qc.db.get() / expiries, hl.latency(), ol == null ? null : ol.latency(),
-                qc.maxInDb.get(), maxAwait.get(), hl.errors() + hl.incomplete + hl.dropped.get(), hl.sendCheck(rate));
+        return new Result(
+                (double) qc.db.get() / expiries,
+                hl.latency(),
+                ol == null ? null : ol.latency(),
+                qc.maxInDb.get(),
+                maxAwait.get(),
+                hl.errors() + hl.incomplete + hl.dropped.get(),
+                hl.sendCheck(rate));
     }
 
     static void grid(Opt o) throws Exception {
         int expiries = o.i("expiries", 5);
-        System.out.println("## S6-1 방어 없음: 만료 1번에 DB 조회가 몇 개? (Redis @Cacheable, 만료 " + expiries
-                + "번, Hikari 풀 10, 서버 스레드 200)");
+        System.out.println(
+                "## S6-1 방어 없음: 만료 1번에 DB 조회가 몇 개? (Redis @Cacheable, 만료 " + expiries + "번, Hikari 풀 10, 서버 스레드 200)");
         System.out.println(Text.pad("λ(회/초)", 14) + Text.pad("T", 8) + Text.rpad("λ×T", 6) + Text.rpad("조회/만료", 11)
                 + Text.rpad("p50", 9) + Text.rpad("p99", 9) + Text.rpad("최대", 9) + Text.rpad("동시 DB", 9)
                 + Text.rpad("풀 대기", 9) + "  송신");
-        int[][] cases = { { 100, 50, 10 }, { 100, 200, 10 }, { 500, 50, 10 }, { 500, 200, 10 }, { 500, 200, 100 } };
+        int[][] cases = {{100, 50, 10}, {100, 200, 10}, {500, 50, 10}, {500, 200, 10}, {500, 200, 100}};
         for (int[] c : cases) {
             recomputeSec = c[1] / 1000.0;
             Box.redisCli("FLUSHALL");
@@ -311,12 +325,12 @@ public final class StampedeLab {
         System.out.println("## S6-2 막는 법: λ=500회/초, 재계산 200ms, 만료 " + expiries + "번. 옆 요청 = 다른 키 100개에 200회/초");
         System.out.println(Text.pad("조건", 40) + Text.rpad("조회/만료", 10) + Text.rpad("p50", 9) + Text.rpad("p99", 9)
                 + Text.rpad("최대", 9) + Text.rpad("옆 p99", 9) + Text.rpad("옆 최대", 9) + Text.rpad("옛 값", 7) + "  송신");
-        record D(String kind, String name, String type, Class<?>[] extra) {
-        }
-        List<D> ds = List.of(new D("plain", "방어 없음 (@Cacheable, Redis)", "redis", new Class<?>[0]),
+        record D(String kind, String name, String type, Class<?>[] extra) {}
+        List<D> ds = List.of(
+                new D("plain", "방어 없음 (@Cacheable, Redis)", "redis", new Class<?>[0]),
                 new D("sync", "sync=true, Redis", "redis", new Class<?>[0]),
                 new D("sync", "sync=true, 로컬(simple)", "simple", new Class<?>[0]),
-                new D("sync", "sync=true, lockingRedisCacheWriter", "redis", new Class<?>[] { Locking.class }),
+                new D("sync", "sync=true, lockingRedisCacheWriter", "redis", new Class<?>[] {Locking.class}),
                 new D("lock", "직접: 키별 SET NX 락 + 20ms 재확인", "redis", new Class<?>[0]),
                 new D("logical", "직접: 논리적 만료(옛 값 주며 1명 갱신)", "redis", new Class<?>[0]),
                 new D("xfetch", "직접: XFetch(β=1)", "redis", new Class<?>[0]));
@@ -376,7 +390,8 @@ public final class StampedeLab {
 
     /** "서버 2대": 로컬 캐시 + sync=true 인 앱 두 개가 같은 DB 를 본다. 요청은 번갈아. */
     static void twoServers(int expiries) throws Exception {
-        try (ConfigurableApplicationContext a = start("simple", 10); ConfigurableApplicationContext b = start("simple", 10)) {
+        try (ConfigurableApplicationContext a = start("simple", 10);
+                ConfigurableApplicationContext b = start("simple", 10)) {
             SvcSync sa = a.getBean(SvcSync.class);
             SvcSync sb = b.getBean(SvcSync.class);
             Cache ca = a.getBean(CacheManager.class).getCache("p");
@@ -417,7 +432,7 @@ public final class StampedeLab {
         long ttlMs = o.i("ttl", 10_000);
         System.out.println("## S6-3 TTL 지터: 키 1,000개를 한꺼번에 채움, TTL " + ttlMs / 1000 + "초, 키를 고르게 2,000회/초로 읽음");
         System.out.println("초당 DB 조회 수 (채운 뒤 0 ~ 24초)");
-        for (double jit : new double[] { 0, 0.2 }) {
+        for (double jit : new double[] {0, 0.2}) {
             Box.redisCli("FLUSHALL");
             try (ConfigurableApplicationContext ctx = start("redis", 10)) {
                 StringRedisTemplate st = ctx.getBean(StringRedisTemplate.class);

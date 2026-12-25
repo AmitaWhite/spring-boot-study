@@ -14,21 +14,21 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 class L3TxClearTest {
 
-	@Autowired
-	MemberService memberService;
+    @Autowired
+    MemberService memberService;
 
-	@Autowired
-	TeamReportJob job;
+    @Autowired
+    TeamReportJob job;
 
-	@Autowired
-	EntityManager em;
+    @Autowired
+    EntityManager em;
 
-	@Test
-	void report() {
-		Long teamId = memberService.createTeam("l3", "l3-1@x", "l3-2@x");
-		em.flush();
-		em.clear(); // 영속성 컨텍스트를 비운다. 이제 팀은 DB에서 다시 읽고, members 는 지연 로딩이다
+    @Test
+    void report() {
+        Long teamId = memberService.createTeam("l3", "l3-1@x", "l3-2@x");
+        em.flush();
+        em.clear(); // 영속성 컨텍스트를 비운다. 이제 팀은 DB에서 다시 읽고, members 는 지연 로딩이다
 
-		assertThat(job.report(teamId)).isEqualTo("l3 팀 2명");
-	}
+        assertThat(job.report(teamId)).isEqualTo("l3 팀 2명");
+    }
 }

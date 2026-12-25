@@ -95,13 +95,21 @@ public final class Lat {
 
     /** 표 한 줄: 이름 · 개수 · 평균 · p50 · p90 · p99 · p99.9 · 최대. */
     public String row(String name) {
-        return pad(name, 10) + String.format("%6d %8s %8s %8s %8s %8s %8s", count(),
-                ms(mean()), ms(pct(50)), ms(pct(90)), ms(pct(99)), ms(pct(99.9)), ms(max()));
+        return pad(name, 10)
+                + String.format(
+                        "%6d %8s %8s %8s %8s %8s %8s",
+                        count(), ms(mean()), ms(pct(50)), ms(pct(90)), ms(pct(99)), ms(pct(99.9)), ms(max()));
     }
 
     public static String header() {
-        return pad("", 10) + lpad("개수", 6) + lpad("평균", 9) + lpad("p50", 9) + lpad("p90", 9)
-                + lpad("p99", 9) + lpad("p99.9", 9) + lpad("최대", 9);
+        return pad("", 10)
+                + lpad("개수", 6)
+                + lpad("평균", 9)
+                + lpad("p50", 9)
+                + lpad("p90", 9)
+                + lpad("p99", 9)
+                + lpad("p99.9", 9)
+                + lpad("최대", 9);
     }
 
     /** 화면 폭: 한글은 두 칸. */
@@ -142,7 +150,7 @@ public final class Lat {
                 return;
             }
             if (left > 12_000_000) {
-                LockSupport.parkNanos(left - 10_000_000);   // 10ms 일찍 깨서 나머지는 돈다 (맥에서 5ms 넘게 늦게 깬 적이 있다)
+                LockSupport.parkNanos(left - 10_000_000); // 10ms 일찍 깨서 나머지는 돈다 (맥에서 5ms 넘게 늦게 깬 적이 있다)
             } else {
                 Thread.onSpinWait();
             }

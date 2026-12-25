@@ -2,10 +2,6 @@ package com.example.demo.notes.resilience.cascade;
 
 import com.example.demo.notes.resilience.lab.Downstream;
 import com.example.demo.notes.resilience.lab.Stats;
-import org.springframework.boot.SpringApplication;
-import org.springframework.boot.web.context.WebServerApplicationContext;
-import org.springframework.context.ConfigurableApplicationContext;
-
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -17,6 +13,9 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Semaphore;
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.web.context.WebServerApplicationContext;
+import org.springframework.context.ConfigurableApplicationContext;
 
 /**
  * 실험 7 — 장애 전파: 느린 외부 API 하나가 상관없는 API 까지 멈추게 하는 과정
@@ -31,8 +30,7 @@ import java.util.concurrent.Semaphore;
  */
 public final class CascadeLab {
 
-    private CascadeLab() {
-    }
+    private CascadeLab() {}
 
     private static final int THREADS = 20;
     private static final int DEP_RPS = 40;
@@ -44,12 +42,18 @@ public final class CascadeLab {
             SpringApplication app = new SpringApplication(CascadeApp.class);
             app.setAdditionalProfiles("net");
             app.setDefaultProperties(Map.of(
-                    "server.port", "0",
-                    "server.tomcat.threads.max", String.valueOf(THREADS),
-                    "server.tomcat.threads.min-spare", String.valueOf(THREADS),
-                    "spring.threads.virtual.enabled", String.valueOf(virtual),
-                    "spring.main.banner-mode", "off",
-                    "logging.level.root", "WARN"));
+                    "server.port",
+                    "0",
+                    "server.tomcat.threads.max",
+                    String.valueOf(THREADS),
+                    "server.tomcat.threads.min-spare",
+                    String.valueOf(THREADS),
+                    "spring.threads.virtual.enabled",
+                    String.valueOf(virtual),
+                    "spring.main.banner-mode",
+                    "off",
+                    "logging.level.root",
+                    "WARN"));
             // application.properties 의 학습용 로그(DispatcherServlet TRACE · show-sql)를 덮어쓴다.
             // 명령줄 인자는 application.properties 보다 우선순위가 높다.
             try (ConfigurableApplicationContext ctx = app.run(
@@ -60,10 +64,10 @@ public final class CascadeLab {
                     "--management.endpoints.web.exposure.include=health")) {
                 int port = ((WebServerApplicationContext) ctx).getWebServer().getPort();
                 CascadeController.SETTINGS.downstreamUrl = ds.url("/work");
-                System.out.println("우리 앱: Tomcat " + (virtual ? "가상 스레드" : "워커 스레드 " + THREADS + "개")
-                        + " · 외부 서버 응답 " + SLOW_MS + "ms");
-                System.out.println("/dep 초당 " + DEP_RPS + "건 × " + SECONDS + "초, 그동안 0.1초마다 /local 1건"
-                        + " (클라이언트는 5초까지 기다림)");
+                System.out.println("우리 앱: Tomcat " + (virtual ? "가상 스레드" : "워커 스레드 " + THREADS + "개") + " · 외부 서버 응답 "
+                        + SLOW_MS + "ms");
+                System.out.println(
+                        "/dep 초당 " + DEP_RPS + "건 × " + SECONDS + "초, 그동안 0.1초마다 /local 1건" + " (클라이언트는 5초까지 기다림)");
                 System.out.println();
                 System.out.println("  " + Stats.pad("설정", 28) + Stats.pad("/local p50", 12)
                         + Stats.pad("/local p99", 12) + Stats.pad("/local 실패", 12)
@@ -79,8 +83,8 @@ public final class CascadeLab {
         }
     }
 
-    private static void variant(String label, int timeoutMs, Semaphore bulkhead, int port,
-            Downstream ds) throws Exception {
+    private static void variant(String label, int timeoutMs, Semaphore bulkhead, int port, Downstream ds)
+            throws Exception {
         CascadeController.SETTINGS.timeoutMs = timeoutMs;
         CascadeController.SETTINGS.bulkhead = bulkhead;
         CascadeController.PEAK_IN_FLIGHT.set(0);
@@ -109,8 +113,8 @@ public final class CascadeLab {
                 probes.add(Thread.ofVirtual().start(() -> {
                     long t0 = System.nanoTime();
                     try {
-                        int code = client.send(get(base + "/local"),
-                                HttpResponse.BodyHandlers.ofString()).statusCode();
+                        int code = client.send(get(base + "/local"), HttpResponse.BodyHandlers.ofString())
+                                .statusCode();
                         if (code == 200) {
                             local.ok(System.nanoTime() - t0);
                         } else {
@@ -187,7 +191,9 @@ public final class CascadeLab {
     }
 
     private static HttpRequest get(String url) {
-        return HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(5)).build();
+        return HttpRequest.newBuilder(URI.create(url))
+                .timeout(Duration.ofSeconds(5))
+                .build();
     }
 
     private static void sleep(long ms) {

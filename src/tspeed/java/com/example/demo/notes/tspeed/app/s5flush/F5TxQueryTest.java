@@ -15,29 +15,30 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 class F5TxQueryTest {
 
-	@Autowired
-	MemberService memberService;
+    @Autowired
+    MemberService memberService;
 
-	@Autowired
-	MemberRepository members;
+    @Autowired
+    MemberRepository members;
 
-	@Test
-	void checkByFindById() {
-		memberService.join("f5-a@x", "a");
-		Member b = memberService.join("f5-b@x", "b");
-		memberService.changeEmail(b.getId(), "f5-a@x");
+    @Test
+    void checkByFindById() {
+        memberService.join("f5-a@x", "a");
+        Member b = memberService.join("f5-b@x", "b");
+        memberService.changeEmail(b.getId(), "f5-a@x");
 
-		Member found = members.findById(b.getId()).orElseThrow(); // 1차 캐시에서 꺼낸다
-		assertThat(found.getEmail()).isEqualTo("f5-a@x");
-	}
+        Member found = members.findById(b.getId()).orElseThrow(); // 1차 캐시에서 꺼낸다
+        assertThat(found.getEmail()).isEqualTo("f5-a@x");
+    }
 
-	@Test
-	void checkByFindAll() {
-		memberService.join("f5-c@x", "c");
-		Member d = memberService.join("f5-d@x", "d");
-		memberService.changeEmail(d.getId(), "f5-c@x");
+    @Test
+    void checkByFindAll() {
+        memberService.join("f5-c@x", "c");
+        Member d = memberService.join("f5-d@x", "d");
+        memberService.changeEmail(d.getId(), "f5-c@x");
 
-		assertThat(members.findAll()) // JPQL 조회: 그 직전에 flush 한다
-				.extracting(Member::getEmail).contains("f5-c@x");
-	}
+        assertThat(members.findAll()) // JPQL 조회: 그 직전에 flush 한다
+                .extracting(Member::getEmail)
+                .contains("f5-c@x");
+    }
 }

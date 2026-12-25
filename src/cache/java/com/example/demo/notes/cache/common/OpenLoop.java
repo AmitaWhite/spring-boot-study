@@ -5,7 +5,6 @@ import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Semaphore;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.LongConsumer;
 
@@ -20,8 +19,7 @@ import java.util.function.LongConsumer;
 public final class OpenLoop {
 
     /** 요청 하나의 결과. */
-    public record Sample(long intendedNanos, long latencyNanos, boolean ok, String error) {
-    }
+    public record Sample(long intendedNanos, long latencyNanos, boolean ok, String error) {}
 
     public interface Call {
         /** 요청 i 를 처리한다. 예외는 실패로 센다. */
@@ -39,8 +37,8 @@ public final class OpenLoop {
         return run(rate, durationMs, maxInFlight, waitMs, call, null);
     }
 
-    public static OpenLoop run(double rate, long durationMs, int maxInFlight, long waitMs, Call call,
-            LongConsumer tick) {
+    public static OpenLoop run(
+            double rate, long durationMs, int maxInFlight, long waitMs, Call call, LongConsumer tick) {
         OpenLoop o = new OpenLoop();
         long interval = (long) (1e9 / rate);
         long n = (long) (rate * durationMs / 1000.0);
@@ -52,7 +50,9 @@ public final class OpenLoop {
         // 가상 스레드 실행기는 닫지 않는다: shutdownNow 의 interrupt 가 JDBC 소켓을 닫아 커넥션을 깨뜨리기 때문.
         // 창이 끝날 때까지 안 끝난 요청은 "미완료"로 따로 기록한다(표본에서 빠지면 p99 가 작게 나온다).
         ExecutorService ex = threads > 0
-                ? Executors.newFixedThreadPool(threads, Thread.ofPlatform().daemon(true).name("load-", 0).factory())
+                ? Executors.newFixedThreadPool(
+                        threads,
+                        Thread.ofPlatform().daemon(true).name("load-", 0).factory())
                 : Executors.newVirtualThreadPerTaskExecutor();
         o.startNanos = System.nanoTime() + 20_000_000L;
         for (long i = 0; i < n; i++) {
@@ -121,8 +121,9 @@ public final class OpenLoop {
     public String sendCheck(double rate) {
         long interval = (long) (1e9 / rate);
         boolean bad = sendLag.pct(99) > 1_000_000 || sendLag.max() > interval * 5;
-        return String.format("송신 지연 p99 %s · 최대 %s%s", Lat.ms(sendLag.pct(99)), Lat.ms(sendLag.max()),
-                bad ? " ← 부하기가 밀림, 이 실행은 버린다" : "");
+        return String.format(
+                "송신 지연 p99 %s · 최대 %s%s",
+                Lat.ms(sendLag.pct(99)), Lat.ms(sendLag.max()), bad ? " ← 부하기가 밀림, 이 실행은 버린다" : "");
     }
 
     /** 성공 · 실패를 모두 포함한 지연(드롭 제외). */
@@ -138,7 +139,8 @@ public final class OpenLoop {
 
     /** 실패(예외) 수. 드롭 · 미완료는 따로 센다. */
     public long errors() {
-        return samples.stream().filter(s -> !s.ok && !"dropped".equals(s.error) && !"incomplete".equals(s.error))
+        return samples.stream()
+                .filter(s -> !s.ok && !"dropped".equals(s.error) && !"incomplete".equals(s.error))
                 .count();
     }
 }

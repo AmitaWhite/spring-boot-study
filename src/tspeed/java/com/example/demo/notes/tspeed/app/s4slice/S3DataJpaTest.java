@@ -15,19 +15,18 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 @DataJpaTest(showSql = false) // 기본(true)이면 SQL 을 표준 출력에 찍어 결과가 길어진다
 class S3DataJpaTest {
 
-	@Autowired
-	MemberRepository members;
+    @Autowired
+    MemberRepository members;
 
-	@Autowired
-	ApplicationContext ctx;
+    @Autowired
+    ApplicationContext ctx;
 
-	@Test
-	void save() {
-		members.save(new Member("s3@x", "n", null));
-		assertThat(members.count()).isEqualTo(1);
-		Report.note(Probe.describe(ctx));
-		Report.note(Probe.db(ctx));
-		Report.note("테스트 안 트랜잭션: "
-				+ TransactionSynchronizationManager.isActualTransactionActive());
-	}
+    @Test
+    void save() {
+        members.save(new Member("s3@x", "n", null));
+        assertThat(members.count()).isEqualTo(1);
+        Report.note(Probe.describe(ctx));
+        Report.note(Probe.db(ctx));
+        Report.note("테스트 안 트랜잭션: " + TransactionSynchronizationManager.isActualTransactionActive());
+    }
 }

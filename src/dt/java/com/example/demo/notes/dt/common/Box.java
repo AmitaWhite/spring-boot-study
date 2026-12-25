@@ -24,8 +24,7 @@ public final class Box {
     public static final String PASSWORD = "lab";
     public static final String DB = "dtlab";
 
-    private Box() {
-    }
+    private Box() {}
 
     /** 접속 문자열. extra 는 "connectionTimeZone=SERVER" 처럼 드라이버 설정을 더한다. */
     public static String jdbcUrl(String extra) {
@@ -37,9 +36,27 @@ public final class Box {
     public static void up() {
         if (!running()) {
             sh(List.of("docker", "rm", "-f", NAME), true);
-            sh(List.of("docker", "run", "-d", "--name", NAME, "--memory", "1g", "-p", "127.0.0.1:" + PORT + ":3306",
-                    "--tmpfs", "/var/lib/mysql:rw,size=512m", "-e", "MYSQL_ROOT_PASSWORD=" + PASSWORD, "-e",
-                    "MYSQL_DATABASE=" + DB, "mysql:8.0", "--skip-log-bin", "--innodb-buffer-pool-size=128M"), false);
+            sh(
+                    List.of(
+                            "docker",
+                            "run",
+                            "-d",
+                            "--name",
+                            NAME,
+                            "--memory",
+                            "1g",
+                            "-p",
+                            "127.0.0.1:" + PORT + ":3306",
+                            "--tmpfs",
+                            "/var/lib/mysql:rw,size=512m",
+                            "-e",
+                            "MYSQL_ROOT_PASSWORD=" + PASSWORD,
+                            "-e",
+                            "MYSQL_DATABASE=" + DB,
+                            "mysql:8.0",
+                            "--skip-log-bin",
+                            "--innodb-buffer-pool-size=128M"),
+                    false);
         }
         long until = System.nanoTime() + 180_000_000_000L;
         while (true) {
@@ -48,8 +65,8 @@ public final class Box {
                 break;
             } catch (SQLException e) {
                 if (System.nanoTime() > until) {
-                    throw new IllegalStateException("MySQL 이 3분 안에 뜨지 않았다:\n"
-                            + sh(List.of("docker", "logs", "--tail", "30", NAME), true));
+                    throw new IllegalStateException(
+                            "MySQL 이 3분 안에 뜨지 않았다:\n" + sh(List.of("docker", "logs", "--tail", "30", NAME), true));
                 }
                 sleep(500);
             }
@@ -59,7 +76,9 @@ public final class Box {
     }
 
     static boolean running() {
-        return sh(List.of("docker", "inspect", "-f", "{{.State.Running}}", NAME), true).trim().equals("true");
+        return sh(List.of("docker", "inspect", "-f", "{{.State.Running}}", NAME), true)
+                .trim()
+                .equals("true");
     }
 
     public static void down() {
@@ -88,7 +107,8 @@ public final class Box {
     }
 
     public static void exec(String... sqls) {
-        try (Connection c = connect(); Statement s = c.createStatement()) {
+        try (Connection c = connect();
+                Statement s = c.createStatement()) {
             for (String sql : sqls) {
                 s.execute(sql);
             }
@@ -99,7 +119,8 @@ public final class Box {
 
     /** 첫 행 첫 열을 문자열로. 시간 값은 SQL 에서 CAST(... AS CHAR) 로 받아야 드라이버 변환이 없다. */
     public static String string(String sql) {
-        try (Connection c = connect(); ResultSet rs = c.createStatement().executeQuery(sql)) {
+        try (Connection c = connect();
+                ResultSet rs = c.createStatement().executeQuery(sql)) {
             return rs.next() ? rs.getString(1) : null;
         } catch (SQLException e) {
             throw new IllegalStateException(sql, e);
@@ -110,7 +131,10 @@ public final class Box {
 
     /** general log 를 테이블(mysql.general_log)로 켜고 비운다. 서버 전체의 로그라 다른 연결의 문장도 섞인다. */
     public static void logOn() {
-        exec("SET GLOBAL log_output = 'TABLE'", "SET GLOBAL general_log = OFF", "TRUNCATE TABLE mysql.general_log",
+        exec(
+                "SET GLOBAL log_output = 'TABLE'",
+                "SET GLOBAL general_log = OFF",
+                "TRUNCATE TABLE mysql.general_log",
                 "SET GLOBAL general_log = ON");
     }
 
@@ -124,7 +148,8 @@ public final class Box {
         String sql = "SELECT CONVERT(argument USING utf8mb4) FROM mysql.general_log "
                 + "WHERE command_type IN ('Query', 'Execute') AND CONVERT(argument USING utf8mb4) LIKE ? "
                 + "AND CONVERT(argument USING utf8mb4) NOT LIKE '%general_log%' ORDER BY event_time";
-        try (Connection c = connect(); var ps = c.prepareStatement(sql)) {
+        try (Connection c = connect();
+                var ps = c.prepareStatement(sql)) {
             ps.setString(1, "%" + like + "%");
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {

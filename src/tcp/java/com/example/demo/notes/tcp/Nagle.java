@@ -18,9 +18,8 @@ public class Nagle {
             server.start();
             try (Socket c = new Socket("127.0.0.1", ss.getLocalPort())) {
                 c.setTcpNoDelay(mode.equals("nodelay"));
-                OutputStream out = mode.equals("buffered")
-                        ? new BufferedOutputStream(c.getOutputStream())
-                        : c.getOutputStream();
+                OutputStream out =
+                        mode.equals("buffered") ? new BufferedOutputStream(c.getOutputStream()) : c.getOutputStream();
                 InputStream in = c.getInputStream();
                 byte[] head = new byte[100], body = new byte[100], both = new byte[200];
                 long[] t = new long[rounds];
@@ -37,9 +36,9 @@ public class Nagle {
                     t[i] = System.nanoTime() - s;
                 }
                 Arrays.sort(t);
-                System.out.printf("%-8s 왕복 %d번  p50 %6.2fms  p90 %6.2fms  최대 %6.2fms%n",
-                        mode, rounds, t[rounds / 2] / 1e6, t[rounds * 9 / 10] / 1e6,
-                        t[rounds - 1] / 1e6);
+                System.out.printf(
+                        "%-8s 왕복 %d번  p50 %6.2fms  p90 %6.2fms  최대 %6.2fms%n",
+                        mode, rounds, t[rounds / 2] / 1e6, t[rounds * 9 / 10] / 1e6, t[rounds - 1] / 1e6);
             }
             server.join();
         }

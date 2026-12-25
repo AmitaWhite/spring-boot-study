@@ -1,5 +1,10 @@
 package com.example.demo.notes.deploy.lab;
 
+import com.example.demo.notes.deploy.common.Opt;
+import com.example.demo.notes.deploy.common.Proc;
+import com.example.demo.notes.deploy.common.Raw;
+import com.example.demo.notes.deploy.common.Res;
+import com.example.demo.notes.deploy.common.Text;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
@@ -7,12 +12,6 @@ import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
-
-import com.example.demo.notes.deploy.common.Opt;
-import com.example.demo.notes.deploy.common.Proc;
-import com.example.demo.notes.deploy.common.Raw;
-import com.example.demo.notes.deploy.common.Res;
-import com.example.demo.notes.deploy.common.Text;
 
 /**
  * A5. 종료 예산을 넘으면?
@@ -23,8 +22,7 @@ import com.example.demo.notes.deploy.common.Text;
  */
 public final class BudgetLab {
 
-    private BudgetLab() {
-    }
+    private BudgetLab() {}
 
     public static void run(Opt opt) throws Exception {
         int reps = opt.i("reps", 3);
@@ -67,13 +65,15 @@ public final class BudgetLab {
                             fails.merge(r2.res(), 1, Integer::sum);
                         }
                     }
-                    String g = t.proc.count("Graceful shutdown complete") > 0 ? "완료"
+                    String g = t.proc.count("Graceful shutdown complete") > 0
+                            ? "완료"
                             : t.proc.count("Commencing graceful shutdown") > 0 ? "시작만" : "없음";
                     System.out.println(Text.pad("T=" + budget + " #" + r, 13) + Text.rpad(ok + "/10", 9)
                             + Text.rpad(t.rows("jobs") + "/80", 9) + Text.rpad(String.format("%.2f", sec), 12)
                             + Text.rpad(String.valueOf(code), 6) + "  " + g + (killed ? " · SIGKILL" : ""));
                     StringBuilder sb = new StringBuilder();
-                    fails.forEach((k, v) -> sb.append(k.ko).append(' ').append(v).append("  "));
+                    fails.forEach(
+                            (k, v) -> sb.append(k.ko).append(' ').append(v).append("  "));
                     System.out.println("    등록 응답: " + work.status() + " " + work.body() + "   요청 실패: "
                             + (sb.isEmpty() ? "없음" : sb.toString().trim()));
                 }

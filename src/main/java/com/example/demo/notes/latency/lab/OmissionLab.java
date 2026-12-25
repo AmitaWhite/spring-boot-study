@@ -1,7 +1,6 @@
 package com.example.demo.notes.latency.lab;
 
 import com.sun.net.httpserver.HttpServer;
-
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -28,13 +27,13 @@ import java.util.concurrent.atomic.AtomicLong;
  */
 public final class OmissionLab {
 
-    static final long SERVICE = 1_000_000;          // 1ms
-    static final long INTERVAL = 10_000_000;        // 10ms = 초당 100건
+    static final long SERVICE = 1_000_000; // 1ms
+    static final long INTERVAL = 10_000_000; // 10ms = 초당 100건
     static final int SECONDS = 30;
-    static final long STALL_AT = 15_000_000_000L;   // 시작 후 15초
-    static final long STALL = 1_500_000_000L;       // 1.5초
+    static final long STALL_AT = 15_000_000_000L; // 시작 후 15초
+    static final long STALL = 1_500_000_000L; // 1.5초
 
-    static volatile long stallStart = Long.MAX_VALUE;   // 서버가 멈출 절대 시각(nanoTime)
+    static volatile long stallStart = Long.MAX_VALUE; // 서버가 멈출 절대 시각(nanoTime)
     static final AtomicLong stalled = new AtomicLong();
 
     public static void run() throws Exception {
@@ -44,7 +43,7 @@ public final class OmissionLab {
         server.createContext("/", ex -> {
             long now = System.nanoTime();
             if (now >= stallStart && stalled.compareAndSet(0, 1)) {
-                Lat.sleep(STALL);                    // 딱 한 번, 서버 전체가 멈춘다
+                Lat.sleep(STALL); // 딱 한 번, 서버 전체가 멈춘다
             }
             Lat.spin(SERVICE);
             byte[] body = "ok".getBytes();
@@ -55,13 +54,13 @@ public final class OmissionLab {
         server.start();
         URI uri = URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/");
         HttpRequest req = HttpRequest.newBuilder(uri).build();
-        try (HttpClient client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build()) {
-            for (int i = 0; i < 500; i++) {                         // 데우기
+        try (HttpClient client =
+                HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build()) {
+            for (int i = 0; i < 500; i++) { // 데우기
                 client.send(req, HttpResponse.BodyHandlers.discarding());
             }
             System.out.printf("서버: 일꾼 1개 · 요청당 1ms · 15초째 1.5초 멈춤%n");
-            System.out.printf("목표: 10ms마다 1건(초당 100건) × %d초 = %,d건%n%n",
-                    SECONDS, SECONDS * 1_000_000_000L / INTERVAL);
+            System.out.printf("목표: 10ms마다 1건(초당 100건) × %d초 = %,d건%n%n", SECONDS, SECONDS * 1_000_000_000L / INTERVAL);
 
             Lat closed = new Lat();
             Lat corrected = new Lat();
@@ -73,9 +72,9 @@ public final class OmissionLab {
             System.out.println(closed.row("닫힌 루프"));
             System.out.println(corrected.row("닫힌+보정"));
             System.out.println(open.row("열린 루프"));
-            System.out.printf("%n닫힌 루프가 실제로 보낸 요청: %,d건 (목표 %,d건)%n",
-                    sent, SECONDS * 1_000_000_000L / INTERVAL);
-            System.out.printf("1초 이상 걸린 요청: 닫힌 %d건 · 보정 %d건 · 열린 %d건%n",
+            System.out.printf("%n닫힌 루프가 실제로 보낸 요청: %,d건 (목표 %,d건)%n", sent, SECONDS * 1_000_000_000L / INTERVAL);
+            System.out.printf(
+                    "1초 이상 걸린 요청: 닫힌 %d건 · 보정 %d건 · 열린 %d건%n",
                     Math.round(closed.fractionAtLeast(1_000_000_000L) * closed.count()),
                     Math.round(corrected.fractionAtLeast(1_000_000_000L) * corrected.count()),
                     Math.round(open.fractionAtLeast(1_000_000_000L) * open.count()));
@@ -102,7 +101,7 @@ public final class OmissionLab {
                 break;
             }
             if (now < next) {
-                Lat.until(next);                     // 이르면 기다린다
+                Lat.until(next); // 이르면 기다린다
             }
             long t0 = System.nanoTime();
             client.send(req, HttpResponse.BodyHandlers.discarding());
@@ -110,12 +109,12 @@ public final class OmissionLab {
             lat.add(l);
             corrected.add(l);
             for (long miss = l - INTERVAL; miss > 0; miss -= INTERVAL) {
-                corrected.add(miss);                 // 보내지 못한 요청들이 겪었을 지연
+                corrected.add(miss); // 보내지 못한 요청들이 겪었을 지연
             }
             sent++;
             next += INTERVAL;
             if (next < System.nanoTime()) {
-                next = System.nanoTime();            // 늦었으면 따라잡지 않는다(wrk 방식)
+                next = System.nanoTime(); // 늦었으면 따라잡지 않는다(wrk 방식)
             }
         }
         stallStart = Long.MAX_VALUE;
@@ -130,16 +129,14 @@ public final class OmissionLab {
         for (int i = 0; i < total; i++) {
             long intended = start + i * INTERVAL;
             Lat.until(intended);
-            client.sendAsync(req, HttpResponse.BodyHandlers.discarding())
-                    .whenComplete((r, e) -> {
-                        lat.add(System.nanoTime() - intended);
-                        done.countDown();
-                    });
+            client.sendAsync(req, HttpResponse.BodyHandlers.discarding()).whenComplete((r, e) -> {
+                lat.add(System.nanoTime() - intended);
+                done.countDown();
+            });
         }
         done.await();
         stallStart = Long.MAX_VALUE;
     }
 
-    private OmissionLab() {
-    }
+    private OmissionLab() {}
 }

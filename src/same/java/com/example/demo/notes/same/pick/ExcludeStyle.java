@@ -7,9 +7,11 @@ import lombok.EqualsAndHashCode;
 @EqualsAndHashCode
 public class ExcludeStyle {
     private final String email;
+
     @EqualsAndHashCode.Exclude
     private final String nickname;
-    private final LocalDateTime lastLoginAt;   // 나중에 더함
+
+    private final LocalDateTime lastLoginAt; // 나중에 더함
 
     public ExcludeStyle(String email, String nickname, LocalDateTime lastLoginAt) {
         this.email = email;

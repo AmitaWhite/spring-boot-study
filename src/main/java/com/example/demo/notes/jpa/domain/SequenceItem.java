@@ -19,16 +19,14 @@ public class SequenceItem {
 
     @Id
     @GeneratedValue(strategy = GenerationType.SEQUENCE, generator = "jpa_sequence_items_gen")
-    @SequenceGenerator(name = "jpa_sequence_items_gen", sequenceName = "jpa_sequence_items_seq",
-            allocationSize = 50)
+    @SequenceGenerator(name = "jpa_sequence_items_gen", sequenceName = "jpa_sequence_items_seq", allocationSize = 50)
     private Long id;
 
     private String name;
 
     private int price;
 
-    protected SequenceItem() {
-    }
+    protected SequenceItem() {}
 
     public SequenceItem(String name, int price) {
         this.name = name;

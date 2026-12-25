@@ -4,12 +4,11 @@ import static com.example.demo.notes.jpa.lab.Out.line;
 import static com.example.demo.notes.jpa.lab.Out.lpad;
 import static com.example.demo.notes.jpa.lab.Out.pad;
 
-import org.springframework.context.annotation.Profile;
-import org.springframework.stereotype.Component;
-
 import com.example.demo.notes.jpa.domain.Customer;
 import com.example.demo.notes.jpa.domain.IdentityItem;
 import com.example.demo.notes.jpa.domain.SequenceItem;
+import org.springframework.context.annotation.Profile;
+import org.springframework.stereotype.Component;
 
 /** pc — 영속성 컨텍스트(1차 캐시 · 변경 감지 · 쓰기 지연 · 자동 flush · 준영속). */
 @Component
@@ -67,7 +66,9 @@ public class PersistenceContextLab {
         var e = lab.measure(() -> lab.call(() -> {
             lab.em.persist(new SequenceItem("새 상품", 1000));
             long before = JdbcSpy.inserts();
-            Long n = lab.em.createQuery("select count(i) from SequenceItem i", Long.class).getSingleResult();
+            Long n = lab.em
+                    .createQuery("select count(i) from SequenceItem i", Long.class)
+                    .getSingleResult();
             return before + "," + n;
         }));
         String[] ev = e.value().split(",");
@@ -79,8 +80,7 @@ public class PersistenceContextLab {
         Customer detached = lab.call(() -> lab.em.find(Customer.class, id));
         var f = lab.measure(() -> {
             detached.changeName("준영속-바꿈");
-            lab.run(() -> {
-            }); // 빈 트랜잭션 하나 커밋
+            lab.run(() -> {}); // 빈 트랜잭션 하나 커밋
             return null;
         });
         String after = lab.call(() -> lab.em.find(Customer.class, id).getName());
@@ -115,10 +115,14 @@ public class PersistenceContextLab {
 
     static boolean isSequenceCall(String sql) {
         String s = sql.toLowerCase();
-        return s.contains("next value") || s.contains("nextval") || SEQ_TABLE.matcher(s).find();
+        return s.contains("next value")
+                || s.contains("nextval")
+                || SEQ_TABLE.matcher(s).find();
     }
 
     private static long countUpdates(java.util.List<String> sqls) {
-        return sqls.stream().filter(s -> s.strip().toLowerCase().startsWith("update")).count();
+        return sqls.stream()
+                .filter(s -> s.strip().toLowerCase().startsWith("update"))
+                .count();
     }
 }

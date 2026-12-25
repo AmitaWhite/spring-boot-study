@@ -72,9 +72,9 @@ import org.springframework.boot.SpringBootConfiguration;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
 import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.cache.annotation.AnnotationCacheOperationSource;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.cache.annotation.AnnotationCacheOperationSource;
 import org.springframework.context.annotation.EnableAspectJAutoProxy;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.Ordered;
@@ -104,20 +104,17 @@ public final class AopLab {
     /** 시나리오마다 같이 올리는 설정. 컴포넌트 스캔은 없다 — 무엇이 빈인지 sources 로만 정한다. */
     @SpringBootConfiguration
     @EnableAutoConfiguration
-    public static class Base {
-    }
+    public static class Base {}
 
     /** 2절 (8). Boot 의 자동 설정 대신 직접 켠다. */
     @Configuration
     @EnableAspectJAutoProxy
-    public static class EnableAop {
-    }
+    public static class EnableAop {}
 
     /** 2-1. 스캔 밖에 있는 애스펙트를 직접 가져온다(공통 jar 라면 자동 설정 imports 가 하는 일). */
     @Configuration
     @Import(LibAspect.class)
-    public static class ImportLib {
-    }
+    public static class ImportLib {}
 
     static final List<String> EXTRA = new ArrayList<>();
 
@@ -127,7 +124,7 @@ public final class AopLab {
             if (a.startsWith("--aop.scenario=")) {
                 scenario = a.substring("--aop.scenario=".length());
             } else if (a.startsWith("--")) {
-                EXTRA.add(a.substring(2));   // 그 밖의 --이름=값 은 앱 설정으로
+                EXTRA.add(a.substring(2)); // 그 밖의 --이름=값 은 앱 설정으로
             }
         }
         switch (scenario) {
@@ -147,10 +144,11 @@ public final class AopLab {
     // ---- 공통 ------------------------------------------------------------------------
 
     static ConfigurableApplicationContext start(List<String> props, Class<?>... sources) {
-        Class<?>[] all = Stream.concat(Stream.of(Base.class), Arrays.stream(sources)).toArray(Class<?>[]::new);
+        Class<?>[] all =
+                Stream.concat(Stream.of(Base.class), Arrays.stream(sources)).toArray(Class<?>[]::new);
         List<String> p = new ArrayList<>(List.of(
                 "logging.level.root=WARN",
-                "logging.pattern.console=%-5level [%logger{0}] %msg%nopex%n",   // 스택 트레이스는 생략
+                "logging.pattern.console=%-5level [%logger{0}] %msg%nopex%n", // 스택 트레이스는 생략
                 // 시작 실패는 아래 failed() 가 원인만 줄여 찍는다
                 "logging.level.org.springframework.boot.SpringApplication=OFF",
                 "logging.level.org.springframework.boot.diagnostics=OFF"));
@@ -175,7 +173,7 @@ public final class AopLab {
             result = "\"" + body.call() + "\"";
         } catch (Throwable e) {
             result = e.getClass().getSimpleName();
-            if (e.getMessage() != null) {   // 패키지 이름은 줄여 찍는다
+            if (e.getMessage() != null) { // 패키지 이름은 줄여 찍는다
                 message = e.getMessage().replace("com.example.demo.notes.aop.", "");
             }
         }
@@ -203,8 +201,7 @@ public final class AopLab {
         if (a == null) {
             return "null";
         }
-        return "@" + a.annotationType().getSimpleName()
-                + (a instanceof Timed t ? "(\"" + t.value() + "\")" : "");
+        return "@" + a.annotationType().getSimpleName() + (a instanceof Timed t ? "(\"" + t.value() + "\")" : "");
     }
 
     // ---- 1절 -------------------------------------------------------------------------
@@ -250,15 +247,20 @@ public final class AopLab {
         System.out.println("## (3) 포인트컷을 잘못 썼을 때");
         tryPlace("(3-a) 이름 오타 @annotation(com.example.demo.notes.aop.Timd)", List.of(), TypoAspect.class);
         tryPlace("(3-b) 짧은 이름 @annotation(Timed) — 애스펙트가 Timed 와 같은 패키지", List.of(), ShortNameAspect.class);
-        tryPlace("(3-c) 짧은 이름 @annotation(Timed) — 애스펙트가 다른 패키지(Timed 를 import 함)",
-                List.of(), ShortNameOtherAspect.class);
+        tryPlace(
+                "(3-c) 짧은 이름 @annotation(Timed) — 애스펙트가 다른 패키지(Timed 를 import 함)",
+                List.of(),
+                ShortNameOtherAspect.class);
         tryPlace("(3-d) 묶을 이름 오타 @annotation(time) · 매개변수 Timed timed", List.of(), BindTypoAspect.class);
 
         System.out.println();
         System.out.println("## (4) spring.aop.auto=false");
         tryPlace("(4-a) 스타터 있음 · 설정으로 끔", List.of("spring.aop.auto=false"), TimedAspect.class);
-        tryPlace("(4-b) 끈 채로 @EnableAspectJAutoProxy 를 직접 붙임",
-                List.of("spring.aop.auto=false"), TimedAspect.class, EnableAop.class);
+        tryPlace(
+                "(4-b) 끈 채로 @EnableAspectJAutoProxy 를 직접 붙임",
+                List.of("spring.aop.auto=false"),
+                TimedAspect.class,
+                EnableAop.class);
 
         System.out.println();
         System.out.println("## (5) aspectj 가 클래스패스에 없을 때 — TimedAspect 와 같은 모양의 작은 클래스를 컴파일해 본다");
@@ -329,7 +331,9 @@ public final class AopLab {
     }
 
     static String order(int o) {
-        return o == Ordered.LOWEST_PRECEDENCE ? "LOWEST" : o == Ordered.HIGHEST_PRECEDENCE ? "HIGHEST" : String.valueOf(o);
+        return o == Ordered.LOWEST_PRECEDENCE
+                ? "LOWEST"
+                : o == Ordered.HIGHEST_PRECEDENCE ? "HIGHEST" : String.valueOf(o);
     }
 
     static void tryPlace(String title, List<String> props, Class<?>... aspects) {
@@ -351,26 +355,31 @@ public final class AopLab {
             return;
         }
         Object creator = ctx.getBean(name);
-        System.out.println("  자동 프록시 생성기: " + creator.getClass().getSimpleName()
-                + " · proxyTargetClass=" + ((ProxyConfig) creator).isProxyTargetClass());
+        System.out.println("  자동 프록시 생성기: " + creator.getClass().getSimpleName() + " · proxyTargetClass="
+                + ((ProxyConfig) creator).isProxyTargetClass());
     }
 
     static void compile(String name, String classpath, String source) {
         JavaCompiler javac = ToolProvider.getSystemJavaCompiler();
-        JavaFileObject file = new SimpleJavaFileObject(
-                URI.create("string:///" + name + ".java"), JavaFileObject.Kind.SOURCE) {
-            @Override
-            public CharSequence getCharContent(boolean ignore) {
-                return source;
-            }
-        };
+        JavaFileObject file =
+                new SimpleJavaFileObject(URI.create("string:///" + name + ".java"), JavaFileObject.Kind.SOURCE) {
+                    @Override
+                    public CharSequence getCharContent(boolean ignore) {
+                        return source;
+                    }
+                };
         Path out = null;
         try {
             out = Files.createTempDirectory("aoplab");
             DiagnosticCollector<JavaFileObject> diags = new DiagnosticCollector<>();
-            boolean ok = javac.getTask(null, null, diags,
-                    List.of("-proc:none", "-classpath", classpath, "-d", out.toString()),
-                    null, List.of(file)).call();
+            boolean ok = javac.getTask(
+                            null,
+                            null,
+                            diags,
+                            List.of("-proc:none", "-classpath", classpath, "-d", out.toString()),
+                            null,
+                            List.of(file))
+                    .call();
             System.out.println("  [" + name + "] " + (ok ? "컴파일 성공" : "컴파일 실패"));
             for (Diagnostic<? extends JavaFileObject> d : diags.getDiagnostics()) {
                 if (d.getKind() == Diagnostic.Kind.ERROR) {
@@ -413,7 +422,8 @@ public final class AopLab {
             rows.add(row("바깥에서 calls.place()", call("(1) calls.place()", calls::place)));
             rows.add(row("안에서 this.place() 두 번", call("(2) calls.placeTwice()", calls::placeTwice)));
             rows.add(row("안에서 self.place() 두 번", call("(3) calls.placeTwiceViaSelf()", calls::placeTwiceViaSelf)));
-            rows.add(row("new 로 만든 객체의 place()",
+            rows.add(row(
+                    "new 로 만든 객체의 place()",
                     call("(4) new CallService(new Repo()).place()", () -> new CallService(new Repo()).place())));
             rows.add(row("protected · 바깥에서", call("(5) calls.prot()", calls::prot)));
             rows.add(row("package-private · 바깥에서", call("(6) calls.pkg()", calls::pkg)));
@@ -448,16 +458,14 @@ public final class AopLab {
         try (var ctx = start(List.of(), BadAspect.class, Calc.class)) {
             Calc c = ctx.getBean(Calc.class);
             call("calc.count()  — int 를 돌려주는 메서드에 어드바이스가 null", c::count);
-            call("calc.name()   — throws 없는 메서드에서 어드바이스가 IOException",
-                    () -> {
-                        try {
-                            return c.name();
-                        } catch (RuntimeException e) {
-                            System.out.println("      잡힌 예외: " + e.getClass().getSimpleName()
-                                    + " · 원인: " + e.getCause());
-                            throw e;
-                        }
-                    });
+            call("calc.name()   — throws 없는 메서드에서 어드바이스가 IOException", () -> {
+                try {
+                    return c.name();
+                } catch (RuntimeException e) {
+                    System.out.println("      잡힌 예외: " + e.getClass().getSimpleName() + " · 원인: " + e.getCause());
+                    throw e;
+                }
+            });
         }
     }
 
@@ -477,8 +485,8 @@ public final class AopLab {
     static void retention() throws Exception {
         Method a = NoRetService.class.getMethod("a");
         System.out.println("## (1) 리플렉션으로 — @TimedNoRet(\"감사\") 이 붙은 a()");
-        System.out.println("  a.getAnnotation(TimedNoRet.class)                     → "
-                + ann(a.getAnnotation(TimedNoRet.class)));
+        System.out.println(
+                "  a.getAnnotation(TimedNoRet.class)                     → " + ann(a.getAnnotation(TimedNoRet.class)));
         System.out.println("  AnnotatedElementUtils.findMergedAnnotation(a, …)      → "
                 + ann(AnnotatedElementUtils.findMergedAnnotation(a, TimedNoRet.class)));
 
@@ -515,19 +523,23 @@ public final class AopLab {
     static void where() {
         whereRun("## (1) 기본 설정 — CGLIB 프록시 (proxy-target-class=true)", List.of(), InspectAspect.class);
         System.out.println();
-        whereRun("## (2) spring.aop.proxy-target-class=false — 인터페이스가 있으면 JDK 동적 프록시",
-                List.of("spring.aop.proxy-target-class=false"), InspectAspect.class);
+        whereRun(
+                "## (2) spring.aop.proxy-target-class=false — 인터페이스가 있으면 JDK 동적 프록시",
+                List.of("spring.aop.proxy-target-class=false"),
+                InspectAspect.class);
         System.out.println();
-        whereRun("## (3) (2)와 같고, 애스펙트만 값을 매개변수로 묶는 모양 @annotation(timed)",
-                List.of("spring.aop.proxy-target-class=false"), TimedValueAspect.class);
+        whereRun(
+                "## (3) (2)와 같고, 애스펙트만 값을 매개변수로 묶는 모양 @annotation(timed)",
+                List.of("spring.aop.proxy-target-class=false"),
+                TimedValueAspect.class);
 
         System.out.println();
         System.out.println("## (4) 구현 클래스가 없는 빈 — 인터페이스만 보고 만든 JDK 프록시(매퍼 모양) · 인터페이스 메서드에만 @Timed");
         try (var ctx = start(List.of(), TimedAspect.class, TimedValueAspect.class, OrderMapperFactory.class)) {
             OrderMapper m = ctx.getBean(OrderMapper.class);
-            System.out.println("  mapper 의 클래스: " + m.getClass().getName()
-                    + " · isAopProxy=" + AopUtils.isAopProxy(m));
-            System.out.println("    AopUtils.getTargetClass(mapper) = " + AopUtils.getTargetClass(m).getName());
+            System.out.println("  mapper 의 클래스: " + m.getClass().getName() + " · isAopProxy=" + AopUtils.isAopProxy(m));
+            System.out.println("    AopUtils.getTargetClass(mapper) = "
+                    + AopUtils.getTargetClass(m).getName());
             call("mapper.find()   — @Timed(\"매퍼\")", m::find);
             call("mapper.other()  — @Timed 없음", m::other);
         }
@@ -540,12 +552,16 @@ public final class AopLab {
             System.out.println("  구현 메서드 PayTxService.pay() 의 getAnnotation(Transactional) → "
                     + impl.getAnnotation(Transactional.class));
             System.out.println("  AnnotationTransactionAttributeSource.getTransactionAttribute(pay, PayTxService)");
-            System.out.println("    → " + new AnnotationTransactionAttributeSource()
-                    .getTransactionAttribute(pay, PayTxService.class));
+            System.out.println("    → "
+                    + new AnnotationTransactionAttributeSource().getTransactionAttribute(pay, PayTxService.class));
             System.out.println("  AnnotationCacheOperationSource.getCacheOperations(pay, PayTxService)");
             var ops = new AnnotationCacheOperationSource().getCacheOperations(pay, PayTxService.class);
-            System.out.println("    → " + (ops == null ? "null" : ops.stream()
-                    .map(o -> o.getClass().getSimpleName() + " caches=" + o.getCacheNames()).toList()));
+            System.out.println("    → "
+                    + (ops == null
+                            ? "null"
+                            : ops.stream()
+                                    .map(o -> o.getClass().getSimpleName() + " caches=" + o.getCacheNames())
+                                    .toList()));
         } catch (NoSuchMethodException e) {
             throw new IllegalStateException(e);
         }
@@ -559,25 +575,28 @@ public final class AopLab {
             System.out.println("    isAopProxy=" + AopUtils.isAopProxy(pay)
                     + " · isCglibProxy=" + AopUtils.isCglibProxy(pay)
                     + " · isJdkDynamicProxy=" + AopUtils.isJdkDynamicProxy(pay));
-            System.out.println("    AopUtils.getTargetClass(pay)  = " + AopUtils.getTargetClass(pay).getSimpleName());
-            System.out.println("    ClassUtils.getUserClass(pay)  = " + ClassUtils.getUserClass(pay).getSimpleName());
+            System.out.println("    AopUtils.getTargetClass(pay)  = "
+                    + AopUtils.getTargetClass(pay).getSimpleName());
+            System.out.println("    ClassUtils.getUserClass(pay)  = "
+                    + ClassUtils.getUserClass(pay).getSimpleName());
             System.out.println();
             call("pay.pay()     — @Timed(\"인터페이스\")는 인터페이스 메서드에만", pay::pay);
             call("pay.charge()  — @Timed(\"구현\")은 구현 클래스 메서드에만", pay::charge);
             System.out.println();
             System.out.println("  클래스에 붙은 꼬리표를 프록시에서 찾기 (PayService 에 @Tagged · @TaggedPlain)");
             Class<?> pc = pay.getClass();
-            System.out.println("    pay.getClass().getAnnotation(Tagged)        → " + ann(pc.getAnnotation(Tagged.class))
-                    + "   (@Inherited 있음)");
-            System.out.println("    pay.getClass().getAnnotation(TaggedPlain)   → " + ann(pc.getAnnotation(TaggedPlain.class))
-                    + "   (@Inherited 없음)");
+            System.out.println("    pay.getClass().getAnnotation(Tagged)        → "
+                    + ann(pc.getAnnotation(Tagged.class)) + "   (@Inherited 있음)");
+            System.out.println("    pay.getClass().getAnnotation(TaggedPlain)   → "
+                    + ann(pc.getAnnotation(TaggedPlain.class)) + "   (@Inherited 없음)");
             System.out.println("    AnnotationUtils.findAnnotation(그 클래스, TaggedPlain) → "
                     + ann(AnnotationUtils.findAnnotation(pc, TaggedPlain.class)));
             System.out.println("    AopUtils.getTargetClass(pay).getAnnotation(TaggedPlain) → "
                     + ann(AopUtils.getTargetClass(pay).getAnnotation(TaggedPlain.class)));
             System.out.println();
             ClassLevelService c = ctx.getBean(ClassLevelService.class);
-            System.out.println("  클래스에 @Timed(\"클래스\") — ClassLevelService 의 클래스: " + c.getClass().getName());
+            System.out.println("  클래스에 @Timed(\"클래스\") — ClassLevelService 의 클래스: "
+                    + c.getClass().getName());
             call("c.a()", c::a);
         } catch (Exception e) {
             failed(e);
@@ -591,11 +610,12 @@ public final class AopLab {
         Method list = WebApp.OrderController.class.getMethod("list");
         System.out.println("  " + WebApp.OrderController.class.getSimpleName() + ".list() 에 붙은 것: "
                 + Arrays.stream(list.getDeclaredAnnotations())
-                        .map(x -> "@" + x.annotationType().getSimpleName()).toList());
-        System.out.println("  list.getAnnotation(GetMapping.class)     → "
-                + mapping(list.getAnnotation(GetMapping.class)));
-        System.out.println("  list.getAnnotation(RequestMapping.class) → "
-                + mapping(list.getAnnotation(RequestMapping.class)));
+                        .map(x -> "@" + x.annotationType().getSimpleName())
+                        .toList());
+        System.out.println(
+                "  list.getAnnotation(GetMapping.class)     → " + mapping(list.getAnnotation(GetMapping.class)));
+        System.out.println(
+                "  list.getAnnotation(RequestMapping.class) → " + mapping(list.getAnnotation(RequestMapping.class)));
         System.out.println("  AnnotationUtils.findAnnotation(…)        → "
                 + mapping(AnnotationUtils.findAnnotation(list, RequestMapping.class)));
         System.out.println("  AnnotatedElementUtils.findMergedAnnotation(…) → "
@@ -605,15 +625,18 @@ public final class AopLab {
         System.out.println("## (2) 내 합성 어노테이션 — @TimedOrder(\"주문\") · @TimedOrderNoAlias(\"환불\") · @Timed(\"직접\")");
         for (String name : List.of("place", "refund", "direct")) {
             Method m = MetaService.class.getMethod(name);
-            System.out.printf("  %-7s getAnnotation(Timed) → %-14s findMergedAnnotation(Timed) → %s%n",
-                    name + "()", ann(m.getAnnotation(Timed.class)),
+            System.out.printf(
+                    "  %-7s getAnnotation(Timed) → %-14s findMergedAnnotation(Timed) → %s%n",
+                    name + "()",
+                    ann(m.getAnnotation(Timed.class)),
                     ann(AnnotatedElementUtils.findMergedAnnotation(m, Timed.class)));
         }
 
         System.out.println();
-        System.out.println("## (3) 애스펙트 셋을 함께 — @annotation(Timed) · @annotation(TimedOrder) · execution(@(@Timed *) …)");
-        try (var ctx = start(List.of(), TimedAspect.class, TimedOrderAspect.class, MetaPatternAspect.class,
-                MetaService.class)) {
+        System.out.println(
+                "## (3) 애스펙트 셋을 함께 — @annotation(Timed) · @annotation(TimedOrder) · execution(@(@Timed *) …)");
+        try (var ctx = start(
+                List.of(), TimedAspect.class, TimedOrderAspect.class, MetaPatternAspect.class, MetaService.class)) {
             MetaService s = ctx.getBean(MetaService.class);
             call("meta.place()   — @TimedOrder(\"주문\")", s::place);
             call("meta.refund()  — @TimedOrderNoAlias(\"환불\")", s::refund);
@@ -628,8 +651,8 @@ public final class AopLab {
             return "null";
         }
         if (a instanceof RequestMapping r) {
-            return "@RequestMapping(method=" + Arrays.toString(r.method())
-                    + ", value=" + Arrays.toString(r.value()) + ", path=" + Arrays.toString(r.path()) + ")";
+            return "@RequestMapping(method=" + Arrays.toString(r.method()) + ", value=" + Arrays.toString(r.value())
+                    + ", path=" + Arrays.toString(r.path()) + ")";
         }
         if (a instanceof GetMapping g) {
             return "@GetMapping(value=" + Arrays.toString(g.value()) + ", path=" + Arrays.toString(g.path()) + ")";

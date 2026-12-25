@@ -1,13 +1,5 @@
 package com.example.demo.notes.sieve.sc;
 
-import java.util.ArrayList;
-import java.util.ArrayDeque;
-import java.util.HashMap;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.SplittableRandom;
-
 import com.example.demo.notes.sieve.SieveCache;
 import com.example.demo.notes.sieve.common.Opt;
 import com.example.demo.notes.sieve.pol.Belady;
@@ -17,6 +9,13 @@ import com.example.demo.notes.sieve.pol.Lru;
 import com.example.demo.notes.sieve.pol.Policy;
 import com.example.demo.notes.sieve.pol.S3Fifo;
 import com.example.demo.notes.sieve.pol.Sieve;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.SplittableRandom;
 
 /**
  * C1 구현 점검: 빠른 구현(배열 · IntIntMap)을 느리지만 뻔한 참조 구현과 요청 하나하나 견준다.
@@ -25,8 +24,7 @@ import com.example.demo.notes.sieve.pol.Sieve;
  */
 public final class CheckLab {
 
-    private CheckLab() {
-    }
+    private CheckLab() {}
 
     /** 참조 SIEVE: 리스트 0 = tail(오래된 것) … 끝 = head(새것), hand 는 칸 번호(-1 = 다음엔 tail부터). */
     static final class RefSieve implements Policy {
@@ -151,24 +149,34 @@ public final class CheckLab {
                     return "SieveCache";
                 }
             };
-            Policy[][] pairs = { { new Sieve(cap), new RefSieve(cap) }, { readable, new RefSieve(cap) },
-                    { new Clock(cap), new RefClock(cap) },
-                    { new Lru(cap), lhm(cap, true) }, { new Fifo(cap), lhm(cap, false) } };
+            Policy[][] pairs = {
+                {new Sieve(cap), new RefSieve(cap)},
+                {readable, new RefSieve(cap)},
+                {new Clock(cap), new RefClock(cap)},
+                {new Lru(cap), lhm(cap, true)},
+                {new Fifo(cap), lhm(cap, false)}
+            };
             for (Policy[] pr : pairs) {
                 for (int i = 0; i < len; i++) {
                     boolean a = pr[0].access(st[i]);
                     boolean b = pr[1].access(st[i]);
                     if (a != b) {
-                        throw new IllegalStateException(pr[0].name() + " 가 참조와 다름: 시도 " + t + ", 요청 " + i
-                                + ", 키 " + st[i] + ", 크기 " + cap);
+                        throw new IllegalStateException(
+                                pr[0].name() + " 가 참조와 다름: 시도 " + t + ", 요청 " + i + ", 키 " + st[i] + ", 크기 " + cap);
                     }
                     compared++;
                 }
             }
             // OPT 는 누구보다 미스가 적어야 한다. S3-FIFO 는 크기를 넘지 않아야 한다(참조가 없어 불변식만 본다).
             Policy opt = new Belady(cap, st);
-            Policy[] others = { new Sieve(cap), new Clock(cap), new Lru(cap), new Fifo(cap), new S3Fifo(cap),
-                    Sim.make("Caffeine", cap, st) };
+            Policy[] others = {
+                new Sieve(cap),
+                new Clock(cap),
+                new Lru(cap),
+                new Fifo(cap),
+                new S3Fifo(cap),
+                Sim.make("Caffeine", cap, st)
+            };
             long optMiss = 0;
             long[] miss = new long[others.length];
             S3Fifo s3 = (S3Fifo) others[4];
@@ -197,9 +205,10 @@ public final class CheckLab {
                 }
             }
         }
-        System.out.printf("## C1 구현 점검 — 무작위 요청 줄 %d개(키 5 ~ 204개, 크기 1 ~ 키의 절반, 줄마다 %,d요청)%n", trials,
-                len);
-        System.out.printf("SIEVE · SieveCache(노트에 싣는 코드) · CLOCK · LRU · FIFO 가 참조 구현과 요청 %,d번 모두 같음. "
-                + "OPT 미스 ≤ 모든 정책, S3-FIFO 크기 넘침 없음.%n", compared);
+        System.out.printf("## C1 구현 점검 — 무작위 요청 줄 %d개(키 5 ~ 204개, 크기 1 ~ 키의 절반, 줄마다 %,d요청)%n", trials, len);
+        System.out.printf(
+                "SIEVE · SieveCache(노트에 싣는 코드) · CLOCK · LRU · FIFO 가 참조 구현과 요청 %,d번 모두 같음. "
+                        + "OPT 미스 ≤ 모든 정책, S3-FIFO 크기 넘침 없음.%n",
+                compared);
     }
 }

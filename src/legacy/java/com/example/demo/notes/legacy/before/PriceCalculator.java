@@ -15,7 +15,7 @@ public final class PriceCalculator {
     private PriceCalculator() {}
 
     public static long calculate(Order order) {
-        Grade grade = CustomerDirectory.gradeOf(order.customerId());   // DB
+        Grade grade = CustomerDirectory.gradeOf(order.customerId()); // DB
         double total = 0;
         for (Order.Line line : order.lines()) {
             total += line.unitPrice() * line.qty();
@@ -28,12 +28,12 @@ public final class PriceCalculator {
         if (order.coupon() != null) {
             total -= order.coupon().amount();
         }
-        DayOfWeek day = LocalDate.now().getDayOfWeek();               // 오늘
+        DayOfWeek day = LocalDate.now().getDayOfWeek(); // 오늘
         if (day == DayOfWeek.SATURDAY || day == DayOfWeek.SUNDAY) {
             total = total * 0.97;
         }
         if (total < 30_000) {
-            total += 3_000;                                            // 배송비
+            total += 3_000; // 배송비
         }
         return Math.round(total);
     }

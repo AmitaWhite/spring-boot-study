@@ -1,11 +1,5 @@
 package com.example.demo.notes.writepath.lab.jpa;
 
-import java.time.LocalDateTime;
-import java.util.UUID;
-
-import org.hibernate.annotations.UuidGenerator;
-import org.springframework.data.domain.Persistable;
-
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
@@ -16,20 +10,25 @@ import jakarta.persistence.PostLoad;
 import jakarta.persistence.PostPersist;
 import jakarta.persistence.Table;
 import jakarta.persistence.Transient;
+import java.time.LocalDateTime;
+import java.util.UUID;
+import org.hibernate.annotations.UuidGenerator;
+import org.springframework.data.domain.Persistable;
 
 /**
  * JPA 로 같은 행을 저장하는 다섯 가지 방법. 행 모양은 다른 실험과 같다(user_id · created_at · payload).
  */
 public final class WpEntities {
 
-    private WpEntities() {
-    }
+    private WpEntities() {}
 
     @MappedSuperclass
     public abstract static class Row {
         public long userId;
+
         @Column(nullable = false)
         public LocalDateTime createdAt;
+
         @Column(length = 100, nullable = false)
         public String payload;
 
@@ -73,6 +72,7 @@ public final class WpEntities {
     public static class V7Persistable extends Row implements Persistable<UUID> {
         @Id
         public UUID id;
+
         @Transient
         boolean isNew = true;
 
@@ -99,6 +99,7 @@ public final class WpEntities {
     public static class Tsid extends Row implements Persistable<Long> {
         @Id
         public Long id;
+
         @Transient
         boolean isNew = true;
 

@@ -20,7 +20,7 @@ public class MailAfterCommit {
 
     @TransactionalEventListener
     public void on(OrderPlaced e) {
-        if (e.item().startsWith("DOWN")) {   // 6-1절 (바): 메일 서버가 죽었다고 치자
+        if (e.item().startsWith("DOWN")) { // 6-1절 (바): 메일 서버가 죽었다고 치자
             System.out.println("    리스너: 메일 서버 오류 → 예외를 던짐");
             throw new IllegalStateException("메일 서버 연결 실패");
         }

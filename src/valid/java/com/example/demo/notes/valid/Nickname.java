@@ -47,6 +47,5 @@ public @interface Nickname {
         Class<? extends Payload>[] payload() default {};
     }
 
-    record Form(@Nickname String single, @Each String each) {
-    }
+    record Form(@Nickname String single, @Each String each) {}
 }

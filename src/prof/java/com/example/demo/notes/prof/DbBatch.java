@@ -28,7 +28,9 @@ class DbBatch {
     static final int CUSTOMERS = 5_000;
     static final int CHUNK = 1_000;
 
-    static int customerOf(int order) { return 1 + (int) ((order * 2654435761L) % CUSTOMERS); }
+    static int customerOf(int order) {
+        return 1 + (int) ((order * 2654435761L) % CUSTOMERS);
+    }
 
     static Connection connect() throws SQLException {
         return DriverManager.getConnection(URL, "root", "prof");
@@ -36,8 +38,7 @@ class DbBatch {
 
     static void prepare(Connection c) throws SQLException {
         try (Statement s = c.createStatement()) {
-            s.execute("CREATE TABLE IF NOT EXISTS customer ("
-                    + "id INT PRIMARY KEY, name VARCHAR(40) NOT NULL)");
+            s.execute("CREATE TABLE IF NOT EXISTS customer (" + "id INT PRIMARY KEY, name VARCHAR(40) NOT NULL)");
             try (ResultSet rs = s.executeQuery("SELECT COUNT(*) FROM customer")) {
                 rs.next();
                 if (rs.getInt(1) == CUSTOMERS) return;
@@ -67,7 +68,9 @@ class DbBatch {
                     h = h * 31 + rs.getString(1).hashCode();
                 }
             }
-        } catch (SQLException e) { throw new RuntimeException(e); }
+        } catch (SQLException e) {
+            throw new RuntimeException(e);
+        }
         return h;
     }
 
@@ -85,17 +88,21 @@ class DbBatch {
                         while (rs.next()) names.put(rs.getInt(1), rs.getString(2));
                     }
                 }
-                for (int o = from; o < to; o++) h = h * 31 + names.get(customerOf(o)).hashCode();
+                for (int o = from; o < to; o++)
+                    h = h * 31 + names.get(customerOf(o)).hashCode();
             }
-        } catch (SQLException e) { throw new RuntimeException(e); }
+        } catch (SQLException e) {
+            throw new RuntimeException(e);
+        }
         return h;
     }
 
     static void run(String variant) {
         try (Connection c = connect()) {
             prepare(c);
-            int rounds = Recorder.rounds(3, 2, 2);   // 프로파일할 땐 2라운드 예열 뒤 2라운드만 기록
-            System.out.printf("## 4절 · 주문 %,d건에 고객 이름 붙이기 (고객 %,d명), %d라운드%s%n",
+            int rounds = Recorder.rounds(3, 2, 2); // 프로파일할 땐 2라운드 예열 뒤 2라운드만 기록
+            System.out.printf(
+                    "## 4절 · 주문 %,d건에 고객 이름 붙이기 (고객 %,d명), %d라운드%s%n",
                     ORDERS, CUSTOMERS, rounds, Boolean.getBoolean("prof.nossl") ? " · TLS 끔" : "");
             ProfLab.header();
             for (int round = 1; round <= rounds; round++) {
@@ -104,6 +111,8 @@ class DbBatch {
                 if (!variant.equals("slow")) ProfLab.row("고친 판 " + round, ProfLab.measure(() -> fast(c)));
             }
             Recorder.stop();
-        } catch (SQLException e) { throw new RuntimeException(e); }
+        } catch (SQLException e) {
+            throw new RuntimeException(e);
+        }
     }
 }

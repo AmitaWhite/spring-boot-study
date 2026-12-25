@@ -1,5 +1,11 @@
 package com.example.demo.notes.deploy.lab;
 
+import com.example.demo.notes.deploy.common.Hc;
+import com.example.demo.notes.deploy.common.Opt;
+import com.example.demo.notes.deploy.common.Proc;
+import com.example.demo.notes.deploy.common.Raw;
+import com.example.demo.notes.deploy.common.Res;
+import com.example.demo.notes.deploy.common.Text;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
@@ -13,13 +19,6 @@ import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 
-import com.example.demo.notes.deploy.common.Hc;
-import com.example.demo.notes.deploy.common.Opt;
-import com.example.demo.notes.deploy.common.Proc;
-import com.example.demo.notes.deploy.common.Raw;
-import com.example.demo.notes.deploy.common.Res;
-import com.example.demo.notes.deploy.common.Text;
-
 /**
  * A2. SIGTERM 뒤에도 앞단(LB)이 잠깐 요청을 보내면? 드레인 지연 D 로 막을 수 있나?
  *
@@ -30,18 +29,14 @@ import com.example.demo.notes.deploy.common.Text;
  */
 public final class LbLab {
 
-    private LbLab() {
-    }
+    private LbLab() {}
 
-    static final String[] KINDS = {"새 연결 GET", "keep-alive GET", "HttpClient GET", "HttpClient POST",
-        "@Async 등록"};
+    static final String[] KINDS = {"새 연결 GET", "keep-alive GET", "HttpClient GET", "HttpClient POST", "@Async 등록"};
     static final String[] SHORT = {"새연결", "keep", "HC GET", "HC POST", "등록"};
 
-    record Hit(int kind, long tNanos, Raw.Reply r) {
-    }
+    record Hit(int kind, long tNanos, Raw.Reply r) {}
 
-    record TL(double t, String s) {
-    }
+    record TL(double t, String s) {}
 
     public static void run(Opt opt) throws Exception {
         int reps = opt.i("reps", 5);
@@ -103,8 +98,10 @@ public final class LbLab {
         double exit;
         int[] sentAfter = new int[KINDS.length];
         int[] failAfter = new int[KINDS.length];
+
         @SuppressWarnings("unchecked")
         Map<Res, Integer>[] types = new Map[KINDS.length];
+
         List<TL> tl = new ArrayList<>();
         List<String> timeline = new ArrayList<>();
         List<String> okNote = new ArrayList<>();
@@ -135,15 +132,19 @@ public final class LbLab {
             }
             int kind = k;
             long p = kind == 4 ? 200_000_000L : period;
-            sch.scheduleAtFixedRate(() -> {
-                if (!inRot.v) {
-                    return;
-                }
-                vt.submit(() -> {
-                    long ts = System.nanoTime();
-                    hits.add(new Hit(kind, ts, openLoop.get(kind).get()));
-                });
-            }, 0, p, TimeUnit.NANOSECONDS);
+            sch.scheduleAtFixedRate(
+                    () -> {
+                        if (!inRot.v) {
+                            return;
+                        }
+                        vt.submit(() -> {
+                            long ts = System.nanoTime();
+                            hits.add(new Hit(kind, ts, openLoop.get(kind).get()));
+                        });
+                    },
+                    0,
+                    p,
+                    TimeUnit.NANOSECONDS);
         }
         // keep-alive: 연결 4개, 연결마다 차례로 (4 × 1/0.2초 = 초당 20건)
         List<Thread> ka = new ArrayList<>();
@@ -167,17 +168,21 @@ public final class LbLab {
         // LB 흉내: 1초마다 readiness, 2번 연속 실패면 뺀다
         long lb0 = System.nanoTime();
         int[] streak = {0};
-        sch.scheduleAtFixedRate(() -> {
-            if (!inRot.v) {
-                return;
-            }
-            Raw.Reply r = Raw.once(port, "GET", "/actuator/health/readiness", 500);
-            streak[0] = r.res() == Res.OK ? 0 : streak[0] + 1;
-            if (streak[0] >= 2) {
-                outNanos[0] = System.nanoTime();
-                inRot.v = false;
-            }
-        }, 0, 1_000_000_000L, TimeUnit.NANOSECONDS);
+        sch.scheduleAtFixedRate(
+                () -> {
+                    if (!inRot.v) {
+                        return;
+                    }
+                    Raw.Reply r = Raw.once(port, "GET", "/actuator/health/readiness", 500);
+                    streak[0] = r.res() == Res.OK ? 0 : streak[0] + 1;
+                    if (streak[0] >= 2) {
+                        outNanos[0] = System.nanoTime();
+                        inRot.v = false;
+                    }
+                },
+                0,
+                1_000_000_000L,
+                TimeUnit.NANOSECONDS);
 
         // 3초 데운 뒤, 다음 LB 확인 시각 + 무작위 [0, 1)초에 SIGTERM
         Proc.sleep(3000);
@@ -272,7 +277,8 @@ public final class LbLab {
             }
         }
         java.time.LocalDate day = java.time.Instant.ofEpochMilli(termMillis)
-                .atZone(java.time.ZoneId.systemDefault()).toLocalDate();
+                .atZone(java.time.ZoneId.systemDefault())
+                .toLocalDate();
         for (String l : t.proc.lines()) {
             String msg = null;
             if (l.contains("Commencing graceful shutdown")) {
@@ -281,16 +287,18 @@ public final class LbLab {
                 msg = "graceful 완료";
             }
             if (msg != null) {
-                long ms = java.time.LocalTime.parse(l.substring(0, 12)).atDate(day)
-                        .atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli();
+                long ms = java.time.LocalTime.parse(l.substring(0, 12))
+                        .atDate(day)
+                        .atZone(java.time.ZoneId.systemDefault())
+                        .toInstant()
+                        .toEpochMilli();
                 run.tl.add(new TL((ms - termMillis) / 1000.0, "서버  " + msg));
             }
         }
         run.tl.add(new TL(run.lbOut, "LB    대상에서 뺌"));
         for (int i = 0; i < KINDS.length; i++) {
             if (!Double.isNaN(firstFail[i])) {
-                run.tl.add(new TL(firstFail[i], String.format("실패  %s 첫 실패 (마지막 %+.3f)", KINDS[i],
-                        lastFail[i])));
+                run.tl.add(new TL(firstFail[i], String.format("실패  %s 첫 실패 (마지막 %+.3f)", KINDS[i], lastFail[i])));
             }
         }
         run.tl.add(new TL(run.exit, "종료  코드 " + code));

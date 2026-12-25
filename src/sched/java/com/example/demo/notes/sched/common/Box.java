@@ -21,19 +21,38 @@ public final class Box {
     public static final int PORT = 18320;
     public static final String PASSWORD = "lab";
     public static final String DB = "schedlab";
-    public static final String URL = "jdbc:mysql://127.0.0.1:" + PORT + "/" + DB
-            + "?useSSL=false&allowPublicKeyRetrieval=true";
+    public static final String URL =
+            "jdbc:mysql://127.0.0.1:" + PORT + "/" + DB + "?useSSL=false&allowPublicKeyRetrieval=true";
 
-    private Box() {
-    }
+    private Box() {}
 
     public static void up() {
-        if (!sh(List.of("docker", "inspect", "-f", "{{.State.Running}}", NAME), true).trim().equals("true")) {
+        if (!sh(List.of("docker", "inspect", "-f", "{{.State.Running}}", NAME), true)
+                .trim()
+                .equals("true")) {
             sh(List.of("docker", "rm", "-f", NAME), true);
-            sh(List.of("docker", "run", "-d", "--pull=never", "--name", NAME, "--memory", "1g", "-p",
-                    "127.0.0.1:" + PORT + ":3306", "--tmpfs", "/var/lib/mysql:rw,size=512m", "-e",
-                    "MYSQL_ROOT_PASSWORD=" + PASSWORD, "-e", "MYSQL_DATABASE=" + DB, "mysql:8.0", "--skip-log-bin",
-                    "--innodb-buffer-pool-size=128M"), false);
+            sh(
+                    List.of(
+                            "docker",
+                            "run",
+                            "-d",
+                            "--pull=never",
+                            "--name",
+                            NAME,
+                            "--memory",
+                            "1g",
+                            "-p",
+                            "127.0.0.1:" + PORT + ":3306",
+                            "--tmpfs",
+                            "/var/lib/mysql:rw,size=512m",
+                            "-e",
+                            "MYSQL_ROOT_PASSWORD=" + PASSWORD,
+                            "-e",
+                            "MYSQL_DATABASE=" + DB,
+                            "mysql:8.0",
+                            "--skip-log-bin",
+                            "--innodb-buffer-pool-size=128M"),
+                    false);
         }
         long until = System.nanoTime() + 180_000_000_000L;
         while (true) {
@@ -42,8 +61,8 @@ public final class Box {
                 return;
             } catch (SQLException e) {
                 if (System.nanoTime() > until) {
-                    throw new IllegalStateException("MySQL 이 3분 안에 뜨지 않았다:\n"
-                            + sh(List.of("docker", "logs", "--tail", "30", NAME), true));
+                    throw new IllegalStateException(
+                            "MySQL 이 3분 안에 뜨지 않았다:\n" + sh(List.of("docker", "logs", "--tail", "30", NAME), true));
                 }
                 sleep(500);
             }
@@ -59,7 +78,8 @@ public final class Box {
     }
 
     public static void exec(String... sqls) {
-        try (Connection c = connect(); Statement s = c.createStatement()) {
+        try (Connection c = connect();
+                Statement s = c.createStatement()) {
             for (String sql : sqls) {
                 s.execute(sql);
             }
@@ -69,7 +89,8 @@ public final class Box {
     }
 
     public static long num(String sql) {
-        try (Connection c = connect(); ResultSet rs = c.createStatement().executeQuery(sql)) {
+        try (Connection c = connect();
+                ResultSet rs = c.createStatement().executeQuery(sql)) {
             rs.next();
             return rs.getLong(1);
         } catch (SQLException e) {
@@ -78,7 +99,8 @@ public final class Box {
     }
 
     public static String string(String sql) {
-        try (Connection c = connect(); ResultSet rs = c.createStatement().executeQuery(sql)) {
+        try (Connection c = connect();
+                ResultSet rs = c.createStatement().executeQuery(sql)) {
             return rs.next() ? rs.getString(1) : null;
         } catch (SQLException e) {
             throw new IllegalStateException(sql, e);

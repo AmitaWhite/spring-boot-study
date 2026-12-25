@@ -20,8 +20,9 @@ public final class Size {
             long b1 = mx.getThreadAllocatedBytes(me);
             for (int i = 0; i < keep.length; i++) keep[i] = new Fields.PaddedStats();
             long b2 = mx.getThreadAllocatedBytes(me);
-            System.out.printf("라운드 %d: Stats %.1f 바이트, PaddedStats %.1f 바이트%n", round,
-                    (b1 - b0) / (double) keep.length, (b2 - b1) / (double) keep.length);
+            System.out.printf(
+                    "라운드 %d: Stats %.1f 바이트, PaddedStats %.1f 바이트%n",
+                    round, (b1 - b0) / (double) keep.length, (b2 - b1) / (double) keep.length);
         }
     }
 

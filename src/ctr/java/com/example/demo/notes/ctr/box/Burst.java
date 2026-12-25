@@ -71,9 +71,22 @@ public final class Burst {
         long thr = s1.getOrDefault("nr_throttled", 0L) - s0.getOrDefault("nr_throttled", 0L);
         long thrUs = s1.getOrDefault("throttled_usec", 0L) - s0.getOrDefault("throttled_usec", 0L);
         long useUs = s1.getOrDefault("usage_usec", 0L) - s0.getOrDefault("usage_usec", 0L);
-        System.out.printf("KV k=%d;w=%.0f;n=%d;p50=%.1f;p90=%.1f;p99=%.1f;max=%.1f;min=%.1f;periods=%d;throttled=%d;"
-                + "throttledMsPerBurst=%.1f;cpuMsPerBurst=%.1f;secs=%.1f;cpus=%d%n",
-                k, wMs, n, wall[n / 2], wall[(int) (n * 0.9)], wall[Math.min(n - 1, (int) (n * 0.99))], wall[n - 1], wall[0],
-                periods, thr, thrUs / 1000.0 / n, useUs / 1000.0 / n, secs, Runtime.getRuntime().availableProcessors());
+        System.out.printf(
+                "KV k=%d;w=%.0f;n=%d;p50=%.1f;p90=%.1f;p99=%.1f;max=%.1f;min=%.1f;periods=%d;throttled=%d;"
+                        + "throttledMsPerBurst=%.1f;cpuMsPerBurst=%.1f;secs=%.1f;cpus=%d%n",
+                k,
+                wMs,
+                n,
+                wall[n / 2],
+                wall[(int) (n * 0.9)],
+                wall[Math.min(n - 1, (int) (n * 0.99))],
+                wall[n - 1],
+                wall[0],
+                periods,
+                thr,
+                thrUs / 1000.0 / n,
+                useUs / 1000.0 / n,
+                secs,
+                Runtime.getRuntime().availableProcessors());
     }
 }

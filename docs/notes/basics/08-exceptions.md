@@ -368,23 +368,23 @@ static void startApp(int way) {
 ## 5절 · IOException 을 감싸는 세 가지 방법
   --- (a) cause 없이
 java.lang.IllegalStateException: 설정을 못 읽었다
-	at ExceptionDemo.startApp(ExceptionDemo.java:236)
-	at ExceptionDemo.section5(ExceptionDemo.java:223)
+	at ExceptionDemo.startApp(ExceptionDemo.java:240)
+	at ExceptionDemo.section5(ExceptionDemo.java:227)
 	at ExceptionDemo.main(ExceptionDemo.java:42)
   --- (b) 메시지만 붙여서
 java.lang.IllegalStateException: 설정을 못 읽었다: app.yml 이 없다
-	at ExceptionDemo.startApp(ExceptionDemo.java:238)
-	at ExceptionDemo.section5(ExceptionDemo.java:223)
+	at ExceptionDemo.startApp(ExceptionDemo.java:241)
+	at ExceptionDemo.section5(ExceptionDemo.java:227)
 	at ExceptionDemo.main(ExceptionDemo.java:42)
   --- (c) cause 를 넘겨서
 java.lang.IllegalStateException: 설정을 못 읽었다
-	at ExceptionDemo.startApp(ExceptionDemo.java:239)
-	at ExceptionDemo.section5(ExceptionDemo.java:223)
+	at ExceptionDemo.startApp(ExceptionDemo.java:242)
+	at ExceptionDemo.section5(ExceptionDemo.java:227)
 	at ExceptionDemo.main(ExceptionDemo.java:42)
 Caused by: java.io.IOException: app.yml 이 없다
-	at ExceptionDemo.readFile(ExceptionDemo.java:249)
-	at ExceptionDemo.loadConfig(ExceptionDemo.java:245)
-	at ExceptionDemo.startApp(ExceptionDemo.java:233)
+	at ExceptionDemo.readFile(ExceptionDemo.java:252)
+	at ExceptionDemo.loadConfig(ExceptionDemo.java:248)
+	at ExceptionDemo.startApp(ExceptionDemo.java:237)
 	... 2 more
 ```
 
@@ -448,8 +448,8 @@ static String findName(int userId) {
   [로그] 이름 조회 실패: 없는 회원: 42
 java.lang.NullPointerException: Cannot invoke "String.toUpperCase()"
     because "name" is null
-	at ExceptionDemo.greet(ExceptionDemo.java:268)
-	at ExceptionDemo.section6(ExceptionDemo.java:259)
+	at ExceptionDemo.greet(ExceptionDemo.java:271)
+	at ExceptionDemo.section6(ExceptionDemo.java:262)
 	at ExceptionDemo.main(ExceptionDemo.java:43)
 ```
 

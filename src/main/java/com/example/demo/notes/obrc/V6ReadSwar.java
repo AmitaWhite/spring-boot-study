@@ -21,11 +21,12 @@ import java.util.concurrent.atomic.AtomicInteger;
 public class V6ReadSwar {
 
     static final long CHUNK = 32L << 20;
-    static final int SLACK = 4096;          // 줄 경계로 조각이 조금 길어지는 몫 + 8바이트 넘겨 읽기 여유
+    static final int SLACK = 4096; // 줄 경계로 조각이 조금 길어지는 몫 + 8바이트 넘겨 읽기 여유
 
     public static void main(String[] args) throws Exception {
         String path = args[0];
-        int threads = args.length > 1 ? Integer.parseInt(args[1])
+        int threads = args.length > 1
+                ? Integer.parseInt(args[1])
                 : Runtime.getRuntime().availableProcessors();
         long size;
         try (RandomAccessFile f = new RandomAccessFile(path, "r")) {
@@ -66,7 +67,7 @@ public class V6ReadSwar {
         try {
             long pos = from;
             while (buf.hasRemaining()) {
-                int n = ch.read(buf, pos);             // 위치 지정 read: 스레드끼리 채널 위치를 공유하지 않는다
+                int n = ch.read(buf, pos); // 위치 지정 read: 스레드끼리 채널 위치를 공유하지 않는다
                 if (n < 0) throw new IllegalStateException("파일이 예상보다 짧음");
                 pos += n;
             }

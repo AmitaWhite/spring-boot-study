@@ -8,8 +8,7 @@ import java.sql.Statement;
 /** 서버 상태를 읽고 바꾸는 작은 도우미. */
 public final class Db {
 
-    private Db() {
-    }
+    private Db() {}
 
     public static void exec(Connection c, String sql) throws SQLException {
         try (Statement st = c.createStatement()) {
@@ -18,13 +17,15 @@ public final class Db {
     }
 
     public static long one(Connection c, String sql) throws SQLException {
-        try (Statement st = c.createStatement(); ResultSet rs = st.executeQuery(sql)) {
+        try (Statement st = c.createStatement();
+                ResultSet rs = st.executeQuery(sql)) {
             return rs.next() ? rs.getLong(1) : 0;
         }
     }
 
     public static String str(Connection c, String sql) throws SQLException {
-        try (Statement st = c.createStatement(); ResultSet rs = st.executeQuery(sql)) {
+        try (Statement st = c.createStatement();
+                ResultSet rs = st.executeQuery(sql)) {
             return rs.next() ? rs.getString(1) : null;
         }
     }
@@ -61,23 +62,28 @@ public final class Db {
 
     /** 버퍼 풀에 올라와 있는 이 표 인덱스의 페이지 [페이지 수, 데이터 바이트 합, 레코드 수 합]. */
     public static long[] resident(Connection c, String table, String index) throws SQLException {
-        try (Statement st = c.createStatement(); ResultSet rs = st.executeQuery(
-                "SELECT COUNT(*), COALESCE(SUM(DATA_SIZE), 0), COALESCE(SUM(NUMBER_RECORDS), 0)"
-                        + " FROM information_schema.INNODB_BUFFER_PAGE WHERE PAGE_TYPE = 'INDEX'"
-                        + " AND TABLE_NAME = '`wp`.`" + table + "`' AND INDEX_NAME = '" + index + "'")) {
+        try (Statement st = c.createStatement();
+                ResultSet rs =
+                        st.executeQuery("SELECT COUNT(*), COALESCE(SUM(DATA_SIZE), 0), COALESCE(SUM(NUMBER_RECORDS), 0)"
+                                + " FROM information_schema.INNODB_BUFFER_PAGE WHERE PAGE_TYPE = 'INDEX'"
+                                + " AND TABLE_NAME = '`wp`.`" + table + "`' AND INDEX_NAME = '" + index + "'")) {
             rs.next();
-            return new long[] { rs.getLong(1), rs.getLong(2), rs.getLong(3) };
+            return new long[] {rs.getLong(1), rs.getLong(2), rs.getLong(3)};
         }
     }
 
     /** ANALYZE 뒤 통계 [n_leaf_pages, size(페이지)]. */
     public static long[] indexStats(Connection c, String table, String index) throws SQLException {
         exec(c, "ANALYZE TABLE " + table);
-        long leaf = one(c, "SELECT stat_value FROM mysql.innodb_index_stats WHERE database_name = 'wp'"
-                + " AND table_name = '" + table + "' AND index_name = '" + index + "' AND stat_name = 'n_leaf_pages'");
-        long size = one(c, "SELECT stat_value FROM mysql.innodb_index_stats WHERE database_name = 'wp'"
-                + " AND table_name = '" + table + "' AND index_name = '" + index + "' AND stat_name = 'size'");
-        return new long[] { leaf, size };
+        long leaf = one(
+                c,
+                "SELECT stat_value FROM mysql.innodb_index_stats WHERE database_name = 'wp'" + " AND table_name = '"
+                        + table + "' AND index_name = '" + index + "' AND stat_name = 'n_leaf_pages'");
+        long size = one(
+                c,
+                "SELECT stat_value FROM mysql.innodb_index_stats WHERE database_name = 'wp'" + " AND table_name = '"
+                        + table + "' AND index_name = '" + index + "' AND stat_name = 'size'");
+        return new long[] {leaf, size};
     }
 
     /** .ibd 파일 크기(바이트). */
@@ -87,13 +93,14 @@ public final class Db {
 
     /** performance_schema: 이 표 파일 읽기 한 번의 평균 지연(µs)과 횟수. */
     public static double[] fileReadLatency(Connection c, String table) throws SQLException {
-        try (Statement st = c.createStatement(); ResultSet rs = st.executeQuery(
-                "SELECT COUNT_READ, SUM_TIMER_READ FROM performance_schema.file_summary_by_instance"
-                        + " WHERE FILE_NAME LIKE '%/wp/" + table + ".ibd'")) {
+        try (Statement st = c.createStatement();
+                ResultSet rs = st.executeQuery(
+                        "SELECT COUNT_READ, SUM_TIMER_READ FROM performance_schema.file_summary_by_instance"
+                                + " WHERE FILE_NAME LIKE '%/wp/" + table + ".ibd'")) {
             if (!rs.next() || rs.getLong(1) == 0) {
-                return new double[] { 0, 0 };
+                return new double[] {0, 0};
             }
-            return new double[] { rs.getLong(2) / 1e6 / rs.getLong(1), rs.getLong(1) };
+            return new double[] {rs.getLong(2) / 1e6 / rs.getLong(1), rs.getLong(1)};
         }
     }
 }

@@ -18,8 +18,7 @@ import org.slf4j.Logger;
  */
 final class Stall {
 
-    private Stall() {
-    }
+    private Stall() {}
 
     static void run(String cond, String file, Map<String, String> kv) {
         LoggerContext ctx = Logs.reset();
@@ -41,8 +40,12 @@ final class Stall {
         kv.put("p999us", Child.f(lat[(int) (n * 0.999)] / 1e3));
         kv.put("p9999us", Child.f(lat[(int) (n * 0.9999)] / 1e3));
         kv.put("maxMs", Child.f(lat[n - 1] / 1e6));
-        kv.put("over1ms", String.valueOf(Arrays.stream(lat).filter(l -> l >= 1_000_000L).count()));
-        kv.put("over10ms", String.valueOf(Arrays.stream(lat).filter(l -> l >= 10_000_000L).count()));
+        kv.put(
+                "over1ms",
+                String.valueOf(Arrays.stream(lat).filter(l -> l >= 1_000_000L).count()));
+        kv.put(
+                "over10ms",
+                String.valueOf(Arrays.stream(lat).filter(l -> l >= 10_000_000L).count()));
     }
 
     static void pace(Logger log, int rate, int sec, long[] lat) {

@@ -9,5 +9,9 @@ public record Order(long customerId, List<Line> lines, Coupon coupon) {
 
     public record Coupon(String code, long amount) {}
 
-    public enum Grade { BASIC, GOLD, VIP }
+    public enum Grade {
+        BASIC,
+        GOLD,
+        VIP
+    }
 }

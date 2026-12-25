@@ -6,8 +6,7 @@ import java.util.List;
 /** 한글이 섞인 표를 터미널에서 줄 맞추기 (한글 = 2칸) + 작은 통계. 캐시 노트의 Text와 같다. */
 public final class Text {
 
-    private Text() {
-    }
+    private Text() {}
 
     /** 1.5 → "1.5", 20.0 → "20". */
     public static String num(double x) {
@@ -18,8 +17,14 @@ public final class Text {
         int w = 0;
         for (int i = 0; i < s.length(); i++) {
             char c = s.charAt(i);
-            w += (c >= 0x1100 && (c <= 0x115F || (c >= 0x2E80 && c <= 0xA4CF) || (c >= 0xAC00 && c <= 0xD7A3)
-                    || (c >= 0xF900 && c <= 0xFAFF) || (c >= 0xFF00 && c <= 0xFF60))) ? 2 : 1;
+            w += (c >= 0x1100
+                            && (c <= 0x115F
+                                    || (c >= 0x2E80 && c <= 0xA4CF)
+                                    || (c >= 0xAC00 && c <= 0xD7A3)
+                                    || (c >= 0xF900 && c <= 0xFAFF)
+                                    || (c >= 0xFF00 && c <= 0xFF60)))
+                    ? 2
+                    : 1;
         }
         return w;
     }

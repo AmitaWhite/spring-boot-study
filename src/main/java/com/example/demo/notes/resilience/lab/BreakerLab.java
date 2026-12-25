@@ -19,8 +19,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  */
 public final class BreakerLab {
 
-    private BreakerLab() {
-    }
+    private BreakerLab() {}
 
     private static final int RPS = 50;
     private static final int SECONDS = 10;
@@ -30,17 +29,17 @@ public final class BreakerLab {
 
     /** 1초 칸 하나에 모으는 숫자들 */
     static final class Bucket {
-        final AtomicInteger sent = new AtomicInteger();      // 외부 서버까지 간 호출
+        final AtomicInteger sent = new AtomicInteger(); // 외부 서버까지 간 호출
         final AtomicInteger ok = new AtomicInteger();
-        final AtomicInteger timeout = new AtomicInteger();   // 기다리다 실패
-        final AtomicInteger blocked = new AtomicInteger();   // 브레이커가 막아서 바로 실패
+        final AtomicInteger timeout = new AtomicInteger(); // 기다리다 실패
+        final AtomicInteger blocked = new AtomicInteger(); // 브레이커가 막아서 바로 실패
         final Stats latency = new Stats();
     }
 
     public static void run() throws Exception {
         System.out.println("외부 서버: 2~7초 구간에 응답 없이 멈춤 · 클라이언트 타임아웃 " + TIMEOUT_MS + "ms");
-        System.out.println("초당 " + RPS + "건 × " + SECONDS + "초. 브레이커: 최근 20건 중 실패 ≥50%"
-                + "(최소 10건) → 열림 1초 → 시험 호출 3건");
+        System.out.println(
+                "초당 " + RPS + "건 × " + SECONDS + "초. 브레이커: 최근 20건 중 실패 ≥50%" + "(최소 10건) → 열림 1초 → 시험 호출 3건");
         for (boolean useBreaker : new boolean[] {false, true}) {
             System.out.println();
             System.out.println(useBreaker ? "[서킷 브레이커 있음]" : "[서킷 브레이커 없음]");
@@ -91,9 +90,13 @@ public final class BreakerLab {
                     }
                     boolean ok = false;
                     try {
-                        ok = CLIENT.send(HttpRequest.newBuilder(URI.create(ds.url("/work")))
-                                        .timeout(Duration.ofMillis(TIMEOUT_MS)).build(),
-                                HttpResponse.BodyHandlers.ofString()).statusCode() == 200;
+                        ok = CLIENT.send(
+                                                HttpRequest.newBuilder(URI.create(ds.url("/work")))
+                                                        .timeout(Duration.ofMillis(TIMEOUT_MS))
+                                                        .build(),
+                                                HttpResponse.BodyHandlers.ofString())
+                                        .statusCode()
+                                == 200;
                     } catch (Exception e) {
                         // 타임아웃
                     } finally {

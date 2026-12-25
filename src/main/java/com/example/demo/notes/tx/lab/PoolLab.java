@@ -1,11 +1,10 @@
 package com.example.demo.notes.tx.lab;
 
+import com.example.demo.notes.tx.domain.StockRepository;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
-
-import com.example.demo.notes.tx.domain.StockRepository;
 
 /** 커넥션 풀과 트랜잭션의 관계를 보는 메서드들. sleep 은 "외부 API 호출" 같은 느린 일을 흉내 낸다. */
 @Service

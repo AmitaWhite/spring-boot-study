@@ -4,8 +4,7 @@ package com.example.demo.notes.aop;
 public final class Hits {
     private static int count;
 
-    private Hits() {
-    }
+    private Hits() {}
 
     public static synchronized void line(String s) {
         count++;

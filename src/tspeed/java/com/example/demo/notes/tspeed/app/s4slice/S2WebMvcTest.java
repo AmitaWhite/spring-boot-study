@@ -19,22 +19,22 @@ import org.springframework.test.web.servlet.MockMvc;
 @WebMvcTest(MemberController.class)
 class S2WebMvcTest {
 
-	@Autowired
-	MockMvc mvc;
+    @Autowired
+    MockMvc mvc;
 
-	@Autowired
-	ApplicationContext ctx;
+    @Autowired
+    ApplicationContext ctx;
 
-	@MockitoBean
-	MemberService service;
+    @MockitoBean
+    MemberService service;
 
-	@Test
-	void count() throws Exception {
-		given(service.count()).willReturn(0L);
-		mvc.perform(get("/members/count"))
-				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.count").value(0));
-		Report.note(Probe.describe(ctx));
-		Report.note(Probe.db(ctx));
-	}
+    @Test
+    void count() throws Exception {
+        given(service.count()).willReturn(0L);
+        mvc.perform(get("/members/count"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.count").value(0));
+        Report.note(Probe.describe(ctx));
+        Report.note(Probe.db(ctx));
+    }
 }

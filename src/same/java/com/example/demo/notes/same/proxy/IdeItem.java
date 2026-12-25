@@ -12,11 +12,15 @@ import lombok.NoArgsConstructor;
 @Getter
 @NoArgsConstructor
 public class IdeItem {
-    @Id @GeneratedValue
+    @Id
+    @GeneratedValue
     private Long id;
+
     private String name;
 
-    public IdeItem(String name) { this.name = name; }
+    public IdeItem(String name) {
+        this.name = name;
+    }
 
     @Override
     public boolean equals(Object o) {
@@ -27,5 +31,7 @@ public class IdeItem {
     }
 
     @Override
-    public int hashCode() { return Objects.hash(id, name); }
+    public int hashCode() {
+        return Objects.hash(id, name);
+    }
 }

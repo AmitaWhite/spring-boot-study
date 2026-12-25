@@ -1,14 +1,13 @@
 package com.example.demo.notes.writepath.lab;
 
-import java.sql.Connection;
-import java.util.List;
-
 import com.example.demo.notes.writepath.common.Box;
 import com.example.demo.notes.writepath.common.CommitLoop;
 import com.example.demo.notes.writepath.common.Ids;
 import com.example.demo.notes.writepath.common.Opt;
 import com.example.demo.notes.writepath.common.Snap;
 import com.example.demo.notes.writepath.common.Text;
+import java.sql.Connection;
+import java.util.List;
 
 /**
  * (6) 저장소를 바꾸면 무엇이 달라지고 무엇이 그대로인가 — named volume · bind mount · tmpfs.
@@ -32,19 +31,28 @@ public final class StorageLab {
         try (Box box = Box.start(Box.Storage.VOLUME)) {
             long io0 = box.ioWrittenBytes();
             long[] v0 = box.vdb();
-            box.exec("sh", "-c", "dd if=/dev/zero of=/var/lib/mysql/ddtest bs=1M count=256 oflag=direct 2>/dev/null; rm -f /var/lib/mysql/ddtest");
+            box.exec(
+                    "sh",
+                    "-c",
+                    "dd if=/dev/zero of=/var/lib/mysql/ddtest bs=1M count=256 oflag=direct 2>/dev/null; rm -f /var/lib/mysql/ddtest");
             long io = box.ioWrittenBytes() - io0;
             long[] v = box.vdb();
-            System.out.printf("   계기 맞추기: 256MB 를 썼더니 cgroup %.1f MB · vdb %.1f MB%n", io / 1048576.0,
-                    (v[1] - v0[1]) * 512 / 1048576.0);
+            System.out.printf(
+                    "   계기 맞추기: 256MB 를 썼더니 cgroup %.1f MB · vdb %.1f MB%n",
+                    io / 1048576.0, (v[1] - v0[1]) * 512 / 1048576.0);
         }
 
         System.out.println();
         System.out.println("   저장소        커밋 p50 µs   p99 µs  커밋/초  FLUSH/커밋");
         for (Box.Storage s : Box.Storage.values()) {
-            try (Box box = Box.start(s, "--innodb-redo-log-capacity=512M"); Connection c = box.connect()) {
+            try (Box box = Box.start(s, "--innodb-redo-log-capacity=512M");
+                    Connection c = box.connect()) {
                 CommitLoop.Result r = CommitLoop.run(box, c, sec);
-                System.out.printf("   %-13s %11.0f %8.0f %8.0f %11s%n", s.name().toLowerCase(), r.p50Us(), r.p99Us(),
+                System.out.printf(
+                        "   %-13s %11.0f %8.0f %8.0f %11s%n",
+                        s.name().toLowerCase(),
+                        r.p50Us(),
+                        r.p99Us(),
                         r.commits() / (double) sec,
                         s == Box.Storage.VOLUME ? String.format("%.2f", r.flushesPerCommit()) : "-");
             }
@@ -56,9 +64,14 @@ public final class StorageLab {
             for (Box.Storage s : Box.Storage.values()) {
                 KneeLab.Result r = KneeLab.runOne(k, base.with(s, "O_DIRECT", rows));
                 Snap t = r.total();
-                System.out.printf("   %-8s %s%7.1f %9.0f %7s %10.0f %11.0f%n", s.name().toLowerCase(),
-                        Text.pad(k.label, 18), r.loadSec(), r.fileBytes() / 1048576.0,
-                        String.format("%,d", r.splits()), t.redoBytes() / (double) r.rows(),
+                System.out.printf(
+                        "   %-8s %s%7.1f %9.0f %7s %10.0f %11.0f%n",
+                        s.name().toLowerCase(),
+                        Text.pad(k.label, 18),
+                        r.loadSec(),
+                        r.fileBytes() / 1048576.0,
+                        String.format("%,d", r.splits()),
+                        t.redoBytes() / (double) r.rows(),
                         t.pagesWritten() * 16384.0 / r.rows());
             }
         }

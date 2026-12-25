@@ -20,8 +20,7 @@ public class OptimisticStock {
     //   update ... set quantity=?, version=? where id=? and version=?   ← 내가 읽은 버전일 때만
     // 바뀐 행이 0 이면 그새 누가 고친 것 → ObjectOptimisticLockingFailureException
 
-    protected OptimisticStock() {
-    }
+    protected OptimisticStock() {}
 
     public OptimisticStock(Long id, int quantity) {
         this.id = id;

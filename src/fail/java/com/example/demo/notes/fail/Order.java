@@ -7,8 +7,7 @@ import java.util.List;
  *
  * @param itemStyle 상품 목록을 저장하는 서비스가 실패를 어떻게 다루나 (실험 변수)
  */
-public record Order(long id, List<String> skus, String addr, int point, String coupon,
-                    ItemStyle itemStyle) {
+public record Order(long id, List<String> skus, String addr, int point, String coupon, ItemStyle itemStyle) {
 
     public enum ItemStyle {
         /** 잡지 않는다. 예외가 그대로 올라간다 */
@@ -20,8 +19,7 @@ public record Order(long id, List<String> skus, String addr, int point, String c
     }
 
     public static Order normal(long id) {
-        return new Order(id, List.of("A", "B", "C"), "서울시 어딘가", 100, "WELCOME",
-                ItemStyle.NO_CATCH);
+        return new Order(id, List.of("A", "B", "C"), "서울시 어딘가", 100, "WELCOME", ItemStyle.NO_CATCH);
     }
 
     public Order withSkus(List<String> v) {

@@ -14,8 +14,7 @@ public final class Cg {
 
     private static final Path ROOT = Path.of("/sys/fs/cgroup");
 
-    private Cg() {
-    }
+    private Cg() {}
 
     public static String read(String file) {
         try {

@@ -17,18 +17,18 @@ import org.springframework.test.web.servlet.MockMvc;
 @AutoConfigureMockMvc
 class S1FullTest {
 
-	@Autowired
-	MockMvc mvc;
+    @Autowired
+    MockMvc mvc;
 
-	@Autowired
-	ApplicationContext ctx;
+    @Autowired
+    ApplicationContext ctx;
 
-	@Test
-	void count() throws Exception {
-		mvc.perform(get("/members/count"))
-				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.count").value(0));
-		Report.note(Probe.describe(ctx));
-		Report.note(Probe.db(ctx));
-	}
+    @Test
+    void count() throws Exception {
+        mvc.perform(get("/members/count"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.count").value(0));
+        Report.note(Probe.describe(ctx));
+        Report.note(Probe.db(ctx));
+    }
 }

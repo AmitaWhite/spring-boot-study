@@ -9,5 +9,7 @@ import lombok.Getter;
 public class BaseDto {
     private final String createdBy;
 
-    public BaseDto(String createdBy) { this.createdBy = createdBy; }
+    public BaseDto(String createdBy) {
+        this.createdBy = createdBy;
+    }
 }

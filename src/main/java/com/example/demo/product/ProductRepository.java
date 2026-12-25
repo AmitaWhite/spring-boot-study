@@ -2,8 +2,6 @@ package com.example.demo.product;
 
 import java.util.HashMap;
 import java.util.Map;
-
-import org.springframework.stereotype.Component;
 import org.springframework.stereotype.Repository;
 
 // @Component
@@ -28,5 +26,4 @@ public class ProductRepository {
     public Product getProductDetails(int productId) {
         return db.get(productId);
     }
-
 }

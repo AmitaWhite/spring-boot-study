@@ -13,14 +13,14 @@ public final class Ev {
     static volatile long t0;
     static volatile String server = "-";
 
-    private Ev() {
-    }
+    private Ev() {}
 
     public static void ev(String job, int round, String what) {
         long now = System.currentTimeMillis();
-        System.out.println("EV|" + now + "|" + (now - t0) + "|" + Thread.currentThread().getName()
-                + (Thread.currentThread().isVirtual() ? "(가상)" : "") + "|" + server + "|"
-                + job + "|" + round + "|" + what);
+        System.out.println(
+                "EV|" + now + "|" + (now - t0) + "|" + Thread.currentThread().getName()
+                        + (Thread.currentThread().isVirtual() ? "(가상)" : "") + "|" + server + "|"
+                        + job + "|" + round + "|" + what);
     }
 
     public static void info(String what) {

@@ -1,28 +1,25 @@
 package com.example.demo.notes.cache.sc;
 
-import java.nio.charset.StandardCharsets;
-import java.time.LocalDateTime;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Map;
-import java.util.function.Function;
-
-import org.springframework.context.ConfigurableApplicationContext;
-import org.springframework.data.redis.serializer.GenericJackson2JsonRedisSerializer;
-import org.springframework.data.redis.serializer.Jackson2JsonRedisSerializer;
-import org.springframework.data.redis.serializer.JdkSerializationRedisSerializer;
-import org.springframework.data.redis.serializer.RedisSerializer;
-
 import com.example.demo.notes.cache.app.Boot;
 import com.example.demo.notes.cache.app.Product;
 import com.example.demo.notes.cache.app.QueryCounter;
 import com.example.demo.notes.cache.common.Box;
 import com.example.demo.notes.cache.common.Text;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
-
 import io.lettuce.core.RedisClient;
 import io.lettuce.core.api.StatefulRedisConnection;
 import io.lettuce.core.codec.ByteArrayCodec;
+import java.nio.charset.StandardCharsets;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.data.redis.serializer.GenericJackson2JsonRedisSerializer;
+import org.springframework.data.redis.serializer.Jackson2JsonRedisSerializer;
+import org.springframework.data.redis.serializer.JdkSerializationRedisSerializer;
+import org.springframework.data.redis.serializer.RedisSerializer;
 
 /**
  * S3 직렬화 — 캐시에 들어가는 바이트와, 클래스가 바뀐 채 배포했을 때.
@@ -35,8 +32,7 @@ import io.lettuce.core.codec.ByteArrayCodec;
  */
 public final class SerialLab {
 
-    private SerialLab() {
-    }
+    private SerialLab() {}
 
     public static void main(String[] args) {
         Box.up();
@@ -67,8 +63,8 @@ public final class SerialLab {
         for (long i = 1; i <= 100; i++) {
             list.add(product(i * 50 + 1));
         }
-        Object[] values = { product(1), new ArrayList<>(list) };
-        String[] vnames = { "Product 1개", "List<Product> 100개" };
+        Object[] values = {product(1), new ArrayList<>(list)};
+        String[] vnames = {"Product 1개", "List<Product> 100개"};
         Map<String, RedisSerializer<Object>> sers = new java.util.LinkedHashMap<>();
         sers.put("JDK 직렬화 (Boot 기본)", new JdkSerializationRedisSerializer(SerialLab.class.getClassLoader()));
         sers.put("JSON (GenericJackson2Json 기본)", new GenericJackson2JsonRedisSerializer());
@@ -88,7 +84,8 @@ public final class SerialLab {
                         b = s.serialize(val);
                     } catch (Exception ex) {
                         System.out.println(Text.pad(vnames[v], 20) + Text.pad(e.getKey(), 34) + Text.rpad("-", 8)
-                                + Text.rpad("-", 13) + Text.rpad("-", 10) + "  " + ex.getClass().getSimpleName() + ": "
+                                + Text.rpad("-", 13) + Text.rpad("-", 10) + "  "
+                                + ex.getClass().getSimpleName() + ": "
                                 + KeyLab.first(rootMsg(ex)));
                         continue;
                     }
@@ -108,8 +105,10 @@ public final class SerialLab {
                         }
                         us.add((System.nanoTime() - t0) / 1e3 / n);
                     }
-                    System.out.println(Text.pad(vnames[v], 20) + Text.pad(e.getKey(), 34)
-                            + Text.rpad(String.format("%,d", b.length), 8) + Text.rpad(String.format("%,d", mem), 13)
+                    System.out.println(Text.pad(vnames[v], 20)
+                            + Text.pad(e.getKey(), 34)
+                            + Text.rpad(String.format("%,d", b.length), 8)
+                            + Text.rpad(String.format("%,d", mem), 13)
                             + Text.rpad(String.format("%.1f", Text.median(us)), 10));
                 }
             }
@@ -122,16 +121,17 @@ public final class SerialLab {
     /** 옛 클래스(ser.a)로 쓴 바이트를 새 클래스로 읽기. */
     static void versions() {
         System.out.println("## S3-2 클래스가 바뀐 채 배포 — 옛 캐시 값(ser.a, id=1 name=x price=1000)을 새 코드가 읽으면");
-        String[] targets = { "b", "c", "d", "z" };
-        String[] tnames = { "필드 추가(stock)", "필드 삭제(price)", "이름 변경(price → amount)", "패키지 이동(클래스 없음)" };
-        String[] fams = { "JDK, serialVersionUID 없음", "JDK, serialVersionUID = 1L", "JSON (GenericJackson2Json)" };
+        String[] targets = {"b", "c", "d", "z"};
+        String[] tnames = {"필드 추가(stock)", "필드 삭제(price)", "이름 변경(price → amount)", "패키지 이동(클래스 없음)"};
+        String[] fams = {"JDK, serialVersionUID 없음", "JDK, serialVersionUID = 1L", "JSON (GenericJackson2Json)"};
         System.out.println(Text.pad("바뀐 것", 28) + fams[0] + " | " + fams[1] + " | " + fams[2]);
         for (int t = 0; t < targets.length; t++) {
             StringBuilder row = new StringBuilder(Text.pad(tnames[t], 28));
             for (int f = 0; f < fams.length; f++) {
                 String cls = f == 1 ? "ItemU" : "ItemN";
                 Object old = f == 1 ? newU() : newN();
-                RedisSerializer<Object> s = f == 2 ? new GenericJackson2JsonRedisSerializer()
+                RedisSerializer<Object> s = f == 2
+                        ? new GenericJackson2JsonRedisSerializer()
                         : new JdkSerializationRedisSerializer(SerialLab.class.getClassLoader());
                 byte[] b = s.serialize(old);
                 byte[] moved = replace(b, ".ser.a." + cls, ".ser." + targets[t] + "." + cls);
@@ -170,7 +170,10 @@ public final class SerialLab {
         StringBuilder sb = new StringBuilder("(");
         for (var f : o.getClass().getFields()) {
             try {
-                sb.append(sb.length() > 1 ? " " : "").append(f.getName()).append('=').append(f.get(o));
+                sb.append(sb.length() > 1 ? " " : "")
+                        .append(f.getName())
+                        .append('=')
+                        .append(f.get(o));
             } catch (IllegalAccessException e) {
                 throw new IllegalStateException(e);
             }
@@ -186,7 +189,8 @@ public final class SerialLab {
         }
         byte[] out = src.clone();
         int hits = 0;
-        outer: for (int i = 0; i + f.length <= out.length; i++) {
+        outer:
+        for (int i = 0; i + f.length <= out.length; i++) {
             for (int j = 0; j < f.length; j++) {
                 if (out[i + j] != f[j]) {
                     continue outer;
@@ -250,23 +254,26 @@ public final class SerialLab {
                     }
                 }
             }
-            System.out.println("캐시 값이 새 코드로 안 읽힐 때 100번 조회: 실패 " + err + "번, DB 조회 " + qc.db.get()
-                    + "번, 예외 " + first);
+            System.out.println("캐시 값이 새 코드로 안 읽힐 때 100번 조회: 실패 " + err + "번, DB 조회 " + qc.db.get() + "번, 예외 " + first);
 
             // Boot 가 만들어 주는 RedisTemplate<Object, Object> 는 키도 JDK 직렬화한다
             @SuppressWarnings("unchecked")
-            org.springframework.data.redis.core.RedisTemplate<Object, Object> rt = ctx.getBean("redisTemplate",
-                    org.springframework.data.redis.core.RedisTemplate.class);
-            org.springframework.data.redis.core.StringRedisTemplate st = ctx
-                    .getBean(org.springframework.data.redis.core.StringRedisTemplate.class);
+            org.springframework.data.redis.core.RedisTemplate<Object, Object> rt =
+                    ctx.getBean("redisTemplate", org.springframework.data.redis.core.RedisTemplate.class);
+            org.springframework.data.redis.core.StringRedisTemplate st =
+                    ctx.getBean(org.springframework.data.redis.core.StringRedisTemplate.class);
             rt.opsForValue().set("user:1", "kim");
             st.opsForValue().set("user:2", "lee");
             System.out.println("RedisTemplate 으로 user:1, StringRedisTemplate 으로 user:2 를 넣은 뒤 redis-cli --scan:");
-            Box.redisCli("--no-raw", "--scan", "--pattern", "*user*").lines().sorted().forEach(k -> System.out.println("  " + k));
-            System.out.println("StringRedisTemplate 으로 user:1 읽기 → " + st.opsForValue().get("user:1")
-                    + ",  RedisTemplate 으로 user:2 읽기 → " + rt.opsForValue().get("user:2"));
+            Box.redisCli("--no-raw", "--scan", "--pattern", "*user*")
+                    .lines()
+                    .sorted()
+                    .forEach(k -> System.out.println("  " + k));
+            System.out.println("StringRedisTemplate 으로 user:1 읽기 → "
+                    + st.opsForValue().get("user:1") + ",  RedisTemplate 으로 user:2 읽기 → "
+                    + rt.opsForValue().get("user:2"));
         }
-        for (String type : new String[] { "simple", "redis" }) {
+        for (String type : new String[] {"simple", "redis"}) {
             Box.redisCli("FLUSHALL");
             Map<String, Object> q = Boot.base();
             q.put("spring.cache.type", type);
@@ -276,8 +283,8 @@ public final class SerialLab {
                 int before = a.getPrice();
                 a.setPrice(0); // 받은 객체를 고친다(예: 화면용으로 가격을 가공)
                 Product b = svc.find(5);
-                System.out.println((type.equals("simple") ? "로컬 캐시" : "Redis 캐시") + ": 받은 객체의 가격을 "
-                        + before + " → 0 으로 고친 뒤 다시 조회하면 가격 " + b.getPrice() + ", 같은 객체? " + (a == b));
+                System.out.println((type.equals("simple") ? "로컬 캐시" : "Redis 캐시") + ": 받은 객체의 가격을 " + before
+                        + " → 0 으로 고친 뒤 다시 조회하면 가격 " + b.getPrice() + ", 같은 객체? " + (a == b));
             }
         }
         System.out.println();

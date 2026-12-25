@@ -1,9 +1,8 @@
 package com.example.demo.notes.sched.sc;
 
-import java.util.List;
-
 import com.example.demo.notes.sched.common.Proc;
 import com.example.demo.notes.sched.common.Text;
+import java.util.List;
 
 /**
  * 4절 — 1초마다 도는 "정산"이 1회 · 3회에 예외를 던진다. 4회가 끝날 때까지 본다.
@@ -11,11 +10,10 @@ import com.example.demo.notes.sched.common.Text;
  */
 public final class ErrorLab {
 
-    private ErrorLab() {
-    }
+    private ErrorLab() {}
 
     public static void run(Lab lab) {
-        String[][] variants = { { "기본", "" }, { "ErrorHandler", "--sched.handler=true" } };
+        String[][] variants = {{"기본", ""}, {"ErrorHandler", "--sched.handler=true"}};
         System.out.println("작업: @Scheduled(fixedRate = 1000), 홀수 회차에 IllegalStateException");
         for (String[] v : variants) {
             if (lab.skip(v[0] + (v[1].isEmpty() ? " (설정 없음)" : " (스케줄러에 ErrorHandler)"))) {
@@ -28,7 +26,10 @@ public final class ErrorLab {
                 }
                 Proc p = Proc.start(v[0], lab.log(v[0], rep, "app"), args);
                 try {
-                    if (!p.await(evs -> evs.stream().anyMatch(e -> e.round() == 4 && e.what().equals("끝")), 30_000)) {
+                    if (!p.await(
+                            evs -> evs.stream()
+                                    .anyMatch(e -> e.round() == 4 && e.what().equals("끝")),
+                            30_000)) {
                         throw new IllegalStateException("4회가 끝나지 않았다:\n" + p.raw());
                     }
                 } finally {
@@ -53,7 +54,9 @@ public final class ErrorLab {
                         }
                     } else if (l.contains(" WARN ")) {
                         warn++;
-                    } else if (l.startsWith("\tat ") || l.startsWith("\t... ") || l.startsWith("java.")
+                    } else if (l.startsWith("\tat ")
+                            || l.startsWith("\t... ")
+                            || l.startsWith("java.")
                             || l.startsWith("Caused by")) {
                         stack++;
                     }
@@ -62,13 +65,16 @@ public final class ErrorLab {
                     p.events().forEach(e -> System.out.println("   " + Text.ev(e, false)));
                     if (firstError != null) {
                         System.out.println("   첫 ERROR 줄(로그 그대로, 시각 · pid 뒤를 줄임):");
-                        System.out.println("     " + firstError.replaceAll("^\\S+\\s+", "").replaceAll("\\s+", " "));
+                        System.out.println(
+                                "     " + firstError.replaceAll("^\\S+\\s+", "").replaceAll("\\s+", " "));
                         lines(lines, firstError);
                     }
                 }
                 System.out.println("   " + rep + "회: 앱 로그 " + app + "줄 · ERROR " + error + "줄 · WARN " + warn
                         + "줄 · 스택 트레이스 줄 " + stack + "줄 · 4회까지 시작 "
-                        + p.events().stream().filter(e -> e.what().equals("시작") && e.round() <= 4).count() + "번");
+                        + p.events().stream()
+                                .filter(e -> e.what().equals("시작") && e.round() <= 4)
+                                .count() + "번");
             }
         }
     }
