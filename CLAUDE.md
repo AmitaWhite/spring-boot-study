@@ -23,3 +23,4 @@
 - Gradle은 JAVA_HOME 17로 돌리고, 컴파일은 toolchain 21로 한다.
 - 포트 8080은 사용자가 쓰는 포트다. 실험용 서버는 다른 포트를 쓴다.
 - 기본 `./gradlew test`에는 연습 공간(`practice` 소스 세트)이 들어가지 않는다.
+- Java 포맷은 Spotless + Palantir(`gradle/format.gradle`, 루트와 `book-practice` 공용)이다. 컴파일 전에 자동 적용되고, CI는 `spotlessCheck`만 한다. 노트에 소스 줄 번호(스택 트레이스 · `grep -n` 출력)를 적을 때는 포맷된 뒤의 값을 실제로 돌려 얻는다.

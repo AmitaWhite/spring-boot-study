@@ -1,0 +1,5 @@
+# git blame 이 건너뛸 커밋 — 동작은 그대로이고 포맷만 바꾼 커밋
+#   로컬: git config blame.ignoreRevsFile .git-blame-ignore-revs   (GitHub 웹 blame 은 자동으로 읽는다)
+
+# [포맷] Java 소스 전체를 Palantir로 (Spotless 도입)
+983aa1be70e3aea04ded6212ddb1c2aa2266de2d

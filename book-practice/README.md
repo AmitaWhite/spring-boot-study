@@ -17,6 +17,7 @@ env JAVA_HOME=$HOME/.sdkman/candidates/java/17.0.18-amzn ./gradlew bootRun
 
 - 기본 포트는 8080이다. 레포 루트 앱과 동시에 띄우려면 한쪽 포트를 바꾼다(`--args='--server.port=8081'`).
 - IntelliJ에서는 이 폴더의 `build.gradle`을 Gradle 프로젝트로 따로 연결해야 인식한다(Gradle 창 → `+` → `book-practice/build.gradle`).
+- 코드 포맷은 레포 루트와 같은 규칙이다(`../gradle/format.gradle`). 컴파일할 때 자동으로 맞춰지고, 바로 맞추려면 이 폴더에서 `./gradlew format`. 친 내용은 그대로이고 들여쓰기 · 줄바꿈만 바뀐다.
 
 ## 장별 기록
 

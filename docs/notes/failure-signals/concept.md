@@ -647,7 +647,7 @@ MySQL이 떠 있어야 한다. 6-2에서 띄우지 않았다면 레포 루트에
       ### The error may involve com.example.demo.notes.fail.mapper.
           ItemMapper.insert-Inline
       ### SQL: INSERT INTO order_item (order_id, sku) VALUES (?, ?)
-        at com.example.demo.notes.fail.sc.TraceLab.saveWith(TraceLab.java:73)
+        at com.example.demo.notes.fail.sc.TraceLab.saveWith(TraceLab.java:74)
         …
       Caused by: java.sql.SQLIntegrityConstraintViolationException:
         Duplicate entry '1-A' for key 'order_item.PRIMARY'
@@ -655,7 +655,7 @@ MySQL이 떠 있어야 한다. 6-2에서 띄우지 않았다면 레포 루트에
       [경계 로그]
       com.example.demo.notes.fail.OrderSaveException: 상품 단계 실패:
         3번째 sku=A
-        at com.example.demo.notes.fail.sc.TraceLab.saveWith(TraceLab.java:84)
+        at com.example.demo.notes.fail.sc.TraceLab.saveWith(TraceLab.java:85)
         …
       Caused by: org.springframework.dao.DuplicateKeyException:
       ### … (ⓒ와 같은 MyBatis 메시지)

@@ -498,7 +498,7 @@ grep -h -A2 '^"main"' build/prof/dump-*.txt | grep -c read0
     ...
     at com.mysql.cj.protocol.FullReadInputStream.readFully(...)
     ...
-    at com.example.demo.notes.prof.DbBatch.slow(DbBatch.java:62)
+    at com.example.demo.notes.prof.DbBatch.slow(DbBatch.java:63)
 ```
 
 두 장의 머리를 견주면 그 사이에 main이 CPU를 쓴 비율이 나온다.
