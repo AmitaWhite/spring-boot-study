@@ -77,9 +77,10 @@ book-practice/  책을 따라 직접 쓰는 별도 Gradle 프로젝트
 
 **코드 · 테스트** — 테스트 없는 코드를 안전하게 고칠 때
 
-| 주제                                                                                              | 문서                                                                                                                                          |
-| ------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| 테스트 없는 코드 바꾸기 — 이음매 · 동작 고정 테스트 · 골든 마스터 · 리팩터링 판 일곱으로 시험하기 | [concept](docs/notes/legacy-seams/concept.md) · [runbook](docs/notes/legacy-seams/runbook.md) · [visual](docs/notes/legacy-seams/visual.html) |
+| 주제                                                                                                                 | 문서                                                                                                                                          |
+| -------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| 테스트 없는 코드 바꾸기 — 이음매 · 동작 고정 테스트 · 골든 마스터 · 리팩터링 판 일곱으로 시험하기                    | [concept](docs/notes/legacy-seams/concept.md) · [runbook](docs/notes/legacy-seams/runbook.md) · [visual](docs/notes/legacy-seams/visual.html) |
+| └ 실무: 테스트가 느릴 때 — 컨텍스트 캐시 · `@MockitoBean` · `@DirtiesContext` · 슬라이스 · 테스트의 `@Transactional` | [concept](docs/notes/test-speed/concept.md) · [runbook](docs/notes/test-speed/runbook.md) · [visual](docs/notes/test-speed/visual.html)       |
 
 시각화 페이지는 의존성이 없는 단일 HTML이라 클론 후 바로 열면 된다.
 

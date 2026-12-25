@@ -1,0 +1,4 @@
+org.springframework.context.ApplicationContextInitializer=\
+com.example.demo.notes.tspeed.ContextCounter
+org.springframework.test.context.TestExecutionListener=\
+com.example.demo.notes.tspeed.ClassContextListener
