@@ -46,7 +46,7 @@ import org.springframework.web.bind.annotation.RestController;
  *   POST /api/logout        jwt.deny=true 면 jti 를 막을 목록에 넣는다. 아니면 아무것도 안 한다
  *   POST /api/demote?user=  그 사람의 권한을 USER 로 내린다 (저장소만 바뀐다)
  *   POST /api/transfer      돈을 옮기는 척 (CSRF 실험)
- * 설정: jwt.deny=true(막을 목록) · jwt.cookie=true(토큰을 쿠키 AT 에서 읽는다)
+ * 설정: jwt.deny=true(막을 목록) · jwt.cookie=true(토큰을 쿠키 AT 에서 읽는다) · jwt.short=true(검증 키 16바이트)
  */
 @SpringBootApplication
 public class JwtApp {
@@ -69,8 +69,9 @@ public class JwtApp {
     }
 
     @Bean
-    JwtDecoder jwtDecoder(@Value("${jwt.deny:false}") boolean deny) {
-        NimbusJwtDecoder d = decoder(SECRET);
+    JwtDecoder jwtDecoder(@Value("${jwt.deny:false}") boolean deny, @Value("${jwt.short:false}") boolean shortKey) {
+        // jwt.short=true 면 검증 키를 앞 16바이트로 잘라 "짧은 키로 설정한 서버"를 흉내 낸다
+        NimbusJwtDecoder d = decoder(shortKey ? java.util.Arrays.copyOf(SECRET, 16) : SECRET);
         OAuth2TokenValidator<Jwt> v = JwtValidators.createDefault();
         if (deny) {
             OAuth2TokenValidator<Jwt> denyList = jwt -> DENY.contains(jwt.getId())

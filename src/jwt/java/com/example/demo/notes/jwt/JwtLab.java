@@ -119,6 +119,12 @@ public final class JwtLab {
             }
             wrap(n + "바이트 키로 검증 -> " + r);
         }
+
+        System.out.println("## (4) 검증 키가 16바이트인 서버에 보내면 (jwt.short=true)");
+        try (ConfigurableApplicationContext ctx = start("--jwt.short=true")) {
+            System.out.println("서버 시작 -> 예외 없이 떴다");
+            show("원래 토큰 GET /api/me", get("/api/me", "Authorization", "Bearer " + ok));
+        }
     }
 
     // ---- 3절 ---------------------------------------------------------------
