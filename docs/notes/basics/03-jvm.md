@@ -637,4 +637,13 @@ java -Xms256m -Xmx256m -Xlog:gc Alloc.java | grep -c 'Pause Young'
 - [ ] `jshell`에서 `Integer` 127끼리와 128끼리를 `==`로 비교한 결과를 돌리기 전에 맞히고, 이유를 말할 수 있다
 - [ ] `GarbageDemo`를 기본과 `leak`으로 돌려 GC 로그의 `38M->1M`과 `63M->63M`이 뜻하는 차이를 읽고, 누수를 의심할 신호를 말할 수 있다
 
+### 지금은 건너뛰어도 되는 것
+
+| 주제                                                            | 이런 일이 생기면 펼친다                                                                                                        | 어디서                                                                                         |
+| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
+| 힙 밖 메모리 — 다이렉트 버퍼 · `Unsafe` · `MemorySegment` (4-1) | `allocateDirect` · `MemorySegment`를 쓰는 코드를 만나거나, `OutOfMemoryError: Cannot reserve ... direct buffer memory`가 날 때 | [1BRC 7-1절](../one-billion-rows/concept.md#7-1-unsafegetlong주소--범위-검사-없는-메모리-읽기) |
+| `HashMap`의 속 — 칸 · 해시 · 충돌 (5-1)                         | 많이 도는 루프의 `HashMap` 조회가 프로파일에 크게 잡히거나, `hashCode`를 직접 짤 때                                            | [1BRC 5-1절](../one-billion-rows/concept.md#5-1-hashmapstring-agg가-한-번-찾을-때)             |
+| GC 고르기 — Serial · Parallel · ZGC · Epsilon (6-5)             | 기본 G1의 멈춤 시간이나 처리량이 모자랄 때                                                                                     | [1BRC 10절](../one-billion-rows/concept.md#10-gc-비교--serial--parallel--g1--zgc--epsilon)     |
+| 할당 경로 — TLAB과 Eden (6-6)                                   | 객체를 아주 많이 만드는 루프가 느리거나, 할당이 프로파일에 크게 잡힐 때                                                        | [1BRC 3-3절](../one-billion-rows/concept.md#3-3-할당은-왜-비싼가--tlab과-영-세대)              |
+
 다음: [04. 네트워크](04-network.md) — 서버와 클라이언트, DB와 앱이 말을 주고받는 길.

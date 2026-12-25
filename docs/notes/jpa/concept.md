@@ -837,7 +837,7 @@ OSIV 켜짐 (기본값)
 - [ ] `./gradlew -q jpaLab -Pscenario=pc`를 돌리고, (d)에서 IDENTITY만 persist 직후 INSERT가 3인 줄을 짚는다. 이유를 "id를 알려면 INSERT를 해 봐야 한다"로 설명한다(4-4절 · runbook ①).
 - [ ] `-Pscenario=nplus1` 출력 (A) · (B)의 ① 줄에서 101 · 201을 짚고, +N이 각각 무엇인지(서로 다른 고객 수 · 주문 수) 말한다. `PurchaseOrder.lines`에 `@BatchSize(size = 10)`을 붙여 (B) ①이 몇 번이 될지 먼저 적고 돌려 본다(5-2 · 6-3절 · runbook ② · 더 해 볼 것).
 - [ ] `-Pscenario=paging`을 `-Pargs=--jpa.strict-paging=true`로 다시 돌려 ①의 경고 `HHH90003004`가 예외로 바뀌는 걸 본다. ② · ③이 "읽은 행 30"으로 끝나는 이유를 limit이 붙은 SQL로 설명한다(7-1절 · runbook ③-1).
-- [ ] `-Pscenario=bulk` ① 출력에서 "JPQL 로 다시 조회"는 BASIC, "grade 컬럼만 조회"는 VIP인 이유를 1차 캐시로 설명한다(9절 · runbook ⑤).
+- [ ] `-Pscenario=bulk` ① 출력에서 "JPQL 로 다시 조회"는 BASIC, "grade 컬럼만 조회"는 VIP인 이유를 **노트를 닫고** 1차 캐시로 설명한다(9절 · runbook ⑤).
 - [ ] Docker MySQL을 띄우고 `-Pscenario=batch -Pdb=mysql`을 `--jpa.rewrite=true` 없이 · 붙여 두 번 돌린다. ⑤의 서버I가 10000 → 200이 되는 걸 짚고, Hibernate SQL 로그로는 이 차이가 안 보이는 이유를 말한다(8-4절 · runbook ⑥-4).
 
 **PR에서 물어볼 것** — JPA 코드를 쓰거나 리뷰할 때.
