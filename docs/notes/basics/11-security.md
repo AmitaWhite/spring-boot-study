@@ -626,7 +626,7 @@ Spring Boot의 기본값은 대체로 닫혀 있다. 구멍은 개발 중에 편
 | 시도 횟수 제한 · 봇 차단              | 로그인 · 인증번호 API에 반복 요청이 몰릴 때                          | [외부 호출 · 장애 전파 노트](../resilience/concept.md), 게이트웨이 문서                     |
 | 위협 모델링 방법(STRIDE 등)           | 새 서비스 설계 리뷰에서 1-2의 ① ~ ③을 체계적으로 적어야 할 때        | OWASP "Threat Modeling" 문서                                                                |
 
-다음: [Security 필터 체인 노트](../security-chain/concept.md)를 읽을 때 1-3의 그림을 옆에 둔다. 그 노트는 관문 ② · ③을 Spring이 어떻게 맡는지를 401 · 403 · CSRF 실험으로 보여 준다.
+다음: [Security 필터 체인 노트](../security-chain/concept.md)를 읽을 때 1-3의 그림을 옆에 둔다. 그 노트는 관문 ② · ③을 Spring이 어떻게 맡는지를 401 · 403 · CSRF 실험으로 보여 준다. 기초의 다음 장은 [12. 어노테이션](12-annotations.md)이다.
 
 검토 기록: [review-11.md](review-11.md)
 

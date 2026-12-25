@@ -11,26 +11,27 @@
 
 ## 문서
 
-| 문서                                  | 다루는 것                                                                                                                                             | 읽는 데           |
-| ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
-| [01. 컴퓨터 구조](01-computer.md)     | 비트 · 바이트 · 16진수, CPU와 코어, 메모리 계층과 캐시, 순차 vs 무작위 읽기                                                                           | 30분              |
-| [02. 운영체제](02-os.md)              | 커널, 시스템 콜, 프로세스 · 스레드, 컨텍스트 스위치, 가상 메모리, 페이지 캐시                                                                         | 40분              |
-| [03. JVM](03-jvm.md)                  | 자바가 실행되는 과정, 바이트코드, JIT, 힙 · 스택, GC                                                                                                  | 35분              |
-| [04. 네트워크](04-network.md)         | IP · 포트 · 소켓, TCP 연결, 백로그, HTTP, 프록시, 타임아웃                                                                                            | 30분              |
-| [05. 데이터베이스](05-database.md)    | 테이블 · SQL, 페이지 · 버퍼 풀, 인덱스와 B+Tree, 실행 계획, JDBC · JPA, 커넥션 풀                                                                     | 40분              |
-| [06. 동시성](06-concurrency.md)       | 경쟁 조건, 원자성, 락, 데드락, 가시성, CAS, 낙관 · 비관                                                                                               | 35분              |
-| [07. 웹](07-web.md)                   | 서블릿 표준과 Tomcat, 요청 · 스레드, 세션과 쿠키, 서버 두 대, `RequestContextHolder` + 연습                                                           | 40분 (+연습 50분) |
-| [08. 예외](08-exceptions.md)          | 스택 트레이스 읽기, 체크 · 언체크, `throws`, `finally` · try-with-resources, cause로 감싸기, 삼키기, 예외 번역                                        | 30분              |
-| [09. 파일과 디스크](09-files-disk.md) | `ls` · `du` · `df`, 지웠는데 안 돌아오는 공간, 디스크가 꽉 차면, `Too many open files`, 반쯤 쓴 파일과 이름 바꾸기                                    | 30분              |
-| [10. 컨테이너](10-container.md)       | 지우면 사라지는 파일 · 볼륨 · 로그는 stdout, 컨테이너 안의 `localhost`, PID 1과 종료 신호(`sh -c` · `exec` · `--init`)                                | 30분              |
-| [11. 보안](11-security.md)            | 무엇을 지키나(기밀성 · 무결성 · 가용성), "지켰다"고 말할 수 있는 조건, 요청이 지나는 관문, SQL · 로그 주입, 해시 · 솔트 · 느린 해시, 비밀값이 새는 길 |                   |
-| [용어집](glossary.md)                 | 이 레포에 나오는 용어를 한 줄씩, 어디서 자세히 보는지                                                                                                 | 찾아보기          |
+| 문서                                  | 다루는 것                                                                                                                                                                             | 읽는 데           |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
+| [01. 컴퓨터 구조](01-computer.md)     | 비트 · 바이트 · 16진수, CPU와 코어, 메모리 계층과 캐시, 순차 vs 무작위 읽기                                                                                                           | 30분              |
+| [02. 운영체제](02-os.md)              | 커널, 시스템 콜, 프로세스 · 스레드, 컨텍스트 스위치, 가상 메모리, 페이지 캐시                                                                                                         | 40분              |
+| [03. JVM](03-jvm.md)                  | 자바가 실행되는 과정, 바이트코드, JIT, 힙 · 스택, GC                                                                                                                                  | 35분              |
+| [04. 네트워크](04-network.md)         | IP · 포트 · 소켓, TCP 연결, 백로그, HTTP, 프록시, 타임아웃                                                                                                                            | 30분              |
+| [05. 데이터베이스](05-database.md)    | 테이블 · SQL, 페이지 · 버퍼 풀, 인덱스와 B+Tree, 실행 계획, JDBC · JPA, 커넥션 풀                                                                                                     | 40분              |
+| [06. 동시성](06-concurrency.md)       | 경쟁 조건, 원자성, 락, 데드락, 가시성, CAS, 낙관 · 비관                                                                                                                               | 35분              |
+| [07. 웹](07-web.md)                   | 서블릿 표준과 Tomcat, 요청 · 스레드, 세션과 쿠키, 서버 두 대, `RequestContextHolder` + 연습                                                                                           | 40분 (+연습 50분) |
+| [08. 예외](08-exceptions.md)          | 스택 트레이스 읽기, 체크 · 언체크, `throws`, `finally` · try-with-resources, cause로 감싸기, 삼키기, 예외 번역                                                                        | 30분              |
+| [09. 파일과 디스크](09-files-disk.md) | `ls` · `du` · `df`, 지웠는데 안 돌아오는 공간, 디스크가 꽉 차면, `Too many open files`, 반쯤 쓴 파일과 이름 바꾸기                                                                    | 30분              |
+| [10. 컨테이너](10-container.md)       | 지우면 사라지는 파일 · 볼륨 · 로그는 stdout, 컨테이너 안의 `localhost`, PID 1과 종료 신호(`sh -c` · `exec` · `--init`)                                                                | 30분              |
+| [11. 보안](11-security.md)            | 무엇을 지키나(기밀성 · 무결성 · 가용성), "지켰다"고 말할 수 있는 조건, 요청이 지나는 관문, SQL · 로그 주입, 해시 · 솔트 · 느린 해시, 비밀값이 새는 길                                 |                   |
+| [12. 어노테이션](12-annotations.md)   | 붙이기만 하면 무슨 일이 일어나나, 읽는 쪽 셋, "먹었다"고 말할 수 있는 조건, `@interface` 요소 규칙, 보존 정책, `@Target`, `getAnnotation`과 동적 프록시, `@Inherited` · `@Repeatable` | 50분 (+연습 15분) |
+| [용어집](glossary.md)                 | 이 레포에 나오는 용어를 한 줄씩, 어디서 자세히 보는지                                                                                                                                 | 찾아보기          |
 
 ## 어떤 노트를 읽을 때 무엇이 필요한가
 
 | 읽으려는 노트                                                     | 먼저 보면 좋은 것                                                                                                                                                                                  |
 | ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [Spring 기초](../spring-fundamentals/concept.md)                  | 07 (서블릿 · 필터 · 세션) → 03 (힙 · 스택) → 06 (싱글톤 빈과 공유 · 9절)                                                                                                                           |
+| [Spring 기초](../spring-fundamentals/concept.md)                  | 07 (서블릿 · 필터 · 세션) → 03 (힙 · 스택) → 06 (싱글톤 빈과 공유 · 9절) · 12 (어노테이션 · 동적 프록시 · 5-3절)                                                                                   |
 | [└ 실무: Spring Security 필터 체인](../security-chain/concept.md) | 07 1절 (Filter) · 3절 (요청이 서블릿에 닿기까지) · 4절 (세션 쿠키) · 7절 (ThreadLocal) → 스프링 기초 노트(빈 · 프로필) → 배치가 느릴 때 노트(CPU를 쓰나) · 11 1-3 (요청이 지나는 관문)             |
 | [└ 실무: JWT로 로그인할 때](../jwt/concept.md)                    | Security 필터 체인 노트 3절 (401 · 403) · 4-3절 (CSRF) · 6절 (지금 사용자)                                                                                                                         |
 | [└ 실무: 예외가 HTTP 응답이 될 때](../error-response/concept.md)  | 08 3절 (체크 · 언체크) · 7절 (예외 번역) → Spring 기초 5절 (DispatcherServlet)                                                                                                                     |
@@ -68,20 +69,21 @@
 
 `src/main/java/com/example/demo/notes/basics/` — 아래 "실행" 칸의 `-Pmain=…`은 모두 `./gradlew -q runMain` 뒤에 붙인다.
 
-| 파일                     | 무엇을 보나                                                                           | 실행                                                                                                   |
-| ------------------------ | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `MemoryLatencyDemo.java` | 배열 크기를 키우면 L1 → L2 → L3 → RAM 순으로 계단처럼 느려진다                        | `./gradlew -q runMain -Pmain=com.example.demo.notes.basics.MemoryLatencyDemo`                          |
-| `Counter.java`           | `count++` 한 줄이 바이트코드로 세 단계(읽기 · 더하기 · 쓰기)                          | `./gradlew -q compileJava` 후 `javap -c -p` (03 문서 참고)                                             |
-| `StackDepthDemo.java`    | 스레드 스택 크기에 따라 재귀가 몇 번에서 터지나                                       | `./gradlew -q runMain -Pmain=com.example.demo.notes.basics.StackDepthDemo`                             |
-| `ThreadCountDemo.java`   | 자바 스레드가 OS 스레드로 보이는지, VSZ와 RSS                                         | `-Pmain=com.example.demo.notes.basics.ThreadCountDemo -Pargs=100` (02 문서 3-3절)                      |
-| `GarbageDemo.java`       | 금방 버리는 객체 vs 붙잡는 객체 — GC 로그와 OOM                                       | `-Pmain=com.example.demo.notes.basics.GarbageDemo -Pjvm='-Xmx64m -Xlog:gc::uptime'` (03 문서 6-4절)    |
-| `RaceConditionDemo.java` | 400만 번 더했는데 값이 모자라는 경쟁 조건 (`notes/threads/basics/`에 있다)            | `-Pmain=com.example.demo.notes.threads.basics.RaceConditionDemo` (06 문서 2절)                         |
-| `DeadlockDemo.java`      | 락 순서가 엇갈리면 데드락, 고정하면 해결                                              | `-Pmain=com.example.demo.notes.basics.DeadlockDemo [-Pargs=ordered]` (06 문서 7절)                     |
-| `VisibilityDemo.java`    | `volatile` 없는 플래그는 영원히 안 보인다                                             | `-Pmain=com.example.demo.notes.basics.VisibilityDemo` (06 문서 8절)                                    |
-| `ServletDemo.java`       | Spring 없이 서블릿 하나 — 스레드 · 세션 · 서버 두 대 (포트 8093 · 8094)               | `-Pmain=com.example.demo.notes.basics.ServletDemo -Pargs=2` (2 ~ 7 그 절만 · 빼면 전부 · `serve`)      |
-| `ExceptionDemo.java`     | 스택 트레이스 · 컴파일러가 막는 체크 예외 · `finally` · cause · 삼키기 · H2 예외 번역 | `-Pmain=com.example.demo.notes.basics.ExceptionDemo -Pargs=3` (1 · 3 ~ 7 그 절만 · 빼면 전부, 08 문서) |
-| `FileDemo.java`          | 희소 파일 · 열린 채 지운 파일 · 꽉 찬 디스크 · fd 한도 · 덮어쓰기 대 이름 바꾸기      | `-Pmain=com.example.demo.notes.basics.FileDemo -Pargs=1` (1 ~ 5 그 절만, 2 ~ 4는 docker, 09 문서)      |
-| `ContainerDemo.java`     | 컨테이너 안에서 로그 쓰기 · HTTP 서버와 호출 · 종료 신호 기다리기                     | docker 명령으로 돌린다 (10 문서)                                                                       |
+| 파일                     | 무엇을 보나                                                                                 | 실행                                                                                                   |
+| ------------------------ | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `MemoryLatencyDemo.java` | 배열 크기를 키우면 L1 → L2 → L3 → RAM 순으로 계단처럼 느려진다                              | `./gradlew -q runMain -Pmain=com.example.demo.notes.basics.MemoryLatencyDemo`                          |
+| `Counter.java`           | `count++` 한 줄이 바이트코드로 세 단계(읽기 · 더하기 · 쓰기)                                | `./gradlew -q compileJava` 후 `javap -c -p` (03 문서 참고)                                             |
+| `StackDepthDemo.java`    | 스레드 스택 크기에 따라 재귀가 몇 번에서 터지나                                             | `./gradlew -q runMain -Pmain=com.example.demo.notes.basics.StackDepthDemo`                             |
+| `ThreadCountDemo.java`   | 자바 스레드가 OS 스레드로 보이는지, VSZ와 RSS                                               | `-Pmain=com.example.demo.notes.basics.ThreadCountDemo -Pargs=100` (02 문서 3-3절)                      |
+| `GarbageDemo.java`       | 금방 버리는 객체 vs 붙잡는 객체 — GC 로그와 OOM                                             | `-Pmain=com.example.demo.notes.basics.GarbageDemo -Pjvm='-Xmx64m -Xlog:gc::uptime'` (03 문서 6-4절)    |
+| `RaceConditionDemo.java` | 400만 번 더했는데 값이 모자라는 경쟁 조건 (`notes/threads/basics/`에 있다)                  | `-Pmain=com.example.demo.notes.threads.basics.RaceConditionDemo` (06 문서 2절)                         |
+| `DeadlockDemo.java`      | 락 순서가 엇갈리면 데드락, 고정하면 해결                                                    | `-Pmain=com.example.demo.notes.basics.DeadlockDemo [-Pargs=ordered]` (06 문서 7절)                     |
+| `VisibilityDemo.java`    | `volatile` 없는 플래그는 영원히 안 보인다                                                   | `-Pmain=com.example.demo.notes.basics.VisibilityDemo` (06 문서 8절)                                    |
+| `ServletDemo.java`       | Spring 없이 서블릿 하나 — 스레드 · 세션 · 서버 두 대 (포트 8093 · 8094)                     | `-Pmain=com.example.demo.notes.basics.ServletDemo -Pargs=2` (2 ~ 7 그 절만 · 빼면 전부 · `serve`)      |
+| `ExceptionDemo.java`     | 스택 트레이스 · 컴파일러가 막는 체크 예외 · `finally` · cause · 삼키기 · H2 예외 번역       | `-Pmain=com.example.demo.notes.basics.ExceptionDemo -Pargs=3` (1 · 3 ~ 7 그 절만 · 빼면 전부, 08 문서) |
+| `FileDemo.java`          | 희소 파일 · 열린 채 지운 파일 · 꽉 찬 디스크 · fd 한도 · 덮어쓰기 대 이름 바꾸기            | `-Pmain=com.example.demo.notes.basics.FileDemo -Pargs=1` (1 ~ 5 그 절만, 2 ~ 4는 docker, 09 문서)      |
+| `ContainerDemo.java`     | 컨테이너 안에서 로그 쓰기 · HTTP 서버와 호출 · 종료 신호 기다리기                           | docker 명령으로 돌린다 (10 문서)                                                                       |
+| `AnnotationDemo.java`    | 붙이기만 한 어노테이션 · 보존 정책 · `@Target` · 동적 프록시 · `@Inherited` · `@Repeatable` | `-Pmain=com.example.demo.notes.basics.AnnotationDemo -Pargs=3` (1 ~ 6 그 절만, 12 문서)                |
 
 `Unable to locate a Java Runtime`이 나오면 Gradle을 띄울 JDK를 지정한다(fish · zsh 공통).
 
