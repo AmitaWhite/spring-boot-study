@@ -1,0 +1,725 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>테스트가 느릴 때 — 컨텍스트 캐시 · @MockitoBean · @DirtiesContext · 슬라이스 · 테스트의 @Transactional</title>
+<link rel="stylesheet" href="../../visual-kit/kit.css">
+<style>
+  /* 이 페이지 고유: 컨텍스트 줄 그림 (SVG, viewBox 폭 320 — 폰 그림 칸에 거의 1:1, 글자 12px, SPEC 8-2) */
+  .ts-svg { display: block; width: 100%; height: auto; }
+  .ts-svg text { font-size: 12px; fill: var(--text); }
+  .ts-svg .ts-b { font-weight: 700; }
+  .ts-svg .ts-m { fill: var(--muted); }
+  .ts-svg .ts-on { fill: var(--on-accent); font-weight: 700; }
+  .ts-svg .ts-x { fill: var(--bad); font-weight: 700; font-size: 15px; }
+  .ts-svg .ts-ok { fill: var(--ok); font-weight: 700; font-size: 14px; }
+  .ts-svg .ts-badtx { fill: var(--bad); font-weight: 700; }
+  .ts-svg .ts-oktx { fill: var(--ok); font-weight: 700; }
+  .ts-track { stroke: var(--line); stroke-width: 1; }
+  .ts-hol { fill: none; stroke: var(--quiet); stroke-width: 1.5; stroke-dasharray: 3 2; } /* 점선 빈 칸 = 새로 차지하지 않음 (SPEC 7-1) */
+  .ts-bound { stroke: var(--text); stroke-width: 1.2; stroke-dasharray: 4 3; } /* 선의 점선 = 경계 · 문턱 (SPEC 7-1) */
+  .ts-ghost { opacity: .3; }
+</style>
+</head>
+<body>
+<main>
+
+<header class="cover">
+  <h1>테스트가<br>느릴 때</h1>
+  <p class="lede"><code>@SpringBootTest</code> 클래스가 10개면 스프링 앱이 10번 뜰까요? 한 줄을 더했더니 전체가 느려지고, 테스트는 초록인데 운영에서 같은 코드가 터지기도 해요. 테스트 묶음을 여러 꼴로 만들어 JVM 하나에서 돌리고, 클래스마다 <b>컨텍스트가 새로 떴는지</b>를 셌어요. <b>컨텍스트 줄 그림 하나</b> 위에서 따라가요.</p>
+  <nav class="chips" data-auto></nav>
+  <p class="readtime" data-readtime></p>
+  <p class="small muted" id="envNote"></p>
+  <p class="small muted"><b>실무 노트</b>예요. <code>./gradlew test</code>가 몇 분씩 걸릴 때, 테스트 하나를 더했더니 전체가 느려졌을 때, CI에서만 순서 따라 깨질 때 봐요. 부모는 <a href="../legacy-seams/visual.html">테스트 없는 코드 바꾸기 visual</a>이에요. 먼저 보면 좋은 것: <a href="../spring-fundamentals/concept.md#2-애플리케이션-부팅-순서">Spring 기초 2절 — 앱이 뜨는 순서</a> · <a href="../jpa/concept.md#4-5-flush--메모장을-db에-반영하는-순간">JPA 4-5절 — flush</a></p>
+</header>
+
+<!-- ═════════════ 무대 ═════════════ -->
+<h2 id="stage" data-short="그림 읽기"><span class="step">먼저</span>컨텍스트 줄 하나로 따라가요</h2>
+<p><b>테스트 컨텍스트</b>는 테스트가 쓰는 스프링 앱 하나(<code>ApplicationContext</code>, 빈을 담은 컨테이너)예요. 앱을 띄우는 일은 비싸서, Spring 테스트는 한 번 띄운 컨텍스트를 <b>캐시</b>에 넣어 두고 다음 테스트 클래스에 다시 줘요.</p>
+<p>이 글의 그림은 모두 아래 <b>컨텍스트 줄</b> 하나예요. 테스트 클래스가 도는 순서대로 왼쪽에서 오른쪽으로 놓여요. 클래스마다 컨텍스트를 새로 띄웠는지, 캐시에서 받았는지, 끝나고 닫았는지를 그려요. 장마다 묶음과 조건만 바뀌어요.</p>
+<figure>
+  <div id="mapSvg"></div>
+  <figcaption><span class="tag fig">그림</span> 읽는 법을 보이려고 지어낸 묶음이에요. 1번이 앱을 띄우고 2번은 받아 써요. 3번은 설정이 달라 하나를 더 띄우고, 4번이 끝난 뒤 그것을 닫아요.</figcaption>
+</figure>
+<figure>
+  <div id="keySvg"></div>
+  <figcaption><span class="tag fig">그림</span> 이 페이지의 기호예요. 모양의 뜻은 다른 노트의 그림과 같아요.</figcaption>
+</figure>
+<p class="small muted">시나리오 하나가 테스트 패키지 하나예요. 실험 코드가 그 패키지의 클래스를 JUnit 런처로 <b>JVM 하나에서</b> 이름순으로 돌려서, 캐시가 클래스 사이에 이어져요. 새로 뜬 횟수는 컨텍스트를 새로 만들 때만 불리는 initializer로 세고, Spring 캐시 통계의 <code>miss</code>와 맞춰 봤어요. <a href="concept.md#2-컨텍스트-캐시--몇-번-뜨나">노트 2절</a></p>
+
+<!-- ═════════════ 1장 ═════════════ -->
+<h2 id="same" data-short="몇 번 뜨나"><span class="step">1장</span>@SpringBootTest 클래스 10개, 앱은 몇 번 뜰까요?</h2>
+<p>설정이 똑같은 클래스 10개(<code>A01</code> ~ <code>A10</code>)예요. 클래스마다 테스트가 두 개씩이고, 서비스를 주입받아 부르기만 해요.</p>
+<pre>@SpringBootTest
+class A01Test {
+  @Autowired MemberService service;
+  @Test void countIsNotNegative() {…}
+}</pre>
+<h3><span class="step">질문</span></h3>
+<p>10개를 한 번에 돌려요. 컨텍스트는 몇 번 새로 뜰까요?</p>
+<div class="choices" id="p1">
+  <button data-v="1">1번</button>
+  <button data-v="10">10번</button>
+  <button data-v="fast">클래스마다 뜨지만 두 번째부터 빨라요</button>
+</div>
+<p class="readout" id="p1n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b1">▶ 결과 보기</button></p>
+<div class="reveal" id="r1">
+  <div class="kicker">같은 설정 10개, 컨텍스트가 새로 뜬 횟수 <span class="tag real">실측 · 3번 모두</span></div>
+  <div class="big"><span class="ok">1번</span></div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>같은 10개와 조금씩 다른 10개</h3>
+<p>두 번째 묶음(<code>B01</code> ~ <code>B10</code>)은 같은 10개에서 몇 클래스에 한 줄씩 붙였어요. B03 · B04는 같은 <code>@ActiveProfiles("local")</code>, B05 · B06은 <code>@SpringBootTest(properties = …)</code>의 값이 달라요. B07은 B05와 같은 값을 <code>@TestPropertySource</code>로, B08은 <code>@Import</code>로, B09는 클래스 안의 <code>@TestConfiguration</code>으로 <code>Clock</code> 빈을 넣었어요.</p>
+<figure>
+  <div class="seg" id="s1">
+    <button data-v="same" aria-pressed="true">같은 설정 10개</button>
+    <button data-v="diff">조금씩 다른 10개</button>
+  </div>
+  <div id="v1"></div>
+  <p class="readout" id="v1n"></p>
+  <figcaption><span class="tag real">실측</span> 첫 번째 반복이에요. 클래스 줄의 01은 A01(또는 B01)이에요. 막대 높이는 컨텍스트가 뜨는 데 걸린 시간이에요(맨 위가 3초). 캐시 칸은 그 클래스가 끝난 뒤 캐시에 든 컨텍스트 수예요.</figcaption>
+</figure>
+<p><span class="mark">테스트 클래스 자체는 캐시 키에 없어요.</span> 그래서 설정이 같으면 몇 개든 컨텍스트 하나를 같이 써요. 조금씩 다른 10개는 7번 떴어요. 떨어져 있는 B10도 캐시에 남은 B01의 #1을 다시 받았어요.</p>
+<p>두 번째 컨텍스트부터는 0.26 ~ 0.44초였어요. 첫 번째의 2.6 ~ 3.8초 대부분은 이 JVM이 Spring · Hibernate · Tomcat 클래스를 <b>처음 읽는</b> 값이에요(5장에서 순서를 뒤집어 확인해요). 이 앱은 엔티티 2개라 작아요. 큰 앱은 한 번 더 뜰 때마다 몇 초씩이에요 <span class="tag est">추정</span>.</p>
+<p>끝까지 캐시에 남은 컨텍스트는 닫히지 않아요. 7개가 연결 풀을 10개씩, <b>DB 연결 70개</b>를 쥐고 있었어요.</p>
+<p class="small muted">실무에서는 — <code>src/test/resources/application.properties</code>에 <code>logging.level.org.springframework.test.context.cache=DEBUG</code>를 넣고 마지막 통계 줄의 <code>missCount</code>로 읽어요. <code>hitCount</code>는 테스트가 컨텍스트를 달라고 할 때마다 세서 1번 뜬 묶음에서도 328이었어요. <a href="concept.md#2-컨텍스트-캐시--몇-번-뜨나">노트 2절</a> · <a href="runbook.md#-같은-설정-10개--same">런북 ①</a> · <a href="runbook.md#-조금씩-다른-10개--diff">②</a></p>
+
+<!-- ═════════════ 2장 ═════════════ -->
+<h2 id="key" data-short="캐시 키"><span class="step">2장</span>값이 같으면 컨텍스트를 같이 쓸까요?</h2>
+<p>캐시는 <code>Map&lt;캐시 키, 컨텍스트&gt;</code>예요. <b>캐시 키</b>는 Spring이 테스트 클래스마다 모으는 설정 묶음(<code>MergedContextConfiguration</code>)이고, 두 키가 <code>equals</code>면 같은 컨텍스트를 줘요. 비교하는 칸은 설정 클래스 · 프로필 · 속성 값 · 속성 파일 목록 · <code>@Import</code>와 <code>@MockitoBean</code> 같은 덧붙임 · 컨텍스트를 만드는 클래스예요.</p>
+<h3><span class="step">질문</span></h3>
+<p>B05는 <code>@SpringBootTest(properties = "tspeed.greeting=hi")</code>, B07은 <code>@TestPropertySource(properties = "tspeed.greeting=hi")</code>예요. 값이 같아요. B07은 B05의 컨텍스트를 받을까요?</p>
+<div class="choices" id="p2">
+  <button data-v="reuse">받아요 — 값이 같으니까요</button>
+  <button data-v="new">새로 떠요</button>
+</div>
+<p class="readout" id="p2n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b2">▶ 결과 보기</button></p>
+<div class="reveal" id="r2">
+  <div class="kicker">B07, B05와 값이 같은 속성 <span class="tag real">실측 · 3번 모두</span></div>
+  <div class="big"><span class="bad">새로 떠요</span></div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>둘씩 짝지어 보기</h3>
+<figure>
+  <div class="seg" id="s2">
+    <button data-v="b0304" aria-pressed="true">B03 · B04</button>
+    <button data-v="b0507">B05 · B07</button>
+    <button data-v="b0809">B08 · B09</button>
+    <button data-v="b0110">B01 · B10</button>
+  </div>
+  <div id="v2"></div>
+  <p class="readout" id="v2n"></p>
+  <figcaption><span class="tag real">실측</span> 1장의 "조금씩 다른 10개"와 같은 실행이에요. 고른 두 클래스만 진하게 그렸어요.</figcaption>
+</figure>
+<p>TRACE 로그로 두 키를 나란히 보면 이래요(<code>-Pargs='--cachelog=trace'</code>, 줄은 줄였어요).</p>
+<pre>B05Test
+  propertySourceDescriptors = []
+  propertySourceProperties =
+    ["tspeed.greeting=hi", …]
+B07Test
+  propertySourceDescriptors =
+    [PropertySourceDescriptor[…]]
+  propertySourceProperties =
+    ["tspeed.greeting=hi", …]</pre>
+<p>값 칸은 같아요. 그런데 <code>@TestPropertySource</code>를 쓰면 파일 목록 칸에 빈 항목 하나가 생겨 키가 달라져요. <span class="mark">값이 같아 보여도 적는 자리가 다르면 다른 키</span>예요.</p>
+<p class="small muted">실무에서는 — 두 클래스가 왜 컨텍스트를 같이 못 쓰는지는 TRACE의 두 키에서 <b>다른 칸 하나</b>를 찾아 짚어요. 값 칸만 보면 못 찾아요. 클래스마다 다른 <code>properties</code> · 안쪽 <code>@TestConfiguration</code>은 공통 설정으로 빼요. <a href="concept.md#2-3-캐시-키는-무엇으로-만드나">노트 2-3절</a></p>
+
+<!-- ═════════════ 3장 ═════════════ -->
+<h2 id="mock" data-short="@MockitoBean"><span class="step">3장</span>@MockitoBean 한 줄은 무엇을 바꿀까요?</h2>
+<p><b>목(mock)</b>은 진짜 객체 대신 넣는 가짜예요. <code>@MockitoBean</code>은 컨텍스트 안의 빈 하나를 Mockito 목으로 바꿔 넣어요. 빈을 바꾸면 원래 앱과 다른 앱이라, 어떤 빈을 어떻게 바꿨는지가 캐시 키에 들어가요.</p>
+<p>여덟 클래스가 <code>PriceClient</code>(가격 API) · <code>MailSender</code>(메일)를 조금씩 다르게 바꿔요. C04는 C01과 타입이 같고 <b>필드 이름만</b> <code>client</code>예요. C06은 C05와 같은 둘을 거꾸로 적었고, C08은 옛 <code>@MockBean</code>이에요.</p>
+<h3><span class="step">질문</span></h3>
+<p>여덟 클래스에서 컨텍스트는 몇 번 뜰까요?</p>
+<div class="choices" id="p3">
+  <button data-v="3">3번 — 조합이 셋이니까요</button>
+  <button data-v="6">6번</button>
+  <button data-v="8">8번</button>
+</div>
+<p class="readout" id="p3n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b3">▶ 결과 보기</button></p>
+<div class="reveal" id="r3">
+  <div class="kicker">클래스마다 다른 @MockitoBean, 여덟 클래스 <span class="tag real">실측 · 3번 모두</span></div>
+  <div class="big"><span class="bad">6번</span></div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>클래스마다 / 공통 부모</h3>
+<figure>
+  <div class="seg" id="s3">
+    <button data-v="mock" aria-pressed="true">클래스마다 다른 목</button>
+    <button data-v="mockbase">공통 부모로 모으기</button>
+  </div>
+  <div id="v3"></div>
+  <p class="readout" id="v3n"></p>
+  <figcaption><span class="tag real">실측</span> 첫 번째 반복이에요. "목" 줄의 P는 <code>PriceClient priceClient</code>, M은 <code>MailSender mailSender</code>, P*는 이름만 <code>client</code>인 것, 옛P는 <code>@MockBean</code>, 진짜는 목 없이 진짜 가격 4500을 확인하는 C07이에요.</figcaption>
+</figure>
+<p><span class="mark">타입으로 찾는 <code>@MockitoBean</code>은 필드 이름까지 키에 넣어요.</span> 그래서 C04가 새로 떴어요. 순서만 다른 C06은 받았어요(목 목록을 집합으로 비교해요). 옛 <code>@MockBean</code>은 다른 클래스로 키에 들어가서 C01과 같을 수 없어요.</p>
+<p>목을 쓰는 일곱 클래스를 목 둘을 가진 공통 부모 하나에 상속시키자 <span class="mark">6번이 2번이 됐어요.</span> 목 묶음 하나와, 진짜 가격 4500을 확인하는 C07 하나예요. C07까지 상속시키면 1번이 되지만 C07이 목의 기본값 0을 받아 깨져요. 진짜 빈이 필요한 테스트는 부모를 쓰지 않고 목 없는 묶음으로 따로 모아요.</p>
+<p>같은 컨텍스트를 같이 써도 스텁이 다음 클래스로 새지는 않아요. <code>@MockitoBean</code>은 기본으로 테스트마다 목을 초기화해요.</p>
+<pre>@SpringBootTest
+abstract class MockedBase {
+  @MockitoBean PriceClient priceClient;
+  @MockitoBean MailSender mailSender;
+}
+class C04Test extends MockedBase { … }</pre>
+<p class="small muted">실무에서는 — 테스트 클래스마다 다른 목 조합을 보면 "이미 있는 조합으로 맞출 수 있나요?"를 물어요. 부모로 모은 뒤에도 자식 하나에 <code>@MockitoBean PriceClient client</code>를 남기면 전부 초록인데 <code>miss</code>는 3이었어요(바르게 모으면 2). 새 테스트는 <code>@MockitoBean</code>으로 쓰고 옛 것과 섞지 않아요. <a href="concept.md#3-mockitobean--빈-하나를-목으로-바꾸면">노트 3절</a> · <a href="concept.md#3-2-목-조합을-공통-부모로">3-2절</a> · <a href="runbook.md#-mockitobean--mock--mockbase">런북 ③</a></p>
+
+<!-- ═════════════ 4장 ═════════════ -->
+<h2 id="dirty" data-short="@DirtiesContext"><span class="step">4장</span>@DirtiesContext 하나는 누구를 느리게 할까요?</h2>
+<p><code>@DirtiesContext</code>는 "이 테스트가 컨텍스트를 더럽혔다(빈의 상태를 바꿨다)"는 표시예요. Spring은 그 컨텍스트를 <b>닫고 캐시에서 지워요.</b> 같은 설정 6개 중 D03에만 클래스 <code>@DirtiesContext</code>를 붙였어요.</p>
+<h3><span class="step">질문</span></h3>
+<p>D04 ~ D06에서 컨텍스트는 몇 번 새로 뜰까요?</p>
+<div class="choices" id="p4">
+  <button data-v="0">0번 — D03만 영향을 받아요</button>
+  <button data-v="1">1번</button>
+  <button data-v="3">3번</button>
+</div>
+<p class="readout" id="p4n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b4">▶ 결과 보기</button></p>
+<div class="reveal" id="r4">
+  <div class="kicker">D03에만 @DirtiesContext, 뒤 셋에서 새로 뜬 횟수 <span class="tag real">실측 · 3번 모두</span></div>
+  <div class="big"><span class="bad">1번</span></div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>하나 · 메서드마다 · 캐시 상한</h3>
+<figure>
+  <div class="seg" id="s4">
+    <button data-v="dirty" aria-pressed="true">하나 붙이면</button>
+    <button data-v="method">메서드마다</button>
+    <button data-v="max2">캐시 상한 2</button>
+    <button data-v="max32">상한 32 (기본)</button>
+  </div>
+  <div id="v4"></div>
+  <p class="readout" id="v4n"></p>
+  <figcaption><span class="tag real">실측</span> 첫 번째 반복이에요. "메서드마다"는 칸 하나가 테스트 하나예요. M02의 #2 ~ #4는 뜨는 데 걸린 합계를 셋으로 나눠 그렸어요. 캐시 칸의 점선은 상한이에요.</figcaption>
+</figure>
+<p><span class="mark">해는 붙인 클래스가 아니라 뒤 클래스에 가요.</span> D03은 받은 #1을 쓰고 끝난 뒤 닫았어요. 그래서 D04가 새로 띄웠어요. 붙인 사람은 자기 테스트가 느려진 것을 못 느껴요.</p>
+<p>클래스에 <code>classMode = AFTER_EACH_TEST_METHOD</code>를 붙이면 <b>테스트 수만큼</b> 떠요. 캐시 상한(<code>spring.test.context.cache.maxSize</code>, 기본 32)을 넘기면 가장 오래 안 쓴 것부터 닫아요. 상한 2에 설정 셋(a · b · c)을 a b c a b c로 돌리니 6번 다 새로 떴어요.</p>
+<p class="small muted">실무에서는 — <code>@DirtiesContext</code>를 보면 "무엇을 더럽히나요? 그 상태를 테스트 끝에 되돌릴 수 없나요?"를 물어요. 상한을 올리기 전에 <b>종류 수를 줄여요</b>. 열린 컨텍스트마다 연결 풀을 쥐거든요. <a href="concept.md#4-dirtiescontext와-캐시-크기">노트 4절</a> · <a href="concept.md#4-3-캐시-최대-크기">4-3절</a> · <a href="runbook.md#-dirtiescontext--dirty--dirtymethod">런북 ④</a> · <a href="runbook.md#-캐시-최대-크기--maxsize">⑤</a></p>
+
+<!-- ═════════════ 5장 ═════════════ -->
+<h2 id="slice" data-short="슬라이스"><span class="step">5장</span>빈이 적은 슬라이스가 더 빨리 뜰까요?</h2>
+<p><b>슬라이스 테스트</b>는 앱 전체가 아니라 한 층만 띄우는 테스트예요. <code>@WebMvcTest</code>는 컨트롤러와 MVC 설정만, <code>@DataJpaTest</code>는 JPA · DataSource · 리포지토리만 띄워요. 같은 일을 세 꼴로 했어요. S1은 앱 전체(빈 정의 255개), S2는 <code>@WebMvcTest</code>(124개), S3는 <code>@DataJpaTest</code>(87개)예요.</p>
+<h3><span class="step">질문</span></h3>
+<p>IDE에서 클래스 하나만 돌리듯, JVM에 그 클래스 하나만 넣어요. 빈이 가장 적은 S3는 S2보다 빨리 뜰까요?</p>
+<div class="choices" id="p5">
+  <button data-v="fast">빨라요 — 빈이 더 적으니까요</button>
+  <button data-v="same">비슷해요</button>
+  <button data-v="slow">느려요</button>
+</div>
+<p class="readout" id="p5n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b5">▶ 결과 보기</button></p>
+<div class="reveal" id="r5">
+  <div class="kicker">하나만 돌린 클래스 시간, S2 → S3 <span class="tag real">실측 · 3번 범위</span></div>
+  <div class="big"><span class="bad">2.0 → 3.1초</span></div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>하나씩 따로 · 한 JVM에서 이름순 · 역순</h3>
+<figure>
+  <div class="seg" id="s5">
+    <button data-v="only" aria-pressed="true">하나씩 따로</button>
+    <button data-v="name">한 JVM 이름순</button>
+    <button data-v="rev">한 JVM 역순</button>
+  </div>
+  <div id="v5"></div>
+  <p class="readout" id="v5n"></p>
+  <figcaption><span class="tag real">실측</span> 막대는 뜨는 데 걸린 시간이에요. "하나씩 따로"의 세로 점선은 JVM 경계예요. 셋을 각각 다른 JVM에서 돌려 캐시도 따로예요.</figcaption>
+</figure>
+<p>시간은 빈 수가 아니라 <span class="mark">무엇을 띄우느냐</span>를 따랐어요. 이 앱에서 무거운 쪽은 JPA(Hibernate의 엔티티 분석 · 스키마 생성)이고, S3는 그것을 그대로 띄워요. 한 JVM에서 돌리면 무엇이든 <b>첫 번째</b>가 2 ~ 3초를 냈고, 두 번째부터는 앱 전체도 1초 아래였어요.</p>
+<p>묶음 전체에서는 <b>슬라이스 하나하나가 다른 캐시 키</b>예요. <code>@WebMvcTest(A.class)</code>와 <code>@WebMvcTest(B.class)</code>도 달라요. 앱 전체가 1초 안에 다시 뜨는 앱에서 컨트롤러마다 슬라이스를 만들면 묶음 시간이 오히려 늘 수 있어요 <span class="tag est">추정</span>.</p>
+<p class="small muted">실무에서는 — <code>@DataJpaTest</code>는 DataSource를 내장 DB(H2)로 바꾸고 테스트마다 롤백해요. 앱 설정(<code>application.properties</code>)이 MySQL이어도 H2로 바뀌어요. 6장의 함정을 그대로 가져요. <a href="concept.md#5-슬라이스--webmvctest--datajpatest">노트 5절</a> · <a href="runbook.md#-슬라이스--slice">런북 ⑥</a></p>
+
+<!-- ═════════════ 6장 ═════════════ -->
+<h2 id="tx" data-short="테스트의 @Transactional"><span class="step">6장</span>테스트의 @Transactional은 무엇을 숨길까요?</h2>
+<p>테스트 클래스에 <code>@Transactional</code>을 붙이면 테스트마다 트랜잭션을 열고 끝나면 <b>롤백</b>해요. 서비스의 <code>@Transactional</code>은 그 트랜잭션에 <b>참여</b>해서, 서비스 메서드가 끝나도 커밋되지 않아요. 테스트에 트랜잭션이 없는 판이 운영에서 서비스를 부르는 것과 같은 길이에요.</p>
+<p><b>flush</b>는 JPA가 트랜잭션 동안 기억한 변경을 SQL로 DB에 보내는 일이에요. 보통 커밋 직전에 일어나요. 세 테스트를 F1 ~ F4 네 판으로 돌렸어요. 이미 있는 이메일로 바꾸기(변경 감지, 이메일은 유니크), 이름을 <code>null</code>로 바꾸기, 같은 이메일로 두 번 가입하기예요.</p>
+<h3><span class="step">질문</span></h3>
+<p>F1은 클래스에 <code>@Transactional</code>만 붙였어요. 세 테스트 중 초록은 몇 개일까요?</p>
+<div class="choices" id="p6">
+  <button data-v="0">0개 — 셋 다 제약 위반이에요</button>
+  <button data-v="2">2개</button>
+  <button data-v="3">3개</button>
+</div>
+<p class="readout" id="p6n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b6">▶ 결과 보기</button></p>
+<div class="reveal" id="r6">
+  <div class="kicker">F1(@Transactional만), 제약을 어기는 세 테스트 중 초록 <span class="tag real">실측 · 3번 모두</span></div>
+  <div class="big"><span class="bad">2개</span></div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>제약 위반 · 지연 로딩 · RANDOM_PORT</h3>
+<figure>
+  <div class="seg" id="s6">
+    <button data-v="flush" aria-pressed="true">제약 위반</button>
+    <button data-v="lazy">지연 로딩</button>
+    <button data-v="http">RANDOM_PORT</button>
+  </div>
+  <div id="v6"></div>
+  <p class="readout" id="v6n"></p>
+  <figcaption><span class="tag real">실측 · 3번 모두 같음</span> "결과" 줄의 ✓ · ×는 테스트 하나씩이에요. "트랜잭션 없음" 판이 운영과 같은 길이에요. "DB 행"은 클래스가 끝난 뒤(롤백 뒤) 남은 회원 행이에요(H4는 따로 세지 않았어요). F5의 두 결과는 같은 이메일 바꾸기를 <code>findById</code> · <code>findAll</code>로 확인한 것이에요.</figcaption>
+</figure>
+<p><span class="mark">숨는 것은 flush 때 나가는 SQL이에요.</span> 변경 감지 UPDATE는 flush 때 만들어지는데, 롤백되는 테스트에는 flush가 없어요. 그래서 F1은 메모리의 엔티티만 보고 초록이었어요. 같은 메서드가 운영 길(F3)에서는 커밋할 때 터졌어요. 같은 이메일 두 번 가입은 F1에서도 터졌어요. id를 DB가 매기면(<code>IDENTITY</code>) <code>save()</code> 때 INSERT를 바로 보내거든요.</p>
+<p>지연 로딩도 같아요. 요청 밖에서 도는 일이 <code>team.getMembers().size()</code>를 세면, 테스트 트랜잭션 안(L1)에서는 초록, 운영 길(L2)에서는 <code>LazyInitializationException</code>이에요. <code>RANDOM_PORT</code>는 진짜 Tomcat을 띄워서 요청을 <b>Tomcat의 스레드</b>가 처리해요. 테스트의 트랜잭션은 그 스레드에 닿지 않아 가입이 커밋됐고, 다음 클래스의 같은 가입이 409로 깨졌어요. 거꾸로 테스트가 넣은 준비 데이터는 커밋되지 않아 서버가 못 봐요(H4).</p>
+<p class="small muted">실무에서는 — 초록인 <code>@Transactional</code> 테스트에 <code>flush()</code> 한 줄을 넣어 빨강이 되는지로 "운영에서도 될까"를 확인해요. <code>em.clear()</code>는 쌓인 변경을 보내지 않고 버려서 그대로 초록이에요(F4). <a href="concept.md#6-테스트의-transactional이-숨기는-것">노트 6절</a> · <a href="concept.md#6-2-테스트-트랜잭션과-지연-로딩">6-2절</a> · <a href="concept.md#6-3-random_port와-테스트-트랜잭션">6-3절</a> · <a href="runbook.md#-제약-위반--flush">런북 ⑦</a> · <a href="runbook.md#-지연-로딩--lazy">⑧</a> · <a href="runbook.md#-random_port--http">⑨</a></p>
+
+<!-- ═════════════ 7장 ═════════════ -->
+<h2 id="order" data-short="순서"><span class="step">7장</span>순서를 바꾸면 깨지는 테스트는 어떻게 찾을까요?</h2>
+<p>앞 테스트가 남긴 것(DB 데이터, static 필드)에 기대는 테스트는 순서가 바뀌면 깨져요. JUnit은 따로 정하지 않으면 테스트 클래스를 <b>정렬하지 않아요.</b> 빌드 도구가 넘긴 순서대로 돌아서, 로컬은 통과하는데 CI가 깨지는 흔한 이유예요.</p>
+<p>네 클래스예요. O1은 회원 수가 0인지 보고, O2는 <code>RANDOM_PORT</code> + <code>@Transactional</code>로 실제 HTTP 가입을 시켜요(6장처럼 남아요). O3는 기본 가격이 4500인지 보고, O4는 static 플래그를 켜고 되돌리지 않아요.</p>
+<figure>
+  <div class="seg" id="s7">
+    <button data-v="name" aria-pressed="true">이름순</button>
+    <button data-v="rev">역순</button>
+    <button data-v="seed1">섞기 seed 1</button>
+    <button data-v="fixtx">뒷정리 + Tx 역순</button>
+    <button data-v="fix">뒷정리 − Tx 역순</button>
+  </div>
+  <div id="v7"></div>
+  <p class="readout" id="v7n"></p>
+  <figcaption><span class="tag real">실측 · 3번 모두 같음</span> "남긴 것" 줄의 칸은 그 클래스가 끝난 뒤 남은 회원 행, "켬"은 static 플래그예요. 섞기는 통과 · 실패만 적혀 있어 뜨는 데 막대를 그리지 않았어요.</figcaption>
+</figure>
+<p>이름순은 넷 다 초록이에요. 읽는 쪽(O1 · O3)이 쓰는 쪽보다 먼저 돌아서요. 역순에서는 둘이 깨졌어요. <span class="mark">깨진 테스트에는 잘못이 없어요.</span> 원인은 앞에서 돈 O2 · O4가 남긴 것이에요.</p>
+<p><b>미리 드러내는 법</b>은 순서를 일부러 섞는 거예요. seed 1 ~ 8로 섞으니 O3는 4번 깨졌는데 O1은 한 번도 안 깨졌어요. 여덟 번 모두 O2가 맨 뒤였거든요. 가까운 seed는 섞인 모양이 비슷했어요. 섞기는 돌린 횟수만큼만 찾아요.</p>
+<pre>junit.jupiter.testclass.order.default=\
+  org.junit.jupiter.api.\
+  ClassOrderer$Random</pre>
+<h3><span class="step">질문</span></h3>
+<p>고치는 흔한 첫 시도예요. O2의 <code>@Transactional</code>은 그대로 두고 <code>@AfterEach</code>에서 <code>members.deleteAll()</code>을 불러요. 역순으로 돌리면 O1은 초록일까요?</p>
+<div class="choices" id="p7">
+  <button data-v="green">초록 — 테스트가 끝난 뒤 지우니까요</button>
+  <button data-v="red">그대로 빨강</button>
+</div>
+<p class="readout" id="p7n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요. 위 그림의 마지막 두 단추가 답이에요.</p>
+<p><button class="primary" id="b7">▶ 결과 보기</button></p>
+<div class="reveal" id="r7">
+  <div class="kicker">@Transactional을 둔 채 @AfterEach로 지우고 역순, O1 <span class="tag real">실측 · 3번 모두</span></div>
+  <div class="big"><span class="bad">그대로 빨강</span></div>
+  <p data-verdict></p>
+</div>
+<p><code>@AfterEach</code>도 테스트 트랜잭션 <b>안에서</b> 돌아서 지운 것까지 롤백됐어요. <code>@Transactional</code>을 빼자 <code>deleteAll()</code>이 커밋되어 O1이 초록이 됐어요. static 플래그는 <code>@AfterEach</code>로 되돌리자 O3가 두 판 모두 초록이었어요.</p>
+<p class="small muted">실무에서는 — 남긴 쪽이 치워요. seed를 적지 않으면 JUnit이 매번 다른 seed를 고르고 잘 보이지 않는 로그에만 남겨요. CI에서는 seed를 매번 다르게 <code>junit.jupiter.execution.order.random.seed</code>로 넘기고, 쓴 값을 남겨요. 트랜잭션을 꼭 둬야 하면 뒷정리는 <code>@AfterTransaction</code>에 둬요 <span class="tag lit">문헌</span>. <a href="concept.md#7-순서에-따라-깨지는-테스트">노트 7절</a> · <a href="runbook.md#-순서--order--fixtx--fix">런북 ⑩</a></p>
+
+<!-- ═════════════ 정리 ═════════════ -->
+<h2 id="wrap" data-short="정리"><span class="step">정리</span>이제 할 수 있는 것</h2>
+<ul class="take">
+  <li><b>설정이 같은 테스트 클래스는 컨텍스트 하나를 같이 써요.</b> 몇 번 떴는지는 캐시 통계의 <code>miss</code>로 읽어요.</li>
+  <li><b>키의 칸 하나만 달라도 새로 떠요.</b> 속성을 적는 자리, 목의 필드 이름, 옛 <code>@MockBean</code>도 칸이에요. 목 조합은 공통 부모로 모아요.</li>
+  <li><b><code>@DirtiesContext</code>의 해는 뒤 클래스에 가요.</b> 상태를 되돌릴 수 있으면 붙이지 않고, 캐시 상한보다 종류 수를 먼저 줄여요.</li>
+  <li><b>슬라이스의 시간은 빈 수가 아니라 무엇을 띄우느냐를 따라요.</b> 묶음에서는 슬라이스마다 컨텍스트가 하나씩이에요.</li>
+  <li><b>테스트의 <code>@Transactional</code>은 flush · 지연 로딩 · 다른 스레드의 커밋을 숨겨요.</b> <code>flush()</code>를 넣거나 트랜잭션 없는 테스트로 운영 길을 확인하고, 순서를 섞어 돌려요.</li>
+</ul>
+<p>손으로 해 볼 체크리스트와 PR에서 물어볼 것 전체는 <a href="concept.md#8-할-수-있다--pr에서-물어볼-것">노트 8절</a>에 있어요.</p>
+<details><summary>실측 원본 표</summary>
+  <div id="rawTables"></div>
+</details>
+<details><summary>그림이 보여 주는 것과 안 보여 주는 것</summary>
+  <ul>
+    <li>이 페이지에는 시뮬레이션 모형이 없어요. 컨텍스트 줄은 실험이 찍은 첫 번째 반복의 출력이고, 새로 뜬 횟수 · 닫힘 · 통과 수는 3번 모두 같았어요. 시간은 반복마다 흔들려 본문에 범위로 적었어요.</li>
+    <li>"뜨는 데" 막대는 initializer가 불린 뒤 앱 준비가 끝날 때까지예요. 테스트 설정을 읽는 준비 시간(약 1초)은 빠져 있어요. 4장 M02의 컨텍스트 셋은 합계를 셋으로 나눠 그렸어요.</li>
+    <li>7장 섞기는 seed 1의 순서와 통과 · 실패만 그렸어요. 다른 seed는 본문과 노트 7절에 있어요.</li>
+    <li>확인하지 못한 것 — 큰 앱의 컨텍스트 하나의 값, Gradle <code>test</code> 태스크(런처를 직접 불렀어요), 실제 MySQL의 연결 수 한도, 병렬 실행. <a href="concept.md#9-핵심-정리--지금은-건너뛰어도-되는-것">노트 9절</a></li>
+  </ul>
+</details>
+<details><summary>실험 환경 · 출처</summary>
+  <p id="envFull"></p>
+  <p>소스 근거(<code>MergedContextConfiguration</code> · <code>BeanOverrideHandler</code> · <code>DefaultContextCache</code> · <code>ClassOrderer</code> 등)는 <a href="concept.md">노트 본문</a>과 <a href="runbook.md#단서--확인한-것과-추론">런북 단서</a>에 있어요. 검토 기록은 <a href="review.md">review.md</a>예요.</p>
+</details>
+<div class="links"><a class="chip" href="concept.md">노트 본문</a><a class="chip" href="runbook.md">런북 · 원본 출력</a><a class="chip" href="review.md">검토 기록</a><a class="chip" href="../legacy-seams/visual.html">이전 — 테스트 없는 코드 바꾸기</a></div>
+
+</main>
+<script src="../../visual-kit/kit.js"></script>
+<script>
+'use strict';
+/* 실측 값은 여기 한곳에 — concept.md · runbook.md 와 같은 값 (SPEC 6절). 시간은 초.
+   칸 하나 = 테스트 클래스 하나(4장 '메서드마다'만 테스트 하나).
+   c: 클래스 이름 · n: 컨텍스트 번호 · s: 'new' 새로 | 'reuse' 재사용 | 'none' 스프링 없음
+   t: 뜨는 데(초) · x: 끝난 뒤 닫힘 · k: 끝난 뒤 캐시 크기 · tag: 줄 위 글 · res: 테스트 결과 · db: 남은 회원 행 · flag: static 플래그 */
+const M = {
+  env: 'MacBook Pro 2018(Intel i5-8259U) · macOS 15.8.3 · JDK 21.0.10(Corretto) · Spring Boot 3.5.15 · H2(인메모리) · 2026-12-25 · 시나리오마다 JVM을 새로 띄워 3번',
+  envFull: 'MacBook Pro 2018(Intel i5-8259U, 4코어 8스레드, RAM 8GB) · macOS 15.8.3 · JDK 21.0.10(Corretto) · Spring Boot 3.5.15 · Spring Framework 6.2.19 · JUnit 5.12.2 · Mockito 5.17.0 · Hibernate 6.6.53 · H2 2.3.232(인메모리). 2026-12-25에 쟀어요. 시나리오마다 JVM을 새로 띄워 3번 돌렸고, 컨텍스트 수 · 통과 수 · 닫힘은 3번 모두 같았어요. 테스트 대상 앱은 엔티티 2개, 빈 정의 247개(대부분 자동 설정)로 작아요.',
+  /* concept 2-1 · runbook ① same */
+  same: { total: 4.153, cols: [{ c: 'A01', n: 1, s: 'new', t: 2.646, k: 1 },
+    ...[2, 3, 4, 5, 6, 7, 8, 9, 10].map((i) => ({ c: 'A' + String(i).padStart(2, '0'), n: 1, s: 'reuse', k: 1 }))],
+    say: 'A01이 한 번 띄우고(2.6초), 뒤의 아홉 클래스는 캐시에서 받았어요(각 9 ~ 14ms). 10개 전체 4.15초가 A01 하나만 돌린 4.06 ~ 4.11초와 거의 같아요.' },
+  /* concept 2-2 · runbook ② diff */
+  diff: { total: 6.197, cols: [
+    { c: 'B01', n: 1, s: 'new', t: 2.762, k: 1 }, { c: 'B02', n: 1, s: 'reuse', k: 1 },
+    { c: 'B03', n: 2, s: 'new', t: 0.379, k: 2 }, { c: 'B04', n: 2, s: 'reuse', k: 2 },
+    { c: 'B05', n: 3, s: 'new', t: 0.303, k: 3 }, { c: 'B06', n: 4, s: 'new', t: 0.291, k: 4 },
+    { c: 'B07', n: 5, s: 'new', t: 0.264, k: 5 }, { c: 'B08', n: 6, s: 'new', t: 0.305, k: 6 },
+    { c: 'B09', n: 7, s: 'new', t: 0.264, k: 7 }, { c: 'B10', n: 1, s: 'reuse', k: 7 }],
+    say: '7번 떴어요. 같은 한 줄을 붙인 B03 · B04는 하나를 같이 썼고, B10은 B01의 #1을 다시 받았어요. 끝날 때 캐시에 7개가 열려 있었어요.' },
+  key: {
+    b0304: { on: ['B03', 'B04'], say: '<b>같이 써요.</b> 둘 다 <code>@ActiveProfiles("local")</code>라 키가 같아요. 프로필은 배열을 순서까지 비교해요.' },
+    b0507: { on: ['B05', 'B07'], say: '<b>따로 떠요.</b> 값 칸은 같은데 B07의 파일 목록 칸에 빈 항목 하나가 생겼어요.' },
+    b0809: { on: ['B08', 'B09'], say: '<b>따로 떠요.</b> 같은 <code>Clock</code> 빈이지만 B08의 <code>@Import</code>는 덧붙임 칸에, B09의 안쪽 설정은 설정 클래스 칸에 <code>B09Test.ClockConfig</code>로 들어가요. 안쪽 설정은 그 클래스만의 것이라 같은 내용을 또 써도 키가 달라요.' },
+    b0110: { on: ['B01', 'B10'], say: '<b>같이 써요.</b> 아무것도 안 붙인 둘이에요. 사이에 다른 클래스가 여덟 있어도 캐시에 #1이 남아 있어서 받았어요.' },
+  },
+  /* concept 3-1 · runbook ③ mock / mockbase */
+  mock: { cols: [
+    { c: 'C01', tag: 'P', n: 1, s: 'new', t: 2.894, k: 1 }, { c: 'C02', tag: 'M', n: 2, s: 'new', t: 0.376, k: 2 },
+    { c: 'C03', tag: 'P', n: 1, s: 'reuse', k: 2 }, { c: 'C04', tag: 'P*', n: 3, s: 'new', t: 0.302, k: 3 },
+    { c: 'C05', tag: 'PM', n: 4, s: 'new', t: 0.284, k: 4 }, { c: 'C06', tag: 'MP', n: 4, s: 'reuse', k: 4 },
+    { c: 'C07', tag: '진짜', n: 5, s: 'new', t: 0.258, k: 5 }, { c: 'C08', tag: '옛P', n: 6, s: 'new', t: 0.296, k: 6 }],
+    say: '6번 떴어요. C03은 C01과, C06은 C05와 같아 받았어요. C04(이름만 다름) · C08(옛 <code>@MockBean</code>)은 새로 떴어요.' },
+  mockbase: { cols: [{ c: 'C01', tag: 'PM', n: 1, s: 'new', t: 2.927, k: 1 },
+    ...[2, 3, 4, 5, 6].map((i) => ({ c: 'C0' + i, tag: 'PM', n: 1, s: 'reuse', k: 1 })),
+    { c: 'C07', tag: '진짜', n: 2, s: 'new', t: 0.346, k: 2 }, { c: 'C08', tag: 'PM', n: 1, s: 'reuse', k: 2 }],
+    say: '2번이에요. 목을 쓰는 일곱 클래스는 부모의 목 둘을 물려받아 #1 하나를 같이 썼어요. 진짜 가격(4500)을 확인하는 C07만 부모를 안 써서 #2로 떴어요.' },
+  /* concept 4-1 · 4-2 · runbook ④ ⑤ */
+  dirty: { cols: [
+    { c: 'D01', n: 1, s: 'new', t: 2.601, k: 1 }, { c: 'D02', n: 1, s: 'reuse', k: 1 },
+    { c: 'D03', tag: 'D', n: 1, s: 'reuse', x: true, k: 0 }, { c: 'D04', n: 2, s: 'new', t: 0.339, k: 1 },
+    { c: 'D05', n: 2, s: 'reuse', k: 1 }, { c: 'D06', n: 2, s: 'reuse', k: 1 }],
+    say: 'D03이 끝난 뒤 #1을 닫았고, D04가 #2를 새로 띄워 D05 · D06과 같이 썼어요. 새로 뜸 2번 · 닫힘 1번.' },
+  method: { cols: [
+    { c: 'M01', n: 1, s: 'new', t: 2.602, k: 1 },
+    { c: 'M02', tag: '매번', n: 1, s: 'reuse', x: true, k: 0 },
+    { c: 'M02', tag: '매번', n: 2, s: 'new', t: 0.318, x: true, k: 0 },
+    { c: 'M02', tag: '매번', n: 3, s: 'new', t: 0.318, x: true, k: 0 },
+    { c: 'M02', tag: '매번', n: 4, s: 'new', t: 0.318, x: true, k: 0 },
+    { c: 'M03', n: 5, s: 'new', t: 0.273, k: 1 },
+    { c: 'M04', n: 5, s: 'reuse', k: 1 }, { c: 'M04', tag: 'D', n: 5, s: 'reuse', x: true, k: 0 },
+    { c: 'M05', n: 6, s: 'new', t: 0.257, k: 1 }],
+    say: 'M02는 테스트 4개가 컨텍스트 4개를 쓰고 넷 다 닫았어요. 뒤의 M03도 새로 띄웠고, M04의 메서드 하나가 #5를 닫아 M05가 또 띄웠어요. 새로 뜸 6번 · 닫힘 5번.' },
+  max2: { limit: 2, total: 5.799, cols: [
+    { c: 'E01', tag: 'a', n: 1, s: 'new', t: 2.757, k: 1 }, { c: 'E02', tag: 'b', n: 2, s: 'new', t: 0.350, k: 2 },
+    { c: 'E03', tag: 'c', n: 3, s: 'new', t: 0.315, k: 2, ev: 1 }, { c: 'E04', tag: 'a', n: 4, s: 'new', t: 0.292, k: 2, ev: 2 },
+    { c: 'E05', tag: 'b', n: 5, s: 'new', t: 0.256, k: 2, ev: 3 }, { c: 'E06', tag: 'c', n: 6, s: 'new', t: 0.274, k: 2, ev: 4 }],
+    say: 'E03이 들어오며 가장 오래 안 쓴 a(#1)를 닫았고, 다시 a가 필요한 E04가 또 띄웠어요. 6번 다 새로 뜨고 4번 닫혔어요.' },
+  max32: { limit: 32, total: 4.831, cols: [
+    { c: 'E01', tag: 'a', n: 1, s: 'new', t: 2.686, k: 1 }, { c: 'E02', tag: 'b', n: 2, s: 'new', t: 0.366, k: 2 },
+    { c: 'E03', tag: 'c', n: 3, s: 'new', t: 0.325, k: 3 }, { c: 'E04', tag: 'a', n: 1, s: 'reuse', k: 3 },
+    { c: 'E05', tag: 'b', n: 2, s: 'reuse', k: 3 }, { c: 'E06', tag: 'c', n: 3, s: 'reuse', k: 3 }],
+    say: '셋이 뜨고 뒤의 셋은 받았어요. 상한이 넉넉하면 3번이에요. 대신 열린 컨텍스트 셋이 DB 연결 30개를 쥐었어요.' },
+  /* concept 5 · runbook ⑥ slice */
+  slice: {
+    only: { jvm: true, cols: [
+      { c: 'S1', tag: '전체', n: 1, s: 'new', t: 2.741, k: 1 }, { c: 'S2', tag: '웹', n: 1, s: 'new', t: 1.161, k: 1 },
+      { c: 'S3', tag: 'JPA', n: 1, s: 'new', t: 1.968, k: 1 }],
+      say: '따로 돌리면 S2(웹 슬라이스)는 뜨는 데 1.2초로 절반 아래였어요. S3는 빈이 가장 적은데 2.0초로 S2보다 느렸어요.' },
+    name: { total: 5.016, cols: [
+      { c: 'S1', tag: '전체', n: 1, s: 'new', t: 2.705, k: 1 }, { c: 'S2', tag: '웹', n: 2, s: 'new', t: 0.313, k: 2 },
+      { c: 'S3', tag: 'JPA', n: 3, s: 'new', t: 0.264, k: 3 }],
+      say: '한 JVM에서는 셋 다 새로 떴어요(키가 다 달라요). 첫째인 S1이 2.7초를 냈고 S2 · S3는 0.3초 안팎이었어요.' },
+    rev: { total: 5.062, cols: [
+      { c: 'S3', tag: 'JPA', n: 1, s: 'new', t: 1.920, k: 1 }, { c: 'S2', tag: '웹', n: 2, s: 'new', t: 0.654, k: 2 },
+      { c: 'S1', tag: '전체', n: 3, s: 'new', t: 0.735, k: 3 }],
+      say: '역순이면 첫째인 S3가 1.9초를 냈고, 앱 전체(S1)는 셋째라 0.7초였어요. 첫 번째 값은 JVM이 클래스를 처음 읽는 값이에요.' },
+  },
+  /* concept 6-1 · 6-2 · 6-3 · runbook ⑦ ⑧ ⑨ */
+  tx: {
+    flush: { tests: ['이메일 바꾸기', '이름 null', '두 번 가입'], cols: [
+      { c: 'F1', tag: 'Tx', n: 1, s: 'new', t: 2.681, k: 1, res: [1, 1, 0] },
+      { c: 'F2', tag: '+flush', n: 1, s: 'reuse', k: 1, res: [0, 0, 0] },
+      { c: 'F3', tag: '없음', n: 1, s: 'reuse', k: 1, res: [0, 0, 0], prod: true },
+      { c: 'F4', tag: '+clear', n: 1, s: 'reuse', k: 1, res: [1, 1, 0] },
+      { c: 'F5', tag: '+조회', n: 1, s: 'reuse', k: 1, res: [1, 0] }],
+      say: 'F1 · F4는 두 변경이 <b>DB에 가지도 않아</b> 초록이에요. <code>flush()</code> 한 줄(F2)이면 운영 길(F3)과 같이 셋 다 빨강이에요. F5는 같은 이메일 바꾸기를 <code>findById</code>로 확인하면 초록, <code>findAll</code>이면 조회 직전 flush로 빨강이에요.' },
+    lazy: { cols: [
+      { c: 'L1', tag: 'Tx', n: 1, s: 'new', t: 2.903, k: 1, res: [1] },
+      { c: 'L2', tag: '없음', n: 1, s: 'reuse', k: 1, res: [0], prod: true },
+      { c: 'L3', tag: 'Tx+clear', n: 1, s: 'reuse', k: 1, res: [1] }],
+      say: 'L2(운영 길)만 <code>LazyInitializationException</code>이에요. L3은 영속성 컨텍스트를 비워 DB에서 다시 읽게 했는데도 초록이에요. 테스트 트랜잭션이 열려 있는 한 안 드러나요.' },
+    http: { cols: [
+      { c: 'H1', tag: 'MockMvc', n: 1, s: 'new', t: 2.710, k: 1, res: [1], db: 0 },
+      { c: 'H2', tag: 'RANDOM', n: 2, s: 'new', t: 0.722, k: 2, res: [1], db: 1 },
+      { c: 'H3', tag: 'RANDOM', n: 2, s: 'reuse', k: 2, res: [0], db: 1 },
+      { c: 'H4', tag: 'RANDOM', n: 2, s: 'reuse', k: 2, res: [0] }],
+      say: 'H1은 테스트 스레드에서 가입해 롤백되어 0행이에요. H2는 Tomcat 스레드가 커밋해 롤백 뒤에도 1행이 남았고, 같은 컨텍스트의 H3가 409를 받았어요(<b>H3 혼자 돌리면 통과해요</b>). H4는 거꾸로 테스트가 트랜잭션 안에서 회원을 넣었어요. 테스트 안에서는 2행인데 서버는 넣기 전후 모두 <code>{"count":1}</code>이라고 답했어요.' },
+  },
+  /* concept 7 · runbook ⑩ order / fixtx / fix */
+  order: {
+    name: { cols: [
+      { c: 'O1', tag: '읽기', n: 1, s: 'new', t: 3.054, res: [1], db: 0 },
+      { c: 'O2', tag: '가입', n: 1, s: 'reuse', res: [1], db: 1 },
+      { c: 'O3', tag: '가격', s: 'none', res: [1], db: 1 },
+      { c: 'O4', tag: '켜기', s: 'none', res: [1], db: 1, flag: 1 }],
+      say: '넷 다 초록이에요. 읽는 O1 · O3가 남기는 O2 · O4보다 먼저 돌았어요.' },
+    rev: { cols: [
+      { c: 'O4', tag: '켜기', s: 'none', res: [1], db: 0, flag: 1 },
+      { c: 'O3', tag: '가격', s: 'none', res: [0], db: 0 },
+      { c: 'O2', tag: '가입', n: 1, s: 'new', t: 3.001, res: [1], db: 1 },
+      { c: 'O1', tag: '읽기', n: 1, s: 'reuse', res: [0], db: 1 }],
+      say: 'O3는 4000을 받아 깨졌고(O4가 켠 플래그), O1은 1행을 봐서 깨졌어요(O2가 남긴 가입).' },
+    seed1: { notime: true, cols: [
+      { c: 'O4', tag: '켜기', s: 'none', res: [1], db: 0, flag: 1 },
+      { c: 'O3', tag: '가격', s: 'none', res: [0], db: 0 },
+      { c: 'O1', tag: '읽기', n: 1, s: 'new', res: [1], db: 0 },
+      { c: 'O2', tag: '가입', n: 1, s: 'reuse', res: [1], db: 1 }],
+      say: 'seed 1은 O4 · O3 · O1 · O2 순서였어요. O3만 깨졌어요. seed 1 ~ 8에서 O2는 늘 맨 뒤라 O1은 한 번도 안 깨졌어요.' },
+    fixtx: { cols: [
+      { c: 'O4', tag: '켜기', s: 'none', res: [1], db: 0 },
+      { c: 'O3', tag: '가격', s: 'none', res: [1], db: 0 },
+      { c: 'O2', tag: '가입', n: 1, s: 'new', t: 3.102, res: [1], db: 1 },
+      { c: 'O1', tag: '읽기', n: 1, s: 'reuse', res: [0], db: 1 }],
+      say: 'O4가 플래그를 되돌려 O3는 초록이에요. 그런데 O2의 <code>deleteAll()</code>이 테스트와 함께 롤백되어 1행이 남았고, O1은 그대로 깨졌어요.' },
+    fix: { cols: [
+      { c: 'O4', tag: '켜기', s: 'none', res: [1], db: 0 },
+      { c: 'O3', tag: '가격', s: 'none', res: [1], db: 0 },
+      { c: 'O2', tag: '가입', n: 1, s: 'new', t: 2.946, res: [1], db: 0 },
+      { c: 'O1', tag: '읽기', n: 1, s: 'reuse', res: [1], db: 0 }],
+      say: '<code>@Transactional</code>을 빼자 <code>deleteAll()</code>이 커밋되어 0행이 남았어요. 넷 다 초록이에요.' },
+  },
+};
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+$('envNote').textContent = M.env;
+$('envFull').textContent = M.envFull;
+
+/* ── 무대: 컨텍스트 줄 (viewBox 폭 320) ──
+   줄 이름 칸 0 ~ 54, 클래스 칸 58 ~ 318. 줄: 목 · 클래스 · 컨텍스트 · 뜨는 데 · 결과 · 남긴 것 · 캐시 */
+const VW = 320, X0 = 58, X1 = 318;
+const TMAX = 3.2, BAR = 36;
+const T = (x, y, s, cls = '', a = '') => `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}"${a ? ` text-anchor="${a}"` : ''}${cls ? ` class="${cls}"` : ''}>${s}</text>`;
+
+/* o: { cols, rows: ['tag','cls','ctx','time','res','db','cache'], limit, jvm, dim: [클래스 이름], foot: [html], label } */
+function stripSvg(o) {
+  const n = o.cols.length, cw = (X1 - X0) / n;
+  const cx = (i) => X0 + cw * (i + 0.5);
+  const on = (c) => !o.dim || o.dim.includes(c.c);
+  const g = (c, s) => (on(c) ? s : `<g class="ts-ghost">${s}</g>`);
+  const rows = o.rows;
+  let y = 0, body = '';
+  const label = (a, b, h) => {
+    if (b) body += T(0, y + h / 2 - 2, esc(a), 'ts-b') + T(0, y + h / 2 + 13, esc(b), 'ts-m');
+    else body += T(0, y + h / 2 + 4, esc(a), 'ts-b');
+  };
+  for (const r of rows) {
+    if (r === 'tag') {
+      const h = 22; label(o.tagName || '붙인 것', '', h);
+      o.cols.forEach((c, i) => { if (c.tag) body += g(c, T(cx(i), y + 15, esc(c.tag), 'ts-m', 'middle')); });
+      y += h;
+    } else if (r === 'cls') {
+      const h = 22; label('클래스', '', h);
+      /* 같은 이름이 이어지면(메서드마다) 하나로 묶어요 */
+      for (let i = 0; i < n;) {
+        let j = i; while (j + 1 < n && o.cols[j + 1].c === o.cols[i].c) j++;
+        const x = (cx(i) + cx(j)) / 2;
+        body += g(o.cols[i], T(x, y + 15, esc(cw < 30 && j === i ? o.cols[i].c.slice(1) : o.cols[i].c), 'ts-b', 'middle'));
+        if (j > i) body += `<line x1="${(cx(i) - cw / 2 + 3).toFixed(1)}" y1="${y + 20}" x2="${(cx(j) + cw / 2 - 3).toFixed(1)}" y2="${y + 20}" class="ts-track"/>`;
+        i = j + 1;
+      }
+      y += h;
+    } else if (r === 'ctx') {
+      const h = 44; label('컨텍스트', '', h);
+      const bw = Math.min(cw - 4, 40), bh = 22, by = y + 3;
+      o.cols.forEach((c, i) => {
+        const x = cx(i) - bw / 2;
+        let s = '';
+        if (c.s === 'new') s += `<rect x="${x.toFixed(1)}" y="${by}" width="${bw.toFixed(1)}" height="${bh}" rx="4" class="f-c1"/>` + T(cx(i), by + 16, '#' + c.n, 'ts-on', 'middle');
+        else if (c.s === 'reuse') s += `<rect x="${x.toFixed(1)}" y="${by}" width="${bw.toFixed(1)}" height="${bh}" rx="4" class="ts-hol"/>` + T(cx(i), by + 16, '#' + c.n, 'ts-m', 'middle');
+        else s += T(cx(i), by + 16, '–', 'ts-m', 'middle');
+        if (c.x) s += T(cx(i), y + 41, '×', 'ts-x', 'middle');
+        body += g(c, s);
+      });
+      y += h;
+    } else if (r === 'time') {
+      const h = BAR + 8; label('뜨는 데', '높이=시간', h);
+      const base = y + BAR + 4;
+      body += `<line x1="${X0}" y1="${base}" x2="${X1}" y2="${base}" class="ts-track"/>`;
+      const bw = Math.min(cw - 8, 20);
+      o.cols.forEach((c, i) => {
+        if (!c.t) return;
+        const bh = Math.max(1.5, BAR * Math.min(c.t, TMAX) / TMAX);
+        body += g(c, `<rect x="${(cx(i) - bw / 2).toFixed(1)}" y="${(base - bh).toFixed(1)}" width="${bw.toFixed(1)}" height="${bh.toFixed(1)}" rx="2" class="f-wait"/>`);
+      });
+      y += h;
+    } else if (r === 'res') {
+      const h = 24; label('결과', '', h);
+      o.cols.forEach((c, i) => {
+        const k = c.res.length, step = 15, x0 = cx(i) - step * (k - 1) / 2;
+        let s = '';
+        c.res.forEach((v, j) => { s += T(x0 + j * step, y + 17, v ? '✓' : '×', v ? 'ts-ok' : 'ts-x', 'middle'); });
+        body += g(c, s);
+      });
+      y += h;
+    } else if (r === 'db') {
+      const h = 24; label(o.dbName || 'DB 행', '', h);
+      o.cols.forEach((c, i) => {
+        let s = '';
+        const items = [];
+        if (c.db != null) items.push(c.db ? 'row' : 'empty');
+        if (c.flag) items.push('flag');
+        const wsum = items.reduce((w, it) => w + (it === 'flag' ? 22 : 12) + 3, -3);
+        let x = cx(i) - wsum / 2;
+        for (const it of items) {
+          if (it === 'row') { s += `<rect x="${x.toFixed(1)}" y="${y + 6}" width="12" height="12" rx="2" class="f-c2"/>`; x += 15; }
+          else if (it === 'empty') { s += `<rect x="${x.toFixed(1)}" y="${y + 6}" width="12" height="12" rx="2" class="ts-hol"/>`; x += 15; }
+          else { s += T(x + 11, y + 17, '켬', 'ts-badtx', 'middle'); x += 25; }
+        }
+        body += g(c, s);
+      });
+      y += h;
+    } else if (r === 'cache') {
+      const sq = 5, gap = 1.5, maxK = Math.max(3, ...o.cols.map((c) => c.k || 0));
+      const h = Math.max(30, maxK * (sq + gap) + 10);
+      label('캐시', '든 수', h);
+      const base = y + h - 4;
+      const sw = Math.min(cw - 10, 18);
+      o.cols.forEach((c, i) => {
+        let s = '';
+        for (let q = 0; q < (c.k || 0); q++) s += `<rect x="${(cx(i) - sw / 2).toFixed(1)}" y="${(base - (q + 1) * (sq + gap)).toFixed(1)}" width="${sw.toFixed(1)}" height="${sq}" rx="1" class="f-quiet"/>`;
+        if (!c.k) s += `<rect x="${(cx(i) - sw / 2).toFixed(1)}" y="${base - sq - gap}" width="${sw.toFixed(1)}" height="${sq}" rx="1" class="ts-hol"/>`;
+        body += g(c, s);
+      });
+      if (o.limit && o.limit <= maxK) {
+        const ly = base - o.limit * (sq + gap) - 1;
+        body += `<line x1="${X0}" y1="${ly.toFixed(1)}" x2="${X1}" y2="${ly.toFixed(1)}" class="ts-bound"/>`;
+      }
+      y += h;
+    }
+  }
+  /* JVM 경계 (5장 '하나씩 따로') */
+  if (o.jvm) for (let i = 1; i < n; i++) body += `<line x1="${(X0 + cw * i).toFixed(1)}" y1="2" x2="${(X0 + cw * i).toFixed(1)}" y2="${y}" class="ts-bound"/>`;
+  let foot = '';
+  for (const f of o.foot || []) { y += 20; foot += T(0, y, f); }
+  return `<svg class="ts-svg" viewBox="0 0 ${VW} ${y + 8}" role="img" aria-label="${esc(o.label || '컨텍스트 줄')}">${body}${foot}</svg>`;
+}
+
+const sumUp = (cols) => ({ nw: cols.filter((c) => c.s === 'new').length, cl: cols.filter((c) => c.x || c.ev).length });
+const sec = (t) => Kit.num(t, 2) + '초';
+function footCtx(d) {
+  const { nw, cl } = sumUp(d.cols);
+  let s = `새로 뜸 <tspan class="${nw > 1 ? 'ts-badtx' : 'ts-oktx'}">${nw}번</tspan> · 닫힘 <tspan class="ts-b">${cl}번</tspan>`;
+  if (d.total) s += ` · 전체 <tspan class="ts-b">${sec(d.total)}</tspan>`;
+  return s;
+}
+
+/* ── 그림 읽기: 지도 · 기호 ── */
+$('mapSvg').innerHTML = stripSvg({
+  label: '그림 읽는 법 — 테스트 클래스 다섯의 컨텍스트 줄',
+  rows: ['cls', 'ctx', 'time', 'cache'],
+  cols: [
+    { c: '1번', n: 1, s: 'new', t: 3, k: 1 }, { c: '2번', n: 1, s: 'reuse', k: 1 },
+    { c: '3번', n: 2, s: 'new', t: 0.3, k: 2 }, { c: '4번', n: 2, s: 'reuse', x: true, k: 1 },
+    { c: '5번', n: 3, s: 'new', t: 0.3, k: 2 }],
+  foot: ['새로 뜸 <tspan class="ts-b">3번</tspan> · 닫힘 <tspan class="ts-b">1번</tspan>'],
+});
+(function key() {
+  const rows = [
+    ['new', '새로 뜸 — 앱을 처음부터 띄움', '#번호는 몇 번째 컨텍스트인지'],
+    ['reuse', '재사용 — 캐시에서 받음', '새로 차지하는 것이 없어요'],
+    ['x', '× 닫힘 · 테스트 실패', '결과 줄의 ✓는 통과'],
+    ['bar', '막대 — 뜨는 데 걸린 시간', '받은 클래스는 막대가 없어요'],
+    ['cache', '쌓인 칸 — 캐시에 든 수', '열린 컨텍스트마다 연결 풀을 쥐어요'],
+    ['line', '점선 — 경계 · 상한', 'JVM 경계 · 캐시 상한'],
+  ];
+  let s = `<svg class="ts-svg" viewBox="0 0 ${VW} ${rows.length * 40 + 4}" role="img" aria-label="그림 기호 설명">`;
+  rows.forEach(([k, a, b], i) => {
+    const y = i * 40 + 4, cy = y + 16;
+    if (k === 'new') s += `<rect x="6" y="${y}" width="36" height="20" rx="4" class="f-c1"/>` + T(24, y + 15, '#1', 'ts-on', 'middle');
+    if (k === 'reuse') s += `<rect x="6" y="${y}" width="36" height="20" rx="4" class="ts-hol"/>` + T(24, y + 15, '#1', 'ts-m', 'middle');
+    if (k === 'x') s += T(14, y + 15, '×', 'ts-x', 'middle') + T(36, y + 15, '✓', 'ts-ok', 'middle');
+    if (k === 'bar') s += `<rect x="16" y="${y}" width="16" height="22" rx="2" class="f-wait"/>`;
+    if (k === 'cache') for (let q = 0; q < 3; q++) s += `<rect x="15" y="${y + 16 - q * 6.5}" width="18" height="5" rx="1" class="f-quiet"/>`;
+    if (k === 'line') s += `<line x1="6" y1="${y + 10}" x2="42" y2="${y + 10}" class="ts-bound"/>`;
+    s += T(54, y + 12, esc(a), 'ts-b') + T(54, cy + 12, esc(b), 'ts-m');
+  });
+  $('keySvg').innerHTML = s + '</svg>';
+})();
+
+/* 예측 + 결과 보기 버튼 */
+function ask(n, answer, html) {
+  const q = Kit.predict('#p' + n, { answer, note: '#p' + n + 'n', picked: '좋아요. 결과를 열어 볼게요.' });
+  $('b' + n).addEventListener('click', () => q.reveal('#r' + n, html));
+}
+const segView = (sel, fn) => { const s = Kit.seg(sel, { onChange: fn }); fn(s.value); return s; };
+
+/* ── 1장 ── */
+ask(1, '1', 'A01이 한 번 띄우고 뒤의 아홉 클래스는 캐시에서 받았어요. 10개(테스트 20개)를 돌린 시간이 A01 하나만 돌린 시간과 거의 같았어요.');
+segView('#s1', (v) => {
+  const d = M[v];
+  $('v1').innerHTML = stripSvg({ cols: d.cols, rows: ['cls', 'ctx', 'time', 'cache'], label: '테스트 클래스 10개의 컨텍스트 줄', foot: [footCtx(d)] });
+  $('v1n').innerHTML = d.say;
+});
+
+/* ── 2장 ── */
+ask(2, 'new', 'B07은 #5로 새로 떴어요. 같은 값을 적었는데도 키가 달랐어요. 아래 그림에서 다른 짝도 골라 보세요.');
+segView('#s2', (v) => {
+  const k = M.key[v];
+  $('v2').innerHTML = stripSvg({ cols: M.diff.cols, rows: ['cls', 'ctx'], dim: k.on, label: '조금씩 다른 10개 중 두 클래스를 고른 컨텍스트 줄' });
+  $('v2n').innerHTML = k.say;
+});
+
+/* ── 3장 ── */
+ask(3, '6', '여덟 중 6번이에요. 필드 이름만 다른 C04, 옛 <code>@MockBean</code>을 쓴 C08도 따로 떴어요.');
+segView('#s3', (v) => {
+  const d = M[v];
+  $('v3').innerHTML = stripSvg({ cols: d.cols, rows: ['tag', 'cls', 'ctx', 'time', 'cache'], tagName: '목', label: '@MockitoBean 여덟 클래스의 컨텍스트 줄', foot: [footCtx(d)] });
+  $('v3n').innerHTML = d.say;
+});
+
+/* ── 4장 ── */
+ask(4, '1', 'D03이 끝난 뒤 #1을 닫아서 D04가 새로 띄웠어요(0.34초). D05 · D06은 그것을 받았어요. 느려진 것은 D03이 아니라 D04예요.');
+segView('#s4', (v) => {
+  const d = M[v];
+  $('v4').innerHTML = stripSvg({ cols: d.cols, rows: ['tag', 'cls', 'ctx', 'time', 'cache'], limit: d.limit, tagName: v.startsWith('max') ? '설정' : '붙인 것',
+    label: '@DirtiesContext와 캐시 상한의 컨텍스트 줄', foot: [footCtx(d)] });
+  $('v4n').innerHTML = d.say;
+});
+
+/* ── 5장 ── */
+ask(5, 'slow', '하나만 돌리면 S2는 2.0초 안팎, S3는 3.1 ~ 3.3초였어요. 앱 전체(S1, 4.0초 안팎)의 5분의 4쯤이에요. 빈은 가장 적은데 Hibernate를 그대로 띄워서요.');
+segView('#s5', (v) => {
+  const d = M.slice[v];
+  $('v5').innerHTML = stripSvg({ cols: d.cols, rows: ['tag', 'cls', 'ctx', 'time', 'cache'], jvm: d.jvm, tagName: '띄우는 것',
+    label: '슬라이스 세 꼴의 컨텍스트 줄', foot: [footCtx(d)] });
+  $('v5n').innerHTML = d.say;
+});
+
+/* ── 6장 ── */
+ask(6, '2', '변경 감지 둘은 초록, 두 번 가입만 빨강이에요. 초록인 둘은 UPDATE가 DB에 가지도 않았어요. 롤백되는 테스트에는 flush가 없거든요.');
+segView('#s6', (v) => {
+  const d = M.tx[v];
+  const rows = ['tag', 'cls', 'ctx', 'res'];
+  if (v === 'http') rows.push('db');
+  const pass = d.cols.reduce((a, c) => a + c.res.filter(Boolean).length, 0), all = d.cols.reduce((a, c) => a + c.res.length, 0);
+  const prod = d.cols.filter((c) => c.prod);
+  const foot = [`통과 <tspan class="ts-b">${pass}/${all}</tspan>` + (prod.length ? ` · 운영 길(${prod[0].c}) <tspan class="ts-badtx">${prod[0].res.filter(Boolean).length}/${prod[0].res.length}</tspan>` : '')];
+  if (d.tests) foot.push(`<tspan class="ts-m">결과 순서: ${d.tests.join(' · ')}</tspan>`);
+  $('v6').innerHTML = stripSvg({ cols: d.cols, rows, tagName: '트랜잭션', label: '테스트의 @Transactional 판별 결과 줄', foot });
+  $('v6n').innerHTML = d.say;
+});
+
+/* ── 7장 ── */
+ask(7, 'red', 'O1은 1행을 보고 그대로 깨졌어요. <code>@AfterEach</code>의 <code>deleteAll()</code>도 테스트 트랜잭션 안에서 돌아 함께 롤백됐어요. 서버가 커밋한 행은 그대로예요.');
+segView('#s7', (v) => {
+  const d = M.order[v];
+  const rows = ['tag', 'cls', 'ctx'];
+  if (!d.notime) rows.push('time');
+  rows.push('res', 'db');
+  const fail = d.cols.filter((c) => !c.res[0]).map((c) => c.c);
+  $('v7').innerHTML = stripSvg({ cols: d.cols, rows, tagName: '하는 일', dbName: '남긴 것', label: '클래스 순서에 따른 결과 줄',
+    foot: [fail.length ? `깨진 테스트 <tspan class="ts-badtx">${fail.join(' · ')} ×</tspan>` : '넷 다 <tspan class="ts-oktx">통과 ✓</tspan>'] });
+  $('v7n').innerHTML = d.say;
+});
+
+/* ── 표 ── */
+const table = (head, rows, right = []) => '<table><thead><tr>' + head.map((h, i) => '<th' + (right.includes(i) ? ' class="r"' : '') + '>' + h + '</th>').join('') +
+  '</tr></thead><tbody>' + rows.map((r) => '<tr>' + r.map((c, i) => '<td' + (right.includes(i) ? ' class="r"' : '') + '>' + c + '</td>').join('') + '</tr>').join('') + '</tbody></table>';
+$('rawTables').innerHTML =
+  '<p class="small">컨텍스트 캐시 (런북 ① ~ ⑥, 3번 모두 같음)</p>' +
+  table(['시나리오', '클래스', '새로 뜸', '닫힘'], [
+    ['같은 설정 10개', '10', '1', '0'], ['조금씩 다른 10개', '10', '<b class="bad">7</b>', '0'],
+    ['목이 클래스마다 다름', '8', '<b class="bad">6</b>', '0'], ['목을 공통 부모로', '8', '2', '0'],
+    ['@DirtiesContext 하나', '6', '2', '1'], ['메서드마다 닫기', '5', '<b class="bad">6</b>', '5'],
+    ['캐시 상한 2', '6', '<b class="bad">6</b>', '4'], ['캐시 상한 32', '6', '3', '0'],
+    ['슬라이스 셋', '3', '3', '0'],
+  ], [1, 2, 3]) +
+  '<p class="small">슬라이스, 하나만 돌린 시간 (런북 ⑥, 3번 범위)</p>' +
+  table(['클래스', '빈', '뜨는 데', '클래스 시간'], [
+    ['S1 앱 전체', '255', '2704 ~ 2761ms', '4000 ~ 4048ms'], ['S2 @WebMvcTest', '124', '1133 ~ 1174ms', '1997 ~ 2027ms'],
+    ['S3 @DataJpaTest', '87', '1968 ~ 2105ms', '3146 ~ 3304ms'],
+  ], [1, 2, 3]) +
+  '<p class="small">제약 위반 (런북 ⑦)</p>' +
+  table(['테스트', 'F1 Tx', 'F2 +flush', 'F3 운영 길'], [
+    ['이메일 바꾸기', '<b class="ok">초록</b>', '빨강', '빨강'], ['이름 null', '<b class="ok">초록</b>', '빨강', '빨강'], ['두 번 가입', '빨강', '빨강', '빨강'],
+  ]) +
+  '<p class="small">F4(<code>em.clear()</code>)는 F1과 같았어요.</p>';
+</script>
+</body>
+</html>
