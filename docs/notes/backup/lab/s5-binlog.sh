@@ -50,8 +50,9 @@ set +e
 dbsh "mysqlbinlog $REST | mysql -h restore -uroot"
 echo "  mysql 종료 코드 $?"
 set -e
-rs -N -e "SELECT CONCAT('  되살린 주문 ', COUNT(*), '건 (운영 DB 는 ',
-          (SELECT 10000 + 3 * 100), '건)') FROM shop.orders"
+OPS=$(db -N shop -e "SELECT COUNT(*) FROM orders")
+rs -N -e "SELECT CONCAT('  되살린 주문 ', COUNT(*), '건 (운영 DB 는 $OPS건)')
+          FROM shop.orders"
 rs -N -e "SELECT CONCAT('  날마다 들어온 주문: ', GROUP_CONCAT(CONCAT(d, '일째 ', c, '건')
           ORDER BY d SEPARATOR ', ')) FROM (SELECT FLOOR((id - 10000) / 1000) d, COUNT(*) c
           FROM shop.orders WHERE id > 10000 GROUP BY d) t"

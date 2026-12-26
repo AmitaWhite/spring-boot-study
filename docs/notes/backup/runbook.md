@@ -48,6 +48,7 @@ mysqlbinlog  Ver 8.0.46 for Linux on x86_64 (MySQL Community Server - GPL)
 | `s4-move.sh` | 4 | 새 서버에 사고 직전까지 → 지운 행만 운영으로. s1 다음에(s3 뒤여도 된다) | 1분 |
 | `s2-consistency.sh` | 2-2 | 100만 건 + 쓰기 부하 중 덤프 세 가지 | 4분 |
 | `s2-deadlock.sh` | 2-2 | 쓰기 부하(`writer_plain`) 중 기본값 덤프 20번 → 1213 세기 | 2분 |
+| `s2-deadlock-writer.sh` | 2-2 대조군 | 같은 일을 `writer`(핸들러 있음)로 | 2분 |
 | `s2-size.sh N` | 2-3 | N건 덤프 · 되살리기 3회 | 10만 1분, 100만 4분 |
 | `s5-binlog.sh` | 5 | 기본값 · `PURGE` 뒤 이어 붙이기 | 2분 |
 | `s6-broken.sh` | 6-1 | 8MB 디스크 · 중간에 죽은 gzip 덤프 · 잘린 덤프 붓기 | 3분 |
@@ -143,7 +144,7 @@ bash docs/notes/backup/lab/s2-consistency.sh
 | 3 | 1.499초 · 1.31초 · 0건 | 1.304초 · 0.04초 · 50건 | 1.300초 · 0.13초 · 0건 |
 | 4 | 1.416초 · 1.25초 · 0건 | 1.254초 · 0.1초 · 49건 | 1.248초 · 0.23초 · 0건 |
 
-(가)의 1213이 이 실험에서는 0건이다. 이 실험의 쓰기 부하(`writer`)는 1213을 받으면 적고 넘어가도록 핸들러와 멈춤 깃발을 넣은 것인데, 이 판으로는 기본값 덤프를 몇 번을 떠도(모두 61번) 데드락이 없었다. 핸들러가 없는 같은 쓰기(`writer_plain`)로만 재현된다(아래 2-2). 락을 잡는 순서는 같아 보이는데 왜 다른지는 확인하지 못했다(concept "확인하지 못한 것"). 다음에 볼 곳: `performance_schema.metadata_locks`로 덤프 순간 두 연결이 쥔 락을 찍어 비교하기.
+(가)의 1213이 이 실험에서는 0건이다. 이 실험의 쓰기 부하(`writer`)는 1213을 받으면 적고 넘어가는 핸들러와 멈춤 깃발을 넣은 것이다. 이 조건 — 주문 100만 건, 쓰기 부하가 이미 돌고 있고, 켠 지 3초 뒤, 기본값 덤프는 한 번 돌릴 때 한 번 — 으로는 모두 61번 떠도 데드락이 없었다. 처음에는 핸들러 유무로 갈린다고 봤지만, 같은 `writer`로 2-2의 조건(1만 건 · 매번 새로 켬 · 2초 뒤 · 20번)을 돌리자 1213이 났다(아래 2-2 대조군). 무엇이 갈랐는지는 가르지 못했다. 다음에 볼 곳: `performance_schema.metadata_locks`로 덤프 순간 두 연결이 쥔 락을 찍어 비교하기.
 
 ### 2-2. 기본값 덤프와 데드락
 
@@ -165,6 +166,25 @@ bash docs/notes/backup/lab/s2-deadlock.sh
 | 1 | 3번 | 14 · 16 · 20 |
 | 2 | 3번 | 1 · 5 · 20 |
 | 3 | 3번 | 6 · 8 · 15 |
+| 4 (검토자 사본) | 0번 | — |
+| 5 (검토자 사본) | 6번 | 2 · 7 · 10 · 12 · 14 · 16 |
+| 6 | 4번 | 6 · 7 · 10 · 20 |
+| 7 | 2번 | 13 · 20 |
+
+**대조군** — 같은 조건에서 쓰기 부하만 `writer`(1213을 받아 `lab.writer_errors`에 적고 다음 건으로 감)로 바꾼다. 쓰기 부하는 `KILL` 대신 멈춤 깃발로 멈춘다.
+
+```bash
+bash docs/notes/backup/lab/s2-deadlock-writer.sh
+```
+
+1회차 출력
+
+```text
+  18번째: 1213 누적 1건
+writer(핸들러) 덤프 20번 동안 1213 1건
+```
+
+2회차는 8 · 16 · 17번째에 하나씩, 20번 동안 3건이었다. 핸들러가 있어도 데드락은 난다. 다른 것은 쓰기 부하가 끝나지 않고 다음 건으로 간다는 점뿐이다.
 
 ### 2-3. 시간과 크기
 
@@ -391,21 +411,25 @@ bash docs/notes/backup/lab/s4-move.sh
 
 ### 4-1. 손으로 해 보기 (할 수 있다 4)
 
-`s1-scene.sh`를 돌린 직후, 3-1의 ①로 위치를 찾고 ③으로 새 서버를 비우고 백업을 부은 상태에서 한다. 위치 · id는 4회차 값이니 자기 값으로 바꿔 친다. 맞춰 볼 값은 위 출력의 같은 줄이다.
+`s1-scene.sh`를 돌린 직후, 3-1의 ① · ②로 위치를 찾고 ③으로 새 서버를 비우고 백업을 부은 상태에서 한다. 아래 값과 출력은 `s1-scene.sh`를 한 번 더 돌린 5회차에 실제로 친 것이다(백업 위치 49942, 사고 135965 ~ 438803, 지운 주문 10221건, 사고 뒤 주문 179건). 자기 값으로 바꿔 친다.
 
 ① 새 서버에 사고 **직전까지만** 이어 붙인다(3-1 ④의 첫 명령만).
 
 ```bash
 docker exec -e MYSQL_PWD=bk backup-lab-db sh -c 'mysqlbinlog \
-  --start-position=49500 --stop-position=136770 \
+  --start-position=49942 --stop-position=135965 \
   /var/lib/mysql/binlog.000003 | mysql -h restore -uroot'
 ```
 
-② 옮길 범위를 본다. 위 출력의 "새 서버: 사고 직전 상태 주문 id 1 ~ 10222"와 맞춘다.
+② 옮길 범위를 본다.
 
 ```bash
 docker exec -e MYSQL_PWD=bk backup-lab-restore mysql -uroot -N \
   -e "SELECT MIN(id), MAX(id) FROM shop.orders"
+```
+
+```text
+1	10221
 ```
 
 ③ 그 범위만 뜬다. `/backup`은 두 컨테이너가 함께 쓰는 볼륨이다. `DROP TABLE` 줄이 0인지 본다.
@@ -413,20 +437,31 @@ docker exec -e MYSQL_PWD=bk backup-lab-restore mysql -uroot -N \
 ```bash
 docker exec -e MYSQL_PWD=bk backup-lab-restore sh -c 'mysqldump -uroot \
   --set-gtid-purged=OFF --no-create-info --insert-ignore \
-  --where="id <= 10222" shop orders > /backup/move.sql'
+  --where="id <= 10221" shop orders > /backup/move.sql'
 docker exec backup-lab-db grep -c '^DROP TABLE' /backup/move.sql
 ```
 
-④ 운영 DB에 붓고 센다. 위 출력의 "운영 DB 주문 10400건"과 맞춘다.
+```text
+0
+```
+
+④ 운영 DB에서 붓기 전후로 센다.
 
 ```bash
+docker exec -e MYSQL_PWD=bk backup-lab-db mysql -uroot -N \
+  -e "SELECT COUNT(*) FROM shop.orders"
 docker exec -e MYSQL_PWD=bk backup-lab-db \
   sh -c 'mysql -uroot shop < /backup/move.sql'
 docker exec -e MYSQL_PWD=bk backup-lab-db mysql -uroot -N \
   -e "SELECT COUNT(*) FROM shop.orders"
 ```
 
-`--no-create-info`를 빼고 떠 보면(③에서 그 옵션만 지우고) `grep -c '^DROP TABLE'`이 1이 된다. 그 파일은 운영 DB에 붓지 않는다.
+```text
+179
+10400
+```
+
+사고 뒤 주문 179건 + 옮긴 10221건 = 10400건, 정답과 같다. ③에서 `--no-create-info`만 지우고 뜬 파일은 `grep -c '^DROP TABLE'`이 `1`이었다. 그 파일은 운영 DB에 붓지 않는다.
 
 ## 5. binlog 보관
 
@@ -434,7 +469,7 @@ docker exec -e MYSQL_PWD=bk backup-lab-db mysql -uroot -N \
 bash docs/notes/backup/lab/s5-binlog.sh
 ```
 
-4회차 출력 (1회차는 (라)가 없던 판이라, 세 번은 2 ~ 4회차)
+7회차 출력. "운영 DB 는 …건"을 계산식에서 실제 `COUNT(*)`로 고친 뒤 5 ~ 7회차를 돌렸다(세 번 모두 10300건, 고치기 전 2 ~ 4회차와 같은 모양)
 
 ```text
 == (가) 8.0 기본값
@@ -462,8 +497,8 @@ mysqlbinlog: File '/var/lib/mysql/binlog.000002' not found (OS errno 2 - No
 ERROR: Could not open log file
   mysqlbinlog 종료 코드 1
   백업에 적힌 GTID  = …:1-24
-  gtid_purged   = …5a:1-314
-  gtid_executed = …5a:1-459
+  gtid_purged   = …60:1-314
+  gtid_executed = …60:1-459
 
 == (라) 그래도 남은 binlog 만 새 서버에 이어 붙이면
   mysql 종료 코드 0
