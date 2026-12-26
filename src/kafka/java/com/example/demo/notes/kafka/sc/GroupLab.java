@@ -100,7 +100,23 @@ public final class GroupLab {
             case 2 -> b.term();
             default -> b.kill();
         }
-        Box.sleep(v == 3 ? 60_000 : 20_000);
+        String joined = "";
+        if (c != null) {
+            // C 가 뜨는 데 걸리는 시간은 맥의 부하에 따라 수 초 ~ 20초를 넘는다. 파티션을 받을 때까지 본다
+            long until3 = System.currentTimeMillis() + 90_000;
+            while (System.currentTimeMillis() < until3 && !lastAssignNonEmpty(c)) {
+                Box.sleep(200);
+            }
+            Proc cc = c;
+            joined = cc.events().stream()
+                    .filter(e -> e.kind().equals("assign") && !e.extra().equals("[]"))
+                    .findFirst()
+                    .map(e -> String.format(" (C 가 파티션을 받은 때 +%.1f초)", (e.epoch() - ev) / 1000.0))
+                    .orElse(" (C 가 파티션을 못 받음)");
+            Box.sleep(10_000);
+        } else {
+            Box.sleep(v == 3 ? 60_000 : 20_000);
+        }
         long sent = f.stop();
         // 남은 것을 다 처리할 때까지
         long until2 = System.currentTimeMillis() + 60_000;
@@ -142,14 +158,15 @@ public final class GroupLab {
                 .sum();
         long missing = sent - counts.size();
         System.out.printf(
-                "  %d회: 그룹 전체가 멈춘 가장 긴 틈 %.1f초 · 1초 넘게 멈춘 파티션 %s%n" + "       보냄 %s · 처리 %s · 중복 %s · 빠짐 %s%n",
+                "  %d회: 그룹 전체가 멈춘 가장 긴 틈 %.1f초 · 1초 넘게 멈춘 파티션 %s%n" + "       보냄 %s · 처리 %s · 중복 %s · 빠짐 %s%s%n",
                 rep,
                 whole / 1000.0,
                 stalled.isEmpty() ? "없음" : stalled + "초",
                 Lab.n(sent),
                 Lab.n(counts.values().stream().mapToLong(Integer::longValue).sum()),
                 Lab.n(dups),
-                Lab.n(missing));
+                Lab.n(missing),
+                joined);
         if (rep == 1) {
             List<String> tl = new ArrayList<>();
             for (Proc p : all) {
@@ -160,7 +177,7 @@ public final class GroupLab {
                             && e.epoch() >= ev - 1000
                             && e.epoch() < stopAt) {
                         tl.add(String.format(
-                                "%012d       %+7.1f초  %s %-6s %s",
+                                "%013d       %+7.1f초  %s %-6s %s",
                                 e.epoch(),
                                 (e.epoch() - ev) / 1000.0,
                                 p.name.substring(p.name.length() - 1),
@@ -169,7 +186,7 @@ public final class GroupLab {
                     }
                 }
             }
-            tl.stream().sorted().forEach(l -> System.out.println(l.substring(12)));
+            tl.stream().sorted().forEach(l -> System.out.println(l.substring(13)));
         }
     }
 
