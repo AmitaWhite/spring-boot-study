@@ -23,7 +23,7 @@ book-practice/  책을 따라 직접 쓰는 별도 Gradle 프로젝트
 
 | 주제                                                                                                                                            | 문서                                                                            |
 | ----------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| **기초 개념** — 컴퓨터 구조 · OS · JVM · 네트워크 · DB · 동시성 · 웹(서블릿) · 예외 · 파일과 디스크 · 컨테이너 · 보안 · 어노테이션 · 용어집 (다른 노트의 선수 지식) | [README](docs/notes/basics/README.md) · [용어집](docs/notes/basics/glossary.md) |
+| **기초 개념** — 컴퓨터 구조 · OS · JVM · 네트워크 · DB · 동시성 · 웹(서블릿) · 예외 · 파일과 디스크 · 컨테이너 · 보안 · 어노테이션 · 확장 · 용어집 (다른 노트의 선수 지식) | [README](docs/notes/basics/README.md) · [용어집](docs/notes/basics/glossary.md) |
 
 **요청 처리** — 요청 하나가 서버를 지나가는 길: 스레드 · 외부 호출 · 측정 · 관측
 
@@ -37,6 +37,7 @@ book-practice/  책을 따라 직접 쓰는 별도 Gradle 프로젝트
 | └ 실무: 내 어노테이션이 안 먹을 때 — 애스펙트가 빈인가 · 조용한 포인트컷 오타 · 자기 호출과 `final` · `@Retention` · 인터페이스 · 합성 · 인터셉터 | [concept](docs/notes/annotation-aop/concept.md) · [runbook](docs/notes/annotation-aop/runbook.md) · [visual](docs/notes/annotation-aop/visual.html) |
 | 스레드 모델 — Tomcat 풀 · acceptCount · nginx · WebFlux · 가상 스레드 · C10K                                          | [concept](docs/notes/thread-model/concept.md) · [runbook](docs/notes/thread-model/runbook.md) · [visual](docs/notes/thread-model/visual.html)                      |
 | └ 심화: Java 메모리 모델 — 쓰고 나서 읽기 · JIT가 바꾸는 순서 · volatile과 happens-before · 안전한 공개 (JCStress)    | [concept](docs/notes/jmm/concept.md) · [runbook](docs/notes/jmm/runbook.md) · [visual](docs/notes/jmm/visual.html)                                                 |
+| └ 실무: 리버스 프록시 앞에서 — 502 · 504 · 499 · 진짜 클라이언트 IP · POST 재시도 · keepalive · 413 · reload · Caddy 기본값 | [concept](docs/notes/reverse-proxy/concept.md) · [runbook](docs/notes/reverse-proxy/runbook.md) · [visual](docs/notes/reverse-proxy/visual.html) |
 | 외부 호출과 장애 전파 — 타임아웃 · 커넥션 풀 · 재시도 · 서킷 브레이커                                                 | [concept](docs/notes/resilience/concept.md) · [runbook](docs/notes/resilience/runbook.md) · [visual](docs/notes/resilience/visual.html)                            |
 | └ 심화: TCP 연결이 느릴 때 — 작은 쓰기 두 번 = 40ms · TIME_WAIT과 포트 고갈 · accept 대기열과 SYN 재전송 (Linux)      | [concept](docs/notes/tcp/concept.md) · [runbook](docs/notes/tcp/runbook.md) · [visual](docs/notes/tcp/visual.html)                                                 |
 | 측정을 믿을 수 있나 — 백분위수 · 조정된 누락 · 이용률의 벽 · 헤지 요청                                                | [concept](docs/notes/latency/concept.md) · [runbook](docs/notes/latency/runbook.md) · [visual](docs/notes/latency/visual.html)                                     |
