@@ -89,7 +89,7 @@
 | `ContainerDemo.java`     | 컨테이너 안에서 로그 쓰기 · HTTP 서버와 호출 · 종료 신호 기다리기                           | docker 명령으로 돌린다 (10 문서)                                                                       |
 | `SecurityDemo.java`      | SQL 주입 · 솔트와 느린 해시 · `toString`으로 새는 비밀값                            | `-Pmain=com.example.demo.notes.basics.SecurityDemo -Pargs=2` (2 ~ 4 그 절, 11 문서)               |
 | `AnnotationDemo.java`    | 붙이기만 한 어노테이션 · 보존 정책 · `@Target` · 동적 프록시 · `@Inherited` · `@Repeatable` | `-Pmain=com.example.demo.notes.basics.AnnotationDemo -Pargs=3` (1 ~ 6 그 절만, 12 문서)                |
-| `ScaleDemo.java` | 앱 두 대 앞의 nginx · 큐 대 동기 · 큐와 로그 · `hash % N` 대 일관 해싱 · RAID 패리티 | `-Pmain=com.example.demo.notes.basics.ScaleDemo -Pargs=4` (2 · 4 · 6 · 7 그 절만, 2는 docker, 13 문서) |
+| `ScaleDemo.java` | 앱 두 대 앞의 nginx · 큐 대 동기 · 큐와 로그 · `hash % N` 대 일관 해싱 · RAID 패리티 | `-Pmain=com.example.demo.notes.basics.ScaleDemo -Pargs=4` (3 · 4 · 6 · 7 그 절만, 3은 docker(nginx), 5절은 docker 명령만, 13 문서) |
 
 `Unable to locate a Java Runtime`이 나오면 Gradle을 띄울 JDK를 지정한다(fish · zsh 공통).
 

@@ -18,6 +18,7 @@ Spring 앱을 띄우지 않는 순수 자바라 앱(`bootRun`)에 영향이 없�
 | `ContainerDemo`                 | 컨테이너 안에서 `log` · `serve` · `call` · `wait` (모두 docker로)                                             | 10 1 ~ 3절     |
 | `SecurityDemo`                  | SQL 주입 · 로그 주입 · 솔트와 느린 해시 · 인코딩 · 암호화 · 해시 · `toString`과 예외 메시지로 새는 비밀값                            | 11 2 ~ 4절     |
 | `AnnotationDemo`                | 붙이기만 한 어노테이션 · 보존 정책 · `@Target` · `getAnnotation`의 동적 프록시 · `@Inherited` · `@Repeatable` | 12 1 ~ 6절     |
+| `ScaleDemo`                     | 앱 두 대 앞의 nginx(3절은 docker) · 큐 대 동기 · 큐와 로그 · `hash % N` 대 일관 해싱 · RAID 패리티                | 13 3 · 4 · 6 · 7절 |
 | `session/SessionOverrideAnswer` | 07 8절 연습(`src/practice/.../session`)의 정답지                                                              | 07 8절         |
 
 경쟁 조건 데모(`RaceConditionDemo`)는 스레드 모델 노트와 같이 쓰려고 `notes/threads/basics/`에 있다.
