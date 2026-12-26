@@ -63,7 +63,7 @@ mysqlbinlog  Ver 8.0.46 for Linux on x86_64 (MySQL Community Server - GPL)
 bash docs/notes/backup/lab/s1-scene.sh
 ```
 
-4회차 출력 (표 몇 개만 뜰 때 나오는 GTID 경고 한 줄은 뺐다. concept 3-1)
+4회차 출력. 표 몇 개만 뜨면 `mysqldump`가 GTID 경고 한 줄을 낸다("GTID 집합은 뺀 표의 트랜잭션까지 포함한다"는 뜻). 되살린 서버를 레플리카로 쓸 게 아니면 신경 쓰지 않아도 돼서 출력에서 뺐다.
 
 ```text
 [17:40:17.844] 운영 DB를 새로 띄운다
@@ -86,7 +86,7 @@ SET @@GLOBAL.GTID_PURGED=/*!80000 '+'*/ 'fc2836da-0107-11f2-946c-32c90203ed7
 
 `FLUSH BINARY LOGS`로 처음 데이터 뒤에 binlog를 새 파일(`binlog.000003`)로 넘겼다. 자정에 파일이 넘어간 것처럼, 이 파일의 앞부분에는 백업에 이미 든 트랜잭션이 있다(3-4 (라) · (바)가 이것을 쓴다).
 
-회차마다 다른 값 (4회. 1 ~ 3회차는 로그 글자가 "백업(새벽 3시 역할)" · "사고(오후 2시 50분 역할)"로 길었고, 80칸에 맞추려 줄인 뒤 4회차를 돌렸다. 하는 일은 같다)
+회차마다 다른 값 (4회. 1 ~ 3회차는 로그 글자만 더 길었다)
 
 | 회차 | 백업 위치 | 백업 직후 운영 | 지운 주문 | 사고 뒤 주문 |
 | --- | --- | --- | --- | --- |
@@ -103,7 +103,7 @@ SET @@GLOBAL.GTID_PURGED=/*!80000 '+'*/ 'fc2836da-0107-11f2-946c-32c90203ed7
 bash docs/notes/backup/lab/s2-consistency.sh
 ```
 
-4회차 출력 (1 ~ 3회차는 첫 줄이 길어, 80칸에 맞게 줄인 뒤 4회차를 돌렸다. 하는 일은 같다)
+4회차 출력 (1 ~ 3회차는 첫 줄 글자만 더 길었다)
 
 ```text
 주문 · 상품 각 1000000건, 쓰기 부하를 켠 채로 덤프 세 가지
@@ -132,7 +132,7 @@ bash docs/notes/backup/lab/s2-consistency.sh
 ```
 
 - "쓰기가 가장 오래 멈춘 시간"은 덤프 동안 들어온 주문들의 `created_at` 사이 간격 중 가장 큰 값이다. 막힌 `INSERT`는 막히기 전 시각이 찍히므로, 다음 주문과의 간격이 막힌 시간이다.
-- 처음 판의 쓰기 부하는 1213을 받으면 그 자리에서 끝났다. 그래서 (가)에서 쓰기 부하가 죽고, (나) · (다)의 "그동안 들어온 주문"이 0건으로 찍혔다. 그것을 보고 데드락을 따로 재는 2-2를 만들었다.
+- 처음 판의 쓰기 부하는 1213을 받으면 그 자리에서 끝났다. 그래서 데드락을 따로 재는 2-2를 만들었다.
 
 회차마다 다른 값 (4회)
 
@@ -143,7 +143,7 @@ bash docs/notes/backup/lab/s2-consistency.sh
 | 3 | 1.499초 · 1.31초 · 0건 | 1.304초 · 0.04초 · 50건 | 1.300초 · 0.13초 · 0건 |
 | 4 | 1.416초 · 1.25초 · 0건 | 1.254초 · 0.1초 · 49건 | 1.248초 · 0.23초 · 0건 |
 
-(가)의 1213이 이 실험에서는 0건이다. 이 실험의 쓰기 부하(`writer`)는 1213을 받으면 적고 넘어가도록 핸들러와 멈춤 깃발을 넣은 것인데, 이 판으로는 기본값 덤프를 몇 번을 떠도(모두 61번) 데드락이 없었다. 핸들러가 없는 같은 쓰기(`writer_plain`)로만 재현된다(아래 2-2). 이유는 확인하지 못했다(concept "확인하지 못한 것").
+(가)의 1213이 이 실험에서는 0건이다. 이 실험의 쓰기 부하(`writer`)는 1213을 받으면 적고 넘어가도록 핸들러와 멈춤 깃발을 넣은 것인데, 이 판으로는 기본값 덤프를 몇 번을 떠도(모두 61번) 데드락이 없었다. 핸들러가 없는 같은 쓰기(`writer_plain`)로만 재현된다(아래 2-2). 락을 잡는 순서는 같아 보이는데 왜 다른지는 확인하지 못했다(concept "확인하지 못한 것"). 다음에 볼 곳: `performance_schema.metadata_locks`로 덤프 순간 두 연결이 쥔 락을 찍어 비교하기.
 
 ### 2-2. 기본값 덤프와 데드락
 
@@ -255,7 +255,7 @@ bash docs/notes/backup/lab/s3-pitr.sh
 | 3 | 10,079건 | 133471 ~ 436195 · 302,724 | 5건 | 10,206 / 10,217 (11건) |
 | 4 | 10,082건 | 136770 ~ 439637 · 302,867 | 5건 | 10,206 / 10,222 (16건) |
 
-(바)는 4회 모두 `ERROR 1062 … Duplicate entry '10001'`, 종료 코드 1, 주문은 (가)와 같은 수.
+(바)는 4회 모두 `ERROR 1062 … Duplicate entry '10001'`, 종료 코드 1, 주문은 (가)와 같은 수. GTID를 떼면 "이미 한 트랜잭션은 건너뛴다"는 안전장치가 사라져, 백업에 이미 든 주문 10001을 다시 넣다가 멈춘다. `mysql`은 첫 오류에서 멈추므로 뒤의 쓰기도 하나도 안 들어갔다. GTID를 끈 서버라면 시작 위치를 틀리는 순간 이렇게 된다.
 
 ### 3-1. 손으로 해 보기 (할 수 있다 1 · 2)
 
@@ -387,7 +387,46 @@ bash docs/notes/backup/lab/s4-move.sh
   order_items 10400건 — DELETE 는 orders 만 지웠다
 ```
 
-3회 모두 "정답에 있는데 없는 주문 0건". 상태가 다른 주문은 4회 모두 5건이었다. `INSERT  IGNORE`의 공백 두 칸은 `mysqldump`가 찍은 그대로다.
+4회 모두 "정답에 있는데 없는 주문 0건", 상태가 다른 주문 5건이었다. `INSERT  IGNORE`의 공백 두 칸은 `mysqldump`가 찍은 그대로다.
+
+### 4-1. 손으로 해 보기 (할 수 있다 4)
+
+`s1-scene.sh`를 돌린 직후, 3-1의 ①로 위치를 찾고 ③으로 새 서버를 비우고 백업을 부은 상태에서 한다. 위치 · id는 4회차 값이니 자기 값으로 바꿔 친다. 맞춰 볼 값은 위 출력의 같은 줄이다.
+
+① 새 서버에 사고 **직전까지만** 이어 붙인다(3-1 ④의 첫 명령만).
+
+```bash
+docker exec -e MYSQL_PWD=bk backup-lab-db sh -c 'mysqlbinlog \
+  --start-position=49500 --stop-position=136770 \
+  /var/lib/mysql/binlog.000003 | mysql -h restore -uroot'
+```
+
+② 옮길 범위를 본다. 위 출력의 "새 서버: 사고 직전 상태 주문 id 1 ~ 10222"와 맞춘다.
+
+```bash
+docker exec -e MYSQL_PWD=bk backup-lab-restore mysql -uroot -N \
+  -e "SELECT MIN(id), MAX(id) FROM shop.orders"
+```
+
+③ 그 범위만 뜬다. `/backup`은 두 컨테이너가 함께 쓰는 볼륨이다. `DROP TABLE` 줄이 0인지 본다.
+
+```bash
+docker exec -e MYSQL_PWD=bk backup-lab-restore sh -c 'mysqldump -uroot \
+  --set-gtid-purged=OFF --no-create-info --insert-ignore \
+  --where="id <= 10222" shop orders > /backup/move.sql'
+docker exec backup-lab-db grep -c '^DROP TABLE' /backup/move.sql
+```
+
+④ 운영 DB에 붓고 센다. 위 출력의 "운영 DB 주문 10400건"과 맞춘다.
+
+```bash
+docker exec -e MYSQL_PWD=bk backup-lab-db \
+  sh -c 'mysql -uroot shop < /backup/move.sql'
+docker exec -e MYSQL_PWD=bk backup-lab-db mysql -uroot -N \
+  -e "SELECT COUNT(*) FROM shop.orders"
+```
+
+`--no-create-info`를 빼고 떠 보면(③에서 그 옵션만 지우고) `grep -c '^DROP TABLE'`이 1이 된다. 그 파일은 운영 DB에 붓지 않는다.
 
 ## 5. binlog 보관
 
@@ -395,7 +434,7 @@ bash docs/notes/backup/lab/s4-move.sh
 bash docs/notes/backup/lab/s5-binlog.sh
 ```
 
-4회차 출력 (1회차는 스크립트를 고치기 전 판이라 (라)가 없다. 세 번은 2 ~ 4회차)
+4회차 출력 (1회차는 (라)가 없던 판이라, 세 번은 2 ~ 4회차)
 
 ```text
 == (가) 8.0 기본값
@@ -434,13 +473,15 @@ ERROR: Could not open log file
 
 `PURGE BINARY LOGS TO 'binlog.000004'`는 그 파일 **앞의** 것을 지운다. 3회 모두 같은 모양이었다(GTID 번호와 바이트 수만 다르다).
 
+**GTID로 끊긴 것을 알아보는 법** — (다)의 세 줄을 읽는다. 원본의 `gtid_purged`(binlog에서 이미 지워진 GTID)에 **백업에 적힌 GTID 집합에 없는 번호**가 들어 있으면 이어 붙일 binlog가 끊긴 것이다. 여기서는 백업이 `1-24`, `gtid_purged`가 `1-314`라 25 ~ 314번이 백업에도 남은 binlog에도 없다. GTID가 없으면 `SHOW BINARY LOGS`에 백업의 `MASTER_LOG_FILE`이 아직 있는지 본다.
+
 ## 6. 잘린 백업
 
 ```bash
 bash docs/notes/backup/lab/s6-broken.sh
 ```
 
-2회차 출력 (1회차는 (가)의 오류 줄과 종료 코드 줄의 순서가 뒤바뀌어 찍혀, 오류를 파일로 받아 찍게 고친 뒤 2 · 3회차를 돌렸다. 1회차의 값은 표에 넣었다)
+2회차 출력 (1회차는 (가)의 줄 순서만 달랐다. 값은 표에 넣었다)
 
 ```text
 주문 · 주문 상품 각 1000000건(덤프 약 66MB). /small 은 8MB 짜리 디스크다

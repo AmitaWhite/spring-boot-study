@@ -882,7 +882,7 @@ Spring Security가 요청을 막고 들여보내는 방법.
 | binlog 위치 (binlog position) | binlog 파일 이름 + 그 안의 바이트 위치. 백업은 `--source-data`로 뜬 순간의 위치를 남기고, `mysqlbinlog --start-position` · `--stop-position`이 이것을 쓴다 | [백업 3-1](../backup/concept.md#3-1-백업-파일에-적힌-어디서부터) |
 | `mysqlbinlog` | binlog를 글자(SQL)로 푸는 도구. `--base64-output=decode-rows -v`로 행 이벤트를 읽고, 출력을 `mysql`에 넘겨 다시 실행한다 | [백업 3-2](../backup/concept.md#3-2-사고-이벤트-찾기) |
 | before image · after image | ROW 형식 binlog에 남는, 바뀌기 전 · 뒤의 행 값. `binlog_row_image=FULL`(기본)이면 모든 열이 남는다 | [백업 3-2](../backup/concept.md#3-2-사고-이벤트-찾기) |
-| flashback | binlog의 before image로 `DELETE`를 `INSERT`로 뒤집어 지운 행을 되돌리는 방식(MariaDB `mysqlbinlog --flashback` 등) | [백업 4](../backup/concept.md#4-어디에-되살리나--새-서버에서-필요한-행만) |
+| flashback | binlog의 before image로 `DELETE`를 `INSERT`로 뒤집어 지운 행을 되돌리는 방식(MariaDB `mysqlbinlog --flashback` 등) | [백업 3-2](../backup/concept.md#3-2-사고-이벤트-찾기) |
 | `binlog_expire_logs_seconds` | binlog 파일을 저절로 지우기까지의 보관 시간. 8.0 기본 30일. 백업 위치부터의 binlog가 지워지면 시점 복구가 끊긴다 | [백업 5](../backup/concept.md#5-binlog가-없으면--보관-기간) |
 | 복원 연습 (restore drill) | 백업을 새 서버에 실제로 되살려 보는 일. 백업 파일이 온전한지와 걸리는 시간을 이것으로만 안다 | [백업 6-2](../backup/concept.md#6-2-복원-연습과-두-가지-목표--rpo--rto) |
 | RPO · RTO | 사고 때 잃어도 되는 데이터의 양(시간으로, Recovery Point Objective)과, 다시 쓸 수 있게 되기까지 걸려도 되는 시간(Recovery Time Objective) | [백업 6-2](../backup/concept.md#6-2-복원-연습과-두-가지-목표--rpo--rto) |
