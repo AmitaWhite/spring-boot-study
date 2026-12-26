@@ -462,8 +462,8 @@ RDS는 자동 백업과 5분마다 올리는 트랜잭션 로그로 시점 복�
 2. **쓰기를 멈출지 정한다.** 멈추면 3-3의 "사고 뒤 쓰기가 사고를 보고 한 일"이 더 쌓이지 않는다. 대신 서비스가 선다. 정하는 사람은 따로 있다.
 3. **binlog를 지킨다.** `SHOW BINARY LOGS`로 백업 위치부터 지금까지 파일이 다 있는지 본다. 서버 밖으로 복사하는 방법은 `mysqlbinlog --read-from-remote-server --raw`(+ `--stop-never`로 계속 받기, [문서](https://dev.mysql.com/doc/refman/8.0/en/mysqlbinlog-backup.html)). 보관 기간을 늘리는 것은 서버 설정이라 DB 운영 담당에게 부탁한다.
 4. **새 서버를 일찍 띄운다.** 백업 붓기가 가장 오래 걸린다(2-3). 사고를 찾는 동안 백업을 먼저 붓기 시작한다. 마지막 온전한 백업인지 끝 줄을 본다(6-1).
-5. **사고 이벤트를 찾는다.** 대략의 시각으로 binlog를 좁히고 `mysqlbinlog --base64-output=decode-rows -v`로 시작 위치 · 끝 위치 · GTID를 적는다(3-2). `--start-datetime` · `--stop-datetime`과 출력의 시각은 **`mysqlbinlog`를 돌리는 기계의 지역 시간**이다([문서](https://dev.mysql.com/doc/refman/8.0/en/mysqlbinlog.html#option_mysqlbinlog_start-datetime)). 서버는 UTC, 내 노트북은 한국 시간이면 9시간 어긋난다.
-6. **사고 직전 위치까지 이어 붙이고 확인한다.** 지워진 행 수(binlog의 `### DELETE` 줄 수)와 되살린 행 수를 맞춘다. 외래 키 `ON DELETE CASCADE`로 같이 지워진 자식 행은 binlog에 남지 않는다([문서](https://dev.mysql.com/doc/refman/8.0/en/innodb-and-mysql-replication.html)). 자식 표도 새 서버에서 함께 확인한다.
+5. **사고 이벤트를 찾는다.** 대략의 시각으로 binlog를 좁히고 `mysqlbinlog --base64-output=decode-rows -v`로 시작 위치 · 끝 위치 · GTID를 적는다(3-2). `--start-datetime` · `--stop-datetime`과 출력의 시각은 **`mysqlbinlog`를 돌리는 기계의 지역 시간**이다([문서](https://dev.mysql.com/doc/refman/8.0/en/mysqlbinlog.html#option_mysqlbinlog_start-datetime)). 옵션과 출력은 같은 시간대라 서로는 맞지만, UTC로 찍힌 앱 로그 · 알림의 시각을 한국 시간 기계에 그대로 넣으면 9시간 어긋난다.
+6. **사고 직전 위치까지 이어 붙이고 확인한다.** 지워진 행 수(binlog의 `### DELETE` 줄 수)와 되살린 행 수를 맞춘다. 외래 키 `ON DELETE CASCADE`로 같이 지워진 자식 행은 binlog에 남지 않는다([문서](https://dev.mysql.com/doc/refman/8.0/en/innodb-and-mysql-replication.html), 재지 않음). 자식 표도 새 서버에서 함께 확인한다.
 7. **필요한 행만 옮긴다**(4절). 옮긴 뒤 운영 DB에서 행 수를 다시 센다. `--insert-ignore`는 겹치는 id를 **조용히** 건너뛰니, 기대한 수가 들어갔는지 수로 확인한다.
 8. **사고 시각 이후를 맞춘다.** 0행이 된 `UPDATE` 같은, binlog에 없는 일을 앱 기록과 맞춰 본다(3-3).
 9. **정리한다.** 새 서버 · 덤프 · binlog 사본에도 운영 데이터(개인정보)가 있다. 끝나면 지운다. 클라우드에서 띄운 새 인스턴스는 켜 둔 만큼 돈이 든다.
