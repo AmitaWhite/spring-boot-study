@@ -57,6 +57,7 @@ book-practice/  책을 따라 직접 쓰는 별도 Gradle 프로젝트
 | └ 실무: 같은 객체란 — `equals` · `hashCode` 약속 · Lombok이 심는 코드 · `callSuper` · 엔티티의 순환 · 프록시 · 저장 뒤 해시 · `@Data` | [concept](docs/notes/same-object/concept.md) · [runbook](docs/notes/same-object/runbook.md) · [visual](docs/notes/same-object/visual.html) |
 | 두 번 쓰기와 중복 — 아웃박스 · 멱등 키 · 낙관적 락                                                 | [concept](docs/notes/dual-write/concept.md) · [runbook](docs/notes/dual-write/runbook.md) · [visual](docs/notes/dual-write/visual.html)                |
 | 복제 지연 — readOnly 라우팅 · 옛 값 곡선 · GTID 대기 · 세미 동기                                   | [concept](docs/notes/replication/concept.md) · [runbook](docs/notes/replication/runbook.md) · [visual](docs/notes/replication/visual.html)             |
+| 백업과 시점 복구 — 쓰는 중에 뜨는 덤프 · 사고 이벤트 찾기 · binlog 이어 붙이기 · 새 서버에서 옮기기 · 잘린 백업 | [concept](docs/notes/backup/concept.md) · [runbook](docs/notes/backup/runbook.md) |
 | 캐시 — `@Cacheable` 함정 · 키 · 직렬화 · 지우는 순서 · 스탬피드 · Redis 장애 · 교체 정책           | [concept](docs/notes/cache/concept.md) · [runbook](docs/notes/cache/runbook.md) · [visual](docs/notes/cache/visual.html)                               |
 | └ 심화: SIEVE — LRU보다 단순한 교체 알고리즘 · 약한 곳 · 여러 스레드                               | [concept](docs/notes/sieve/concept.md) · [runbook](docs/notes/sieve/runbook.md) · [visual](docs/notes/sieve/visual.html)                               |
 
