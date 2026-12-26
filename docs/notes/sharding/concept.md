@@ -1,6 +1,6 @@
 # 샤딩 — 한 DB에 안 들어갈 때
 
-> **기본 노트** — 데이터 정합성 줄기, [복제 지연](../replication/concept.md) 다음. 복제는 **같은** 데이터를 여러 서버에 두고, 샤딩(sharding)은 **다른** 데이터를 여러 서버에 나눠 둔다. 개념 지도는 [기초 13(서버가 한 대가 아닐 때) 6절](../basics/13-scale.md#6-나누기--분할--파티셔닝--샤딩)에 있다. 이 노트는 칸마다 "무엇이 깨지나"를 손으로 본다.
+> **기본 노트** — 데이터 정합성 줄기, [복제 지연](../replication/concept.md) 다음. 복제는 **같은** 데이터를 여러 서버에 두고, 샤딩(sharding)은 **다른** 데이터를 여러 서버에 나눠 둔다. 이 노트는 칸마다 "무엇이 깨지나"를 손으로 본다.
 
 설계 회의에서 "주문 표가 너무 커졌으니 샤딩하자"는 말이 나왔다. 이 노트를 끝내면 그 자리에서 다섯 가지를 물을 수 있다.
 
@@ -133,11 +133,11 @@ cd docs/notes/sharding && docker compose up -d && cd ../../..
 
 1. **못 만든다(1503).** 유니크 키(PK 포함)마다 파티션 키 칸이 들어 있어야 한다. MySQL은 파티션마다 따로 유니크를 검사하기 때문이다.([MySQL 8.0 문서](https://dev.mysql.com/doc/refman/8.0/en/partitioning-limitations-partitioning-keys-unique-keys.html)) 그래서 `id`만의 유니크는 잃는다. 앱이 만든 전역 id(6절)라면 괜찮다. 5-2의 "샤드마다 유니크"와 같은 문제가 서버 하나 안에서 먼저 보인다.
 2. **13개 전부다.** 파티션 프루닝(partition pruning, 볼 필요 없는 파티션 빼기)은 조건에 파티션 키가 **맨몸으로** 있어야 한다. `YEAR(created_at)`처럼 함수로 감싸면 어느 달인지 모른다. 범위를 `created_at >= … AND < …`로 쓰면 그 달 하나만 읽는다. `EXPLAIN`의 `partitions` 칸으로 확인한다.
-3. **0이다.** `DELETE`는 행마다 인덱스 둘(PK · `user_id`)에서 지우고 되돌리기 기록(undo)을 남긴다. 일이 행 수에 비례한다. `DROP PARTITION`은 파티션 파일을 통째로 버린다. 행 하나하나를 지우지 않는다. 시간은 흔들렸다. tmpfs라 `DELETE`도 빠르고 `DROP`도 가끔 100ms를 넘었고, 부하가 클 때는 `DROP`이 느린 회차도 있었다([런북 2절](runbook.md#2-샤딩-전에--정말-필요한가)). 무엇보다 `DROP`은 큰 `DELETE`가 만드는 긴 트랜잭션 · 복제 지연([복제 5-3](../replication/concept.md#5-3-장면-b--큰-트랜잭션-하나))을 만들지 않는다.
+3. **0이다.** `DELETE`는 행마다 인덱스 둘(PK · `user_id`)에서 지우고 되돌리기 기록(undo)을 남긴다. 일이 행 수에 비례한다. `DROP PARTITION`은 파티션 파일을 통째로 버린다. 행 하나하나를 지우지 않는다. 시간은 tmpfs · 부하 때문에 흔들렸다([런북 2절](runbook.md#2-샤딩-전에--정말-필요한가)). 무엇보다 `DROP`은 큰 `DELETE`가 만드는 긴 트랜잭션 · 복제 지연([복제 5-3](../replication/concept.md#5-3-장면-b--큰-트랜잭션-하나))을 만들지 않는다.
 
 파티셔닝이 잘 푸는 것은 **"날짜로 잘라 오래된 것을 버리는 표"**(주문 이력, 로그)다. `user_id`로 찾는 쿼리는 파티션마다 인덱스를 한 번씩 탄다(13번).
 
-운영에서는 둘을 챙긴다. 다음 달 파티션을 미리 만든다. `pmax` 없이 맞는 파티션이 없는 행을 넣으면 `INSERT`가 1526 오류로 실패한다([런북 2절](runbook.md#2-샤딩-전에--정말-필요한가)). `pmax`가 있으면 거기 쌓이고, 나중에 나누는 `REORGANIZE PARTITION`은 도는 동안 쓰기를 막는다. `DROP PARTITION`은 쓰기를 허용하는 쪽이다([MySQL 8.0 온라인 DDL 문서](https://dev.mysql.com/doc/refman/8.0/en/innodb-online-ddl-operations.html)의 파티션 표).
+운영에서는 둘을 챙긴다. 다음 달 파티션을 미리 만든다. `pmax` 없이 맞는 파티션이 없는 행을 넣으면 `INSERT`가 1526 오류로 실패한다([런북 2절](runbook.md#2-샤딩-전에--정말-필요한가)). `pmax`가 있으면 거기 쌓이고, 나중에 나누는 `REORGANIZE PARTITION`은 도는 동안 쓰기를 막는다. `DROP PARTITION`은 쓰기를 허용하는 쪽이다([MySQL 8.0 온라인 DDL 문서](https://dev.mysql.com/doc/refman/8.0/en/innodb-online-ddl-operations.html)의 파티션 표). 그래도 `ALTER`라서 메타데이터 락을 잡는다. 긴 트랜잭션이 그 표를 쥐고 있으면 기다리고, 그 뒤로 새 쿼리가 줄을 선다([DDL 노트 3절](../ddl/concept.md#3-006초짜리-alter가-서비스를-20초-세운다--메타데이터-락-대기열)).
 
 </details>
 
