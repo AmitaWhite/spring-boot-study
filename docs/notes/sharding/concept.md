@@ -400,9 +400,9 @@ cd docs/notes/sharding && docker compose up -d && cd ../../..
   새 샤드: id [3, 6, 9]
 ```
 
-- 샤드마다 1부터 센다. 두 샤드에 주문 1번이 하나씩 있다. 합치거나 옮기는 순간 부딪힌다.
+- 샤드마다 1부터 센다. 두 샤드에 주문 1번이 하나씩 있어, 합치거나 옮기면 부딪힌다.
 - `auto_increment_increment` · `auto_increment_offset`으로 띄워 세면(홀 · 짝) 겹치지 않는다. 다음 값은 `offset + N × increment` 중 지금 최댓값보다 큰 가장 작은 값이다([문서](https://dev.mysql.com/doc/refman/8.0/en/replication-options-source.html)).
-- **샤드를 늘리면 깨진다.** 셋으로 바꾸자 새 샤드가 3 · 6 · 9를 냈다. 3은 이미 샤드 0이 썼다. 처음에 increment를 크게(예: 100) 잡아 두는 수는 있지만, 샤드 수를 미리 정해야 하는 건 슬롯과 같다.
+- **샤드를 늘리면 깨진다.** 셋으로 바꾸자 새 샤드가 3 · 6 · 9를 냈다. 3은 샤드 0이, 6은 샤드 1이 이미 썼다. 처음에 increment를 크게(예: 100) 잡을 수 있지만, 샤드 수를 미리 정해야 하는 건 슬롯과 같다.
 
 </details>
 
