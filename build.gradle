@@ -1100,3 +1100,31 @@ tasks.register('sameLab', JavaExec) {
 		args project.property('args').toString().trim().split(/\s+/)
 	}
 }
+
+// ---------------------------------------------------------------------------
+// docs/notes/sharding: 샤딩 — 한 DB에 안 들어갈 때 (샤드 키 · 다시 나누기 · 샤드를 넘는 조회 · 전역 ID · Redis Cluster)
+// 새 다운로드 없음. 메인이 이미 쓰는 MySQL 드라이버만 이 소스 세트(src/shard)에 둔다. Spring 은 띄우지 않고 JDBC 로 직접 묻는다.
+// 받아 둔 mysql:8.0 · redis:7-alpine 이미지로 docs/notes/sharding/docker-compose.yml 을 먼저 띄운다
+// (shard-lab-mysql0 · 1 = 127.0.0.1:18380 · 18381, Redis 세 대는 컨테이너 네트워크 안에서만).
+// ---------------------------------------------------------------------------
+sourceSets {
+	shard // src/shard/java
+}
+
+dependencies {
+	shardRuntimeOnly 'com.mysql:mysql-connector-j'
+}
+
+//   ./gradlew -q shardLab -Pscenario=first   (first · partition · key · reshard · cross · id · redis)
+tasks.register('shardLab', JavaExec) {
+	group = 'notes'
+	description = 'docs/notes/sharding 의 실험을 실행한다 (-Pscenario=...)'
+	classpath = sourceSets.shard.runtimeClasspath
+	mainClass = 'com.example.demo.notes.shard.ShardLab'
+	javaLauncher = javaToolchains.launcherFor(java.toolchain)
+	args "--shard.scenario=${providers.gradleProperty('scenario').getOrElse('first')}"
+	// 그 밖의 설정: -Pargs='--shard.reps=1 --shard.only=page' (공백으로 여럿)
+	if (project.hasProperty('args')) {
+		args project.property('args').toString().trim().split(/\s+/)
+	}
+}

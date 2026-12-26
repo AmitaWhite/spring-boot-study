@@ -784,4 +784,4 @@ String writeWithGtid(Connection con, String sql, long v, long id)
 - [visual.html](visual.html) — 그림으로 보기
 - [`notes/replication` 코드](../../../src/main/java/com/example/demo/notes/replication/README.md)
 - 이전 노트: [두 번 쓰기와 중복](../dual-write/concept.md) · 관련: [트랜잭션 · 동시성](../transactions/concept.md) · [내구성](../durability/concept.md) · [측정을 믿을 수 있나](../latency/concept.md)
-- 다음 노트: [캐시](../cache/concept.md) — `@Cacheable` 한 줄 뒤에 숨은 기본값들
+- 다음 노트: [샤딩](../sharding/concept.md) — 같은 데이터를 여러 곳에(복제) 다음, 다른 데이터를 여러 곳에. 그다음은 [캐시](../cache/concept.md)
