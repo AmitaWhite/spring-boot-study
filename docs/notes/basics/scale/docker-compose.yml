@@ -1,6 +1,6 @@
 # 기초 13 5절 — 복제는 백업이 아니다 (문서: ../13-scale.md)
 #
-#   docker compose up -d        원본 · 레플리카 띄우기 (복제가 붙기까지 20초쯤)
+#   docker compose up -d        원본 · 레플리카 띄우기 (복제가 붙기까지 1 ~ 2분)
 #   docker compose down -v      내리고 데이터까지 지우기
 #
 # 복제 지연 노트(docs/notes/replication)의 장치와 같다. 초기화 SQL도 그 노트의

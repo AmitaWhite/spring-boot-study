@@ -29,7 +29,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  *
  *   ./gradlew -q runMain -Pmain=com.example.demo.notes.basics.ScaleDemo -Pargs=4
  *
- * 2: 앱 두 대(18356 · 18357)를 nginx(18355) 뒤에 두고 메모리 카운터 · 한 대 내리기 (nginx 컨테이너가 먼저 떠 있어야 한다)
+ * 3: 앱 두 대(18356 · 18357)를 nginx(18355) 뒤에 두고 메모리 카운터 · 한 대 내리기 (nginx 컨테이너가 먼저 떠 있어야 한다)
  * 4: 순간 요청 1,000개를 동기로 받기 vs 큐에 넣고 바로 답하기, 큐(지우며 읽기)와 로그(남기며 읽기)
  * 6: 키 100만 개를 hash % N과 일관 해싱으로 나눌 때, 서버를 하나 늘리면 옮겨지는 키의 비율
  * 7: RAID 5처럼 디스크 셋 + 패리티(XOR) — 하나 잃으면 되살리기, 둘 잃으면, 쓰기 구멍
@@ -41,15 +41,15 @@ public class ScaleDemo {
     public static void main(String[] args) throws Exception {
         String arg = args.length > 0 ? args[0] : "";
         switch (arg) {
-            case "2" -> section2();
+            case "3" -> section3();
             case "4" -> section4();
             case "6" -> section6();
             case "7" -> section7();
-            default -> System.out.println("인자: 2 · 4 · 6 · 7 (문서의 절 번호)");
+            default -> System.out.println("인자: 3 · 4 · 6 · 7 (문서의 절 번호)");
         }
     }
 
-    // ───────────────────────── 2절 ─────────────────────────
+    // ───────────────────────── 3절 ─────────────────────────
 
     static final int NGINX = 18355;
 
@@ -101,20 +101,20 @@ public class ScaleDemo {
         }
     }
 
-    static void section2() throws Exception {
+    static void section3() throws Exception {
         App a = new App("A", 18356);
         App b = new App("B", 18357);
         a.start();
         b.start();
         try {
             if (call("GET", "/hit").status() < 0) {
-                System.out.println("nginx(" + NGINX + ")에 닿지 않는다. 문서 2-3절의 docker run 을 먼저 한다.");
+                System.out.println("nginx(" + NGINX + ")에 닿지 않는다. 문서 3-2절의 docker run 을 먼저 한다.");
                 return;
             }
             a.hits.set(0);
             b.hits.set(0);
 
-            System.out.println("## 2-3 (1) nginx 를 거쳐 GET /hit 10번 — 각 서버의 메모리 카운터");
+            System.out.println("## 3-2 (1) nginx 를 거쳐 GET /hit 10번 — 각 서버의 메모리 카운터");
             StringBuilder got = new StringBuilder();
             for (int i = 1; i <= 10; i++) {
                 got.append(call("GET", "/hit").body().replace(" count=", "")).append(' ');
@@ -123,7 +123,7 @@ public class ScaleDemo {
             System.out.printf("  요청 합계 10, A 의 카운터 %d, B 의 카운터 %d%n", a.hits.get(), b.hits.get());
 
             System.out.println();
-            System.out.println("## 2-3 (2) B 를 내린다(소켓을 닫는다). 그 뒤 GET /hit 10번");
+            System.out.println("## 3-2 (2) B 를 내린다(소켓을 닫는다). 그 뒤 GET /hit 10번");
             b.stop();
             int fail = 0;
             StringBuilder who = new StringBuilder();
@@ -139,7 +139,7 @@ public class ScaleDemo {
             System.out.println("  실패(200 아님) " + fail + "개, 첫 요청 " + first + "ms");
 
             System.out.println();
-            System.out.println("## 2-3 (3) B 를 다시 올린다 — 카운터는?");
+            System.out.println("## 3-2 (3) B 를 다시 올린다 — 카운터는?");
             b.start();
             System.out.println("  B 의 카운터 " + b.hits.get() + " (메모리에 있던 값은 프로세스와 함께 사라진다)");
             System.out.println("  nginx 가 B 를 다시 쓰기까지 11초 기다린다(fail_timeout 10s)");
@@ -147,8 +147,10 @@ public class ScaleDemo {
 
             for (String method : List.of("GET", "POST")) {
                 System.out.println();
-                System.out.println("## 2-4 " + method + " /slow 두 개를 동시에 보내고, 200ms 뒤 B 를 내린다");
-                // 돌아온 B 는 nginx 가 조금씩 다시 늘려 쓴다. 번갈아 가는지 먼저 본다
+                System.out.println("## 3-3 " + method + " /slow 두 개를 동시에 보내고, 200ms 뒤 B 를 내린다");
+                // nginx(무료판)는 실패한 서버의 effective_weight 를 낮췄다가, 고를 때마다 1씩 되돌린다.
+                // 그래서 돌아온 B 는 처음 한두 번 덜 받는다(상용판의 slow_start 와는 다른 동작).
+                // 번갈아 가는지 먼저 본다
                 StringBuilder warm = new StringBuilder();
                 for (int i = 0; i < 6; i++)
                     warm.append(call("GET", "/hit").body().charAt(0)).append(' ');
@@ -196,9 +198,10 @@ public class ScaleDemo {
             InputStream in = s < 400 ? c.getInputStream() : c.getErrorStream();
             String body = in == null ? "" : new String(in.readAllBytes(), StandardCharsets.UTF_8);
             if (s >= 400) {
-                // nginx 오류 페이지에서 제목만
+                // nginx 오류 페이지에서 제목만(앞의 상태 코드는 뺀다)
                 int i = body.indexOf("<title>");
-                body = i < 0 ? "" : body.substring(i + 7, body.indexOf("</title>"));
+                String title = i < 0 ? "" : body.substring(i + 7, body.indexOf("</title>"));
+                body = "(nginx 오류 페이지: " + title.replaceFirst("^\\d+ ", "") + ")";
             }
             return new Res(s, body);
         } catch (IOException e) {
@@ -321,20 +324,44 @@ public class ScaleDemo {
         for (int i = 0; i < keys; i++) h[i] = hash("user:" + i);
 
         System.out.println("## 6-3 키 " + String.format("%,d", keys) + "개 — 서버를 늘리면 옮겨지는 키의 비율");
-        System.out.println("  방식                  4→5대   4→8대   5대일 때 키가 가장 많은 / 적은 서버");
+        System.out.println("  방식                    4→5대          4→8대   5대일 때 많은 ÷ 적은 서버");
         System.out.printf(
-                "  hash %% N              %5.1f%%   %5.1f%%   %s%n",
-                moved(h, k -> mod(k, 4), k -> mod(k, 5)),
-                moved(h, k -> mod(k, 4), k -> mod(k, 8)),
-                spread(h, k -> mod(k, 5), 5));
+                "  hash %% N        %13s  %13s   %s%n",
+                String.format("%.1f%%", moved(h, k -> mod(k, 4), k -> mod(k, 5))),
+                String.format("%.1f%%", moved(h, k -> mod(k, 4), k -> mod(k, 8))),
+                String.format("%.1f배", spread(h, k -> mod(k, 5), 5)));
+        // 일관 해싱은 점이 원 위 어디에 찍히느냐에 달렸다. 서버 이름표만 바꿔 여러 번 돌리고 범위를 본다
+        System.out.println("  일관 해싱 — 서버 이름표 " + LABELS.length + "가지로 돌린 범위(최소 ~ 최대)");
         for (int v : new int[] {1, 100}) {
-            Ring r4 = new Ring(4, v);
-            Ring r5 = new Ring(5, v);
-            Ring r8 = new Ring(8, v);
+            double[] m45 = new double[LABELS.length];
+            double[] m48 = new double[LABELS.length];
+            double[] sp = new double[LABELS.length];
+            for (int i = 0; i < LABELS.length; i++) {
+                Ring r4 = new Ring(4, v, LABELS[i]);
+                Ring r5 = new Ring(5, v, LABELS[i]);
+                Ring r8 = new Ring(8, v, LABELS[i]);
+                m45[i] = moved(h, r4::node, r5::node);
+                m48[i] = moved(h, r4::node, r8::node);
+                sp[i] = spread(h, r5::node, 5);
+            }
             System.out.printf(
-                    "  일관 해싱(점 %3d개)   %5.1f%%   %5.1f%%   %s%n",
-                    v, moved(h, r4::node, r5::node), moved(h, r4::node, r8::node), spread(h, r5::node, 5));
+                    "    점 %3d개       %13s  %13s   %s%n",
+                    v,
+                    String.format("%.1f ~ %.1f%%", min(m45), max(m45)),
+                    String.format("%.1f ~ %.1f%%", min(m48), max(m48)),
+                    String.format("%.1f ~ %.1f배", min(sp), max(sp)));
         }
+    }
+
+    /** 원 위에 찍는 점의 이름. 서버 s 의 v 번째 점. 이름표만 다르고 하는 일은 같다. */
+    static final String[] LABELS = {"server-%d#%d", "node-%d#%d", "srv%d-%d", "s%d.%d", "host-%d:%d", "app%d#%d"};
+
+    static double min(double[] a) {
+        return Arrays.stream(a).min().getAsDouble();
+    }
+
+    static double max(double[] a) {
+        return Arrays.stream(a).max().getAsDouble();
     }
 
     interface Placer {
@@ -351,21 +378,22 @@ public class ScaleDemo {
         return 100.0 * m / h.length;
     }
 
-    static String spread(long[] h, Placer p, int n) {
+    /** 키가 가장 많은 서버가 가장 적은 서버의 몇 배를 받나. */
+    static double spread(long[] h, Placer p, int n) {
         long[] c = new long[n];
         for (long k : h) c[p.node(k)]++;
         long max = Arrays.stream(c).max().getAsLong();
         long min = Arrays.stream(c).min().getAsLong();
-        return String.format("%,d / %,d (%.1f배)", max, min, (double) max / min);
+        return (double) max / min;
     }
 
     /** 서버마다 원 위의 점 v개. 키는 시계 방향으로 처음 만나는 점의 서버로 간다. */
     static final class Ring {
         final TreeMap<Long, Integer> points = new TreeMap<>();
 
-        Ring(int servers, int vnodes) throws Exception {
+        Ring(int servers, int vnodes, String label) {
             for (int s = 0; s < servers; s++) {
-                for (int v = 0; v < vnodes; v++) points.put(hash("server-" + s + "#" + v), s);
+                for (int v = 0; v < vnodes; v++) points.put(hash(String.format(label, s, v)), s);
             }
         }
 
@@ -425,14 +453,6 @@ public class ScaleDemo {
         System.out.println("  다시 켠 뒤 디스크 0이 죽었다. 디스크 1 · 2 · (옛) 패리티로 되살리면");
         byte[] wrong = xor(after[1], after[2], parity);
         System.out.printf("  되살린 디스크 0  \"%s\"  (원래 \"%s\")%n", text(wrong), text(disk[0]));
-
-        System.out.println();
-        System.out.println("## (4) 작은 쓰기 하나의 비용 — 디스크 1의 칸만 바꾸려면");
-        byte[] newParity = xor(parity, disk[1], d1new); // 옛 패리티 ^ 옛 데이터 ^ 새 데이터
-        System.out.printf(
-                "  읽기 2번(옛 데이터 · 옛 패리티) + 쓰기 2번(새 데이터 · 새 패리티)%n"
-                        + "  새 패리티 = 옛 패리티 ^ 옛 데이터 ^ 새 데이터 — 셋의 XOR 와 같나 %b%n",
-                Arrays.equals(newParity, xor(disk[0], d1new, disk[2])));
     }
 
     static byte[] bytes(String s) {
