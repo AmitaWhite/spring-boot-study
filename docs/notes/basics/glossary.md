@@ -40,6 +40,7 @@
 - [보안 필터 체인](#보안-필터-체인)
 - [JWT](#jwt)
 - [서버 여러 대 · 확장](#서버-여러-대--확장)
+- [리버스 프록시](#리버스-프록시)
 
 ## 컴퓨터 · 운영체제
 
@@ -785,7 +786,7 @@ Spring Security가 요청을 막고 들여보내는 방법.
 | 단일 장애점 (SPOF) | 그것 하나가 죽으면 서비스 전체가 멈추는 곳. 서버 한 대, 앞에 선 로드밸런서 한 대 | [13 1-1](13-scale.md#1-1-막히는-곳-넷) |
 | 상태 없는 서버 (stateless server) | 세션 · 카운터 · 파일 같은 상태를 모두 밖(DB · Redis · 공유 저장소)에 둔 서버. 어느 서버가 받아도 같은 답을 해서 옆으로 늘릴 수 있다 | [13 2-2](13-scale.md#2-2-옆으로-늘리려면-상태가-서버-밖에-있어야-한다) |
 | 로드밸런서 (load balancer) | 요청을 여러 서버에 나눠 보내고 죽은 서버를 빼는 것(실패해 본 뒤 빼는 수동, 헬스 주소를 묻는 능동). nginx 기본은 라운드로빈, 실패 1번이면 10초 뺀다 | [13 3-2](13-scale.md#3-2-실험--앱-두-대-앞에-nginx) |
-| `proxy_next_upstream` | nginx가 어떤 실패 때 같은 요청을 다음 서버로 다시 보낼지 정하는 설정. 기본 `error timeout`. 이미 넘긴 `POST`는 다시 안 보낸다(1.9.13부터) | [13 3-3](13-scale.md#3-3-일하는-도중에-한-대가-죽으면) |
+| `proxy_next_upstream` | nginx가 어떤 실패 때 같은 요청을 다음 서버로 다시 보낼지 정하는 설정. 기본 `error timeout`. 이미 넘긴 `POST`는 다시 안 보낸다(1.9.13부터) | [13 3-3](13-scale.md#3-3-일하는-도중에-한-대가-죽으면) · [실무: 리버스 프록시 6](../reverse-proxy/concept.md#6-다시-보내기--실패한-요청은-다음-서버로-가나) |
 | L4 · L7 로드밸런서 | L4는 IP · 포트만 보고 연결 단위로, L7은 HTTP 경로 · 헤더를 보고 요청 단위로 나눈다. 숫자는 OSI 모델의 층 | [13 3-1](13-scale.md#3-1-셋은-무엇이-다른가) |
 | API 게이트웨이 (API gateway) | 리버스 프록시에 API 공통 일(경로별 라우팅 · 토큰 확인 · 요청 수 제한 · 호출 기록)을 얹은 것 | [13 3-1](13-scale.md#3-1-셋은-무엇이-다른가) |
 | Pingora | Cloudflare가 공개한, 프록시를 직접 짜는 Rust 프레임워크. 설정 파일로 띄우는 서버가 아니라 코드로 쓰는 재료 | [13 3-4](13-scale.md#3-4-제품-고르기) |
@@ -801,3 +802,18 @@ Spring Security가 요청을 막고 들여보내는 방법.
 | 패리티 (parity) | 데이터 칸들의 XOR. 칸 하나가 사라지면 나머지와 XOR해 되살린다. 둘이 사라지면 못 살린다 | [13 7-2](13-scale.md#7-2-패리티는-xor이다) |
 | 재구축 · 쓰기 구멍 (rebuild · write hole) | 죽은 디스크를 갈고 남은 디스크를 다 읽어 채우는 일(그동안 하나 더 죽으면 RAID 5는 끝)과, 데이터만 쓰고 패리티를 못 고친 채 멈춰 틀린 값이 되살아나는 일 | [13 7-3](13-scale.md#7-3-실험--하나-잃으면-되살리고-둘-잃으면) |
 | CAP 정리 | 복제한 시스템은 서버 사이 네트워크가 끊기면 일관성(모두 같은 최신 값)과 가용성(끊긴 쪽도 답함) 중 하나를 포기한다는 정리 | [13 9](13-scale.md#지금은-건너뛰어도-되는-것) |
+
+## 리버스 프록시
+
+앱 앞에 선 nginx · Caddy의 기본값 — 실무 노트 [리버스 프록시 앞에서](../reverse-proxy/concept.md). 프록시가 무엇인지는 네트워크 절의 "프록시 · 리버스 프록시" 줄, 로드밸런서 · `proxy_next_upstream`은 위의 서버 여러 대 · 확장 절.
+
+| 용어 | 뜻 | 자세히 |
+| --- | --- | --- |
+| upstream (업스트림) | 프록시가 요청을 넘기는 뒤쪽 서버. nginx의 `upstream { server …; }` 블록이 그 묶음이다 | [리버스 프록시 2](../reverse-proxy/concept.md#2-실험-무대) |
+| 502 · 504 | 둘 다 "프록시가 upstream에서 제대로 못 받았다". 502는 연결 거절 · 응답 없이 끊김, 504는 기다리다 시간 초과. 어느 단계였는지는 nginx error.log 구절의 끝(`while connecting` · `while reading response header`)이 알려 준다 | [리버스 프록시 3](../reverse-proxy/concept.md#3-502와-504--프록시가-무엇을-못-받았나) |
+| 499 | nginx만 쓰는 코드. 응답 전에 손님이 먼저 연결을 끊었다. 앱은 그와 상관없이 끝까지 일한다 | [리버스 프록시 4](../reverse-proxy/concept.md#4-타임아웃-사슬--프록시가-포기한-뒤의-앱) |
+| `X-Forwarded-For` | 프록시가 "앞에서 받은 주소"를 쌓아 가는 헤더. 왼쪽이 가장 먼 쪽이고, 손님이 지어서 보낼 수 있다 | [리버스 프록시 5](../reverse-proxy/concept.md#5-진짜-클라이언트-ip--x-forwarded-for를-누가-믿나) |
+| `server.forward-headers-strategy` | Spring Boot가 `X-Forwarded-*`를 읽을지 정하는 설정. `none` · `native`(Tomcat `RemoteIpValve`) · `framework`(`ForwardedHeaderFilter`). 적지 않으면 `none`이지만 쿠버네티스 같은 클라우드 플랫폼이 감지되면 `native` | [리버스 프록시 5](../reverse-proxy/concept.md#5-진짜-클라이언트-ip--x-forwarded-for를-누가-믿나) |
+| `internal-proxies` | Tomcat `RemoteIpValve`가 "이 주소에서 온 `X-Forwarded-*`는 믿는다"고 보는 정규식. 기본값에 사설 대역(10.x · 172.16~31.x · 192.168.x)과 127.x가 다 들어 있다 | [리버스 프록시 5](../reverse-proxy/concept.md#5-진짜-클라이언트-ip--x-forwarded-for를-누가-믿나) |
+| upstream keepalive | 프록시 → 앱 연결을 요청마다 새로 맺지 않고 다시 쓰는 것. nginx 1.29.7부터 기본 | [리버스 프록시 7](../reverse-proxy/concept.md#7-프록시--앱-연결--기본값이-바뀌었다) |
+| `client_max_body_size` | nginx가 받는 요청 본문 한도(기본 1m). 넘으면 앱에 넘기지 않고 413 | [리버스 프록시 8](../reverse-proxy/concept.md#8-413--업로드-크기는-누가-막나) |
