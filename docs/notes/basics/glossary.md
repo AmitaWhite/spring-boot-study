@@ -19,6 +19,7 @@
 - [외부 호출 · 장애 전파](#외부-호출--장애-전파)
 - [지연 측정](#지연-측정)
 - [두 번 쓰기 · 중복](#두-번-쓰기--중복)
+- [Kafka](#kafka)
 - [복제 지연](#복제-지연)
 - [쓰기 경로](#쓰기-경로)
 - [배포 생명주기](#배포-생명주기)
@@ -384,6 +385,26 @@ DB와 다른 곳에 함께 쓸 때 생기는 유실 · 중복, 그리고 같은 
 | 임대 시간 (lease)                      | 찜한 주인이 이 시간 안에 끝내지 않으면 죽은 것으로 보고 다른 요청이 넘겨받게 하는 기한                                                                          | [두 번 쓰기 6-4](../dual-write/concept.md#6-4-처리-중에-죽으면--멈춘-키와-임대-시간)              |
 | 요청을 건너는 갱신 분실                | 화면을 열고(GET) 저장하는(PUT) 사이에 다른 사람이 바꾼 값을 덮어쓰는 것. 각 트랜잭션이 정상이라 `@Version`만으로는 못 잡는다                                    | [두 번 쓰기 7-3](../dual-write/concept.md#7-3-왜-사라졌나--다시-읽은-엔티티의-버전은-늘-최신이다) |
 | ETag · `If-Match` · 412 · 428          | ETag는 자원의 버전 표시. `If-Match`로 "이 버전일 때만 바꿔라"를 걸고, 안 맞으면 412. `If-Match`를 요구하면 428                                                  | [두 번 쓰기 7-4](../dual-write/concept.md#7-4-http로-하면--etag와-if-match)                       |
+
+## Kafka
+
+메시지가 사라지거나 두 번 오는 자리 — [Kafka 노트](../kafka/concept.md).
+
+| 용어 | 뜻 | 자세히 |
+| --- | --- | --- |
+| 토픽 (topic) | Kafka에서 메시지를 담는 이름 붙은 로그. 읽어도 지우지 않고 보관 기간(기본 7일)이 지나야 지운다 | [Kafka 2](../kafka/concept.md#2-kafka는-큐가-아니라-로그다) |
+| 파티션 (partition) | 토픽을 나눈 조각. 조각마다 따로 덧붙이고, 순서는 파티션 안에서만 지켜진다. 그룹 안에서 파티션 하나는 컨슈머 하나에게만 간다 | [Kafka 7-1](../kafka/concept.md#7-1-순서는-파티션-안에서만) |
+| 오프셋 (Kafka) | 파티션 안에서 메시지의 번호. 0부터 1씩 는다. 시간대의 [오프셋](#날짜--시간)과는 다른 말이다 | [Kafka 2](../kafka/concept.md#2-kafka는-큐가-아니라-로그다) |
+| 컨슈머 그룹 (consumer group) | 같은 `group.id`를 쓰는 컨슈머 묶음. 그룹마다 "어디까지 읽었나"를 따로 든다. 그래서 다른 그룹은 같은 메시지를 또 읽는다 | [Kafka 2](../kafka/concept.md#2-kafka는-큐가-아니라-로그다) |
+| 오프셋 커밋 | 그룹이 "이 파티션은 N 앞까지 처리했다"를 브로커에 적는 것. 처리보다 앞이면 죽을 때 잃고, 뒤면 두 번 받는다. Spring Kafka 기본은 묶음을 다 처리한 뒤 | [Kafka 5](../kafka/concept.md#5-받는-쪽--오프셋을-언제-커밋하나) |
+| 랙 (consumer lag) | 파티션 끝과 그룹의 커밋 위치의 차. 아직 처리하지 않은 메시지 수다. `kafka-consumer-groups --describe`의 LAG 칸 | [Kafka 8](../kafka/concept.md#8-컨슈머-랙--밀리고-있는지-보는-법) |
+| `acks` | 프로듀서가 "성공"으로 치는 때. `0`은 답 없이, `1`은 리더가 쓰면, `all`은 ISR이 모두 받으면. kafka-clients 3.0부터 기본 `all` | [Kafka 3](../kafka/concept.md#3-보내는-쪽에서-잃기--acks--리더-죽이기--send의-반환값) |
+| ISR (in-sync replicas) | 리더를 잘 따라오는 복제본 목록. 오래 뒤처지면 빠진다. `acks=all`의 "모두"는 지금 ISR에 든 것 모두다 | [Kafka 3-4](../kafka/concept.md#3-4-isr이-줄어든-뒤--mininsyncreplicas--unclean) |
+| `min.insync.replicas` | `acks=all`이 성공하려면 ISR에 최소 몇 개가 있어야 하나. 브로커 기본 1. 모자라면 보내기가 실패한다 | [Kafka 3-4](../kafka/concept.md#3-4-isr이-줄어든-뒤--mininsyncreplicas--unclean) |
+| 멱등 프로듀서 (idempotent producer) | 프로듀서 ID와 순번으로 브로커가 재전송 중복을 거르게 하는 설정(`enable.idempotence`). 한 프로듀서 세션 안의 재전송만 거른다 | [Kafka 4](../kafka/concept.md#4-보내는-쪽에서-두-번--재시도와-멱등-프로듀서) |
+| 리밸런스 (rebalance) | 그룹에 컨슈머가 들고 날 때 파티션을 다시 나누는 일. 기본 방식은 모두가 파티션을 내놓고 다시 받는다. 죽은 컨슈머는 `session.timeout.ms`(45초) 뒤에야 빠진다 | [Kafka 7-2](../kafka/concept.md#7-2-컨슈머가-들고-날-때--리밸런스) |
+| DLT (dead letter topic) | 끝내 처리하지 못한 메시지를 옮겨 두는 토픽. Spring Kafka `DeadLetterPublishingRecoverer`가 `<토픽>-dlt`로 보낸다 | [Kafka 6](../kafka/concept.md#6-처리에-실패한-메시지--기본-오류-처리기--dlt--독-메시지) |
+| 독 메시지 (poison pill) | 읽기(역직렬화)부터 실패하는 메시지. 감싸 주지 않으면 같은 자리에서 끝없이 실패한다. `ErrorHandlingDeserializer`로 감싼다 | [Kafka 6-1](../kafka/concept.md#6-1-읽기부터-실패하면--독-메시지) |
 
 ## 복제 지연
 
