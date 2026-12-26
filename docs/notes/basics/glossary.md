@@ -39,6 +39,7 @@
 - [같은 객체 · Lombok](#같은-객체--lombok)
 - [보안 필터 체인](#보안-필터-체인)
 - [JWT](#jwt)
+- [리버스 프록시](#리버스-프록시)
 
 ## 컴퓨터 · 운영체제
 
@@ -773,3 +774,19 @@ Spring Security가 요청을 막고 들여보내는 방법.
 | 허용 시간 (clock skew) | 서버 시계가 조금 어긋나도 되게 `exp` · `nbf`를 봐주는 시간. `JwtTimestampValidator` 기본 60초                                     | [JWT](../jwt/concept.md#4-만료-시각이-지나면--시계) |
 | 막을 목록 (denylist)   | 로그아웃한 토큰의 `jti`를 적어 두고 거절하는 목록. 토큰만 보고 믿는 "상태 없음"을 포기하는 대가                                   | [JWT](../jwt/concept.md#5-로그아웃하면-토큰은)      |
 | `BearerTokenResolver`  | 요청에서 토큰을 꺼내는 부품. 기본은 `Authorization: Bearer` 헤더만. 쿠키로 바꾸면 그 요청이 CSRF 검사에서 빠진다                  | [JWT](../jwt/concept.md#6-토큰을-어디에-두나)       |
+
+## 리버스 프록시
+
+앱 앞에 선 nginx · Caddy의 기본값 — 실무 노트 [리버스 프록시 앞에서](../reverse-proxy/concept.md). 프록시가 무엇인지는 네트워크 절의 "프록시 · 리버스 프록시" 줄.
+
+| 용어 | 뜻 | 자세히 |
+| --- | --- | --- |
+| upstream (업스트림) | 프록시가 요청을 넘기는 뒤쪽 서버. nginx의 `upstream { server …; }` 블록이 그 묶음이다 | [리버스 프록시 2](../reverse-proxy/concept.md#2-실험-무대) |
+| 502 · 504 | 둘 다 "프록시가 upstream에서 제대로 못 받았다". 502는 연결 거절 · 응답 없이 끊김, 504는 기다리다 시간 초과. 어느 단계였는지는 nginx error.log 구절의 끝(`while connecting` · `while reading response header`)이 알려 준다 | [리버스 프록시 3](../reverse-proxy/concept.md#3-502와-504--프록시가-무엇을-못-받았나) |
+| 499 | nginx만 쓰는 코드. 응답 전에 손님이 먼저 연결을 끊었다. 앱은 그와 상관없이 끝까지 일한다 | [리버스 프록시 4](../reverse-proxy/concept.md#4-타임아웃-사슬--프록시가-포기한-뒤의-앱) |
+| `X-Forwarded-For` | 프록시가 "앞에서 받은 주소"를 쌓아 가는 헤더. 왼쪽이 가장 먼 쪽이고, 손님이 지어서 보낼 수 있다 | [리버스 프록시 5](../reverse-proxy/concept.md#5-진짜-클라이언트-ip--x-forwarded-for를-누가-믿나) |
+| `server.forward-headers-strategy` | Spring Boot가 `X-Forwarded-*`를 읽을지 정하는 설정. `none` · `native`(Tomcat `RemoteIpValve`) · `framework`(`ForwardedHeaderFilter`). 적지 않으면 `none`이지만 쿠버네티스 같은 클라우드 플랫폼이 감지되면 `native` | [리버스 프록시 5](../reverse-proxy/concept.md#5-진짜-클라이언트-ip--x-forwarded-for를-누가-믿나) |
+| `internal-proxies` | Tomcat `RemoteIpValve`가 "이 주소에서 온 `X-Forwarded-*`는 믿는다"고 보는 정규식. 기본값에 사설 대역(10.x · 172.16~31.x · 192.168.x)과 127.x가 다 들어 있다 | [리버스 프록시 5](../reverse-proxy/concept.md#5-진짜-클라이언트-ip--x-forwarded-for를-누가-믿나) |
+| `proxy_next_upstream` | nginx가 실패한 요청을 다음 서버로 다시 보낼 조건. 기본 `error timeout`, POST 같은 멱등이 아닌 요청은 보낸 뒤라면 다시 안 보낸다(`non_idempotent`로 켜면 두 번 처리될 수 있다) | [리버스 프록시 6](../reverse-proxy/concept.md#6-다시-보내기--실패한-요청은-다음-서버로-가나) |
+| upstream keepalive | 프록시 → 앱 연결을 요청마다 새로 맺지 않고 다시 쓰는 것. nginx 1.29.7부터 기본 | [리버스 프록시 7](../reverse-proxy/concept.md#7-프록시--앱-연결--기본값이-바뀌었다) |
+| `client_max_body_size` | nginx가 받는 요청 본문 한도(기본 1m). 넘으면 앱에 넘기지 않고 413 | [리버스 프록시 8](../reverse-proxy/concept.md#8-413--업로드-크기는-누가-막나) |
