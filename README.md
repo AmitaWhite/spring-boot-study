@@ -61,6 +61,7 @@ book-practice/  책을 따라 직접 쓰는 별도 Gradle 프로젝트
 | 샤딩 — 파티셔닝 먼저 · 샤드 키 · 다시 나누기 · 샤드를 넘는 조회 · 전역 ID                          | [concept](docs/notes/sharding/concept.md) · [runbook](docs/notes/sharding/runbook.md)                                                                  |
 | 캐시 — `@Cacheable` 함정 · 키 · 직렬화 · 지우는 순서 · 스탬피드 · Redis 장애 · 교체 정책           | [concept](docs/notes/cache/concept.md) · [runbook](docs/notes/cache/runbook.md) · [visual](docs/notes/cache/visual.html)                               |
 | └ 심화: SIEVE — LRU보다 단순한 교체 알고리즘 · 약한 곳 · 여러 스레드                               | [concept](docs/notes/sieve/concept.md) · [runbook](docs/notes/sieve/runbook.md) · [visual](docs/notes/sieve/visual.html)                               |
+| └ 실무: Redis를 하나 더 알 때 — 한 스레드와 SLOWLOG · 큰 키(HGETALL · DEL · UNLINK) · 기본 타임아웃 60초와 공유 커넥션 · 비동기 복제 · 장애 조치에서 잃는 쓰기 · WAIT | [concept](docs/notes/redis/concept.md) · [runbook](docs/notes/redis/runbook.md) · [visual](docs/notes/redis/visual.html) |
 
 **DB 운영** — 쿼리 · 저장 구조 · 스키마 변경
 

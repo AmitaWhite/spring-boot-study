@@ -818,7 +818,7 @@ UNLINK 원소 100만 개 set                       0.94ms        1.08ms
 ## 이 노트가 확인하지 못한 것
 
 - **진짜 네트워크.** Redis 왕복이 0.3ms인 같은 맥이다. 왕복이 1ms를 넘으면 6 · 11절의 비율(직렬화 대 왕복, GET 100번 대 MGET)이 더 벌어진다.
-- **Redis 클러스터 · 센티널 · 복제.** 장애 조치(failover) 동안의 동작은 9절의 stop과 다를 수 있다.
+- **Redis 클러스터 · 센티널 · 복제.** 장애 조치(failover) 동안의 동작은 9절의 stop과 다를 수 있다. 복제 · 수동 장애 조치에서 잃는 쓰기는 [Redis 실무 노트 5 ~ 7절](../redis/concept.md#5-레플리카는-나중에-받는다)이 잰다.
 - **로컬 캐시 라이브러리(Caffeine).** `simple`(`ConcurrentHashMap`)만 썼다. 크기 제한 · TTL · 비동기 갱신이 있는 Caffeine에서는 8 · 10절의 결과가 다를 수 있다. 교체 정책(W-TinyLFU)의 적중률만은 [SIEVE 심화 노트](../sieve/concept.md) 4 · 5절에서 Caffeine을 직접 불러 쟀다.
 - **2단 캐시(로컬 + Redis)와 서버 여러 대의 로컬 캐시 무효화.** pub/sub(발행 · 구독)로 지우는 방법은 재지 않았다.
 - **실제 데이터의 분포.** 10절의 Zipf s는 가정이다. 실제 적중률은 운영 지표(`cache.gets`의 hit · miss)로 본다. Redis 캐시는 `spring.cache.redis.enable-statistics=true`를 켜야 이 지표가 나온다.
@@ -831,6 +831,7 @@ UNLINK 원소 100만 개 set                       0.94ms        1.08ms
 - 실험 코드: [`src/cache/java/com/example/demo/notes/cache/`](../../../src/cache/java/com/example/demo/notes/cache/README.md)
 - 이전 노트 → [복제 지연](../replication/concept.md) — `readOnly = true`가 약속하지 않는 것
 - 다음 노트 → 심화 [SIEVE](../sieve/concept.md) — 10절에서 갈라짐. LRU보다 단순한데 덜 놓치는 교체 알고리즘과 그 약한 곳. 1년 차 범위 밖이니 이 노트를 끝낸 뒤 궁금할 때만 연다. 데이터 정합성 줄기는 여기서 끝나고, 목차 순서로 다음 기본 노트는 DB 운영 줄기의 [MySQL 8 쿼리 튜닝](../mysql-query-tuning/concept.md) — 실행 계획 · 인덱스
+- 실무 [Redis를 하나 더 알 때](../redis/concept.md) — 느린 명령을 `SLOWLOG`로 찾기, 큰 키를 재고 지우기, 공유 커넥션, 레플리카와 장애 조치에서 잃는 쓰기. Redis 지연 알람을 받거나 세션 · 락처럼 잃으면 안 되는 것을 Redis에 넣을 때 연다
 - 추천 경로로 이어 가면: [배포 생명주기](../deploy/concept.md) — 앱이 내려갈 때와 올라올 때
 - 관련: [DDL](../ddl/concept.md) — `ALTER TABLE` 한 줄이 서비스를 세우는 때
 - 용어가 헷갈리면 [용어집](../basics/glossary.md#캐시)

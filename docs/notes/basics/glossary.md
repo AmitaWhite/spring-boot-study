@@ -43,6 +43,7 @@
 - [JWT](#jwt)
 - [서버 여러 대 · 확장](#서버-여러-대--확장)
 - [리버스 프록시](#리버스-프록시)
+- [Redis](#redis)
 
 ## 컴퓨터 · 운영체제
 
@@ -853,3 +854,17 @@ Spring Security가 요청을 막고 들여보내는 방법.
 | `internal-proxies` | Tomcat `RemoteIpValve`가 "이 주소에서 온 `X-Forwarded-*`는 믿는다"고 보는 정규식. 기본값에 사설 대역(10.x · 172.16~31.x · 192.168.x)과 127.x가 다 들어 있다 | [리버스 프록시 5](../reverse-proxy/concept.md#5-진짜-클라이언트-ip--x-forwarded-for를-누가-믿나) |
 | upstream keepalive | 프록시 → 앱 연결을 요청마다 새로 맺지 않고 다시 쓰는 것. nginx 1.29.7부터 기본 | [리버스 프록시 7](../reverse-proxy/concept.md#7-프록시--앱-연결--기본값이-바뀌었다) |
 | `client_max_body_size` | nginx가 받는 요청 본문 한도(기본 1m). 넘으면 앱에 넘기지 않고 413 | [리버스 프록시 8](../reverse-proxy/concept.md#8-413--업로드-크기는-누가-막나) |
+
+## Redis
+
+캐시로 쓰던 Redis가 서비스를 붙잡거나 쓰기를 잃는 장면 — 실무 노트 [Redis를 하나 더 알 때](../redis/concept.md). 캐시 쪽 말(TTL · `UNLINK` · 교체 정책)은 위의 캐시 절, 복제 · 장애 조치는 서버 여러 대 · 확장 절.
+
+| 용어 | 뜻 | 자세히 |
+| --- | --- | --- |
+| `SLOWLOG` | Redis가 일정 시간(기본 10ms)을 넘긴 명령을 적어 두는 목록. Redis 안에서 실행한 시간만 남고, 응답을 보내는 시간은 빠진다 | [Redis 2-1](../redis/concept.md#2-1-어디서-찾나--slowlog와-latency) |
+| 큰 키 (big key) | 원소 수 · 바이트가 아주 큰 키 하나. 통째로 읽거나 지우는 한 명령이 그동안 다른 모든 명령을 세운다. `redis-cli --bigkeys`(원소 수) · `--memkeys`(바이트)로 찾는다 | [Redis 3](../redis/concept.md#3-큰-키--재기--읽기--지우기) |
+| lazyfree | 지운 키의 메모리를 다른 스레드가 나중에 푸는 설정(`lazyfree-lazy-*`). 기본은 모두 꺼져 있어 `DEL` · 만료 · 축출이 메인 스레드에서 푼다 | [Redis 3-2](../redis/concept.md#3-2-통째로-읽기와-지우기) |
+| `WAIT` | 방금 쓴 것을 레플리카 몇 대가 받았는지 기다렸다가 그 수를 돌려주는 명령. 0이 와도 쓰기는 되돌리지 않고, 받은 수가 있어도 장애 조치에서 사라질 수 있다 | [Redis 7](../redis/concept.md#7-wait--레플리카-몇-대를-기다리나) |
+| `min-replicas-to-write` | 붙은 레플리카가 이 수보다 적으면 마스터가 쓰기를 거절하게 하는 설정. 끊긴 걸 알아채는 데 `min-replicas-max-lag`만큼 걸려 그동안은 받는다 | [Redis 7-1](../redis/concept.md#7-1-끊긴-마스터가-쓰기를-거절하게--min-replicas-to-write) |
+| Sentinel | Redis 마스터를 지켜보다 죽었다고 판단하면 레플리카를 승격하는 감시 프로세스. 성공 응답을 받은 쓰기를 지켜 준다는 보장은 없다 | [Redis 6](../redis/concept.md#6-장애-조치에서-사라지는-쓰기) |
+| 영속화 (RDB · AOF) | 메모리의 데이터를 디스크에 남기는 방법. RDB는 주기적 스냅숏, AOF는 명령 기록. 끈 마스터가 빈 채로 자동 재시작하면 레플리카가 그 빈 상태를 베낀다 | [Redis 6-1](../redis/concept.md#6-1-옛-마스터가-다시-뜨면) |
