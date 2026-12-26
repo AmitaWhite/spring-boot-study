@@ -1199,3 +1199,31 @@ tasks.register('kafkaLab', JavaExec) {
 		args project.property('args').toString().trim().split(/\s+/)
 	}
 }
+
+// ---------------------------------------------------------------------------
+// docs/notes/redis: Redis를 하나 더 알 때 — 한 스레드 · 큰 키 · 클라이언트 타임아웃 · 비동기 복제 · 장애 조치 · WAIT
+// spring-boot-starter-data-redis(Lettuce)는 cache 소스 세트가 받아 둔 것이다(새로 받지 않음, --offline 으로 확인).
+// 이 소스 세트(src/redis)에만 넣는다 — 레포 앱(DemoApplication) 클래스패스는 그대로다. 기본 test 에 안 들어간다.
+// 웹 서버는 띄우지 않는다. Redis 컨테이너는 docs/notes/redis/lab.sh 가 127.0.0.1:18390 ~ 18393 에 띄운다(8080 안 씀).
+//   ./gradlew -q redisLab -Pscenario=slow   (slow · bigkey · timeout · lag · failover · wait)
+// ---------------------------------------------------------------------------
+sourceSets {
+	redis // src/redis/java · src/redis/resources
+}
+
+dependencies {
+	redisImplementation 'org.springframework.boot:spring-boot-starter-data-redis'
+}
+
+tasks.register('redisLab', JavaExec) {
+	group = 'notes'
+	description = 'docs/notes/redis 의 실험을 실행한다 (-Pscenario=...)'
+	classpath = sourceSets.redis.runtimeClasspath
+	mainClass = 'com.example.demo.notes.redis.RedisLab'
+	javaLauncher = javaToolchains.launcherFor(java.toolchain)
+	args "--redis.scenario=${providers.gradleProperty('scenario').getOrElse('slow')}"
+	// 그 밖의 설정: -Pargs='--redis.keys=1000000' (공백으로 여럿)
+	if (project.hasProperty('args')) {
+		args project.property('args').toString().trim().split(/\s+/)
+	}
+}

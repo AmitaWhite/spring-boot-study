@@ -1,0 +1,73 @@
+# 백업과 시점 복구 실습 환경 — docs/notes/backup
+#
+#   docker compose up -d --wait db          운영 DB 역할 한 대 띄우기
+#   docker compose up -d --wait restore     되살릴 새 서버(필요할 때만)
+#   docker compose down -v                  내리고 데이터 · 백업까지 지우기
+#
+# 실험 스크립트(lab/*.sh)가 필요한 컨테이너를 알아서 띄운다. 레포 루트에서
+#   bash docs/notes/backup/lab/s1-scene.sh
+# 처럼 부른다.
+#
+# 두 대 모두 mysql:8.0 기본 설정에 GTID 만 켰다(복제 지연 노트 · 기초 13과 같다).
+# db 는 mysqlbinlog 를 더한 이미지다(Dockerfile — 처음 한 번 약 3.7MB 를 받는다).
+# binlog 는 8.0 기본으로 켜져 있고 형식은 ROW, binlog_row_image 는 FULL 이다.
+# 백업 파일은 두 컨테이너가 같이 보는 named volume(/backup)에 둔다.
+# 실제 백업은 DB 서버 밖(다른 디스크 · 다른 기계 · 객체 저장소)에 둔다.
+name: backup-lab
+
+services:
+  db:
+    # mysql:8.0 에 mysqlbinlog 를 더한 이미지(Dockerfile). 처음 띄울 때 한 번 만든다
+    build: .
+    image: backup-lab-mysql:8.0
+    container_name: backup-lab-db
+    environment:
+      # 로컬 실습 전용 비밀번호. 실제 서버에는 절대 이렇게 두지 않는다.
+      MYSQL_ROOT_PASSWORD: bk
+      MYSQL_DATABASE: shop
+      TZ: Asia/Seoul
+    command:
+      - --server-id=1
+      - --gtid-mode=ON
+      - --enforce-gtid-consistency=ON
+    ports:
+      - "127.0.0.1:18400:3306"
+    volumes:
+      - dbdata:/var/lib/mysql
+      - backup:/backup
+      - ./lab/sql:/lab:ro
+    # 6-1절: 8MB 짜리 작은 디스크. 백업 도중 디스크가 꽉 차는 장면에 쓴다
+    tmpfs:
+      - /small:size=8m,mode=1777
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-pbk"]
+      interval: 2s
+      retries: 90
+    mem_limit: 900m
+
+  restore:
+    image: mysql:8.0
+    container_name: backup-lab-restore
+    environment:
+      MYSQL_ROOT_PASSWORD: bk
+      TZ: Asia/Seoul
+    command:
+      - --server-id=2
+      - --gtid-mode=ON
+      - --enforce-gtid-consistency=ON
+    ports:
+      - "127.0.0.1:18401:3306"
+    volumes:
+      - restoredata:/var/lib/mysql
+      - backup:/backup
+      - ./lab/sql:/lab:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-pbk"]
+      interval: 2s
+      retries: 90
+    mem_limit: 900m
+
+volumes:
+  dbdata:
+  restoredata:
+  backup:
