@@ -15,7 +15,7 @@ import java.util.Set;
  * (실제로는 사건 사이에 몇 초 ~ 몇 분이 있다는 것을 줄여 흉내 낸 것). 파티션 3, 리스너 스레드 3(concurrency=3), 한 건 2ms.
  * 다 보낸 뒤 컨슈머를 띄워(earliest) 처리한 순서가 주문마다 CREATED < PAID < CANCELLED 인지 본다.
  *
- * [1] 키 없이 · 값 약 1KB  [2] 키 = 주문 ID · 값 약 1KB  [3] 키 없이 · 값 20바이트 안팎
+ * [1] 키 없이 · 값 약 1KB  [2] 키 = 주문 ID · 값 약 1KB  [3] 키 없이 · 값 10바이트 안팎
  */
 public final class OrderLab {
 
@@ -28,7 +28,7 @@ public final class OrderLab {
         System.out.println("주문 " + ORDERS + "개 × 사건 3 · 파티션 3 · concurrency=3 · 한 건 2ms · auto-offset-reset=earliest");
         System.out.println();
         String[] titles = {
-            "키 없이 send(topic, 값) · 값 약 1KB", "키 = 주문 ID  send(topic, 주문 ID, 값) · 값 약 1KB", "키 없이 · 값 20바이트 안팎(덧붙임 없음)"
+            "키 없이 send(topic, 값) · 값 약 1KB", "키 = 주문 ID  send(topic, 주문 ID, 값) · 값 약 1KB", "키 없이 · 값 10바이트 안팎(덧붙임 없음)"
         };
         for (int v = 1; v <= 3; v++) {
             if (!lab.want(v)) {

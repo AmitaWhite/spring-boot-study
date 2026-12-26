@@ -200,6 +200,12 @@ public final class ErrorLab {
                 System.out.printf(
                         "  %d회: %d초 동안 done %d · ERROR 줄 %s · 로그 %s줄(%sMB) · 커밋 위치 %d / 7%n",
                         r, WATCH_S, a.count("done"), Lab.n(errs), Lab.n(total), Lab.n(mb), committed);
+                if (v == 1) {
+                    // 오류 처리기(DefaultErrorHandler)가 남기는 처방 문구 — 오류 처리기까지 오기는 한다는 증거
+                    long eh = a.countLines(l -> l.contains("cannot process 'SerializationException's directly"));
+                    System.out.printf(
+                            "       그중 \"cannot process 'SerializationException's directly\" 줄 %s%n", Lab.n(eh));
+                }
                 if (r == 1) {
                     a.firstLines(l -> l.contains(" ERROR ") || l.contains(" WARN "), 1)
                             .forEach(l -> System.out.println("       " + SendLab.cut(l)));

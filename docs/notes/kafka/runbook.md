@@ -46,7 +46,7 @@ env JAVA_HOME=$HOME/.sdkman/candidates/java/17.0.18-amzn \
 4. 실험 대상 앱(`LabApp`)을 `java` 자식 프로세스로 띄운다. 앱의 Kafka 설정은 Boot 자동 설정 그대로이고, 변형마다 `--spring.kafka.*` 몇 개만 얹는다. 앱이 찍은 사건 줄(`EV|…`)을 모아 센다. 신호는 `Process.destroy()`(SIGTERM) · `destroyForcibly()`(SIGKILL)로 보낸다.
 5. 브로커는 `docker kill`(SIGKILL) · `docker start` · `docker pause` · `docker unpause`로 건드린다. 변형이 끝나면 되살려 셋을 맞춘다.
 
-앱 출력 전체는 `build/kafka-lab/<시나리오>/<이름>.log`에 남는다. 스택 트레이스는 여기서 본다. `poison` [1]의 로그는 5초에 26 ~ 28MB가 된다(50MB를 넘으면 센 뒤 지운다).
+앱 출력 전체는 `build/kafka-lab/<시나리오>/<이름>.log`에 남는다. 스택 트레이스는 여기서 본다. `poison` [1]의 로그는 5초에 수십 ~ 수백 MB가 된다(50MB를 넘으면 센 뒤 지운다).
 
 **출력 읽는 법**
 
@@ -291,6 +291,17 @@ concept 3-1 · 3-5절. [1]은 Boot가 만든 `KafkaTemplate`과 리스너 컨테
       종료 코드 0 → 토픽에 남음 100,000 / 100,000
 ```
 
+**[4]를 다시 돌린 값(검토 때, 2회).** concept 3-5절의 "2 ~ 3만 개쯤"은 위 3번과 이 2번을 합친 범위다. 같은 맥이라도 부하에 따라 흔들린다.
+
+```text
+## [4] send() 100,000번(값 100바이트) → 곧바로 Runtime.halt(0) (종료 훅 없음 =
+    kill -9)
+  1회: send() 100000번 돌아옴 · 3215ms ·
+      종료 코드 0 → 토픽에 남음 20,099 / 100,000
+  2회: send() 100000번 돌아옴 · 2215ms ·
+      종료 코드 0 → 토픽에 남음 16,678 / 100,000
+```
+
 ## ④ acks × 리더 죽이기 — acks
 
 concept 3-2 ~ 3-4절. 보내는 쪽은 지휘자 안의 프로듀서다(앱이 아니다). [1] ~ [3]은 0.2ms마다 하나씩 2만 개, 5,000번째 직전에 리더를 `docker kill`. [4] · [5]는 팔로워 둘을 `docker pause`한 채 1,000개, 그다음 리더를 죽이고 팔로워를 푼다. [6] ~ [8]은 팔로워 둘을 멈추고 리더의 로그에 ISR이 리더 하나로 줄었다는 줄이 나올 때까지 기다린 뒤 100개를 `acks=all`(`delivery.timeout.ms=15000` · `request.timeout.ms=5000`)로 보내고 리더를 죽인다.
@@ -425,6 +436,14 @@ concept 3-2 ~ 3-4절. 보내는 쪽은 지휘자 안의 프로듀서다(앱이 �
            다시 띄우기 전에 읽힌 성공 값 읽을 수 없음)
        (리더 로그의 NotEnoughReplicasException 65줄)
 ```
+
+**출력에서 읽을 것(concept에서 옮김).**
+
+- **리더가 바뀌는 데 3.2 ~ 8.3초**([1] ~ [5] 열다섯 번). KRaft 컨트롤러는 하트비트가 `broker.session.timeout.ms`(기본 9초) 끊긴 브로커를 내보내고 리더를 다시 뽑는다. 그보다 빠른 것은 연결이 끊긴 것을 먼저 알아챈 것으로 본다(추론).
+- **ISR이 리더 하나로 줄기까지 9.3 ~ 21.6초**([6] ~ [8] 아홉 번). `replica.lag.time.max.ms`(30초)보다 빨랐다. 하트비트가 끊긴 브로커를 컨트롤러가 먼저 내보낸 것으로 본다(위의 9초, 추론).
+- **[7] unclean 선출을 켜면 100개를 잃는다.** 뒤처진 복제본이 리더가 된다 — 멈추는 대신 잃기를 고르는 설정이다. 이 버전에서는 저절로 뽑히지 않아 `kafka-leader-election --election-type unclean`으로 시켰다.
+- **[8]의 15초**는 이 실험이 `delivery.timeout.ms`를 15초로 줄인 값이다(기본 2분).
+- 브로커는 기본으로 메시지마다 fsync하지 않고(`log.flush.interval.messages`가 `Long.MAX_VALUE`) 복제본으로 지킨다. 이 실험은 프로세스만 죽였다. 기계가 꺼지는 경우([내구성 2-2절](../durability/concept.md#2-2-장애는-하나가-아니다))는 재지 않았다.
 
 ## ⑤ 재전송과 멱등 프로듀서 — retry
 
@@ -657,10 +676,10 @@ concept 6절. 파티션 1, 값 `"0"` ~ `"9"`, 값 `"4"`에서만 `IllegalStateEx
 
 ## ⑨ 독 메시지 — poison
 
-concept 6-1절. JSON 값 여섯 개 사이에 `"not-json"` 하나. 리스너는 `OrderEvent`로 받는다. 보낸 뒤 5초 동안 본다. `ERROR 줄`은 앱 로그에서 `ERROR`가 든 줄의 수다.
+concept 6-1절. JSON 값 여섯 개 사이에 `"not-json"` 하나. 리스너는 `OrderEvent`로 받는다(세 변형 모두 `spring.json.value.default.type=…OrderEvent`). 보낸 뒤 5초 동안 본다. `ERROR 줄`은 앱 로그에서 `ERROR`가 든 줄의 수, `그중 "cannot process …" 줄`은 `DefaultErrorHandler`가 남기는 처방 문구가 든 줄의 수다(오류 처리기까지 오기는 한다는 증거).
 
 ```text
-# kafkaLab poison · 2026-12-26 13:27:14 +09:00
+# kafkaLab poison · 2026-12-26 17:00:13 +09:00
 # JDK 21.0.10+7-LTS · Spring Boot 3.5.15 · spring-kafka 3.3.16 ·
     kafka-clients 3.9.2
 # 브로커 cp-kafka:7.4.0 (7.4.0-ccs) × 3 · KRaft · 반복 3회
@@ -671,36 +690,39 @@ concept 6-1절. JSON 값 여섯 개 사이에 `"not-json"` 하나. 리스너는 
 리스너는 OrderEvent 로 받는다. 보낸 뒤 5초 동안 본다.
 
 ## [1] value-deserializer=JsonDeserializer (오류 처리 없음)
-  1회: 5초 동안 done 3 · ERROR 줄 12,012 · 로그 258,236줄(28MB) ·
+  1회: 5초 동안 done 3 · ERROR 줄 68,792 · 로그 1,479,006줄(164MB) ·
       커밋 위치 3 / 7
-       13:27:40.798 ERROR [lab-0-C-1] o.a.k.c.c.internals.CompletedFetch
+       그중 "cannot process 'SerializationException's directly" 줄 34,395
+       17:00:24.589 ERROR [lab-0-C-1] o.a.k.c.c.internals.CompletedFetch
            - Value Deserializers with error: Deserializers{keyDeserializer=or
-           g.apache.kafka.common.serialization.StringDeserializer@276455b9, v
+           g.apache.kafka.common.serialization.StringDeserializer@29ceaa4b, v
            alueDeserializer=org.springframework.kafka.support.serializer.Json…(2
                86자)
        Caused by: org.apache.kafka.common.errors.RecordDeserializationExc
-           eption: Error deserializing VALUE for partition poison-626c20-0 at
+           eption: Error deserializing VALUE for partition poison-f80d04-0 at
             offset 3. If needed, please seek past the record to continue cons
            umption.
        Caused by: org.apache.kafka.common.errors.SerializationException:
-           Can't deserialize data  from topic [poison-626c20]
+           Can't deserialize data  from topic [poison-f80d04]
        Caused by: com.fasterxml.jackson.core.JsonParseException: Unrecogn
            ized token 'not': was expecting (JSON String, Number, Array, Objec
            t or token 'null', 'true' or 'false')
-  2회: 5초 동안 done 3 · ERROR 줄 10,958 · 로그 235,575줄(26MB) ·
+  2회: 5초 동안 done 3 · ERROR 줄 74,372 · 로그 1,598,976줄(178MB) ·
       커밋 위치 3 / 7
-  3회: 5초 동안 done 3 · ERROR 줄 11,572 · 로그 248,776줄(27MB) ·
+       그중 "cannot process 'SerializationException's directly" 줄 37,185
+  3회: 5초 동안 done 3 · ERROR 줄 78,766 · 로그 1,693,447줄(188MB) ·
       커밋 위치 3 / 7
+       그중 "cannot process 'SerializationException's directly" 줄 39,382
 
 ## [2] ErrorHandlingDeserializer 로 감싸기 (오류 처리기는 기본)
   1회: 5초 동안 done 6 · ERROR 줄 1 · 로그 74줄(0MB) · 커밋 위치 7 / 7
-       13:28:43.989 ERROR [lab-0-C-1] o.s.kafka.listener.DefaultErrorHand
+       17:01:08.057 ERROR [lab-0-C-1] o.s.kafka.listener.DefaultErrorHand
            ler - Backoff FixedBackOff{interval=0, currentAttempts=1, maxAttem
-           pts=0} exhausted for poison-94f5c6-0@3
+           pts=0} exhausted for poison-fd5c06-0@3
        Caused by: org.springframework.kafka.support.serializer.Deserializ
            ationException: failed to deserialize
        Caused by: org.apache.kafka.common.errors.SerializationException:
-           Can't deserialize data  from topic [poison-94f5c6]
+           Can't deserialize data  from topic [poison-fd5c06]
        Caused by: com.fasterxml.jackson.core.JsonParseException: Unrecogn
            ized token 'not': was expecting (JSON String, Number, Array, Objec
            t or token 'null', 'true' or 'false')
@@ -709,30 +731,32 @@ concept 6-1절. JSON 값 여섯 개 사이에 `"not-json"` 하나. 리스너는 
 
 ## [3] ErrorHandlingDeserializer + DLT
   1회: 5초 동안 done 6 · ERROR 줄 0 · 로그 26줄(0MB) · 커밋 위치 7 / 7
-       13:29:31.982 WARN  [lab-0-C-1] o.s.k.l.DeadLetterPublishingRecover
-           er - Destination resolver returned non-existent partition poison-1
-           3e3d4-dlt-0, KafkaProducer will determine partition to use for thi
+       17:01:42.760 WARN  [lab-0-C-1] o.s.k.l.DeadLetterPublishingRecover
+           er - Destination resolver returned non-existent partition poison-a
+           c541d-dlt-0, KafkaProducer will determine partition to use for thi
            s topic
-       poison-13e3d4-dlt 에 1건: 값 not-json · 파티션 0
+       poison-ac541d-dlt 에 1건: 값 not-json · 파티션 0
          kafka_dlt-exception-fqcn =
              org.springframework.kafka.support.serializer.DeserializationExcept
            ion
          kafka_dlt-exception-message = failed to deserialize
          kafka_dlt-original-offset = 3
-       poison-13e3d4-dlt 의 모양: PartitionCount: 1  ReplicationFactor: 1
+       poison-ac541d-dlt 의 모양: PartitionCount: 1  ReplicationFactor: 1
            Configs:
   2회: 5초 동안 done 6 · ERROR 줄 0 · 로그 26줄(0MB) · 커밋 위치 7 / 7
-       poison-e30d3a-dlt 에 1건: 값 not-json · 파티션 0
-  3회: 5초 동안 done 6 · ERROR 줄 0 · 로그 27줄(0MB) · 커밋 위치 7 / 7
-       poison-4236c3-dlt 에 1건: 값 not-json · 파티션 0
+       poison-7161df-dlt 에 1건: 값 not-json · 파티션 0
+  3회: 5초 동안 done 6 · ERROR 줄 0 · 로그 26줄(0MB) · 커밋 위치 7 / 7
+       poison-b01457-dlt 에 1건: 값 not-json · 파티션 0
 ```
+
+**[1]의 숫자는 크게 흔들린다.** 같은 맥에서 5초 동안 ERROR 줄이 처음 쓸 때 10,958 ~ 12,012(로그 26 ~ 28MB, 3번), 검토 때 105,844(253MB) · 74,966(179MB), 위 3번 68,792 ~ 78,766(164 ~ 188MB)이었다. 그래서 concept은 "수만 ~ 10만 줄, 수십 ~ 수백 MB"로 적는다. 어느 쪽이든 디스크가 금방 찬다.
 
 ## ⑩ 키와 순서 — order
 
 concept 7-1절. i번째 차례에 주문 i의 `CREATED`, 주문 i-5의 `PAID`, 주문 i-10의 `CANCELLED`를 보낸다. `순서가 틀린 주문`은 처리된 순서가 `CREATED` → `PAID` → `CANCELLED`가 아닌 주문의 수다.
 
 ```text
-# kafkaLab order · 2026-12-26 13:30:35 +09:00
+# kafkaLab order · 2026-12-26 17:02:24 +09:00
 # JDK 21.0.10+7-LTS · Spring Boot 3.5.15 · spring-kafka 3.3.16 ·
     kafka-clients 3.9.2
 # 브로커 cp-kafka:7.4.0 (7.4.0-ccs) × 3 · KRaft · 반복 3회
@@ -741,15 +765,15 @@ concept 7-1절. i번째 차례에 주문 i의 `CREATED`, 주문 i-5의 `PAID`, �
     auto-offset-reset=earliest
 
 ## [1] 키 없이 send(topic, 값) · 값 약 1KB
-  1회: 파티션별 246 / 332 / 322건 · 사건이 둘 이상 파티션에 흩어진 주문 225
-       처리 순서가 CREATED→PAID→CANCELLED 가 아닌 주문 162 (그중 PAID 가 CREATED
-           보다 먼저 86) · 리스너 스레드 3
-  2회: 파티션별 294 / 298 / 308건 · 사건이 둘 이상 파티션에 흩어진 주문 150
-       처리 순서가 CREATED→PAID→CANCELLED 가 아닌 주문 108 (그중 PAID 가 CREATED
-           보다 먼저 57) · 리스너 스레드 3
-  3회: 파티션별 326 / 270 / 304건 · 사건이 둘 이상 파티션에 흩어진 주문 224
-       처리 순서가 CREATED→PAID→CANCELLED 가 아닌 주문 153 (그중 PAID 가 CREATED
-           보다 먼저 82) · 리스너 스레드 3
+  1회: 파티션별 264 / 362 / 274건 · 사건이 둘 이상 파티션에 흩어진 주문 217
+       처리 순서가 CREATED→PAID→CANCELLED 가 아닌 주문 130 (그중 PAID 가 CREATED
+           보다 먼저 69) · 리스너 스레드 3
+  2회: 파티션별 320 / 330 / 250건 · 사건이 둘 이상 파티션에 흩어진 주문 196
+       처리 순서가 CREATED→PAID→CANCELLED 가 아닌 주문 127 (그중 PAID 가 CREATED
+           보다 먼저 70) · 리스너 스레드 3
+  3회: 파티션별 254 / 340 / 306건 · 사건이 둘 이상 파티션에 흩어진 주문 199
+       처리 순서가 CREATED→PAID→CANCELLED 가 아닌 주문 130 (그중 PAID 가 CREATED
+           보다 먼저 69) · 리스너 스레드 3
 
 ## [2] 키 = 주문 ID  send(topic, 주문 ID, 값) · 값 약 1KB
   1회: 파티션별 306 / 318 / 276건 · 사건이 둘 이상 파티션에 흩어진 주문 0
@@ -762,11 +786,11 @@ concept 7-1절. i번째 차례에 주문 i의 `CREATED`, 주문 i-5의 `PAID`, �
        처리 순서가 CREATED→PAID→CANCELLED 가 아닌 주문 0 (그중 PAID 가 CREATED
            보다 먼저 0) · 리스너 스레드 3
 
-## [3] 키 없이 · 값 20바이트 안팎(덧붙임 없음)
+## [3] 키 없이 · 값 10바이트 안팎(덧붙임 없음)
   1회: 파티션별 900 / 0 / 0건 · 사건이 둘 이상 파티션에 흩어진 주문 0
        처리 순서가 CREATED→PAID→CANCELLED 가 아닌 주문 0 (그중 PAID 가 CREATED
            보다 먼저 0) · 리스너 스레드 1
-  2회: 파티션별 900 / 0 / 0건 · 사건이 둘 이상 파티션에 흩어진 주문 0
+  2회: 파티션별 0 / 900 / 0건 · 사건이 둘 이상 파티션에 흩어진 주문 0
        처리 순서가 CREATED→PAID→CANCELLED 가 아닌 주문 0 (그중 PAID 가 CREATED
            보다 먼저 0) · 리스너 스레드 1
   3회: 파티션별 0 / 900 / 0건 · 사건이 둘 이상 파티션에 흩어진 주문 0
@@ -905,18 +929,20 @@ concept 8절. 파티션 3, 초당 200개를 20초, 한 프로세스 `concurrency
        스레드별 처리 {lab-0-C-1=1637, lab-1-C-1=2352, lab-2-C-1=2147}
 ```
 
+"5초 · 10초 …"는 잰 차례다. `--describe`가 1 ~ 2초씩 걸려 실제로는 20초보다 오래 보냈다(보냄 6,136 ~ 6,279). 스레드당 속도는 보내기를 멈춘 뒤 따라잡은 수 ÷ 시간(3,551 ÷ 32.0초 ≈ 초당 111개, 스레드 셋)으로 어림해 초당 약 33 ~ 37개다. 20ms 일만 보면 50개지만 `poll()` · 커밋 · 로그에도 시간이 든다(추론).
+
 ## 단서 — 확인한 것과 소스 · 추론
 
 | 무엇 | 어떻게 알았나 |
 | ---- | ------------- |
-| 프로듀서 기본값(`acks=-1` · `enable.idempotence=true` · `retries=2147483647` · `linger.ms=0` 등) | 실측 ③ [1]. kafka-clients 3.9.2가 찍은 `ProducerConfig values`. 3.0부터 `acks=all` · 멱등 켜짐이 기본이 된 것은 KIP-679와 3.0 업그레이드 문서 |
+| 프로듀서 기본값(`acks=-1` · `enable.idempotence=true` · `retries=2147483647` · `linger.ms=0` 등) | 실측 ③ [1]. kafka-clients 3.9.2가 찍은 `ProducerConfig values`. 3.0부터 `acks=all` · 멱등 켜짐이 기본이 된 것은 KIP-679와 3.0 업그레이드 문서. 3.0.0 · 3.1.0에서 멱등이 실제로 안 켜진 버그는 Apache JIRA [KAFKA-13598](https://issues.apache.org/jira/browse/KAFKA-13598)(3.0.1 · 3.1.1 · 3.2.0에서 고침) |
 | `acks=0` · `1`을 주면 멱등 프로듀서가 꺼진다 | 실측 ④의 `(멱등 프로듀서 꺼짐)`. `new ProducerConfig(설정).getBoolean("enable.idempotence")`로 찍었다. `enable.idempotence`를 따로 적지 않고 `acks`만 바꾸면 클라이언트가 끈다(`ProducerConfig.postProcessAndValidateIdempotenceConfigs`, **소스**) |
 | 컨슈머 기본값(`enable.auto.commit=false` · `auto.offset.reset=latest` · `session.timeout.ms=45000` · `max.poll.records=500` 등) | 실측 ③ [1]의 `ConsumerConfig values`. `enable.auto.commit=false`는 Spring Kafka가 넣는다(`ConsumerConfig`의 클라이언트 기본은 `true`). 리스너 컨테이너의 `ackMode=BATCH` · `syncCommits=true`는 `ContainerProperties`를 찍은 값 |
 | 브로커 기본값(`min.insync.replicas=1` · `unclean.leader.election.enable=false` · `default.replication.factor=1` · `num.partitions=1` · `auto.create.topics.enable=true` · `replica.lag.time.max.ms=30000` · `broker.session.timeout.ms=9000` · `log.flush.interval.messages=9223372036854775807` · `message.max.bytes=1048588`) | 떠 있는 브로커에서 `kafka-configs --entity-type brokers --entity-name 1 --describe --all`. 모두 `DEFAULT_CONFIG`로 나왔다 |
 | 보관 기간 7일 | 같은 명령의 `log.retention.hours=168` |
 | H2가 죽기 직전 커밋을 잃었다 | 실측 ⑦의 `total 1,000`과 6 ~ 41개의 두 번 처리. H2의 `WRITE_DELAY`(커밋 뒤 디스크에 쓰기까지의 지연) 때문이라는 것은 H2 문서에서 한 **추론**이다. 이 노트는 H2 설정을 바꿔 확인하지 않았다 |
 | cp-kafka 7.4가 Apache Kafka 3.4 | Confluent Platform 7.4 릴리스 문서의 버전 표. `kafka-topics --version`은 `7.4.0-ccs` |
-| 자동 커밋은 다음 `poll()` 안에서 한다 | 실측 ⑥ [3] · [4]와 **소스.** kafka-clients 3.9.2 `ConsumerCoordinator.maybeAutoCommitOffsetsAsync`를 `poll` 경로에서 부르고, 커밋하는 값은 `subscriptions.allConsumed()`(그때까지 `poll()`로 돌려준 위치) |
+| 자동 커밋은 다음 `poll()` 안에서 한다 | 실측 ⑥ [3] · [4]와 **소스**(kafka-clients 3.9의 기본인 클래식 그룹 프로토콜). `ConsumerConfig`의 설명은 "periodically committed in the background"지만, `KafkaConsumer` javadoc은 자동 커밋으로 최소 한 번을 얻으려면 각 `poll`이 돌려준 것을 다음 호출 전에 다 처리해야 한다고 적는다. kafka-clients 3.9.2 `ConsumerCoordinator.maybeAutoCommitOffsetsAsync`를 `poll` 경로에서 부르고, 커밋하는 값은 `subscriptions.allConsumed()`(그때까지 `poll()`로 돌려준 위치) |
 | 다시 띄운 뒤 약 45초 | 실측 ① · ⑥과 ③ [1]의 `session.timeout.ms = 45000`. 죽은 멤버를 그 시간 뒤에 내보낸다는 것은 Kafka 문서(`session.timeout.ms`). 코디네이터 로그는 보지 않았다 |
 | 리더가 바뀌는 데 3.2 ~ 8.3초, ISR이 리더 하나로 줄기까지 9.3 ~ 21.6초 | 실측 ④. KRaft 컨트롤러가 하트비트가 끊긴 브로커를 `broker.session.timeout.ms`(9000) 뒤에 내보내고(fenced) 리더를 다시 뽑는다는 것은 KIP-631과 위 설정값에서 한 **추론**. `replica.lag.time.max.ms`(30초)보다 먼저 줄었다 |
 | ISR이 줄었다는 리더의 로그 | 실측 ④ [6] ~ [8]. 이 버전 KRaft 브로커는 `Shrinking ISR` 대신 `Leader <토픽>-0 … ISR [리더]`가 든 줄을 남겼다. 지휘자는 이 줄을 `docker logs`에서 기다린다 |
@@ -927,10 +953,12 @@ concept 8절. 파티션 3, 초당 200개를 20초, 한 프로세스 `concurrency
 | 멱등 프로듀서가 거르는 범위 | 실측 ⑤와 KIP-98. 브로커가 (프로듀서 ID, 에포크, 파티션, 순번)으로 거른다. 새 프로듀서는 새 ID를 받는다 |
 | 기본 오류 처리기 = 10번 시도 후 로그 · 버림 | 실측 ⑧ [1]의 로그 `Backoff FixedBackOff{interval=0, currentAttempts=10, maxAttempts=9} exhausted`와 **소스.** spring-kafka 3.3.16 `DefaultErrorHandler()` → `SeekUtils.DEFAULT_BACK_OFF`(`FixedBackOff(0, 9)`) |
 | 시도 사이 약 0.5초는 `fetch.max.wait.ms` | ⑧의 확인 실험: 100ms로 줄이면 간격도 줄었다. 그 밖의 원인(브로커 쪽 지연)은 따로 재지 않았다 |
-| DLT 이름 `<토픽>-dlt` · 머리글 | 실측 ⑧ [2] · ⑨ [3]과 spring-kafka 3.3.16 jar의 `DeadLetterPublishingRecoverer` 클래스 문자열(`-dlt`). 옛 버전(2.x)의 `.DLT`와 다르다 |
+| DLT 이름 `<토픽>-dlt` · 머리글 | 실측 ⑧ [2] · ⑨ [3]과 spring-kafka 3.3.16 jar의 `DeadLetterPublishingRecoverer` 클래스 문자열(`-dlt`). 옛 글의 `.DLT`와 다르다. 어느 버전에서 바뀌었는지는 확인하지 않았다 |
+| DLT 보내기가 실패하면 시도 횟수를 다시 센다 | **소스.** spring-kafka `FailedRecordTracker`의 `resetStateOnRecoveryFailure = true`(기본). 운영 브로커(자동 생성 꺼짐)에서 DLT가 없을 때 파티션이 멈춘다는 것은 여기서 한 **추론**이고, 재지 않았다 |
 | DLT가 복제 1로 자동 생성된다 | 실측 ⑧ [2]의 `--describe`. 브로커 `auto.create.topics.enable=true` · `default.replication.factor=1` 때문이다. 운영에서는 DLT를 미리 만든다 |
-| 역직렬화 실패는 오류 처리기를 지나지 않고 같은 자리를 되풀이한다 | 실측 ⑨ [1]. 예외가 `poll()` 안(`RecordDeserializationException`)에서 나서 리스너 · 오류 처리기까지 오지 않는다. `ErrorHandlingDeserializer`가 이것을 기록에 싣는 것은 Spring Kafka 문서(Handling Exceptions → Using ErrorHandlingDeserializer) |
-| 키 없는 메시지의 파티션 | 실측 ⑩과 KIP-794(kafka-clients 3.3부터의 기본 파티셔너). `batch.size`만큼 한 파티션에 넣고 다음으로 옮긴다 |
+| 역직렬화 실패는 오류 처리기까지 오지만 같은 자리를 되풀이한다 | 실측 ⑨ [1]. 예외가 `poll()` 안(`RecordDeserializationException`)에서 나서 리스너는 못 부르고, 오류 처리기는 건너뛸 기록(오프셋)을 받지 못한다. 그 증거가 ERROR의 약 절반인 `cannot process 'SerializationException's directly; please consider configuring an 'ErrorHandlingDeserializer'`(spring-kafka 3.3.16 `DefaultErrorHandler` 클래스 문자열에도 있다). `ErrorHandlingDeserializer`가 실패를 기록에 싣는 것은 Spring Kafka 문서(Handling Exceptions → Using ErrorHandlingDeserializer) |
+| `JsonDeserializer`의 타입 · 모르는 필드 · 4.0 | **소스.** 타입 머리글의 기본 신뢰 패키지는 `java.util` · `java.lang`(`DefaultJackson2JavaTypeMapper`). 속성으로 만든 `JsonDeserializer`의 ObjectMapper는 `FAIL_ON_UNKNOWN_PROPERTIES=false`(`JacksonUtils.enhancedObjectMapper`). spring-kafka 4.0 소스에서 `JsonDeserializer`는 `@Deprecated(forRemoval = true, since = "4.0")` |
+| 키 없는 메시지의 파티션 | 실측 ⑩과 KIP-794(kafka-clients 3.3부터의 기본 파티셔너). `batch.size`만큼 한 파티션에 넣고 다음으로 옮긴다. [3]의 작은 값 900건(값 10바이트 안팎)이 왜 한 파티션에 다 들어갔는지(레코드 머리 크기 · 보내는 때)는 가리지 못했다 |
 | 기본 할당 전략 · eager 리밸런스 | 실측 ③ [1]의 `partition.assignment.strategy = [RangeAssignor, CooperativeStickyAssignor]`와 ⑪의 사건 줄(모두 `revoke` 뒤 `assign`). 목록의 첫 전략을 쓴다는 것은 Kafka 3.x 문서 |
 | `max.poll.interval.ms`를 넘기면 그룹에서 빠지고 커밋이 실패한다 | 실측 ⑫의 `poll timeout has expired` WARN과 `CommitFailedException` |
 | 리밸런스 9번 모두 중복 0 | 실측 ⑪. 초당 50개라 한 번의 `poll()` 묶음이 작아 커밋이 잦았던 덕으로 보는 **추론**이다. 묶음 크기는 찍지 않았다 |

@@ -399,7 +399,7 @@ DB와 다른 곳에 함께 쓸 때 생기는 유실 · 중복, 그리고 같은 
 | 파티션 (partition) | 토픽을 나눈 조각. 조각마다 따로 덧붙이고, 순서는 파티션 안에서만 지켜진다. 그룹 안에서 파티션 하나는 컨슈머 하나에게만 간다 | [Kafka 7-1](../kafka/concept.md#7-1-순서는-파티션-안에서만) |
 | 컨슈머 그룹 (consumer group) | 같은 `group.id`를 쓰는 컨슈머 묶음. 그룹마다 "어디까지 읽었나"를 따로 든다. 그래서 다른 그룹은 같은 메시지를 또 읽는다 | [Kafka 2](../kafka/concept.md#2-kafka는-큐가-아니라-로그다) |
 | 오프셋 커밋 | 그룹이 "이 파티션은 N 앞까지 처리했다"를 브로커에 적는 것. 처리보다 앞이면 죽을 때 잃고, 뒤면 두 번 받는다. Spring Kafka 기본은 묶음을 다 처리한 뒤 | [Kafka 5](../kafka/concept.md#5-받는-쪽--오프셋을-언제-커밋하나) |
-| 랙 (consumer lag) | 파티션 끝과 그룹의 커밋 위치의 차. 아직 처리하지 않은 메시지 수다. `kafka-consumer-groups --describe`의 LAG 칸 | [Kafka 8](../kafka/concept.md#8-컨슈머-랙--밀리고-있는지-보는-법) |
+| 랙 (consumer lag) | 파티션 끝과 그룹의 커밋 위치의 차. 아직 커밋하지 않은 메시지 수다(처리했어도 커밋 전이면 센다). `kafka-consumer-groups --describe`의 LAG 칸 | [Kafka 8](../kafka/concept.md#8-컨슈머-랙--밀리고-있는지-보는-법) |
 | `acks` | 프로듀서가 "성공"으로 치는 때. `0`은 답 없이, `1`은 리더가 쓰면, `all`은 ISR이 모두 받으면. kafka-clients 3.0부터 기본 `all` | [Kafka 3](../kafka/concept.md#3-보내는-쪽에서-잃기--acks--리더-죽이기--send의-반환값) |
 | ISR (in-sync replicas) | 리더를 잘 따라오는 복제본 목록. 오래 뒤처지면 빠진다. `acks=all`의 "모두"는 지금 ISR에 든 것 모두다 | [Kafka 3-4](../kafka/concept.md#3-4-isr이-줄어든-뒤--mininsyncreplicas--unclean) |
 | `min.insync.replicas` | `acks=all`이 성공하려면 ISR에 최소 몇 개가 있어야 하나. 브로커 기본 1. 모자라면 보내기가 실패한다 | [Kafka 3-4](../kafka/concept.md#3-4-isr이-줄어든-뒤--mininsyncreplicas--unclean) |
