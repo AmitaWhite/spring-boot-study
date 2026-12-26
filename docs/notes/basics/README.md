@@ -25,6 +25,7 @@
 | [10. 컨테이너](10-container.md)       | 지우면 사라지는 파일 · 볼륨 · 로그는 stdout, 컨테이너 안의 `localhost`, PID 1과 종료 신호(`sh -c` · `exec` · `--init`)                                                                | 30분              |
 | [11. 보안](11-security.md)            | 무엇을 지키나(기밀성 · 무결성 · 가용성), "지켰다"고 말할 수 있는 조건, 요청이 지나는 관문, SQL · 로그 주입, 해시 · 솔트 · 느린 해시, 비밀값이 새는 길                                 |                   |
 | [12. 어노테이션](12-annotations.md)   | 붙이기만 하면 무슨 일이 일어나나, 읽는 쪽 셋, "먹었다"고 말할 수 있는 조건, `@interface` 요소 규칙, 보존 정책, `@Target`, `getAnnotation`과 동적 프록시, `@Inherited` · `@Repeatable` | 50분 (+연습 15분) |
+| [13. 서버가 한 대가 아닐 때](13-scale.md) | 막히는 네 곳과 도구 지도, 위로 · 옆으로 늘리기와 상태 없는 서버, 리버스 프록시 · 로드밸런서(L4 · L7), 캐시 · 큐 · 로그(오프셋), 복제와 백업, 샤딩 · 일관 해싱, RAID와 패리티 | 45분 (+실험 25분) |
 | [용어집](glossary.md)                 | 이 레포에 나오는 용어를 한 줄씩, 어디서 자세히 보는지                                                                                                                                 | 찾아보기          |
 
 ## 어떤 노트를 읽을 때 무엇이 필요한가
@@ -37,8 +38,9 @@
 | [└ 실무: 예외가 HTTP 응답이 될 때](../error-response/concept.md)  | 08 3절 (체크 · 언체크) · 7절 (예외 번역) → Spring 기초 5절 (DispatcherServlet)                                                                                                                     |
 | [└ 실무: 검증 규칙을 직접 만들 때](../validation-custom/concept.md) | 예외가 HTTP 응답이 될 때 노트 3절 (`@Valid` → 400) · 4-1절 (advice의 `errors`) → 12 3절 (보존 정책) · 4절 (`@Target`의 `TYPE_USE`) → Spring 기초 7절 (싱글톤에 상태) |
 | [└ 실무: 내 어노테이션이 안 먹을 때](../annotation-aop/concept.md) | 12 1-3절 ("먹었다" 세 조건) · 3절 (보존 정책) · 5-2절 (프록시) → Spring 기초 3절 ⑧ (프록시) → 트랜잭션 노트 8-2절 · 캐시 노트 3절 (자기 호출) |
-| [스레드 모델](../thread-model/concept.md)                         | 02 (프로세스 · 스레드 · 블로킹) → 04 (TCP · 백로그 · HTTP) → 06 (락)                                                                                                                               |
+| [스레드 모델](../thread-model/concept.md)                         | 02 (프로세스 · 스레드 · 블로킹) → 04 (TCP · 백로그 · HTTP) → 06 (락) · 13 2 · 3절 (nginx 뒤의 여러 대)                                                                                                                               |
 | [└ 심화: Java 메모리 모델](../jmm/concept.md)                     | 06 2절 (경쟁 조건) · 3절 (원자성) · 8절 (가시성 · happens-before) → 거짓 공유 노트 2-2절 (쓰기 대기열)                                                                                             |
+| [└ 실무: 리버스 프록시 앞에서](../reverse-proxy/concept.md) | 04 6-2절 (멱등성) · 7절 (프록시) · 8절 (타임아웃) · 13 3절 (앞에 서는 것 · 다시 보내기) → 스레드 모델 노트 6절 (nginx) |
 | [외부 호출 · 장애 전파](../resilience/concept.md)                 | 04 (소켓 · TCP · TIME_WAIT · 타임아웃) → 06 (동시성) → 스레드 모델 3~5절 → 트랜잭션 노트 14절                                                                                                      |
 | [└ 심화: TCP 연결이 느릴 때](../tcp/concept.md)                   | 04 (소켓 · TCP · TIME_WAIT · 백로그) → 외부 호출 노트 5절                                                                                                                                          |
 | [측정을 믿을 수 있나](../latency/concept.md)                      | 06 (스레드 풀 · 대기열) → 외부 호출 노트 7-1절(리틀의 법칙) · 8-2절(열린 루프) → 03 (GC 멈춤)                                                                                                      |
@@ -51,9 +53,9 @@
 | [└ 실무: MyBatis는 DB에 무엇을 보내나](../mybatis/concept.md)     | 05 8-1 (JDBC와 `?` 자리표시자) → 04 (왕복 비용) → 트랜잭션 노트 격리 수준                                                                                                                          |
 | [└ 실무: 시각이 9시간 어긋날 때](../datetime/concept.md)          | 05 8-1 (JDBC와 `?` 자리표시자) → MyBatis 노트 2절 (서버가 받는 SQL) → 테스트 없는 코드 노트 3-2절 (`Clock`의 시간대)                                                                               |
 | [└ 실무: 같은 객체란](../same-object/concept.md) | 03 5절 (`==`와 `equals`) · 5-1절 (HashMap 칸 · 해시) → JPA 노트 4-2 (1차 캐시) · 5-1 (프록시) · 10-1 (LazyInitializationException) → 12 3절 (보존 정책) |
-| [두 번 쓰기와 중복](../dual-write/concept.md)                     | 05 (키 · 인덱스 · 트랜잭션) · 06 (경쟁 조건) → 트랜잭션 노트 7-6 · 12 · 13절 → 외부 호출 노트 8-4절(멱등성 키)                                                                                     |
-| [복제 지연](../replication/concept.md)                            | 05 (트랜잭션) → 트랜잭션 노트 5절(MVCC) · 11절(readOnly) · 14-1절 → 내구성 노트 9-3절(binlog) → 측정 노트 6절(이용률의 벽)                                                                         |
-| [캐시](../cache/concept.md)                                       | 05 (커넥션 풀) → 트랜잭션 노트(프록시 · `@Transactional`) → 외부 호출 노트(타임아웃 · 스레드 고갈) → 지연 측정 노트(열린 루프 · p99) → 두 번 쓰기 노트(쓰기 순서)                                  |
+| [두 번 쓰기와 중복](../dual-write/concept.md)                     | 05 (키 · 인덱스 · 트랜잭션) · 06 (경쟁 조건) · 13 3-3절 (다시 보내기) · 4-3절 (큐와 로그) → 트랜잭션 노트 7-6 · 12 · 13절 → 외부 호출 노트 8-4절(멱등성 키)                                                                                     |
+| [복제 지연](../replication/concept.md)                            | 05 (트랜잭션) → 13 5절 (복제 · 백업) → 트랜잭션 노트 5절(MVCC) · 11절(readOnly) · 14-1절 → 내구성 노트 9-3절(binlog) → 측정 노트 6절(이용률의 벽)                                                                         |
+| [캐시](../cache/concept.md)                                       | 05 (커넥션 풀) · 13 4-1절 (캐시의 자리) → 트랜잭션 노트(프록시 · `@Transactional`) → 외부 호출 노트(타임아웃 · 스레드 고갈) → 지연 측정 노트(열린 루프 · p99) → 두 번 쓰기 노트(쓰기 순서)                                  |
 | [└ 심화: SIEVE](../sieve/concept.md)                              | 캐시 노트 10절(적중률 · Zipf · LRU · Redis 교체 정책) → 스레드 모델 노트(락 경쟁, 7절)                                                                                                             |
 | [MySQL 쿼리 튜닝](../mysql-query-tuning/concept.md)               | 01 (순차 vs 무작위) → 05 (페이지 · 인덱스 · 실행 계획)                                                                                                                                             |
 | [└ 심화: 쓰기 경로](../write-path/concept.md)                     | 05 (페이지 · 버퍼 풀 · B+Tree · 클러스터드 인덱스) → 02 (페이지 캐시) → MySQL 튜닝 노트 5 · 6절 → JPA 노트 8절 → 내구성 노트 8-2 · 11절                                                            |
@@ -88,6 +90,7 @@
 | `ContainerDemo.java`     | 컨테이너 안에서 로그 쓰기 · HTTP 서버와 호출 · 종료 신호 기다리기                           | docker 명령으로 돌린다 (10 문서)                                                                       |
 | `SecurityDemo.java`      | SQL 주입 · 솔트와 느린 해시 · `toString`으로 새는 비밀값                            | `-Pmain=com.example.demo.notes.basics.SecurityDemo -Pargs=2` (2 ~ 4 그 절, 11 문서)               |
 | `AnnotationDemo.java`    | 붙이기만 한 어노테이션 · 보존 정책 · `@Target` · 동적 프록시 · `@Inherited` · `@Repeatable` | `-Pmain=com.example.demo.notes.basics.AnnotationDemo -Pargs=3` (1 ~ 6 그 절만, 12 문서)                |
+| `ScaleDemo.java` | 앱 두 대 앞의 nginx · 큐 대 동기 · 큐와 로그 · `hash % N` 대 일관 해싱 · RAID 패리티 | `-Pmain=com.example.demo.notes.basics.ScaleDemo -Pargs=4` (3 · 4 · 6 · 7 그 절만, 3은 docker(nginx), 5절은 docker 명령만, 13 문서) |
 
 `Unable to locate a Java Runtime`이 나오면 Gradle을 띄울 JDK를 지정한다(fish · zsh 공통).
 

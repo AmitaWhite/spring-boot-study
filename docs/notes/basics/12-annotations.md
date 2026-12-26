@@ -906,7 +906,7 @@ static class Job {
 - ㄹ. 실행 중 클래스패스에 그 어노테이션 클래스가 없으면 오류 없이 빠진다(검토 중 따로 확인했다).
 - ㅁ. Spring에서 내 어노테이션이 안 먹을 때(AOP와 보존 정책)와 Spring의 메타 어노테이션 합성(`@AliasFor`)은 실무 노트 [내 어노테이션이 안 먹을 때](../annotation-aop/concept.md)의 4 · 6절에 있다. 직접 만든 검증 제약(`@Constraint`)이 조용히 빠지는 곳은 [검증 규칙을 직접 만들 때](../validation-custom/concept.md)에 있다. Lombok이 남기는 것(`@EqualsAndHashCode`는 `SOURCE`라 사라지고 생성된 메서드와 `CLASS`인 `@lombok.Generated`만 남는다)은 실무 노트 [같은 객체란 2-1](../same-object/concept.md#2-1-class에는-무엇이-남나)에 있다.
 
-다음: [Spring 기초](../spring-fundamentals/concept.md)의 3절(⑧ 프록시)과 6절(어노테이션 지도)을 이 장의 5 · 6절을 옆에 두고 다시 읽는다. "`@Service`가 곧 `@Component`"가 자바가 아니라 Spring의 규칙이라는 것이 보인다.
+다음: [Spring 기초](../spring-fundamentals/concept.md)의 3절(⑧ 프록시)과 6절(어노테이션 지도)을 이 장의 5 · 6절을 옆에 두고 다시 읽는다. "`@Service`가 곧 `@Component`"가 자바가 아니라 Spring의 규칙이라는 것이 보인다. 기초의 다음 장은 [13. 서버가 한 대가 아닐 때](13-scale.md)이다.
 
 검토 기록: [review-12.md](review-12.md)
 
