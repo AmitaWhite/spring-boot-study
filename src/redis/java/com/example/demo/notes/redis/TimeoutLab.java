@@ -119,12 +119,18 @@ final class TimeoutLab {
                             300);
                 }
             }
-            System.out.println("## (5) timeout=500ms 에서 같은 HGETALL — 큰 쪽이 타임아웃 난 뒤 같은 커넥션은");
-            try (ConfigurableApplicationContext ctx = boot("spring.data.redis.timeout=500ms")) {
+            System.out.println("## (5) timeout=500ms 에서 같은 HGETALL — 큰 쪽이 타임아웃 난 뒤 작은 GET 은 (같은 · 다른 커넥션)");
+            try (ConfigurableApplicationContext ctx = boot("spring.data.redis.timeout=500ms");
+                    ConfigurableApplicationContext other = boot("spring.data.redis.timeout=500ms")) {
                 StringRedisTemplate shared = ctx.getBean(StringRedisTemplate.class);
+                StringRedisTemplate separate = other.getBean(StringRedisTemplate.class);
                 shared.opsForValue().get("probe");
-                bigAndSmall(
-                        "같은 커넥션", () -> shared.opsForHash().entries("big:hash").size(), shared, 8000);
+                separate.opsForValue().get("probe");
+                for (String mode : List.of("같은 커넥션", "다른 커넥션")) {
+                    StringRedisTemplate small = mode.equals("같은 커넥션") ? shared : separate;
+                    bigAndSmall(
+                            mode, () -> shared.opsForHash().entries("big:hash").size(), small, 8000);
+                }
             }
             admin.sync().unlink("big:hash");
         }

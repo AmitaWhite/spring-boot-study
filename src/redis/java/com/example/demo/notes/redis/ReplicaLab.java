@@ -34,8 +34,15 @@ final class ReplicaLab {
         cli(M, "CONFIG", "SET", "min-replicas-to-write", "0");
         cli(M, "FLUSHALL");
         for (String r : List.of(R1, R2)) cli(r, "REPLICAOF", M, "6379");
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(60);
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(90);
+        long nextKick = System.nanoTime() + TimeUnit.SECONDS.toNanos(15);
         while (System.nanoTime() < deadline) {
+            if (System.nanoTime() > nextKick) {
+                // 첫 실행에서 2번 중 1번 wait_bgsave 에 60초 넘게 멈췄다(원인 확인 안 함). 15초마다 다시 붙인다.
+                System.out.println("   (reset: 레플리카가 아직 안 붙어 REPLICAOF 를 다시 보냄)");
+                for (String r : List.of(R1, R2)) cli(r, "REPLICAOF", M, "6379");
+                nextKick = System.nanoTime() + TimeUnit.SECONDS.toNanos(15);
+            }
             String info = cli(M, "INFO", "replication");
             String off = field(info, "master_repl_offset");
             long online = Arrays.stream(info.split("\\R"))

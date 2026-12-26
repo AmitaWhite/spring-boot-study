@@ -8,7 +8,7 @@
 #   redis-lab-replica1  127.0.0.1:18392  레플리카 (마스터를 따라간다)
 #   redis-lab-replica2  127.0.0.1:18393  레플리카
 #
-# 영속화(RDB · AOF)는 끈다. DEBUG 명령(SLEEP · POPULATE)은 실험 때문에 켠다 — 운영 Redis에서는 켜지 않는다.
+# 영속화(RDB · AOF)는 끈다. DEBUG 명령(SLEEP · POPULATE · SEGFAULT)은 실험 때문에 켠다 — 운영 Redis에서는 켜지 않는다.
 set -e
 NET=redis-lab-net
 IMG=redis:7-alpine

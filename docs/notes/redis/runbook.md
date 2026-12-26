@@ -1,8 +1,8 @@
 # Redis를 하나 더 알 때 — 런북
 
-[concept.md](concept.md)의 실험을 돌리는 절차와, 2026-12-26 오후(16:36 ~ 16:44)에 이 맥에서 얻은 출력이다. 시나리오마다 명령을 2번 돌렸다. 아래는 1번째 출력이고, 2번째에서 달라진 줄은 각 절 끝에 적었다. 원본 두 벌은 그대로 옮겼다(줄인 곳 없음).
+[concept.md](concept.md)의 실험을 돌리는 절차와, 2026-12-26 오후(16:36 ~ 16:44, 검토 뒤 다시 잰 ③은 17:05)에 이 맥에서 얻은 출력이다. 시나리오마다 명령을 2번 돌렸다. 아래는 1번째 출력이고, 2번째에서 달라진 줄은 각 절 끝에 적었다. 원본 두 벌은 그대로 옮겼다(줄인 곳 없음).
 
-**잴 때 같은 맥에서 다른 실험(MySQL · Kafka 컨테이너)이 돌고 있었다.** 출력 첫 줄의 "맥 부하(1분 평균)"가 5.4 ~ 15.9다. ms 값은 이 부하에 흔들린다.
+**잴 때 같은 맥에서 다른 실험(MySQL · Kafka 컨테이너)이 돌고 있었다.** 출력 첫 줄의 "맥 부하(1분 평균)"가 5.2 ~ 15.9다. ms 값은 이 부하에 흔들린다.
 
 ## 목차
 
@@ -30,6 +30,7 @@
 
 - 영속화는 끄고(`--save '' --appendonly no`), 실험용으로 `--enable-debug-command yes`를 켰다(`DEBUG SLEEP` · `DEBUG POPULATE` · `DEBUG SEGFAULT`). **운영 Redis에서는 켜지 않는다.**
 - `failover` · `wait`는 실험 중에 `docker kill` · `docker start` · `docker network disconnect/connect`를 부르고, 장면마다 처음 모양(마스터 하나 + 레플리카 둘, 빈 데이터)으로 되돌린다(`ReplicaLab.reset`).
+- **`reset`이 멈출 수 있다.** 사실 검토자가 돌렸을 때 2번 중 1번, 레플리카가 `state=wait_bgsave`에서 60초 넘게 붙지 않아 예외로 끝났다. 원인은 확인하지 않았다. 그 뒤 `reset`이 15초마다 `REPLICAOF`를 다시 보내게 고쳤고(출력에 `(reset: … 다시 보냄)` 줄이 찍힌다), 90초가 지나도 안 붙으면 예외로 끝난다. 그때는 `lab.sh down` · `up` 뒤 다시 돌린다. 고친 뒤 `failover` · `wait`를 한 번씩 다시 돌렸다(17:15 무렵, 원본은 노트 밖 scratchpad). `failover` (2) → (3) 사이의 `reset`에서 다시 보냄 줄이 4번 찍힌 뒤(약 60초) 붙었고, 두 시나리오 모두 결론(`order:1` nil · `order:2` paid · replica2가 +6.7s에 0 · `{2=100}` · `w:c` nil · +12.1s `NOREPLICAS`)이 위와 같았다. 위 출력은 고치기 전 코드다.
 - 웹 서버는 띄우지 않는다. `timeout`은 웹 없는 Spring Boot 컨텍스트를 띄운다.
 - 명령은 레포 루트에서 친다. Gradle은 JDK 17로 띄우고, 실험 코드는 툴체인 JDK 21로 빌드된다(레포 규칙).
 
@@ -178,6 +179,41 @@ DEL(lazyfree) big:list   걸린      0.81ms · 옆 GET     0개  p50      NaNms 
 
 ## ③ 타임아웃과 커넥션 — timeout
 
+검토 뒤(17:05 · 17:05) (5)에 **다른 커넥션 대조**를 넣어 다시 2번 돌렸다. 노트 4절은 이 두 번을 쓴다. 아래가 그 1번째다.
+
+```text
+# 실행 2026-12-26 17:05:06 · scenario=timeout · 맥 부하(1분 평균) 5.2
+## (1) spring.data.redis.timeout 을 안 적었을 때
+RedisProperties.getTimeout()           = null
+LettuceClientConfiguration 명령 타임아웃 = PT1M
+LettuceConnectionFactory 커넥션 공유     = true
+## (2) timeout=500ms · 다른 연결이 DEBUG SLEEP 2 를 보낸 직후 GET k
+513ms 뒤 예외
+  org.springframework.dao.QueryTimeoutException: Redis command timed out
+    io.lettuce.core.RedisCommandTimeoutException: Command timed out after 500 millisecond(s)
+## (3) 같은 장면에서 SET k new — 예외가 난 쓰기는 들어갔나
+SET: 521ms 뒤 QueryTimeoutException
+Redis 가 깨어난 뒤 GET k = new
+## (4) 큰 응답 뒤의 작은 GET — 해시 필드 1,000,000개를 HGETALL 하는 동안
+   (timeout=10s. 옆 스레드는 GET probe 를 하나씩 — 앞 GET 이 끝나고 2ms 쉰 뒤 다음)
+같은 커넥션: 큰 쪽 1579ms (필드 1,000,000개) · 작은 GET 176번 max 1129ms · 실패 0
+다른 커넥션: 큰 쪽 1371ms (필드 1,000,000개) · 작은 GET 304번 max 544ms · 실패 0
+   (비교: 큰 응답 대신 Redis 가 0.3초 멈추면 — DEBUG SLEEP 0.3 은 또 다른 연결에서)
+같은 커넥션: 큰 쪽 305ms (끝) · 작은 GET 88번 max 302ms · 실패 0
+다른 커넥션: 큰 쪽 303ms (끝) · 작은 GET 84번 max 301ms · 실패 0
+## (5) timeout=500ms 에서 같은 HGETALL — 큰 쪽이 타임아웃 난 뒤 작은 GET 은 (같은 · 다른 커넥션)
+같은 커넥션: 큰 쪽 507ms (QueryTimeoutException) · 작은 GET 1844번 max 509ms · 실패 2 QueryTimeoutException
+   실패는 +511ms ~ +1022ms 에 끝났다 (큰 쪽을 보낸 때부터)
+다른 커넥션: 큰 쪽 510ms (QueryTimeoutException) · 작은 GET 2142번 max 509ms · 실패 1 QueryTimeoutException
+   실패는 +511ms ~ +511ms 에 끝났다 (큰 쪽을 보낸 때부터)
+```
+
+2번째(부하 5.3)에서 달라진 것: (2) · (3)의 ms, (4) 같은 커넥션 큰 쪽 1,417ms · 작은 `GET` 194번 max 1,069ms, 다른 커넥션 큰 쪽 1,923ms · 321번 max 576ms, `DEBUG SLEEP` 비교 max 302 · 300ms, (5) 같은 커넥션 실패 1번(+506ms) · 다른 커넥션 실패 1번(+510ms). (1)과 예외 이름 · `new`는 같았다.
+
+**(5)의 결론이 바뀌었다.** 처음 두 번(대조 없음)에는 같은 커넥션의 작은 `GET`이 2 · 6번 실패하고 실패가 +1,020 · +3,309ms까지 이어져서 "타임아웃 난 큰 명령이 같은 커넥션을 계속 막는다"고 읽었다. 대조를 넣은 두 번에서는 다른 커넥션도 1번씩 실패했고, 같은 커넥션과 구별되지 않았다. `HGETALL`이 Redis를 약 1초 세우는 동안 보낸 `GET`이면 어느 커넥션이든 500ms를 넘는다. 처음 두 번의 긴 꼬리가 무엇이었는지는 확인하지 않았다.
+
+처음 측정(16:38 · 16:39, 부하 14.9 · 15.9)의 1번째 원본은 이렇다.
+
 ```text
 # 실행 2026-12-26 16:38:37 · scenario=timeout · 맥 부하(1분 평균) 14.9
 ## (1) spring.data.redis.timeout 을 안 적었을 때
@@ -203,9 +239,9 @@ Redis 가 깨어난 뒤 GET k = new
    실패는 +510ms ~ +1020ms 에 끝났다 (큰 쪽을 보낸 때부터)
 ```
 
-2번째에서 달라진 것: 부하 15.9, (2) 530ms, (3) 527ms, (4) 같은 커넥션 큰 쪽 1,908ms · 작은 `GET` 210번 max 1,485ms, 다른 커넥션 큰 쪽 5,037ms · 592번 max 608ms, `DEBUG SLEEP` 비교 max 306 · 311ms, (5) 작은 `GET` 1,408번 max 695ms · 실패 6번 · +514ms ~ +3,309ms. (1)과 예외 이름 · `new`는 같았다.
+처음 측정 2번째에서 달라진 것: 부하 15.9, (2) 530ms, (3) 527ms, (4) 같은 커넥션 큰 쪽 1,908ms · 작은 `GET` 210번 max 1,485ms, 다른 커넥션 큰 쪽 5,037ms · 592번 max 608ms, `DEBUG SLEEP` 비교 max 306 · 311ms, (5) 작은 `GET` 1,408번 max 695ms · 실패 6번 · +514ms ~ +3,309ms.
 
-(4)의 "다른 커넥션"은 따로 띄운 두 번째 Spring 컨텍스트의 `StringRedisTemplate`이다. 큰 쪽(`HGETALL`)은 두 경우 모두 첫 컨텍스트의 공유 커넥션으로 보낸다.
+(4)(5)의 "다른 커넥션"은 따로 띄운 두 번째 Spring 컨텍스트의 `StringRedisTemplate`이다. 큰 쪽(`HGETALL`)은 두 경우 모두 첫 컨텍스트의 공유 커넥션으로 보낸다.
 
 ## ④ 비동기 복제 — lag
 
@@ -278,6 +314,8 @@ replica1> GET order:2 → "paid"
 
 2번째에서 달라진 것: 부하 7.0, `docker kill`에 318ms, replica2가 비기까지 +6.5s. 나머지는 글자까지 같았다.
 
+`docker kill`은 명령 자체가 248 · 318ms 걸렸다(사실 검토자의 재현에서는 407ms). 그러니 (1)은 OK를 다 받고 **수백 ms 뒤에** 죽인 것이다. 마지막 쓰기 바로 뒤에 죽인 것은 (1b)다.
+
 replica 쪽은 `docker exec … redis-cli`로 물었다(네트워크를 뗐다 붙이는 장면에서도 같은 길로 묻기 위해). (1b)의 "없는 쓰기"는 OK를 받은 키 10,000개를 replica1에 `EXISTS`로 하나씩 물어 셌다.
 
 ## ⑥ WAIT — wait
@@ -312,9 +350,9 @@ master    connected_slaves:2
           slave1:ip=192.168.158.2,port=6379,state=online,offset=0,lag=12
 ```
 
-2번째에서 달라진 것: 부하 5.4, (1) p50 0.84ms · max 5.48ms, (2) 1,098ms · 1ms, (3) 1,030ms, (5) +11.2s에 거절 · OK 11개, `slaveN`의 주소 순서. 나머지는 같았다.
+2번째에서 달라진 것: 부하 5.4, (1) p50 0.84ms · max 5.48ms, (2) 1,098ms · 1ms, (3) 1,030ms, (5) `SET mr:5`가 +5.1s, `SET mr:11`이 +11.2s에 거절 · OK 11개, `slaveN`의 주소 순서. 나머지는 같았다.
 
-(5)의 `offset=0`은 마스터가 FLUSHALL 뒤 레플리카 ACK를 기다리는 동안 이 화면을 찍은 탓으로 본다(**추론** — 확인하지 않았다). 본문은 `lag=12`만 쓴다.
+(5)의 `offset=0`은 장면 (4)에서 마스터를 죽였다가 `reset`이 다시 띄운 직후라서다. 다시 뜬 마스터는 복제 오프셋 0에서 시작하고, 레플리카가 붙자마자 네트워크를 뗐으니 레플리카가 알린 위치도 0이다(사실 검토자가 같은 순서로 재현해 확인). ⑤ (2)의 `slave_repl_offset:0`도 같은 이유다.
 
 ## 단서 — 확인한 것과 소스 · 문서 · 추론
 
@@ -338,3 +376,10 @@ master    connected_slaves:2
 | WAIT는 강한 일관성이 아니다 · 수를 돌려줄 뿐 · timeout 0은 무한 | **문서**(Redis 문서 WAIT). 실측 ⑥ (2) · (3) · (4) |
 | `min-replicas-to-write` · `min-replicas-max-lag` | **문서**(Replication). 실측 ⑥ (5): 끊긴 뒤 11 ~ 12초 OK, 그다음 `NOREPLICAS` |
 | 재시도하면 `INCR` 등이 두 번 반영 | **추론.** ③ (3)에서 타임아웃 난 `SET`이 들어간 것만 쟀다 |
+| `connect-timeout` 기본 10초 | **소스.** Boot `LettuceConnectionConfiguration`(194행 근처): `getConnectTimeout()`이 있을 때만 소켓 옵션에 넣는다. 없으면 Lettuce `SocketOptions.DEFAULT_CONNECT_TIMEOUT = 10`(36행). 재지 않았다 |
+| 클러스터 토폴로지 자동 갱신 기본 꺼짐 | **소스.** Lettuce `ClusterTopologyRefreshOptions.DEFAULT_PERIODIC_REFRESH_ENABLED = false`(53행) · 적응형 트리거 기본 빈 집합(40행). Boot `RedisProperties.Lettuce.Cluster.Refresh.adaptive` 기본 `false`(534행). 재지 않았다 |
+| 풀을 켜도 일반 명령은 공유 커넥션 | **소스 설명.** `LettuceConnectionFactory` 클래스 설명: `shareNativeConnection`이 `true`면 일반 명령은 공유 커넥션, 블로킹 · 트랜잭션 명령만 provider(풀)에서 고른다. 재지 않았다 |
+| `lazyfree-lazy-expire` · `lazyfree-lazy-eviction` 기본 `no`, `client-output-buffer-limit normal 0 0 0` | 팀장이 `redis:7-alpine`에서 `CONFIG GET`으로 확인 |
+| `SCAN`의 중복 · `MATCH`의 빈 응답 · `Cursor` 닫기 | **문서**(Redis 문서 SCAN, Spring Data Redis `Cursor`). 재지 않았다 |
+| `--memkeys` · `-i` | `redis-cli --help` 출력(`-i`가 `--bigkeys` · `--memkeys`에서는 100번마다 쉰다). 재지 않았다 |
+| 영속화 끈 마스터의 자동 재시작은 Sentinel이 있어도 위험 | **문서**(Replication, "Safety of replication when master has persistence turned off") |
