@@ -44,6 +44,7 @@
 - [서버 여러 대 · 확장](#서버-여러-대--확장)
 - [리버스 프록시](#리버스-프록시)
 - [Redis](#redis)
+- [백업 · 시점 복구](#백업--시점-복구)
 
 ## 컴퓨터 · 운영체제
 
@@ -831,7 +832,7 @@ Spring Security가 요청을 막고 들여보내는 방법.
 | 로그 · 오프셋 (log · offset) | 읽어도 지우지 않고 덧붙이는 메시지 저장 방식(Kafka · Redis Streams)과, 읽는 쪽마다 적는 "어디까지 읽었나" 자리 번호. 처리 뒤 적기 전에 죽으면 두 번 처리한다 | [13 4-3](13-scale.md#4-3-큐와-로그--kafka가-로그인-이유) |
 | 장애 조치 · 승격 (failover · promotion) | 원본이 죽으면 레플리카를 새 원본으로 올리는 일. 비동기 복제면 건너오지 못한 커밋을 잃는다 | [13 5-2](13-scale.md#5-2-원본이-죽으면--장애-조치와-잃는-쓰기) |
 | split-brain | 장애 판단이 틀려 원본이 두 대가 되는 것. 양쪽이 따로 쓴다 | [13 5-2](13-scale.md#5-2-원본이-죽으면--장애-조치와-잃는-쓰기) |
-| 백업 · 시점 복구 (point-in-time recovery) | 과거 시점의 사본. 복제 · RAID와 달리 사람이 지운 것을 되살린다. 백업 뒤의 쓰기는 binlog를 이어 실행해 살린다 | [13 5-3](13-scale.md#5-3-실험--복제는-백업이-아니다) |
+| 백업 · 시점 복구 (point-in-time recovery) | 과거 시점의 사본. 복제 · RAID와 달리 사람이 지운 것을 되살린다. 백업 뒤의 쓰기는 binlog를 이어 실행해 살린다 | [13 5-3](13-scale.md#5-3-실험--복제는-백업이-아니다) · [백업 3](../backup/concept.md#3-시점-복구--백업--binlog) |
 | 파티셔닝 · 샤딩 (partitioning · sharding) | 큰 표를 조각으로 나누기와, 그 조각(샤드)을 서로 다른 서버에 두기. 쓰기 · 용량을 나누는 대신 조인 · 트랜잭션 · 페이징을 잃는다 | [13 6-1](13-scale.md#6-1-왜-나누나) |
 | 샤드 키 · 뜨거운 샤드 | 어느 샤드에 둘지 정하는 칸(예: `user_id`)과, 범위로 나눴을 때 새 데이터가 몰리는 한 샤드 | [13 6-2](13-scale.md#6-2-무엇으로-나누나--범위--해시--목록) |
 | 일관 해싱 (consistent hashing) | 해시 값을 원으로 놓고 서버마다 점(가상 노드)을 찍어, 시계 방향 첫 점의 서버로 보내는 방식. 4 → 5대에 `hash % N`은 80%, 이것은 점이 충분하면 약 20%만 옮긴다 | [13 6-3](13-scale.md#6-3-실험--서버를-하나-늘리면-몇-가-옮겨지나) |
@@ -868,3 +869,20 @@ Spring Security가 요청을 막고 들여보내는 방법.
 | `min-replicas-to-write` | 붙은 레플리카가 이 수보다 적으면 마스터가 쓰기를 거절하게 하는 설정. 끊긴 걸 알아채는 데 `min-replicas-max-lag`만큼 걸려 그동안은 받는다 | [Redis 7-1](../redis/concept.md#7-1-끊긴-마스터가-쓰기를-거절하게--min-replicas-to-write) |
 | Sentinel | Redis 마스터를 지켜보다 죽었다고 판단하면 레플리카를 승격하는 감시 프로세스. 성공 응답을 받은 쓰기를 지켜 준다는 보장은 없다 | [Redis 6](../redis/concept.md#6-장애-조치에서-사라지는-쓰기) |
 | 영속화 (RDB · AOF) | 메모리의 데이터를 디스크에 남기는 방법. RDB는 주기적 스냅숏, AOF는 명령 기록. 끈 마스터가 빈 채로 자동 재시작하면 레플리카가 그 빈 상태를 베낀다 | [Redis 6-1](../redis/concept.md#6-1-옛-마스터가-다시-뜨면) |
+## 백업 · 시점 복구
+
+지운 데이터를 되살리는 도구 — [백업과 시점 복구](../backup/concept.md). 백업이 복제와 다른 점은 위의 서버 여러 대 · 확장 절의 "백업 · 시점 복구" 줄.
+
+| 용어 | 뜻 | 자세히 |
+| --- | --- | --- |
+| 논리 백업 · 물리 백업 (logical · physical backup) | 데이터를 SQL 문 · 텍스트로 뽑기(`mysqldump`)와, 데이터 파일 자체를 복사하기(디스크 스냅숏 · XtraBackup). 논리는 옮기기 쉽고 되살리기가 느리다 | [백업 2-1](../backup/concept.md#2-1-무엇을-복사하나-얼마나-복사하나) |
+| 전체 · 증분 백업 (full · incremental) | 그 시점의 데이터 전부와, 그 뒤의 변경분만. MySQL에서는 binlog가 증분이다 | [백업 2-1](../backup/concept.md#2-1-무엇을-복사하나-얼마나-복사하나) |
+| `--single-transaction` | `mysqldump`가 트랜잭션 하나의 스냅숏(MVCC)으로 뜨게 하는 옵션. 락 없이 표끼리 맞는다. InnoDB만, 덤프 중 DDL은 안 된다 | [백업 2-2](../backup/concept.md#2-2-쓰기가-들어오는-중에-뜨면) |
+| 시점 복구 (PITR, point-in-time recovery) | 전체 백업을 되살리고 그 뒤의 binlog를 원하는 지점까지 다시 실행해, 과거의 아무 순간으로 돌아가기 | [백업 3](../backup/concept.md#3-시점-복구--백업--binlog) |
+| binlog 위치 (binlog position) | binlog 파일 이름 + 그 안의 바이트 위치. 백업은 `--source-data`로 뜬 순간의 위치를 남기고, `mysqlbinlog --start-position` · `--stop-position`이 이것을 쓴다 | [백업 3-1](../backup/concept.md#3-1-백업-파일에-적힌-어디서부터) |
+| `mysqlbinlog` | binlog를 글자(SQL)로 푸는 도구. `--base64-output=decode-rows -v`로 행 이벤트를 읽고, 출력을 `mysql`에 넘겨 다시 실행한다 | [백업 3-2](../backup/concept.md#3-2-사고-이벤트-찾기) |
+| before image · after image | ROW 형식 binlog에 남는, 바뀌기 전 · 뒤의 행 값. `binlog_row_image=FULL`(기본)이면 모든 열이 남는다 | [백업 3-2](../backup/concept.md#3-2-사고-이벤트-찾기) |
+| flashback | binlog의 before image로 `DELETE`를 `INSERT`로 뒤집어 지운 행을 되돌리는 방식(MariaDB `mysqlbinlog --flashback` 등) | [백업 3-2](../backup/concept.md#3-2-사고-이벤트-찾기) |
+| `binlog_expire_logs_seconds` | binlog 파일을 저절로 지우기까지의 보관 시간. 8.0 기본 30일. 백업 위치부터의 binlog가 지워지면 시점 복구가 끊긴다 | [백업 5](../backup/concept.md#5-binlog가-없으면--보관-기간) |
+| 복원 연습 (restore drill) | 백업을 새 서버에 실제로 되살려 보는 일. 백업 파일이 온전한지와 걸리는 시간을 이것으로만 안다 | [백업 6-2](../backup/concept.md#6-2-복원-연습과-두-가지-목표--rpo--rto) |
+| RPO · RTO | 사고 때 잃어도 되는 데이터의 양(시간으로, Recovery Point Objective)과, 다시 쓸 수 있게 되기까지 걸려도 되는 시간(Recovery Time Objective) | [백업 6-2](../backup/concept.md#6-2-복원-연습과-두-가지-목표--rpo--rto) |
