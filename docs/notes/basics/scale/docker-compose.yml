@@ -1,0 +1,42 @@
+# 기초 13 5절 — 복제는 백업이 아니다 (문서: ../13-scale.md)
+#
+#   docker compose up -d        원본 · 레플리카 띄우기 (복제가 붙기까지 20초쯤)
+#   docker compose down -v      내리고 데이터까지 지우기
+#
+# 복제 지연 노트(docs/notes/replication)의 장치와 같다. 초기화 SQL도 그 노트의
+# 것을 그대로 쓴다. 다른 점은 컨테이너 이름(scale-)과 포트(18350 · 18351)뿐이다.
+services:
+  source:
+    image: mysql:8.0
+    container_name: scale-source
+    environment:
+      # 로컬 실습 전용 비밀번호. 실제 서버에는 절대 이렇게 두지 않는다.
+      MYSQL_ROOT_PASSWORD: rp
+      MYSQL_DATABASE: rp
+      TZ: Asia/Seoul
+    command:
+      - --server-id=1
+      - --gtid-mode=ON
+      - --enforce-gtid-consistency=ON
+    ports:
+      - "18350:3306"
+    volumes:
+      - ../../replication/init/source.sql:/docker-entrypoint-initdb.d/source.sql:ro
+    mem_limit: 1g
+  replica:
+    image: mysql:8.0
+    container_name: scale-replica
+    environment:
+      MYSQL_ROOT_PASSWORD: rp
+      TZ: Asia/Seoul
+    command:
+      - --server-id=2
+      - --gtid-mode=ON
+      - --enforce-gtid-consistency=ON
+    ports:
+      - "18351:3306"
+    volumes:
+      - ../../replication/init/replica.sql:/docker-entrypoint-initdb.d/replica.sql:ro
+    depends_on:
+      - source
+    mem_limit: 1g
