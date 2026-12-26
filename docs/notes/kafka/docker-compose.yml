@@ -1,0 +1,71 @@
+# Kafka 실습 환경 — docs/notes/kafka
+#
+#   docker compose -p kafka-lab up -d      브로커 셋 + 컨트롤러 하나 띄우기 (처음엔 20~40초)
+#   ./gradlew -q kafkaLab -Pscenario=first  (레포 루트에서. 랩이 없으면 알아서 띄운다)
+#   docker compose -p kafka-lab down -v     내리고 데이터까지 지우기 (= -Pscenario=down)
+#
+# 이미지는 받아 둔 confluentinc/cp-kafka:7.4.0(Apache Kafka 3.4) 하나다(pull_policy: never).
+# KRaft 모드라 ZooKeeper가 없다. 컨트롤러(메타데이터 담당)를 브로커와 따로 둔 까닭은,
+# 브로커를 죽이거나 멈춰도(docker kill · pause) 리더를 뽑는 쪽은 살아 있게 하려는 것이다.
+#
+# 포트: 맥에서는 127.0.0.1:18371 ~ 18373(브로커 1 ~ 3)만 연다. 8080은 쓰지 않는다.
+# 브로커 설정은 기본값 그대로다. 바꾼 것은 힙 크기(256MB, 노트북 메모리 때문)뿐이다.
+x-broker: &broker
+  image: confluentinc/cp-kafka:7.4.0
+  pull_policy: never
+  depends_on: [controller]
+  mem_limit: 640m
+  environment: &broker-env
+    CLUSTER_ID: kafka-lab-cluster-0001
+    KAFKA_PROCESS_ROLES: broker
+    KAFKA_CONTROLLER_QUORUM_VOTERS: 9@kafka-lab-controller:9093
+    KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+    KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT
+    KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+    KAFKA_HEAP_OPTS: -Xms256m -Xmx256m
+
+services:
+  controller:
+    image: confluentinc/cp-kafka:7.4.0
+    pull_policy: never
+    container_name: kafka-lab-controller
+    mem_limit: 512m
+    environment:
+      CLUSTER_ID: kafka-lab-cluster-0001
+      KAFKA_NODE_ID: 9
+      KAFKA_PROCESS_ROLES: controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 9@kafka-lab-controller:9093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENERS: CONTROLLER://0.0.0.0:9093
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT
+      KAFKA_HEAP_OPTS: -Xms192m -Xmx192m
+
+  k1:
+    <<: *broker
+    container_name: kafka-lab-1
+    ports: ["127.0.0.1:18371:18371"]
+    environment:
+      <<: *broker-env
+      KAFKA_NODE_ID: 1
+      KAFKA_LISTENERS: INTERNAL://0.0.0.0:19092,EXTERNAL://0.0.0.0:18371
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka-lab-1:19092,EXTERNAL://127.0.0.1:18371
+
+  k2:
+    <<: *broker
+    container_name: kafka-lab-2
+    ports: ["127.0.0.1:18372:18372"]
+    environment:
+      <<: *broker-env
+      KAFKA_NODE_ID: 2
+      KAFKA_LISTENERS: INTERNAL://0.0.0.0:19092,EXTERNAL://0.0.0.0:18372
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka-lab-2:19092,EXTERNAL://127.0.0.1:18372
+
+  k3:
+    <<: *broker
+    container_name: kafka-lab-3
+    ports: ["127.0.0.1:18373:18373"]
+    environment:
+      <<: *broker-env
+      KAFKA_NODE_ID: 3
+      KAFKA_LISTENERS: INTERNAL://0.0.0.0:19092,EXTERNAL://0.0.0.0:18373
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka-lab-3:19092,EXTERNAL://127.0.0.1:18373

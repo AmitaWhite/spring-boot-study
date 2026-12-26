@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- 지휘자(KafkaLab)와 실험 대상 앱(LabApp)이 같이 쓴다. 기본은 WARN, 앱은 필요한 로거만 -logging.level 로 올린다. -->
+<configuration>
+    <appender name="OUT" class="ch.qos.logback.core.ConsoleAppender">
+        <encoder>
+            <pattern>%d{HH:mm:ss.SSS} %-5level [%thread] %logger{40} - %msg%n</pattern>
+        </encoder>
+    </appender>
+    <logger name="org.apache.kafka" level="${lab.kafkaLevel:-WARN}"/>
+    <logger name="org.springframework.kafka" level="${lab.springKafkaLevel:-WARN}"/>
+    <root level="WARN">
+        <appender-ref ref="OUT"/>
+    </root>
+</configuration>

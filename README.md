@@ -43,7 +43,7 @@ book-practice/  책을 따라 직접 쓰는 별도 Gradle 프로젝트
 | 측정을 믿을 수 있나 — 백분위수 · 조정된 누락 · 이용률의 벽 · 헤지 요청                                                | [concept](docs/notes/latency/concept.md) · [runbook](docs/notes/latency/runbook.md) · [visual](docs/notes/latency/visual.html)                                     |
 | 관측 비용 — 로그 한 줄 · 비동기 큐 · 메트릭 · 카디널리티 · 트레이싱                                                   | [concept](docs/notes/observability/concept.md) · [runbook](docs/notes/observability/runbook.md) · [visual](docs/notes/observability/visual.html)                   |
 
-**데이터 정합성** — 같은 데이터를 여러 곳에서 만질 때: 트랜잭션 · JPA · 두 번 쓰기 · 복제 · 캐시
+**데이터 정합성** — 같은 데이터를 여러 곳에서 만질 때: 트랜잭션 · JPA · 두 번 쓰기 · 복제 · 샤딩 · 캐시
 
 | 주제                                                                                               | 문서                                                                                                                                                   |
 | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -56,10 +56,13 @@ book-practice/  책을 따라 직접 쓰는 별도 Gradle 프로젝트
 | └ 실무: 시각이 9시간 어긋날 때 — JVM 시간대 · `DATETIME` · `TIMESTAMP` · 드라이버 · JSON           | [concept](docs/notes/datetime/concept.md) · [runbook](docs/notes/datetime/runbook.md) · [visual](docs/notes/datetime/visual.html)                      |
 | └ 실무: 같은 객체란 — `equals` · `hashCode` 약속 · Lombok이 심는 코드 · `callSuper` · 엔티티의 순환 · 프록시 · 저장 뒤 해시 · `@Data` | [concept](docs/notes/same-object/concept.md) · [runbook](docs/notes/same-object/runbook.md) · [visual](docs/notes/same-object/visual.html) |
 | 두 번 쓰기와 중복 — 아웃박스 · 멱등 키 · 낙관적 락                                                 | [concept](docs/notes/dual-write/concept.md) · [runbook](docs/notes/dual-write/runbook.md) · [visual](docs/notes/dual-write/visual.html)                |
+| └ 실무: Kafka — 메시지가 사라지거나 두 번 올 때 — acks · send() 반환값 · 멱등 프로듀서 · 오프셋 커밋 · 오류 처리기 · DLT · 키와 순서 · 리밸런스 · 랙 | [concept](docs/notes/kafka/concept.md) · [runbook](docs/notes/kafka/runbook.md) |
 | 복제 지연 — readOnly 라우팅 · 옛 값 곡선 · GTID 대기 · 세미 동기                                   | [concept](docs/notes/replication/concept.md) · [runbook](docs/notes/replication/runbook.md) · [visual](docs/notes/replication/visual.html)             |
+| 샤딩 — 파티셔닝 먼저 · 샤드 키 · 다시 나누기 · 샤드를 넘는 조회 · 전역 ID                          | [concept](docs/notes/sharding/concept.md) · [runbook](docs/notes/sharding/runbook.md)                                                                  |
 | 백업과 시점 복구 — 쓰는 중에 뜨는 덤프 · 사고 이벤트 찾기 · binlog 이어 붙이기 · 새 서버에서 옮기기 · 잘린 백업 | [concept](docs/notes/backup/concept.md) · [runbook](docs/notes/backup/runbook.md) |
 | 캐시 — `@Cacheable` 함정 · 키 · 직렬화 · 지우는 순서 · 스탬피드 · Redis 장애 · 교체 정책           | [concept](docs/notes/cache/concept.md) · [runbook](docs/notes/cache/runbook.md) · [visual](docs/notes/cache/visual.html)                               |
 | └ 심화: SIEVE — LRU보다 단순한 교체 알고리즘 · 약한 곳 · 여러 스레드                               | [concept](docs/notes/sieve/concept.md) · [runbook](docs/notes/sieve/runbook.md) · [visual](docs/notes/sieve/visual.html)                               |
+| └ 실무: Redis를 하나 더 알 때 — 한 스레드와 SLOWLOG · 큰 키(HGETALL · DEL · UNLINK) · 기본 타임아웃 60초와 공유 커넥션 · 비동기 복제 · 장애 조치에서 잃는 쓰기 · WAIT | [concept](docs/notes/redis/concept.md) · [runbook](docs/notes/redis/runbook.md) · [visual](docs/notes/redis/visual.html) |
 
 **DB 운영** — 쿼리 · 저장 구조 · 스키마 변경
 

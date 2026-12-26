@@ -1,0 +1,8 @@
+<configuration>
+  <!-- 실험 출력만 보이게: 라이브러리(Lettuce · Spring) 로그는 경고 이상만. 마스터를 죽이는 장면의 재연결 경고는 끈다 -->
+  <appender name="OUT" class="ch.qos.logback.core.ConsoleAppender">
+    <encoder><pattern>%-5level %logger{20} - %msg%n</pattern></encoder>
+  </appender>
+  <logger name="io.lettuce.core.protocol.ConnectionWatchdog" level="ERROR"/>
+  <root level="WARN"><appender-ref ref="OUT"/></root>
+</configuration>
