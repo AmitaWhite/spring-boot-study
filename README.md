@@ -23,7 +23,7 @@ book-practice/  책을 따라 직접 쓰는 별도 Gradle 프로젝트
 
 | 주제                                                                                                                                            | 문서                                                                            |
 | ----------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| **기초 개념** — 컴퓨터 구조 · OS · JVM · 네트워크 · DB · 동시성 · 웹(서블릿) · 예외 · 파일과 디스크 · 컨테이너 · 보안 · 어노테이션 · 용어집 (다른 노트의 선수 지식) | [README](docs/notes/basics/README.md) · [용어집](docs/notes/basics/glossary.md) |
+| **기초 개념** — 컴퓨터 구조 · OS · JVM · 네트워크 · DB · 동시성 · 웹(서블릿) · 예외 · 파일과 디스크 · 컨테이너 · 보안 · 어노테이션 · 확장 · 용어집 (다른 노트의 선수 지식) | [README](docs/notes/basics/README.md) · [용어집](docs/notes/basics/glossary.md) |
 
 **요청 처리** — 요청 하나가 서버를 지나가는 길: 스레드 · 외부 호출 · 측정 · 관측
 
@@ -37,12 +37,13 @@ book-practice/  책을 따라 직접 쓰는 별도 Gradle 프로젝트
 | └ 실무: 내 어노테이션이 안 먹을 때 — 애스펙트가 빈인가 · 조용한 포인트컷 오타 · 자기 호출과 `final` · `@Retention` · 인터페이스 · 합성 · 인터셉터 | [concept](docs/notes/annotation-aop/concept.md) · [runbook](docs/notes/annotation-aop/runbook.md) · [visual](docs/notes/annotation-aop/visual.html) |
 | 스레드 모델 — Tomcat 풀 · acceptCount · nginx · WebFlux · 가상 스레드 · C10K                                          | [concept](docs/notes/thread-model/concept.md) · [runbook](docs/notes/thread-model/runbook.md) · [visual](docs/notes/thread-model/visual.html)                      |
 | └ 심화: Java 메모리 모델 — 쓰고 나서 읽기 · JIT가 바꾸는 순서 · volatile과 happens-before · 안전한 공개 (JCStress)    | [concept](docs/notes/jmm/concept.md) · [runbook](docs/notes/jmm/runbook.md) · [visual](docs/notes/jmm/visual.html)                                                 |
+| └ 실무: 리버스 프록시 앞에서 — 502 · 504 · 499 · 진짜 클라이언트 IP · POST 재시도 · keepalive · 413 · reload · Caddy 기본값 | [concept](docs/notes/reverse-proxy/concept.md) · [runbook](docs/notes/reverse-proxy/runbook.md) · [visual](docs/notes/reverse-proxy/visual.html) |
 | 외부 호출과 장애 전파 — 타임아웃 · 커넥션 풀 · 재시도 · 서킷 브레이커                                                 | [concept](docs/notes/resilience/concept.md) · [runbook](docs/notes/resilience/runbook.md) · [visual](docs/notes/resilience/visual.html)                            |
 | └ 심화: TCP 연결이 느릴 때 — 작은 쓰기 두 번 = 40ms · TIME_WAIT과 포트 고갈 · accept 대기열과 SYN 재전송 (Linux)      | [concept](docs/notes/tcp/concept.md) · [runbook](docs/notes/tcp/runbook.md) · [visual](docs/notes/tcp/visual.html)                                                 |
 | 측정을 믿을 수 있나 — 백분위수 · 조정된 누락 · 이용률의 벽 · 헤지 요청                                                | [concept](docs/notes/latency/concept.md) · [runbook](docs/notes/latency/runbook.md) · [visual](docs/notes/latency/visual.html)                                     |
 | 관측 비용 — 로그 한 줄 · 비동기 큐 · 메트릭 · 카디널리티 · 트레이싱                                                   | [concept](docs/notes/observability/concept.md) · [runbook](docs/notes/observability/runbook.md) · [visual](docs/notes/observability/visual.html)                   |
 
-**데이터 정합성** — 같은 데이터를 여러 곳에서 만질 때: 트랜잭션 · JPA · 두 번 쓰기 · 복제 · 캐시
+**데이터 정합성** — 같은 데이터를 여러 곳에서 만질 때: 트랜잭션 · JPA · 두 번 쓰기 · 복제 · 샤딩 · 캐시
 
 | 주제                                                                                               | 문서                                                                                                                                                   |
 | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -56,6 +57,7 @@ book-practice/  책을 따라 직접 쓰는 별도 Gradle 프로젝트
 | └ 실무: 같은 객체란 — `equals` · `hashCode` 약속 · Lombok이 심는 코드 · `callSuper` · 엔티티의 순환 · 프록시 · 저장 뒤 해시 · `@Data` | [concept](docs/notes/same-object/concept.md) · [runbook](docs/notes/same-object/runbook.md) · [visual](docs/notes/same-object/visual.html) |
 | 두 번 쓰기와 중복 — 아웃박스 · 멱등 키 · 낙관적 락                                                 | [concept](docs/notes/dual-write/concept.md) · [runbook](docs/notes/dual-write/runbook.md) · [visual](docs/notes/dual-write/visual.html)                |
 | 복제 지연 — readOnly 라우팅 · 옛 값 곡선 · GTID 대기 · 세미 동기                                   | [concept](docs/notes/replication/concept.md) · [runbook](docs/notes/replication/runbook.md) · [visual](docs/notes/replication/visual.html)             |
+| 샤딩 — 파티셔닝 먼저 · 샤드 키 · 다시 나누기 · 샤드를 넘는 조회 · 전역 ID                          | [concept](docs/notes/sharding/concept.md) · [runbook](docs/notes/sharding/runbook.md)                                                                  |
 | 캐시 — `@Cacheable` 함정 · 키 · 직렬화 · 지우는 순서 · 스탬피드 · Redis 장애 · 교체 정책           | [concept](docs/notes/cache/concept.md) · [runbook](docs/notes/cache/runbook.md) · [visual](docs/notes/cache/visual.html)                               |
 | └ 심화: SIEVE — LRU보다 단순한 교체 알고리즘 · 약한 곳 · 여러 스레드                               | [concept](docs/notes/sieve/concept.md) · [runbook](docs/notes/sieve/runbook.md) · [visual](docs/notes/sieve/visual.html)                               |
 

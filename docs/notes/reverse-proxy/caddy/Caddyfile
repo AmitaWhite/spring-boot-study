@@ -1,0 +1,73 @@
+# docs/notes/reverse-proxy 10절(concept.md 절 번호) — nginx 장면 몇 개를 Caddy 기본값으로 다시. 적지 않은 값은 Caddy 기본값이다.
+#   ../run-proxy.sh caddy   로 띄운다. 호스트 18364 → :80(기본값), 18365 → :81(trusted_proxies 를 켠 쪽)
+{
+	admin off
+	servers :81 {
+		# 사설 대역(10/8 · 172.16/12 · 192.168/16 · 127/8 등)에서 온 요청은 X-Forwarded-For 를 믿는다
+		trusted_proxies static private_ranges
+	}
+}
+
+:80 {
+	handle_path /off/* {
+		reverse_proxy host.docker.internal:18368
+	}
+	# 꺼진 A 먼저, B(Spring 앱) 다음
+	handle_path /off2/* {
+		reverse_proxy host.docker.internal:18368 host.docker.internal:18362 {
+			lb_policy first
+		}
+	}
+	# 같은 둘에 lb_retries 1 — 연결 실패는 메서드와 상관없이 다시 보낼 수 있다(문서). POST 로도 잰다
+	handle_path /off2r/* {
+		reverse_proxy host.docker.internal:18368 host.docker.internal:18362 {
+			lb_policy first
+			lb_retries 1
+		}
+	}
+	# 위에 fail_duration 1s(실패한 서버를 1초 빼 두기)를 더한 것
+	handle_path /off2rf/* {
+		reverse_proxy host.docker.internal:18368 host.docker.internal:18362 {
+			lb_policy first
+			lb_retries 1
+			fail_duration 1s
+		}
+	}
+	handle_path /raw/* {
+		reverse_proxy host.docker.internal:18366
+	}
+	handle_path /t2/* {
+		reverse_proxy host.docker.internal:18361 {
+			transport http {
+				response_header_timeout 2s
+			}
+		}
+	}
+	# A(끊는 백엔드) 먼저, B(Spring 앱) 다음 — 재시도는 기본값(lb_retries 0)
+	handle_path /retry/* {
+		reverse_proxy host.docker.internal:18366 host.docker.internal:18362 {
+			lb_policy first
+		}
+	}
+	handle_path /retry1/* {
+		reverse_proxy host.docker.internal:18366 host.docker.internal:18362 {
+			lb_policy first
+			lb_retries 1
+		}
+	}
+	# 실패한 upstream 을 1초 동안 빼 두는 수동 헬스 체크(fail_duration)를 켜면 재시도가 B 로 간다
+	handle_path /retry2/* {
+		reverse_proxy host.docker.internal:18366 host.docker.internal:18362 {
+			lb_policy first
+			lb_retries 1
+			fail_duration 1s
+		}
+	}
+	handle {
+		reverse_proxy host.docker.internal:18361
+	}
+}
+
+:81 {
+	reverse_proxy host.docker.internal:18361
+}

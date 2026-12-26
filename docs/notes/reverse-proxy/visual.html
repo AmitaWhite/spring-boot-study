@@ -1,0 +1,901 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>리버스 프록시 앞에서 — 502 · 504 · 진짜 IP · 재시도 · keepalive · 413 · reload · Caddy</title>
+<link rel="stylesheet" href="../../visual-kit/kit.css">
+<style>
+  /* 이 페이지 고유: 손님 → 프록시 → 앱 줄 그림 · 시간 막대 · XFF 칸 (SVG, viewBox 폭 320 — 폰 그림 칸에 거의 1:1, 글자 12px, SPEC 8-2) */
+  .rp-svg { display: block; width: 100%; height: auto; }
+  .rp-svg text { font-size: 12px; fill: var(--text); }
+  .rp-svg .rp-b { font-weight: 700; }
+  .rp-svg .rp-m { fill: var(--muted); }
+  .rp-svg .rp-mono { font-family: var(--mono); }
+  .rp-svg .rp-on { fill: var(--on-accent); font-weight: 700; }
+  .rp-svg .rp-oktx { fill: var(--ok); font-weight: 700; }
+  .rp-svg .rp-badtx { fill: var(--bad); font-weight: 700; }
+  .rp-svg .rp-waittx { fill: var(--wait); font-weight: 700; }
+  .rp-svg .rp-c1tx { fill: var(--c1); font-weight: 700; }
+  .rp-svg .rp-c2tx { fill: var(--c2); font-weight: 700; }
+  .rp-svg .rp-texttx { fill: var(--text); font-weight: 700; }
+  .rp-svg .rp-code { font-size: 15px; font-weight: 700; }
+  .rp-box { fill: var(--surface); stroke: var(--line); stroke-width: 1.5; }
+  .rp-box.hol { fill: none; stroke: var(--quiet); stroke-dasharray: 3 2; }   /* 점선 빈 상자 = 아무도 없는 자리 (SPEC 7-1) */
+  .rp-ln { fill: none; stroke-width: 2; }
+  .rp-ln.c1 { stroke: var(--c1); }
+  .rp-ln.ok { stroke: var(--ok); }
+  .rp-ln.bad { stroke: var(--bad); }
+  .rp-ln.wait { stroke: var(--wait); stroke-width: 3; }
+  .rp-ln.dash { stroke: var(--quiet); stroke-width: 1.5; stroke-dasharray: 4 3; }   /* 선의 점선 = 끝까지 가지 않은 길 (SPEC 7-1) */
+  .rp-ln.thin { stroke-width: 1.2; }
+  .rp-ln.thick { stroke-width: 4; }
+  .rp-xm { fill: none; stroke: var(--bad); stroke-width: 2.5; stroke-linecap: round; }
+  .rp-xm.sm { stroke-width: 1.8; }
+  .rp-tl { fill: var(--surface-2); }
+  .rp-track { stroke: var(--line); stroke-width: 1; }
+  .rp-ghost { opacity: .35; }                                       /* 옅음 = 하던 것만 · 주인공이 아닌 일 */
+  .rp-band { fill: var(--bad); opacity: .12; }                      /* 띠 = 그 구간에 바깥에서 벌어진 일 */
+  .rp-skip { fill: none; stroke: var(--quiet); stroke-width: 1.5; stroke-dasharray: 3 2; }   /* 점선 빈 칸 = 건너뜀 */
+  .rp-pick { fill: none; stroke: var(--text); stroke-width: 2; }
+</style>
+</head>
+<body>
+<main>
+
+<header class="cover">
+  <h1>리버스 프록시<br>앞에서</h1>
+  <p class="lede">Spring 앱 앞에 nginx(또는 Caddy)를 세우면 <b>프록시는 앱과 따로 판단해요.</b> 자기 타임아웃 · 자기 재시도 규칙 · 자기 크기 제한으로 움직이고, 앱은 그 판단을 몰라요. 502와 504, 504 뒤에도 일하는 앱, 위조한 IP, 두 번 들어간 주문, 앱 로그에 없는 413이 모두 여기서 나와요. <b>손님 → 프록시 → 앱 줄 그림 하나</b> 위에서 따라가요.</p>
+  <nav class="chips" data-auto></nav>
+  <p class="readtime" data-readtime></p>
+  <p class="small muted" id="envNote"></p>
+  <p class="small muted"><b>실무 노트</b>예요. 로그에 502 · 504 · 499가 찍혔을 때, <code>request.getRemoteAddr()</code>가 이상할 때, "주문이 두 번 들어갔어요"라는 말을 들었을 때 봐요. 부모는 <a href="../thread-model/visual.html">스레드 모델 visual</a>이에요. 먼저 보면 좋은 것: <a href="../basics/04-network.md#7-프록시--중간에-서는-서버">기초 04 7절 — 프록시</a> · <a href="../basics/04-network.md#8-타임아웃--언제까지-기다릴-건가">8절 — 타임아웃</a> · <a href="../basics/04-network.md#6-2-메서드와-멱등성">6-2절 — 멱등성</a></p>
+</header>
+
+<!-- ═════════════ 무대 ═════════════ -->
+<h2 id="stage" data-short="그림 읽기"><span class="step">먼저</span>손님 → 프록시 → 앱, 한 줄로 따라가요</h2>
+<p><b>리버스 프록시</b>는 손님(클라이언트) 대신 요청을 받아 뒤쪽 서버에 넘기고, 받은 응답을 손님에게 돌려주는 서버예요. 프록시 입장에서 요청을 넘길 뒤쪽 서버를 <b>upstream</b>이라고 불러요. 이 노트에서는 Spring 앱이에요.</p>
+<p>이 글의 그림은 모두 아래 한 줄이에요. 칸 사이에는 선이 두 줄 있어요. 위가 가는 요청, 아래가 돌아오는 응답이에요. 장마다 앱을 끄고 · 늦추고 · 중간에 끊고 · 헤더를 위조해 보내면서 이 줄의 어디가 끊기는지만 바꿔요.</p>
+<figure>
+  <div id="mapSvg"></div>
+  <figcaption><span class="tag fig">그림</span> 평소 모습이에요. 맨 아래 세 칸은 nginx가 앱에게서 어디까지 받았는지예요 — 연결을 맺고, 응답 헤더를 받고, 본문을 받아요. 1장에서 이 세 칸이 상태 코드를 가려요.</figcaption>
+</figure>
+<figure>
+  <div id="keySvg"></div>
+  <figcaption><span class="tag fig">그림</span> 이 페이지의 기호예요. 모양의 뜻은 다른 노트의 그림과 같아요.</figcaption>
+</figure>
+<p><b>게이트웨이 오류</b>(5xx 중 502 · 504)는 프록시가 "내 뒤의 서버 때문에 실패했다"고 말하는 코드예요. 앱이 직접 낸 500과 달라요. <span class="mark">앱 로그에 아무것도 없어도 나올 수 있어요.</span></p>
+<p class="small muted">실험은 맥에서 돌렸어요. nginx · Caddy는 OrbStack(맥에서 Docker 컨테이너를 돌리는 프로그램) 컨테이너로 뜨고, Spring 앱은 맥의 <code>127.0.0.1:18361</code>에 떠요. 앱이 본 nginx 주소는 <code>127.0.0.1</code>, nginx가 본 손님 주소는 <code>192.168.215.1</code>이에요. 둘 다 사설 대역이라는 점이 3장에서 중요해져요. 처리 중 끊기를 만들려고 소켓으로 짠 작은 백엔드(<code>RawBackend</code>)도 따로 뒀어요. <a href="concept.md#2-실험-무대">노트 2절</a></p>
+
+<!-- ═════════════ 1장 ═════════════ -->
+<h2 id="gw" data-short="502 · 504"><span class="step">1장</span>502와 504, 어디서 끊겼을까요?</h2>
+<p>nginx의 타임아웃 둘을 먼저 정해요. <code>proxy_connect_timeout</code>(기본 60초)은 앱과 TCP 연결을 맺기까지 기다리는 시간이에요. <code>proxy_read_timeout</code>(기본 60초)은 앱에게서 <b>두 번 읽는 사이의 간격</b> 한도예요. 응답 전체에 걸리는 시간이 아니에요.</p>
+<p>장면 여섯을 nginx로 보냈어요. 꺼진 포트, 대답이 오지 않는 주소, 4초 걸리는 앱(<code>proxy_read_timeout</code> 2초), 그리고 끊는 백엔드의 세 가지 끝내기예요. <b>close</b>는 요청을 다 읽고 아무것도 안 보낸 채 닫아요(FIN). <b>reset</b>은 RST로 끊어요(프로세스가 죽을 때와 비슷해요). <b>half</b>는 <code>200</code>과 <code>Content-Length: 100</code>을 보내고 본문 10바이트만 쓴 뒤 닫아요.</p>
+<h3><span class="step">질문</span></h3>
+<p><b>half</b>에서 손님은 몇 번을 받을까요? 프록시는 이미 받은 200을 502로 바꿀 수 있을까요?</p>
+<div class="choices" id="p1">
+  <button data-v="502">502 — 앱이 망가진 응답을 줬으니까요</button>
+  <button data-v="504">504 — 본문이 끝까지 안 왔으니까요</button>
+  <button data-v="200">200 — 이미 나간 헤더 그대로예요</button>
+</div>
+<p class="readout" id="p1n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b1">▶ 결과 보기</button></p>
+<div class="reveal" id="r1">
+  <div class="kicker">헤더를 보낸 뒤 끊는 백엔드, nginx 기본 <span class="tag real">실측 · 2번 같음</span></div>
+  <div class="big"><span class="bad">200</span>에 본문이 잘려요</div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>여섯 장면, 끊긴 구간</h3>
+<figure>
+  <div class="seg" id="s1">
+    <button data-v="off" aria-pressed="true">꺼짐</button>
+    <button data-v="hole">대답 없음</button>
+    <button data-v="slow">늦음</button>
+    <button data-v="close">close</button>
+    <button data-v="reset">reset</button>
+    <button data-v="half">half</button>
+  </div>
+  <div id="v1"></div>
+  <p class="readout" id="v1n"></p>
+  <figcaption><span class="tag real">실측</span> 런북 ①이에요. 상태 코드 · 걸린 시간 · error.log 구절은 원본 그대로예요. 걸린 시간은 소수 둘째 자리라 0.01초 언저리는 실행마다 0.00 · 0.01 · 0.02로 바뀌어요.</figcaption>
+</figure>
+<p><span class="mark">502는 "받은 게 없거나 망가졌다", 504는 "기다리다 포기했다"</span>예요. 꺼진 앱 · 재시작 중인 앱 · 처리 중 죽은 앱은 502, 느린 앱은 504예요. error.log 구절의 <b>끝</b>이 단계를 알려 줘요. <code>while connecting to upstream</code>은 연결 단계, <code>while reading response header from upstream</code>은 요청은 보냈고 헤더를 기다리던 중, <code>while reading upstream</code>은 헤더는 받았고 본문을 받던 중이에요.</p>
+<p><b>504라도 구절 끝이 <code>while connecting</code>이면 앱 탓이 아니에요.</b> 연결조차 못 맺었다는 뜻이라 주소 · 방화벽 · 네트워크를 봐요. 이 맥에서 꺼진 포트는 바로 거절돼 502였지만, 패킷이 버려지는 주소는 거절도 오지 않아 504였어요.</p>
+<p>half에서는 <b>헤더가 이미 나갔으니 502로 바꿀 수 없었어요.</b> access 로그만 보면 성공이에요. 상태 코드만 세는 모니터링은 이 실패를 못 봐요. curl은 <code>exit 18</code>로 알려 줬지만, 브라우저나 HTTP 클라이언트 라이브러리가 늘 그렇게 알려 주지는 않아요(재지 않았어요).</p>
+<p class="small muted">실무에서는 — 502 · 504를 보면 상태 코드보다 error.log 구절의 끝을 먼저 읽어요. reset이 <code>Connection reset by peer</code>가 아니라 <code>prematurely closed</code>로 찍힌 건 OrbStack 포워딩이 끼어서로 보여요 <span class="tag est">추정</span>. <a href="concept.md#3-502와-504--프록시가-무엇을-못-받았나">노트 3절</a> · <a href="runbook.md#-502--504--gateway">런북 ①</a></p>
+
+<!-- ═════════════ 2장 ═════════════ -->
+<h2 id="chain" data-short="504 뒤의 앱"><span class="step">2장</span>504를 돌려준 뒤, 앱은 일을 멈출까요?</h2>
+<p>손님 · 프록시 · 앱은 각자 시계를 갖고 있어요. 손님의 타임아웃, 프록시의 <code>proxy_read_timeout</code>, 앱 안의 일(DB 쿼리 · 외부 호출)에 걸리는 시간이요. 손님 10초 · 프록시 2초 · 앱의 일 5초로 어긋나게 했어요. 앱은 1초마다 "일하는 중"을 찍어요.</p>
+<h3><span class="step">질문</span></h3>
+<p>손님은 2초에 504를 받아요. 그 순간 앱은 어떻게 될까요?</p>
+<div class="choices" id="p2">
+  <button data-v="stop">멈춰요 — 프록시가 연결을 닫았으니까요</button>
+  <button data-v="ex">5초까지 일하다 응답을 쓸 때 예외가 나요</button>
+  <button data-v="go">5초까지 일하고, 예외도 없어요</button>
+</div>
+<p class="readout" id="p2n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b2">▶ 결과 보기</button></p>
+<div class="reveal" id="r2">
+  <div class="kicker">손님 10초 · 프록시 2초 · 앱 5초 <span class="tag real">실측 · 2번 같음</span></div>
+  <div class="big"><span class="bad">504</span> 2.00초 → 앱은 5.57초까지</div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>세 시계를 한 막대에</h3>
+<figure>
+  <div class="seg" id="s2">
+    <button data-v="c504" aria-pressed="true">손님 10초 · 프록시 2초</button>
+    <button data-v="c499">손님 1초 · 프록시 2초</button>
+  </div>
+  <div id="v2"></div>
+  <p class="readout" id="v2n"></p>
+  <figcaption><span class="tag real">실측</span> 런북 ②의 경과 시각(<code>[+ 0.14s]</code>)으로 놓았어요. <span class="tag calc">계산</span> 손님이 보낸 시각은 받은 시각에서 curl이 잰 걸린 시간을 뺐어요.</figcaption>
+</figure>
+<p><span class="mark">프록시의 타임아웃은 앱을 멈추지 않아요.</span> 프록시는 연결을 닫을 뿐이고, Tomcat 워커 스레드는 컨트롤러가 돌아올 때까지 그 일을 계속해요. DB 쿼리였다면 쿼리도 끝까지 돌아요. 그 사이 손님이 다시 누르면 같은 일이 <b>하나 더</b> 돌아요. 응답을 쓸 때 예외가 없었던 건 작은 응답이 커널 송신 버퍼에 들어가는 것으로 "쓰기"가 끝나서예요 <span class="tag est">추정</span>. 그래서 <b>"앱 로그엔 200인데 손님은 504"</b>가 생겨요.</p>
+<p><b>499</b>는 nginx만 쓰는 코드예요. 손님이 응답 전에 끊었다는 기록용 값이에요. 499가 많으면 손님 쪽 타임아웃이 프록시 · 앱보다 짧다는 신호예요.</p>
+<p>그래서 순서를 맞춰요. <b>안쪽 타임아웃이 가장 짧아야 해요.</b> DB 쿼리 타임아웃 &lt; 앱 안의 한도(트랜잭션 · 외부 호출) &lt; 프록시 <code>proxy_read_timeout</code> &lt; 손님 타임아웃. 안쪽이 먼저 포기해야 앱이 일을 멈추고, 그 에러 응답이 바깥까지 가요.</p>
+<p class="small muted">실무에서는 — Spring MVC에는 동기 요청을 시간으로 끊는 기본 한도가 없어요. 쿼리 타임아웃 · <code>@Transactional(timeout)</code> · HTTP 클라이언트 타임아웃을 직접 걸어요. <a href="concept.md#4-타임아웃-사슬--프록시가-포기한-뒤의-앱">노트 4절</a> · <a href="runbook.md#-타임아웃-사슬--chain">런북 ②</a> · <a href="../resilience/visual.html">외부 호출과 장애 전파 visual</a></p>
+
+<!-- ═════════════ 3장 ═════════════ -->
+<h2 id="xff" data-short="진짜 IP"><span class="step">3장</span>손님이 지어낸 X-Forwarded-For, 누가 믿을까요?</h2>
+<p>프록시 뒤의 앱이 보는 <code>getRemoteAddr()</code>는 프록시 주소예요(여기선 <code>127.0.0.1</code>). 진짜 손님 주소는 프록시가 헤더로 알려 줘요. <b><code>X-Forwarded-For</code></b>(XFF)는 지나온 프록시들이 "내가 받은 연결의 상대 주소"를 쉼표로 쌓아 가는 헤더예요. 왼쪽이 가장 먼 쪽(손님), 오른쪽이 가장 가까운 쪽이에요.</p>
+<ul>
+  <li>nginx가 이 헤더를 만드는 법은 둘이에요. <code>$proxy_add_x_forwarded_for</code>는 받은 XFF 뒤에 손님 주소를 <b>덧붙여요</b>(nginx 문서의 예시가 이거예요). <code>$remote_addr</code>는 받은 XFF를 버리고 <b>덮어써요</b>.</li>
+  <li>Spring Boot의 <code>server.forward-headers-strategy</code>가 이 헤더를 읽을지 정해요. <code>none</code>은 안 읽어요. <code>native</code>는 Tomcat의 <code>RemoteIpValve</code>가, <code>framework</code>는 Spring의 <code>ForwardedHeaderFilter</code>가 읽어요.</li>
+</ul>
+<h3><span class="step">질문</span></h3>
+<p>손님이 <code>X-Forwarded-For: 1.2.3.4</code>를 <b>지어서</b> 보냈어요. nginx는 기본 예시대로 덧붙이고, Spring은 <code>native</code>예요. <code>getRemoteAddr()</code>는 무엇일까요?</p>
+<div class="choices" id="p3">
+  <button data-v="127">127.0.0.1 — 프록시 주소 그대로</button>
+  <button data-v="192">192.168.215.1 — nginx가 본 진짜 손님</button>
+  <button data-v="1234">1.2.3.4 — 손님이 지어낸 값</button>
+</div>
+<p class="readout" id="p3n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b3">▶ 결과 보기</button></p>
+<div class="reveal" id="r3">
+  <div class="kicker">nginx 덧붙임 · native · 위조 1.2.3.4 <span class="tag real">실측 · 2번 같음</span></div>
+  <div class="big"><span class="bad">1.2.3.4</span></div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>XFF가 쌓이는 모양 · 전략이 고르는 값</h3>
+<figure>
+  <div class="seg" id="s3">
+    <button data-v="add" aria-pressed="true">nginx 덧붙임</button>
+    <button data-v="set">nginx 덮어씀</button>
+    <button data-v="direct">앱에 직접</button>
+    <button data-v="pub">공인 IP 흉내</button>
+  </div>
+  <div id="v3"></div>
+  <p class="readout" id="v3n"></p>
+  <figcaption><span class="tag real">실측</span> 런북 ③의 <code>getRemoteAddr()</code>예요. 자홍 칸이 손님이 지어낸 값, 파란 칸이 진짜 주소예요. 굵은 테두리가 전략이 고른 값, 점선 빈 칸은 "믿을 프록시"라 건너뛴 값, 옅은 칸은 읽지 않은 값이에요. <span class="tag fig">그림</span> 건너뛴 순서는 문서의 읽는 방향대로 그렸어요.</figcaption>
+</figure>
+<p>위조가 통한 이유가 전략마다 달라요. <b>framework</b>는 XFF의 <b>맨 왼쪽</b>을 그대로 믿어요. 손님이 쓴 값이 늘 이겨요. <b>native</b>는 <b>오른쪽부터</b> 읽으며 믿을 프록시 주소를 건너뛰고, 처음 만난 믿지 않는 주소를 손님으로 봐요. 공인 IP 흉내에서는 <code>203.0.113.7</code>에서 멈췄어요.</p>
+<p>그런데 <span class="mark">이 실험의 진짜 손님 주소 <code>192.168.215.1</code>은 사설 대역이라 기본값에서 "믿을 프록시"</span>예요. <code>RemoteIpValve</code>의 기본 목록에는 <code>10/8 · 192.168/16 · 127/8 · 172.16/12</code> 같은 사설 대역과 루프백이 전부 들어 있어요. 그래서 건너뛰고 <code>1.2.3.4</code>까지 갔어요. 사내망 · VPN · 같은 VPC 안의 다른 서버처럼 손님이 사설 주소인 곳에서 똑같이 일어나요.</p>
+<p><b>덮어쓰면</b> 손님이 쓴 값을 nginx가 버려서 어느 전략에서도 위조가 남지 않았어요. 대신 프록시가 둘 이상이면 앞 프록시가 알려 준 진짜 주소도 버려요. <b>앱에 직접 닿으면 끝이에요.</b> 믿을 프록시를 <code>127.0.0.1</code>로 좁혀도, nginx가 그 주소로 들어오니 같은 맥에서 직접 보낸 요청도 믿었어요. 앱 포트를 프록시만 닿는 곳에 두는 이유예요.</p>
+<p><b>전략을 적지 않아도 native일 수 있어요.</b> 적지 않으면 기본은 none인데, 쿠버네티스 환경 변수(<code>KUBERNETES_SERVICE_HOST</code> · <code>_PORT</code>)를 주고 띄우자 <code>getRemoteAddr()</code>가 <code>1.2.3.4</code>가 됐어요. 로컬에서 안 통하던 위조가 쿠버네티스에 올리면 설정 한 줄 안 바꾸고 통해요.</p>
+<p class="small muted">실무에서는 — IP 제한 · 감사 로그가 보이면 "어떤 값을 손님 IP로 보나요? nginx의 XFF 설정은요? 쿠버네티스에 올리면 바뀌나요?"를 물어요. 맨 앞 프록시는 <code>$remote_addr</code>로 덮어쓰고, framework를 IP 판단에 쓰지 않아요. 같은 이유로 <code>X-Forwarded-Host</code>도 nginx가 덮어써야 막혔고, <code>Host</code> 위조는 전략과 상관없이 Location에 들어갔어요. <a href="concept.md#5-진짜-클라이언트-ip--x-forwarded-for를-누가-믿나">노트 5절</a> · <a href="concept.md#5-1-location의-호스트도-손님이-바꿀-수-있다">5-1절</a> · <a href="runbook.md#-진짜-ip--ip">런북 ③</a></p>
+
+<!-- ═════════════ 4장 ═════════════ -->
+<h2 id="retry" data-short="재시도"><span class="step">4장</span>A가 처리한 뒤 끊으면, nginx는 B로 다시 보낼까요?</h2>
+<p>upstream에 서버 둘을 뒀어요. <b>A</b>(끊는 백엔드)는 요청을 <b>처리한 뒤</b>(카운터 +1) 응답 없이 끊어요. <b>B</b>(Spring 앱)는 정상이에요. A가 늘 먼저 받도록 B는 <code>backup</code>(A가 실패할 때만 쓰는 서버)으로 뒀어요. nginx의 <code>proxy_next_upstream</code> 기본값은 <code>error timeout</code>이에요. 오류가 나거나 시간이 넘으면 다음 서버로 가요.</p>
+<p><b>멱등</b>(idempotent)은 같은 요청을 여러 번 보내도 한 번 보낸 것과 결과가 같은 성질이에요. GET · PUT · DELETE는 HTTP 규칙상 멱등이고, POST · PATCH는 아니에요.</p>
+<h3><span class="step">질문</span></h3>
+<p>GET과 POST를 하나씩 보내요. nginx는 각각 B로 다시 보낼까요?</p>
+<div class="choices" id="p4">
+  <button data-v="both">둘 다 B로 — 실패했으니까요</button>
+  <button data-v="get">GET만 B로, POST는 다시 안 보내요</button>
+  <button data-v="none">둘 다 안 보내요 — A가 받았으니까요</button>
+</div>
+<p class="readout" id="p4n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b4">▶ 결과 보기</button></p>
+<div class="reveal" id="r4">
+  <div class="kicker">A가 처리 후 끊음 · B는 backup, nginx 기본 <span class="tag real">실측 · 2번 같음</span></div>
+  <div class="big">GET만 다시 가요</div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>A와 B의 카운터</h3>
+<figure>
+  <div class="seg" id="s4">
+    <button data-v="get" aria-pressed="true">GET</button>
+    <button data-v="post">POST</button>
+    <button data-v="postni">POST + non_idempotent</button>
+    <button data-v="put">PUT</button>
+    <button data-v="slow">느린 GET</button>
+  </div>
+  <div id="v4"></div>
+  <p class="readout" id="v4n"></p>
+  <figcaption><span class="tag real">실측</span> 런북 ④예요. 앱 칸 아래의 +1은 그 서버가 요청을 처리한 횟수예요. A에는 장면끼리 섞이지 않게 <code>max_fails=0</code>을 붙였어요.</figcaption>
+</figure>
+<p><b>GET · PUT은 다시 갔어요.</b> 손님은 200을 받았지만 <span class="mark">일은 두 번 됐어요</span>(A +1, B +1). A가 처리를 끝내고 응답만 못 보냈거든요. "GET은 조회라 괜찮다"는 GET이 정말 아무것도 바꾸지 않을 때만 맞아요. GET으로 조회수를 올리거나 메일을 보내는 API라면 두 번 일어나요.</p>
+<p><b>POST는 다시 가지 않았어요.</b> 손님은 502를 받았는데 <b>A에서는 이미 처리됐어요.</b> nginx 1.9.13부터의 규칙이에요(요청을 이미 보낸 뒤에는 POST · LOCK · PATCH를 다음 서버로 넘기지 않아요). 손님이 다시 누르면 두 번째 주문이 돼요. <code>non_idempotent</code>를 켜자 POST도 B로 갔고 두 번 처리됐어요. 프록시는 A가 처리했는지 모르니 켜지 않아요.</p>
+<p><b>느린 서버도 다시 보내요.</b> 두 서버가 둘 다 3초이고 <code>proxy_read_timeout</code>이 2초면, 손님은 <b>2초 × 서버 수</b>를 기다려 504를 받았고 일은 두 서버에서 하나씩 돌았어요. 기본 60초에 서버가 셋이면 손님은 최대 180초를 기다리고 일은 세 번 돌아요 <span class="tag est">추정</span>.</p>
+<p class="small muted">실무에서는 — POST API를 보면 "프록시가 다시 보내거나 손님이 다시 누르면 두 번 처리되나요? 멱등 키(요청마다 붙이는 고유 번호, 같은 번호는 한 번만 처리)가 있나요?"를 물어요. 느린 재시도는 <code>proxy_next_upstream_tries</code> · <code>_timeout</code>으로 묶어요. <a href="concept.md#6-다시-보내기--실패한-요청은-다음-서버로-가나">노트 6절</a> · <a href="concept.md#6-1-느린-서버도-다시-보낸다">6-1절</a> · <a href="runbook.md#-재시도--retry">런북 ④</a></p>
+
+<!-- ═════════════ 5장 ═════════════ -->
+<h2 id="ka" data-short="keepalive"><span class="step">5장</span>요청 20개, nginx는 앱과 연결을 몇 개 맺을까요?</h2>
+<p><b>keepalive</b>는 응답을 받은 뒤에도 TCP 연결을 닫지 않고 다음 요청에 다시 쓰는 거예요. 요청마다 새로 맺으면 3-way handshake와 끊기(<code>TIME_WAIT</code>)가 요청 수만큼 생겨요. 앱이 본 <b>원격 포트 번호</b>로 연결 수를 세요. 같은 연결이면 같은 포트예요.</p>
+<p>예전 nginx의 기본은 "upstream에 HTTP/1.0으로, 요청마다 새 연결"이었어요(문서). 재사용하려면 세 줄(<code>keepalive N</code> · <code>proxy_http_version 1.1</code> · <code>proxy_set_header Connection ""</code>)을 적어야 했고, 많은 블로그 글이 이 세 줄을 처방으로 소개해요.</p>
+<h3><span class="step">질문</span></h3>
+<p>아무것도 안 적은 nginx 1.31.10에 요청 20개를 보내요. 앱이 본 연결은 몇 개일까요?</p>
+<div class="choices" id="p5">
+  <button data-v="1">1개</button>
+  <button data-v="8">8개</button>
+  <button data-v="20">20개 — 요청마다 새 연결</button>
+</div>
+<p class="readout" id="p5n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b5">▶ 결과 보기</button></p>
+<div class="reveal" id="r5">
+  <div class="kicker">nginx 1.31.10 기본값, 요청 20개 <span class="tag real">실측 · 2번 같음</span></div>
+  <div class="big">연결 <span class="ok">1</span>개</div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>nginx와 앱 사이의 선</h3>
+<figure>
+  <div class="seg" id="s5">
+    <button data-v="d" aria-pressed="true">① 기본</button>
+    <button data-v="v10">② HTTP/1.0</button>
+    <button data-v="v10k">③ ② + keepalive 8</button>
+    <button data-v="three">④ 세 줄 다</button>
+  </div>
+  <div id="v5"></div>
+  <p class="readout" id="v5n"></p>
+  <figcaption><span class="tag real">실측</span> 런북 ⑤예요. nginx와 앱 사이 선 하나가 앱이 본 원격 포트 하나예요.</figcaption>
+</figure>
+<p><span class="mark">예측이 뒤집혔어요(작성자 포함).</span> nginx 1.29.7(2026-03-24)에서 기본값이 바뀌었어요. CHANGES에 "upstream 블록의 <code>keepalive</code>가 기본으로 켜진다", "<code>proxy_http_version</code> 기본값이 1.1이고 <code>Connection</code> 헤더를 더는 보내지 않는다"고 적혀 있어요. 이 실험은 모두 <code>upstream</code> 블록을 거쳐 쟀어요.</p>
+<p>②③에서 <code>Connection</code> 헤더는 HTTP/1.0에서도 보내지 않았는데 연결이 20개였어요. HTTP/1.0은 따로 말하지 않으면 응답 하나로 연결을 끝내는 게 규칙이라, 앱(Tomcat)이 응답 뒤 닫은 것으로 봐요 <span class="tag est">추정</span>. 그래서 예전 nginx에서는 <code>keepalive</code>만 적어서는 소용없었어요.</p>
+<p class="small muted">실무에서는 — 먼저 <code>nginx -v</code>를 봐요. 1.29.7 이상이면 재사용이 기본, 그 전이면 세 줄이 필요해요. 연결을 오래 쥐는 만큼 nginx 쪽 쉬는 연결 한도(upstream <code>keepalive_timeout</code>, 기본 60초)가 앱 쪽보다 짧아야 드문 <code>prematurely closed</code>가 안 나요. 이건 재지 않았어요. <a href="concept.md#7-프록시--앱-연결--기본값이-바뀌었다">노트 7절</a> · <a href="runbook.md#-keepalive--keepalive">런북 ⑤</a></p>
+
+<!-- ═════════════ 6장 ═════════════ -->
+<h2 id="body" data-short="413"><span class="step">6장</span>2MiB 파일을 올리면, 누가 막을까요?</h2>
+<p>nginx의 <code>client_max_body_size</code> 기본값은 <code>1m</code>(1,048,576바이트)예요. Spring Boot의 멀티파트(파일 업로드 형식) 한도는 <code>max-file-size=1MB</code> · <code>max-request-size=10MB</code>가 기본이에요. Spring의 <code>1MB</code>도 1,048,576바이트예요. 앱은 도착한 요청을 필터에서 세요(본문을 읽기 전).</p>
+<h3><span class="step">질문</span></h3>
+<p>2MiB 파일을 멀티파트로 nginx 기본값에 올려요. 누가 먼저 막고, 앱 로그에는 무엇이 남을까요?</p>
+<div class="choices" id="p6">
+  <button data-v="nginx">nginx가 막아요 — 앱에는 0줄</button>
+  <button data-v="spring">Spring이 막아요 — 앱 로그에 예외</button>
+  <button data-v="pass">통과해요 — 10MB까지 되니까요</button>
+</div>
+<p class="readout" id="p6n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b6">▶ 결과 보기</button></p>
+<div class="reveal" id="r6">
+  <div class="kicker">멀티파트 2MiB 파일, nginx 기본 <span class="tag real">실측 · 2번 같음</span></div>
+  <div class="big">nginx가 <span class="bad">413</span></div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>어디까지 갔나</h3>
+<figure>
+  <div class="seg" id="s6">
+    <button data-v="b1" aria-pressed="true">① 1MiB 본문</button>
+    <button data-v="b2">② 1바이트 더</button>
+    <button data-v="b3">③ 멀티파트 2MiB</button>
+    <button data-v="b4">④ nginx 20m</button>
+  </div>
+  <div id="v6"></div>
+  <p class="readout" id="v6n"></p>
+  <figcaption><span class="tag real">실측</span> 런북 ⑥이에요. 앱 칸 아래의 "도착"은 필터가 센 요청 수예요.</figcaption>
+</figure>
+<p><b>경계는 "넘으면"이에요.</b> 정확히 1MiB는 통과, 1바이트 더는 413이었어요. nginx도 Spring도 같았어요. nginx는 <code>Content-Length</code> 헤더만 보고 본문을 받기 전에 거절했어요(0.00초). <span class="mark">앱 로그에는 0줄</span>이에요. 앱 쪽에서 아무리 찾아도 안 나와요. nginx error.log의 <code>client intended to send too large body</code>를 찾아요.</p>
+<p>둘 다 413이라 <b>상태 코드로는 누가 막았는지 몰라요.</b> 본문 모양(nginx의 HTML <code>413 Request Entity Too Large</code> · Spring은 이 실험에서 빈 본문)과 앱 로그(<code>MaxUploadSizeExceededException</code>)로 구별해요. 한도는 바깥에서 안으로 차례로 걸려요. 10MB까지 받으려면 nginx와 Spring 두 곳을 함께 올려요.</p>
+<p class="small muted">실무에서는 — 업로드 한도를 올린 PR이면 "nginx 쪽 <code>client_max_body_size</code>도 같이 바꿨나요?"를 물어요. 1MiB 업로드에서 nginx가 <code>buffered to a temporary file</code> 경고를 남겼어요. 큰 업로드가 많으면 nginx 쪽 디스크도 써요. <a href="concept.md#8-413--업로드-크기는-누가-막나">노트 8절</a> · <a href="runbook.md#-업로드-크기--body">런북 ⑥</a></p>
+
+<!-- ═════════════ 7장 ═════════════ -->
+<h2 id="restart" data-short="reload · 재시작"><span class="step">7장</span>껐다 켜는 동안, 요청은 무엇을 받을까요?</h2>
+<p>배포에는 두 종류의 "껐다 켜기"가 있어요. 프록시 설정을 바꾸는 <b>nginx reload</b>, 앱을 새 버전으로 바꾸는 <b>앱 재시작</b>이요. 먼저 reload부터 봐요. 5초 걸리는 요청이 도는 중에 <code>nginx -s reload</code>를 보냈어요.</p>
+<figure>
+  <div class="seg" id="s7a">
+    <button data-v="reload" aria-pressed="true">nginx -s reload</button>
+    <button data-v="docker">docker restart</button>
+  </div>
+  <div id="v7a"></div>
+  <p class="readout" id="v7an"></p>
+  <figcaption><span class="tag real">실측</span> 런북 ⑦의 경과 시각이에요. <span class="tag calc">계산</span> docker restart 쪽 손님이 받은 시각은 보낸 시각 + curl이 잰 걸린 시간이에요. <span class="tag fig">그림</span> 옛 워커가 끝난 정확한 시각은 재지 않았어요(5.23초와 6.49초 사이).</figcaption>
+</figure>
+<p>reload는 새 설정으로 <b>새 워커</b>(40번)를 띄우고, 옛 워커(29번)는 새 요청을 받지 않은 채 하던 요청만 마저 처리하고 끝나요. 긴 요청은 끊기지 않았어요. <code>docker restart</code>도 5초 요청은 지켰지만, Docker는 기본 10초만 기다리고 강제로 죽여요. 15초 요청은 끊겼고 그동안 새 요청은 받지 못해요.</p>
+<p>이번엔 앱이에요. 3초 걸리는 요청이 도는 중에 앱을 끄고(1초), 꺼진 뒤 2초 있다 다시 켜요. 그동안 0.25초마다 짧은 요청을 nginx로 보내요. Spring Boot의 <code>server.shutdown</code>은 3.4부터 <code>graceful</code>이 기본값이에요. 새 요청을 그만 받고 도는 요청이 끝날 때까지 기다려요.</p>
+<h3><span class="step">질문</span></h3>
+<p><code>graceful</code>로 앱을 끄는 동안, 프록시 뒤의 <b>새</b> 짧은 요청은 무엇을 받을까요?</p>
+<div class="choices" id="p7">
+  <button data-v="200">200 — graceful이 기다려 주니까요</button>
+  <button data-v="502">502</button>
+  <button data-v="504">504</button>
+</div>
+<p class="readout" id="p7n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b7">▶ 결과 보기</button></p>
+<div class="reveal" id="r7">
+  <div class="kicker">server.shutdown=graceful, 0.25초마다 보낸 짧은 요청 <span class="tag real">실측 · 2번 같은 모양</span></div>
+  <div class="big">새 요청은 <span class="bad">502</span></div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>graceful · immediate</h3>
+<figure>
+  <div class="seg" id="s7">
+    <button data-v="graceful" aria-pressed="true">graceful</button>
+    <button data-v="immediate">immediate</button>
+  </div>
+  <div id="v7"></div>
+  <p class="readout" id="v7n"></p>
+  <figcaption><span class="tag real">실측</span> 런북 ⑧이에요. 짧은 요청은 같은 코드끼리 묶인 구간(처음 · 끝 시각)과 개수가 실측이에요. <span class="tag fig">그림</span> 구간 안의 점 간격은 고르게 놓았어요. graceful의 502는 2번째 실행에서 16개였어요.</figcaption>
+</figure>
+<p><b>graceful은 도는 요청을 지켰어요.</b> 3초 요청은 200이었어요. immediate에서는 워커 스레드가 인터럽트돼(<code>sleep interrupted</code>) nginx가 502를 받았어요. 하지만 <span class="mark">graceful은 새 요청을 지키지 않아요.</span> 끄기 시작한 순간부터 다시 뜰 때까지 짧은 요청은 모두 502였어요(<code>connect() failed (111: Connection refused)</code>). graceful의 502 구간이 더 길었던 건 도는 요청을 기다린 만큼 앱이 늦게 꺼져서예요.</p>
+<p class="small muted">실무에서는 — 설정 변경은 <code>nginx -t</code> 뒤 <code>nginx -s reload</code>로 해요. 무중단 배포는 <b>프록시가 먼저 그 서버로 새 요청을 안 보내게 한 뒤</b>(upstream에서 빼고 reload, 또는 헬스 체크 실패) 앱을 graceful로 꺼요. 서버가 하나면 피할 수 없어요. <a href="concept.md#9-reload와-앱-재시작">노트 9절</a> · <a href="concept.md#9-2-앱-재시작--graceful-shutdown이-막는-것과-못-막는-것">9-2절</a> · <a href="runbook.md#-nginx-reload--reload">런북 ⑦</a> · <a href="runbook.md#-앱-재시작--restart">런북 ⑧</a></p>
+
+<!-- ═════════════ 8장 ═════════════ -->
+<h2 id="caddy" data-short="Caddy"><span class="step">8장</span>Caddy로 바꾸면, 기본값도 같을까요?</h2>
+<p>Caddy는 설정 몇 줄로 HTTPS 인증서까지 알아서 받는 프록시예요. 같은 장면 몇 개를 Caddy 2.11.4 기본값으로 다시 돌렸어요. 재시도 장면은 nginx의 <code>backup</code> 대신 <code>lb_policy first</code>(늘 첫 서버부터)로 A를 먼저 받게 했어요.</p>
+<h3><span class="step">질문</span></h3>
+<p>앱이 <b>65초</b> 걸려요. nginx 기본 <code>proxy_read_timeout</code>은 60초예요. Caddy 기본값에서 손님은 무엇을 받을까요?</p>
+<div class="choices" id="p8">
+  <button data-v="504">504, 60초쯤 — nginx와 같아요</button>
+  <button data-v="200">200, 65초쯤 — 끝까지 기다려요</button>
+</div>
+<p class="readout" id="p8n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b8">▶ 결과 보기</button></p>
+<div class="reveal" id="r8">
+  <div class="kicker">65초 요청, nginx · Caddy 기본값에 동시에 <span class="tag real">실측 · 2번 같음</span></div>
+  <div class="big">Caddy는 <span class="ok">200</span></div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>같은 장면, 두 프록시</h3>
+<figure>
+  <div class="seg" id="s8">
+    <button data-v="wait" aria-pressed="true">65초</button>
+    <button data-v="off2">꺼진 A 다음 B</button>
+    <button data-v="cut">끊긴 GET</button>
+    <button data-v="xff">위조 XFF</button>
+    <button data-v="up">2MiB 업로드</button>
+    <button data-v="half">half</button>
+  </div>
+  <div id="v8"></div>
+  <p class="readout" id="v8n"></p>
+  <figcaption><span class="tag real">실측</span> 런북 ① · ③ · ④ · ⑥ · ⑨ · ⑩이에요. 위가 nginx 1.31.10, 아래가 Caddy 2.11.4이고 둘 다 기본값이에요.</figcaption>
+</figure>
+<p><b>Caddy는 기본으로 다시 보내지 않아요.</b> 꺼진 서버조차 다음 서버로 넘기지 않았어요(<code>lb_retries</code> 기본 0). 켜도 실패한 서버를 기본으로 빼 두지 않아서(<code>fail_duration</code> 기본 0) <b>같은 A로</b> 다시 갔어요. <code>fail_duration</code>까지 켜야 B로 갔어요. nginx는 <code>max_fails=1 fail_timeout=10s</code>가 기본이라 반대예요.</p>
+<p><b>Caddy는 손님이 보낸 <code>X-Forwarded-For</code>를 기본으로 버려요.</b> nginx의 덧붙임보다 안전한 기본값이에요. 대신 <span class="mark">기다리는 한도와 업로드 한도가 기본으로 없어요.</span> 65초 요청이 200으로 돌아왔고 2MiB 업로드도 통과했어요. 느린 앱이 프록시에서 끊기지 않는 대신, 손님의 타임아웃이 사슬의 맨 바깥이 돼요(2장).</p>
+<p class="small muted">실무에서는 — Caddy로 바꾸면 <code>reverse_proxy</code> 블록에 <code>transport http { response_header_timeout … }</code> · <code>request_body { max_size … }</code>가 있는지 봐요. 재시도를 켜면 <code>lb_retry_match</code> 기본값인 GET만 처리 중 끊김에서 다시 가요. <a href="concept.md#10-caddy는-기본값이-다르다">노트 10절</a> · <a href="runbook.md#-caddy--caddy">런북 ⑨</a> · <a href="runbook.md#-기본-타임아웃-65초--wait">런북 ⑩</a></p>
+
+<!-- ═════════════ 정리 ═════════════ -->
+<h2 id="wrap" data-short="정리"><span class="step">정리</span>이제 할 수 있는 것</h2>
+<ul class="take">
+  <li><b>502는 못 받음, 504는 기다리다 포기예요.</b> error.log 구절의 끝으로 단계를 읽어요. 연결 단계 504는 앱 탓이 아니고, 헤더 뒤에 끊기면 200에 본문이 잘려요.</li>
+  <li><b>504 · 499 뒤에도 앱은 끝까지 일해요.</b> 안쪽 타임아웃을 가장 짧게 둬요.</li>
+  <li><b>native도 사설 대역을 믿어요.</b> 손님이 사설 주소면 위조가 통하고, framework는 맨 왼쪽을 믿어요. 맨 앞 프록시는 덮어써요.</li>
+  <li><b>GET · PUT은 다음 서버로 다시 가고(두 번 처리), POST는 안 가요(502인데 처리는 됨).</b> 멱등 키를 둬요.</li>
+  <li><b>nginx 1.29.7부터 keepalive가 기본이에요.</b> 그 전이면 세 줄이 필요해요.</li>
+  <li><b>1MiB를 넘으면 nginx가 413, 앱 로그는 0줄이에요.</b> 한도는 nginx와 Spring을 함께 올려요.</li>
+  <li><b>reload는 도는 요청을 지켜요.</b> graceful shutdown은 도는 요청만 지키고 새 요청은 502예요. 먼저 프록시에서 빼요.</li>
+  <li><b>Caddy는 재시도 0 · 업로드 한도 없음 · 응답 대기 한도 없음 · 위조 XFF는 버림이에요.</b></li>
+</ul>
+<p>증상별로 먼저 볼 로그 줄과 설정은 <a href="concept.md#12-그래서-설정할-때-확인할-것">노트 12절</a>, 손으로 해 볼 체크리스트와 PR에서 물어볼 것은 <a href="concept.md#13-할-수-있다--pr에서-물어볼-것">13절</a>에 있어요. 직접 띄워 보려면 <a href="runbook.md#-손으로-해-보기--serve">런북 ⑪</a>이에요.</p>
+<details><summary>실측 원본 표</summary>
+  <div id="rawTables"></div>
+</details>
+<details><summary>그림이 보여 주는 것과 안 보여 주는 것</summary>
+  <ul>
+    <li>이 페이지에는 시뮬레이션 모형이 없어요. 상태 코드 · 걸린 시간 · 카운터 · 연결 수 · <code>getRemoteAddr()</code>는 런북의 실제 출력이고, 2번 돌려 같았어요(다른 것은 실행 시각 · 원격 포트 · 0.01초 단위 · graceful의 502 수 17 · 16).</li>
+    <li>줄 그림의 선 길이와 ×의 위치는 읽기 쉽게 놓은 그림이에요. "연결 · 응답 헤더 · 본문" 세 칸은 error.log 구절의 끝을 칸으로 옮긴 거예요.</li>
+    <li>시간 막대는 런북의 경과 시각으로 놓았어요. 7장 짧은 요청의 점 간격, 옛 워커가 끝난 시각은 그림이에요.</li>
+    <li>3장의 "건너뜀" 칸은 <code>RemoteIpValve</code>가 오른쪽부터 읽는다는 문서 설명을 그린 거예요. 실측은 고른 값 하나예요.</li>
+    <li>확인하지 못한 것 — Pingora, 같은 네트워크 서버끼리의 RST 모양, nginx에서 POST의 연결 거절 재시도, keepalive 경합과 Tomcat keep-alive 기본값, <code>Host</code> 위조 막기, 브라우저 · HTTP 클라이언트 라이브러리, 실제 TLS. <a href="concept.md#14-핵심-정리--지금은-건너뛰어도-되는-것">노트 14절</a></li>
+  </ul>
+</details>
+<details><summary>실험 환경 · 출처</summary>
+  <p id="envFull"></p>
+  <p>nginx 1.29.7의 기본값 변경은 nginx CHANGES, POST를 다시 보내지 않는 규칙과 <code>proxy_read_timeout</code>의 뜻은 nginx 문서, Caddy의 <code>lb_retry_match</code> · <code>dial_timeout</code>은 Caddy 문서가 근거예요 <span class="tag lit">문헌</span>. 링크는 <a href="concept.md#14-핵심-정리--지금은-건너뛰어도-되는-것">노트 14절 "더 보기"</a>에 있어요. 실험 코드는 <a href="../../../src/proxy/java/com/example/demo/notes/proxy/README.md">src/proxy</a>, 설정은 <a href="nginx/nginx.conf">nginx.conf</a> · <a href="caddy/Caddyfile">Caddyfile</a>이에요.</p>
+</details>
+<div class="links"><a class="chip" href="concept.md">노트 본문</a><a class="chip" href="runbook.md">런북 · 원본 출력</a><a class="chip" href="../thread-model/visual.html">이전 — 스레드 모델</a><a class="chip" href="../resilience/visual.html">다음 — 외부 호출과 장애 전파</a></div>
+
+</main>
+<script src="../../visual-kit/kit.js"></script>
+<script>
+'use strict';
+/* 실측 값은 여기 한곳에 — concept.md · runbook.md 와 같은 값 (SPEC 6절).
+   줄 그림 선 상태: 'ok' 간 길 · 'bad' 에러 응답 · 'x' 끊김/거절 · 'wait' 기다리다 포기 · 'part' 조금 오다 끊김 · 'none' 보내지 않음(점선)
+   단계 칸: 'ok' ✓ · 'x' × · 'na' – */
+const M = {
+  env: 'MacBook Pro 2018(Intel i5-8259U) · macOS 15.8.3 · nginx 1.31.10 · Caddy 2.11.4 · Spring Boot 3.5.15 · Tomcat 10.1.55 · 2026-12-26 · 시나리오마다 2번',
+  envFull: 'MacBook Pro 2018(Intel i5-8259U, 4코어 8스레드, RAM 8GB) · macOS 15.8.3 · OrbStack(Docker 29.8.2) · nginx/1.31.10(nginx:alpine) · Caddy v2.11.4(caddy:2-alpine) · Spring Boot 3.5.15 · Tomcat 10.1.55 · JDK 21(Corretto 21.0.10) · curl 8.7.1. 두 이미지는 맥에 있던 것이고 새로 받은 것은 없어요. 앱은 127.0.0.1:18361(필요하면 18362)에, 프록시는 nginx 18360 · Caddy 18364 · 18365에 띄웠어요. 2026-12-26에 쟀고 시나리오마다 명령을 2번 돌렸어요.',
+  /* 런북 ① */
+  gw: {
+    off: { a: { name: '앱', sub: '꺼짐', off: true, req: 'x' }, c: { resp: 'bad', code: '502', t: '0.01초' },
+      ph: ['x', 'na', 'na'], end: 'while connecting to upstream',
+      say: '18368에는 아무도 없어요. 연결이 바로 거절돼 0.01초에 502예요. <code>connect() failed (111: Connection refused) while connecting to upstream</code>' },
+    hole: { a: { name: '앱 자리', sub: '대답 없음', off: true, req: 'wait', lab: '2초' }, c: { resp: 'bad', code: '504', t: '2.01초' },
+      ph: ['x', 'na', 'na'], end: 'while connecting to upstream',
+      say: '<code>10.255.255.1</code>은 패킷이 버려져 거절도 오지 않아요. <code>proxy_connect_timeout</code> 2초 뒤 504예요. <code>upstream timed out (110: Operation timed out) while connecting to upstream</code> — 504인데 <b>앱 탓이 아니에요</b>.' },
+    slow: { a: { name: '앱', sub: '4초 걸림', req: 'ok', resp: 'wait', lab: '2초' }, c: { resp: 'bad', code: '504', t: '2.02초' },
+      ph: ['ok', 'x', 'na'], end: 'while reading response header from upstream',
+      say: '요청은 갔고, 응답 헤더가 <code>proxy_read_timeout</code> 2초 안에 안 왔어요. <code>upstream timed out (110: Operation timed out) while reading response header from upstream</code> 앱은 4초까지 일을 마쳤어요.' },
+    close: { a: { name: '앱', sub: '닫음 FIN', req: 'ok', resp: 'x' }, c: { resp: 'bad', code: '502', t: '0.02초' },
+      ph: ['ok', 'x', 'na'], end: 'while reading response header from upstream',
+      say: '요청을 다 읽고 아무것도 안 보낸 채 닫았어요. <code>upstream prematurely closed connection while reading response header from upstream</code>' },
+    reset: { a: { name: '앱', sub: '끊음 RST', req: 'ok', resp: 'x' }, c: { resp: 'bad', code: '502', t: '0.03초' },
+      ph: ['ok', 'x', 'na'], end: 'while reading response header from upstream',
+      say: 'RST로 끊었는데 구절은 close와 같았어요. <code>upstream prematurely closed connection while reading response header from upstream</code> 같은 네트워크의 실제 서버라면 <code>recv() failed (104: Connection reset by peer)</code>가 찍힐 수 있어요.' },
+    half: { a: { name: '앱', sub: '본문 10/100', req: 'ok', resp: 'part' }, c: { resp: 'part', code: '200', codeCls: 'bad', t: '본문 잘림' },
+      ph: ['ok', 'ok', 'x'], end: 'while reading upstream',
+      say: '200 헤더는 이미 손님에게 나갔어요. 본문 10바이트 뒤 끊겨 curl은 <code>(18) transfer closed with 90 bytes remaining to read</code>, access 로그는 <code>200</code>이에요. <code>upstream prematurely closed connection while reading upstream</code> — 구절에 <code>response header</code>가 없어요.' },
+  },
+  /* 런북 ② — 경과 시각(초) */
+  chain: {
+    c504: { tMax: 6, rows: [
+      { label: '손님', segs: [[0.03, 2.03, 'wait', '기다림']], marks: [[2.03, 'bad', '504']] },
+      { label: 'nginx', segs: [[0.03, 2.03, 'wait', '헤더 기다림']], marks: [[2.03, 'bad', '포기']] },
+      { label: '앱', segs: [[0.14, 5.57, 'c1', '5초 걸리는 일']], marks: [[5.57, 'ok', '응답 씀']] },
+    ], bands: [[2.03, 5.57, '아무도 기다리지 않는 일']],
+      say: '손님은 2.00초에 504를 받았고, 앱은 그 뒤로 3초를 더 일해 5.57초에 끝냈어요. 응답을 쓸 때도 <b>예외가 없었어요</b>. access 로그는 <code>504 2.003</code>이에요.' },
+    c499: { tMax: 6, rows: [
+      { label: '손님', segs: [[0.18, 1.20, 'wait', '']], marks: [[1.20, 'bad', '포기']] },
+      { label: 'nginx', segs: [[0.18, 1.20, 'wait', '']], marks: [[1.20, 'bad', '499']] },
+      { label: '앱', segs: [[0.28, 5.40, 'c1', '5초 걸리는 일']], marks: [[5.40, 'ok', '응답 씀']] },
+    ], bands: [[1.20, 5.40, '아무도 기다리지 않는 일']],
+      say: '손님이 1초에 끊자(curl <code>exit 28</code>) nginx는 <b>499</b>를 적고 앱과의 연결도 닫았어요. 앱은 그래도 5.40초까지 일했어요. error.log에는 <code>[info] … client prematurely closed connection</code>이 남아요.' },
+  },
+  /* 런북 ③ — getRemoteAddr() */
+  xff: {
+    add: { route: '손님 → nginx(덧붙임) → 앱', sent: ['1.2.3.4'], got: ['1.2.3.4', '192.168.215.1'],
+      res: { none: '127.0.0.1', native: '1.2.3.4', framework: '1.2.3.4', n127: '192.168.215.1' },
+      say: 'nginx가 진짜 손님 주소를 <b>뒤에 덧붙였어요</b>. native는 오른쪽의 <code>192.168.215.1</code>이 사설 대역이라 믿을 프록시로 건너뛰고 <code>1.2.3.4</code>까지 갔어요. 믿을 프록시를 127만으로 좁히면 <code>192.168.215.1</code>에서 멈췄어요.' },
+    set: { route: '손님 → nginx(덮어씀) → 앱', sent: ['1.2.3.4'], got: ['192.168.215.1'],
+      res: { none: '127.0.0.1', native: '192.168.215.1', framework: '192.168.215.1', n127: null },
+      say: 'nginx가 손님이 쓴 값을 <b>버리고 덮어썼어요</b>. 어느 전략에서도 위조가 남지 않았어요. (덮어씀에서 127만은 재지 않았어요.)' },
+    direct: { route: '손님 → 앱 (nginx를 건너뜀)', sent: ['1.2.3.4'], got: ['1.2.3.4'],
+      res: { none: '127.0.0.1', native: '1.2.3.4', framework: '1.2.3.4', n127: '1.2.3.4' },
+      say: '프록시를 건너뛴 요청은 <code>127.0.0.1</code>에서 와요. 믿을 프록시를 127만으로 좁혀도 nginx가 들어오는 주소라 <b>그대로 믿었어요</b>.' },
+    pub: { route: '손님 → 앱 직접 (덧붙임 흉내)', sent: ['1.2.3.4', '203.0.113.7'], got: ['1.2.3.4', '203.0.113.7'],
+      res: { none: '127.0.0.1', native: '203.0.113.7', framework: '1.2.3.4', n127: '203.0.113.7' },
+      say: '손님이 공인 IP(<code>203.0.113.7</code>)인 경우를 흉내 냈어요. native는 공인 주소에서 <b>멈춰서 위조가 막혔어요</b>. framework는 그래도 맨 왼쪽 <code>1.2.3.4</code>예요.' },
+  },
+  /* 런북 ④ */
+  retry: {
+    get: { a: { name: 'A', sub: '처리 +1', req: 'ok', resp: 'x' }, b: { name: 'B', sub: '처리 +1', req: 'ok', resp: 'ok' },
+      c: { resp: 'ok', code: '200', t: '0.19초' }, foot: 'access  up=A, B  ust=502, 200',
+      say: 'A가 처리하고 끊자 nginx가 B로 다시 보냈어요. 손님은 200(<code>count=1</code>)을 받았고, 일은 <b>A에서 한 번, B에서 한 번</b> 됐어요.' },
+    post: { a: { name: 'A', sub: '처리 +1', req: 'ok', resp: 'x' }, b: { name: 'B', sub: '처리 +0', req: 'none' },
+      c: { resp: 'bad', code: '502', t: '0.00초' }, foot: 'access  up=A  ust=502',
+      say: 'POST는 B로 가지 않았어요. 손님은 502인데 <b>A에서는 이미 처리됐어요</b>. 손님이 다시 누르면 두 번째 주문이에요.' },
+    postni: { a: { name: 'A', sub: '처리 +1', req: 'ok', resp: 'x' }, b: { name: 'B', sub: '처리 +1', req: 'ok', resp: 'ok' },
+      c: { resp: 'ok', code: '200', t: '0.01초' }, foot: 'proxy_next_upstream … non_idempotent',
+      say: '<code>non_idempotent</code>를 더하자 POST도 B로 갔어요(<code>count=2</code>). 손님은 200이지만 주문은 <b>두 번</b> 들어갔어요.' },
+    put: { a: { name: 'A', sub: '처리 +1', req: 'ok', resp: 'x' }, b: { name: 'B', sub: '처리 +1', req: 'ok', resp: 'ok' },
+      c: { resp: 'ok', code: '200', t: '0.01초' }, foot: 'PUT은 HTTP 규칙상 멱등',
+      say: 'PUT은 멱등이라 규칙상 괜찮다고 보고 다시 보냈어요(<code>count=3</code>). 앱이 정말 멱등하게 만들었을 때만 맞아요.' },
+    slow: { a: { name: '앱 1', sub: '3초 · 끝까지', req: 'ok', resp: 'wait', lab: '2초' }, b: { name: '앱 2', sub: '3초 · 끝까지', req: 'ok', resp: 'wait', lab: '2초' },
+      c: { resp: 'bad', code: '504', t: '4.01초' }, foot: 'access  ust=504, 504  urt=2.002, 2.004',
+      say: '두 서버(18361 · 18362)가 둘 다 3초, <code>proxy_read_timeout</code> 2초예요. 손님은 <b>2초 × 2</b>를 기다려 4.01초에 504를 받았고, 두 서버 모두 일을 끝까지 돌고 응답을 썼어요. <code>proxy_next_upstream_tries 1</code>을 더하면 2.01초에 504, 일은 한 번이었어요.' },
+  },
+  /* 런북 ⑤ */
+  ka: {
+    d: { n: 1, cfg: '아무것도 안 적음', line: 'GET /echo HTTP/1.1', port: '포트 57239',
+      say: '아무것도 안 적은 nginx 1.31.10이 연결 <b>하나</b>를 재사용했어요. nginx가 앱에 보낸 요청 줄은 <code>HTTP/1.1</code>이고 <code>Connection</code> 헤더가 없었어요.' },
+    v10: { n: 20, cfg: 'proxy_http_version 1.0', line: 'GET /echo HTTP/1.0', port: '포트 57260, 57262, …',
+      say: '1.29.7 전의 기본값을 흉내 냈어요. 요청마다 새 연결, <b>20개</b>예요. 원격 포트가 2씩 는 건 OrbStack 포워딩 때문으로 보여요(추정).' },
+    v10k: { n: 20, cfg: '1.0 + upstream keepalive 8', line: null, port: '포트 57300, 57302, …',
+      say: '<code>keepalive 8</code>만 더해서는 그대로 <b>20개</b>였어요. 예전 nginx에서 "keepalive 켰는데 왜 연결이 많지?"의 흔한 원인이에요.' },
+    three: { n: 1, cfg: 'keepalive 8 + 1.1 + Connection ""', line: null, port: '포트 57341',
+      say: '블로그의 세 줄을 다 적으면 <b>1개</b>예요. 1.31.10에서는 기본값과 같은 결과예요. 끝난 뒤 앱 쪽에는 ①과 ④가 쓰던 연결 두 개가 <code>ESTABLISHED</code>로 남아 있었어요.' },
+  },
+  /* 런북 ⑥ */
+  body: {
+    b1: { psub: '한도 1m', a: { name: '앱', sub: '도착 1', req: 'ok', resp: 'ok' }, c: { resp: 'ok', code: '200', t: '1,048,576B' },
+      who: '통과 — nginx [warn] 임시 파일에 버퍼링',
+      say: '본문(멀티파트 아님) 정확히 1,048,576바이트는 통과했어요. nginx가 <code>a client request body is buffered to a temporary file</code> 경고를 남겼어요.' },
+    b2: { psub: '한도 1m', a: { name: '앱', sub: '도착 0', req: 'none' }, c: { resp: 'bad', code: '413', t: '0.00초' },
+      who: 'nginx — too large body: 1048577 bytes',
+      say: '1바이트 더(1,048,577바이트)는 413이에요. nginx가 본문을 받기 전에 거절해서 <b>앱 도착 0</b>이에요. <code>client intended to send too large body: 1048577 bytes</code>' },
+    b3: { psub: '한도 1m', a: { name: '앱', sub: '도착 0', req: 'none' }, c: { resp: 'bad', code: '413', t: '0.00초' },
+      who: 'nginx — too large body: 2097364 bytes',
+      say: '멀티파트 2MiB 파일은 nginx가 막았어요. <code>2097364 bytes</code>로 파일보다 큰 건 멀티파트 경계 · 파트 헤더만큼이에요. curl의 <code>Expect: 100-continue</code> 다음 바로 <code>413</code>이라, 본문을 보내기 전에 거절받았어요.' },
+    b4: { psub: '한도 20m', a: { name: '앱', sub: '도착 1', req: 'ok', resp: 'bad' }, c: { resp: 'bad', code: '413', t: '' },
+      who: 'Spring — MaxUploadSizeExceededException',
+      say: 'nginx 한도를 20m로 올리자 요청이 앱에 <b>도착했고</b>, 이번엔 Spring 멀티파트 한도(1MB)가 413을 냈어요. 앱 로그에 <code>MaxUploadSizeExceededException</code>이 남아요.' },
+  },
+  /* 런북 ⑦ — 경과 시각(초) */
+  reload: {
+    reload: { tMax: 7, rows: [
+      { label: '5초 요청', segs: [[0.08, 5.23, 'c1', '5초 걸리는 일']], marks: [[5.23, 'ok', '200']] },
+      { label: '워커 29', segs: [[0, 1.46, 'c1', ''], [1.46, 5.23, 'c1', '하던 것만', 'ghost']], marks: [[1.46, 'text', 'reload']] },
+      { label: '워커 40', segs: [[1.46, 7, 'c2', '새 설정']], marks: [[2.13, 'ok', '새 요청 200']] },
+    ], say: 'reload 직후 프로세스는 <code>29 worker process is shutting down</code> · <code>40 worker process</code>였어요. 새 요청은 2.13초에 200, 긴 요청은 5.23초에 200(5.21초)이에요. 끝난 뒤에는 40번만 남았어요.' },
+    docker: { tMax: 16, rows: [
+      { label: 'nginx', segs: [[0, 1.12, 'c1', ''], [1.12, 12.17, 'wait', 'docker restart']] },
+      { label: '5초 요청', segs: [[0.18, 5.27, 'c1', '5초']], marks: [[5.27, 'ok', '200']] },
+      { label: '15초 요청', segs: [[0.18, 11.53, 'c1', '15초 걸리는 일'], [11.53, 15.21, 'c1', '', 'ghost']], marks: [[11.53, 'bad', '끊김']] },
+    ], say: '이미지의 멈춤 신호가 <code>SIGQUIT</code>이라 nginx는 하던 요청을 마치고 꺼지려 했어요. 5초 요청은 200(5.09초)이에요. 그런데 Docker는 10초만 기다려요. 15초 요청은 11.35초에 <code>(52) Empty reply from server</code>로 끊겼고(앱은 15.21초까지 일함), 재시작은 약 11초 걸렸어요.' },
+  },
+  /* 런북 ⑧ — 경과 시각(초), dots: [처음, 끝, 개수, 'ok'|'x'] */
+  restart: {
+    graceful: { tMax: 7, long: { segs: [[0.26, 3.32, 'c1', '3초 일']], marks: [[3.32, 'ok', '200']] },
+      app: [[0, 1.01, 'ok', '켜짐'], [1.01, 3.39, 'wait', '끄는 중'], [3.39, 5.40, 'quiet', '꺼짐', 'hol'], [5.40, 5.86, 'ok', '', 'ghost'], [5.86, 7, 'ok', '다시 뜸']],
+      dots: [[0.00, 0.82, 3, 'ok'], [1.10, 5.74, 17, 'x'], [6.02, 6.87, 4, 'ok']],
+      say: '1.01초에 끄기 시작해 <code>Commencing graceful shutdown</code>, 3초 요청이 3.32초에 끝나자 3.39초에 꺼졌어요. 짧은 요청은 <b>200 ×3 → 502 ×17 → 200 ×4</b>예요. 502는 끄기 시작한 1.10초부터 다시 뜬 5.86초 직전까지예요.' },
+    immediate: { tMax: 7, long: { segs: [[0.03, 1.01, 'c1', '']], marks: [[1.01, 'bad', '502']] },
+      app: [[0, 1.01, 'ok', '켜짐'], [1.01, 1.09, 'wait', ''], [1.09, 3.10, 'quiet', '꺼짐', 'hol'], [3.10, 3.28, 'ok', '', 'ghost'], [3.28, 7, 'ok', '다시 뜸']],
+      dots: [[0.00, 0.85, 4, 'ok'], [1.13, 3.10, 8, 'x'], [3.38, 6.79, 13, 'ok']],
+      say: '1.01초에 끄자 워커 스레드가 인터럽트됐어요(<code>InterruptedException: sleep interrupted</code>). 3초 요청은 0.99초 만에 <b>502</b>예요. 앱이 바로 꺼져서 짧은 요청의 502는 <b>8개</b>로 graceful보다 적었어요.' },
+  },
+  /* 런북 ① · ③ · ④ · ⑥ · ⑨ · ⑩ — 위 nginx, 아래 Caddy */
+  caddy: {
+    wait: { n: { a: { name: '앱', sub: '65초 걸림', req: 'ok', resp: 'wait', lab: '60초' }, c: { resp: 'bad', code: '504', t: '60.03초' } },
+            k: { a: { name: '앱', sub: '65초 걸림', req: 'ok', resp: 'ok' }, c: { resp: 'ok', code: '200', t: '65.23초' } },
+      say: '같은 65초 요청을 동시에 보냈어요. nginx는 기본 60초에 504, Caddy는 응답 헤더를 기다리는 한도가 없어 65.23초에 200이에요. 앱은 두 요청 모두 끝까지 일했어요.' },
+    off2: { n: { a: { name: 'A', sub: '꺼짐', off: true, req: 'x' }, b: { name: 'B', sub: '살아 있음', req: 'ok', resp: 'ok' }, c: { resp: 'ok', code: '200', t: '1.31초' } },
+            k: { a: { name: 'A', sub: '꺼짐', off: true, req: 'x' }, b: { name: 'B', sub: '살아 있음', req: 'none' }, c: { resp: 'bad', code: '502', t: '0.00초' } },
+      say: 'nginx는 연결이 거절되자 B로 넘겨 200이에요. Caddy는 꺼진 A조차 <b>다음 서버로 안 넘겼어요</b>(<code>lb_retries</code> 기본 0). <code>lb_retries 1</code> + <code>fail_duration 1s</code>를 켜면 GET · POST 모두 B로 가서 200이었어요.' },
+    cut: { n: { a: { name: 'A', sub: '처리 +1', req: 'ok', resp: 'x' }, b: { name: 'B', sub: '처리 +1', req: 'ok', resp: 'ok' }, c: { resp: 'ok', code: '200', t: '두 번 처리' } },
+           k: { a: { name: 'A', sub: '처리 +1', req: 'ok', resp: 'x' }, b: { name: 'B', sub: '처리 +0', req: 'none' }, c: { resp: 'bad', code: '502', t: '0.01초' } },
+      say: '처리 중 끊긴 GET이에요. nginx는 B로 다시 가 두 번 처리, Caddy는 다시 안 가서 502예요. <code>lb_retries 1</code>만 켜면 <b>같은 A로</b> 다시 갔어요(A +2).' },
+    xff: { n: { a: { name: '앱', sub: 'none', req: 'ok', resp: 'ok' }, c: { resp: 'ok', code: '200', t: '' }, foot: '앱이 받은 xff=[1.2.3.4, 192.168.215.1]' },
+           k: { a: { name: '앱', sub: 'none', req: 'ok', resp: 'ok' }, c: { resp: 'ok', code: '200', t: '' }, foot: '앱이 받은 xff=[192.168.215.1]' },
+      say: '위조 <code>1.2.3.4</code>를 보냈어요(앱은 none). nginx 덧붙임은 위조값이 남았고, Caddy는 믿을 프록시 목록에 없는 곳에서 온 XFF를 <b>버렸어요</b>. <code>trusted_proxies private_ranges</code>로 바꾸면 <code>[1.2.3.4, 192.168.215.1]</code>로 남았어요.' },
+    up: { n: { a: { name: '앱', sub: '도착 0', req: 'none' }, c: { resp: 'bad', code: '413', t: '0.00초' } },
+          k: { a: { name: '앱', sub: '2097152B 읽음', req: 'ok', resp: 'ok' }, c: { resp: 'ok', code: '200', t: '0.02초' } },
+      say: '본문 2MiB 업로드예요. nginx는 기본 1m에서 413, Caddy는 <b>크기 제한이 없어</b> 앱이 2,097,152바이트를 다 읽었어요.' },
+    half: { n: { a: { name: '앱', sub: '본문 10/100', req: 'ok', resp: 'part' }, c: { resp: 'part', code: '200', codeCls: 'bad', t: '본문 잘림' } },
+            k: { a: { name: '앱', sub: '본문 10/100', req: 'ok', resp: 'part' }, c: { resp: 'x', code: '000', codeCls: 'bad', t: 'Empty reply' } },
+      say: '헤더를 보낸 뒤 끊으면 nginx는 200을 이미 보내고 본문이 잘렸어요. Caddy는 손님 연결도 끊어 손님은 200도 못 받았어요(<code>(52) Empty reply from server</code>). 어느 쪽이든 손님은 실패를 겪지만 <b>로그에 남는 모양이 달라요</b>.' },
+  },
+};
+
+const $ = (id) => document.getElementById(id);
+$('envNote').textContent = M.env;
+$('envFull').textContent = M.envFull;
+
+/* ── SVG 도우미 ── */
+const VW = 320;
+const f1 = (v) => (+v).toFixed(1);
+const T = (x, y, s, cls = '', a = '') => `<text x="${f1(x)}" y="${f1(y)}"${a ? ` text-anchor="${a}"` : ''}${cls ? ` class="${cls}"` : ''}>${s}</text>`;
+const R = (x, y, w, h, cls, rx = 4) => `<rect x="${f1(x)}" y="${f1(y)}" width="${f1(Math.max(0, w))}" height="${f1(h)}" rx="${rx}" class="${cls}"/>`;
+const L = (x1, y1, x2, y2, cls) => `<line x1="${f1(x1)}" y1="${f1(y1)}" x2="${f1(x2)}" y2="${f1(y2)}" class="${cls}"/>`;
+const P = (d, cls) => `<path d="${d}" class="${cls}"/>`;
+const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const svg = (h, body, label) => `<svg class="rp-svg" viewBox="0 0 ${VW} ${Math.ceil(h)}" role="img" aria-label="${esc(label)}">${body}</svg>`;
+const tw = (s) => [...String(s)].reduce((a, ch) => a + (/[가-힣]/.test(ch) ? 12 : /[A-Z0-9]/.test(ch) ? 7.4 : 6.4), 0);
+const head = (x, y, dir, cls) => P(`M${f1(x)},${f1(y)} l${-7 * dir},-4.5 l0,9 z`, cls);
+const xm = (x, y, r = 5, sm = false) => P(`M${f1(x - r)},${f1(y - r)} L${f1(x + r)},${f1(y + r)} M${f1(x + r)},${f1(y - r)} L${f1(x - r)},${f1(y + r)}`, 'rp-xm' + (sm ? ' sm' : ''));
+
+/* 선 한 줄 — dir 1: 왼쪽 → 오른쪽(요청), -1: 오른쪽 → 왼쪽(응답). 기다리다 포기한 쪽(× 자리)은 늘 왼쪽(프록시 · 손님) */
+function link(x1, x2, y, dir, st, lab) {
+  if (!st) return '';
+  const from = dir > 0 ? x1 : x2, to = dir > 0 ? x2 : x1;
+  const okCls = dir > 0 ? 'c1' : 'ok';
+  let s = '';
+  if (st === 'ok' || st === 'bad') {
+    const c = st === 'bad' ? 'bad' : okCls;
+    s += L(from, y, to - dir * 6, y, 'rp-ln ' + c) + head(to, y, dir, 'f-' + c);
+  } else if (st === 'x') {
+    if (dir > 0) s += L(from, y, to - 14, y, 'rp-ln c1') + xm(to - 8, y);
+    else s += xm(from - 8, y);
+  } else if (st === 'wait') {
+    s += L(x1 + 14, y, x2, y, 'rp-ln wait') + xm(x1 + 8, y);
+  } else if (st === 'part') {
+    const mid = from + (to - from) * 0.5;
+    s += L(from, y, mid, y, 'rp-ln ' + okCls) + xm(mid - dir * 8, y);
+  } else if (st === 'none') {
+    s += L(x1, y, x2, y, 'rp-ln dash');
+  }
+  if (lab) s += T((x1 + x2) / 2, dir > 0 ? y - 8 : y + 18, lab, 'rp-waittx', 'middle');
+  return s;
+}
+
+function box(x, y, w, h, name, sub, off) {
+  let s = R(x, y, w, h, 'rp-box' + (off ? ' hol' : ''), 6);
+  const cy = y + h / 2;
+  s += T(x + w / 2, sub ? cy - 3 : cy + 4, esc(name), off ? 'rp-b rp-m' : 'rp-b', 'middle');
+  if (sub) s += T(x + w / 2, cy + 13, esc(sub), 'rp-m', 'middle');
+  return s;
+}
+
+const PH = ['연결', '응답 헤더', '본문'];
+function phaseRow(y, ph, end) {
+  let s = '';
+  ph.forEach((st, i) => {
+    const x = i * 108, w = 104;
+    s += R(x, y, w, 26, 'rp-tl', 4);
+    s += T(x + 8, y + 17, PH[i], 'rp-b');
+    s += st === 'ok' ? T(x + w - 10, y + 18, '✓', 'rp-oktx', 'middle')
+      : st === 'x' ? xm(x + w - 12, y + 13, 4.5)
+      : T(x + w - 10, y + 17, '–', 'rp-m', 'middle');
+  });
+  let h = 32;
+  if (end) { s += T(0, y + 48, 'error.log 구절 끝', 'rp-m') + T(0, y + 64, esc(end), 'rp-b'); h = 70; }
+  return { s, h };
+}
+
+/* 줄 그림 — 손님 → 프록시 → 앱 A (B) */
+const G = { cX: 0, cW: 52, pX: 104, pW: 72, aX: 240, aW: 80, bh: 44 };
+function pipe(o, top = 0) {
+  let s = '', y = top;
+  if (o.title) { s += T(0, y + 13, esc(o.title), 'rp-b'); y += 22; }
+  const { cX, cW, pX, pW, aX, aW } = G, bh = o.bh || G.bh;
+  const yA = y, yB = o.b ? y + bh + 18 : null;
+  const pH = o.b ? yB + bh - yA : bh;
+  s += box(cX, yA, cW, bh, '손님', o.csub || 'curl');
+  s += box(pX, yA, pW, pH, o.proxy || 'nginx', o.psub || '');
+  s += box(aX, yA, aW, bh, o.a.name, o.a.sub, o.a.off);
+  const cy = yA + bh / 2;
+  s += link(cX + cW, pX, cy - 8, 1, o.c.req || 'ok');
+  s += link(cX + cW, pX, cy + 8, -1, o.c.resp);
+  s += link(pX + pW, aX, cy - 8, 1, o.a.req, o.a.req === 'wait' ? o.a.lab : '');
+  s += link(pX + pW, aX, cy + 8, -1, o.a.resp, o.a.resp === 'wait' ? o.a.lab : '');
+  let bottom = yA + bh;
+  if (o.b) {
+    s += box(aX, yB, aW, bh, o.b.name, o.b.sub, o.b.off);
+    const by = yB + bh / 2;
+    s += link(pX + pW, aX, by - 8, 1, o.b.req, o.b.req === 'wait' ? o.b.lab : '');
+    s += link(pX + pW, aX, by + 8, -1, o.b.resp, o.b.resp === 'wait' ? o.b.lab : '');
+    bottom = yB + bh;
+  }
+  const cc = o.c.codeCls || (o.c.code === '200' ? 'ok' : 'bad');
+  s += T(cX + cW / 2, yA + bh + 20, esc(o.c.code), 'rp-code rp-' + cc + 'tx', 'middle');
+  if (o.c.t) s += T(cX, yA + bh + 36, esc(o.c.t), 'rp-m');
+  bottom = Math.max(bottom, yA + bh + (o.c.t ? 40 : 26));
+  if (o.ph) { const p = phaseRow(bottom + 12, o.ph, o.end); s += p.s; bottom += 12 + p.h; }
+  (Array.isArray(o.foot) ? o.foot : o.foot ? [o.foot] : []).forEach((ln) => { bottom += 18; s += T(0, bottom, esc(ln), 'rp-m'); });
+  return { s, h: bottom - top + 4 };
+}
+
+/* 시간 막대 — rows: { label, segs: [[a, b, 색, 글, 'ghost'|'hol']], marks: [[t, 색, 글]], dots: [[a, b, n, 'ok'|'x']] } */
+function timeline(o) {
+  const LW = 66, X = (t) => LW + (t / o.tMax) * (VW - LW - 8);
+  const RH = 22, RB = 44;
+  let s = '', y = 0;
+  const top = 0;
+  o.rows.forEach((r) => {
+    const by = y + 16;
+    s += T(0, by + 15, esc(r.label), 'rp-b');
+    s += R(X(0), by, X(o.tMax) - X(0), RH, 'rp-tl', 4);
+    for (const [a, b, c, txt, kind] of r.segs || []) {
+      if (kind === 'hol') s += R(X(a) + 1, by + 1, X(b) - X(a) - 2, RH - 2, 'rp-skip', 4);
+      else s += R(X(a), by, X(b) - X(a), RH, 'f-' + c + (kind === 'ghost' ? ' rp-ghost' : ''), 4);
+      const pad = (r.marks || []).some(([t]) => Math.abs(X(t) - X(a)) < 10) ? 12 : 5;
+      if (txt && tw(txt) + pad + 5 <= X(b) - X(a)) s += T(X(a) + pad, by + 15, esc(txt), kind ? 'rp-b' : 'rp-on');
+    }
+    for (const [a, b, n, k] of r.dots || []) {
+      for (let i = 0; i < n; i++) {
+        const t = n === 1 ? a : a + (b - a) * i / (n - 1), cx = X(t), cy = by + RH / 2;
+        s += k === 'ok' ? `<circle cx="${f1(cx)}" cy="${f1(cy)}" r="3.6" class="f-ok"/>` : xm(cx, cy, 3.4, true);
+      }
+    }
+    for (const [t, c, txt] of r.marks || []) {
+      const mx = X(t), my = by + RH / 2;
+      s += P(`M${f1(mx)},${f1(my - 7)} l7,7 l-7,7 l-7,-7 z`, 'f-' + c);
+      if (txt) {
+        const w = tw(txt), anchor = mx + w / 2 > VW ? 'end' : mx - w / 2 < LW ? 'start' : 'middle';
+        s += T(anchor === 'end' ? VW : anchor === 'start' ? Math.max(mx - 6, LW) : mx, by - 4, esc(txt), 'rp-' + c + 'tx', anchor);
+      }
+    }
+    y += RB;
+  });
+  const bodyTop = 16, bodyBot = y - RB + 16 + RH;
+  for (const [a, b] of o.bands || []) s += R(X(a), bodyTop - 2, X(b) - X(a), bodyBot - bodyTop + 4, 'rp-band', 2);
+  const ay = bodyBot + 18;
+  const ticks = o.ticks || Kit.ticks(0, o.tMax, 5);
+  ticks.forEach((t) => { s += T(X(t), ay, t + '초', 'rp-m', X(t) > VW - 16 ? 'end' : 'middle'); });
+  let h = ay + 6;
+  for (const [a, , txt] of o.bands || []) if (txt) { s += T(Math.min(X(a), VW - tw(txt) - 16), ay + 20, '▲ ' + esc(txt), 'rp-badtx'); h = ay + 26; }
+  return { s, h: h - top };
+}
+
+/* 예측 + 결과 보기 버튼 */
+function ask(n, answer, html) {
+  const q = Kit.predict('#p' + n, { answer, note: '#p' + n + 'n', picked: '좋아요. 결과를 열어 볼게요.' });
+  $('b' + n).addEventListener('click', () => q.reveal('#r' + n, html));
+}
+const segView = (sel, fn) => { const s = Kit.seg(sel, { onChange: fn }); fn(s.value); return s; };
+
+/* ── 무대 · 기호 ── */
+(function map() {
+  const r = pipe({ csub: 'curl', psub: '1.31.10',
+    a: { name: '앱 A', sub: 'Spring', req: 'ok', resp: 'ok' }, b: { name: '앱 B', sub: '두 번째', req: 'none' },
+    c: { resp: 'ok', code: '200', t: '' }, ph: ['ok', 'ok', 'ok'] });
+  $('mapSvg').innerHTML = svg(r.h, r.s, '손님, nginx, 앱 A와 B를 잇는 줄 그림 — 평소');
+})();
+(function key() {
+  const rows = [
+    ['req', '파란 화살표 — 요청이 간 길', '위 줄 · 왼쪽에서 오른쪽'],
+    ['resp', '초록 화살표 — 응답이 돌아온 길', '빨간 화살표는 에러 응답'],
+    ['wait', '굵은 황토색 선 — 기다리다 포기', '× 자리가 포기한 쪽'],
+    ['x', '× — 끊김 · 거절 · 포기', '화살표가 거기서 끝나요'],
+    ['none', '점선 — 보내지 않은 길', '다음 서버로 안 간 요청 등'],
+    ['hol', '점선 빈 상자 — 아무도 없는 자리', '꺼진 앱 · 대답 없는 주소'],
+  ];
+  let s = '';
+  rows.forEach(([k, a, b], i) => {
+    const y = i * 40 + 4, cy = y + 12;
+    if (k === 'req') s += L(2, cy, 34, cy, 'rp-ln c1') + head(40, cy, 1, 'f-c1');
+    if (k === 'resp') s += L(40, cy, 8, cy, 'rp-ln ok') + head(2, cy, -1, 'f-ok');
+    if (k === 'wait') s += L(16, cy, 40, cy, 'rp-ln wait') + xm(8, cy);
+    if (k === 'x') s += xm(21, cy);
+    if (k === 'none') s += L(2, cy, 40, cy, 'rp-ln dash');
+    if (k === 'hol') s += R(4, cy - 10, 34, 20, 'rp-box hol', 4);
+    s += T(50, y + 12, esc(a), 'rp-b') + T(50, y + 28, esc(b), 'rp-m');
+  });
+  $('keySvg').innerHTML = svg(rows.length * 40 + 4, s, '그림 기호 설명');
+})();
+
+/* ── 1장: 502 · 504 ── */
+ask(1, '200', '손님은 <b>200</b>을 받고 본문 100바이트 중 10바이트만 받았어요. 헤더가 이미 나간 뒤라 nginx는 상태 코드를 바꿀 수 없어요. access 로그도 <code>200</code>이라 상태 코드만 세는 모니터링은 못 봐요.');
+segView('#s1', (v) => {
+  const d = M.gw[v];
+  const r = pipe({ psub: '1.31.10', a: d.a, c: d.c, ph: d.ph, end: d.end });
+  $('v1').innerHTML = svg(r.h, r.s, '502와 504 장면의 줄 그림');
+  $('v1n').innerHTML = d.say;
+});
+
+/* ── 2장: 타임아웃 사슬 ── */
+ask(2, 'go', '앱은 504 뒤에도 3초를 더 일해 5.57초에 끝냈고, 응답을 쓸 때 예외도 없었어요. 프록시는 연결을 닫을 뿐이에요.');
+segView('#s2', (v) => {
+  const d = M.chain[v];
+  const r = timeline(d);
+  $('v2').innerHTML = svg(r.h, r.s, '손님 · nginx · 앱의 시간 막대');
+  $('v2n').innerHTML = d.say;
+});
+
+/* ── 3장: X-Forwarded-For ── */
+ask(3, '1234', 'nginx가 덧붙인 진짜 손님 주소 <code>192.168.215.1</code>이 사설 대역이라, <code>RemoteIpValve</code> 기본값이 믿을 프록시로 보고 건너뛰었어요. 공인 IP 손님(<code>203.0.113.7</code>)이었다면 거기서 멈췄어요.');
+const chipW = (ip) => ip.length * 7.3 + 12;
+function chips(x, y, list, states) {
+  let s = '';
+  list.forEach((ip, i) => {
+    const w = chipW(ip), st = states ? states[i] : 'plain';
+    const fill = ip === '1.2.3.4' ? 'f-c2' : 'f-c1';
+    if (st === 'skip') { s += R(x, y, w, 22, 'rp-skip', 4) + T(x + w / 2, y + 15, ip, 'rp-mono rp-m', 'middle'); }
+    else {
+      s += R(x, y, w, 22, fill + (st === 'ghost' ? ' rp-ghost' : ''), 4);
+      s += T(x + w / 2, y + 15, ip, st === 'ghost' ? 'rp-mono rp-b' : 'rp-mono rp-on', 'middle');
+      if (st === 'pick') s += R(x - 3, y - 3, w + 6, 28, 'rp-pick', 6);
+    }
+    x += w + 5;
+  });
+  return { s, x };
+}
+const STRATS = [
+  ['none', 'none', '헤더를 안 읽어요'],
+  ['native', 'native', '오른쪽부터 · 믿을 프록시는 건너뜀'],
+  ['framework', 'framework', '맨 왼쪽을 믿어요'],
+  ['n127', 'native · 127만', '믿을 프록시를 127.0.0.1로'],
+];
+function xffSvg(d) {
+  let s = T(0, 13, '손님이 보낸 XFF', 'rp-b');
+  s += chips(0, 22, d.sent).s;
+  s += T(0, 66, '앱이 받은 XFF', 'rp-b') + T(VW, 66, esc(d.route), 'rp-m', 'end');
+  s += chips(0, 75, d.got).s;
+  let y = 112;
+  s += L(0, y, VW, y, 'rp-track');
+  for (const [k, name, desc] of STRATS) {
+    const res = d.res[k];
+    s += T(0, y + 18, name, 'rp-b rp-mono') + T(tw(name) + 14, y + 18, desc, 'rp-m');
+    if (res == null) {
+      s += T(0, y + 44, '재지 않았어요', 'rp-m');
+    } else {
+      let states;
+      if (k === 'none') states = d.got.map(() => 'ghost');
+      else if (k === 'framework') states = d.got.map((_, i) => (i === 0 ? 'pick' : 'ghost'));
+      else { const pi = d.got.lastIndexOf(res); states = d.got.map((_, i) => (i === pi ? 'pick' : i > pi ? 'skip' : 'ghost')); }
+      const c = chips(3, y + 29, d.got, states);
+      s += c.s;
+      const cls = res === '1.2.3.4' ? 'rp-badtx' : res === '127.0.0.1' ? 'rp-m' : 'rp-oktx';
+      const txt = '→ ' + res + (res === '1.2.3.4' ? ' ×' : '');
+      s += T(VW, y + 44, txt, cls + ' rp-mono', 'end');
+    }
+    y += 60;
+    s += L(0, y, VW, y, 'rp-track');
+  }
+  return svg(y + 4, s, 'X-Forwarded-For 칸과 전략별 getRemoteAddr');
+}
+segView('#s3', (v) => {
+  const d = M.xff[v];
+  $('v3').innerHTML = xffSvg(d);
+  $('v3n').innerHTML = d.say;
+});
+
+/* ── 4장: 재시도 ── */
+ask(4, 'get', 'GET은 B로 다시 가서 200이었지만 A · B 둘 다 처리했어요(두 번). POST는 502였는데 A는 이미 처리했어요.');
+segView('#s4', (v) => {
+  const d = M.retry[v];
+  const r = pipe({ psub: '1.31.10', a: d.a, b: d.b, c: d.c, foot: d.foot });
+  $('v4').innerHTML = svg(r.h, r.s, '서버 A와 B의 재시도 줄 그림');
+  $('v4n').innerHTML = d.say;
+});
+
+/* ── 5장: keepalive ── */
+ask(5, '1', '아무것도 안 적은 nginx가 연결 하나를 재사용했어요. nginx 1.29.7부터 upstream keepalive가 기본이에요. <code>proxy_http_version 1.0</code>이면 20개였어요.');
+function kaSvg(d) {
+  const { cX, cW, pX, pW, aX, aW } = G, H = 120, y = 22;
+  let s = T(0, 13, esc(d.cfg), 'rp-b rp-mono');
+  s += box(cX, y, cW, H, '손님', '요청 20');
+  s += box(pX, y, pW, H, 'nginx', '1.31.10');
+  s += box(aX, y, aW, H, '앱', '18361');
+  s += L(cX + cW, y + H / 2, pX - 6, y + H / 2, 'rp-ln c1') + head(pX, y + H / 2, 1, 'f-c1');
+  s += T((cX + cW + pX) / 2, y + H / 2 - 8, '20개', 'rp-c1tx', 'middle');
+  if (d.n === 1) {
+    s += L(pX + pW, y + H / 2, aX, y + H / 2, 'rp-ln c1 thick');
+  } else {
+    for (let i = 0; i < d.n; i++) { const ly = y + 8 + i * (H - 16) / (d.n - 1); s += L(pX + pW, ly, aX, ly, 'rp-ln c1 thin'); }
+  }
+  let yy = y + H + 22;
+  s += T(0, yy, '앱이 본 연결', 'rp-m') + T(VW, yy, d.n + '개', 'rp-code rp-' + (d.n === 1 ? 'ok' : 'bad') + 'tx', 'end');
+  yy += 18; s += T(0, yy, esc(d.port), 'rp-m rp-mono');
+  if (d.line) { yy += 18; s += T(0, yy, 'nginx → 앱: ' + esc(d.line), 'rp-m rp-mono'); }
+  return svg(yy + 6, s, 'nginx와 앱 사이 연결 수');
+}
+segView('#s5', (v) => {
+  const d = M.ka[v];
+  $('v5').innerHTML = kaSvg(d);
+  $('v5n').innerHTML = d.say;
+});
+
+/* ── 6장: 413 ── */
+ask(6, 'nginx', 'nginx가 먼저 413을 냈고 앱 로그는 0줄이에요. nginx 한도를 20m로 올리자 그다음 Spring 멀티파트 한도가 413을 냈어요.');
+segView('#s6', (v) => {
+  const d = M.body[v];
+  const r = pipe({ psub: d.psub, a: d.a, c: d.c, foot: ['누가 막았나', d.who] });
+  $('v6').innerHTML = svg(r.h, r.s, '업로드 크기 장면의 줄 그림');
+  $('v6n').innerHTML = d.say;
+});
+
+/* ── 7장: reload · 재시작 ── */
+segView('#s7a', (v) => {
+  const d = M.reload[v];
+  const r = timeline({ ...d, ticks: v === 'docker' ? [0, 4, 8, 12, 16] : undefined });
+  $('v7a').innerHTML = svg(r.h, r.s, 'reload와 docker restart의 시간 막대');
+  $('v7an').innerHTML = d.say;
+});
+ask(7, '502', '끄기 시작한 순간부터 다시 뜰 때까지 짧은 요청은 모두 502였어요. Tomcat이 끄기 시작하자 새 연결을 거절했거든요. graceful은 <b>도는</b> 요청만 기다려요.');
+segView('#s7', (v) => {
+  const d = M.restart[v];
+  const r = timeline({ tMax: d.tMax, rows: [
+    { label: '3초 요청', segs: d.long.segs, marks: d.long.marks },
+    { label: '앱', segs: d.app },
+    { label: '짧은 요청', dots: d.dots },
+  ] });
+  $('v7').innerHTML = svg(r.h, r.s, '앱 재시작 동안 요청의 시간 막대');
+  $('v7n').innerHTML = d.say;
+});
+
+/* ── 8장: Caddy ── */
+ask(8, '200', 'Caddy는 응답 헤더를 기다리는 한도가 기본으로 없어서 65.23초에 200이었어요. nginx는 60.03초에 504예요.');
+segView('#s8', (v) => {
+  const d = M.caddy[v];
+  const a = pipe({ title: 'nginx 1.31.10 기본', psub: '', ...d.n });
+  const b = pipe({ title: 'Caddy 2.11.4 기본', proxy: 'Caddy', psub: '', ...d.k }, a.h + 14);
+  $('v8').innerHTML = svg(a.h + 14 + b.h, a.s + L(0, a.h + 6, VW, a.h + 6, 'rp-track') + b.s, 'nginx와 Caddy의 같은 장면 줄 그림');
+  $('v8n').innerHTML = d.say;
+});
+
+/* ── 표 ── */
+const table = (head, rows) => '<table><thead><tr>' + head.map((h) => '<th>' + h + '</th>').join('') +
+  '</tr></thead><tbody>' + rows.map((r) => '<tr>' + r.map((c) => '<td>' + c + '</td>').join('') + '</tr>').join('') + '</tbody></table>';
+$('rawTables').innerHTML =
+  '<p class="small">502 · 504 (런북 ①, nginx)</p>' +
+  table(['장면', '손님', 'error.log 구절 끝'], [
+    ['꺼짐', '<b class="bad">502</b> 0.01초', 'while connecting'],
+    ['대답 없는 주소', '<b class="bad">504</b> 2.01초', 'while connecting'],
+    ['앱 늦음', '<b class="bad">504</b> 2.02초', 'reading response header'],
+    ['close · reset', '<b class="bad">502</b>', 'reading response header'],
+    ['half', '<b class="bad">200</b> 10/100B', 'while reading upstream'],
+  ]) +
+  '<p class="small">getRemoteAddr() (런북 ③, 위조 1.2.3.4)</p>' +
+  table(['nginx', 'none', 'native', 'framework'], [
+    ['덧붙임', '127.0.0.1', '<b class="bad">1.2.3.4</b>', '<b class="bad">1.2.3.4</b>'],
+    ['덮어씀', '127.0.0.1', '192.168.215.1', '192.168.215.1'],
+  ]) +
+  '<p class="small">업로드 (런북 ⑥)</p>' +
+  table(['장면', '손님', '앱 도착'], [
+    ['nginx 기본, 1,048,576B', '<b class="ok">200</b>', '1'],
+    ['nginx 기본, 1,048,577B', '<b class="bad">413</b>', '0'],
+    ['nginx 기본, 멀티파트 2MiB', '<b class="bad">413</b>', '0'],
+    ['nginx 20m, 멀티파트 2MiB', '<b class="bad">413</b> (Spring)', '1'],
+  ]) +
+  '<p class="small">nginx · Caddy 기본값 (런북 ⑨ · ⑩)</p>' +
+  table(['장면', 'nginx', 'Caddy'], [
+    ['꺼진 A 다음 B', 'B로 넘겨 200', '<b class="bad">502</b>'],
+    ['65초 요청', '504 60.03초', '200 65.23초'],
+    ['처리 중 끊긴 GET', '200 (두 번 처리)', '502'],
+    ['위조 XFF', '남음', '버림'],
+    ['2MiB 업로드', '413', '200'],
+    ['헤더 뒤 끊김', '200, 본문 잘림', '응답 없음'],
+  ]);
+</script>
+</body>
+</html>

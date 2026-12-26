@@ -454,6 +454,7 @@ Tomcat의 NIO 커넥터(Poller) 자체가 이미 첫 번째 답의 일부다 —
 - 그림으로 보기 → [visual.html](visual.html) (브라우저로 열기)
 - 이전 노트 → [Spring 기초](../spring-fundamentals/concept.md) — 싱글톤 빈 하나를 여러 요청 스레드가 같이 쓴다
 - 다음 노트 → 심화 [Java 메모리 모델](../jmm/concept.md) — 한 스레드가 쓴 값이 다른 스레드에 언제 보이나. 1년 차 범위 밖이니 이 노트를 끝낸 뒤 궁금할 때만 연다. 줄기의 다음 기본 노트는 [외부 호출과 장애 전파](../resilience/concept.md) — 느린 외부 API 하나가 워커 풀을 비우고 장애가 번지는 길
+- 실무 [리버스 프록시 앞에서](../reverse-proxy/concept.md) — 6절처럼 nginx를 앞에 세운 뒤, 프록시의 기본값이 앱에 하는 일(502 · 504 · 진짜 클라이언트 IP · 재시도 · keepalive · 413 · reload). 프록시 뒤에서 일하게 됐을 때 연다
 - [측정을 믿을 수 있나 노트 6절](../latency/concept.md#6-이용률의-벽--바쁠수록-기다림은-곡선으로-는다) — 스레드가 바쁠수록 기다림이 곡선으로 느는 이유
 - [배포 생명주기 노트](../deploy/concept.md) — 내려갈 때 처리 중 요청을 마치는 graceful(3절), 가상 스레드의 `@Async` 작업이 소리 없이 사라지는 문제([6-3절](../deploy/concept.md#6-3-가상-스레드--소리-없이-0개))
 
