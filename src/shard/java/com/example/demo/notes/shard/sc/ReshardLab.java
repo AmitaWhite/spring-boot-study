@@ -38,20 +38,18 @@ public final class ReshardLab {
         // 논리 샤드(슬롯) 16개를 서버에 매핑해 두고, 슬롯 통째로 옮긴다
         int[] two = new int[16];
         int[] three = new int[16];
-        int[] four = new int[16];
         for (int slot = 0; slot < 16; slot++) {
             two[slot] = slot < 8 ? 0 : 1;
-            four[slot] = slot / 4; // 0-3 → 0, 4-7 → 1, 8-11 → 2, 12-15 → 3
         }
-        // 서버 셋: 0-4 → 0, 5-7 → 2(새 서버), 8-12 → 1, 13-15 → 2(새 서버)
+        // 서버 셋: 0-4 → 0, 8-12 → 1, 5-7 · 13-15 → 2(새 서버). 새 서버에 슬롯 6개를 준 것은 고른 것이다(5개면 31.3%)
         for (int slot = 0; slot < 16; slot++) {
             three[slot] = slot <= 4 ? 0 : slot <= 7 ? 2 : slot <= 12 ? 1 : 2;
         }
-        // 서버 넷에서 슬롯 0-7 은 서버 0 · 1 에, 8-15 는 1 · 2 · 3 에 — 원래 서버 번호를 살리도록 이름을 맞춘다
+        // 서버 넷: 0-3 → 0, 8-11 → 1(그대로), 4-7 → 2, 12-15 → 3(새 서버 둘)
         int[] fourKeep = {0, 0, 0, 0, 2, 2, 2, 2, 1, 1, 1, 1, 3, 3, 3, 3};
         line("슬롯 16개, 서버 2 → 3", perUser, total, u -> two[u % 16], u -> three[u % 16], 1.0 / 3);
         line("슬롯 16개, 서버 2 → 4", perUser, total, u -> two[u % 16], u -> fourKeep[u % 16], 1.0 / 2);
-        System.out.println("  (최소 = 새 서버가 제 몫을 받으려면 어차피 옮겨야 하는 비율)");
+        System.out.println("  (최소 = 서버마다 고르게 나눴다면 새 서버 몫만큼은 어차피 옮겨야 하는 비율)");
         System.out.println("  (슬롯 = 처음부터 user_id % 16 으로 나눠 슬롯 0-7 은 서버 0, 8-15 는 서버 1)");
         System.out.println("  슬롯으로 서버 셋: 서버 0 = 슬롯 0-4, 서버 1 = 8-12, 새 서버 = 5-7 · 13-15");
         System.out.println();

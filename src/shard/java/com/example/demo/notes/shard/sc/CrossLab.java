@@ -231,6 +231,9 @@ public final class CrossLab {
 
     // ------------------------------------------------------------------ ③ 집계
 
+    /** 샤드마다 가져올 상위 개수. 할 수 있다에서 이 값만 바꿔 본다. */
+    static final int LOCAL_K = 5;
+
     static void topk() throws SQLException {
         System.out.println("## 5-3 가장 많이 팔린 상품 5개 — 샤드 둘");
         Map<Integer, Long> local = new HashMap<>();
@@ -242,14 +245,15 @@ public final class CrossLab {
                 List<String[]> top = Db.rows(
                         c,
                         "SELECT product_id, COUNT(*) c FROM orders GROUP BY product_id"
-                                + " ORDER BY c DESC, product_id LIMIT 5");
+                                + " ORDER BY c DESC, product_id LIMIT " + LOCAL_K);
                 StringBuilder b = new StringBuilder();
                 for (String[] r : top) {
                     local.merge(Integer.parseInt(r[0]), Long.parseLong(r[1]), Long::sum);
                     b.append(r[0]).append('(').append(r[1]).append(") ");
                 }
                 localRows += top.size();
-                System.out.printf("  샤드 %d의 TOP 5: %s%n", s, b.toString().trim());
+                System.out.printf(
+                        "  샤드 %d의 TOP %d: %s%n", s, LOCAL_K, b.toString().trim());
                 List<String[]> groups = Db.rows(c, "SELECT product_id, COUNT(*) FROM orders GROUP BY product_id");
                 allRows += groups.size();
                 for (String[] r : groups) {
@@ -257,7 +261,7 @@ public final class CrossLab {
                 }
             }
         }
-        System.out.printf("  (가) 샤드마다 TOP 5 → 합쳐 TOP 5 (받은 행 %d)%n      %s%n", localRows, top5(local));
+        System.out.printf("  (가) 샤드마다 TOP %d → 합쳐 TOP 5 (받은 행 %d)%n      %s%n", LOCAL_K, localRows, top5(local));
         System.out.printf("  (나) 샤드마다 상품별 개수 전부 → 합쳐 TOP 5 (받은 행 %,d)%n      %s%n", allRows, top5(all));
         System.out.printf(
                 "  상품 11: 샤드 0에서 %d, 샤드 1에서 %d%n%n",

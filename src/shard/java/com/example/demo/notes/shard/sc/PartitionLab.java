@@ -44,28 +44,47 @@ public final class PartitionLab {
             System.out.println();
 
             System.out.println("## 2-3 한 달 치(" + String.format("%,d", PER_MONTH) + "행) 지우기 — DELETE vs DROP PARTITION");
-            System.out.println("  회차  DELETE 한 달           ms    DROP PARTITION 다른 달    ms");
+            System.out.println("  (지운 행 = 서버가 센 Innodb_rows_deleted 의 차이)");
+            System.out.println("  회차  DELETE 한 달    ms   지운 행   DROP PARTITION 다른 달    ms   지운 행");
             for (int rep = 1; rep <= reps; rep++) {
                 int del = 2 * rep - 1;
                 int drop = 2 * rep;
                 String from = String.format("2026-%02d-01", del);
                 String to = del == 12 ? "2027-01-01" : String.format("2026-%02d-01", del + 1);
+                long d0 = deleted(c);
                 long a = System.nanoTime();
                 int n = s.executeUpdate(
                         "DELETE FROM orders_p WHERE created_at >= '" + from + "' AND created_at < '" + to + "'");
                 double delMs = Db.ms(System.nanoTime() - a);
+                long d1 = deleted(c);
                 long before = Db.num(c, "SELECT COUNT(*) FROM orders_p");
                 long b = System.nanoTime();
                 s.execute(String.format("ALTER TABLE orders_p DROP PARTITION p2026%02d", drop));
                 double dropMs = Db.ms(System.nanoTime() - b);
+                long d2 = deleted(c);
                 long after = Db.num(c, "SELECT COUNT(*) FROM orders_p");
                 System.out.printf(
-                        "  %4d  %2d월 %,d행 %12.0f    %2d월 %,d행 %14.1f%n",
-                        rep, del, n, delMs, drop, before - after, dropMs);
+                        "  %4d  %2d월 %,d행 %5.0f %9s   %2d월 %,d행 %13.1f %9s%n",
+                        rep,
+                        del,
+                        n,
+                        delMs,
+                        String.format("%,d", d1 - d0),
+                        drop,
+                        before - after,
+                        dropMs,
+                        String.format("%,d", d2 - d1));
             }
             System.out.printf("  남은 행: %,d%n%n", Db.num(c, "SELECT COUNT(*) FROM orders_p"));
             s.execute("DROP TABLE orders_p");
         }
+    }
+
+    static long deleted(Connection c) throws SQLException {
+        return Db.num(
+                c,
+                "SELECT VARIABLE_VALUE FROM performance_schema.global_status"
+                        + " WHERE VARIABLE_NAME = 'Innodb_rows_deleted'");
     }
 
     static String ddl(String pk) {
@@ -114,7 +133,7 @@ public final class PartitionLab {
         String[] p = parts == null ? new String[0] : parts.split(",");
         String shown = p.length <= 3 ? parts : p.length + "개 전부 (" + p[0] + " … " + p[p.length - 1] + ")";
         System.out.println("  WHERE " + where);
-        System.out.println("    → partitions: " + shown + " · type " + r.get(0)[4]);
+        System.out.println("    → partitions: " + shown);
     }
 
     static String wrap(String msg) {

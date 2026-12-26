@@ -92,22 +92,17 @@ public final class RedisLab {
         System.out.println("## 7-4 여러 키를 한 명령에 (-c)");
         System.out.println("  > MGET user:1 " + other + "     (" + user1 + " · " + owner(range, slot(other)) + ")");
         System.out.println("  " + cliC("MGET", "user:1", other).trim());
-        // 같은 서버에 있지만 슬롯이 다른 두 키
-        String a = null;
+        // 같은 서버에 있지만 슬롯이 다른 두 키 (user:1 과 같은 서버의 user:i)
+        String a = "user:1";
         String b = null;
-        for (int i = 1; b == null; i++) {
-            String k = "item:" + i;
-            if (owner(range, slot(k)).equals("redis1")) {
-                if (a == null) {
-                    a = k;
-                } else if (slot(k) != slot(a)) {
-                    b = k;
-                }
+        for (int i = 2; b == null; i++) {
+            String k = "user:" + i;
+            if (owner(range, slot(k)).equals(user1) && slot(k) != slot(a)) {
+                b = k;
             }
         }
-        cliC("SET", a, "1");
         cliC("SET", b, "2");
-        System.out.printf("  > MGET %s %s     (둘 다 redis1, 슬롯 %d · %d)%n", a, b, slot(a), slot(b));
+        System.out.printf("  > MGET %s %s     (둘 다 %s, 슬롯 %d · %d)%n", a, b, user1, slot(a), slot(b));
         System.out.println("  " + cliC("MGET", a, b).trim());
         System.out.println("  > MSET {user:1}:cart c1 {user:1}:orders o1");
         System.out.println("  "

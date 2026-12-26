@@ -21,7 +21,7 @@ cd docs/notes/sharding && docker compose up -d && cd ../../..
 | `key`       | 범위 키의 뜨거운 샤드 · 뜨거운 키 · 키에 없는 칸으로 찾기(scatter-gather)   | 3절  |
 | `reshard`   | `% 2 → % 3`과 슬롯 16개 방식에서 옮길 행                                    | 4절  |
 | `cross`     | 샤드를 넘는 페이징 · 유니크 · TOP 5 · 이체 중 kill (`--shard.only=page,unique,topk,tx`) | 5절  |
-| `id`        | 샤드마다 AUTO_INCREMENT · 띄워 세기 · Snowflake 모양 ID와 시계 되감기        | 6절  |
+| `id`        | 샤드마다 AUTO_INCREMENT · 띄워 세기 · Snowflake 모양 ID와 시계 되감기 (`--shard.only=ai,snow`) | 6절  |
 | `redis`     | Redis Cluster 슬롯 · `MOVED` · `CROSSSLOT` · 해시 태그 (`--profile redis`)  | 7절  |
 
 반복 횟수는 `-Pargs='--shard.reps=1'`로 바꾼다(기본 3).

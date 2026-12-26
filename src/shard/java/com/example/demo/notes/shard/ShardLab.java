@@ -44,7 +44,7 @@ public final class ShardLab {
         switch (scenario) {
             case "first" -> FirstLab.run(reps);
             case "redis" -> com.example.demo.notes.shard.sc.RedisLab.run();
-            case "id" -> com.example.demo.notes.shard.sc.IdLab.run(reps);
+            case "id" -> com.example.demo.notes.shard.sc.IdLab.run(reps, opt.get("only"));
             case "reshard" -> com.example.demo.notes.shard.sc.ReshardLab.run();
             case "key" -> com.example.demo.notes.shard.sc.KeyLab.run(reps, opt.get("only"));
             case "partition" -> com.example.demo.notes.shard.sc.PartitionLab.run(reps);

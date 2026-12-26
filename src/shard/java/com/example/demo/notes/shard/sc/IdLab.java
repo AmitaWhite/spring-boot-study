@@ -17,9 +17,13 @@ public final class IdLab {
 
     private IdLab() {}
 
-    public static void run(int reps) throws Exception {
-        autoIncrement();
-        snowflake(reps);
+    public static void run(int reps, String only) throws Exception {
+        if (only == null || only.contains("ai")) {
+            autoIncrement();
+        }
+        if (only == null || only.contains("snow")) {
+            snowflake(reps);
+        }
     }
 
     // ------------------------------------------------------------------ AUTO_INCREMENT
@@ -85,6 +89,8 @@ public final class IdLab {
         long seq;
         long waitedForSeq; // 같은 ms 에 4096개를 다 써서 다음 ms 를 기다린 횟수
         long waitedForClock; // 시계가 뒤로 가서 따라잡을 때까지 기다린 ms
+        long rewindGap = -1; // 처음 시계가 뒤로 갔을 때 lastMs - now
+        long rewindSeq = -1; // 그때의 순번(그 ms 에 이미 낸 마지막 순번)
 
         Snowflake(long worker, LongSupplier clock, boolean guard) {
             this.worker = worker;
@@ -94,6 +100,10 @@ public final class IdLab {
 
         long next() {
             long now = clock.getAsLong() - EPOCH;
+            if (now < lastMs && rewindGap < 0) {
+                rewindGap = lastMs - now;
+                rewindSeq = seq;
+            }
             if (guard && now < lastMs) {
                 long start = now;
                 while (now < lastMs) {
@@ -183,5 +193,10 @@ public final class IdLab {
                 back,
                 g.waitedForSeq,
                 g.waitedForClock);
+        if (step && !guard) {
+            System.out.printf(
+                    "      되감긴 폭 %dms · 순번 %d → 꽉 채웠다면 %d × 4,096 + %d + 1 = %,d%n",
+                    g.rewindGap, g.rewindSeq, g.rewindGap, g.rewindSeq, g.rewindGap * 4096 + g.rewindSeq + 1);
+        }
     }
 }
