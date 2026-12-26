@@ -43,7 +43,7 @@ book-practice/  책을 따라 직접 쓰는 별도 Gradle 프로젝트
 | 측정을 믿을 수 있나 — 백분위수 · 조정된 누락 · 이용률의 벽 · 헤지 요청                                                | [concept](docs/notes/latency/concept.md) · [runbook](docs/notes/latency/runbook.md) · [visual](docs/notes/latency/visual.html)                                     |
 | 관측 비용 — 로그 한 줄 · 비동기 큐 · 메트릭 · 카디널리티 · 트레이싱                                                   | [concept](docs/notes/observability/concept.md) · [runbook](docs/notes/observability/runbook.md) · [visual](docs/notes/observability/visual.html)                   |
 
-**데이터 정합성** — 같은 데이터를 여러 곳에서 만질 때: 트랜잭션 · JPA · 두 번 쓰기 · 복제 · 캐시
+**데이터 정합성** — 같은 데이터를 여러 곳에서 만질 때: 트랜잭션 · JPA · 두 번 쓰기 · 복제 · 샤딩 · 캐시
 
 | 주제                                                                                               | 문서                                                                                                                                                   |
 | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -58,6 +58,7 @@ book-practice/  책을 따라 직접 쓰는 별도 Gradle 프로젝트
 | 두 번 쓰기와 중복 — 아웃박스 · 멱등 키 · 낙관적 락                                                 | [concept](docs/notes/dual-write/concept.md) · [runbook](docs/notes/dual-write/runbook.md) · [visual](docs/notes/dual-write/visual.html)                |
 | └ 실무: Kafka — 메시지가 사라지거나 두 번 올 때 — acks · send() 반환값 · 멱등 프로듀서 · 오프셋 커밋 · 오류 처리기 · DLT · 키와 순서 · 리밸런스 · 랙 | [concept](docs/notes/kafka/concept.md) · [runbook](docs/notes/kafka/runbook.md) |
 | 복제 지연 — readOnly 라우팅 · 옛 값 곡선 · GTID 대기 · 세미 동기                                   | [concept](docs/notes/replication/concept.md) · [runbook](docs/notes/replication/runbook.md) · [visual](docs/notes/replication/visual.html)             |
+| 샤딩 — 파티셔닝 먼저 · 샤드 키 · 다시 나누기 · 샤드를 넘는 조회 · 전역 ID                          | [concept](docs/notes/sharding/concept.md) · [runbook](docs/notes/sharding/runbook.md)                                                                  |
 | 캐시 — `@Cacheable` 함정 · 키 · 직렬화 · 지우는 순서 · 스탬피드 · Redis 장애 · 교체 정책           | [concept](docs/notes/cache/concept.md) · [runbook](docs/notes/cache/runbook.md) · [visual](docs/notes/cache/visual.html)                               |
 | └ 심화: SIEVE — LRU보다 단순한 교체 알고리즘 · 약한 곳 · 여러 스레드                               | [concept](docs/notes/sieve/concept.md) · [runbook](docs/notes/sieve/runbook.md) · [visual](docs/notes/sieve/visual.html)                               |
 
