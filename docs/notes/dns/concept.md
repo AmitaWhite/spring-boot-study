@@ -662,7 +662,7 @@ bash docs/notes/dns/lab/lab.sh hosts
 - [runbook.md](runbook.md) — 무대 올리기 · 명령 · 회차별 원본 출력
 - 실험 무대: [`lab/lab.sh`](lab/lab.sh) · [`Lookup.java`](lab/Lookup.java) · [`HttpPool.java`](lab/HttpPool.java) · [`DbPool.java`](lab/DbPool.java) · [`Corefile.auth`](lab/Corefile.auth) · [`Corefile.res`](lab/Corefile.res)
 - 관련: [기초 13 5-2절](../basics/13-scale.md#5-2-원본이-죽으면--장애-조치와-잃는-쓰기) — 장애 조치 · [복제 지연 노트](../replication/concept.md) — 승격 뒤의 읽기 · [배포 생명주기 노트 4절](../deploy/concept.md#4-sigterm-뒤에-오는-요청--lb-흉내와-드레인-지연) — 끄기 전에 기다리는 시간
-- 같은 줄기의 다른 네트워크 노트: [TLS/HTTPS](../tls/concept.md) · [HTTP/2와 HTTP/3](../http2/concept.md) (패킷 직접 보기는 따로 준비 중이다)
+- 같은 줄기의 다른 네트워크 노트: [TLS/HTTPS](../tls/concept.md) · [HTTP/2와 HTTP/3](../http2/concept.md) · [패킷 직접 보기](../packets/concept.md)
 
 **이전 / 다음** (줄기 순서)
 

@@ -758,7 +758,7 @@ timeout 3600 tcpdump -i eth0 -nn -G 600 -W 6 \
 - [runbook.md](runbook.md) — 명령 · 회차별 원본 출력 · 다운로드 기록
 - 실험 파일: [`lab/`](lab/)
 - 출처: [tcpdump 설명서](https://www.tcpdump.org/manpages/tcpdump.1.html) · [tc-netem(8)](https://man7.org/linux/man-pages/man8/tc-netem.8.html) · [ss(8)](https://man7.org/linux/man-pages/man8/ss.8.html) · [Linux ip-sysctl](https://docs.kernel.org/networking/ip-sysctl.html) · [RFC 9293 TCP](https://www.rfc-editor.org/rfc/rfc9293#section-3.5.2) · [RFC 6298 RTO](https://www.rfc-editor.org/rfc/rfc6298) · [RFC 8985 RACK-TLP](https://www.rfc-editor.org/rfc/rfc8985) · [kubectl debug](https://kubernetes.io/docs/tasks/debug/debug-application/debug-running-pod/)
-- 관련: [TCP 심화](../tcp/concept.md) · [리버스 프록시 3절](../reverse-proxy/concept.md#3-502와-504--프록시가-무엇을-못-받았나) · 이름 풀이가 느린 경우는 DNS 노트(준비 중)
+- 관련: [TCP 심화](../tcp/concept.md) · [리버스 프록시 3절](../reverse-proxy/concept.md#3-502와-504--프록시가-무엇을-못-받았나) · 이름 풀이가 느린 경우는 [DNS 노트](../dns/concept.md)
 
 **이전 / 다음** (줄기 순서)
 
