@@ -43,6 +43,7 @@
 - [JWT](#jwt)
 - [서버 여러 대 · 확장](#서버-여러-대--확장)
 - [리버스 프록시](#리버스-프록시)
+- [HTTP/2 · HTTP/3](#http2--http3)
 - [Redis](#redis)
 - [백업 · 시점 복구](#백업--시점-복구)
 - [TLS · 인증서](#tls--인증서)
@@ -856,6 +857,22 @@ Spring Security가 요청을 막고 들여보내는 방법.
 | `internal-proxies` | Tomcat `RemoteIpValve`가 "이 주소에서 온 `X-Forwarded-*`는 믿는다"고 보는 정규식. 기본값에 사설 대역(10.x · 172.16~31.x · 192.168.x)과 127.x가 다 들어 있다 | [리버스 프록시 5](../reverse-proxy/concept.md#5-진짜-클라이언트-ip--x-forwarded-for를-누가-믿나) |
 | upstream keepalive | 프록시 → 앱 연결을 요청마다 새로 맺지 않고 다시 쓰는 것. nginx 1.29.7부터 기본 | [리버스 프록시 7](../reverse-proxy/concept.md#7-프록시--앱-연결--기본값이-바뀌었다) |
 | `client_max_body_size` | nginx가 받는 요청 본문 한도(기본 1m). 넘으면 앱에 넘기지 않고 413 | [리버스 프록시 8](../reverse-proxy/concept.md#8-413--업로드-크기는-누가-막나) |
+
+## HTTP/2 · HTTP/3
+
+연결 하나에 요청을 몇 개 싣느냐 — 심화 노트 [HTTP/2 · HTTP/3](../http2/concept.md). TCP · keep-alive는 위의 네트워크 절, nginx → 앱 연결은 리버스 프록시 절.
+
+| 용어 | 뜻 | 자세히 |
+| --- | --- | --- |
+| 다중화 · 스트림 (multiplexing · stream) | HTTP/2가 연결 하나에 요청 여럿을 동시에 싣는 것. 요청 하나마다 스트림 번호가 붙고, 응답 조각(프레임)이 섞여 온다 | [HTTP/2 4](../http2/concept.md#4-다중화와-연결-수--느린-응답-하나가-막는-것) |
+| ALPN | TLS 핸드셰이크 안에서 "`h2` · `http/1.1` 중 무엇으로 말할지"를 정하는 확장(RFC 7301). HTTPS에서 HTTP/2는 이것으로 고른다 | [HTTP/2 3](../http2/concept.md#3-어느-버전으로-붙었나--alpn과-h2c) |
+| h2c | TLS 없는 HTTP/2. 처음부터 HTTP/2로 말하는 사전 지식(prior knowledge)과 `Upgrade: h2c`(폐기됨)가 있다. nginx는 사전 지식만, 평문의 자바 `HttpClient`는 Upgrade만 해서 둘이 만나면 HTTP/1.1이 된다 | [HTTP/2 3](../http2/concept.md#3-어느-버전으로-붙었나--alpn과-h2c) |
+| HOL 블로킹 (head-of-line blocking) | 줄 맨 앞이 막혀 뒤가 다 서는 것. HTTP 단(HTTP/1.1 연결에서 느린 응답 뒤의 요청)과 TCP 단(잃은 패킷 하나 뒤의 모든 HTTP/2 스트림)이 있다 | [HTTP/2 4](../http2/concept.md#4-다중화와-연결-수--느린-응답-하나가-막는-것) · [5](../http2/concept.md#5-손실이-있으면--버전-탓인가-연결-수-탓인가) |
+| QUIC | UDP 위에서 연결 · 재전송 · 암호화(TLS 1.3)를 직접 하는 전송 프로토콜(RFC 9000). 순서를 스트림마다 지켜 TCP 단 HOL이 없다. HTTP/3가 이 위에서 돈다 | [HTTP/2 6](../http2/concept.md#6-http3--udp-위의-quic) |
+| `Alt-Svc` | "같은 내용을 이 프로토콜 · 포트로도 준다"는 응답 헤더(RFC 7838). `h3=":443"; ma=86400`을 받은 클라이언트가 다음부터 HTTP/3로 옮긴다 | [HTTP/2 6](../http2/concept.md#6-http3--udp-위의-quic) |
+| RST_STREAM · GOAWAY | HTTP/2에서 스트림 하나만 닫는 프레임과, "이 번호까지만 처리하고 새 스트림은 받지 않는다"며 연결을 정리하는 프레임 | [HTTP/2 8-2](../http2/concept.md#8-2-연결-하나의-운명--rst_stream--goaway--끊김) |
+| `MAX_CONCURRENT_STREAMS` | 서버가 SETTINGS로 알리는 "연결 하나에 동시 스트림 몇 개까지"(nginx 기본 128). 넘기면 자바 21 `HttpClient`는 넘친 요청을 예외로 끝낸다 | [HTTP/2 8-3](../http2/concept.md#8-3-동시-스트림-상한--자바-httpclient가-넘치면) |
+| netem | 리눅스 `tc`로 패킷을 늦추거나 버리게 하는 기능. 실험에서 지연 · 손실을 만든다 | [HTTP/2 2](../http2/concept.md#2-실험-무대) |
 
 ## Redis
 
