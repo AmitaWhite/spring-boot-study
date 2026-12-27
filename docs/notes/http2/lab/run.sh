@@ -2,14 +2,14 @@
 # docs/notes/http2 실험. 레포 루트에서 `bash docs/notes/http2/lab/run.sh <시나리오>`.
 #   setup   이미지 둘 만들기 · 인증서 · 파일 100개 · 컨테이너 넷 띄우기
 #   first   1절 조각 100개, HTTP/1.1(연결 6개 상한) vs HTTP/2(그냥 · 연결 하나), 지연 0 · 100ms
-#   version 2절 ALPN · curl · openssl · Java · h2c
-#   hol     3절 느린 응답 하나가 빠른 응답을 막나 · Java 가 맺는 연결 수
-#   loss    4절 손실 0 · 1 · 5% (+ 지연 20ms), 3회씩
-#   h3      5절 HTTP/3 · Alt-Svc · UDP 막기 · 손실에서 h2 vs h3
-#   proxy   6절 nginx · Caddy 뒤에서 위(upstream)로 가는 버전
-#   cut     7절 한 스트림 끊기 · reload(GOAWAY) · 연결 죽이기
-#   streams 7절 의사 헤더 · SETTINGS · connection 헤더 · 동시 스트림 상한을 넘기면
-#   boot    6절 Spring Boot h2c (먼저 ./gradlew -q --offline http2Lab 을 띄워 둔다)
+#   version 3절 ALPN · curl · openssl · Java · h2c
+#   hol     4절 느린 응답 하나가 빠른 응답을 막나 · Java 가 맺는 연결 수
+#   loss    5절 손실 0 · 1 · 5% (+ 지연 20ms), 버전 둘 × 연결 수 둘, 3회씩
+#   h3      6절 HTTP/3 · Alt-Svc · UDP 막기 · 손실에서 h2 vs h3
+#   proxy   7절 nginx · Caddy 뒤에서 위(upstream)로 가는 버전
+#   cut     8-2절 한 스트림 끊기 · reload(GOAWAY) · 연결 죽이기
+#   streams 8-1 · 8-3절 의사 헤더 · SETTINGS · connection 헤더 · 동시 스트림 상한을 넘기면
+#   boot    7절 Spring Boot h2c (먼저 ./gradlew -q --offline http2Lab 을 띄워 둔다)
 #   down    컨테이너 · 네트워크 · 볼륨 지우기(이미지는 남긴다, 지우려면 down images)
 # 포트: 맥 127.0.0.1 의 18440(TLS, UDP 도) · 18441 · 18442 · 18444(Caddy, UDP 도).
 set -euo pipefail
@@ -161,17 +161,23 @@ hol() {
 }
 
 loss() {
+  # 네 가지: 버전 둘 × 연결 수 둘. "HTTP 버전 탓인가, 연결 수 탓인가"를 가른다
+  #   h1-6   HTTP/1.1 연결 6개(상한 6)         h2-1   HTTP/2 연결 1개(warm)
+  #   h1-1   HTTP/1.1 연결 1개(상한 1, warm)   h2-100 HTTP/2 warm 없이(연결 100개)
   for l in 0 1 5; do
     netem delay 20ms loss ${l}%
     say "지연 20ms 손실 ${l}% — 32KB × 100"
-    for v in h1 h2; do
+    for v in h1-6 h2-1 h1-1 h2-100; do
       for run in 1 2 3; do
+        log_reset
         printf -- '-- %s %s회: ' "$v" "$run"
-        if [ "$v" = h1 ]; then
-          jfetch many "$SRV/obj/{i}.bin" h1 100 6
-        else
-          jfetch many "$SRV/obj/{i}.bin" h2 100 0 warm
-        fi
+        case "$v" in
+          h1-6) jfetch many "$SRV/obj/{i}.bin" h1 100 6 ;;
+          h2-1) jfetch many "$SRV/obj/{i}.bin" h2 100 0 warm ;;
+          h1-1) jfetch many "$SRV/obj/{i}.bin" h1 100 1 warm ;;
+          h2-100) jfetch many "$SRV/obj/{i}.bin" h2 100 0 ;;
+        esac
+        log_conns | sed -n 1p
       done
     done
   done

@@ -866,7 +866,7 @@ Spring Security가 요청을 막고 들여보내는 방법.
 | 다중화 · 스트림 (multiplexing · stream) | HTTP/2가 연결 하나에 요청 여럿을 동시에 싣는 것. 요청 하나마다 스트림 번호가 붙고, 응답 조각(프레임)이 섞여 온다 | [HTTP/2 4](../http2/concept.md#4-다중화와-연결-수--느린-응답-하나가-막는-것) |
 | ALPN | TLS 핸드셰이크 안에서 "`h2` · `http/1.1` 중 무엇으로 말할지"를 정하는 확장(RFC 7301). HTTPS에서 HTTP/2는 이것으로 고른다 | [HTTP/2 3](../http2/concept.md#3-어느-버전으로-붙었나--alpn과-h2c) |
 | h2c | TLS 없는 HTTP/2. 처음부터 HTTP/2로 말하는 사전 지식(prior knowledge)과 `Upgrade: h2c`(폐기됨)가 있다. nginx는 사전 지식만, 평문의 자바 `HttpClient`는 Upgrade만 해서 둘이 만나면 HTTP/1.1이 된다 | [HTTP/2 3](../http2/concept.md#3-어느-버전으로-붙었나--alpn과-h2c) |
-| HOL 블로킹 (head-of-line blocking) | 줄 맨 앞이 막혀 뒤가 다 서는 것. HTTP 단(HTTP/1.1 연결에서 느린 응답 뒤의 요청)과 TCP 단(잃은 패킷 하나 뒤의 모든 HTTP/2 스트림)이 있다 | [HTTP/2 4](../http2/concept.md#4-다중화와-연결-수--느린-응답-하나가-막는-것) · [5](../http2/concept.md#5-손실이-있으면--연결-하나가-약점이-된다) |
+| HOL 블로킹 (head-of-line blocking) | 줄 맨 앞이 막혀 뒤가 다 서는 것. HTTP 단(HTTP/1.1 연결에서 느린 응답 뒤의 요청)과 TCP 단(잃은 패킷 하나 뒤의 모든 HTTP/2 스트림)이 있다 | [HTTP/2 4](../http2/concept.md#4-다중화와-연결-수--느린-응답-하나가-막는-것) · [5](../http2/concept.md#5-손실이-있으면--버전-탓인가-연결-수-탓인가) |
 | QUIC | UDP 위에서 연결 · 재전송 · 암호화(TLS 1.3)를 직접 하는 전송 프로토콜(RFC 9000). 순서를 스트림마다 지켜 TCP 단 HOL이 없다. HTTP/3가 이 위에서 돈다 | [HTTP/2 6](../http2/concept.md#6-http3--udp-위의-quic) |
 | `Alt-Svc` | "같은 내용을 이 프로토콜 · 포트로도 준다"는 응답 헤더(RFC 7838). `h3=":443"; ma=86400`을 받은 클라이언트가 다음부터 HTTP/3로 옮긴다 | [HTTP/2 6](../http2/concept.md#6-http3--udp-위의-quic) |
 | RST_STREAM · GOAWAY | HTTP/2에서 스트림 하나만 닫는 프레임과, "이 번호까지만 처리하고 새 스트림은 받지 않는다"며 연결을 정리하는 프레임 | [HTTP/2 8-2](../http2/concept.md#8-2-연결-하나의-운명--rst_stream--goaway--끊김) |

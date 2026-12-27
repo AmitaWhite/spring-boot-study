@@ -23,6 +23,7 @@
 
 ## 준비
 
+- 환경: MacBook Pro 2018(Intel i5-8259U, 4코어, RAM 8GB) · macOS 15.8.3 · OrbStack(Docker 29.8.2, Linux 커널 7.2.12) · nginx 1.31.10(`nginx:alpine`, `--with-http_v2_module` · `--with-http_v3_module`) · Caddy v2.11.4 · 자바 클라이언트 Temurin 21.0.13.1(`eclipse-temurin:21-jdk`, 컨테이너 안) · curl 8.23.0 · nghttp2 1.70.0 · aioquic 1.3.0(컨테이너 안) · 맥 curl 8.7.1 · Spring Boot 3.5.15(Tomcat 10.1.55, JDK 21.0.10). JDK 소스 행 번호는 맥의 21.0.10 `src.zip` 기준이다(컨테이너 이미지에는 `src.zip`이 없다).
 - Docker. 이 맥은 OrbStack이다. 로컬에 있던 이미지 `eclipse-temurin:21-jdk` · `nginx:alpine`(1.31.10) · `caddy:2-alpine`(v2.11.4) · `python:3-alpine`을 쓴다. 새로 받은 이미지는 없다.
 - `run.sh setup`이 이미지 둘을 **만든다**(apk로 패키지를 받는다, 인터넷 필요).
 
@@ -70,7 +71,7 @@ bash docs/notes/http2/lab/run.sh setup     # 한 번
 bash docs/notes/http2/lab/run.sh first     # ① (약 1분)
 bash docs/notes/http2/lab/run.sh version   # ②
 bash docs/notes/http2/lab/run.sh hol       # ③
-bash docs/notes/http2/lab/run.sh loss      # ④ (약 1분 20초)
+bash docs/notes/http2/lab/run.sh loss      # ④ (약 3분 15초)
 bash docs/notes/http2/lab/run.sh h3        # ⑤ (약 3분, UDP 막기에서 61초)
 bash docs/notes/http2/lab/run.sh proxy     # ⑥
 bash docs/notes/http2/lab/run.sh boot      # ⑥ Spring Boot, 아래 참고
@@ -343,51 +344,145 @@ slow5  HTTP_1_1 2328ms (보낸 시각 136ms)
 
 ## ④ 손실이 있으면
 
-32KB 파일 100개, 지연 20ms에 손실 0 · 1 · 5%. HTTP/1.1은 연결 6개 상한, HTTP/2는 `warm` 상한 없음.
+32KB 파일 100개, 지연 20ms에 손실 0 · 1 · 5%. 버전 둘 × 연결 수 둘을 3회씩 잰다(검토를 반영해 22:39 ~ 22:43에 다시 돌린 출력).
+
+| 이름     | `Fetch.java many` 인자 | 연결                          |
+| -------- | ---------------------- | ----------------------------- |
+| `h1-6`   | `h1 100 6`             | HTTP/1.1 6개(상한 6)          |
+| `h2-1`   | `h2 100 0 warm`        | HTTP/2 1개(맺어 둔 뒤)        |
+| `h1-1`   | `h1 100 1 warm`        | HTTP/1.1 1개(상한 1, 맺어 둔 뒤) |
+| `h2-100` | `h2 100 0`             | HTTP/2 100개(①의 B와 같다)    |
+
+`h1-1` · `h2-100`은 "HTTP 버전 탓인가, 연결 수 탓인가"를 가르는 대조다. 각 줄 아래의 "nginx가 본 연결 수"는 그 회차의 로그를 비우고 센 것이다. 시나리오 전체가 약 3분 15초 걸린다.
 
 ```text
 
 == 지연 20ms 손실 0% — 32KB × 100
--- h1 1회: n=100 limit=6 total=884ms p50=29ms p99=399ms max=415ms \
+-- h1-6 1회: n=100 limit=6 total=963ms p50=29ms p99=470ms max=490ms \
     {HTTP_1_1/200=100}
--- h1 2회: n=100 limit=6 total=910ms p50=29ms p99=421ms max=437ms \
+  nginx가 본 연결 수: 6
+-- h1-6 2회: n=100 limit=6 total=1015ms p50=28ms p99=540ms max=560ms \
     {HTTP_1_1/200=100}
--- h1 3회: n=100 limit=6 total=925ms p50=27ms p99=468ms max=485ms \
+  nginx가 본 연결 수: 6
+-- h1-6 3회: n=100 limit=6 total=907ms p50=29ms p99=416ms max=432ms \
     {HTTP_1_1/200=100}
--- h2 1회: (warm) n=100 limit=0 total=270ms p50=198ms p99=231ms max=231ms \
+  nginx가 본 연결 수: 6
+-- h2-1 1회: (warm) n=100 limit=0 total=271ms p50=198ms p99=233ms max=234ms \
     {HTTP_2/200=100}
--- h2 2회: (warm) n=100 limit=0 total=555ms p50=321ms p99=518ms max=519ms \
+  nginx가 본 연결 수: 1
+-- h2-1 2회: (warm) n=100 limit=0 total=251ms p50=174ms p99=203ms max=204ms \
     {HTTP_2/200=100}
--- h2 3회: (warm) n=100 limit=0 total=267ms p50=197ms p99=232ms max=232ms \
+  nginx가 본 연결 수: 1
+-- h2-1 3회: (warm) n=100 limit=0 total=339ms p50=221ms p99=305ms max=306ms \
     {HTTP_2/200=100}
+  nginx가 본 연결 수: 1
+-- h1-1 1회: (warm) n=100 limit=1 total=2779ms p50=27ms p99=30ms max=49ms \
+    {HTTP_1_1/200=100}
+  nginx가 본 연결 수: 1
+-- h1-1 2회: (warm) n=100 limit=1 total=2766ms p50=27ms p99=30ms max=50ms \
+    {HTTP_1_1/200=100}
+  nginx가 본 연결 수: 1
+-- h1-1 3회: (warm) n=100 limit=1 total=2774ms p50=27ms p99=30ms max=51ms \
+    {HTTP_1_1/200=100}
+  nginx가 본 연결 수: 1
+-- h2-100 1회: n=100 limit=0 total=876ms p50=755ms p99=852ms max=868ms \
+    {HTTP_2/200=100}
+  nginx가 본 연결 수: 100
+-- h2-100 2회: n=100 limit=0 total=820ms p50=681ms p99=780ms max=783ms \
+    {HTTP_2/200=100}
+  nginx가 본 연결 수: 100
+-- h2-100 3회: n=100 limit=0 total=853ms p50=712ms p99=797ms max=828ms \
+    {HTTP_2/200=100}
+  nginx가 본 연결 수: 100
 
 == 지연 20ms 손실 1% — 32KB × 100
--- h1 1회: n=100 limit=6 total=1045ms p50=26ms p99=447ms max=461ms \
+-- h1-6 1회: n=100 limit=6 total=1006ms p50=26ms p99=431ms max=510ms \
     {HTTP_1_1/200=100}
--- h1 2회: n=100 limit=6 total=969ms p50=26ms p99=433ms max=448ms \
+  nginx가 본 연결 수: 6
+-- h1-6 2회: n=100 limit=6 total=1098ms p50=26ms p99=445ms max=530ms \
     {HTTP_1_1/200=100}
--- h1 3회: n=100 limit=6 total=932ms p50=26ms p99=422ms max=437ms \
+  nginx가 본 연결 수: 6
+-- h1-6 3회: n=100 limit=6 total=1180ms p50=26ms p99=459ms max=583ms \
     {HTTP_1_1/200=100}
--- h2 1회: (warm) n=100 limit=0 total=983ms p50=277ms p99=945ms max=946ms \
+  nginx가 본 연결 수: 6
+-- h2-1 1회: (warm) n=100 limit=0 total=3232ms p50=1675ms p99=3177ms \
+    max=3195ms {HTTP_2/200=100}
+  nginx가 본 연결 수: 1
+-- h2-1 2회: (warm) n=100 limit=0 total=3364ms p50=1839ms p99=3324ms \
+    max=3326ms {HTTP_2/200=100}
+  nginx가 본 연결 수: 1
+-- h2-1 3회: (warm) n=100 limit=0 total=261ms p50=186ms p99=225ms max=225ms \
     {HTTP_2/200=100}
--- h2 2회: (warm) n=100 limit=0 total=3552ms p50=1527ms p99=3518ms \
-    max=3520ms {HTTP_2/200=100}
--- h2 3회: (warm) n=100 limit=0 total=275ms p50=203ms p99=241ms max=241ms \
+  nginx가 본 연결 수: 1
+-- h1-1 1회: (warm) n=100 limit=1 total=4549ms p50=46ms p99=90ms max=112ms \
+    {HTTP_1_1/200=100}
+  nginx가 본 연결 수: 1
+-- h1-1 2회: (warm) n=100 limit=1 total=5282ms p50=48ms p99=89ms max=139ms \
+    {HTTP_1_1/200=100}
+  nginx가 본 연결 수: 1
+-- h1-1 3회: (warm) n=100 limit=1 total=4884ms p50=47ms p99=89ms max=298ms \
+    {HTTP_1_1/200=100}
+  nginx가 본 연결 수: 1
+-- h2-100 1회: n=100 limit=0 total=1173ms p50=836ms p99=883ms max=1119ms \
     {HTTP_2/200=100}
+  nginx가 본 연결 수: 100
+-- h2-100 2회: n=100 limit=0 total=812ms p50=641ms p99=766ms max=785ms \
+    {HTTP_2/200=100}
+  nginx가 본 연결 수: 100
+-- h2-100 3회: n=100 limit=0 total=888ms p50=726ms p99=850ms max=859ms \
+    {HTTP_2/200=100}
+  nginx가 본 연결 수: 100
 
 == 지연 20ms 손실 5% — 32KB × 100
--- h1 1회: n=100 limit=6 total=1984ms p50=66ms p99=442ms max=1265ms \
+-- h1-6 1회: n=100 limit=6 total=1902ms p50=85ms p99=416ms max=512ms \
     {HTTP_1_1/200=100}
--- h1 2회: n=100 limit=6 total=1430ms p50=45ms p99=434ms max=434ms \
+  nginx가 본 연결 수: 6
+-- h1-6 2회: n=100 limit=6 total=1876ms p50=66ms p99=490ms max=630ms \
     {HTTP_1_1/200=100}
--- h1 3회: n=100 limit=6 total=2164ms p50=68ms p99=1338ms max=1527ms \
+  nginx가 본 연결 수: 6
+-- h1-6 3회: n=100 limit=6 total=1474ms p50=65ms p99=420ms max=436ms \
     {HTTP_1_1/200=100}
--- h2 1회: (warm) n=100 limit=0 total=8455ms p50=4466ms p99=8398ms \
-    max=8421ms {HTTP_2/200=100}
--- h2 2회: (warm) n=100 limit=0 total=6454ms p50=2764ms p99=6386ms \
-    max=6407ms {HTTP_2/200=100}
--- h2 3회: (warm) n=100 limit=0 total=9207ms p50=4380ms p99=9130ms \
-    max=9168ms {HTTP_2/200=100}
+  nginx가 본 연결 수: 6
+-- h2-1 1회: (warm) n=100 limit=0 total=9970ms p50=5363ms p99=9893ms \
+    max=9936ms {HTTP_2/200=100}
+  nginx가 본 연결 수: 1
+-- h2-1 2회: (warm) n=100 limit=0 total=6976ms p50=2769ms p99=6895ms \
+    max=6937ms {HTTP_2/200=100}
+  nginx가 본 연결 수: 1
+-- h2-1 3회: (warm) n=100 limit=0 total=9798ms p50=4773ms p99=9723ms \
+    max=9766ms {HTTP_2/200=100}
+  nginx가 본 연결 수: 1
+-- h1-1 1회: (warm) n=100 limit=1 total=11590ms p50=90ms p99=381ms \
+    max=670ms {HTTP_1_1/200=100}
+  nginx가 본 연결 수: 1
+-- h1-1 2회: (warm) n=100 limit=1 total=11724ms p50=110ms p99=340ms \
+    max=380ms {HTTP_1_1/200=100}
+  nginx가 본 연결 수: 1
+-- h1-1 3회: (warm) n=100 limit=1 total=11329ms p50=90ms p99=387ms \
+    max=427ms {HTTP_1_1/200=100}
+  nginx가 본 연결 수: 1
+-- h2-100 1회: n=100 limit=0 total=2385ms p50=664ms p99=1268ms max=2341ms \
+    {HTTP_2/200=100}
+  nginx가 본 연결 수: 100
+-- h2-100 2회: n=100 limit=0 total=1443ms p50=721ms p99=1232ms max=1443ms \
+    {HTTP_2/200=100}
+  nginx가 본 연결 수: 100
+-- h2-100 3회: n=100 limit=0 total=1579ms p50=708ms p99=1242ms max=1539ms \
+    {HTTP_2/200=100}
+  nginx가 본 연결 수: 100
+```
+
+처음 쓴 회차(18:59, `h1-6` · `h2-1`만)의 전체 시간은 이랬다. 0%: 884 ~ 925ms · 267 ~ 555ms, 1%: 932 ~ 1,045ms · 275 ~ 3,552ms, 5%: 1,430 ~ 2,164ms · 6,454 ~ 9,207ms. 모양은 이번과 같다.
+
+`many`의 시간 잣대: 세마포어 상한을 둔 쪽(`h1-6` · `h1-1`)은 자리를 얻은 뒤부터 요청 하나를 잰다. 상한이 없는 쪽은 요청을 모두 한꺼번에 내보내서, 연결 안에서 기다린 시간까지 들어간다. 그래서 p50 · p99는 쪽끼리 비교하지 않고 `total`만 비교한다.
+
+보내는 쪽 TCP 설정(nginx 컨테이너, 1회 확인):
+
+```text
+$ docker exec h2-lab-nginx cat /proc/sys/net/ipv4/tcp_congestion_control \
+    /proc/sys/net/ipv4/tcp_slow_start_after_idle
+cubic
+1
 ```
 
 ## ⑤ HTTP/3
@@ -665,7 +760,7 @@ slow4  예외 846ms java.io.EOFException: EOF reached while reading
 
 ## ⑧ 헤더 · 동시 스트림 상한
 
-1회차 출력이다. 2 · 3회차는 nghttp의 시각(`[  0.0xx]`)과 시간 값만 달랐다. 300개의 `200=128` · `예외 … =172`는 3회 같았다.
+1회차 출력이다. 2 · 3회차는 nghttp의 시각(`[  0.0xx]`)과 시간 값만 달랐다. nghttp의 `recv SETTINGS`와 `send HEADERS`처럼 서로 다른 방향의 줄은 순서가 회차마다 바뀔 수 있다(검토 때 다시 돌린 회차에서는 반대였다). 300개의 `200=128` · `예외 … =172`는 3회 같았다.
 
 ```text
 
@@ -758,6 +853,17 @@ requests: 2 total, 0 started, 0 done, 0 succeeded, 2 failed, 2 errored, \
     0 timeout
 ```
 
+**동시 수에 상한을 두면 — concept 할 수 있다 4번.** `run.sh` 302행 `streams`의 `jfetch many … h2 "$n" 0 warm`에서 `0`을 서버 값(128)보다 작은 100으로 바꿔 `run.sh streams`를 1회 돌리고 되돌렸다(22:45). 300개 줄만 옮긴다.
+
+```text
+== Java h2, 느린 요청(1초) 300개를 한꺼번에
+(warm) n=300 limit=100 total=3182ms p50=1043ms p99=1054ms max=1056ms \
+    {HTTP_2/200=300}
+  nginx가 본 연결 수: 1
+```
+
+실패 0이다. 앞서 128로 준 2회도 300개 모두 `HTTP_2/200`(3,147 · 3,150ms)이었다. 다만 128은 서버 값에 딱 맞춘 것이라, concept 8-3은 넉넉히 작게 두라고 적는다.
+
 **HTTP/1.1에서 죽였을 때 `ConnectException`인 이유(⑦).** `-Djdk.httpclient.HttpClient.log=requests,errors`를 켜고 HTTP/1.1 요청 2개로 1회 돌렸다. 끊긴 순간 `ConnectionExpiredException`(원인 `HTTP/1.1 header parser received no bytes` ← `EOFException`)이 찍히고, 마지막에 자바 코드가 받은 예외는 `ConnectException`이었다. `HttpClient`가 끊긴 GET을 새 연결로 다시 보내려다 연결을 못 한 것으로 읽는다. 다시 보낸 요청 줄(`REQUEST:`)은 로그에 두 번째로 찍히지 않았다(연결 전에 실패해서로 보인다). 추론이다.
 
 ```text
@@ -781,6 +887,8 @@ slow0  예외 1178ms java.net.ConnectException <- \
 ## 검증 재실행
 
 노트를 다 쓴 뒤(22:12 ~ 22:22) 모든 시나리오를 한 번 더 돌렸다(① · ④ · ⑤는 안에서 3회씩). 줄이려고 `p50`과 일부 줄을 뺐다. ②는 curl · 자바의 `Upgrade: h2c` 두 줄이 그대로 나왔다. 위 원본과 다른 점은 셋이다. ③의 HTTP/1.1 `/fast`가 2,184ms로 위 범위(2,140 ~ 2,167ms)보다 조금 길었다. ④의 HTTP/1.1 5%가 1,665 ~ 2,296ms였다. ⑤의 손실 5% 1회차에서 **HTTP/3(9,482ms)가 HTTP/2(10,231ms)보다 빨랐다**. 2 · 3회차는 다시 HTTP/2가 빨랐다. 모양(연결 수, 어느 쪽이 몇 배, 예외 메시지)은 같았다.
+
+**검토 때 다시 돌린 회차(같은 날, 검토자가 돌림)에서 범위를 벗어난 값.** ⑤ 시나리오의 손실 5% 2회차에 HTTP/2(연결 1개)가 **3,707ms**였다(p50 231ms). ④ · ⑤의 범위(6,454 ~ 10,396ms)보다 훨씬 짧다. 연결 1개는 어느 패킷을 잃느냐에 따라 크게 흔들린다. 같은 회차의 HTTP/3는 11.6 ~ 12.5초로 3회 모두 HTTP/2보다 느렸다. 같은 검토에서 ④의 대조(`h1 100 1 warm` · `h2 100 0`)를 손실 5%로 1회씩 재어 10,747ms · 1,917ms를 얻었고, 그래서 ④에 대조를 넣었다.
 
 ```text
 ### first
