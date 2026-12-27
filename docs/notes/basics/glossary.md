@@ -895,7 +895,7 @@ HTTPS 연결이 상대를 확인하는 장치와, 그것이 거절될 때의 말
 | 용어 | 뜻 | 자세히 |
 | --- | --- | --- |
 | 인증서 사슬 (certificate chain) · 리프 · 중간 CA · 루트 CA | 서버 인증서(리프)부터 그것을 서명한 중간 CA, 맨 위의 자체 서명 루트 CA까지 이어진 줄. 서버는 리프 + 중간을 보내고, 루트는 클라이언트가 가진 것으로 끝을 맺는다 | [TLS 2](../tls/concept.md#2-인증서-사슬-읽기--서버가-보내는-것-클라이언트가-가진-것) |
-| 신뢰 저장소 (truststore) · `cacerts` | 클라이언트가 믿는 루트 CA 목록. 자바는 `$JAVA_HOME/lib/security/cacerts`(기본 비밀번호 `changeit`), curl은 OS 묶음을 읽어 서로 다를 수 있다. `-Djavax.net.ssl.trustStore`는 더하지 않고 바꾼다 | [TLS 1](../tls/concept.md#1-먼저-찍어-보기--curl은-되는데-자바는-안-되는-서버) · [TLS 4-1](../tls/concept.md#4-1-자바가-믿는-곳) |
+| 신뢰 저장소 (truststore) · `cacerts` | 클라이언트가 믿는 루트 CA 목록. 자바는 `$JAVA_HOME/lib/security/cacerts`(기본 비밀번호 `changeit`), curl은 OS 묶음을 읽어 서로 다를 수 있다. `-Djavax.net.ssl.trustStore`는 더하지 않고 바꾼다 | [TLS 1](../tls/concept.md#1-먼저-찍어-보기--같은-서버-두-클라이언트) · [TLS 4-1](../tls/concept.md#4-1-자바가-믿는-곳) |
 | 키 저장소 (keystore) | 내 키와 인증서(내 신분증)를 담은 파일. 서버 인증서나 mTLS의 클라이언트 인증서에 쓴다. 신뢰 저장소와 다르다 | [TLS 7](../tls/concept.md#7-mtls-맛보기--클라이언트도-인증서를-낼-때) |
 | PKIX path building failed | 자바가 서버의 사슬을 신뢰 저장소의 루트까지 잇지 못했다는 예외. 중간 빠짐 · 자체 서명 · 모르는 루트가 모두 이 글자라 openssl로 가른다 | [TLS 3](../tls/concept.md#3-거절-장면들--오류-글자-한-표) |
 | SAN (subject alternative name) | 인증서로 증명할 수 있는 이름(DNS · IP) 목록. 클라이언트는 붙은 주소를 여기서 찾는다. CN으로 이름을 맞추는 것은 옛 방식이다 | [TLS 3](../tls/concept.md#3-거절-장면들--오류-글자-한-표) |
