@@ -1,0 +1,9 @@
+# h2-lab-tools:local — 클라이언트 · 백엔드 · 인증서 만들기용
+# python:3-alpine(로컬에 있던 것) 위에 apk 패키지를 더한다.
+#   nghttp2    : h2load · nghttp (HTTP/2 부하 · 프레임 보기)
+#   py3-aioquic: HTTP/3 클라이언트(h3get.py). alpine curl 은 HTTP/3 없이 빌드됐다
+#   iproute2   : ss · tc
+#   openssl    : 인증서 만들기 · s_client -alpn
+#   curl       : --http1.1 · --http2 · --http2-prior-knowledge
+FROM python:3-alpine
+RUN apk add --no-cache nghttp2 py3-aioquic iproute2 openssl curl

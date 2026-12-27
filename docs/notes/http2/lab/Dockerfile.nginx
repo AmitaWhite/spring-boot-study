@@ -1,0 +1,3 @@
+# h2-lab-nginx:local — nginx:alpine(로컬, 1.31.10) + tc(netem 을 자기 eth0 에 건다) · ss(연결 세기)
+FROM nginx:alpine
+RUN apk add --no-cache iproute2-tc iproute2-ss
