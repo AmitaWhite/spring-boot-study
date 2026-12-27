@@ -45,6 +45,7 @@
 - [리버스 프록시](#리버스-프록시)
 - [Redis](#redis)
 - [백업 · 시점 복구](#백업--시점-복구)
+- [TLS · 인증서](#tls--인증서)
 
 ## 컴퓨터 · 운영체제
 
@@ -330,7 +331,7 @@ JPA · Hibernate가 SQL을 언제 · 몇 번 보내는지에 관한 말들.
 | 마감 시간 (deadline)                    | 요청 전체(연결 · 헤더 · 본문)에 거는 시간 한도. "무슨 일이 있어도 이때까지 끝난다"를 보장하는 유일한 타임아웃                                                                         | [장애 전파 4-3](../resilience/concept.md#4-3-마감-시간deadline--요청-전체에-거는-타임아웃)                                                                                               |
 | 마감 시간 전파                          | 위에서 받은 남은 시간을 아래 호출로 넘기고, 지난 요청은 버리는 것. gRPC가 기본으로 해 준다                                                                                            | [장애 전파 4-5](../resilience/concept.md#4-5-값은-얼마로--숫자를-정하는-근거)                                                                                                            |
 | keep-alive (연결 재사용)                | 응답을 받은 뒤 TCP 연결을 끊지 않고 다음 요청에 다시 쓰는 것. HTTPS에서 새 연결보다 30배 이상 싸다                                                                                    | [장애 전파 5](../resilience/concept.md#5-연결은-비싸다--keep-alive--tls--time_wait)                                                                                                      |
-| TLS 핸드셰이크 · 세션 재개              | HTTPS 연결을 시작할 때 인증서를 확인하고 키를 나누는 과정과, 지난 연결의 티켓으로 그 일부를 줄이는 것                                                                                 | [장애 전파 5](../resilience/concept.md#5-연결은-비싸다--keep-alive--tls--time_wait)                                                                                                      |
+| TLS 핸드셰이크 · 세션 재개              | HTTPS 연결을 시작할 때 인증서를 확인하고 키를 나누는 과정과, 지난 연결의 티켓으로 그 일부를 줄이는 것                                                                                 | [장애 전파 5](../resilience/concept.md#5-연결은-비싸다--keep-alive--tls--time_wait) · [TLS 5](../tls/concept.md#5-핸드셰이크-왕복과-세션-재개) |
 | 임시 포트 (ephemeral port)              | 바깥으로 연결할 때 OS가 클라이언트 쪽에 빌려주는 포트. macOS는 49152~65535(16,384개). Linux 기본은 32768~60999(28,232개). 한도는 목적지(IP:포트)마다 따로다. 바닥나면 `BindException` | [장애 전파 5](../resilience/concept.md#5-연결은-비싸다--keep-alive--tls--time_wait) · [TCP 3-3](../tcp/concept.md#3-3-포트-범위를-1000개로-줄이면)                                       |
 | 풀 대기 타임아웃                        | 커넥션 풀의 빈 연결을 기다리는 한도. Reactor Netty 45초, HikariCP 30초가 기본. 연결 · 읽기 타임아웃과 별개다                                                                          | [장애 전파 2](../resilience/concept.md#2-외부-호출-한-번의-일생--어디서-멈출-수-있나) · [장애 전파 6](../resilience/concept.md#6-커넥션-풀--상한과-대기열)                               |
 | 리틀의 법칙 (L = λW)                    | 시스템 안 개수 = 도착률 × 머무는 시간. 외부 API가 느려지면 요청 수가 그대로여도 동시에 붙잡힌 요청이 늘어난다                                                                         | [장애 전파 7-1](../resilience/concept.md#7-1-리틀의-법칙)                                                                                                                                |
@@ -886,3 +887,21 @@ Spring Security가 요청을 막고 들여보내는 방법.
 | `binlog_expire_logs_seconds` | binlog 파일을 저절로 지우기까지의 보관 시간. 8.0 기본 30일. 백업 위치부터의 binlog가 지워지면 시점 복구가 끊긴다 | [백업 5](../backup/concept.md#5-binlog가-없으면--보관-기간) |
 | 복원 연습 (restore drill) | 백업을 새 서버에 실제로 되살려 보는 일. 백업 파일이 온전한지와 걸리는 시간을 이것으로만 안다 | [백업 6-2](../backup/concept.md#6-2-복원-연습과-두-가지-목표--rpo--rto) |
 | RPO · RTO | 사고 때 잃어도 되는 데이터의 양(시간으로, Recovery Point Objective)과, 다시 쓸 수 있게 되기까지 걸려도 되는 시간(Recovery Time Objective) | [백업 6-2](../backup/concept.md#6-2-복원-연습과-두-가지-목표--rpo--rto) |
+
+## TLS · 인증서
+
+HTTPS 연결이 상대를 확인하는 장치와, 그것이 거절될 때의 말 — [TLS/HTTPS 노트](../tls/concept.md).
+
+| 용어 | 뜻 | 자세히 |
+| --- | --- | --- |
+| 인증서 사슬 (certificate chain) · 리프 · 중간 CA · 루트 CA | 서버 인증서(리프)부터 그것을 서명한 중간 CA, 맨 위의 자체 서명 루트 CA까지 이어진 줄. 서버는 리프 + 중간을 보내고, 루트는 클라이언트가 가진 것으로 끝을 맺는다 | [TLS 2](../tls/concept.md#2-인증서-사슬-읽기--서버가-보내는-것-클라이언트가-가진-것) |
+| 신뢰 저장소 (truststore) · `cacerts` | 클라이언트가 믿는 루트 CA 목록. 자바는 `$JAVA_HOME/lib/security/cacerts`(기본 비밀번호 `changeit`), curl은 OS 묶음을 읽어 서로 다를 수 있다. `-Djavax.net.ssl.trustStore`는 더하지 않고 바꾼다 | [TLS 1](../tls/concept.md#1-먼저-찍어-보기--같은-서버-두-클라이언트) · [TLS 4-1](../tls/concept.md#4-1-자바가-믿는-곳) |
+| 키 저장소 (keystore) | 내 키와 인증서(내 신분증)를 담은 파일. 서버 인증서나 mTLS의 클라이언트 인증서에 쓴다. 신뢰 저장소와 다르다 | [TLS 7](../tls/concept.md#7-mtls-맛보기--클라이언트도-인증서를-낼-때) |
+| PKIX path building failed | 자바가 서버의 사슬을 신뢰 저장소의 루트까지 잇지 못했다는 예외. 중간 빠짐 · 자체 서명 · 모르는 루트가 모두 이 글자라 openssl로 가른다 | [TLS 3](../tls/concept.md#3-거절-장면들--오류-글자-한-표) |
+| SAN (subject alternative name) | 인증서로 증명할 수 있는 이름(DNS · IP) 목록. 클라이언트는 붙은 주소를 여기서 찾는다. CN으로 이름을 맞추는 것은 옛 방식이다 | [TLS 3](../tls/concept.md#3-거절-장면들--오류-글자-한-표) |
+| SNI (Server Name Indication) | 클라이언트가 첫 메시지에 붙을 이름을 실어 보내는 것. 서버는 이것으로 이름마다 다른 인증서를 고른다. IP로 붙으면 보내지 않는다 | [TLS 3-2](../tls/concept.md#3-2-sni--이름을-먼저-말하지-않으면-다른-인증서) |
+| AIA (Authority Information Access) | 인증서에 적힌 "내 발급자 인증서를 받을 주소". 브라우저는 빠진 중간을 이걸로 받아 오기도 한다. 자바는 기본으로 안 쓴다 | [TLS 3-1](../tls/concept.md#3-1-중간이-빠지면--브라우저는-되고-서버는-안-되는-이유) |
+| 중간자 공격 (man-in-the-middle) | 클라이언트와 서버 사이에 끼어 양쪽과 따로 TLS를 맺는 공격. 인증서 검사를 끄면(`trust-all` · `curl -k`) 막을 수 없다 | [TLS 4-2](../tls/concept.md#4-2-모두-믿기는-무엇을-잃나) |
+| 세션 티켓 · PSK (pre-shared key) | 지난 연결에서 서버가 준 재개용 값. TLS 1.3에서는 PSK가 되어 다음 연결의 인증서 교환을 건너뛴다. 자바는 같은 `SSLContext`에서 저절로 쓴다 | [TLS 5-2](../tls/concept.md#5-2-세션-재개--openssl로-먼저) · [TLS 5-3](../tls/concept.md#5-3-자바에서-재개가-정말-일어났나--외부-호출-노트의-빈칸) |
+| TLS 종료 (TLS termination) | 앞의 프록시가 TLS를 풀고 뒤쪽에는 평문(또는 다시 TLS)으로 넘기는 것. 뒤쪽은 `X-Forwarded-Proto`로 원래 scheme을 안다 | [TLS 6](../tls/concept.md#6-프록시에서-tls를-풀-때) · [스레드 모델 6](../thread-model/concept.md#6-nginx--tomcat-앞에-세우는-이유) |
+| mTLS (mutual TLS) | 클라이언트도 인증서를 내는 TLS. nginx는 인증서가 없으면 핸드셰이크 뒤에 HTTP 400으로 답했다 | [TLS 7](../tls/concept.md#7-mtls-맛보기--클라이언트도-인증서를-낼-때) |
