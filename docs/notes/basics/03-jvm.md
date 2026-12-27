@@ -31,10 +31,10 @@
 ```
 
 - **javac**는 자바 코드를 CPU 기계어가 아니라 **바이트코드**로 번역한다. 바이트코드는 "가상의 CPU"용 명령어다.
-- **JVM**(Java Virtual Machine)이 그 가상 CPU다. 맥 · 윈도 · 리눅스용 JVM이 각각 있어서, 같은 `.class` 파일이 어디서나 돈다.
+- **JVM**(Java Virtual Machine)이 그 가상 CPU다([JVMS 21 1.2절](https://docs.oracle.com/javase/specs/jvms/se21/html/jvms-1.html#jvms-1.2)). 맥 · 윈도 · 리눅스용 JVM이 각각 있어서, 같은 `.class` 파일이 어디서나 돈다.
 - **JDK** = JVM + 표준 라이브러리 + 개발 도구(javac, jshell, javap, jcmd...). 이 레포는 JDK 21(Corretto)을 쓴다.
 
-Gradle로 빌드하면 `.class` 파일은 `build/classes/java/main/` 아래에 생긴다. Spring Boot의 `bootJar`는 이것들과 라이브러리 jar를 하나로 묶은 것이다.
+Gradle로 빌드하면 `.class` 파일은 `build/classes/java/main/` 아래에 생긴다. Spring Boot의 [`bootJar`](https://docs.spring.io/spring-boot/3.5/gradle-plugin/packaging.html#packaging-executable.jars)는 이것들과 라이브러리 jar를 하나로 묶은 것이다.
 
 ---
 
@@ -88,7 +88,7 @@ javap -c -p build/classes/java/main/com/example/demo/notes/basics/Counter.class
        5: ireturn
 ```
 
-JVM은 **스택 머신**이다. 값을 "피연산자 스택"에 쌓고(load), 꺼내서 계산하고(add), 결과를 다시 쌓는다.
+JVM은 **스택 머신**이다. 값을 "피연산자 스택"([JVMS 21 2.6.2절](https://docs.oracle.com/javase/specs/jvms/se21/html/jvms-2.html#jvms-2.6.2))에 쌓고(load), 꺼내서 계산하고(add), 결과를 다시 쌓는다.
 
 `add(a, b)` 읽는 법:
 
@@ -101,7 +101,7 @@ JVM은 **스택 머신**이다. 값을 "피연산자 스택"에 쌓고(load), �
 | `iload_3`  | `sum`을 다시 올린다                | `[sum]`       |
 | `ireturn`  | 꺼내서 돌려준다                    | `[]`          |
 
-(지역 변수 0번은 `this`다. 인스턴스 메서드에는 항상 숨은 첫 번째 인자로 들어 있다.)
+(지역 변수 0번은 `this`다. 인스턴스 메서드에는 항상 숨은 첫 번째 인자로 들어 있다 — [JVMS 21 2.6.1절](https://docs.oracle.com/javase/specs/jvms/se21/html/jvms-2.html#jvms-2.6.1).)
 
 ### `count++`는 한 줄이 아니다
 
@@ -137,7 +137,7 @@ JVM은 처음엔 바이트코드를 **한 줄씩 해석(인터프리트)** 해�
 | 단계        | 누가          | 특징                                                            |
 | ----------- | ------------- | --------------------------------------------------------------- |
 | 인터프리터  | JVM           | 바로 시작. 느림                                                 |
-| C1 컴파일러 | JIT (빠른 쪽) | 수백 번 불리면 번역. 번역은 빠르고 결과는 적당히 빠름           |
+| C1 컴파일러 | JIT (빠른 쪽) | 수백 번([HotSpot `compiler_globals.hpp`](https://github.com/openjdk/jdk/blob/jdk-21-ga/src/hotspot/share/compiler/compiler_globals.hpp#L179)) 불리면 번역. 번역은 빠르고 결과는 적당히 빠름           |
 | C2 컴파일러 | JIT (센 쪽)   | 수천~수만 번 불리면 번역. 번역은 오래 걸리지만 결과가 아주 빠름 |
 
 02 문서에서 본 `C1 CompilerThread0`, `C2 CompilerThread0` 스레드가 이 번역 담당이다.
@@ -227,13 +227,13 @@ time java -Xint Hot
 75   10 %     4       Hot::main @ 4 (32 bytes)   made not entrant
 ```
 
-열은 시각(ms) · 컴파일 번호 · 표시 · **레벨** · 메서드다. 레벨 0은 인터프리터(호출 · 반복 횟수를 센다), 1 ~ 3은 C1(3은 분기 방향 · 타입 기록, 곧 프로파일을 넣는다), 4는 C2(프로파일을 근거로 공격적 최적화)다.
+열은 시각(ms) · 컴파일 번호 · 표시 · **레벨** · 메서드다. 레벨 0은 인터프리터(호출 · 반복 횟수를 센다), 1 ~ 3은 C1(3은 분기 방향 · 타입 기록, 곧 프로파일을 넣는다), 4는 C2(프로파일을 근거로 공격적 최적화)다([HotSpot `compilationPolicy.hpp`](https://github.com/openjdk/jdk/blob/jdk-21-ga/src/hotspot/share/compiler/compilationPolicy.hpp#L37)).
 
 - `square`: 34ms에 레벨 3, 35ms에 레벨 4. C2 버전이 생기자 C1 버전은 **made not entrant**(새 호출은 받지 않음)가 됐다. 보통 경로는 0 → 3 → 4다. (돌릴 때마다 조금 다르다. 한 번은 `square`가 레벨 2로 먼저 갔다.)
 - ① `%`가 **OSR**(On-Stack Replacement)이다. 메서드가 끝나길 기다리지 않고 **도는 중인 루프**를 번역된 코드로 갈아 끼운다. `@ 4`는 바이트코드 4번(루프 시작, `javap -c Hot`으로 확인)에서 갈아탔다는 뜻이다. 한 번 불린 `main`도 36ms에 C2로 넘어갔다.
 - 75ms의 마지막 줄은 **deopt**다. C2는 루프가 한 번도 끝난 적이 없는 걸 보고 "탈출 경로는 안 쓴다"고 가정해 번역했다. 1억 번째에 루프가 끝나자 가정이 깨져 인터프리터로 돌아갔다. `java -Xlog:deoptimization=debug Hot`으로 보면 이유는 `unstable_if`(드물다던 분기가 실행됨), 위치는 바이트코드 7번(`if_icmpge`, 루프 탈출 비교)이다.
 - ② 기본 0.09 ~ 0.10초, `-Xint` 2.28 ~ 2.46초(각 3번, JVM 시작 포함). **약 25배**다.
-- 덧붙여, JIT은 `System.arraycopy` · `Math.sqrt` · `Unsafe.getLong` 같은 일부 메서드를 호출하지 않고 미리 준비한 기계어 몇 줄로 바꿔 넣는다. 이걸 **인트린식**(intrinsic)이라 한다.
+- 덧붙여, JIT은 `System.arraycopy` · `Math.sqrt` · `Unsafe.getLong` 같은 일부 메서드를 호출하지 않고 미리 준비한 기계어 몇 줄로 바꿔 넣는다. 이걸 **인트린식**(intrinsic)이라 한다([HotSpot `vmIntrinsics.hpp`](https://github.com/openjdk/jdk/blob/jdk-21-ga/src/hotspot/share/classfile/vmIntrinsics.hpp)).
 
 </details>
 
@@ -251,7 +251,7 @@ time java -Xint Hot
 │   │ 새로 만든 객체          │  │ 오래 살아남은 객체             │  │
 │   └────────────────────────┘  └────────────────────────────────┘  │
 │                                                                   │
-│  스레드마다 스택 (-Xss, 기본 1MB)                                 │
+│  스레드마다 스택 (-Xss, 기본 1 ~ 2MB)                             │
 │   [main 스택] [worker-1 스택] [worker-2 스택] ...                 │
 │    └ 프레임: 메서드 하나 호출 = 한 칸 (지역 변수, 인자, 돌아갈 곳) │
 │                                                                   │
@@ -274,11 +274,11 @@ void order() {
 
 | 영역         | 무엇이                        | 누구 것            | 넘치면                              |
 | ------------ | ----------------------------- | ------------------ | ----------------------------------- |
-| 스택         | 지역 변수, 인자, 호출 기록    | 스레드마다 하나    | `StackOverflowError` (재귀 무한)    |
-| 힙           | `new`로 만든 모든 객체 · 배열 | 모든 스레드가 공유 | `OutOfMemoryError: Java heap space` |
-| 메타스페이스 | 클래스 정보                   | JVM 전체           | `OutOfMemoryError: Metaspace`       |
+| 스택         | 지역 변수, 인자, 호출 기록    | 스레드마다 하나    | `StackOverflowError` (재귀 무한, [JVMS 21 2.5.2절](https://docs.oracle.com/javase/specs/jvms/se21/html/jvms-2.html#jvms-2.5.2)) |
+| 힙           | `new`로 만든 모든 객체 · 배열 | 모든 스레드가 공유 | `OutOfMemoryError: Java heap space` ([JVMS 21 2.5.3절](https://docs.oracle.com/javase/specs/jvms/se21/html/jvms-2.html#jvms-2.5.3)) |
+| 메타스페이스 | 클래스 정보                   | JVM 전체           | `OutOfMemoryError: Metaspace` ([문제 해결 가이드 3장](https://docs.oracle.com/en/java/javase/21/troubleshoot/troubleshooting-memory-leaks.html)) |
 
-**스택은 각자, 힙은 공유** — 이게 동시성 문제의 출발점이다. 지역 변수는 다른 스레드가 볼 수 없어서 안전하고, 힙의 객체(특히 싱글톤 빈의 필드)는 여러 스레드가 동시에 만질 수 있어서 위험하다. Spring 빈에 **요청마다 바뀌는 값**을 필드로 두면 안 되는 이유가 이것이다. 생성자로 주입받는 `final` 필드는 한 번 정해지고 바뀌지 않으니 괜찮다.
+**스택은 각자, 힙은 공유** — 이게 동시성 문제의 출발점이다. 지역 변수는 다른 스레드가 볼 수 없어서 안전하고, 힙의 객체(특히 싱글톤 빈의 필드)는 여러 스레드가 동시에 만질 수 있어서 위험하다. Spring 빈에 **요청마다 바뀌는 값**을 필드로 두면 안 되는 이유가 이것이다(빈은 기본이 싱글톤이고, 싱글톤은 상태 없는 빈에 쓰라고 한다 — [Spring Framework 6.2 빈 스코프 문서](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/core/beans/factory-scopes.adoc)). 생성자로 주입받는 `final` 필드는 한 번 정해지고 바뀌지 않으니 괜찮다.
 
 ### 4-1. 힙 밖 메모리 — 다이렉트 버퍼 · Unsafe · MemorySegment
 
@@ -330,15 +330,15 @@ allocateDirect: 힙 36 MB
 → IndexOutOfBoundsException
 ```
 
-- `allocateDirect`는 힙 밖(운영체제에서 직접 받은 메모리)에 잡혀서 힙 사용량이 그대로다. GC가 옮기지 않으니 **주소가 고정**된다. 그래서 파일 · 소켓 I/O 때 복사를 한 번 덜 하고, 주소로 바로 읽을 수도 있다.
-- 힙 밖이라고 한도가 없지는 않다. 같은 `-Xmx64m`에서 `allocateDirect(100MB)`는 `OutOfMemoryError: Cannot reserve 104857600 bytes of direct buffer memory (allocated: 8192, limit: 67108864)`로 죽었다. 따로 정하지 않으면 한도가 대략 `-Xmx`와 같고(정확히는 `Runtime.maxMemory()`. 이 G1 실행에서는 64MB 그대로였다), `-XX:MaxDirectMemorySize=200m`을 주자 통과했다.
+- `allocateDirect`는 힙 밖(운영체제에서 직접 받은 메모리)에 잡혀서([JDK 21 `ByteBuffer` 문서](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/nio/ByteBuffer.html#direct)) 힙 사용량이 그대로다. GC가 옮기지 않으니 **주소가 고정**된다. 그래서 파일 · 소켓 I/O 때 복사를 한 번 덜 하고, 주소로 바로 읽을 수도 있다.
+- 힙 밖이라고 한도가 없지는 않다. 같은 `-Xmx64m`에서 `allocateDirect(100MB)`는 `OutOfMemoryError: Cannot reserve 104857600 bytes of direct buffer memory (allocated: 8192, limit: 67108864)`로 죽었다. 따로 정하지 않으면 한도가 대략 `-Xmx`와 같고(정확히는 `Runtime.maxMemory()`([JDK 21 `VM.java`](https://github.com/openjdk/jdk/blob/jdk-21-ga/src/java.base/share/classes/jdk/internal/misc/VM.java#L261)). 이 G1 실행에서는 64MB 그대로였다), `-XX:MaxDirectMemorySize=200m`을 주자 통과했다.
 - 힙 밖 메모리를 읽는 길은 셋이다. 차이는 **범위 검사**다.
 
 | 방법                                   | 범위 검사                                          | 비고                                                                    |
 | -------------------------------------- | -------------------------------------------------- | ----------------------------------------------------------------------- |
 | `ByteBuffer.allocateDirect` + `get(i)` | 있음 (`IndexOutOfBoundsException`)                 | 오래된 표준 API. 인덱스가 `int`라 한 버퍼에 2GB까지                     |
-| `sun.misc.Unsafe.getLong(주소)`        | **없음.** 주소를 잘못 계산하면 JVM이 통째로 죽는다 | JDK 내부용. 메모리 접근 메서드는 JDK 23에서 제거 예정으로 지정(JEP 471) |
-| `MemorySegment` (FFM API)              | 있음 (위 결과). JIT이 루프에서 대부분 지운다       | `Unsafe`를 대신할 정식 API                                              |
+| `sun.misc.Unsafe.getLong(주소)`        | **없음.** 주소를 잘못 계산하면 JVM이 통째로 죽는다 | JDK 내부용. 메모리 접근 메서드는 JDK 23에서 제거 예정으로 지정([JEP 471](https://openjdk.org/jeps/471)) |
+| `MemorySegment` (FFM API)              | 있음 (위 결과). JIT이 루프에서 대부분 지운다       | `Unsafe`를 대신할 정식 API([JEP 454](https://openjdk.org/jeps/454))                                              |
 
 </details>
 
@@ -348,12 +348,12 @@ allocateDirect: 힙 36 MB
 
 ## 5. 객체와 참조 — `==` 와 `equals`
 
-자바 변수에는 두 종류가 있다.
+자바 변수에는 두 종류가 있다([JLS 21 4.1절](https://docs.oracle.com/javase/specs/jls/se21/html/jls-4.html#jls-4.1)).
 
 - **기본형**(`int`, `long`, `double`, `boolean` ...): 변수에 **값 자체**가 들어 있다.
 - **참조형**(나머지 전부: `String`, `Integer`, `Order` ...): 변수에 **객체가 있는 곳의 주소**가 들어 있다.
 
-그래서 `==`는 참조형에서 "같은 객체인가(주소가 같나)"를 비교하고, `equals`는 "내용이 같은가"를 비교한다.
+그래서 `==`는 참조형에서 "같은 객체인가(주소가 같나)"를 비교하고([JLS 21 15.21.3절](https://docs.oracle.com/javase/specs/jls/se21/html/jls-15.html#jls-15.21.3)), `equals`는 "내용이 같은가"를 비교한다.
 
 ```text
 jshell> Integer a = 127, b = 127;
@@ -371,14 +371,14 @@ jshell> s1.equals(s2)
 $11 ==> true
 ```
 
-127은 `true`인데 128은 `false`다. `Integer`는 -128~127을 미리 만들어 두고 재사용(캐시)하기 때문에 그 범위에서만 우연히 같은 객체다.
+127은 `true`인데 128은 `false`다. `Integer`는 -128~127을 미리 만들어 두고 재사용(캐시)하기 때문에([JDK 21 `Integer.valueOf` 문서](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Integer.html#valueOf(int))) 그 범위에서만 우연히 같은 객체다.
 **참조형 비교는 항상 `equals`.** JPA 엔티티의 `Long id`를 `==`로 비교하는 버그가 실무에서 흔하다.
 
 `int` 대신 `Integer`를 쓰면 객체가 하나씩 생긴다(박싱). 수천만 번 반복하는 코드에서는 이게 큰 비용이 된다 → [1BRC 3절](../one-billion-rows/concept.md#3-v0--v1-객체-하나의-값--할당--문자열--double).
 
 ### 5-1. HashMap이 한 번 찾을 때 — 칸 · 해시 · 충돌
 
-`HashMap`은 속에 배열 하나(칸, bucket)를 두고 이렇게 찾는다.
+`HashMap`은 속에 배열 하나(칸, bucket)를 두고 이렇게 찾는다([JDK 21 `HashMap.java`의 `hash()`](https://github.com/openjdk/jdk/blob/jdk-21-ga/src/java.base/share/classes/java/util/HashMap.java#L336)).
 
 ```text
 key.hashCode() → 섞기 h ^ (h >>> 16) → & (칸 수 - 1) = 칸 번호
@@ -433,9 +433,9 @@ new Object(): 16 바이트
 put 한 번마다 새로 생기는 것: 32 바이트
 ```
 
-- ① `Seoul`과 `Busan`은 해시값이 다른데 둘 다 5번 칸이다. 칸이 16개면 아래 4비트만 보기 때문이다. `Aa`와 `BB`는 해시값부터 같다. 한 칸에 여럿이 모이는 게 **충돌**이고, 충돌하면 그 칸의 Node를 차례로 따라가며 `equals`로 하나씩 비교한다. `equals`와 `hashCode`를 늘 같이 재정의하는 이유다. 충돌을 줄이려고 HashMap은 원소 수가 칸 수의 75%를 넘으면 칸을 두 배로 늘린다(load factor 0.75).
-- ② 필드가 없어도 **16바이트**다. 모든 객체 앞에 **객체 헤더**(12바이트: 해시 · 락 · GC 나이 + 클래스 주소)가 붙고, 크기를 8바이트 단위로 맞춘다.
-- `put` 한 번마다 **Node 객체 32바이트**(헤더 + hash · key · value · next)가 새로 생긴다. 키 · 값 객체와 칸 배열(칸 하나에 참조 4바이트, 힙 32GB 미만일 때)은 또 따로다.
+- ① `Seoul`과 `Busan`은 해시값이 다른데 둘 다 5번 칸이다. 칸이 16개면 섞은 값(`h ^ (h >>> 16)`)의 아래 4비트만 보기 때문이다. 원래 해시의 아래 4비트는 4와 13으로 다르다. `Aa`와 `BB`는 해시값부터 같다. 한 칸에 여럿이 모이는 게 **충돌**이고, 충돌하면 그 칸의 Node를 차례로 따라가며 `equals`로 하나씩 비교한다. `equals`와 `hashCode`를 늘 같이 재정의하는 이유다. 충돌을 줄이려고 HashMap은 원소 수가 칸 수의 75%를 넘으면 칸을 두 배로 늘린다(load factor 0.75, [JDK 21 `HashMap` 문서](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/HashMap.html)).
+- ② 필드가 없어도 **16바이트**다. 모든 객체 앞에 **객체 헤더**(12바이트: 해시 · 락 · GC 나이 + 클래스 주소, [JEP 450의 현재 헤더 설명](https://openjdk.org/jeps/450))가 붙고, 크기를 8바이트 단위로 맞춘다.
+- `put` 한 번마다 **Node 객체 32바이트**(헤더 + hash · key · value · next)가 새로 생긴다. 키 · 값 객체와 칸 배열(칸 하나에 참조 4바이트, 힙 32GB 미만일 때 — [HotSpot 가이드의 Compressed Oops](https://docs.oracle.com/en/java/javase/21/vm/java-hotspot-virtual-machine-performance-enhancements.html))은 또 따로다.
 - 그래서 키 하나 찾는 데 칸 배열 → Node → 키 객체 → 값 객체로 **주소를 여러 번 건너뛴다**. 객체가 힙 여기저기 흩어져 있으면 그때마다 캐시 미스가 날 수 있다.
 
 </details>
@@ -449,7 +449,7 @@ put 한 번마다 새로 생기는 것: 32 바이트
 ### 6-1. "안 쓴다"의 정의 — 닿을 수 없으면 쓰레기
 
 C 언어는 `free()`로 직접 메모리를 반납한다. 자바는 **GC**(Garbage Collector)가 알아서 치운다.
-GC는 "**GC 루트**에서 참조를 따라가서 닿을 수 있는 객체는 살아 있다, 나머지는 쓰레기"로 판단한다.
+GC는 "**GC 루트**에서 참조를 따라가서 닿을 수 있는 객체는 살아 있다, 나머지는 쓰레기"로 판단한다. 살아 있는 객체에서 닿을 수 없으면 쓰레기라는 정의는 [GC 튜닝 가이드 3장](https://docs.oracle.com/en/java/javase/21/gctuning/garbage-collector-implementation1.html)에 있다.
 
 ```text
  GC 루트 (스택의 지역 변수, static 필드, 실행 중인 스레드 ...)
@@ -470,12 +470,12 @@ GC는 "**GC 루트**에서 참조를 따라가서 닿을 수 있는 객체는 �
 
 - Young이 차면 Young만 훑는다(**Minor GC / Young GC**). 대부분 죽어 있으니 살아 있는 몇 개만 옮기고 나머지는 통째로 비운다. 빠르다.
 - 여러 번 살아남은 객체는 Old로 옮긴다.
-- Old가 차 가면 G1(기본 GC)은 앱을 세우지 않은 채 살아 있는 객체를 표시해 두고, 다음 Young GC 때 Old 일부도 같이 치운다(**Mixed GC**).
+- Old가 차 가면 G1(CPU 2개 이상 · 메모리 1792MB 이상인 server-class 기계의 기본 GC, [GC 튜닝 가이드 2장 Ergonomics](https://docs.oracle.com/en/java/javase/21/gctuning/ergonomics1.html))은 앱을 거의 세우지 않은 채 살아 있는 객체를 표시해 두고, 다음 Young GC 때 Old 일부도 같이 치운다(**Mixed GC**, [GC 튜닝 가이드 7장 G1](https://docs.oracle.com/en/java/javase/21/gctuning/garbage-first-g1-garbage-collector1.html)).
 - 그래도 못 따라가서 Old가 꽉 차면 전체를 멈추고 훑는다(**Full GC**). 느리다. 6-4절 누수 실험의 `Pause Full`이 이 경우다.
 
 ### 6-3. Stop-the-world
 
-GC가 객체를 옮기는 동안은 애플리케이션 스레드를 잠깐 **전부 멈춘다**(stop-the-world, STW). Serial · Parallel · G1 기준이다. ZGC는 옮기는 일도 앱과 동시에 해서 멈춤이 아주 짧다(6-5절). 로그의 `Pause`가 그 시간이다.
+GC가 객체를 옮기는 동안은 애플리케이션 스레드를 잠깐 **전부 멈춘다**(stop-the-world, STW). Serial · Parallel · G1 기준이다. ZGC는 옮기는 일도 앱과 동시에 해서 멈춤이 아주 짧다(6-5절, [GC 튜닝 가이드 9장 ZGC](https://docs.oracle.com/en/java/javase/21/gctuning/z-garbage-collector2.html)). 로그의 `Pause`가 그 시간이다.
 이 시간이 길면 그동안 들어온 요청이 전부 늦어진다.
 
 ### 6-4. 직접 해 보기 — 정상 vs 누수
@@ -535,17 +535,17 @@ Exception in thread "main" java.lang.OutOfMemoryError: Java heap space
 
 | GC       | 특징                                                                                                                          | 언제                           |
 | -------- | ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
-| Serial   | 스레드 하나로 치움                                                                                                            | 아주 작은 힙, 컨테이너 CPU 1개 |
+| Serial   | 스레드 하나로 치움([GC 튜닝 가이드 5장](https://docs.oracle.com/en/java/javase/21/gctuning/available-collectors.html))                                                                                                            | 아주 작은 힙, 컨테이너 CPU 1개 |
 | Parallel | 여러 스레드로 몰아서 치움. 총처리량 최고, 멈춤은 길 수 있음                                                                   | 배치 작업                      |
-| **G1**   | 힙을 조각(region)으로 나눠 조금씩. 멈춤 목표(기본 200ms)                                                                      | **JDK 9+ 기본**. 대부분의 서버 |
+| **G1**   | 힙을 조각(region)으로 나눠 조금씩. 멈춤 목표([기본 200ms](https://docs.oracle.com/en/java/javase/21/docs/specs/man/java.html#advanced-garbage-collection-options-for-java))                                                                      | **JDK 9+ 기본**(server-class 기계. CPU 1개거나 메모리 1792MB 미만이면 Serial). 대부분의 서버 |
 | ZGC      | 거의 모든 일을 앱과 동시에. 멈춤이 1ms 안팎                                                                                   | 큰 힙 + 응답 시간이 중요할 때  |
-| Epsilon  | 아무것도 치우지 않는다. 힙이 차면 OOM으로 죽는다. 실험용 옵션이라 `-XX:+UnlockExperimentalVMOptions -XX:+UseEpsilonGC`로 켠다 | GC 비용 재기, 아주 짧은 작업   |
+| Epsilon  | 아무것도 치우지 않는다. 힙이 차면 OOM으로 죽는다. 실험용 옵션이라 `-XX:+UnlockExperimentalVMOptions -XX:+UseEpsilonGC`로 켠다([JEP 318](https://openjdk.org/jeps/318)) | GC 비용 재기, 아주 짧은 작업   |
 
 비교 실측은 [1BRC 10절](../one-billion-rows/concept.md#10-gc-비교--serial--parallel--g1--zgc--epsilon).
 
 ### 6-6. 할당 경로 — TLAB과 Eden
 
-`new`로 만든 객체는 Young 안의 **Eden**에 생긴다. 스레드 여럿이 Eden 한 곳을 두고 다투지 않도록, JVM은 스레드마다 Eden의 한 토막을 미리 떼어 준다. 이게 **TLAB**(Thread-Local Allocation Buffer)이다. 자기 토막 안에서는 "다음 빈 자리" 포인터를 객체 크기만큼 밀기만 하면 끝이다(bump-the-pointer). 토막이 차면 새 토막을 받고, Eden이 다 차면 Young GC가 돈다.
+`new`로 만든 객체는 Young 안의 **Eden**에 생긴다. 스레드 여럿이 Eden 한 곳을 두고 다투지 않도록, JVM은 스레드마다 Eden의 한 토막을 미리 떼어 준다. 이게 **TLAB**(Thread-Local Allocation Buffer)이다([`-XX:+UseTLAB`](https://docs.oracle.com/en/java/javase/21/docs/specs/man/java.html#advanced-garbage-collection-options-for-java)). 자기 토막 안에서는 "다음 빈 자리" 포인터를 객체 크기만큼 밀기만 하면 끝이다(bump-the-pointer, [HotSpot `ThreadLocalAllocBuffer::allocate`](https://github.com/openjdk/jdk/blob/jdk-21-ga/src/hotspot/share/gc/shared/threadLocalAllocBuffer.inline.hpp)). 토막이 차면 새 토막을 받고, Eden이 다 차면 Young GC가 돈다.
 
 ```text
  Eden  [ 스레드1의 TLAB ■■■■▷      ][ 스레드2의 TLAB ■■▷        ][ ... ]
@@ -598,19 +598,21 @@ java -Xms256m -Xmx256m -Xlog:gc Alloc.java | grep -c 'Pause Young'
 
 ## 7. 자주 보는 JVM 옵션과 도구
 
+옵션의 뜻과 기본값은 [JDK 21 java 명령 문서](https://docs.oracle.com/en/java/javase/21/docs/specs/man/java.html)에 있다.
+
 | 옵션                              | 뜻                                                 |
 | --------------------------------- | -------------------------------------------------- |
-| `-Xmx2g` · `-Xms2g`               | 힙 최대 · 시작 크기. 서버는 보통 둘을 같게 둔다    |
-| `-Xss512k`                        | 스레드 스택 크기                                   |
-| `-Xlog:gc`                        | GC 로그 (`::uptime`을 붙이면 줄이 짧아진다)        |
+| `-Xmx2g` · `-Xms2g`               | 힙 최대 · 시작 크기. 서버는 보통 둘을 같게 둔다([GC 튜닝 가이드 4장 Total Heap](https://docs.oracle.com/en/java/javase/21/gctuning/factors-affecting-garbage-collection-performance1.html)) |
+| `-Xss512k`                        | 스레드 스택 크기. 기본은 리눅스 · 맥 x64 1MB, Aarch64 2MB |
+| `-Xlog:gc`                        | GC 로그 (`::uptime`을 붙이면 줄이 짧아진다) |
 | `-XX:+HeapDumpOnOutOfMemoryError` | OOM 순간의 힙을 파일로 남김. 누수 원인 찾기에 필수 |
 | `-XX:+UseZGC` 등                  | GC 고르기                                          |
 
 | 도구           | 하는 일                                                                                                                               |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | `jps`          | 돌고 있는 자바 프로세스와 PID 목록                                                                                                    |
-| `jcmd <pid>`   | 만능. `Thread.print`(스레드 덤프), `GC.heap_info`, `VM.flags` ...                                                                     |
-| `jstack <pid>` | 스레드 덤프. "서버가 멈췄다"면 제일 먼저                                                                                              |
+| [`jcmd <pid>`](https://docs.oracle.com/en/java/javase/21/docs/specs/man/jcmd.html) | 만능. `Thread.print`(스레드 덤프), `GC.heap_info`, `VM.flags` ...                                                                     |
+| `jstack <pid>` | 스레드 덤프. "서버가 멈췄다"면 스레드 덤프부터. `jcmd <pid> Thread.print`도 같은 것을 찍는다(JDK 문서는 이쪽을 권한다 — [문제 해결 가이드 2장](https://docs.oracle.com/en/java/javase/21/troubleshoot/diagnostic-tools.html)) |
 | JFR            | 실행 중 기록(할당, 락, GC, 메서드 샘플). → [배치가 느릴 때](../profiling/concept.md) · [1BRC runbook](../one-billion-rows/runbook.md) |
 
 ---
