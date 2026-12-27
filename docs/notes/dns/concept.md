@@ -1,0 +1,681 @@
+# DNS — 이름이 주소가 되기까지 (JVM 캐시 · 리졸버 · 옛 IP를 쥔 연결 · 없는 이름의 캐시 · search와 ndots)
+
+> **실무 노트** — 부모는 [외부 호출과 장애 전파](../resilience/concept.md)다. 그 노트 5 · 6절이 "연결은 비싸니 다시 쓴다"를 쟀고, 이 노트는 그 연결이 **어느 주소에 붙어 있는지**를 본다. [기초 04 1절](../basics/04-network.md#1-큰-그림--브라우저에서-db까지) 그림의 "① DNS 조회" 한 줄 뒤에 숨은 것을 꺼낸다. DB 장애 조치 뒤에도 앱이 옛 기계로 갈 때, 방금 만든 레코드가 안 보일 때, 컨테이너 · 쿠버네티스에서만 이름이 이상할 때 본다.
+
+관리형 DB가 장애 조치(failover)를 했다. 엔드포인트 이름은 그대로고, 그 이름이 가리키는 IP만 새 기계로 바뀌었다. 레코드의 TTL은 5초다. 자바 앱은 몇 초 뒤에 새 기계로 갈까?
+JVM의 DNS 캐시를 줄이려고 `-Dnetworkaddress.cache.ttl=5`를 붙여 띄웠다. 효과가 있을까?
+JVM이 이름을 새로 물어 새 IP를 받았다. 그러면 커넥션 풀의 연결도 새 기계로 갈까?
+레코드를 만들기 전에 누가 그 이름을 한 번 물어봤다. 만든 뒤에는 언제 보일까?
+쿠버네티스 파드에서 `api.example.test`를 한 번 조회하면 DNS 질의는 몇 번 나갈까?
+
+모두 **이름 하나가 여러 층에서 따로 기억된다**는 데서 나온다. JVM이 기억하고, 리졸버가 기억하고, 이미 맺은 연결은 이름을 다시 묻지도 않는다. 이 노트는 Docker 네트워크에 DNS 서버 둘(권한 서버 · 리졸버)과 백엔드 둘을 띄우고, 레코드를 바꾸며 자바가 무엇을 보는지와 서버가 몇 번 질문을 받았는지를 센다.
+
+실무와의 거리: 1 · 3절은 DB 장애 조치 · 블루그린 배포 · 외부 API 주소 변경 때, 4절은 새 서비스를 띄운 날, 5절은 쿠버네티스에서, 6절은 "로컬에선 되는데"에서 만난다.
+
+절차와 원본 출력은 [runbook.md](runbook.md), 실험 무대는 [`lab/`](lab/lab.sh)(셸 스크립트 하나 · 단일 파일 자바 셋 · CoreDNS 설정 둘)다. 용어가 막히면 [용어집 DNS](../basics/glossary.md#dns)를 본다.
+
+> **먼저 읽으면 좋은 것**
+>
+> - [외부 호출 5절](../resilience/concept.md#5-연결은-비싸다--keep-alive--tls--time_wait) **(가장 중요)** — 연결을 다시 쓰는 이유. 3절의 "연결은 IP에 붙는다"가 그 뒷면이다
+> - [외부 호출 6절](../resilience/concept.md#6-커넥션-풀--상한과-대기열) — 커넥션 풀. 3절의 DB 풀 흉내가 그 모양이다
+> - [기초 13 5-2절](../basics/13-scale.md#5-2-원본이-죽으면--장애-조치와-잃는-쓰기) — 장애 조치. 3절이 "앱이 새 원본에 붙게 한다"의 한 줄을 잰다
+> - [기초 10 2절](../basics/10-container.md#2-컨테이너-안의-localhost) — 컨테이너 안의 localhost · 컨테이너 이름. 6절이 기대고 있다
+
+환경: MacBook Pro 2018(Intel i5-8259U, RAM 8GB) · macOS 15.8.3 · OrbStack 2.2.5(Docker 29.8.2, Linux 커널 7.2.12) · CoreDNS 1.15.0(`coredns/coredns:1.15.0`, 이 노트를 위해 받았다) · 앱 컨테이너 `eclipse-temurin:21-jdk`(Temurin 21.0.13.1, Ubuntu 26.04.1, glibc 리졸버) · 백엔드 `python:3-alpine`(Python 3.14.7) · 맥의 dig 9.10.6. 2026-12-27에 쟀다. 시나리오마다 **세 번** 돌렸고, 시각 · 포트 · 1ms 단위 말고 다른 것은 그 자리에 적는다. JDK 소스는 맥에 있던 Corretto 21.0.10의 `lib/src.zip`(같은 OpenJDK 21 줄기)에서 읽었다. 이름은 모두 실험용 `.test` 영역이고 바깥 DNS에는 묻지 않았다.
+
+## 목차
+
+1. [먼저 찍어 보기 — 자바는 바뀐 IP를 언제 보나](#1-먼저-찍어-보기--자바는-바뀐-ip를-언제-보나)
+2. [이름이 답을 얻는 단계](#2-이름이-답을-얻는-단계)
+3. [연결은 IP에 붙는다](#3-연결은-ip에-붙는다)
+4. [없는 이름도 캐시된다](#4-없는-이름도-캐시된다)
+5. [search와 ndots — 한 번 물었는데 여덟 번 간다](#5-search와-ndots--한-번-물었는데-여덟-번-간다)
+6. [로컬에선 되는데 — /etc/hosts와 컨테이너](#6-로컬에선-되는데--etchosts와-컨테이너)
+7. [다 했다면](#7-다-했다면)
+
+---
+
+## 1. 먼저 찍어 보기 — 자바는 바뀐 IP를 언제 보나
+
+무대는 이렇다. 앱 컨테이너는 DNS를 **리졸버**에게 묻고, 리졸버는 답을 가진 **권한 서버**에게 물어 온다(두 말은 2절에서 푼다).
+
+```text
+Docker 네트워크 dns-lab-net (172.29.53.0/24)
+  앱 컨테이너 (자바)
+    │ ① 127.0.0.11 (Docker 내장 DNS)
+    ▼
+  dns-lab-res  .54  리졸버 (CoreDNS forward + cache)   맥에서 18421
+    │ ②
+    ▼
+  dns-lab-auth .53  권한 서버 (CoreDNS file)            맥에서 18420
+                    db.lab.test → .10 (A) 를 .11 (B) 로 바꾼다
+
+  dns-lab-a .10 · dns-lab-b .11   백엔드 (3절)
+```
+
+`Lookup.java`는 1초마다 `InetAddress.getByName("db.lab.test")`를 불러 IP를 찍는다. 레코드 TTL은 5초다. 10초째에 레코드를 A(.10)에서 B(.11)로 바꾼다. 권한 서버가 새 값을 내기 시작한 것을 확인한 뒤에야 다음으로 간다.
+
+> **예측.** 자바가 B를 처음 찍는 것은 몇 초째일까? ① 10 ~ 11초(레코드가 바뀌자마자) ② 15초 안팎(TTL 5초가 지나면) ③ 30초 안팎 ④ 45초 동안 끝내 A. 같은 45초 동안 권한 서버는 `db.lab.test` 질문을 몇 번 받을까? ① 2 ~ 3번 ② 9번쯤(5초마다) ③ 45번쯤(1초마다)
+
+명령은 레포 루트에서 친다. 무대를 처음 올리는 법은 [runbook "준비"](runbook.md#준비)에 있다.
+
+```bash
+bash docs/notes/dns/lab/lab.sh up
+bash docs/notes/dns/lab/lab.sh ttl
+```
+
+<details>
+<summary>답 펼치기</summary>
+
+```text
+[08:16:30] 자바 시작: 1초마다 db.lab.test 조회, 45초. 레코드 TTL 5초. …
+[08:16:41] 권한 서버 영역 바뀜: db=172.29.53.11 ttl=5 …
+JVM 캐시 정책: 성공 30초 · 실패 10초 · stale 0초 (-1은 영원히)
+08:16:31   0.0s  172.29.53.10         (7 ms)
+08:16:32   1.0s  172.29.53.10         (0 ms)
+  …        (11.0s ~ 29.0s 모두 172.29.53.10, 0 ms)
+08:17:01  30.0s  172.29.53.10         (0 ms)
+08:17:02  31.0s  172.29.53.11         (2 ms)
+  …        (45.0s까지 172.29.53.11)
+--- 리졸버(dns-lab-res)가 받은 질의 수: db.lab.test
+  2 A NOERROR
+  2 AAAA NOERROR
+--- 권한 서버(dns-lab-auth)가 받은 질의 (시각 · 종류 · 결과)
+  08:16:31.635 A db.lab.test. NOERROR
+  08:16:31.636 AAAA db.lab.test. NOERROR
+  08:17:02.633 A db.lab.test. NOERROR
+```
+
+세 번 모두 **31.0초**에 B가 처음 나왔다. 레코드를 바꾼 지 21초 뒤다. 권한 서버가 받은 질문은 세 번 모두 3번(A 둘 · AAAA 하나)이었다.
+
+- 0.0초의 조회만 7ms이고 30.0초까지는 0ms다. JVM이 첫 답을 **30초**(첫 줄의 `성공 30초`) 들고 있었다.
+- 레코드의 TTL 5초는 영향이 없었다. JVM 캐시는 DNS의 TTL을 읽지 않고 **자기 설정값**만 쓴다(1-1).
+- 자바는 A(IPv4)와 AAAA(IPv6)를 함께 묻는다. 두 번째 AAAA가 권한 서버까지 가지 않은 것은 리졸버가 "AAAA 없음"을 기억해서다(4절).
+
+</details>
+
+### 1-1. 30초는 어디서 오나 — 보안 속성과 시스템 속성
+
+JDK 소스의 `sun.net.InetAddressCachePolicy`에 답이 있다.
+
+```java
+public static final int DEFAULT_POSITIVE = 30;
+…
+Integer tmp = getProperty(cachePolicyProp, cachePolicyPropFallback);
+if (tmp != null) { cachePolicy = tmp < 0 ? FOREVER : tmp; … }
+else if (System.getSecurityManager() == null) cachePolicy = DEFAULT_POSITIVE;
+```
+
+- `cachePolicyProp`은 `networkaddress.cache.ttl`이다. **보안 속성**(security property)이라 `Security.getProperty`로 읽는다. JDK의 `conf/security/java.security` 파일이나 `Security.setProperty`로 정한다.
+- 없으면 **시스템 속성**(`-D`로 정하는 것) `sun.net.inetaddr.ttl`을 본다. 둘 다 없고 보안 관리자(SecurityManager)도 없으면 30초다. 컨테이너 JDK의 `java.security`에는 이 줄이 주석으로만 있다.
+
+[Oracle JDK 21 네트워크 속성 문서](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/doc-files/net-properties.html)도 이 캐시 속성 셋이 보안 속성이라 `-D` · `System.setProperty()`로는 정해지지 않는다고 적는다. 보안 관리자가 없을 때의 기본값은 "구현에 따름"이라고만 적는다. 30은 OpenJDK 21의 값이다.
+
+> **예측.** 세 가지로 5초를 걸어 본다. 어느 것이 듣고, B는 몇 초째에 처음 나올까? (가) `-Dnetworkaddress.cache.ttl=5` (나) `-Dsun.net.inetaddr.ttl=5` (다) 코드 맨 앞에서 `Security.setProperty("networkaddress.cache.ttl", "5")`.
+
+```bash
+bash docs/notes/dns/lab/lab.sh ttl 5 -Dnetworkaddress.cache.ttl=5
+bash docs/notes/dns/lab/lab.sh ttl 5 -Dsun.net.inetaddr.ttl=5
+bash docs/notes/dns/lab/lab.sh ttl 5 --security-ttl=5
+```
+
+<details>
+<summary>답 펼치기</summary>
+
+| 설정 | 첫 줄의 정책 | B가 처음 나온 때 | 권한 서버 질의 | 리졸버 질의 (A · AAAA) |
+| --- | --- | --- | --- | --- |
+| 없음 (기본) | 성공 30초 | 31.0초 (3/3) | 3 | 2 · 2 |
+| (가) `-Dnetworkaddress.cache.ttl=5` | **성공 30초** | 31.0초 (3/3) | 3 | 2 · 2 |
+| (나) `-Dsun.net.inetaddr.ttl=5` | 성공 5초 | 12.0초 (3/3) | 9 | 8 · 8 |
+| (다) `Security.setProperty(…, "5")` | 성공 5초 | 12.0초 (3/3) | 9 | 8 · 8 |
+
+**(가)는 아무 일도 하지 않았다.** 오류도 경고도 없이 30초 그대로다. `networkaddress.cache.ttl`이라는 시스템 속성은 아무도 읽지 않는다.
+
+(나) · (다)에서 JVM은 6초마다 새로 물었다(0 · 6 · 12 · 18 …초의 조회만 1 ~ 7ms). 5초가 지난 다음 1초 틱에 묻기 때문이다. 10초째에 바꿨으니 12.0초가 첫 기회였다. 바꾸는 시각에 따라 가장 늦으면 6초쯤 걸린다.
+
+</details>
+
+실무에서 거는 자리는 셋이다.
+
+| 자리 | 모양 |
+| --- | --- |
+| 코드 맨 앞 (첫 조회 전) | `Security.setProperty("networkaddress.cache.ttl", "5")` |
+| JDK의 `conf/security/java.security` | `networkaddress.cache.ttl=5` (그 JDK로 도는 모든 앱) |
+| 시스템 속성 (대체 수단) | `-Dsun.net.inetaddr.ttl=5` |
+
+값은 AWS [RDS 장애 조치 문서](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Concepts.MultiAZ.Failover.html)가 "60초 이하"를, [SDK for Java 문서](https://docs.aws.amazon.com/sdk-for-java/latest/developer-guide/jvm-ttl-dns.html)가 5초를 권한다. 후자는 `sun.net.inetaddr.ttl`이 JDK 내부 속성이니 앞의 두 방법을 먼저 쓰라고 적는다. Spring Boot라면 `SpringApplication.run` 앞이 "코드 맨 앞"이다.
+
+### 1-2. DNS 서버가 죽으면 — stale.ttl
+
+JDK 21에는 `networkaddress.cache.stale.ttl`이 있다. 캐시가 만료된 뒤 다시 묻다가 **실패하면**, 이 시간 동안은 옛 답을 대신 돌려준다. 기본은 0(쓰지 않음)이다. 소스는 성공 캐시가 양수일 때만 이 값을 읽는다.
+
+JVM 캐시를 2초로 걸고, 5초째에 리졸버 컨테이너를 멈춘다.
+
+> **예측.** stale을 60초로 걸면, 리졸버가 죽은 뒤의 조회는 ① 옛 IP를 바로(0ms) 돌려준다 ② 옛 IP를 돌려주지만 매번 기다린다 ③ 바로 실패한다. stale이 없으면 몇 ms 만에 실패할까?
+
+```bash
+bash docs/notes/dns/lab/lab.sh stale --security-ttl=2
+bash docs/notes/dns/lab/lab.sh stale --security-ttl=2 --security-stale=60
+```
+
+<details>
+<summary>답 펼치기</summary>
+
+둘째 열은 예정 시각, 첫째 열은 조회가 끝난 시각이다. 조회 하나가 오래 걸리면 다음 조회가 밀린다(1회차, `(0 ms)` 줄 일부는 뺐다).
+
+```text
+[stale 없음]  리졸버를 08:59:35에 멈춤
+08:59:33   3.0s  172.29.53.10         (3 ms)
+08:59:44   6.0s  UnknownHostException (8005 ms)
+08:59:44   7.0s  UnknownHostException (0 ms)    … 24.0s까지 0 ms
+09:00:03  25.0s  UnknownHostException (8006 ms)
+
+[stale 60초]  리졸버를 09:01:28에 멈춤
+09:01:28   5.0s  172.29.53.10         (1 ms)
+09:01:39   8.0s  172.29.53.10         (8005 ms)
+09:01:47   9.0s  172.29.53.10         (8004 ms)
+  …        (15.0s까지 매번 172.29.53.10, 8003 ~ 8006 ms)
+09:02:43  16.0s  UnknownHostException (8006 ms)
+```
+
+답은 ②다. stale은 **옛 IP를 주지만 빠르게 주지는 않았다.** 다시 묻는 일을 부른 스레드가 그 자리에서 하고(소스의 `ValidCachedLookup.get`), 실패하면 옛 주소를 돌려준다. 그래서 조회마다 약 8초(8002 ~ 8006ms, 세 번 모두)를 기다렸다. 멈춘 뒤 73 ~ 75초가 지나자 그마저 끝나 실패했다. stale이 없으면 첫 조회가 8초 기다려 실패하고, 그 뒤 10초는 실패 캐시에서 0ms로 실패했다.
+
+이 실험은 스레드 하나다. 소스상 갱신 락을 못 잡은 다른 스레드는 기다리지 않고 옛 주소를 바로 받는다(실행으로는 확인하지 않았다). 8초가 어디서 오는지는 runbook "단서"에 적었다.
+
+</details>
+
+---
+
+## 2. 이름이 답을 얻는 단계
+
+### 2-1. 층과 용어
+
+| 층 | 누가 · 어디 | 이 무대에서 |
+| --- | --- | --- |
+| ① JVM 캐시 | `InetAddress`가 이름마다 기억. TTL은 1-1의 설정값 | 성공 30초 · 실패 10초 |
+| ② OS 리졸버 라이브러리 | glibc. `/etc/nsswitch.conf` 순서로 `/etc/hosts` → DNS | 캐시 없음 |
+| ③ 리졸버 (재귀 리졸버) | `/etc/resolv.conf`의 `nameserver`. 답을 물어 와 캐시 | Docker 내장 DNS → `dns-lab-res` |
+| ④ 권한 서버 | 그 영역(zone)의 답을 직접 가진 서버 | `dns-lab-auth` |
+
+- **레코드**: 이름 하나에 붙은 답. **A**는 IPv4 주소, **AAAA**는 IPv6 주소, **CNAME**은 "이 이름은 저 이름의 별명"이다.
+- **TTL**(time to live, 살아 있는 시간): 권한 서버가 "이 답을 몇 초 동안 기억해도 된다"고 레코드마다 붙이는 숫자다. 리졸버는 이것을 지킨다. JVM은 이것을 읽지 않는다(1절).
+- **재귀**(recursive)와 **권한**(authoritative): 리졸버는 대신 물어 와 주는 쪽이고, 권한 서버는 "내가 정한 답"을 주는 쪽이다.
+- ②는 이 컨테이너에서 캐시가 없다(nscd · systemd-resolved 같은 캐시 데몬이 없다). 데스크톱 Linux · 맥은 있을 수 있다.
+
+같은 45초를 층마다 세 보면 캐시가 어디서 질문을 흡수하는지 보인다. 이번에는 JVM 캐시를 끄고(0초) 레코드 TTL을 30초로 둔다.
+
+> **예측.** JVM 캐시가 없으니 자바는 1초마다 묻는다. B는 몇 초째에 나올까? 리졸버와 권한 서버는 각각 질문을 몇 번 받을까?
+
+```bash
+bash docs/notes/dns/lab/lab.sh ttl 30 --security-ttl=0
+```
+
+<details>
+<summary>답 펼치기</summary>
+
+| 설정 | B가 처음 나온 때 | 리졸버가 받은 질의 (A · AAAA) | 권한 서버 질의 |
+| --- | --- | --- | --- |
+| JVM 30초 · 레코드 TTL 5초 | 31.0초 | 2 · 2 | 3 |
+| JVM 5초 · 레코드 TTL 5초 | 12.0초 | 8 · 8 | 9 |
+| **JVM 0초 · 레코드 TTL 30초** | **31.0초** | **46 · 46** | **3** |
+
+(세 번 모두 같았다.) JVM 캐시를 꺼도 B는 똑같이 31.0초에 나왔다. 이번에는 **리졸버**가 0초에 받은 답을 TTL 30초 동안 들고 있었다. 자바는 1초마다 물었고(리졸버 92번), 리졸버는 권한 서버에 0초와 31초에만 물었다.
+
+"JVM TTL을 줄였는데 아직 옛 곳"의 다음 후보는 리졸버다. 리졸버는 **바꾸기 전** 레코드의 TTL만큼 옛 답을 들고 있다. 바꿀 계획이 있는 레코드는 **미리** TTL을 줄여 둔다.
+
+</details>
+
+### 2-2. dig로 읽기
+
+`dig`는 DNS 질문 하나를 보내고 답을 그대로 보여 주는 도구다(맥에 들어 있다). 서버를 `@`로 고를 수 있어서 층마다 따로 물을 수 있다.
+
+```bash
+bash docs/notes/dns/lab/lab.sh dig
+```
+
+권한 서버(18420)에 `db.lab.test`를 물은 답이다(줄였다).
+
+```text
+;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 25430
+;; flags: qr aa rd; QUERY: 1, ANSWER: 1, AUTHORITY: 1, ADDITIONAL: 1
+;; WARNING: recursion requested but not available
+;; QUESTION SECTION:
+;db.lab.test.			IN	A
+;; ANSWER SECTION:
+db.lab.test.		5	IN	A	172.29.53.10
+;; AUTHORITY SECTION:
+lab.test.		3600	IN	NS	ns.lab.test.
+```
+
+| 읽을 곳 | 뜻 |
+| --- | --- |
+| `status: NOERROR` | 정상 응답. 이름이 없으면 `NXDOMAIN` |
+| `flags: qr aa rd` | `qr` 응답이다 · `aa` 답한 서버가 이 이름의 권한 서버다 · `rd` 묻는 쪽이 재귀를 원했다 |
+| `recursion … not available` | 응답에 `ra`(재귀 가능)가 없다. 권한 서버는 남 대신 물어 주지 않는다 |
+| ANSWER의 `5` | TTL. 이 답을 5초 동안 기억해도 된다 |
+| AUTHORITY | 이 영역의 권한 서버가 누구인지(NS). 답이 없을 때는 여기에 SOA가 온다(4절) |
+
+(`aa` · `ra` · `rd` · TTL의 정의는 [RFC 1035](https://www.rfc-editor.org/rfc/rfc1035) 4.1.1 · 4.1.3절.) 나머지 넷은 핵심 줄만 옮긴다. 세 번 모두 같았다.
+
+```text
+리졸버(18421) 첫 번째   db.lab.test.  5  IN  A  172.29.53.10
+리졸버(18421) 2초 뒤    db.lab.test.  3  IN  A  172.29.53.10   ← 남은 TTL
+권한 api.lab.test       api.lab.test. 5  IN  CNAME  db.lab.test.
+                        db.lab.test.  5  IN  A      172.29.53.10
+권한 AAAA db.lab.test   status: NOERROR, ANSWER: 0   (AUTHORITY에 SOA)
+권한 nope.lab.test      status: NXDOMAIN, ANSWER: 0  (AUTHORITY에 SOA)
+```
+
+- 리졸버의 두 번째 답은 TTL이 5 → 3으로 줄었다. 캐시에서 나온 답의 **남은 시간**이다. "이 리졸버는 이만큼 더 옛 답을 줄 수 있다"는 뜻이다.
+- 이 무대의 리졸버(CoreDNS `forward`)는 권한 서버의 `aa`를 그대로 실어 보냈다. 여기서는 `aa`가 아니라 남은 TTL로 캐시 답을 가른다.
+- CNAME은 한 번 물어도 두 줄(별명, 별명이 가리키는 이름의 A)이 오고 TTL도 따로다.
+- AAAA가 없다는 답(NODATA)과 이름이 없다는 답(NXDOMAIN)은 `status`가 다르다.
+
+### 2-3. 컨테이너 안의 DNS — 127.0.0.11
+
+```bash
+bash docs/notes/dns/lab/lab.sh docker
+```
+
+```text
+--- /etc/resolv.conf
+nameserver 127.0.0.11
+options ndots:0
+# Based on host file: '/etc/resolv.conf' (internal resolver)
+# ExtServers: [172.29.53.54]
+# Overrides: [nameservers]
+# Option ndots from: internal
+--- getent hosts
+172.29.53.10    dns-lab-a
+172.29.53.11    dns-lab-b
+172.29.53.11    pay.internal
+172.29.53.10    db.lab.test
+===== 기본 bridge 네트워크(--network 없음) …
+nameserver 0.250.250.200
+```
+
+(머리 주석 석 줄과 빈 줄은 뺐다. 세 번 모두 같았다.)
+
+- **직접 만든 네트워크**에서는 `--dns`를 줘도 `nameserver`가 `127.0.0.11`, Docker의 **내장 DNS**다. 컨테이너 이름 · 별칭(`--network-alias`)은 직접 답하고, 모르는 이름은 `ExtServers`(리졸버 .54)로 넘긴다. [Docker 문서 "Networking"](https://docs.docker.com/engine/network/)도 같은 내용을 적는다.
+- `options ndots:0`은 Docker가 넣었다. 5절에서 `--dns-opt`로 바꾼다.
+- **기본 bridge**에는 내장 DNS가 없다(호스트 `resolv.conf`의 복사본). 그래서 컨테이너 이름으로 못 찾는다([기초 10 2절](../basics/10-container.md#2-컨테이너-안의-localhost)). 이 무대는 바깥으로 나가지 않게 여기서는 이름을 묻지 않았다.
+- 1절의 리졸버 질의 수가 자바의 조회 수와 같았으니, 내장 DNS는 캐시하지 않고 그대로 넘겼다.
+
+---
+
+## 3. 연결은 IP에 붙는다
+
+1절은 **이름을 조회하는** 순간만 봤다. 그런데 DB 연결 · HTTP keep-alive 연결은 한 번 맺으면 이름을 다시 묻지 않는다. TCP 연결은 (내 IP:포트, 상대 IP:포트)로 정해진다([기초 04 3절](../basics/04-network.md#3-소켓--연결의-양-끝)). 그 안에 이름은 없다.
+
+이번에는 JVM 캐시를 1초로 걸어(DNS 캐시가 원인이 아니게) 0.2초마다 요청을 보내고, 4초 칸을 찍은 직후(5초째)에 레코드를 A → B로 바꾼다. 백엔드는 "자기 이름 + 손님 포트"를 답한다. 손님 포트가 같으면 같은 연결이다. 클라이언트는 둘이다.
+
+| 클라이언트 | 연결을 다루는 법 |
+| --- | --- |
+| `HttpPool` | `java.net.http.HttpClient` 하나를 계속 쓴다. keep-alive로 연결을 다시 쓴다 |
+| `DbPool` | DB 커넥션 풀 흉내. 처음에 연결 2개를 열고 돌아가며 쓴다. 연결이 깨지거나 수명(`--max-life`)이 다 될 때만 새로 연다. 이름은 새로 열 때만 조회한다 (HikariCP의 동작을 본뜬 것이다) |
+
+> **예측.** 레코드를 바꾼 뒤 40초째까지, 각 클라이언트는 어느 서버로 갈까? ① 둘 다 B로 옮긴다 ② `HttpPool`만 옮긴다 ③ `DbPool`만 옮긴다 ④ 둘 다 끝까지 A.
+
+```bash
+bash docs/notes/dns/lab/lab.sh pool http
+bash docs/notes/dns/lab/lab.sh pool keep
+```
+
+<details>
+<summary>답 펼치기</summary>
+
+`DbPool`(`pool keep`, 1회차, 1초 칸마다 어느 서버가 몇 번 답했나. 레코드는 4초 칸 직후에 바꿨다):
+
+```text
+08:42:50   4s  A×5 (손님 포트 50042,50054)
+08:42:52   5s  A×6 (손님 포트 50042,50054)
+  …        (6s ~ 38s 모두 A, 같은 두 포트)
+08:43:25  39s  A×5 (손님 포트 50042,50054)
+```
+
+| 클라이언트 | 바꾼 뒤 40초째까지 | 세 번 |
+| --- | --- | --- |
+| `DbPool` (`keep`) | **끝까지 A.** 연결 2개 그대로 | 3/3 같음 |
+| `HttpPool` (`http`) | **B로 옮겼다.** 새 연결 하나 | 5s 칸에 옮김 2번, 11s 칸에 옮김 1번 |
+
+답은 ②다. **`DbPool`은 이름을 다시 묻지 않았다.** 연결이 깨지지 않으니 물을 일이 없었다. 손님 포트 두 개가 40초 내내 같다.
+
+**`HttpPool`이 따라온 이유는 JDK 소스에 있다.** `HttpClient`는 요청마다 `new InetSocketAddress(host, port)`로 주소를 만든다(`HttpRequestImpl.getAddress`). 이 생성자가 그 자리에서 이름을 푼다. 쉬는 연결을 찾는 열쇠(`ConnectionPool.CacheKey`)가 이 주소이고, 주소의 비교에는 IP가 들어간다. 이름이 B를 가리키는 순간 A로 맺은 연결은 열쇠가 맞지 않아 쓰이지 않는다. 옮긴 때가 회차마다 다른 것은 리졸버 캐시(5초)가 언제 채워졌느냐의 차이다.
+
+모든 클라이언트가 이렇지는 않다. 풀이 **호스트 이름**으로 연결을 찾으면 `DbPool`처럼 남는다(이 노트는 JDK `HttpClient`만 확인했다). JDBC 연결은 DB와 맺은 세션이라, 풀이 버리기 전에는 그대로 남는다.
+
+</details>
+
+### 3-1. 무엇이 연결을 옮기나
+
+`DbPool`이 A를 떠나게 하는 세 가지를 잰다. 모두 5초째에 레코드를 B로 바꾼다.
+
+| 시나리오 | 무엇을 하나 |
+| --- | --- |
+| `life` | 연결 수명 10초 (HikariCP `maxLifetime`에 해당) |
+| `kill` | 20초째에 A 컨테이너를 `docker kill`로 죽인다 (프로세스가 죽은 서버) |
+| `cut` | 20초째에 A를 네트워크에서 뗀다. 패킷이 답 없이 사라진다. 읽기 타임아웃 2초 |
+
+> **예측.** `kill`과 `cut`에서 요청은 몇 번 실패하고, 실패 하나는 몇 ms 걸릴까? `cut`에 타임아웃을 걸지 않았다면?
+
+```bash
+bash docs/notes/dns/lab/lab.sh pool life
+bash docs/notes/dns/lab/lab.sh pool kill
+bash docs/notes/dns/lab/lab.sh pool cut
+```
+
+<details>
+<summary>답 펼치기</summary>
+
+세 시나리오 모두 1회차의 바뀌는 칸만 옮긴다(나머지는 runbook ⑤).
+
+```text
+[life] 연결 수명 10초
+08:45:13   9s  A×5 (손님 포트 43202,43214)
+08:45:14  10s  A×2 B×3 (손님 포트 32926,32942,43202,43214)
+08:45:15  11s  B×6 (손님 포트 32926,32942)
+08:45:24  20s  B×5 (손님 포트 32926,32942,36354,36368)
+
+[kill] 19초 칸 뒤에 A를 docker kill
+08:47:41  19s  A×5 (손님 포트 36284,36294)
+08:47:42  20s  A×1 B×2 (손님 포트 36284,37824,37840) 오류 [IOException(연결
+               이 닫혔다) 0ms, IOException(연결이 닫혔다) 0ms]
+08:47:43  21s  B×5 (손님 포트 37824,37840)
+
+[cut] 19초 칸 뒤에 A를 네트워크에서 뗌, 읽기 타임아웃 2초
+08:49:58  19s  A×5 (손님 포트 44922,44938)
+08:50:01  20s  A×2 (손님 포트 44922,44938) 오류 [SocketTimeoutException(Read
+               timed out) 2005ms]
+08:50:01  21s
+08:50:03  22s  오류 [SocketTimeoutException(Read timed out) 2003ms]
+08:50:03  23s
+08:50:03  24s  B×1 (손님 포트 34240)
+08:50:04  25s  B×5 (손님 포트 34240,34250)
+```
+
+(오류 줄은 한 줄인데 접었다.)
+
+| 시나리오 | B로 간 칸 | 실패한 요청 | 실패 하나에 걸린 시간 | 빈 칸(요청을 못 보냄) |
+| --- | --- | --- | --- | --- |
+| `life` | 10s (3/3) | 0 | — | 없음 |
+| `kill` | 20s (3/3) | 2 (3/3) | 0ms | 없음 |
+| `cut` | 24s (3/3) | 2 (3/3) | 2003 ~ 2005ms | 21s · 23s (3/3) |
+
+- **life**: 두 연결을 같이 열었으니 10초에 같이 B로 갔다. 실제 풀은 한꺼번에 끊기지 않게 수명을 흩는다. [HikariCP 소스](https://github.com/brettwooldridge/HikariCP/blob/dev/src/main/java/com/zaxxer/hikari/pool/HikariPool.java)(`dev` 가지)의 `createPoolEntry`는 연결마다 0 ~ `maxLifetime`/4를 빼서 수명 끝을 정한다.
+- **kill**: 프로세스가 죽으면 커널이 소켓을 닫는다. 연결마다 다음 요청이 EOF("닫혔다")를 0ms에 받았다. 실패는 **연결 수만큼**이다.
+- **cut**: 기계가 사라지면 아무도 "닫혔다"를 알려 주지 않는다. 연결마다 타임아웃 2초를 기다렸고, 스레드 하나로 도는 `DbPool`은 그동안 다른 요청도 못 보냈다(21 · 23초 칸이 비었다). 타임아웃이 없으면 TCP 재전송이 포기할 때까지 기다린다(재지 않았다, [외부 호출 3절](../resilience/concept.md#3-기본값은-영원히-기다린다)).
+
+</details>
+
+### 3-2. 장애 조치 · 블루그린에서
+
+공식 문서로 확인한 사실은 이것이다.
+
+- [RDS 장애 조치 문서](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Concepts.MultiAZ.Failover.html): 장애 조치는 DB 인스턴스의 **DNS 레코드를 대기 인스턴스로 바꾼다**. 기존 연결은 다시 맺어야 하고, JVM이라면 DNS 캐시 설정을 바꿔야 할 수 있다. 보통 60 ~ 120초 걸린다.
+- [Aurora 고가용성 문서](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/Concepts.AuroraHighAvailability.html): 클러스터 엔드포인트는 늘 현재 쓰기 인스턴스를 가리킨다. 장애 조치 동안 읽기 · 쓰기가 예외로 실패하고 보통 60초 안에 돌아온다. RDS Proxy는 DNS 캐시를 거치지 않는다고 적는다.
+- [HikariCP README](https://github.com/brettwooldridge/HikariCP): `maxLifetime` 기본 30분(1800000ms). DB · 인프라의 연결 시간 한도보다 몇 초 짧게 두라고 권한다.
+
+이 노트의 실측을 겹치면 이렇다.
+
+- 옛 기계가 **죽었다면**(kill · cut) 풀은 깨진 연결을 새로 열며 이름을 다시 묻는다. JVM · 리졸버 캐시가 아직 옛 IP면 새 연결도 옛 기계로 간다(1 · 2절). 타임아웃이 없으면 깨진 것을 알아채는 데부터 오래 걸린다.
+- 옛 기계가 **살아 있다면**(블루그린의 파랑, 승격 뒤 읽기 전용이 된 옛 원본) 연결은 `maxLifetime`이 지나야 옮긴다. 기본값이면 최대 30분이다. 읽기 전용이 된 옛 원본이라면 그동안 쓰기가 실패할 것이다(재지 않았다).
+- 블루그린에서 파랑을 끄기 전에 기다릴 시간은 대략 리졸버 TTL + JVM 캐시 + 연결 수명이다. 바꾼 직후에 옛 IP로 새로 연 연결도 수명만큼 산다. 그 전에 끄면 남은 연결들은 kill · cut 장면이 된다.
+
+---
+
+## 4. 없는 이름도 캐시된다
+
+없는 이름을 물으면 권한 서버는 **NXDOMAIN**(그런 이름 없음)을 답한다. 이름은 있는데 그 종류의 레코드만 없으면(예: A는 있고 AAAA는 없음) NOERROR에 답이 빈 **NODATA**다. 둘 다 **음성 응답**(negative answer)이고, 둘 다 캐시된다.
+
+- JVM: `networkaddress.cache.negative.ttl`. JDK의 `java.security`에 `=10`으로 **적혀 있다**(주석이 아니다).
+- 리졸버: [RFC 2308 5절](https://www.rfc-editor.org/rfc/rfc2308)은 음성 응답의 AUTHORITY 칸에 SOA 레코드를 싣고, 그 TTL을 "SOA의 TTL과 SOA의 MINIMUM 칸 중 작은 것"으로 정한다. 리졸버는 그 시간 동안 "없다"를 기억한다.
+
+**SOA**(start of authority)는 영역 하나의 머리 레코드다. 마지막 숫자가 MINIMUM이다. 이 무대의 SOA는 이렇다.
+
+```text
+lab.test.  3600  IN  SOA  ns.lab.test. admin.lab.test. 2 60 60 3600 30
+           ^^^^ SOA 자신의 TTL                          MINIMUM ^^
+```
+
+`new.lab.test`는 처음에 없다. 자바가 1초마다 조회하고, 3초째에 레코드를 만든다.
+
+> **예측.** RFC대로라면 리졸버는 "없다"를 min(3600, 30) = 30초 기억한다. 자바가 `new.lab.test`를 처음 찾는 것은 몇 초째일까? ① 3 ~ 4초 ② 10초 안팎 ③ 30초 안팎 ④ 45초 동안 못 찾는다.
+
+```bash
+bash docs/notes/dns/lab/lab.sh neg
+```
+
+<details>
+<summary>답 펼치기</summary>
+
+```text
+[08:51:58] 권한 서버 영역 바뀜: … new=172.29.53.12 …      ← 3초째에 만들었다
+08:51:55   0.0s  UnknownHostException (4 ms)
+08:52:06  11.0s  UnknownHostException (2 ms)
+08:52:17  22.0s  UnknownHostException (1 ms)
+08:52:28  33.0s  UnknownHostException (1 ms)
+08:52:39  44.0s  UnknownHostException (1 ms)
+--- 리졸버가 받은 질의 수: new.lab.test
+  5 A NXDOMAIN
+  5 AAAA NXDOMAIN
+--- 권한 서버가 받은 질의 (시각 · 종류 · 결과)
+  08:51:55.435 AAAA new.lab.test. NXDOMAIN
+  08:51:55.435 A new.lab.test. NXDOMAIN
+--- 끝난 뒤 리졸버에 dig
+;; ->>HEADER<<- opcode: QUERY, status: NXDOMAIN, id: 3267
+lab.test.		1755	IN	SOA	ns.lab.test. admin.lab.test.
+    88 60 60 3600 30
+```
+
+(`(0 ms)` 줄은 뺐고 dig의 긴 줄은 접었다. 1회차. 세 번 모두 45초 동안 못 찾았다.) 답은 ④다. 30초가 아니었다.
+
+- **JVM은 10초마다** 다시 물었다(0 · 11 · 22 · 33 · 44초의 조회만 1ms 이상, 3회차는 32 · 43초). 사이의 조회는 JVM의 실패 캐시에서 0ms로 실패했다.
+- **리졸버는 한 번도 권한 서버에 다시 묻지 않았다.** 0초의 NXDOMAIN을 끝까지 들고 있었다. 끝난 뒤 dig의 SOA TTL이 **1755**다. 남은 시간이 29분이라는 뜻이다. 일련번호도 레코드를 만들기 전의 88이다.
+- 왜 1800인가. 권한 서버(CoreDNS `file`)가 음성 응답의 SOA를 **SOA 자신의 TTL 3600 그대로** 실었다(2-2의 dig에도 3600이었다). RFC 2308대로라면 min(3600, 30) = 30을 실었어야 한다. 리졸버(CoreDNS `cache`)는 받은 TTL을 지키되 "없음"의 상한 1800초에서 잘랐다([cache 플러그인 문서](https://coredns.io/plugins/cache/)).
+
+SOA 레코드 자신의 TTL을 바꿔 세 번씩 더 했다.
+
+```bash
+bash docs/notes/dns/lab/lab.sh neg 30
+bash docs/notes/dns/lab/lab.sh neg 5
+```
+
+| SOA의 TTL · MINIMUM | 자바가 처음 찾은 때 | 무엇이 붙잡았나 | 세 번 |
+| --- | --- | --- | --- |
+| 3600 · 30 | 45초 동안 못 찾음 | 리졸버(1800초로 잘림) | 3/3 |
+| 30 · 30 | 33.0초 | 리졸버 30초 → 그 뒤 JVM의 다음 10초 틱 | 3/3 |
+| 5 · 30 | 11.0초 | JVM 실패 캐시 10초 | 3/3 |
+
+교훈 셋.
+
+- 없는 이름은 **물어본 순간부터** 캐시된다. 배포 스크립트 · 헬스 체크 · 사람이 dig로 "아직 없네" 하고 확인한 것도 리졸버에 "없다"를 심는다. 이름은 **먼저** 만들고 그다음에 부른다.
+- 얼마 동안 안 보일지는 dig 한 번으로 안다. NXDOMAIN 응답의 AUTHORITY에 있는 SOA 줄의 TTL이 남은 시간이다. 리졸버에 물으면 그 리졸버의 남은 시간이 나온다.
+- RFC의 min(SOA TTL, MINIMUM)을 믿고 MINIMUM만 짧게 두면, 이 무대처럼 권한 서버 · 리졸버 구현에 따라 훨씬 오래 남을 수 있다. 권한 서버가 실어 보내는 SOA TTL을 직접 dig로 본다.
+
+</details>
+
+---
+
+## 5. search와 ndots — 한 번 물었는데 여덟 번 간다
+
+쿠버네티스 파드의 `/etc/resolv.conf`는 이런 모양이다([쿠버네티스 문서 "DNS for Services and Pods"](https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/)의 예).
+
+```text
+nameserver 10.32.0.10
+search <namespace>.svc.cluster.local svc.cluster.local cluster.local
+options ndots:5
+```
+
+- **search**: 이름 뒤에 차례로 붙여 볼 꼬리 목록이다. 그래서 같은 네임스페이스의 서비스를 `orders`처럼 짧게 부를 수 있다.
+- **ndots**: 이름에 점이 이 수보다 **적으면** search 꼬리를 먼저 붙여 본다. 기본은 1이고 최대 15다([resolv.conf(5)](https://man7.org/linux/man-pages/man5/resolv.conf.5.html)).
+
+`api.example.test`의 점은 2개다. 5보다 적다. 이 무대에서 같은 모양을 Docker의 `--dns-search` · `--dns-opt`로 만든다. 꼬리는 `shop.svc.lab.test svc.lab.test lab.test`다.
+
+> **예측.** `ndots:5`에서 `api.example.test`를 한 번 조회하면 리졸버에 질의가 몇 번 갈까? `getent ahosts`(glibc로 조회하는 명령)와 자바가 같을까? 끝에 점을 붙인 `api.example.test.`이면? `ndots:1`이면?
+
+```bash
+bash docs/notes/dns/lab/lab.sh search api.example.test 5
+bash docs/notes/dns/lab/lab.sh search api.example.test 5 java
+bash docs/notes/dns/lab/lab.sh search api.example.test. 5 java
+bash docs/notes/dns/lab/lab.sh search api.example.test 1
+bash docs/notes/dns/lab/lab.sh search db 5
+```
+
+<details>
+<summary>답 펼치기</summary>
+
+리졸버가 받은 질의다(`search api.example.test 5 java`의 1회차, 시각은 뺐다).
+
+```text
+A    api.example.test.shop.svc.lab.test.  NXDOMAIN
+AAAA api.example.test.shop.svc.lab.test.  NXDOMAIN
+A    api.example.test.svc.lab.test.       NXDOMAIN
+AAAA api.example.test.svc.lab.test.       NXDOMAIN
+A    api.example.test.lab.test.           NXDOMAIN
+AAAA api.example.test.lab.test.           NXDOMAIN
+A    api.example.test.                    NOERROR
+AAAA api.example.test.                    NOERROR
+```
+
+| 조회 | 리졸버 질의 (세 번 모두) | 그중 헛걸음(NXDOMAIN) |
+| --- | --- | --- |
+| 자바 `api.example.test` · `ndots:5` | **8** (A 4 · AAAA 4) | 6 |
+| 자바 + `-Djava.net.preferIPv4Stack=true` | 4 (A만) | 3 |
+| 자바 `api.example.test.` (끝 점) | 2 | 0 |
+| `getent ahosts api.example.test` · `ndots:5` | 4 (A만) | 3 |
+| `getent ahosts api.example.test.` | 1 | 0 |
+| `getent ahosts api.example.test` · `ndots:1` | 1 | 0 |
+| `getent ahosts db` · `ndots:5` (짧은 이름) | 3 (`db.lab.test`에서 찾음) | 2 |
+
+- 점이 2개라 5보다 적으니 꼬리 셋을 먼저 다 붙여 보고, 셋 다 NXDOMAIN이 난 뒤에야 원래 이름을 물었다. 자바는 꼬리마다 A와 AAAA를 같이 물어 **8번**이다.
+- `getent ahosts`는 A만 물어 4번이었다. `preferIPv4Stack=true`로 IPv6를 끄자 자바도 4번이 됐다(`getent`가 AAAA를 거른 이유는 확인하지 않았다).
+- **끝에 점**을 찍은 이름(FQDN, fully qualified domain name)은 꼬리를 붙이지 않는다. 8번이 2번이 됐다.
+- 짧은 이름 `db`는 꼬리 덕분에 찾지만 앞 꼬리 둘이 헛걸음이다. 쿠버네티스에서 서비스를 짧게 부르게 해 주는 것이 search다.
+
+이 무대의 헛걸음은 같은 기계 안이라 1ms 안쪽이었다(자바 조회 전체 4 ~ 8ms). 실제 클러스터에서는 질의마다 왕복이 붙고 DNS 서버의 부하가 몇 배가 된다. 줄이는 법은 바깥 이름에 **끝 점**을 찍기(TLS · `Host` 헤더가 끝 점을 어떻게 다루는지는 확인하지 않았다), 파드 `dnsConfig.options`로 `ndots` 낮추기, 연결을 다시 써서 조회 자체를 줄이기다.
+
+</details>
+
+---
+
+## 6. 로컬에선 되는데 — /etc/hosts와 컨테이너
+
+**/etc/hosts가 먼저 이긴다.** glibc는 `/etc/nsswitch.conf`의 `hosts:` 줄 순서대로 찾는다. 이 이미지는 `files dns`다. `files`가 `/etc/hosts`다.
+
+> **예측.** `--add-host db.lab.test:172.29.53.99`로 띄운 컨테이너에서 자바가 `db.lab.test`를 조회한다. DNS에는 `.10`이 있다. 자바는 무엇을 찍을까? 리졸버는 이 이름의 질문을 받을까?
+
+```bash
+bash docs/notes/dns/lab/lab.sh hosts
+```
+
+<details>
+<summary>답 펼치기</summary>
+
+```text
+--- /etc/nsswitch.conf
+hosts:          files dns
+--- /etc/hosts의 db.lab.test 줄
+172.29.53.99	db.lab.test
+--- getent hosts db.lab.test
+172.29.53.99    db.lab.test
+--- 자바
+08:40:12   0.0s  172.29.53.99         (4 ms)
+--- 리졸버가 받은 db.lab.test 질의 (시각 · 종류 · 이름 · 결과)
+  08:40:12.212 AAAA db.lab.test. NOERROR
+```
+
+(세 번 모두 같았다.) `getent`도 자바도 DNS의 `.10`이 아니라 `/etc/hosts`의 **`.99`**를 돌려줬다. DNS의 레코드를 아무리 바꿔도 이 컨테이너는 `.99`로 간다.
+
+예상과 다른 것: 리졸버가 **AAAA 질의를 한 번** 받았다. `/etc/hosts`에 IPv4 줄만 있어 glibc가 IPv6 답을 찾으러 DNS까지 간 것으로 보인다(DNS에 AAAA가 있었다면 무엇이 나왔을지는 재지 않았다).
+
+`/etc/hosts`가 끼어드는 자리는 내 맥의 `/etc/hosts`, `docker run --add-host` · Compose `extra_hosts`, 쿠버네티스 `hostAliases`다. "이 서버만 옛 곳"이면 먼저 본다. 맥의 `/etc/hosts`는 컨테이너에 물려주지 않는다(Docker 문서).
+
+</details>
+
+나머지 "로컬에선 되는데"는 이름의 문제가 아니라 **주소가 가리키는 곳**의 문제다. [기초 10 2절](../basics/10-container.md#2-컨테이너-안의-localhost)이 쟀다.
+
+- 컨테이너 안의 `localhost`는 그 컨테이너 자신이다. `hosts` 시나리오 끝에서도 맥의 `127.0.0.1:18425`에 `localhost`로는 연결 실패, `host.docker.internal`로는 연결됐다.
+- 이 OrbStack에서 `host.docker.internal`은 `/etc/hosts`에 없고 DNS 쪽에서 `0.250.250.254`가 왔다. 다른 Docker에서는 다를 수 있다.
+
+**IPv6가 먼저 나오면** (원리만, 재지 않았다). A와 AAAA가 둘 다 있으면 `getAllByName`이 주소 여럿을 돌려주고 `getByName`은 첫 주소를 준다. [JDK 문서](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/doc-files/net-properties.html)상 기본(`java.net.preferIPv6Addresses=false`)은 IPv4를 앞에 둔다. `true`면 IPv6를, `system`이면 OS가 준 순서를 쓴다. `java.net.preferIPv4Stack=true`는 IPv6를 아예 쓰지 않는다. "IPv6로 붙으려다 실패"는 이 순서와 그 기계의 IPv6 경로를 함께 본다.
+
+---
+
+## 7. 다 했다면
+
+### 7-1. "DNS를 바꿨는데 아직 옛 곳으로 간다" — 확인 순서
+
+바깥에서 안으로 층마다 하나씩 본다(이 무대의 명령, 실제에서는 서버 주소만 바꾼다).
+
+| 순서 | 무엇을 | 명령 | 보는 곳 |
+| --- | --- | --- | --- |
+| 1 | 권한 서버가 새 값을 내나 | `dig @127.0.0.1 -p 18420 db.lab.test` | ANSWER의 IP, `flags`의 `aa` |
+| 2 | 리졸버가 아직 옛 값인가 | `dig @127.0.0.1 -p 18421 db.lab.test` | ANSWER의 IP와 남은 TTL |
+| 3 | 앱이 도는 곳에서 무엇이 나오나 | `docker exec <앱> getent ahosts db.lab.test` | `/etc/hosts` 줄이 이기지 않았나 |
+| 4 | JVM은 무엇을 쥐고 있나 | 앱 로그 · 코드의 `networkaddress.cache.ttl` | 기본 30초. `-D`로 건 것은 무효 |
+| 5 | 연결은 어디에 붙어 있나 | 서버 쪽 접속 목록(예: MySQL `SHOW PROCESSLIST`) · `ss -tn` | 옛 서버에 남은 연결, 풀의 `maxLifetime` |
+
+2에서 옛 값이면 남은 TTL만큼 기다리는 수밖에 없다(그래서 미리 TTL을 줄여 둔다). 4까지 새 값인데 5가 옛 곳이면 연결 문제다(3절).
+
+### 7-2. 할 수 있다
+
+- [ ] **노트를 닫고** `-Dnetworkaddress.cache.ttl=5`가 듣지 않는 이유를 말하고, 듣는 방법 둘을 `lab.sh ttl`로 확인해 B가 12초째에 나오는 것을 본다(1-1).
+- [ ] `lab.sh ttl 30 --security-ttl=0`의 결과로 "JVM 캐시를 꺼도 31초"인 이유를 리졸버 · TTL로 설명하고, dig로 리졸버의 남은 TTL을 찍어 보인다(2).
+- [ ] `lab.sh pool http`와 `pool keep`의 차이를 "연결 풀이 무엇을 열쇠로 연결을 찾나"로 설명하고, `DbPool`이 B로 옮기는 세 계기를 말한다(3).
+- [ ] `dig @127.0.0.1 -p 18421 nope.lab.test` 한 번으로 SOA TTL을 읽고, 그 이름을 만든 뒤에도 얼마 동안 안 보일지 말한다(4).
+- [ ] `ndots:5`에서 `api.example.test` 조회 한 번이 리졸버에 몇 번 가는지 계산하고, `lab.sh search`로 맞혀 본다. 줄이는 방법 둘을 말한다(5).
+
+### 7-3. PR · 운영 리뷰에서 물어볼 것
+
+| 보이는 것 | 물어볼 것 |
+| --- | --- |
+| 배포 설정의 `-Dnetworkaddress.cache.ttl=…` | 무시된다. `Security.setProperty` · `java.security` · `-Dsun.net.inetaddr.ttl` 중 무엇으로?(1-1) |
+| 장애 조치 대비가 "JVM TTL을 줄였다"뿐이다 | 풀의 연결은 옛 IP에 남는다. 깨질 때 · `maxLifetime` 때만 옮긴다. 타임아웃은?(3) |
+| HikariCP `maxLifetime`을 아주 길게 둔다 | 살아 있는 옛 서버(블루그린의 파랑)에 그만큼 붙어 있는다(3-2) |
+| "레코드 바꿨으니 바로 파랑을 끈다" | 리졸버 TTL + JVM 캐시 + 연결 수명을 기다렸나?(3-2) |
+| 레코드를 만들기 전에 헬스 체크 · 모니터링이 먼저 조회한다 | 리졸버가 "없음"을 SOA의 TTL만큼 기억한다. 얼마인가?(4) |
+| 쿠버네티스에서 점이 4개 이하인 바깥 이름을 자주 부른다 | 조회마다 search 수 × 2번이 더 간다. 끝 점 · `ndots`를 볼까?(5) |
+| `--add-host` · `extra_hosts` · `hostAliases` | DNS를 바꿔도 이 줄이 이긴다. 누가 언제 지우나?(6) |
+
+### 7-4. 핵심 정리 (복습용)
+
+1. JVM은 이름을 **30초**(보안 관리자가 없을 때의 OpenJDK 21 기본) 기억하고, 레코드의 TTL은 읽지 않는다. 레코드를 바꾼 지 21초 뒤에야 새 IP를 봤다(3/3).
+2. `networkaddress.cache.ttl`은 **보안 속성**이다. `-D`로 주면 오류 없이 무시된다. `Security.setProperty` · `java.security` · `-Dsun.net.inetaddr.ttl`이 듣는다.
+3. 리졸버는 **바꾸기 전** 레코드의 TTL만큼 옛 답을 들고 있다. JVM 캐시를 꺼도 레코드 TTL 30초면 31초째에 바뀌었다.
+4. 맺은 연결은 이름을 다시 묻지 않는다. DB 풀 흉내는 40초 내내 옛 서버에 남았고 깨지거나 수명이 다 될 때만 옮겼다. JDK `HttpClient`는 연결을 IP로 찾아서 따라왔다.
+5. 없는 이름도 캐시된다(JVM 10초, 리졸버는 SOA로 — 이 무대는 1800초). `ndots:5`면 바깥 이름 한 번 조회가 질의 8번이다. `/etc/hosts`는 DNS보다 먼저 이긴다.
+
+### 7-5. 지금은 건너뛰어도 되는 것
+
+| 지금은 건너뛰어도 되는 것 | 언제 볼까 |
+| --- | --- |
+| DNSSEC (답에 서명해 위조를 막는 것) | 리졸버 설정에서 검증 실패(`SERVFAIL`)가 보일 때 |
+| DoH · DoT (DNS를 HTTPS · TLS로 감싸 보내기) | 브라우저 · OS가 네트워크에서 정한 DNS를 거치지 않는다는 말이 나올 때 |
+| Anycast · GeoDNS (같은 이름이 묻는 곳 · 위치마다 다른 답) | CDN · 글로벌 서비스에서 "나만 다른 서버로 간다"는 말이 나올 때 |
+| 서비스 디스커버리 (Consul · Eureka 등) | 서버 목록을 DNS가 아니라 레지스트리로 받을 때 |
+| 쿠버네티스 NodeLocal DNSCache | 클러스터의 DNS 질의가 많아 CoreDNS가 바빠질 때 |
+| conntrack의 UDP 경합 (A · AAAA를 동시에 보낼 때 하나가 버려지는 일) | 쿠버네티스에서 이름 조회가 가끔 5초(glibc 기본 timeout)씩 늦을 때 |
+| 리졸버의 미리 가져오기(prefetch) · 옛 답 내주기(serve-stale) | 리졸버를 직접 운영하거나 CoreDNS 설정을 고칠 때 |
+| `/etc/gai.conf` (glibc가 주소를 고르는 순서) | IPv4 · IPv6 순서가 기계마다 다를 때 |
+| `InetAddressResolverProvider` (JDK 18+, 자바에서 이름 풀이를 갈아 끼우기) | 테스트에서 DNS를 흉내 내거나 자체 리졸버를 넣고 싶을 때 |
+
+### 이 노트가 확인하지 못한 것
+
+- **다른 권한 서버 · 리졸버의 음성 캐시.** 4절의 1800초는 CoreDNS `file` + `cache` 조합의 값이다. 클라우드 DNS · VPC 리졸버 · systemd-resolved 등은 재지 않았고, CoreDNS `file`이 RFC 2308과 다르게 실은 이유도 소스로 보지 않았다.
+- **진짜 HikariCP · JDBC 드라이버.** `DbPool`은 흉내다. 읽기 전용이 된 옛 원본에 남은 연결의 실패 모양, 드라이버 자체의 DNS 처리(여러 호스트 · 장애 조치 플러그인)는 재지 않았다.
+- **다른 HTTP 클라이언트.** 연결 풀 열쇠는 JDK `HttpClient`만 소스로 확인했다(Apache HttpClient · OkHttp · Reactor Netty는 보지 않았다).
+- **stale을 여러 스레드가 부를 때**, **첫 조회 뒤의 `Security.setProperty`**, **IPv6가 먼저 나오는 장면** — 소스 · 문서까지만 봤다.
+- **8초 · AAAA 한 번 · getent의 A만** — runbook "단서"의 세 실측은 원인을 확인하지 않았다.
+- **실제 쿠버네티스 · 다른 Docker.** 5절은 Docker 옵션으로 같은 `resolv.conf`를 만든 것이고, OrbStack에서만 쟀다.
+
+### 더 보기
+
+- [runbook.md](runbook.md) — 무대 올리기 · 명령 · 회차별 원본 출력
+- 실험 무대: [`lab/lab.sh`](lab/lab.sh) · [`Lookup.java`](lab/Lookup.java) · [`HttpPool.java`](lab/HttpPool.java) · [`DbPool.java`](lab/DbPool.java) · [`Corefile.auth`](lab/Corefile.auth) · [`Corefile.res`](lab/Corefile.res)
+- 관련: [기초 13 5-2절](../basics/13-scale.md#5-2-원본이-죽으면--장애-조치와-잃는-쓰기) — 장애 조치 · [복제 지연 노트](../replication/concept.md) — 승격 뒤의 읽기 · [배포 생명주기 노트 4절](../deploy/concept.md#4-sigterm-뒤에-오는-요청--lb-흉내와-드레인-지연) — 끄기 전에 기다리는 시간
+- 같은 줄기의 다른 네트워크 노트(패킷 직접 보기 · TLS · HTTP/2와 HTTP/3)는 따로 준비 중이다
+
+**이전 / 다음** (줄기 순서)
+
+- 이전(부모로 돌아가기): [외부 호출과 장애 전파 5절](../resilience/concept.md#5-연결은-비싸다--keep-alive--tls--time_wait) — 연결을 다시 쓰는 이유
+- 다음: [측정을 믿을 수 있나](../latency/concept.md) — 줄기의 다음 기본 노트
