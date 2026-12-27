@@ -41,31 +41,31 @@
 
 ## 2. IP 주소와 포트
 
-- **IP 주소** = 컴퓨터(정확히는 네트워크 카드)의 주소. `203.0.113.10` 같은 숫자 4개(IPv4).
-- **포트** = 그 컴퓨터 안에서 **어느 프로그램**인지 고르는 번호(0~65535). 건물 주소와 호수 같은 관계다.
+- **IP 주소** = 컴퓨터(정확히는 네트워크 카드)의 주소. `203.0.113.10` 같은 숫자 4개(IPv4. 주소는 32비트 = 4바이트다 — [RFC 791 2.3절](https://www.rfc-editor.org/rfc/rfc791#section-2.3)).
+- **포트** = 그 컴퓨터 안에서 **어느 프로그램**인지 고르는 번호(0~65535, 16비트 — [RFC 9293 3.1절](https://www.rfc-editor.org/rfc/rfc9293#section-3.1)). 건물 주소와 호수 같은 관계다.
 
-| 주소                          | 뜻                                                |
-| ----------------------------- | ------------------------------------------------- |
-| `127.0.0.1` · `localhost`     | 나 자신. 네트워크 카드를 안 거치고 OS 안에서 돈다 |
-| `0.0.0.0` (서버가 bind 할 때) | "이 컴퓨터의 모든 주소로 오는 연결을 받겠다"      |
+| 주소                          | 뜻                                                                                                             |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `127.0.0.1` · `localhost`     | 나 자신. 네트워크 카드를 안 거치고 OS 안에서 돈다([man 7 ip](https://man7.org/linux/man-pages/man7/ip.7.html)) |
+| `0.0.0.0` (서버가 bind 할 때) | "이 컴퓨터의 모든 주소로 오는 연결을 받겠다"                                                                   |
 
 자주 보는 포트:
 
-| 포트     | 누가                     | 이 레포에서                                                    |
-| -------- | ------------------------ | -------------------------------------------------------------- |
-| 80 · 443 | HTTP · HTTPS             | nginx 실습                                                     |
-| 8080     | Tomcat(Spring Boot) 기본 | 평소 앱. 실습용 프로필은 8081 · 8082 · 8083                    |
-| 3306     | MySQL                    | Docker 로 띄운 MySQL 은 **호스트 3307 · 3308** → 컨테이너 3306 |
-| 5432     | PostgreSQL               | 호스트 5433 → 컨테이너 5432                                    |
-| 6379     | Redis                    | 호스트 6380 → 컨테이너 6379                                    |
+| 포트     | 누가                                                                                                                                                                    | 이 레포에서                                                    |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| 80 · 443 | HTTP · HTTPS ([RFC 9110 4.2절](https://www.rfc-editor.org/rfc/rfc9110#section-4.2))                                                                                     | nginx 실습                                                     |
+| 8080     | Tomcat(Spring Boot) 기본 ([`server.port`](https://docs.spring.io/spring-boot/3.5/appendix/application-properties/index.html#application-properties.server.server.port)) | 평소 앱. 실습용 프로필은 8081 · 8082 · 8083                    |
+| 3306     | MySQL ([MySQL 8.0 6.2.4절](https://dev.mysql.com/doc/refman/8.0/en/connecting.html))                                                                                    | Docker 로 띄운 MySQL 은 **호스트 3307 · 3308** → 컨테이너 3306 |
+| 5432     | PostgreSQL ([`port`](https://www.postgresql.org/docs/16/runtime-config-connection.html#GUC-PORT))                                                                       | 호스트 5433 → 컨테이너 5432                                    |
+| 6379     | Redis ([RESP 문서](https://redis.io/docs/latest/develop/reference/protocol-spec/#network-layer))                                                                        | 호스트 6380 → 컨테이너 6379                                    |
 
-`docker-compose.yml`의 `ports: ["3308:3306"]`은 "내 맥의 3308번으로 오면 컨테이너의 3306번으로 넘겨라"라는 뜻이다. 포트를 바꿔 둔 이유는 다른 프로젝트의 DB와 충돌하지 않게 하려는 것이다.
+`docker-compose.yml`의 `ports: ["3308:3306"]`은 "내 맥의 3308번으로 오면 컨테이너의 3306번으로 넘겨라"라는 뜻이다([Compose 파일 `ports` 짧은 문법](https://docs.docker.com/reference/compose-file/workload-spec/): `호스트:컨테이너`). 포트를 바꿔 둔 이유는 다른 프로젝트의 DB와 충돌하지 않게 하려는 것이다.
 
 ---
 
 ## 3. 소켓 — 연결의 양 끝
 
-**소켓**은 프로그램이 네트워크 연결을 다루는 손잡이다. OS 입장에서는 파일 디스크립터 하나다([02. 운영체제 8절](02-os.md#8-파일-디스크립터--열린-것마다-붙는-번호)).
+**소켓**은 프로그램이 네트워크 연결을 다루는 손잡이다. OS 입장에서는 파일 디스크립터 하나다([man 2 socket](https://man7.org/linux/man-pages/man2/socket.2.html) · [02. 운영체제 8절](02-os.md#8-파일-디스크립터--열린-것마다-붙는-번호)).
 
 서버에는 소켓이 두 종류 있다.
 
@@ -77,7 +77,7 @@
   └─ ...
 ```
 
-연결 하나는 **(내 IP, 내 포트, 상대 IP, 상대 포트)** 네 값으로 구분된다. 클라이언트 쪽 포트는 OS가 아무 빈 번호나 골라 준다(임시 포트, 아래 실측의 63374).
+연결 하나는 **(내 IP, 내 포트, 상대 IP, 상대 포트)** 네 값으로 구분된다([RFC 9293 3.4.1절](https://www.rfc-editor.org/rfc/rfc9293#section-3.4.1)). 클라이언트 쪽 포트는 OS가 아무 빈 번호나 골라 준다(임시 포트, 아래 실측의 63374. `connect` 때 빈 포트에 자동으로 묶인다 — [man 7 ip](https://man7.org/linux/man-pages/man7/ip.7.html)).
 
 **직접 해 보기** — 파이썬 내장 웹 서버를 8099번에 띄우고 본다(아무 빈 포트나 된다).
 
@@ -107,14 +107,14 @@ PID 71673인 파이썬이 fd 3번으로 8099번을 `LISTEN`(연결 대기) 중�
 ### 4-1. TCP가 해 주는 것
 
 네트워크는 원래 믿을 수 없다. 데이터 조각(패킷)이 사라지기도, 순서가 바뀌기도, 두 번 오기도 한다.
-**TCP**는 그 위에서 "보낸 순서대로, 빠짐없이, 한 번씩" 도착하게 해 준다(번호 붙이기, 받았다는 확인, 안 오면 다시 보내기).
+**TCP**는 그 위에서 "보낸 순서대로, 빠짐없이, 한 번씩" 도착하게 해 준다(번호 붙이기, 받았다는 확인, 안 오면 다시 보내기 — [RFC 9293 2.2절](https://www.rfc-editor.org/rfc/rfc9293#section-2.2)).
 HTTP · MySQL · PostgreSQL · Redis 프로토콜이 전부 TCP 위에서 돈다.
 
-(**UDP**는 그런 보장 없이 그냥 던진다. 빠르고 단순하다. DNS 조회, 동영상 · 게임, HTTP/3가 쓴다.)
+(**UDP**는 그런 보장 없이 그냥 던진다([RFC 768](https://www.rfc-editor.org/rfc/rfc768)). 빠르고 단순하다. DNS 조회([RFC 1035 4.2.1절](https://www.rfc-editor.org/rfc/rfc1035#section-4.2.1)), 동영상 · 게임, HTTP/3([RFC 9114](https://www.rfc-editor.org/rfc/rfc9114))가 쓴다.)
 
 ### 4-2. 연결 맺기 — 3-way handshake
 
-TCP는 데이터를 보내기 전에 먼저 **연결**을 맺는다.
+TCP는 데이터를 보내기 전에 먼저 **연결**을 맺는다([RFC 9293 3.5절](https://www.rfc-editor.org/rfc/rfc9293#section-3.5)).
 
 ```text
 클라이언트                          서버 (LISTEN 중)
@@ -128,14 +128,14 @@ TCP는 데이터를 보내기 전에 먼저 **연결**을 맺는다.
 **왕복 한 번(1 RTT)이 그냥 사라진다.** HTTPS면 암호화 협상(TLS)으로 왕복이 한두 번 더 든다.
 그래서 매번 새로 연결하지 않고 **연결을 재사용**한다.
 
-- HTTP keep-alive: 한 연결로 요청 여러 개 (차례로. 동시에 싣는 HTTP/2, UDP 위의 HTTP/3 → [HTTP/2 · HTTP/3 노트](../http2/concept.md))
+- HTTP keep-alive([RFC 9112 9.3절](https://www.rfc-editor.org/rfc/rfc9112#section-9.3)): 한 연결로 요청 여러 개 (차례로. 동시에 싣는 HTTP/2, UDP 위의 HTTP/3 → [HTTP/2 · HTTP/3 노트](../http2/concept.md))
 - DB **커넥션 풀**(HikariCP): DB 연결을 미리 열어 두고 빌려 쓴다 → [05. 데이터베이스 7절](05-database.md#7-커넥션과-커넥션-풀)
 
 → HTTPS의 왕복(TLS 1.2는 2번, 1.3은 1번)을 직접 세고, 인증서가 거절되는 장면을 보는 곳: [TLS 노트](../tls/concept.md)
 
 ### 4-3. 연결 끊기와 TIME_WAIT
 
-끊을 때는 양쪽이 각각 "나 그만 보낼게(FIN)"를 주고받는다. **먼저 끊은 쪽**은 잠깐(macOS 기본 약 30초, Linux 60초) `TIME_WAIT` 상태로 남는다. 늦게 도착한 패킷이 새 연결에 섞이지 않게 하려는 것이다.
+끊을 때는 양쪽이 각각 "나 그만 보낼게(FIN)"를 주고받는다. **먼저 끊은 쪽**은 잠깐(macOS 기본 약 30초 = [MSL 15초](https://github.com/apple-oss-distributions/xnu/blob/xnu-11215.81.4/bsd/netinet/tcp_timer.h#L175)의 두 배, Linux 60초 — [`TCP_TIMEWAIT_LEN`](https://github.com/torvalds/linux/blob/v6.12/include/net/tcp.h#L126)) `TIME_WAIT` 상태로 남는다([RFC 9293 3.6.1절](https://www.rfc-editor.org/rfc/rfc9293#section-3.6.1)). 늦게 도착한 패킷이 새 연결에 섞이지 않게 하려는 것이다.
 
 ```bash
 curl -s -o /dev/null http://127.0.0.1:8099/index.html
@@ -152,7 +152,7 @@ tcp4       0      0  127.0.0.1.8099         127.0.0.1.63374        TIME_WAIT
 ```
 
 파이썬 서버(HTTP/1.0)가 응답 후 먼저 끊었으니 서버 쪽 연결이 `TIME_WAIT`로 남았다. 상대(curl)의 임시 포트가 63374였다.
-요청마다 연결을 새로 맺고 끊으면 `TIME_WAIT`가 수만 개 쌓여 포트가 바닥나는 일도 생긴다. 이것도 연결을 재사용하는 이유다.
+요청마다 연결을 새로 맺고 끊으면 `TIME_WAIT`가 수만 개 쌓여 포트가 바닥나는 일도 생긴다(Linux 기본 임시 포트는 32768 ~ 60999 — [커널 문서 `ip_local_port_range`](https://docs.kernel.org/networking/ip-sysctl.html)). 이것도 연결을 재사용하는 이유다.
 
 더 깊이: [패킷 직접 보기 1 · 3절](../packets/concept.md#1-먼저-찍어-보기--요청-하나는-패킷-몇-개인가) — 맺기 세 줄과 끊기(FIN · RST)를 `tcpdump`로 직접 찍고, 예외 글자와 짝짓는다.
 
@@ -161,7 +161,7 @@ tcp4       0      0  127.0.0.1.8099         127.0.0.1.63374        TIME_WAIT
 ## 5. 백로그 — 서버가 아직 못 받은 연결
 
 3-way handshake는 **커널**이 처리한다. 애플리케이션(Tomcat)은 다 맺어진 연결을 나중에 `accept()`로 꺼내 갈 뿐이다.
-그 사이 연결이 기다리는 커널의 대기열이 **백로그(backlog)** 다.
+그 사이 연결이 기다리는 커널의 대기열이 **백로그(backlog)** 다([man 2 listen](https://man7.org/linux/man-pages/man2/listen.2.html) NOTES).
 
 ```text
 클라이언트들 ── SYN ──▶ [커널] handshake 완료 ──▶ 백로그 [연결][연결][연결]
@@ -169,10 +169,10 @@ tcp4       0      0  127.0.0.1.8099         127.0.0.1.63374        TIME_WAIT
                                                  Tomcat 이 accept() 로 꺼냄
 ```
 
-- 백로그 크기는 서버가 `listen()` 할 때 정한다. Tomcat은 `server.tomcat.accept-count`(기본 100). OS 상한도 있다(macOS `kern.ipc.somaxconn` 기본 128).
+- 백로그 크기는 서버가 `listen()` 할 때 정한다. Tomcat은 [`server.tomcat.accept-count`](https://docs.spring.io/spring-boot/3.5/appendix/application-properties/index.html#application-properties.server.server.tomcat.accept-count)(기본 100). OS 상한도 있다(macOS `kern.ipc.somaxconn` 기본 128 — [XNU 소스](https://github.com/apple-oss-distributions/xnu/blob/xnu-11215.81.4/bsd/kern/uipc_socket.c#L262)).
 - 백로그가 꽉 차면 커널은 새 SYN을 **무시한다**. 클라이언트는 응답이 없으니 SYN을 다시 보내며 기다리다 결국 타임아웃이 난다.
 
-**연결 거부 vs 타임아웃** — 둘은 원인이 다르다.
+**연결 거부 vs 타임아웃** — 둘은 원인이 다르다([man 2 connect](https://man7.org/linux/man-pages/man2/connect.2.html#ERRORS)의 `ECONNREFUSED` · `ETIMEDOUT`).
 
 | 증상                          | 뜻                                                                   |
 | ----------------------------- | -------------------------------------------------------------------- |
@@ -198,7 +198,7 @@ Couldn't connect to server
 
 ### 6-1. 그냥 텍스트다
 
-HTTP/1.1은 사람이 읽을 수 있는 텍스트 형식이다. `curl -v`로 실제로 오가는 내용을 본다.
+HTTP/1.1은 사람이 읽을 수 있는 텍스트 형식이다([RFC 9112 2.1절](https://www.rfc-editor.org/rfc/rfc9112#section-2.1)). `curl -v`로 실제로 오가는 내용을 본다.
 
 ```bash
 curl -v http://127.0.0.1:8099/index.html
@@ -248,10 +248,12 @@ Spring의 `@GetMapping`, `@RequestHeader`, `@RequestBody`, `ResponseEntity`는 �
 | `DELETE` | 삭제          | O     | 이미 지워졌을 뿐                |
 | `POST`   | 만들기 · 처리 | **X** | **주문이 두 번 들어갈 수 있다** |
 
-**멱등(idempotent)** = 여러 번 해도 한 번 한 것과 결과가 같다. 네트워크는 실패하면 재시도하는 게 기본인데, 응답만 유실된 경우 재시도하면 같은 요청이 두 번 처리된다.
-`POST /orders`를 안전하게 재시도하려면 "이 요청 ID는 이미 처리했다"를 서버가 기억해야 한다(멱등 키). 트랜잭션 노트의 Redis 락 · 중복 방지와 이어진다.
+**멱등(idempotent)** = 여러 번 해도 한 번 한 것과 결과가 같다([RFC 9110 9.2.2절](https://www.rfc-editor.org/rfc/rfc9110#section-9.2.2)). 네트워크는 실패하면 재시도하는 게 기본인데, 응답만 유실된 경우 재시도하면 같은 요청이 두 번 처리된다.
+`POST /orders`를 안전하게 재시도하려면 "이 요청 ID는 이미 처리했다"를 서버가 기억해야 한다(멱등 키. 헤더 이름을 정하는 [IETF 초안 `Idempotency-Key`](https://datatracker.ietf.org/doc/draft-ietf-httpapi-idempotency-key-header/)도 있다). 트랜잭션 노트의 Redis 락 · 중복 방지와 이어진다.
 
 ### 6-3. 상태 코드
+
+첫 자리가 응답의 종류를 정한다([RFC 9110 15절](https://www.rfc-editor.org/rfc/rfc9110#section-15)).
 
 | 코드 | 뜻                  | 자주 보는 것                                                                       |
 | ---- | ------------------- | ---------------------------------------------------------------------------------- |
@@ -260,7 +262,7 @@ Spring의 `@GetMapping`, `@RequestHeader`, `@RequestBody`, `ResponseEntity`는 �
 | 4xx  | **클라이언트** 잘못 | 400 잘못된 요청, 401 로그인 필요, 403 권한 없음, 404 없음, 409 충돌, 429 너무 많이 |
 | 5xx  | **서버** 잘못       | 500 서버 예외, 502 Bad Gateway, 503 과부하 · 점검, 504 Gateway Timeout             |
 
-502와 504는 **프록시(nginx 등)가 말하는 것**이다. 502는 "내 뒤의 서버(Tomcat)에 연결이 안 되거나(죽었거나 재시작 중) 이상한 응답을 받았다", 504는 "뒤의 서버가 제때 대답을 안 했다"는 뜻이다. 배포 중에 502가 잠깐 튀는 건 앞의 경우다. nginx 로그에 504가 쌓이면 Tomcat 쪽이 느린 것이다.
+502와 504는 **프록시(nginx 등)가 말하는 것**이다([RFC 9110 15.6.3절](https://www.rfc-editor.org/rfc/rfc9110#section-15.6.3) · [15.6.5절](https://www.rfc-editor.org/rfc/rfc9110#section-15.6.5)). 502는 "내 뒤의 서버(Tomcat)에 연결이 안 되거나(죽었거나 재시작 중) 이상한 응답을 받았다", 504는 "뒤의 서버가 제때 대답을 안 했다"는 뜻이다. 배포 중에 502가 잠깐 튀는 건 앞의 경우다. nginx 로그에 504가 쌓이면 Tomcat 쪽이 느린 것이다.
 
 ---
 
@@ -272,11 +274,11 @@ Spring의 `@GetMapping`, `@RequestHeader`, `@RequestBody`, `ResponseEntity`는 �
                                       ──▶ Tomcat 3
 ```
 
-**리버스 프록시**는 클라이언트 대신 요청을 받아 뒤의 서버로 넘기는 서버다. 하는 일:
+**리버스 프록시**는 클라이언트 대신 요청을 받아 뒤의 서버로 넘기는 서버다([RFC 9110 3.7절](https://www.rfc-editor.org/rfc/rfc9110#section-3.7)의 gateway). 하는 일:
 
-- **분산**: 여러 Tomcat에 나눠 보냄(로드 밸런싱)
+- **분산**: 여러 Tomcat에 나눠 보냄([로드 밸런싱](https://nginx.org/en/docs/http/load_balancing.html))
 - **HTTPS 처리**: 암호화는 nginx가 풀고 뒤로는 평문
-- **느린 클라이언트 막아 주기**: 느린 휴대폰이 요청을 천천히 보내도 nginx가 다 받아 둔 뒤 Tomcat에 한 번에 넘긴다. Tomcat 워커가 느린 클라이언트를 기다리느라 묶이지 않는다.
+- **느린 클라이언트 막아 주기**: 느린 휴대폰이 요청을 천천히 보내도 nginx가 다 받아 둔 뒤 Tomcat에 한 번에 넘긴다([`proxy_request_buffering`](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_request_buffering), 기본 on). Tomcat 워커가 느린 클라이언트를 기다리느라 묶이지 않는다.
 - 정적 파일, 압축, 접속 제한
 
 실측은 [스레드 모델 6절](../thread-model/concept.md#6-nginx--tomcat-앞에-세우는-이유).
@@ -285,15 +287,15 @@ Spring의 `@GetMapping`, `@RequestHeader`, `@RequestBody`, `ResponseEntity`는 �
 
 ## 8. 타임아웃 — 언제까지 기다릴 건가
 
-네트워크 너머의 상대는 언제든 느려지거나 사라질 수 있다. **타임아웃이 없으면 스레드는 영원히 기다린다.** 그 스레드가 쥔 DB 커넥션 · 락도 영원히 안 풀린다.
+네트워크 너머의 상대는 언제든 느려지거나 사라질 수 있다. **타임아웃이 없으면 스레드는 영원히 기다린다**(JDK [`Socket.setSoTimeout`](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/Socket.html#setSoTimeout(int)): 0은 무한). 그 스레드가 쥔 DB 커넥션 · 락도 영원히 안 풀린다.
 
-| 타임아웃                | 무엇을 기다리나                         | 예                                                    |
-| ----------------------- | --------------------------------------- | ----------------------------------------------------- |
-| connect timeout         | TCP 연결이 맺어지기까지                 | 상대 서버가 죽었을 때 빨리 포기                       |
-| read(socket) timeout    | 연결 후 응답 바이트가 오기까지          | 외부 API가 30초째 대답이 없을 때                      |
-| 커넥션 풀 대기 timeout  | 풀에서 빈 커넥션이 나기까지             | HikariCP `connection-timeout` (기본 30초)             |
-| DB 락 대기 timeout      | 다른 트랜잭션이 잡은 행 락이 풀리기까지 | MySQL `innodb_lock_wait_timeout` (기본 50초)          |
-| 트랜잭션 · 쿼리 timeout | 쿼리 · 트랜잭션 전체                    | `@Transactional(timeout = 5)`, JDBC `setQueryTimeout` |
+| 타임아웃                | 무엇을 기다리나                         | 예                                                                                                                                             |
+| ----------------------- | --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| connect timeout         | TCP 연결이 맺어지기까지                 | 상대 서버가 죽었을 때 빨리 포기                                                                                                                |
+| read(socket) timeout    | 연결 후 응답 바이트가 오기까지          | 외부 API가 30초째 대답이 없을 때                                                                                                               |
+| 커넥션 풀 대기 timeout  | 풀에서 빈 커넥션이 나기까지             | HikariCP `connection-timeout` ([기본 30초](https://github.com/brettwooldridge/HikariCP/blob/HikariCP-6.3.3/README.md))                         |
+| DB 락 대기 timeout      | 다른 트랜잭션이 잡은 행 락이 풀리기까지 | MySQL `innodb_lock_wait_timeout` ([기본 50초](https://dev.mysql.com/doc/refman/8.0/en/innodb-parameters.html#sysvar_innodb_lock_wait_timeout)) |
+| 트랜잭션 · 쿼리 timeout | 쿼리 · 트랜잭션 전체                    | `@Transactional(timeout = 5)`, JDBC `setQueryTimeout`                                                                                          |
 
 **직접 해 보기** — curl로 단계별 시간을 잰다.
 
@@ -307,10 +309,10 @@ curl -s -o /dev/null http://127.0.0.1:8099/index.html \
 dns=0.000178 connect=0.000420 first-byte=0.001087 total=0.001188
 ```
 
-같은 기계라 연결 0.4ms, 첫 바이트 1.1ms다. 다른 대륙의 서버라면 `connect`만 150ms가 넘는다.
+같은 기계라 연결 0.4ms, 첫 바이트 1.1ms다. 다른 대륙의 서버라면 `connect`만 150ms 안팎이다(미국 ↔ 유럽 왕복 150ms — [Norvig의 시간표](https://norvig.com/21-days.html#answers)).
 "API가 느리다"고 할 때 이렇게 나눠 보면 연결이 느린지(네트워크) 첫 바이트가 느린지(상대 서버의 처리) 구분된다.
 
-기본값을 믿지 말 것: 많은 HTTP 클라이언트의 기본 read timeout은 **무한대**다. 외부 호출에는 항상 타임아웃을 건다. 그리고 외부 호출을 **DB 트랜잭션 안에서 하지 않는다**(커넥션을 쥔 채 기다리게 된다) → [트랜잭션 노트](../transactions/concept.md).
+기본값을 믿지 말 것: 많은 HTTP 클라이언트의 기본 read timeout은 **무한대**다(JDK [`HttpRequest.Builder.timeout`](https://docs.oracle.com/en/java/javase/21/docs/api/java.net.http/java/net/http/HttpRequest.Builder.html#timeout(java.time.Duration)) · [`URLConnection.getReadTimeout`](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/URLConnection.html#getReadTimeout())). 외부 호출에는 항상 타임아웃을 건다. 그리고 외부 호출을 **DB 트랜잭션 안에서 하지 않는다**(커넥션을 쥔 채 기다리게 된다) → [트랜잭션 노트](../transactions/concept.md).
 
 더 깊이: [외부 호출과 장애 전파 노트](../resilience/concept.md) — 클라이언트별 기본 타임아웃 실측, "read timeout"이 실제로 재는 것, 재시도 · 서킷 브레이커 · 벌크헤드까지 실험으로 확인한다.
 
