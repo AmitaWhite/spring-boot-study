@@ -262,7 +262,7 @@ Spring의 `@GetMapping`, `@RequestHeader`, `@RequestBody`, `ResponseEntity`는 �
 | 4xx  | **클라이언트** 잘못 | 400 잘못된 요청, 401 로그인 필요, 403 권한 없음, 404 없음, 409 충돌, 429 너무 많이 |
 | 5xx  | **서버** 잘못       | 500 서버 예외, 502 Bad Gateway, 503 과부하 · 점검, 504 Gateway Timeout             |
 
-502와 504는 **프록시(nginx 등)가 말하는 것**이다([RFC 9110 15.6.3절](https://www.rfc-editor.org/rfc/rfc9110#section-15.6.3) · [15.6.5절](https://www.rfc-editor.org/rfc/rfc9110#section-15.6.5)). 502는 "내 뒤의 서버(Tomcat)에 연결이 안 되거나(죽었거나 재시작 중) 이상한 응답을 받았다", 504는 "뒤의 서버가 제때 대답을 안 했다"는 뜻이다. 배포 중에 502가 잠깐 튀는 건 앞의 경우다. nginx 로그에 504가 쌓이면 Tomcat 쪽이 느린 것이다.
+502와 504는 **프록시(nginx 등)가 말하는 것**이다([RFC 9110 15.6.3절](https://www.rfc-editor.org/rfc/rfc9110#section-15.6.3) · [15.6.5절](https://www.rfc-editor.org/rfc/rfc9110#section-15.6.5)). 502는 "내 뒤의 서버(Tomcat)가 연결을 거부했거나(죽었거나 재시작 중) 이상한 응답을 받았다", 504는 "뒤의 서버가 제때 대답을 안 했다"는 뜻이다(nginx는 연결 시도가 시간 안에 안 끝나도 504다 — [nginx 1.31.11 `ngx_http_upstream.c`](https://github.com/nginx/nginx/blob/release-1.31.11/src/http/ngx_http_upstream.c#L4658-L4689)). 배포 중에 502가 잠깐 튀는 건 앞의 경우다. nginx 로그에 504가 쌓이면 Tomcat 쪽이 느린 것이다.
 
 ---
 
@@ -291,7 +291,7 @@ Spring의 `@GetMapping`, `@RequestHeader`, `@RequestBody`, `ResponseEntity`는 �
 
 | 타임아웃                | 무엇을 기다리나                         | 예                                                                                                                                             |
 | ----------------------- | --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| connect timeout         | TCP 연결이 맺어지기까지                 | 상대 서버가 죽었을 때 빨리 포기                                                                                                                |
+| connect timeout         | TCP 연결이 맺어지기까지                 | 상대 기계가 응답하지 않을 때(꺼짐 · 방화벽) 빨리 포기                                                                                          |
 | read(socket) timeout    | 연결 후 응답 바이트가 오기까지          | 외부 API가 30초째 대답이 없을 때                                                                                                               |
 | 커넥션 풀 대기 timeout  | 풀에서 빈 커넥션이 나기까지             | HikariCP `connection-timeout` ([기본 30초](https://github.com/brettwooldridge/HikariCP/blob/HikariCP-6.3.3/README.md))                         |
 | DB 락 대기 timeout      | 다른 트랜잭션이 잡은 행 락이 풀리기까지 | MySQL `innodb_lock_wait_timeout` ([기본 50초](https://dev.mysql.com/doc/refman/8.0/en/innodb-parameters.html#sysvar_innodb_lock_wait_timeout)) |
@@ -312,7 +312,7 @@ dns=0.000178 connect=0.000420 first-byte=0.001087 total=0.001188
 같은 기계라 연결 0.4ms, 첫 바이트 1.1ms다. 다른 대륙의 서버라면 `connect`만 150ms 안팎이다(미국 ↔ 유럽 왕복 150ms — [Norvig의 시간표](https://norvig.com/21-days.html#answers)).
 "API가 느리다"고 할 때 이렇게 나눠 보면 연결이 느린지(네트워크) 첫 바이트가 느린지(상대 서버의 처리) 구분된다.
 
-기본값을 믿지 말 것: 많은 HTTP 클라이언트의 기본 read timeout은 **무한대**다(JDK [`HttpRequest.Builder.timeout`](https://docs.oracle.com/en/java/javase/21/docs/api/java.net.http/java/net/http/HttpRequest.Builder.html#timeout(java.time.Duration)) · [`URLConnection.getReadTimeout`](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/URLConnection.html#getReadTimeout())). 외부 호출에는 항상 타임아웃을 건다. 그리고 외부 호출을 **DB 트랜잭션 안에서 하지 않는다**(커넥션을 쥔 채 기다리게 된다) → [트랜잭션 노트](../transactions/concept.md).
+기본값을 믿지 말 것: 많은 HTTP 클라이언트는 기본으로 **끝없이** 기다린다. JDK `HttpClient`는 요청 타임아웃을 따로 걸지 않으면 없고([`HttpRequest.Builder.timeout`](https://docs.oracle.com/en/java/javase/21/docs/api/java.net.http/java/net/http/HttpRequest.Builder.html#timeout(java.time.Duration))), `URLConnection`의 read timeout 기본 0은 무한대라는 뜻이다([`URLConnection.getReadTimeout`](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/URLConnection.html#getReadTimeout())). 외부 호출에는 항상 타임아웃을 건다. 그리고 외부 호출을 **DB 트랜잭션 안에서 하지 않는다**(커넥션을 쥔 채 기다리게 된다) → [트랜잭션 노트](../transactions/concept.md).
 
 더 깊이: [외부 호출과 장애 전파 노트](../resilience/concept.md) — 클라이언트별 기본 타임아웃 실측, "read timeout"이 실제로 재는 것, 재시도 · 서킷 브레이커 · 벌크헤드까지 실험으로 확인한다.
 
