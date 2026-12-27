@@ -519,7 +519,7 @@ docker exec pkt-lab-cli curl -s -o /dev/null \
 
 connect가 왕복 하나(SYN), ttfb가 왕복 하나(요청 → 응답)를 더 쌓았다. 패킷 없이도 "맺기가 느린가, 응답이 느린가"를 가른다.
 
-HTTPS면 TLS 핸드셰이크가 왕복을 더한다([외부 호출 5절](../resilience/concept.md#5-연결은-비싸다--keep-alive--tls--time_wait), 자세히는 TLS/HTTPS 노트(준비 중)).
+HTTPS면 TLS 핸드셰이크가 왕복을 더한다([외부 호출 5절](../resilience/concept.md#5-연결은-비싸다--keep-alive--tls--time_wait), 자세히는 [TLS/HTTPS 노트](../tls/concept.md)).
 
 ### 5-2. 손실 — 평균과 꼬리 중 어디가 변할까
 
@@ -744,7 +744,7 @@ timeout 3600 tcpdump -i eth0 -nn -G 600 -W 6 \
 | `iptables`의 DROP과 REJECT | 방화벽이 timeout을 만드나 refused를 만드나 가를 때 |
 | netem을 받는 쪽 들어오는 길에 걸기(ifb) | 5절의 "tcpdump보다 앞에서 버린다"를 피해 실제와 같게 뜰 때 |
 | Toxiproxy(Testcontainers) · 카오스 도구 | 지연 · 끊김을 커널 권한 없이 테스트 코드에서 만들 때 |
-| TLS 핸드셰이크를 패킷으로 | TLS/HTTPS 노트(준비 중)에서 |
+| TLS 핸드셰이크를 패킷으로 | [TLS/HTTPS 노트](../tls/concept.md)를 본 뒤에 |
 
 ### 이 노트가 확인하지 못한 것
 
