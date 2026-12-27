@@ -126,7 +126,7 @@
 죽은 서버를 빼는 방법은 둘이다.
 
 - **수동**(passive): 실제 요청이 실패해 본 뒤 뺀다. 3-2의 nginx다. 오픈소스 nginx에는 능동 방식이 없다(상용판 모듈, [문서](https://nginx.org/en/docs/http/ngx_http_upstream_hc_module.html)).
-- **능동**(active): 헬스 주소를 주기적으로 묻고 연달아 실패하면 뺀다. 클라우드 LB([ALB 헬스 체크](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/target-group-health-checks.html)) · 쿠버네티스다([배포 생명주기 4절](../deploy/concept.md#4-sigterm-뒤에-오는-요청--lb-흉내와-드레인-지연)의 readiness, [쿠버네티스 프로브 문서](https://kubernetes.io/docs/concepts/configuration/liveness-readiness-startup-probes/)). 헬스 주소가 DB까지 보면 DB가 잠깐 느릴 때 모든 서버가 한꺼번에 빠진다(쿠버네티스 readiness. AWS ALB는 모두 실패하면 거꾸로 모두에 보낸다).
+- **능동**(active): 헬스 주소를 주기적으로 묻고 연달아 실패하면 뺀다. 클라우드 LB([ALB 헬스 체크](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/target-group-health-checks.html)) · 쿠버네티스다([배포 생명주기 4절](../deploy/concept.md#4-sigterm-뒤에-오는-요청--lb-흉내와-드레인-지연)의 readiness, [쿠버네티스 프로브 문서](https://kubernetes.io/docs/concepts/configuration/liveness-readiness-startup-probes/)). 헬스 주소가 DB까지 보면 DB가 잠깐 느릴 때 모든 서버가 한꺼번에 빠진다(쿠버네티스 readiness가 그렇다. AWS ALB는 모두 실패하면 거꾸로 모두에 보낸다).
 
 같은 사용자를 늘 같은 서버로 보내는 **고정 세션**(sticky session)도 로드밸런서가 한다([ALB 고정 세션 문서](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/sticky-sessions.html#sticky-sessions)).
 
@@ -363,7 +363,7 @@ Kafka에서 이 여섯이 어떻게 보이는지는 이어질 Kafka 노트에서
 | --- | --- | --- |
 | **비동기** (MySQL 기본) | 아무것도 | "커밋됐다"고 답한 것이 어느 레플리카에도 안 갔을 수 있다 |
 | **반동기** (semi-synchronous) | 레플리카 **하나 이상**이 받아 relay log에 적고 flush했다는 답. **적용**은 안 기다린다 | 받은 레플리카가 있다. 단, 답이 늦으면 원본은 **비동기로 돌아가** 계속 커밋한다 |
-| **동기** | 모든 레플리카의 커밋. MySQL 기본 복제엔 없다([그룹 복제](https://dev.mysql.com/doc/refman/8.0/en/group-replication-configuring-consistency-guarantees.html)도 기본값 `EVENTUAL`은 과반이 순서에 합의하면 커밋하고 적용은 안 기다린다. 클라우드 DB의 대기 서버 복제가 이 자리다, 5-2) | 잃지 않는다. 대신 가장 느린 레플리카를 기다린다 |
+| **동기** | 모든 레플리카의 커밋. MySQL 기본 복제엔 없다([그룹 복제](https://dev.mysql.com/doc/refman/8.0/en/group-replication-configuring-consistency-guarantees.html)도 8.0 기본값 `EVENTUAL`([8.0.46 소스](https://github.com/mysql/mysql-server/blob/mysql-8.0.46/sql/sys_vars.cc#L7350-L7358), 8.4는 `BEFORE_ON_PRIMARY_FAILOVER`)은 과반이 순서에 합의하면 커밋하고 적용은 안 기다린다. RDS 다중 AZ 인스턴스의 대기 서버 복제가 이 자리다, 5-2) | 잃지 않는다. 대신 가장 느린 레플리카를 기다린다 |
 
 비동기에서는 원본의 커밋과 레플리카에 보이는 때 사이에 늘 틈이 있다. 이것이 **복제 지연**이다(5-3에서 넣자마자 보면 빈 표가 보이기도 한다). 이 틈이 만드는 버그가 [복제 지연 노트](../replication/concept.md)이고, 반동기가 틈을 못 메우는 이유는 [그 노트 9절](../replication/concept.md#9-세미-동기-복제는-해결책인가)에 있다.
 
