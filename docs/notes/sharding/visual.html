@@ -1,0 +1,1062 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>샤딩 — 한 DB에 안 들어갈 때</title>
+<link rel="stylesheet" href="../../visual-kit/kit.css">
+<style>
+  /* 이 페이지 고유: 앱 → 샤드 상자 그림 (SVG, viewBox 폭 320 — 폰 그림 칸에 거의 1:1, 글자 12px, SPEC 8-2) */
+  .sh-defs { position: absolute; width: 0; height: 0; overflow: hidden; }
+  .sh-svg { display: block; width: 100%; height: auto; }
+  .sh-svg text { font-size: 12px; fill: var(--text); }
+  .sh-svg .sh-b { font-weight: 700; }
+  .sh-svg .sh-m { fill: var(--muted); }
+  .sh-svg .sh-mono { font-family: var(--mono); }
+  .sh-svg .sh-on { fill: var(--on-accent); font-weight: 700; }
+  .sh-svg .sh-oktx { fill: var(--ok); font-weight: 700; }
+  .sh-svg .sh-badtx { fill: var(--bad); font-weight: 700; }
+  .sh-svg .sh-waittx { fill: var(--wait); font-weight: 700; }
+  .sh-svg .sh-c1tx { fill: var(--c1); font-weight: 700; }
+  .sh-svg .sh-c2tx { fill: var(--c2); font-weight: 700; }
+  .sh-svg .sh-big { font-size: 15px; font-weight: 700; }
+  .sh-box { fill: var(--surface); stroke: var(--line); stroke-width: 1.5; }
+  .sh-box.hol { fill: none; stroke: var(--quiet); stroke-dasharray: 3 2; }   /* 점선 빈 상자 = 아무것도 차지하지 않음 (SPEC 7-1) */
+  .sh-box.hot { stroke: var(--bad); }
+  .sh-box.dead { stroke: var(--bad); stroke-dasharray: 3 2; }
+  .sh-ln { fill: none; }
+  .sh-ln.c1 { stroke: var(--c1); }
+  .sh-ln.ok { stroke: var(--ok); }
+  .sh-ln.bad { stroke: var(--bad); }
+  .sh-ln.dash { stroke: var(--quiet); stroke-dasharray: 4 3; }               /* 선의 점선 = 끝까지 가지 않은 길 (SPEC 7-1) */
+  .sh-xm { fill: none; stroke: var(--bad); stroke-width: 2.5; stroke-linecap: round; }
+  .sh-tl { fill: var(--surface-2); }
+  .sh-ghost { opacity: .35; }                                              /* 옅음 = 가져오지 않은 것 · 지난 것 */
+  .sh-skip { fill: none; stroke: var(--quiet); stroke-width: 1.5; stroke-dasharray: 3 2; }   /* 점선 빈 칸 = 건너뜀 */
+  .sh-hatch { fill: url(#shHatch); stroke: var(--wait); stroke-width: 1.5; }  /* 빗금 = 자리를 쥔 채 기다림 */
+  .sh-hbg { fill: var(--surface); }
+  .sh-hl { stroke: var(--wait); stroke-width: 2; }
+</style>
+</head>
+<body>
+<svg class="sh-defs" aria-hidden="true"><defs><pattern id="shHatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" class="sh-hbg"/><line x1="0" y1="0" x2="0" y2="6" class="sh-hl"/></pattern></defs></svg>
+<main>
+
+<header class="cover">
+  <h1>샤딩 —<br>한 DB에 안 들어갈 때</h1>
+  <p class="lede">복제는 <b>같은</b> 데이터를 여러 서버에 두고, 샤딩은 <b>다른</b> 데이터를 여러 서버에 나눠 둬요. 나누는 순간 한 대일 때 DB가 해 주던 일 — 정렬 · 페이징 · 유니크 · 집계 · 트랜잭션 · id — 을 앱이 떠안아요. <b>앱 하나 → 샤드 둘 그림 하나</b> 위에서 "무엇이 깨지나"를 따라가요.</p>
+  <nav class="chips" data-auto></nav>
+  <p class="readtime" data-readtime></p>
+  <p class="small muted" id="envNote"></p>
+  <p class="small muted"><b>기본 노트</b>예요. 데이터 정합성 줄기에서 <a href="../replication/visual.html">복제 지연</a> 다음이에요. 먼저 보면 좋은 것: <a href="../basics/13-scale.md#6-나누기--분할--파티셔닝--샤딩">기초 13 6절 — 나누기</a> · <a href="../paging/visual.html">페이징 visual</a> · <a href="../dual-write/visual.html">두 번 쓰기 visual</a></p>
+</header>
+
+<!-- ═════════════ 무대 ═════════════ -->
+<h2 id="stage" data-short="그림 읽기"><span class="step">먼저</span>앱 하나, 샤드 둘 — 최근 주문 20개</h2>
+<p><b>샤드</b>(shard)는 데이터를 나눠 담은 서버 하나예요. 주문 20만 행을 사용자 번호의 홀짝(<code>user_id % 2</code>)으로 MySQL 두 대에 나눴어요. 이 실험은 <b>앱이 샤드를 골라요</b>(앱 샤딩). 미들웨어를 써도 같은 일이 뒤에서 일어나요.</p>
+<p>이 글의 그림은 모두 아래 모양이에요. 위 상자가 앱, 아래 상자들이 샤드예요. 아래로 가는 파란 화살표가 쿼리, 위로 오는 초록 화살표가 돌려받은 행이에요. 장마다 샤드 안에 든 것과 화살표만 바꿔요.</p>
+<figure>
+  <div id="mapSvg"></div>
+  <figcaption><span class="tag real">실측</span> 샤드 0에 99,715행, 샤드 1에 100,285행이에요. 두 샤드 모두 <code>(created_at, id)</code> 인덱스가 있어요.</figcaption>
+</figure>
+<figure>
+  <div id="keySvg"></div>
+  <figcaption><span class="tag fig">그림</span> 이 페이지의 기호예요. 모양의 뜻은 다른 노트의 그림과 같아요. 여기서 공은 행(또는 Redis 키) 하나, 칸은 파티션 · 슬롯처럼 행이 사는 자리예요.</figcaption>
+</figure>
+<h3><span class="step">질문</span></h3>
+<p>전체에서 "최근 주문 20개"를 맞게 뽑으려면, 앱이 샤드마다 몇 개를 가져와야 할까요?</p>
+<div class="choices" id="p1">
+  <button data-v="10">10개씩 — 합쳐 20개</button>
+  <button data-v="20">20개씩</button>
+  <button data-v="all">전부</button>
+</div>
+<p class="readout" id="p1n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b1">▶ 결과 보기</button></p>
+<div class="reveal" id="r1">
+  <div class="kicker">주문 20만 행, user_id % 2 <span class="tag real">실측 · 3회 같음</span></div>
+  <div class="big">정답 <span class="ok">20/20</span>은 샤드마다 20개일 때만</div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>샤드마다 몇 개를 가져오나</h3>
+<figure>
+  <div class="seg" id="s1">
+    <button data-v="s0" aria-pressed="true">샤드 0에만 20</button>
+    <button data-v="s10">샤드마다 10</button>
+    <button data-v="s20">샤드마다 20</button>
+  </div>
+  <div id="v1"></div>
+  <p class="readout" id="v1n"></p>
+  <figcaption><span class="tag real">실측</span> 정답 20개 중 14개가 샤드 0, 6개가 샤드 1에 있었어요(두 샤드를 앱에서 전부 정렬해 얻은 정답). 맞힌 개수도 실측이에요. <span class="tag fig">그림</span> 공은 샤드마다 가장 최근 20행이에요. 진한 파랑이 정답에 드는 행, 회색이 아닌 행, 옅은 공은 가져오지 않은 행이에요.</figcaption>
+</figure>
+<p>정답이 반반 있다는 보장이 없어요. 이번엔 <span class="mark">14 : 6으로 기울어</span> 10개씩은 16/20이었어요. 한 샤드에 20개가 다 몰려 있을 수도 있으니 <b>샤드마다 20개</b>를 가져와 앱에서 다시 정렬하고 20개를 잘라요. 앱이 받는 행은 샤드 수 × 20이에요. 샤드 16개면 320행을 받아 20행을 써요.</p>
+<p>이렇게 모든 샤드에 같은 질문을 보내고 앱이 합치는 꼴을 <b>scatter-gather</b>(흩어 묻고 모으기)라고 해요. 이 글의 나머지는 대부분 이 꼴의 비용과 함정이에요.</p>
+<p class="small muted">실무에서는 — 샤드 코드의 테스트가 샤드 하나로 돌면 이 장의 버그가 그대로 통과해요. "샤드 둘 이상에서 도나요?"를 물어요. <a href="concept.md#1-먼저-찍어-보기">노트 1절</a> · <a href="runbook.md#1-먼저-찍어-보기">런북 1절</a></p>
+
+<!-- ═════════════ 1장 ═════════════ -->
+<h2 id="partition" data-short="파티셔닝"><span class="step">1장</span>샤딩 전에, 한 서버 안에서 나누면?</h2>
+<p>샤딩은 되돌리기 어려워요. 한 번 나누면 앞 장 같은 합치기가 모든 목록 · 검색 · 집계 코드에 들어가요. 그래서 먼저 <b>파티셔닝</b>(partitioning)을 봐요. MySQL이 표 하나를 조각(파티션) 여럿으로 나눠 저장하는 거예요. <span class="mark">파티셔닝은 한 서버 안, 샤딩은 여러 서버</span>예요. 앱은 표 하나로 보고, 조인 · 트랜잭션도 그대로예요.</p>
+<p>샤드 0 한 대에 <code>orders_p</code>를 만들었어요. <code>created_at</code>으로 2026년 1 ~ 12월을 한 달씩, 그 뒤는 <code>pmax</code>에 둬요. 달마다 5만 행, 60만 행이에요.</p>
+<h3><span class="step">질문</span></h3>
+<p><code>WHERE YEAR(created_at) = 2026 AND MONTH(created_at) = 3</code>은 파티션 몇 개를 읽을까요?</p>
+<div class="choices" id="p2">
+  <button data-v="one">3월 하나</button>
+  <button data-v="all">13개 전부</button>
+</div>
+<p class="readout" id="p2n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b2">▶ 결과 보기</button></p>
+<div class="reveal" id="r2">
+  <div class="kicker">EXPLAIN의 partitions 칸 <span class="tag real">실측</span></div>
+  <div class="big">파티션 <span class="bad">13개</span> 전부</div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>조건마다 읽는 파티션</h3>
+<figure>
+  <div class="seg" id="s2">
+    <button data-v="m3" aria-pressed="true">3월 범위</button>
+    <button data-v="m345">3/15 ~ 5/10</button>
+    <button data-v="fn">YEAR · MONTH</button>
+    <button data-v="u42">user_id = 42</button>
+  </div>
+  <div id="v2"></div>
+  <p class="readout" id="v2n"></p>
+  <figcaption><span class="tag real">실측</span> 런북 2절의 <code>EXPLAIN</code> <code>partitions</code> 칸 그대로예요. 진한 칸이 읽은 파티션, 점선 빈 칸이 건너뛴 파티션이에요. 이 장에서 샤드 1은 쉬어요.</figcaption>
+</figure>
+<p><b>파티션 프루닝</b>(partition pruning, 볼 필요 없는 파티션 빼기)은 조건에 파티션 키가 <b>맨몸으로</b> 있어야 해요. <code>YEAR(created_at)</code>처럼 함수로 감싸면 어느 달인지 몰라요. 범위를 <code>created_at &gt;= … AND &lt; …</code>로 쓰면 그 달 하나만 읽어요. <code>user_id</code>로 찾는 쿼리는 파티션마다 인덱스를 한 번씩 타요(13번).</p>
+<p>규칙도 하나 생겨요. PK가 <code>(id)</code>뿐이면 이 표를 <b>만들 수 없었어요.</b> 유니크 키(PK 포함)마다 파티션 키 칸이 들어 있어야 해요. MySQL이 파티션마다 따로 유니크를 검사하거든요.</p>
+<pre class="err">1503 A PRIMARY KEY must include all columns in the table's partitioning function (prefixed columns are not considered).</pre>
+<p><code>PRIMARY KEY (id, created_at)</code>로 바꾸자 만들어졌어요. 그 대신 <code>id</code>만의 유니크는 잃어요. 5장의 "샤드마다 유니크"와 같은 문제가 서버 하나 안에서 먼저 보여요.</p>
+<p>파티셔닝이 잘 푸는 일은 <b>"날짜로 잘라 오래된 것을 버리는 표"</b>예요. 한 달 치 5만 행을 지울 때 서버가 센 지운 행이에요.</p>
+<figure>
+  <div id="delBars"></div>
+  <figcaption><span class="tag real">실측 · 세 번 돌려 9쌍</span> <code>Innodb_rows_deleted</code>가 는 양이에요. 시간은 <code>DELETE</code> 205 ~ 539ms, <code>DROP PARTITION</code> 23.0 ~ 178.4ms였고 9쌍 모두 <code>DROP</code>이 빨랐어요.</figcaption>
+</figure>
+<p><code>DELETE</code>는 행마다 인덱스에서 지우고 되돌리기 기록(undo)을 남겨요. <code>DROP PARTITION</code>은 파티션 파일을 통째로 버려요. 큰 <code>DELETE</code>가 만드는 긴 트랜잭션 · 복제 지연도 만들지 않아요.</p>
+<p class="small muted">실무에서는 — 월별 파티션 표를 보면 "다음 달 파티션은 누가 미리 만드나요?"를 물어요. <code>pmax</code> 없이 맞는 파티션이 없는 행을 넣으면 <code>INSERT</code>가 1526 오류로 실패해요. "표가 커서 샤딩하자"는 말에는 "무엇이 막혔나요? 인덱스 · 기능별 분리 · 캐시 · 레플리카 · 파티셔닝은 해 봤나요?"를 먼저 물어요. <a href="concept.md#2-샤딩-전에--정말-필요한가">노트 2절</a> · <a href="runbook.md#2-샤딩-전에--정말-필요한가">런북 2절</a></p>
+
+<!-- ═════════════ 2장 ═════════════ -->
+<h2 id="key" data-short="샤드 키"><span class="step">2장</span>무엇으로 나눌까요 — 새 주문은 어디로 가나</h2>
+<p><b>샤드 키</b>(shard key)는 "이 행은 어느 샤드에 있나"를 정하는 칸이에요. 나누는 법은 범위(7월 1일 전은 샤드 0) · 해시(<code>hash(user_id) % 2</code>) · 목록(한국은 샤드 0) · 디렉터리(조회 표를 따로 둠)가 있어요. 키를 고르는 질문은 셋이에요. ① 대부분의 쿼리에 그 칸이 있나? ② 값마다 데이터 양이 비슷한가? ③ 행이 사는 동안 값이 안 바뀌나?</p>
+<p>주문을 <code>created_at</code> 범위로 나눴어요. 7월 1일 전은 샤드 0, 뒤는 샤드 1이에요. 저장된 양은 샤드 0이 더 많아요. 여기에 기존 주문 뒤의 시각으로 새 주문 1만 건을 넣어요.</p>
+<h3><span class="step">질문</span></h3>
+<p>새 주문 1만 건 중 샤드 0이 받는 건수는요?</p>
+<div class="choices" id="p3">
+  <button data-v="half">5,000건쯤 — 반반</button>
+  <button data-v="share">6,500건쯤 — 저장된 몫만큼</button>
+  <button data-v="zero">0건</button>
+</div>
+<p class="readout" id="p3n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b3">▶ 결과 보기</button></p>
+<div class="reveal" id="r3">
+  <div class="kicker">샤드별 Innodb_rows_inserted 차이 <span class="tag real">실측</span></div>
+  <div class="big">샤드 0 <span class="bad">0</span> : 샤드 1 10,000</div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>새 주문 1만 건이 가는 곳</h3>
+<figure>
+  <div class="seg" id="s3">
+    <button data-v="range" aria-pressed="true">created_at 범위</button>
+    <button data-v="mod">user_id % 2</button>
+    <button data-v="hot">사용자 42가 20%</button>
+  </div>
+  <div id="v3"></div>
+  <p class="readout" id="v3n"></p>
+  <figcaption><span class="tag real">실측</span> 새 주문 건수는 서버가 센 <code>Innodb_rows_inserted</code> 차이예요. <span class="tag calc">계산</span> "저장된 행"(130,319 · 69,681)은 기존 20만 행을 같은 경계로 나눠 셌어요.</figcaption>
+</figure>
+<p><span class="mark">범위 키는 새 쓰기를 전부 마지막 샤드에 줘요.</span> 이것이 <b>뜨거운 샤드</b>(hot shard)예요. 늘어나기만 하는 값(날짜 · 자동 증가 id)을 범위로 나누면 늘 생겨요. 해시는 4,966 : 5,034로 고르게 나눠요.</p>
+<p>그런데 <b>뜨거운 키</b>(hot key)는 해시로도 못 풀어요. 사용자 42의 주문은 전부 한 샤드에 가요. 같은 데이터를 <code>% 16</code>으로 나눠도 가장 큰 샤드가 2,495건(25%)을 받았어요(고르면 6.25%). 키 하나는 쪼갤 수 없으니 샤드 키를 <code>(user_id, 주문 월)</code>처럼 더 잘게 하거나 그 사용자만 따로 둬요(디렉터리).</p>
+<h3><span class="step">장면</span>키에 없는 칸으로 찾으면</h3>
+<p>"주문 번호로 주문 찾기"는 <code>order_no</code>로 찾아요. 샤드 키(<code>user_id</code>)가 아니라서 어느 샤드인지 몰라요. 모든 샤드에 물어야 해요. 논리 샤드(같은 서버 안의 스키마) N개를 서버 둘에 번갈아 두고 300번 찾았어요.</p>
+<figure>
+  <div class="seg" id="s3b">
+    <button data-v="0" aria-pressed="true">N = 2</button>
+    <button data-v="1">4</button>
+    <button data-v="2">8</button>
+    <button data-v="3">16</button>
+  </div>
+  <div id="v3b"></div>
+  <p class="readout" id="v3bn"></p>
+  <figcaption><span class="tag real">실측 · 한 번당 중앙값</span> 부하 평균 6 ~ 7에서 세 번 돌려 N=16의 동시 묻기는 N=2의 1.8 ~ 2.4배였어요. 부하가 클 때는 6.2배까지 벌어졌지만 모양은 여섯 번 모두 같았어요. <span class="tag fig">그림</span> user_id로 찾을 때 어느 샤드인지는 그림이에요.</figcaption>
+</figure>
+<p>키로 찾으면 N과 상관없이 쿼리 1개예요. 키에 없는 칸이면 <b>쿼리가 N개</b>예요. 동시에 물어도 조금 늘어요. 가장 늦은 샤드를 기다려야 해서예요. 요청 하나가 연결 N개를 잡으니 커넥션 수도 늘어요(MySQL <code>max_connections</code> 기본 151). 그래서 자주 쓰는 다른 칸은 <b>조회 표</b>(<code>order_no → user_id</code>)를 따로 둬요.</p>
+<p class="small muted">실무에서는 — <code>AbstractRoutingDataSource</code>가 <code>ThreadLocal</code>의 샤드 키로 커넥션을 고르는 코드를 보면 "<code>@Transactional</code> 안에서 키를 바꾸지 않나요? <code>finally</code>에서 지우나요?"를 물어요. 트랜잭션은 시작할 때 커넥션을 잡아서, 중간에 키를 바꿔도 첫 샤드로 가요. <a href="concept.md#3-샤드-키-고르기">노트 3절</a> · <a href="runbook.md#3-샤드-키-고르기">런북 3절</a></p>
+
+<!-- ═════════════ 3장 ═════════════ -->
+<h2 id="reshard" data-short="다시 나누기"><span class="step">3장</span>서버를 하나 더 붙이면, 얼마나 옮길까요?</h2>
+<p>서버를 하나 더 붙이면 행이 "사는 곳"이 바뀌어요. 바뀐 행은 실제로 복사해야 해요. 지금은 <code>user_id % 2</code>로 샤드 둘에 주문 20만 행 · 사용자 1만 명이 있어요.</p>
+<p>비교할 방법이 하나 더 있어요. <b>슬롯 방식</b>은 처음부터 논리 샤드(슬롯)를 넉넉히(여기서는 16개) 정해 두고, 행은 <code>user_id % 16</code>으로 슬롯에 가요. <b>슬롯 → 서버</b> 표가 따로 있어서, 서버를 늘릴 때는 슬롯 몇 개를 통째로 옮기고 표만 고쳐요.</p>
+<h3><span class="step">질문</span></h3>
+<p><code>user_id % 2</code>를 <code>% 3</code>으로 바꾸면 행의 몇 %를 옮겨야 할까요?</p>
+<div class="choices" id="p4">
+  <button data-v="33">33% — 새 서버 몫만큼</button>
+  <button data-v="50">50%</button>
+  <button data-v="67">67%</button>
+</div>
+<p class="readout" id="p4n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b4">▶ 결과 보기</button></p>
+<div class="reveal" id="r4">
+  <div class="kicker">주문 200,000행, % 2 → % 3 <span class="tag real">실측</span></div>
+  <div class="big"><span class="bad">133,707</span>행 옮겨요</div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>남는 공 · 옮기는 공</h3>
+<figure>
+  <div class="seg" id="s4">
+    <button data-v="m3" aria-pressed="true">% 2 → % 3</button>
+    <button data-v="m4">% 2 → % 4</button>
+    <button data-v="s3">슬롯 16, 2 → 3</button>
+    <button data-v="s4">슬롯 16, 2 → 4</button>
+  </div>
+  <div id="v4"></div>
+  <p class="readout" id="v4n"></p>
+  <figcaption><span class="tag real">실측</span> 옮길 행 · 비율은 런북 4절이에요. <span class="tag calc">계산</span> 공 안의 숫자는 <code>user_id</code>를 나눈 나머지예요. 파란 공은 그 자리에 남고, 자홍 공은 옮겨요. <span class="tag fig">그림</span> 슬롯 방식에서 처음 어느 슬롯이 어느 서버에 있었는지, 어느 슬롯을 옮기는지는 그림이에요.</figcaption>
+</figure>
+<p><code>u % 2 == u % 3</code>인 것은 <code>u % 6</code>이 0 · 1일 때뿐이에요(6개 중 2개). 새 서버가 받아야 할 몫은 33%인데 <span class="mark">그 두 배를 옮겨요.</span> 두 배로 늘릴 때(2 → 4)만 최소인 50%예요.</p>
+<p>슬롯 16개는 37.5%예요. 16이 3으로 안 나눠져서 새 서버에 슬롯 6개를 주기로 했어요(5 · 5 · 6). 슬롯의 진짜 이점은 비율보다 <b>옮기는 단위</b>예요. 슬롯 하나 = 스키마 하나라서 통째로 옮기고, 끝나면 슬롯 표 한 줄만 바꿔요. <code>% N</code>은 모든 행을 다시 계산해 골라내야 해요. 대신 슬롯 수가 서버 수의 상한이라 처음에 넉넉히 잡아요. Redis Cluster는 16384개를 써요(8장).</p>
+<p class="small muted">실무에서는 — <code>hash % 샤드수</code>를 보면 "샤드를 늘리면 몇 %를 옮기나요? 슬롯 수는 넉넉한가요?"를 물어요. 옮기는 동안 들어오는 쓰기는 앱의 이중 쓰기보다 DB 복제 · CDC로 따라가게 하는 도구를 써요(재지 않았어요). <a href="concept.md#4-다시-나누기">노트 4절</a> · <a href="runbook.md#4-다시-나누기">런북 4절</a> · <a href="../basics/13-scale.md#6-나누기--분할--파티셔닝--샤딩">기초 13 6절 — 일관 해싱</a></p>
+
+<!-- ═════════════ 4장 ═════════════ -->
+<h2 id="page" data-short="페이징"><span class="step">4장</span>1000쪽을 샤드 둘에서 만들면?</h2>
+<p>최근 주문 목록을 한 쪽 20개로 넘겨요. 맞게 만드는 법은 둘이에요. <b>전체 OFFSET</b>은 샤드마다 <code>LIMIT (OFFSET + 20)</code>을 가져와 앱에서 정렬하고 OFFSET만큼 버려요. <b>keyset</b>은 앞 쪽 마지막 행의 <code>(created_at, id)</code>를 커서로 받아, 샤드마다 그 뒤 20개만 가져와요. 비교용으로 틀린 법도 하나 넣었어요. <b>샤드마다 절반</b>은 각 샤드에서 <code>OFFSET/2</code>를 건너뛰고 10개씩 가져와요.</p>
+<h3><span class="step">질문</span></h3>
+<p>1000쪽을 "전체 OFFSET"으로 맞게 만들면, 앱이 두 샤드에서 받는 행은요?</p>
+<div class="choices" id="p5">
+  <button data-v="40">40행</button>
+  <button data-v="20k">20,000행</button>
+  <button data-v="40k">40,000행</button>
+</div>
+<p class="readout" id="p5n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b5">▶ 결과 보기</button></p>
+<div class="reveal" id="r5">
+  <div class="kicker">1000쪽, 전체 OFFSET <span class="tag real">실측</span></div>
+  <div class="big"><span class="bad">40,000</span>행 받아 20행</div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>쪽마다 오가는 행</h3>
+<figure>
+  <div class="seg" id="s5">
+    <button data-v="p1" aria-pressed="true">1쪽 · 전체 OFFSET</button>
+    <button data-v="p1000">1000쪽 · 전체 OFFSET</button>
+    <button data-v="half">1000쪽 · 절반씩</button>
+    <button data-v="ks">1000쪽 · keyset</button>
+    <button data-v="p2500">2500쪽 · 전체 OFFSET</button>
+  </div>
+  <div id="v5"></div>
+  <p class="readout" id="v5n"></p>
+  <figcaption><span class="tag real">실측</span> 받은 행 · 거친 행(서버의 <code>Handler_read_*</code> 합) · 정답 여부 · 시간은 런북 5절이에요. 위로 오는 화살표가 굵을수록 받은 행이 많아요.</figcaption>
+</figure>
+<p><b>전체 OFFSET은 샤드 수 × (OFFSET + 20)행을 앱까지 끌고 와요.</b> 한 대일 때는 서버가 OFFSET만큼 거치고 버렸어요. 샤드에서는 그 버릴 행이 <span class="mark">네트워크를 건너 앱 메모리까지</span> 와요. 샤드마다 절반은 첫 쪽부터 틀려요. 정답이 반반 있다는 보장이 없어요(앞 장의 14 : 6).</p>
+<p><b>keyset은 몇 쪽이든 샤드마다 20행</b>이에요. 샤드 키와 상관없는 목록이라면 거의 유일한 길이에요. 대신 "37쪽으로 바로 가기"는 못 하고, 커서의 <code>id</code>가 샤드를 넘어 유일해야 해요(7장). 한 사용자의 주문만 보이면(<code>WHERE user_id = ?</code>) 샤드 하나에서 끝나요.</p>
+<p class="small muted">실무에서는 — 샤드 전체를 도는 목록에 <code>page</code> · <code>size</code>가 보이면 "샤드마다 <code>OFFSET + size</code>를 받나요? keyset으로 되나요?"를 물어요. <a href="concept.md#5-샤드를-넘으면-깨지는-것">노트 5-1</a> · <a href="runbook.md#5-샤드를-넘으면-깨지는-것">런북 5절</a> · <a href="../paging/visual.html">페이징 visual</a></p>
+
+<!-- ═════════════ 5장 ═════════════ -->
+<h2 id="unique" data-short="유니크 · TOP"><span class="step">5장</span>이메일 중복과 TOP 5, 샤드마다 맞히면 될까요?</h2>
+<p>이메일은 가입할 때 겹치면 안 돼요. 그런데 샤드 키는 <code>user_id</code>예요. 샤드마다 <code>UNIQUE KEY (email)</code>을 걸고, 사용자 1(샤드 1)과 2(샤드 0)가 같은 이메일로 가입해요.</p>
+<figure>
+  <div class="seg" id="s6a">
+    <button data-v="each" aria-pressed="true">샤드마다 UNIQUE</button>
+    <button data-v="idx">email_index 먼저</button>
+  </div>
+  <div id="v6a"></div>
+  <p class="readout" id="v6an"></p>
+  <figcaption><span class="tag real">실측</span> 런북 5절의 가입 결과 그대로예요.</figcaption>
+</figure>
+<p><code>UNIQUE</code>는 <b>그 서버 안에서만</b> 지켜요. 1장의 파티션 규칙과 같은 이유예요. 고치려면 <b>유니크 칸으로 나눈 표</b>를 하나 더 둬요. <code>email_index</code>는 이메일로 샤드를 고르니(<code>crc32(email) % 2</code>), 같은 이메일은 늘 같은 샤드에 가고 거기서 PK가 막아요. 대가로 가입이 <b>두 샤드에 쓰기</b>가 돼요. <code>users</code> 쓰기가 실패하면 주인 없는 <code>email_index</code> 행이 남아 그 이메일로 다시 가입할 수 없어요.</p>
+<p>이번엔 집계예요. "가장 많이 팔린 상품 TOP 5"를 샤드마다 구해 합쳐요. 데이터에 지역 상품을 넣었어요. 상품 1 ~ 5는 샤드 0 사용자만, 6 ~ 10은 샤드 1 사용자만 사요. 상품 11은 양쪽 사용자가 다 사요.</p>
+<h3><span class="step">질문</span></h3>
+<p>샤드마다 TOP 5를 받아 합친 TOP 5는 진짜 TOP 5와 같을까요?</p>
+<div class="choices" id="p6">
+  <button data-v="same">같아요 — 최근 20개처럼 각자 위에서 뽑았으니까요</button>
+  <button data-v="diff">달라요</button>
+</div>
+<p class="readout" id="p6n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b6">▶ 결과 보기</button></p>
+<div class="reveal" id="r6">
+  <div class="kicker">샤드마다 TOP 5 → 합쳐 TOP 5 <span class="tag real">실측</span></div>
+  <div class="big">진짜 1등 <span class="bad">상품 11</span>이 빠져요</div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>샤드마다 TOP 5 · 전부 받아 더하기</h3>
+<figure>
+  <div class="seg" id="s6">
+    <button data-v="ga" aria-pressed="true">(가) 샤드마다 TOP 5</button>
+    <button data-v="na">(나) 상품별 개수 전부</button>
+  </div>
+  <div id="v6"></div>
+  <p class="readout" id="v6n"></p>
+  <figcaption><span class="tag real">실측</span> 상품 번호(팔린 개수)는 런북 5절이에요. 자홍 줄이 상품 11이에요. 옅은 줄은 샤드가 보내지 않은 줄이에요.</figcaption>
+</figure>
+<p>4장의 "최근 20개"는 샤드마다 20개를 가져오면 맞았어요. 정렬 키(시각)가 행마다 하나라서예요. 개수는 <span class="mark">샤드를 넘어 더해야 정해지는 값</span>이라 샤드별 TOP k로는 안 돼요. 맞게 하려면 (나)처럼 그룹 전부(2,012행)를 가져와 더해요. 무거워서 실무에서는 집계 표를 따로 쌓거나 분석용 저장소로 보내요. 평균도 같아요. 샤드마다 합과 개수를 받아 더한 뒤 나눠요.</p>
+<p class="small muted">실무에서는 — 샤드마다 <code>UNIQUE</code>를 건 코드에는 "샤드 키가 아니면 조회 표는요? 두 쓰기가 어긋나면요?"를, 샤드별 <code>ORDER BY cnt DESC LIMIT k</code>를 합치는 코드에는 "샤드를 넘어 더해야 하는 값인가요?"를 물어요. 샤드를 넘는 JOIN은 SQL로 안 돼서, 같이 조인하는 표는 같은 샤드 키로 나누거나 작은 표를 모든 샤드에 복사해 둬요. <a href="concept.md#5-샤드를-넘으면-깨지는-것">노트 5-2 · 5-3</a></p>
+
+<!-- ═════════════ 6장 ═════════════ -->
+<h2 id="tx" data-short="이체"><span class="step">6장</span>샤드 둘에 걸친 이체, 중간에 죽으면?</h2>
+<p>계좌 1(샤드 1)에서 계좌 2(샤드 0)로 10,000원을 보내요. 두 계좌는 100만 원씩으로 시작해요. 두 샤드에 각각 트랜잭션을 열고, 샤드 1을 먼저 커밋한 뒤 샤드 0을 커밋하기 <b>전에</b> 이체 프로세스를 <code>kill -9</code>로 죽여요.</p>
+<h3><span class="step">질문</span></h3>
+<p>처음 합은 200만 원이에요. 죽은 뒤 두 계좌의 합은요?</p>
+<div class="choices" id="p7">
+  <button data-v="200">200만 그대로 — DB가 둘 다 되돌려요</button>
+  <button data-v="199">199만</button>
+  <button data-v="201">201만</button>
+</div>
+<p class="readout" id="p7n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b7">▶ 결과 보기</button></p>
+<div class="reveal" id="r7">
+  <div class="kicker">샤드 1 커밋 → 샤드 0 커밋 전에 kill -9 <span class="tag real">실측 · 3회 같음</span></div>
+  <div class="big">합 <span class="bad">1,990,000</span>원</div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>한 단계씩 넘겨 봐요</h3>
+<figure id="txFig">
+  <div id="v7"></div>
+  <figcaption><span class="tag real">실측</span> 마지막 잔액 · 합 · 샤드 0의 열린 트랜잭션 수(죽이기 전 1 → 뒤 0)는 런북 5절이에요. <span class="tag fig">그림</span> 커밋 전 단계의 잔액 변화는 그림이에요. 빗금은 커밋 전, 락을 쥔 채 기다리는 변경이에요.</figcaption>
+</figure>
+<p><b>각 샤드는 자기 트랜잭션을 정확히 지켰어요.</b> 샤드 1의 출금은 커밋됐고, 샤드 0의 입금은 연결이 끊기자 MySQL이 되돌렸어요. <span class="mark">둘을 묶는 것이 없었을 뿐</span>이에요. 커밋 순서를 바꿔도 틈은 남아요(그땐 돈이 생겨요).</p>
+<p>XA(MySQL의 2단계 커밋)로 묶을 수는 있지만 조정자가 죽으면 락을 쥔 채 멈추는 등 비용이 커서 잘 쓰지 않아요. 답은 둘이에요. ① 한 트랜잭션이 <b>한 샤드 안에서 끝나게</b> 샤드 키를 골라요(한 사용자의 주문 · 장바구니 · 포인트를 같은 키로). ② 넘어야 하면 아웃박스 + 멱등 처리 + 보상(취소 거래)으로 "결국 맞게" 만들어요.</p>
+<p class="small muted">실무에서는 — 한 메서드에서 두 샤드를 커밋하는 코드를 보면 "중간에 죽으면요? 한 샤드 안에서 끝나게 할 수 없나요?"를 물어요. <a href="concept.md#5-샤드를-넘으면-깨지는-것">노트 5-4</a> · <a href="../dual-write/visual.html">두 번 쓰기 visual</a></p>
+
+<!-- ═════════════ 7장 ═════════════ -->
+<h2 id="id" data-short="전역 ID"><span class="step">7장</span>id는 누가 만드나요?</h2>
+<p>4장의 커서, 3장의 슬롯 옮기기, 로그 · 이벤트의 주문 번호 모두 id가 <b>샤드를 넘어 유일</b>해야 해요. 샤드마다 <code>AUTO_INCREMENT</code>를 쓰면 어떻게 될까요?</p>
+<figure>
+  <div class="seg" id="s8">
+    <button data-v="ai" aria-pressed="true">샤드마다 1부터</button>
+    <button data-v="stride">띄워 세기 (홀 · 짝)</button>
+    <button data-v="grow">셋으로 늘리면</button>
+  </div>
+  <div id="v8"></div>
+  <p class="readout" id="v8n"></p>
+  <figcaption><span class="tag real">실측</span> 샤드마다 주문 3건씩 넣고 받은 id 그대로예요(런북 6절). 옅은 공은 앞 단계에서 이미 낸 id, 빨간 공은 다른 샤드가 이미 쓴 id예요.</figcaption>
+</figure>
+<p>샤드마다 1부터 세면 주문 1번이 두 개예요. <code>auto_increment_increment</code> · <code>auto_increment_offset</code>으로 띄워 세면(홀 · 짝) 겹치지 않아요. 하지만 <span class="mark">샤드를 늘리면 깨져요.</span> increment를 3으로 바꾸자 새 샤드가 3 · 6 · 9를 냈는데, 3은 샤드 0이, 6은 샤드 1이 이미 썼어요. 처음에 increment를 크게 잡는 수도 있지만 샤드 수를 미리 정해야 하는 건 슬롯과 같아요.</p>
+<p>그래서 앱이 id를 만들어요. UUIDv4(무작위)는 PK로 넣으면 B+Tree 곳곳에 끼워 넣느라 느려져서, <b>시각을 앞에 둔</b> id를 써요. Snowflake 모양은 64비트 정수 하나에 담아요.</p>
+<figure>
+  <div id="bitSvg"></div>
+  <figcaption><span class="tag fig">그림</span> 칸 폭은 비트 수에 비례하지 않아요. 같은 서버는 1ms에 순번 4,096개까지, 서버는 1,024대까지예요.</figcaption>
+</figure>
+<p>한 스레드에서 100만 개를 만들고, 50만 번째에 시계를 10ms 뒤로 돌렸어요(NTP가 시계를 뒤로 맞출 때처럼). "지킴"은 시계가 뒤로 가면 따라잡을 때까지 기다리는 판이에요.</p>
+<figure>
+  <div id="snowBars"></div>
+  <figcaption><span class="tag real">실측 · 대표 회차</span> 세 번 돌려 9회: 지킴 없이 중복 41,248 ~ 43,911개, 지키면 늘 0이었어요. <span class="tag calc">계산</span> 기준선 45,056(= 11 × 4,096)은 중복이 넘을 수 없는 값이에요.</figcaption>
+</figure>
+<p>되감긴 10ms 동안 이미 쓴 (시각, 순번)을 처음부터 다시 냈어요. 매 ms를 꽉 채워 냈다면 중복은 <code>10 × 4,096 + 되감길 때의 순번(2193) + 1 = 43,154</code>예요. PK라면 <code>Duplicate entry</code>로 터져요. 원래 Snowflake는 시계가 뒤로 가면 id를 내주지 않아요(거부). <b>서버 번호가 겹쳐도</b> 중복이 나요. 서버 번호를 누가 나눠 주는지가 운영 문제예요.</p>
+<p class="small muted">실무에서는 — 샤드 표의 <code>AUTO_INCREMENT</code> PK에는 "합치기 · 옮기기 · 커서에서 부딪히지 않나요?"를, 직접 만든 Snowflake에는 "시계가 뒤로 가면요? 서버 번호는 누가 나눠 주나요?"를 물어요. 보통은 검증된 라이브러리 · UUIDv7 · ID 발급 서버를 써요. <a href="concept.md#6-전역-id">노트 6절</a> · <a href="runbook.md#6-전역-id">런북 6절</a></p>
+
+<!-- ═════════════ 8장 ═════════════ -->
+<h2 id="redis" data-short="Redis Cluster"><span class="step">8장</span>Redis Cluster는 키를 어떻게 나눌까요?</h2>
+<p>Redis Cluster는 3장의 슬롯 방식 그대로예요. 키 공간을 <b>해시 슬롯</b> 16384개로 나누고, 슬롯 = <code>CRC16(키) mod 16384</code>예요. Redis 세 대가 슬롯 구간을 하나씩 맡아요. 그림의 샤드 상자가 이번엔 Redis 노드예요.</p>
+<h3><span class="step">질문</span></h3>
+<p><code>user:1</code>과 <code>user:2</code>가 <b>같은 서버</b>(redis2)에 있어요. 슬롯은 달라요(10778 · 6777). <code>MGET user:1 user:2</code>는 될까요?</p>
+<div class="choices" id="p8">
+  <button data-v="ok">돼요 — 같은 서버니까요</button>
+  <button data-v="no">안 돼요</button>
+</div>
+<p class="readout" id="p8n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b8">▶ 결과 보기</button></p>
+<div class="reveal" id="r8">
+  <div class="kicker">redis-cli -c, Redis 7.4.9 세 대 <span class="tag real">실측</span></div>
+  <div class="big word"><span class="bad">CROSSSLOT</span></div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>노드 셋, 슬롯 줄 위의 키</h3>
+<figure>
+  <div class="seg" id="s9">
+    <button data-v="moved" aria-pressed="true">-c 없이 SET</button>
+    <button data-v="follow">-c로 SET</button>
+    <button data-v="x14">MGET 1 · 4</button>
+    <button data-v="x12">MGET 1 · 2</button>
+    <button data-v="tag">해시 태그</button>
+    <button data-v="spread">키 10만 개</button>
+  </div>
+  <div id="v9"></div>
+  <p class="readout" id="v9n"></p>
+  <figcaption><span class="tag real">실측</span> 슬롯 구간 · 키의 슬롯 · 응답은 런북 7절이에요. 노드 안의 가로 줄이 그 노드가 맡은 슬롯 구간이고, 공이 키 하나예요. <span class="tag fig">그림</span> CROSSSLOT 장면에서 어느 노드가 답했는지는 그림이에요.</figcaption>
+</figure>
+<pre class="err">CROSSSLOT Keys in request don't hash to the same slot</pre>
+<p><b><code>MOVED</code></b>는 "그 슬롯은 저 서버에 있다"는 안내예요. 서버는 그 키를 대신 처리하지 않아요. <code>redis-cli -c</code>는 <code>MOVED</code>를 받으면 그 서버로 다시 보내요. Lettuce · Jedis의 클러스터 모드는 슬롯 표를 들고 있다가 처음부터 맞는 서버로 보내요. Spring에서 클러스터 설정 없이 노드 하나에 붙으면 이 오류를 받을 거예요 <span class="tag est">추정</span>.</p>
+<p><span class="mark"><code>CROSSSLOT</code>은 서버가 아니라 슬롯 단위</span>예요. 슬롯은 언제든 다른 서버로 옮겨질 수 있어서예요(3장의 슬롯 옮기기). <b>해시 태그</b>(hash tag) — 키에 <code>{…}</code>가 있으면 괄호 안만 해시해요. <code>{user:1}:cart</code>와 <code>{user:1}:orders</code>는 같은 슬롯이라 <code>MSET</code> · <code>MULTI</code> · Lua가 돼요. 6장의 답 ①(한 사용자 것은 한 곳에)과 같은 생각이에요. 대신 <b>해시 태그는 뜨거운 키를 만들어요.</b> <code>{shop:1}:item:…</code> 10만 개가 노드 하나에 몰렸어요.</p>
+<p class="small muted">실무에서는 — Redis <code>MGET</code> · <code>MULTI</code> · Lua에 키가 여럿이면 "같은 슬롯인가요? 해시 태그로 한 슬롯에 몰리지 않나요?"를 물어요. 태그는 "같이 써야 하는 작은 묶음"에만 써요. <a href="concept.md#7-redis-cluster로-보는-실제-샤딩">노트 7절</a> · <a href="runbook.md#7-redis-cluster">런북 7절</a> · <a href="../cache/visual.html">캐시 visual</a></p>
+
+<!-- ═════════════ 정리 ═════════════ -->
+<h2 id="wrap" data-short="정리"><span class="step">정리</span>이제 물어볼 수 있는 것</h2>
+<ul class="take">
+  <li><b>샤드를 넘는 "최근 N개"는 샤드마다 N개씩이에요.</b> 앱이 받는 행은 샤드 수 × N이에요.</li>
+  <li><b>샤딩 전에 파티셔닝 · 인덱스 · 캐시 · 레플리카를 봐요.</b> 파티션 키를 함수로 감싸면 13개를 다 읽어요.</li>
+  <li><b>범위 키는 뜨거운 샤드, 큰 사용자는 뜨거운 키를 만들어요.</b> 키에 없는 칸으로 찾으면 쿼리가 N개예요.</li>
+  <li><b><code>% 2 → % 3</code>은 67%를 옮겨요.</b> 슬롯은 통째로 옮기고 표 한 줄만 바꿔요.</li>
+  <li><b>전체 OFFSET은 버릴 행까지 앱으로 끌고 와요.</b> keyset은 몇 쪽이든 샤드마다 20행이에요.</li>
+  <li><b>유니크는 서버 안에서만, 개수는 샤드를 넘어 더해야 정해져요.</b></li>
+  <li><b>두 샤드 커밋 사이에 죽으면 만 원이 사라져요.</b> 한 샤드 안에서 끝나게 키를 골라요.</li>
+  <li><b>id는 앱이 시각을 앞에 두고 만들어요.</b> 시계가 뒤로 가면 기다리거나 거부해요.</li>
+  <li><b>Redis Cluster의 여러 키 명령은 같은 슬롯이어야 해요.</b> 해시 태그로 묶되 몰리지 않게 써요.</li>
+</ul>
+<p>손으로 해 볼 체크리스트와 PR에서 물어볼 것은 <a href="concept.md#8-다-했다면">노트 8절</a>에 있어요.</p>
+<details><summary>실측 원본 표</summary>
+  <div id="rawTables"></div>
+</details>
+<details><summary>그림이 보여 주는 것과 안 보여 주는 것</summary>
+  <ul>
+    <li>이 페이지에는 시뮬레이션 모형이 없어요. 행 수 · 쿼리 수 · 결과는 런북의 실제 출력이고, 회차마다 같았어요. 시간은 부하에 따라 2 ~ 4배 흔들려서 범위로 적었어요.</li>
+    <li>먼저 장의 공 20개는 "샤드마다 가장 최근 20행"을 그린 거예요. 정답 14 : 6과 맞힌 개수가 실측이고, 공의 배치는 그 둘에서 나와요.</li>
+    <li>3장 슬롯 방식에서 처음 슬롯 배치와 옮긴 슬롯 번호, 2장 user_id로 찾을 때의 샤드 위치, 6장 커밋 전 단계의 잔액, 8장 CROSSSLOT을 답한 노드는 그림이에요.</li>
+    <li>두 MySQL이 같은 맥 안이라 왕복이 짧아요. 실제 네트워크에서는 "쿼리 N개", "4만 행 전송"이 더 비쌀 거예요 <span class="tag est">추정</span>.</li>
+    <li>확인하지 못한 것 — 큰 표 · 디스크에서 <code>DROP PARTITION</code>과 <code>DELETE</code>의 차이, 옮기는 동안의 쓰기, Lettuce · Spring Data Redis의 클러스터 동작. <a href="concept.md#8-다-했다면">노트 8절 "확인 못 한 것"</a></li>
+  </ul>
+</details>
+<details><summary>실험 환경 · 출처</summary>
+  <p id="envFull"></p>
+  <p>유니크 키에 파티션 키가 들어가야 한다는 규칙, XA, <code>auto_increment_offset</code>의 다음 값 규칙은 MySQL 8.0 문서, 해시 슬롯은 Redis Cluster 명세, UUIDv7은 RFC 9562가 근거예요 <span class="tag lit">문헌</span>. 링크는 <a href="concept.md">노트 본문</a>에 있어요. 실험 코드는 <a href="../../../src/shard/java/com/example/demo/notes/shard/README.md">src/shard</a>예요.</p>
+</details>
+<div class="links"><a class="chip" href="concept.md">노트 본문</a><a class="chip" href="runbook.md">런북 · 원본 출력</a><a class="chip" href="../replication/visual.html">이전 — 복제 지연</a><a class="chip" href="../cache/visual.html">다음 — 캐시</a></div>
+
+</main>
+<script src="../../visual-kit/kit.js"></script>
+<script>
+'use strict';
+/* 실측 값은 여기 한곳에 — concept.md · runbook.md 와 같은 값 (SPEC 6절) */
+const M = {
+  env: 'MacBook Pro 2018(Intel i5-8259U) · MySQL 8.0.46 두 대 · Redis 7.4.9 세 대 · 주문 20만 행 · 2026-12-26',
+  envFull: 'MacBook Pro 2018(Intel i5-8259U, 4코어 8스레드, RAM 8GB) · macOS 15.8.3 · Docker(OrbStack) · MySQL 8.0.46 두 대(mysql:8.0, 데이터는 컨테이너 메모리, 버퍼 풀 256MB) · Redis 7.4.9(redis:7-alpine) 세 대 · Connector/J 9.7.0 · JDK 21. 2026-12-26에 쟀어요. 행 수 · 결과는 회차마다 같았고, 시간은 16시대(부하 평균 3 ~ 7) 값이에요.',
+  shardRows: [99715, 100285],
+  /* 1절 — 정답 20개의 샤드별 개수, 방법마다 가져온 수 · 맞힌 수 */
+  first: {
+    ans: [14, 6],
+    s0: { k: [20, 0], got: 20, hit: 14, touched: '21 · 0' },
+    s10: { k: [10, 10], got: 20, hit: 16, touched: '11 · 11' },
+    s20: { k: [20, 20], got: 40, hit: 20, touched: '21 · 21' },
+  },
+  /* 2-1 — EXPLAIN partitions (0 = 1월 … 11 = 12월, 12 = pmax) */
+  part: {
+    m3: { where: "created_at >= '2026-03-01' AND created_at < '2026-04-01'", read: [2], out: 'p202603' },
+    m345: { where: "created_at >= '2026-03-15' AND created_at < '2026-05-10'", read: [2, 3, 4], out: 'p202603,p202604,p202605' },
+    fn: { where: 'YEAR(created_at) = 2026 AND MONTH(created_at) = 3', read: 'all', out: '13개 전부 (p202601 … pmax)' },
+    u42: { where: 'user_id = 42', read: 'all', out: '13개 전부 (p202601 … pmax)' },
+  },
+  del: { DELETE: 50000, DROP: 0 },
+  /* 3-1 — 새 주문 10,000건 */
+  key: {
+    range: { v: [0, 10000], stored: [130319, 69681] },
+    mod: { v: [4966, 5034] },
+    hot: { v: [5961, 4039] },
+  },
+  /* 3-2 — 한 번당 ms 중앙값 / p99 */
+  scatter: {
+    N: [2, 4, 8, 16],
+    user: [0.53, 0.59, 0.53, 0.57], userP99: [1.3, 1.4, 1.9, 2.0],
+    seq: [1.04, 2.30, 4.38, 9.15],
+    par: [0.75, 1.10, 1.34, 1.80], parP99: [1.5, 2.8, 3.7, 4.8],
+  },
+  /* 4 — 옮길 행 */
+  reshard: {
+    m3: { rows: 133707, pct: '66.9%', min: '33.3%', share: '33 · 33 · 33' },
+    m4: { rows: 99794, pct: '49.9%', min: '50.0%', share: '25 · 25 · 25 · 25' },
+    s3: { rows: 74944, pct: '37.5%', min: '33.3%', share: '31 · 31 · 37' },
+    s4: { rows: 99769, pct: '49.9%', min: '50.0%', share: '25 · 25 · 25 · 25' },
+  },
+  /* 5-1 — 받은 행 · 거친 행(샤드 0 · 1) · 정답 · ms(3번) */
+  page: {
+    p1: { name: '1쪽 · 전체 OFFSET', got: 40, per: 20, touched: [21, 21], ok: true, ms: '3.5 · 2.6 · 2.1' },
+    p1000: { name: '1000쪽 · 전체 OFFSET', got: 40000, per: 20000, touched: [20001, 20001], ok: true, ms: '217 · 174 · 155' },
+    half: { name: '1000쪽 · 샤드마다 절반', got: 20, per: 10, touched: [10001, 10001], ok: false, ms: '6.6 · 6.3 · 6.3' },
+    ks: { name: '1000쪽 · keyset', got: 40, per: 20, touched: [21, 21], ok: true, ms: '3.6 · 3.9 · 3.3' },
+    p2500: { name: '2500쪽 · 전체 OFFSET', got: 100000, per: 50000, touched: [50001, 50001], ok: true, ms: '357 · 358 · 348' },
+  },
+  /* 5-3 — 상품(개수) */
+  topk: {
+    s0: [[3, 622], [2, 602], [4, 596], [1, 586], [5, 571]],
+    s1: [[10, 629], [6, 614], [9, 604], [7, 598], [8, 578]],
+    p11: [386, 414],
+    ga: { got: 10, top: '10(629) 3(622) 6(614) 9(604) 2(602)' },
+    na: { got: 2012, top: '11(800) 10(629) 3(622) 6(614) 9(604)' },
+  },
+  /* 5-4 */
+  tx: { start: 1000000, amount: 10000, a1: 990000, a2: 1000000, sum: 1990000 },
+  /* 6-1 */
+  ai: {
+    ai: [[1, 2, 3], [1, 2, 3]],
+    stride: [[1, 3, 5], [2, 4, 6]],
+    grow: { prev: [[1, 3, 5], [2, 4, 6], []], next: [[7, 10, 13], [8, 11, 14], [3, 6, 9]] },
+  },
+  /* 6-2 — 대표 회차 */
+  snow: { keep: 0, nokeep: 43154, guard: 0, seq: 2193, max: 45056 },
+  /* 7 */
+  redis: {
+    nodes: [['redis1', 0, 5460], ['redis2', 5461, 10922], ['redis3', 10923, 16383]],
+    keys: { 'user:1': 10778, 'user:2': 6777, 'user:3': 2648, 'user:4': 15039, '{user:1}:cart': 10778, '{user:1}:orders': 10778 },
+    spreadUser: [33359, 33289, 33352], userSlots: 16120,
+    spreadShop: [100000, 0, 0],
+  },
+};
+
+const $ = (id) => document.getElementById(id);
+$('envNote').textContent = M.env;
+$('envFull').textContent = M.envFull;
+const num = (v) => Kit.num(v);
+
+/* ── SVG 도우미 ── */
+const VW = 320;
+const f1 = (v) => (+v).toFixed(1);
+const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const T = (x, y, s, cls = '', a = '') => `<text x="${f1(x)}" y="${f1(y)}"${a ? ` text-anchor="${a}"` : ''}${cls ? ` class="${cls}"` : ''}>${s}</text>`;
+const R = (x, y, w, h, cls, rx = 4) => `<rect x="${f1(x)}" y="${f1(y)}" width="${f1(Math.max(0, w))}" height="${f1(h)}" rx="${rx}" class="${cls}"/>`;
+const L = (x1, y1, x2, y2, cls, w = 2) => `<line x1="${f1(x1)}" y1="${f1(y1)}" x2="${f1(x2)}" y2="${f1(y2)}" stroke-width="${w}" class="${cls}"/>`;
+const P = (d, cls) => `<path d="${d}" class="${cls}"/>`;
+const C = (cx, cy, r, cls) => `<circle cx="${f1(cx)}" cy="${f1(cy)}" r="${f1(r)}" class="${cls}"/>`;
+const svg = (h, body, label) => `<svg class="sh-svg" viewBox="0 0 ${VW} ${Math.ceil(h)}" role="img" aria-label="${esc(label)}">${body}</svg>`;
+const tw = (s) => [...String(s)].reduce((a, ch) => a + (/[가-힣]/.test(ch) ? 12 : /[A-Z0-9]/.test(ch) ? 7.4 : 6.4), 0);
+const xm = (x, y, r = 5) => P(`M${f1(x - r)},${f1(y - r)} L${f1(x + r)},${f1(y + r)} M${f1(x + r)},${f1(y - r)} L${f1(x - r)},${f1(y + r)}`, 'sh-xm');
+const ball = (cx, cy, r, cls, label) => C(cx, cy, r, cls) + (label != null ? T(cx, cy + 4, esc(label), 'sh-on', 'middle') : '');
+
+/* 세로 화살표 — dir 1: 앱 → 샤드(쿼리, 아래로), -1: 샤드 → 앱(받은 행, 위로) */
+function vlink(x, y1, y2, dir, st, w = 2) {
+  if (!st) return '';
+  const from = dir > 0 ? y1 : y2, to = dir > 0 ? y2 : y1;
+  const col = st === 'bad' ? 'bad' : dir > 0 ? 'c1' : 'ok';
+  const hd = (cls) => P(dir > 0 ? `M${f1(x)},${f1(to)} l-4.5,-7 l9,0 z` : `M${f1(x)},${f1(to)} l-4.5,7 l9,0 z`, 'f-' + cls);
+  if (st === 'ok' || st === 'bad') return L(x, from, x, to - dir * 6, 'sh-ln ' + col, w) + hd(col);
+  if (st === 'x') { const mid = (from + to) / 2; return L(x, from, x, mid - dir * 6, 'sh-ln ' + col, w) + xm(x, mid, 4.5); }
+  if (st === 'none') return L(x, y1, x, y2, 'sh-ln dash', 1.5);
+  return '';
+}
+
+/* 무대 — 위 앱 상자 하나, 아래 샤드(노드) 상자 n개 */
+function stage(o) {
+  const nodes = o.nodes, n = nodes.length, gap = 10;
+  const nw = (VW - gap * (n - 1)) / n;
+  const AH = 40, NY = AH + 58, HEAD = 38;
+  const a = o.app;
+  let s = R(0, 0, VW, AH, 'sh-box' + (a.dead ? ' dead' : ''), 6);
+  s += T(10, 25, esc(a.name), 'sh-b');
+  if (a.sub) s += T(16 + tw(a.name), 25, esc(a.sub), 'sh-m');
+  if (a.res) s += T(VW - 10, 26, a.res.t, 'sh-big sh-' + a.res.c + 'tx', 'end');
+  const xs = nodes.map((_, i) => i * (nw + gap));
+  const bodies = nodes.map((nd, i) => (nd.body ? nd.body(xs[i] + 8, NY + HEAD, nw - 16) : { s: '', h: 0 }));
+  const BH = Math.max(...bodies.map((b) => b.h)) + HEAD + 8;
+  nodes.forEach((nd, i) => {
+    const x = xs[i], cx = x + nw / 2;
+    let g = R(x, NY, nw, BH, 'sh-box' + (nd.cls ? ' ' + nd.cls : ''), 6);
+    g += T(x + 8, NY + 17, esc(nd.name), 'sh-b');
+    if (nd.sub) g += T(x + 8, NY + 32, esc(nd.sub), 'sh-m');
+    g += bodies[i].s;
+    s += nd.ghost ? `<g class="sh-ghost">${g}</g>` : g;
+    const k = nd.link || {};
+    s += vlink(cx - 7, AH, NY, 1, k.down, k.dw);
+    s += vlink(cx + 7, AH, NY, -1, k.up, k.uw);
+    if (k.dl) s += T(cx - 14, AH + 24, esc(k.dl), 'sh-c1tx', 'end');
+    if (k.ul) { const fit = cx + 14 + tw(k.ul) <= VW; s += T(fit ? cx + 14 : VW, AH + 44, esc(k.ul), k.up === 'bad' ? 'sh-badtx' : 'sh-oktx', fit ? '' : 'end'); }
+  });
+  let h = NY + BH;
+  (o.foot || []).forEach((ln) => { h += 18; s += T(0, h, ln, 'sh-m'); });
+  return { s, h: h + 6 };
+}
+const draw = (id, r, label) => { $(id).innerHTML = svg(r.h, r.s, label); };
+
+/* 예측 + 결과 보기 버튼 */
+function ask(n, answer, html) {
+  const q = Kit.predict('#p' + n, { answer, note: '#p' + n + 'n', picked: '좋아요. 결과를 열어 볼게요.' });
+  $('b' + n).addEventListener('click', () => q.reveal('#r' + n, html));
+}
+const segView = (sel, fn) => { const s = Kit.seg(sel, { onChange: fn }); fn(s.value); return s; };
+
+/* ── 무대 · 기호 ── */
+function rowsGrid(total, ans, k) {
+  return (x, y, w) => {
+    const per = 10, dx = w / per, r = Math.min(5.5, dx / 2 - 1);
+    let s = '';
+    for (let i = 0; i < total; i++) {
+      const cx = x + dx * (i % per) + dx / 2, cy = y + 8 + Math.floor(i / per) * 16;
+      s += C(cx, cy, r, (i < ans ? 'f-c1' : 'f-quiet') + (i < k ? '' : ' sh-ghost'));
+    }
+    if (k == null) return { s, h: 32 };
+    s += T(x, y + 50, `가져옴 ${k}행`, k ? 'sh-b' : 'sh-m');
+    const hit = Math.min(k, ans);
+    s += T(x, y + 67, `정답 ${ans}개 중 ${hit}`, hit === ans ? 'sh-oktx' : 'sh-badtx');
+    return { s, h: 72 };
+  };
+}
+(function map() {
+  const r = stage({
+    app: { name: '앱', sub: '샤드를 고르고 합쳐요' },
+    nodes: [0, 1].map((i) => ({ name: '샤드 ' + i, sub: num(M.shardRows[i]) + '행', body: rowsGrid(20, 20, null),
+      link: { down: 'ok', up: 'ok', dl: '쿼리', ul: '행' } })),
+  });
+  draw('mapSvg', r, '앱 하나와 샤드 둘 — 평소');
+})();
+(function key() {
+  const rows = [
+    ['box', '상자 — 앱 · 샤드(MySQL 한 대, Redis 노드)', '위가 앱, 아래가 샤드'],
+    ['c1', '파란 공 — 행 · 키 하나', '이 장의 주인공'],
+    ['quiet', '회색 공 — 답에 들지 않는 행', ''],
+    ['ghost', '옅은 공 — 가져오지 않은 행 · 지난 것', ''],
+    ['cell', '칸 — 파티션 · 슬롯', '행이 사는 자리'],
+    ['down', '파란 화살표 — 앱이 보낸 쿼리', '초록은 돌려받은 행, 빨강은 오류'],
+    ['dash', '점선 — 묻지 않은 길 · 건너뛴 칸', '아무것도 차지하지 않아요'],
+    ['hatch', '빗금 — 커밋 전, 락을 쥔 채 기다림', ''],
+    ['x', '× — 실패 · 겹침 · 죽음', ''],
+  ];
+  let s = '';
+  rows.forEach(([k, a, b], i) => {
+    const y = i * 38 + 4, cy = y + 12;
+    if (k === 'box') s += R(4, cy - 10, 34, 20, 'sh-box', 4);
+    if (k === 'c1') s += C(21, cy, 6, 'f-c1');
+    if (k === 'quiet') s += C(21, cy, 6, 'f-quiet');
+    if (k === 'ghost') s += C(21, cy, 6, 'f-c1 sh-ghost');
+    if (k === 'cell') s += R(9, cy - 10, 24, 20, 'f-c1', 3);
+    if (k === 'down') s += L(21, cy - 12, 21, cy + 5, 'sh-ln c1') + P(`M21,${cy + 11} l-4.5,-7 l9,0 z`, 'f-c1');
+    if (k === 'dash') s += R(9, cy - 10, 24, 20, 'sh-skip', 3);
+    if (k === 'hatch') s += R(6, cy - 9, 30, 18, 'sh-hatch', 3);
+    if (k === 'x') s += xm(21, cy, 6);
+    s += T(50, b ? y + 10 : y + 17, esc(a), 'sh-b');
+    if (b) s += T(50, y + 26, esc(b), 'sh-m');
+  });
+  draw('keySvg', { s, h: rows.length * 38 + 4 }, '그림 기호 설명');
+})();
+
+/* ── 먼저: 최근 주문 20개 ── */
+ask(1, '20', '정답 20개가 한 샤드에 몰릴 수도 있어서, 샤드마다 20개를 가져와 앱에서 다시 정렬하고 20개를 잘라요. 10개씩은 정답이 14 : 6으로 기울어 16/20이었어요. 전부 가져올 필요는 없어요.');
+segView('#s1', (v) => {
+  const d = M.first[v];
+  const ok = d.hit === 20;
+  const r = stage({
+    app: { name: '앱', sub: `받은 행 ${d.got}`, res: { t: `${d.hit}/20 ${ok ? '✓' : '×'}`, c: ok ? 'ok' : 'bad' } },
+    nodes: [0, 1].map((i) => ({ name: '샤드 ' + i, sub: '최근 20행', body: rowsGrid(20, M.first.ans[i], d.k[i]),
+      link: d.k[i] ? { down: 'ok', up: 'ok', dl: 'LIMIT ' + d.k[i], ul: d.k[i] + '행' } : { down: 'none' } })),
+  });
+  draw('v1', r, '샤드마다 가져온 최근 주문');
+  $('v1n').innerHTML = `거친 행(샤드 0 · 1)은 ${d.touched}이에요. ` + (v === 's0' ? '샤드 1에 있는 정답 6개를 통째로 놓쳤어요.' : v === 's10' ? '샤드 0의 정답 14개 중 10개만 가져와 4개를 놓쳤어요.' : '두 샤드에서 40행을 받아 앱에서 정렬하고 20개를 잘랐어요. <b>20/20</b>이에요.');
+});
+
+/* ── 1장: 파티셔닝 ── */
+ask(2, 'all', '파티션 키를 <code>YEAR()</code> · <code>MONTH()</code>로 감싸면 프루닝이 안 돼요. 같은 3월을 <code>created_at &gt;= \'2026-03-01\' AND created_at &lt; \'2026-04-01\'</code>로 쓰면 <code>p202603</code> 하나만 읽어요.');
+const PN = ['1월', '2월', '3월', '4월', '5월', '6월', '7월', '8월', '9월', '10월', '11월', '12월', 'pmax'];
+function partBody(read) {
+  return (x, y, w) => {
+    const per = 7, g = 4, cw = (w - g * (per - 1)) / per, ch = 26;
+    let s = '', cnt = 0;
+    PN.forEach((nm, i) => {
+      const cx = x + (i % per) * (cw + g), cy = y + Math.floor(i / per) * (ch + 6);
+      const on = read === 'all' || read.includes(i);
+      if (on) cnt++;
+      s += on ? R(cx, cy, cw, ch, 'f-c1', 3) + T(cx + cw / 2, cy + 17, nm, 'sh-on', 'middle')
+        : R(cx + 1, cy + 1, cw - 2, ch - 2, 'sh-skip', 3) + T(cx + cw / 2, cy + 17, nm, 'sh-m', 'middle');
+    });
+    s += T(x, y + 2 * (ch + 6) + 18, `읽은 파티션 ${cnt} / 13`, cnt === 13 ? 'sh-badtx' : 'sh-oktx');
+    return { s, h: 2 * (ch + 6) + 24 };
+  };
+}
+segView('#s2', (v) => {
+  const d = M.part[v];
+  const r = stage({
+    app: { name: '앱', sub: 'SELECT … FROM orders_p' },
+    nodes: [{ name: '샤드 0 · orders_p', sub: '달마다 5만 행 · 60만 행', body: partBody(d.read), link: { down: 'ok', up: 'ok', dl: 'WHERE …' } }],
+  });
+  draw('v2', r, '월별 파티션에서 읽는 파티션');
+  $('v2n').innerHTML = `<code>WHERE ${esc(d.where)}</code> → partitions: <code>${esc(d.out)}</code>`;
+});
+Kit.bars('#delBars', [
+  { label: 'DELETE … WHERE 그 달', value: M.del.DELETE, color: 'c1', text: num(M.del.DELETE) + '행' },
+  { label: 'DROP PARTITION', value: M.del.DROP, color: 'ok', text: '0행', hl: true },
+], { max: M.del.DELETE });
+
+/* ── 2장: 샤드 키 ── */
+ask(3, 'zero', '새 주문의 시각이 모두 7월 뒤라 1만 건 모두 샤드 1로 갔어요. 저장된 양은 샤드 0이 많아도(13만 : 7만) 쓰기는 샤드 1이 다 받아요. 이것이 뜨거운 샤드예요.');
+function newBody(v, stored, tag) {
+  return (x, y, w) => {
+    let s = T(x, y + 12, '새 주문', 'sh-m') + T(x + w, y + 12, num(v), 'sh-b', 'end');
+    s += R(x, y + 20, w, 12, 'sh-tl', 3) + R(x, y + 20, w * v / 10000, 12, 'f-c1', 3);
+    let h = 40;
+    if (stored != null) {
+      s += T(x, y + 56, '저장된 행', 'sh-m') + T(x + w, y + 56, num(stored), 'sh-m', 'end');
+      s += R(x, y + 62, w, 8, 'sh-tl', 3) + R(x, y + 62, w * stored / 200000, 8, 'f-c1 sh-ghost', 3);
+      h = 76;
+    }
+    if (tag) { s += T(x, y + h + 12, esc(tag[0]), tag[1]); h += 18; }
+    return { s, h };
+  };
+}
+const KEYSAY = {
+  range: '범위 키는 0 : 10,000이에요. 늘어나기만 하는 값을 범위로 나누면 새 쓰기가 늘 마지막 샤드에 몰려요.',
+  mod: '<code>user_id % 2</code>는 4,966 : 5,034로 고르게 나눠요. 실무는 <code>hash(키) % N</code>으로 써요. 키에 규칙이 있으면 <code>% N</code>만으로는 한쪽에 쏠려요.',
+  hot: '사용자 42 한 명이 주문의 20%를 내면 샤드 0이 5,961건(60%)을 받아요. 사용자 42의 주문은 전부 샤드 0에 가거든요. <code>% 16</code>으로 늘려도 가장 큰 샤드 2,495건(25%), 가장 작은 샤드 463건이었어요.',
+};
+segView('#s3', (v) => {
+  const d = M.key[v];
+  const hotI = d.v[0] > d.v[1] * 1.2 ? 0 : d.v[1] > d.v[0] * 1.2 ? 1 : -1;
+  const r = stage({
+    app: { name: '앱', sub: '새 주문 10,000건' },
+    nodes: [0, 1].map((i) => ({
+      name: '샤드 ' + i,
+      sub: v === 'range' ? (i ? '7월 1일부터' : '7월 1일 전') : v === 'hot' && i === 0 ? '사용자 42 포함' : 'user_id ' + (i ? '홀' : '짝'),
+      cls: hotI === i ? 'hot' : '',
+      body: newBody(d.v[i], d.stored ? d.stored[i] : null, hotI === i ? ['뜨거운 샤드', 'sh-badtx'] : null),
+      link: d.v[i] ? { down: 'ok', dw: 1.5 + 3 * d.v[i] / 10000 } : { down: 'none' },
+    })),
+  });
+  draw('v3', r, '새 주문 1만 건이 샤드 둘에 가는 양');
+  $('v3n').innerHTML = KEYSAY[v];
+});
+function scatterSvg(i) {
+  const S = M.scatter, N = S.N[i];
+  const per = 8, g = 4, nw = (VW - g * (per - 1)) / per, nh = 24;
+  let s = '', y = 0;
+  const panel = (title, all, ms, q) => {
+    s += T(0, y + 13, title, 'sh-b') + T(VW, y + 13, `중앙값 ${ms}ms`, 'sh-big sh-c1tx', 'end');
+    y += 22;
+    s += R(0, y, VW, 28, 'sh-box', 6) + T(10, y + 18, '앱', 'sh-b') + T(VW - 10, y + 18, `쿼리 ${q}개`, 'sh-m', 'end');
+    const ay = y + 28, ny = ay + 30;
+    const rows = Math.ceil(N / per);
+    for (let k = 0; k < N; k++) {
+      const x = (k % per) * (nw + g), yy = ny + Math.floor(k / per) * (nh + 6), cx = x + nw / 2;
+      const on = all || k === 0;
+      s += on ? R(x, yy, nw, nh, 'sh-box', 4) + T(cx, yy + 16, String(k), 'sh-b', 'middle')
+        : R(x + 1, yy + 1, nw - 2, nh - 2, 'sh-skip', 4) + T(cx, yy + 16, String(k), 'sh-m', 'middle');
+      if (on && Math.floor(k / per) === 0) s += L(cx, ay, cx, ny - 6, 'sh-ln c1', 1.5) + P(`M${f1(cx)},${f1(ny)} l-4,-6 l8,0 z`, 'f-c1');
+    }
+    y = ny + rows * (nh + 6) + 14;
+  };
+  panel('user_id로 찾기', false, S.user[i].toFixed(2), 1);
+  panel('order_no로 동시에 묻기', true, S.par[i].toFixed(2), N);
+  return svg(y, s, '논리 샤드 N개에 묻는 쿼리 수');
+}
+segView('#s3b', (v) => {
+  const i = +v, S = M.scatter;
+  $('v3b').innerHTML = scatterSvg(i);
+  $('v3bn').innerHTML = `논리 샤드 ${S.N[i]}개 — user_id로 ${S.user[i].toFixed(2)}ms(p99 ${S.userP99[i]}), order_no로 동시에 ${S.par[i].toFixed(2)}ms(p99 ${S.parP99[i]}), 차례로 물으면 ${S.seq[i].toFixed(2)}ms예요.`;
+});
+
+/* ── 3장: 다시 나누기 ── */
+ask(4, '67', '133,707행, 66.9%예요. 새 서버가 받아야 할 몫(최소 33.3%)의 두 배예요. 슬롯 16개를 서버 셋에 나누면 74,944행(37.5%)이었어요.');
+function modScene(from, to) {
+  const L2 = from * to / (to % from === 0 ? from : 1);   /* 2 → 3: 6, 2 → 4: 4 */
+  const items = [...Array(L2).keys()];
+  return [...Array(to).keys()].map((srv) => ({
+    name: '서버 ' + srv + (srv >= from ? ' 새' : ''),
+    body: (x, y, w) => {
+      let s = '', k = 0;
+      items.filter((u) => u % to === srv).forEach((u) => {
+        const moved = u % from !== u % to;
+        const cx = x + 11 + k * 28;
+        s += ball(cx, y + 12, 10, moved ? 'f-c2' : 'f-c1', u);
+        s += T(cx, y + 38, moved ? '←' + (u % from) : '남음', moved ? 'sh-c2tx' : 'sh-m', 'middle');
+        k++;
+      });
+      return { s, h: 44 };
+    },
+  }));
+}
+function slotScene(map, from) {
+  return map.map((slots, srv) => ({
+    name: '서버 ' + srv + (srv >= from ? ' 새' : ''),
+    body: (x, y, w) => {
+      const per = Math.max(2, Math.floor((w + 3) / 21)), cw = (w - 3 * (per - 1)) / per;
+      let s = '';
+      slots.forEach((sl, k) => {
+        const moved = sl % 2 !== srv;
+        const cx = x + (k % per) * (cw + 3), cy = y + Math.floor(k / per) * 24;
+        s += R(cx, cy, cw, 20, moved ? 'f-c2' : 'f-c1', 3) + T(cx + cw / 2, cy + 14, String(sl), 'sh-on', 'middle');
+      });
+      return { s, h: Math.ceil(slots.length / per) * 24 };
+    },
+  }));
+}
+const RESHARD = {
+  m3: () => modScene(2, 3),
+  m4: () => modScene(2, 4),
+  s3: () => slotScene([[0, 2, 4, 6, 8], [1, 3, 5, 7, 9], [10, 12, 14, 11, 13, 15]], 2),
+  s4: () => slotScene([[0, 2, 4, 6], [1, 3, 5, 7], [8, 10, 12, 14], [9, 11, 13, 15]], 2),
+};
+const RESAY = {
+  m3: '공 안 숫자는 <code>user_id % 6</code>이에요. 0 · 1만 그 자리에 남고 2 · 3 · 4 · 5는 옮겨요(6개 중 4개).',
+  m4: '공 안 숫자는 <code>user_id % 4</code>예요. 2 · 3만 새 서버로 옮겨요. 두 배로 늘릴 때만 새 서버 몫(50%)만큼 옮겨요.',
+  s3: '칸 안 숫자는 슬롯 번호(<code>user_id % 16</code>)예요. 새 서버에 슬롯 6개를 줬어요(5 · 5 · 6). 5개를 주면 31.3%로 덜 옮기는 대신 새 서버가 덜 받아요.',
+  s4: '슬롯 16개를 서버 넷에 4개씩 나눠요. 새 서버 둘이 8개를 받아 50%예요. 행을 다시 계산하지 않고 슬롯을 통째로 옮겨요.',
+};
+segView('#s4', (v) => {
+  const d = M.reshard[v];
+  const r = stage({ app: { name: '앱', sub: '슬롯 · 서버 표', res: { t: d.pct, c: v === 'm3' ? 'bad' : 'c1' } }, nodes: RESHARD[v]() });
+  draw('v4', r, '서버를 늘릴 때 남는 행과 옮기는 행');
+  $('v4n').innerHTML = `옮길 행 <b>${num(d.rows)}</b>(${d.pct}), 고르게 나눌 때의 최소 ${d.min}, 옮긴 뒤 서버별 몫 ${d.share}(%)예요. ` + RESAY[v];
+});
+
+/* ── 4장: 페이징 ── */
+ask(5, '40k', '샤드마다 20,000행(OFFSET 19,980 + 20)을 받아 합쳐 40,000행, 그중 20행만 써요. keyset은 몇 쪽이든 40행이었어요.');
+segView('#s5', (v) => {
+  const d = M.page[v];
+  const uw = 1.5 + Math.log10(d.per) * 1.4;
+  const r = stage({
+    app: { name: '앱', sub: '받은 행 ' + num(d.got), res: { t: d.ok ? '정답 ✓' : '다름 ×', c: d.ok ? 'ok' : 'bad' } },
+    nodes: [0, 1].map((i) => ({
+      name: '샤드 ' + i, sub: '거친 행 ' + num(d.touched[i]),
+      body: (x, y, w) => ({ s: T(x, y + 12, '보낸 행', 'sh-m') + T(x + w, y + 12, num(d.per), 'sh-big', 'end'), h: 18 }),
+      link: { down: 'ok', up: 'ok', uw, ul: num(d.per) + '행' },
+    })),
+  });
+  draw('v5', r, '페이지를 만들 때 샤드에서 앱으로 오는 행');
+  $('v5n').innerHTML = `${esc(d.name)} — 세 번 잰 시간 ${d.ms}ms. ` + (v === 'half' ? '샤드마다 OFFSET/2를 건너뛰고 10개씩 — <b>첫 쪽부터 정답과 달라요</b>.' : v === 'ks' ? '커서 뒤 20개씩만 가져와요. 몇 쪽이든 같아요.' : '');
+});
+
+/* ── 5장: 유니크 · TOP ── */
+function recBody(recs) {
+  return (x, y, w) => {
+    let s = '';
+    recs.forEach((rc, k) => {
+      const yy = y + k * 44;
+      s += rc.st === 'none' ? R(x + 1, yy + 1, w - 2, 36, 'sh-skip', 4) : R(x, yy, w, 38, 'sh-tl', 4);
+      s += T(x + 6, yy + 15, esc(rc.t), 'sh-mono' + (rc.st === 'none' ? ' sh-m' : ''));
+      s += T(x + 6, yy + 31, esc(rc.sub), rc.st === 'x' ? 'sh-badtx' : 'sh-m');
+      if (rc.st === 'ok') s += T(x + w - 8, yy + 31, '✓', 'sh-oktx', 'end');
+      if (rc.st === 'x') s += xm(x + w - 12, yy + 27, 4.5);
+    });
+    return { s, h: recs.length * 44 };
+  };
+}
+const EM = 'kim@example.com';
+const UQ = {
+  each: {
+    res: { t: '같은 이메일 2행 ×', c: 'bad' },
+    nodes: [
+      { name: '샤드 0', sub: 'users', body: recBody([{ t: EM, sub: 'user 2 · OK', st: 'ok' }]), link: { down: 'ok', dl: '가입 2' } },
+      { name: '샤드 1', sub: 'users', body: recBody([{ t: EM, sub: 'user 1 · OK', st: 'ok' }]), link: { down: 'ok', dl: '가입 1' } },
+    ],
+    say: '두 샤드에서 <code>email = \'kim@example.com\'</code>인 행: <b>1 + 1</b>. 둘 다 들어갔어요.',
+  },
+  idx: {
+    res: { t: '두 번째 막음 ✓', c: 'ok' },
+    nodes: [
+      { name: '샤드 0', sub: 'email_index', body: recBody([{ t: EM, sub: 'user 1 · OK', st: 'ok' }, { t: EM, sub: '1062 Duplicate', st: 'x' }]), link: { down: 'ok', up: 'bad', dl: '먼저', ul: '1062' } },
+      { name: '샤드 1', sub: 'users', body: recBody([{ t: EM, sub: 'user 1 · OK', st: 'ok' }, { t: 'user 2', sub: '쓰지 않음', st: 'none' }]), link: { down: 'ok', dl: '그다음' } },
+    ],
+    say: '<code>email_index</code>는 이메일로 나눠요(<code>crc32(email) % 2</code> = 샤드 0). 사용자 2는 여기서 <code>1062 Duplicate entry \'kim@example.com\' for key \'email_index.PRIMARY\'</code>로 막혀 <code>users</code>에 쓰지 않아요.',
+  },
+};
+segView('#s6a', (v) => {
+  const d = UQ[v];
+  draw('v6a', stage({ app: { name: '앱', sub: '같은 이메일로 가입 둘', res: d.res }, nodes: d.nodes }), '샤드를 넘는 이메일 유니크');
+  $('v6an').innerHTML = d.say;
+});
+ask(6, 'diff', '상품 11은 샤드 0에서 386개, 샤드 1에서 414개라 어느 샤드에서도 5등 안에 없어요. 합치면 800개로 1등이에요. 개수는 샤드를 넘어 더해야 정해져요.');
+function topBody(list, p11, sendAll) {
+  return (x, y, w) => {
+    let s = '';
+    list.forEach(([p, c], k) => {
+      const yy = y + k * 17 + 12;
+      s += T(x, yy, '상품 ' + p, 'sh-b') + T(x + w, yy, num(c), 'sh-m', 'end');
+    });
+    const yy = y + 5 * 17 + 18;
+    const row = T(x, yy, '상품 11', 'sh-c2tx') + T(x + w, yy, num(p11), 'sh-c2tx', 'end');
+    s += sendAll ? row : `<g class="sh-ghost">${row}</g>`;
+    s += T(x, yy + 18, sendAll ? '… 상품별 전부' : '5등 밖은 안 보냄', 'sh-m');
+    return { s, h: 5 * 17 + 42 };
+  };
+}
+segView('#s6', (v) => {
+  const d = M.topk[v], all = v === 'na';
+  const r = stage({
+    app: { name: '앱', sub: '받은 행 ' + num(d.got), res: all ? { t: '맞음 ✓', c: 'ok' } : { t: '1등 놓침 ×', c: 'bad' } },
+    nodes: [0, 1].map((i) => ({ name: '샤드 ' + i, sub: all ? '상품별 개수 전부' : 'TOP 5', body: topBody(M.topk['s' + i], M.topk.p11[i], all),
+      link: { down: 'ok', up: 'ok', uw: all ? 4 : 2, ul: all ? '전부' : '5행' } })),
+    foot: ['합친 TOP 5 — 상품(개수)', d.top.replace('11(800)', '<tspan class="sh-c2tx">11(800)</tspan>')],
+  });
+  draw('v6', r, '샤드별 TOP 5를 합친 결과');
+  $('v6n').innerHTML = all ? '상품별 개수 2,012행을 받아 더하니 <b>11(800)</b>이 1등이에요.' : '샤드마다 5행씩 10행을 받아 합쳤어요. 상품 11(386 · 414)은 어느 쪽에서도 오지 않았어요.';
+});
+
+/* ── 6장: 이체 ── */
+ask(7, '199', '샤드 1의 출금은 커밋됐고, 샤드 0의 입금은 연결이 끊기자 MySQL이 되돌렸어요(열린 트랜잭션 1 → 0). 3회 모두 만 원이 사라졌어요.');
+const TXS = [
+  { a: { st: 'hatch', v: '−10,000 쓰는 중', s: '커밋 전' }, b: { st: 'hatch', v: '+10,000 쓰는 중', s: '열린 트랜잭션 1' }, app: { name: '이체 프로세스', sub: '두 트랜잭션 열기' }, link: ['ok', 'ok'] },
+  { a: { st: 'ok', v: '990,000', s: '커밋 ✓' }, b: { st: 'hatch', v: '+10,000 쓰는 중', s: '열린 트랜잭션 1' }, app: { name: '이체 프로세스', sub: '샤드 1 커밋' }, link: ['ok', null] },
+  { a: { st: 'ok', v: '990,000', s: '커밋 ✓' }, b: { st: 'hatch', v: '+10,000 쓰는 중', s: '연결 끊김' }, app: { name: '이체 프로세스', sub: 'kill -9', dead: true, res: { t: '×', c: 'bad' } }, link: [null, 'x'] },
+  { a: { st: 'ok', v: '990,000', s: '커밋 ✓' }, b: { st: 'back', v: '1,000,000', s: '되돌림 · 열린 0개' }, app: { name: '두 계좌 합', sub: '처음 2,000,000', res: { t: num(M.tx.sum) + ' ×', c: 'bad' } }, link: [null, null] },
+];
+function acctBody(name, a) {
+  return (x, y, w) => {
+    let s = T(x, y + 12, name, 'sh-b');
+    if (a.st === 'hatch') s += R(x, y + 20, w, 16, 'sh-hatch', 3);
+    else if (a.st === 'ok') s += R(x, y + 20, w, 16, 'f-ok', 3);
+    else s += R(x + 1, y + 21, w - 2, 14, 'sh-skip', 3) + xm(x + w / 2, y + 28, 4.5);
+    s += T(x, y + 54, esc(a.v), 'sh-big' + (a.st === 'hatch' ? ' sh-waittx' : ''));
+    s += T(x, y + 71, esc(a.s), a.st === 'ok' ? 'sh-oktx' : a.st === 'back' ? 'sh-badtx' : 'sh-m');
+    return { s, h: 76 };
+  };
+}
+function txDraw(i) {
+  const d = TXS[i];
+  const r = stage({
+    app: d.app,
+    nodes: [
+      { name: '샤드 0', sub: '계좌 2 · 입금', body: acctBody('계좌 2', d.b), link: d.link[1] ? { down: d.link[1] } : {} },
+      { name: '샤드 1', sub: '계좌 1 · 출금', body: acctBody('계좌 1', d.a), link: d.link[0] ? { down: d.link[0] } : {} },
+    ],
+  });
+  draw('v7', r, '샤드 둘에 걸친 이체의 단계');
+}
+new Kit.Stepper('#txFig', {
+  steps: ['두 샤드에 트랜잭션을 열고 출금 · 입금을 써요', '샤드 1이 먼저 커밋해요', '샤드 0 커밋 전에 이체 프로세스를 kill -9', '끊긴 연결의 입금을 샤드 0이 되돌려요'],
+  onStep: (i) => txDraw(i),
+  list: true,
+  auto: 1600,
+});
+txDraw(0);
+
+/* ── 7장: 전역 ID ── */
+function idBody(prev, next, taken) {
+  return (x, y, w) => {
+    let s = '';
+    const put = (ids, yy, ghost) => ids.forEach((id, k) => {
+      const cx = x + 11 + k * 27;
+      const dup = !ghost && taken(id);
+      s += ghost ? `<g class="sh-ghost">${ball(cx, yy, 10, 'f-c1', id)}</g>` : ball(cx, yy, 10, dup ? 'f-bad' : 'f-c1', id);
+    });
+    let yy = y + 12;
+    if (prev) { put(prev, yy, true); yy += 28; }
+    put(next, yy, false);
+    const dups = next.filter((id) => taken(id));
+    s += T(x, yy + 28, dups.length ? '× ' + dups.join(' · ') + ' 겹침' : '겹침 없음', dups.length ? 'sh-badtx' : 'sh-oktx');
+    return { s, h: yy - y + 34 };
+  };
+}
+const IDSAY = {
+  ai: '두 샤드 모두 1 · 2 · 3을 냈어요. 합치거나 옮기는 순간 부딪혀요.',
+  stride: '<code>auto_increment_increment = 2</code>, <code>offset = 샤드 번호 + 1</code>로 띄워 세면 홀 · 짝으로 겹치지 않아요.',
+  grow: 'increment를 3으로, 새 샤드의 offset을 3으로 했어요. 기존 샤드는 7 · 10 · 13과 8 · 11 · 14로 이어 갔고, 새 샤드는 <b>3 · 6 · 9</b>를 냈어요.',
+};
+segView('#s8', (v) => {
+  let nodes;
+  if (v === 'grow') {
+    const g = M.ai.grow, used = (j) => [...g.prev[j], ...g.next[j]];
+    nodes = [0, 1, 2].map((j) => ({
+      name: j < 2 ? '샤드 ' + j : '새 샤드', sub: j < 2 ? '이어서' : 'offset 3',
+      body: idBody(g.prev[j].length ? g.prev[j] : null, g.next[j], (id) => j === 2 && (used(0).includes(id) || used(1).includes(id))),
+    }));
+  } else {
+    const ids = M.ai[v];
+    nodes = [0, 1].map((j) => ({ name: '샤드 ' + j, sub: v === 'ai' ? 'AUTO_INCREMENT' : 'offset ' + (j + 1), body: idBody(null, ids[j], (id) => ids[1 - j].includes(id)) }));
+  }
+  draw('v8', stage({ app: { name: '앱', sub: '주문 3건씩 넣기' }, nodes }), '샤드마다 받은 id');
+  $('v8n').innerHTML = IDSAY[v];
+});
+(function bits() {
+  const parts = [[0, 24, '0', ''], [24, 168, '시각 41비트', '기준일부터 ms'], [168, 248, '서버 10', '1,024대'], [248, 320, '순번 12', '1ms에 4,096']];
+  let s = '';
+  parts.forEach(([a, b, t, sub], k) => {
+    s += R(a + 1, 4, b - a - 2, 30, k === 1 ? 'f-c1' : k === 0 ? 'sh-tl' : 'f-c2', 3);
+    s += T((a + b) / 2, 24, esc(t), k === 0 ? 'sh-m' : 'sh-on', 'middle');
+    if (sub) s += T((a + b) / 2, 52, esc(sub), 'sh-m', 'middle');
+  });
+  s += T(0, 74, '64비트 정수 하나 — 앞이 시각이라 대략 시간순', 'sh-m');
+  draw('bitSvg', { s, h: 80 }, 'Snowflake 모양 64비트 id');
+})();
+Kit.bars('#snowBars', [
+  { label: '시계 그대로', value: M.snow.keep, color: 'ok', text: '중복 0' },
+  { label: '−10ms, 지킴 없음', value: M.snow.nokeep, color: 'bad', text: num(M.snow.nokeep), hl: true },
+  { label: '−10ms, 지킴(기다림)', value: M.snow.guard, color: 'ok', text: '중복 0' },
+], { max: M.snow.max, ref: { value: M.snow.max, label: '최대 ' + num(M.snow.max) } });
+
+/* ── 8장: Redis Cluster ── */
+ask(8, 'no', '같은 서버여도 슬롯이 다르면 <code>CROSSSLOT</code>이에요. 슬롯은 언제든 다른 서버로 옮겨질 수 있어서예요. 해시 태그 <code>{user:1}</code>로 같은 슬롯에 묶어야 해요.');
+const SHORT = { 'user:1': '1', 'user:2': '2', 'user:3': '3', 'user:4': '4', '{user:1}:cart': 'c', '{user:1}:orders': 'o' };
+function slotStrip(lo, hi, keys) {
+  return (x, y, w) => {
+    let s = R(x, y + 18, w, 6, 'sh-tl', 3);
+    keys.forEach((k, j) => {
+      const slot = M.redis.keys[k.key];
+      const cx = x + 8 + (slot - lo) / (hi - lo) * (w - 16);
+      s += ball(cx, y + 21 + (k.dy || 0), 8, k.cls || 'f-c1', SHORT[k.key]);
+    });
+    return { s, h: 46 };
+  };
+}
+function spreadBody(u, sh) {
+  return (x, y, w) => {
+    let s = T(x, y + 12, 'user:%d', 'sh-m sh-mono');
+    s += R(x, y + 18, w, 8, 'sh-tl', 3) + R(x, y + 18, w * u / 100000, 8, 'f-c1', 3);
+    s += T(x, y + 42, '{shop:1}', 'sh-m sh-mono');
+    s += R(x, y + 48, w, 8, 'sh-tl', 3) + R(x, y + 48, w * sh / 100000, 8, 'f-c2', 3);
+    s += T(x, y + 72, num(sh), sh ? 'sh-badtx' : 'sh-m');
+    return { s, h: 78 };
+  };
+}
+const RS = {
+  moved: { app: { name: '앱', sub: 'redis-cli, -c 없이', res: { t: 'MOVED ×', c: 'bad' } },
+    keys: [[], [], [{ key: 'user:4', cls: 'f-c1' }]], links: [{ down: 'ok', up: 'bad', dl: 'SET', ul: 'MOVED' }, {}, { down: 'none' }],
+    foot: ['user:4 → 슬롯 15039 → redis3'],
+    say: 'redis1에 <code>SET user:4 hello</code>를 보내자 <code>MOVED 15039 192.168.156.6:6379</code>가 왔어요. 서버는 대신 처리하지 않고 "슬롯 15039는 저 서버에 있다"고 돌려보내요. (IP는 띄울 때마다 바뀌어요.)' },
+  follow: { app: { name: '앱', sub: 'redis-cli -c', res: { t: 'OK ✓', c: 'ok' } },
+    keys: [[], [], [{ key: 'user:4', cls: 'f-c1' }]], links: [{ down: 'ok', up: 'bad', dl: 'SET', ul: 'MOVED' }, {}, { down: 'ok', up: 'ok', ul: 'OK' }],
+    foot: ['user:4 → 슬롯 15039 → redis3'],
+    say: '같은 명령을 <code>-c</code>(클러스터 모드)로 보내면 <code>MOVED</code>를 받고 redis3으로 다시 보내 <code>OK</code>예요.' },
+  x14: { app: { name: '앱', sub: 'MGET user:1 user:4', res: { t: 'CROSSSLOT ×', c: 'bad' } },
+    keys: [[], [{ key: 'user:1' }], [{ key: 'user:4' }]], links: [{}, { down: 'ok', up: 'bad', ul: '오류' }, {}],
+    foot: ['user:1 → 슬롯 10778 → redis2', 'user:4 → 슬롯 15039 → redis3'],
+    say: '두 키가 다른 서버에 있어요. <code>CROSSSLOT</code>이에요.' },
+  x12: { app: { name: '앱', sub: 'MGET user:1 user:2', res: { t: 'CROSSSLOT ×', c: 'bad' } },
+    keys: [[], [{ key: 'user:2' }, { key: 'user:1' }], []], links: [{}, { down: 'ok', up: 'bad', ul: '오류' }, {}],
+    foot: ['user:1 → 슬롯 10778 → redis2', 'user:2 → 슬롯 6777 → redis2'],
+    say: '두 키가 <b>같은 redis2</b>에 있는데도 <code>CROSSSLOT</code>이에요. 줄 위의 자리(슬롯)가 달라요.' },
+  tag: { app: { name: '앱', sub: 'MSET {user:1}:cart …', res: { t: 'OK ✓', c: 'ok' } },
+    keys: [[], [{ key: '{user:1}:cart', cls: 'f-c2', dy: -10 }, { key: '{user:1}:orders', cls: 'f-c2', dy: 10 }], []], links: [{}, { down: 'ok', up: 'ok', ul: 'OK' }, {}],
+    foot: ['{user:1}:cart → 슬롯 10778 → redis2', '{user:1}:orders → 슬롯 10778 → redis2'],
+    say: '<code>{user:1}</code>만 해시해서 두 키가 슬롯 10778 한 자리에 모였어요. <code>MSET {user:1}:cart c1 {user:1}:orders o1</code> → <code>OK</code>.' },
+};
+segView('#s9', (v) => {
+  let r;
+  if (v === 'spread') {
+    r = stage({
+      app: { name: '앱', sub: '키 100,000개를 CRC16으로' },
+      nodes: M.redis.nodes.map(([nm, lo, hi], i) => ({ name: nm, sub: lo + '–' + hi, cls: M.redis.spreadShop[i] === 100000 ? 'hot' : '', body: spreadBody(M.redis.spreadUser[i], M.redis.spreadShop[i]) })),
+    });
+    $('v9n').innerHTML = `<code>user:%d</code>는 슬롯 ${num(M.redis.userSlots)}개에 흩어져 ${M.redis.spreadUser.map(num).join(' · ')}로 고르게 갔어요. <code>{shop:1}:item:%d</code>는 슬롯 1개, <b>redis1에 100,000개</b>가 다 몰렸어요.`;
+  } else {
+    const d = RS[v];
+    r = stage({
+      app: d.app,
+      nodes: M.redis.nodes.map(([nm, lo, hi], i) => ({ name: nm, sub: lo + '–' + hi, body: slotStrip(lo, hi, d.keys[i]), link: d.links[i] })),
+      foot: d.foot.map(esc),
+    });
+    $('v9n').innerHTML = d.say;
+  }
+  draw('v9', r, 'Redis 노드 셋과 키의 슬롯');
+});
+
+/* ── 표 ── */
+const table = (head, rows) => '<table><thead><tr>' + head.map((h) => '<th>' + h + '</th>').join('') +
+  '</tr></thead><tbody>' + rows.map((r) => '<tr>' + r.map((c) => '<td>' + c + '</td>').join('') + '</tr>').join('') + '</tbody></table>';
+$('rawTables').innerHTML =
+  '<p class="small">최근 주문 20개 (런북 1절)</p>' +
+  table(['방법', '받은 행', '정답과 같은 것'], [
+    ['샤드 0에만 LIMIT 20', '20', '<b class="bad">14/20</b>'],
+    ['샤드마다 LIMIT 10', '20', '<b class="bad">16/20</b>'],
+    ['샤드마다 LIMIT 20', '40', '<b class="ok">20/20</b>'],
+  ]) +
+  '<p class="small">새 주문 10,000건 (런북 3절)</p>' +
+  table(['샤드 키', '샤드 0', '샤드 1'], [
+    ['created_at 범위', '<b class="bad">0</b>', '10,000'],
+    ['user_id % 2', '4,966', '5,034'],
+    ['사용자 42가 20%', '5,961', '4,039'],
+  ]) +
+  '<p class="small">다시 나누기 (런북 4절)</p>' +
+  table(['바꾸는 법', '옮길 행', '비율'], [
+    ['% 2 → % 3', '133,707', '<b class="bad">66.9%</b>'],
+    ['% 2 → % 4', '99,794', '49.9%'],
+    ['슬롯 16, 2 → 3', '74,944', '37.5%'],
+    ['슬롯 16, 2 → 4', '99,769', '49.9%'],
+  ]) +
+  '<p class="small">페이징 (런북 5절, 골라 실음)</p>' +
+  table(['쪽 · 방법', '받은 행', '정답'], [
+    ['1 · 전체 OFFSET', '40', '같다'],
+    ['1000 · 전체 OFFSET', '<b class="bad">40,000</b>', '같다'],
+    ['1000 · 샤드마다 절반', '20', '<b class="bad">다르다</b>'],
+    ['1000 · keyset', '40', '같다'],
+    ['2500 · 전체 OFFSET', '100,000', '같다'],
+  ]) +
+  '<p class="small">이체 (런북 5절, 3회 같음)</p>' +
+  table(['계좌 1', '계좌 2', '합'], [['990,000', '1,000,000', '<b class="bad">1,990,000</b>']]) +
+  '<p class="small">Snowflake 모양 ID 100만 개 (런북 6절, 대표 회차)</p>' +
+  table(['시계', '지킴', '중복'], [
+    ['그대로', '예', '0'],
+    ['50만 번째에 −10ms', '아니오', '<b class="bad">43,154</b>'],
+    ['50만 번째에 −10ms', '예', '0'],
+  ]);
+</script>
+</body>
+</html>
