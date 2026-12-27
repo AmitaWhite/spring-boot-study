@@ -307,12 +307,12 @@ RestClient payClient = RestClient.builder()
 | -------------------------------- | ----------- | ------ | ----------------- |
 | HTTP · 요청마다 새 연결          | 0.32ms      | 0.70ms | 2000              |
 | HTTP · keep-alive                | **0.12ms**  | 0.26ms | 1                 |
-| HTTPS · 새 연결, 전체 핸드셰이크 | 3.18ms      | 4.93ms | 2000              |
-| HTTPS · 새 연결, 세션 재개       | 2.80ms      | 4.36ms | 2000              |
+| HTTPS · 새 연결, host 안 줌 (실제로는 재개) | 3.18ms | 4.93ms | 2000 |
+| HTTPS · 새 연결, host 줌 (재개) | 2.80ms | 4.36ms | 2000 |
 | HTTPS · keep-alive               | **0.10ms**  | 0.22ms | 1                 |
 
 - 같은 기계(왕복 시간 ≈ 0) 안에서도 HTTP는 2.7배, **HTTPS는 32배** 차이다. 이 차이는 거의 전부 **CPU 일**(키 교환 · 서명 확인)이다. 실제 네트워크라면 여기에 왕복 시간이 더해진다 — 서울↔미국 서부 왕복이 약 150ms라면, 새 HTTPS 연결은 TCP 1왕복 + TLS 1.3 1왕복으로 **요청 전에 300ms**를 쓴다.
-- **세션 재개**(지난번 연결의 티켓으로 핸드셰이크를 줄이는 것)는 3.2ms → 2.8ms로 생각보다 적게 줄었다. **추론**: TLS 1.3의 재개도 기본적으로 키 교환(ECDHE, 매번 새 임시 키를 만들어 공유 비밀을 정하는 계산)은 새로 하고, 빠지는 것은 인증서 전송 · 검증과 서버의 서명(CertificateVerify)이다. 이 실험은 재개가 실제로 일어났는지 확인하지 않았다([확인하지 못한 것](#이-노트가-확인하지-못한-것)).
+- **세션 재개**(지난번 연결의 티켓으로 핸드셰이크를 줄이는 것). 처음에는 host를 안 준 줄을 "전체 핸드셰이크"로 보고 3.2ms → 2.8ms로 적게 줄었다고 읽었다. 나중에 확인해 보니 **두 줄 모두 재개였다**(3,000번 중 2,999번 · 3,000번). JDK는 host가 비어 있으면 접속 주소 문자열로 채워, 세션 캐시의 열쇠가 같아진다. 그래서 두 줄의 차이는 전체 대 재개의 차이가 아니다. [`KeepAliveLab`](../../../src/main/java/com/example/demo/notes/resilience/lab/KeepAliveLab.java) 49줄 주석 "host를 안 넘기면 JDK가 세션을 재개하지 않는다"도 틀렸다(코드는 그대로 두었다). 진짜 전체 핸드셰이크와의 비교는 [TLS 노트 5-3](../tls/concept.md#5-3-자바에서-재개가-정말-일어났나--외부-호출-노트의-빈칸)에 있다. 같은 조건의 맥 p50으로 TLS 1.3 전체 4.03 ~ 4.28ms, 재개 2.43 ~ 2.52ms다. 재개가 그만큼만 줄어드는 이유(1.3 재개도 키 교환은 매번 한다)도 거기서 확인했다.
 
 **교훈: 클라이언트 객체를 요청마다 만들지 마라.** `HttpClient`, `RestClient`, `WebClient`는 내부에 커넥션 풀을 들고 있다. 메서드 안에서 `HttpClient.newHttpClient()`를 부르면 풀도 매번 새로 생기고, keep-alive는 없는 것과 같다. 한 번 만들어 빈으로 등록하고 재사용한다.
 
@@ -773,7 +773,7 @@ CLOSED ──(최근 20건 중 실패 ≥ 50%, 최소 10건)──▶ OPEN
 | 마감 시간 전파 구현 — [gRPC Deadlines](https://grpc.io/docs/guides/deadlines/)("남은 시간"을 보내 시계 오차를 피한다). `X-Request-Deadline` 같은 헤더로 남은 시간을 넘기고 지난 요청을 버리는 실험은 하지 않았다                                                | 여러 층으로 이어진 호출에서 위는 포기했는데 아래가 계속 일할 때 → 4-5 · 7-2절                                                                                     |
 | [Envoy circuit breaker / retry budget](https://www.envoyproxy.io/docs/envoy/latest/api-v3/config/cluster/v3/circuit_breaker.proto) — 프록시가 대신 해 주는 재시도 예산(기본 20%)과 연결 · 요청 상한                                                             | Envoy · 서비스 메시 환경을 맡았을 때 → 8-2절                                                                                                                      |
 | [Resilience4j CircuitBreaker](https://resilience4j.readme.io/docs/circuitbreaker) — 자바 진영의 표준 구현과 기본값. 같은 시나리오를 라이브러리로 돌리면(의존성 다운로드 필요) 슬라이딩 윈도 · 느린 호출 비율을 비교할 수 있다                                   | 실무 코드에 브레이커 · 재시도를 붙일 때 → 9 · 10절                                                                                                                |
-| HTTP/2 다중화 — 연결 하나에 요청 여러 개를 동시에 싣는다. 6절의 "연결 200개"가 1개가 되지만, 연결 하나가 막히면 전부 막힌다                                                                                                                                     | HTTP/2나 gRPC로 외부 API를 부를 때                                                                                                                                |
+| HTTP/2 다중화 — 연결 하나에 요청 여러 개를 동시에 싣는다. 6절의 "연결 200개"가 1개가 되지만, 연결 하나가 막히면 전부 막힌다                                                                                                                                     | HTTP/2나 gRPC로 외부 API를 부를 때 → [HTTP/2 노트](../http2/concept.md) 4 · 8-3절 |
 | Jeffrey Dean · Luiz André Barroso, "The Tail at Scale", _CACM_ 56(2), 2013 — 꼬리 지연(p99)이 서비스 전체를 지배하는 이유와 hedged request(같은 요청을 둘에 보내고 먼저 온 것을 쓰기)                                                                           | 다음 노트에서 실험했다 → [측정 노트 4절](../latency/concept.md#4-팬아웃--드문-지연이-흔한-지연이-된다) · [7절](../latency/concept.md#7-꼬리-깎기--헤지-요청)      |
 | J. D. C. Little, "A Proof for the Queuing Formula: L = λW", _Operations Research_ 9(3), 1961                                                                                                                                                                    | 7-1절의 식이 왜 분포와 상관없이 성립하는지 궁금할 때                                                                                                              |
 | Nathan Bronson 외, "Metastable Failures in Distributed Systems", _HotOS_ 2021 — 원인이 사라져도 스스로 회복하지 못하는 장애를 하나의 부류로 정의                                                                                                                | 과부하 원인이 사라졌는데도 서비스가 회복하지 않을 때 → 8-2절                                                                                                      |
@@ -784,7 +784,7 @@ CLOSED ──(최근 20건 중 실패 ≥ 50%, 최소 10건)──▶ OPEN
 - **임시 포트 고갈.** macOS에서 TIME_WAIT 소켓이 로컬 포트를 끝까지 붙잡는지, 목적지가 달라도 같은 포트 공간을 나눠 쓰는지. 기계 전체에 영향을 주므로 VM이나 별도 IP(`127.0.0.2` 별칭, sudo 필요)에서 해야 한다.
 - **실제 네트워크.** 왕복 시간이 수십 ~ 수백 ms일 때 keep-alive의 이득, 패킷 손실이 있을 때의 재전송 지연. `tc netem`(Linux) 같은 도구로 지연을 넣어 볼 수 있다. → 지연 100ms · 손실 1 ~ 20%를 [패킷 노트 5절](../packets/concept.md#5-tc-netem--느리고-잃는-네트워크-흉내)에서 쟀다.
 - **Linux 수치.** TIME_WAIT 시간, SYN 재시도 시간이 macOS와 다르다. OrbStack 컨테이너 안에서 같은 실험을 돌려 비교할 수 있다. → TIME_WAIT · 포트 고갈 · SYN 재전송은 [TCP 노트](../tcp/concept.md)에서 쟀다.
-- **TLS 세션 재개가 실제로 일어났는지.** 5절의 "세션 재개" 줄은 재개를 요청만 했다. `-Djavax.net.debug=ssl:handshake` 로그나 연결마다 세션 ID를 비교해 확인해야 한다.
+- ~~TLS 세션 재개가 실제로 일어났는지.~~ → **확인함**([TLS 노트 5-3](../tls/concept.md#5-3-자바에서-재개가-정말-일어났나--외부-호출-노트의-빈칸)). 재개는 일어났다. 5절 표의 host를 안 준 줄도 재개였다(위 5절 해설).
 
 ---
 
@@ -795,6 +795,7 @@ CLOSED ──(최근 20건 중 실패 ≥ 50%, 최소 10건)──▶ OPEN
 - [`notes/resilience` 코드](../../../src/main/java/com/example/demo/notes/resilience/README.md)
 - 이전 노트 → [스레드 모델](../thread-model/concept.md) — Tomcat 워커 풀과 세 개의 대기열. 7절의 장애 전파가 이 위에서 벌어진다
 - 다음 노트 → 심화 [TCP 연결이 느릴 때](../tcp/concept.md) — 5절(keep-alive · TIME_WAIT)의 아래층. 1년 차 범위 밖이니 이 노트를 끝낸 뒤 궁금할 때만 연다. 줄기의 다음 기본 노트는 [측정을 믿을 수 있나](../latency/concept.md) — 꼬리 지연 · 조정된 누락 · 이용률의 벽 · 헤지 요청
+- 실무: [TLS/HTTPS — 인증서가 거절될 때](../tls/concept.md) — 5절의 TLS가 거절될 때(`PKIX path building failed` · 이름 불일치 · 만료)와 세션 재개 확인. 외부 API를 붙이기 시작하면 연다
 - 실무 [패킷 직접 보기](../packets/concept.md) — 2 · 4절의 연결 · 읽기 타임아웃과 5절의 keep-alive를 `tcpdump` · `ss` · `tc netem`으로 선 위에서 본다. "외부 API가 느리다"를 패킷으로 가를 때
 - 관련: [트랜잭션 노트 14절](../transactions/concept.md#14-커넥션-풀과-트랜잭션) — DB 커넥션 풀이 마를 때 · [두 번 쓰기 노트 6절](../dual-write/concept.md#6-api-멱등-키--같은-결제-요청이-두-번-오면) — 멱등성 키의 서버 쪽 구현
 - 용어가 헷갈리면 [용어집](../basics/glossary.md)

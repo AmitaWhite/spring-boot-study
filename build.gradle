@@ -1227,3 +1227,30 @@ tasks.register('redisLab', JavaExec) {
 		args project.property('args').toString().trim().split(/\s+/)
 	}
 }
+
+// ---------------------------------------------------------------------------
+// docs/notes/http2: HTTP/2 · HTTP/3 — 연결 하나에 요청 여럿 (6절 Spring Boot h2c 만 이 소스 세트)
+// spring-boot-starter-web 은 캐시에 있던 것이다(새로 받지 않음, --offline). 다른 실험은 컨테이너 안
+// `java Fetch.java`(docs/notes/http2/lab/run.sh)라 Gradle 을 쓰지 않는다.
+// 이 소스 세트(src/http2)에만 넣는다 — 레포 앱(DemoApplication) 클래스패스는 그대로다. 기본 test 에 안 들어간다.
+// 127.0.0.1:18445 에 뜬다(8080 은 쓰지 않는다).
+//   ./gradlew -q --offline http2Lab   (끄기: -Pargs='--server.http2.enabled=false')
+// ---------------------------------------------------------------------------
+sourceSets {
+	http2 // src/http2/java
+}
+
+dependencies {
+	http2Implementation 'org.springframework.boot:spring-boot-starter-web'
+}
+
+tasks.register('http2Lab', JavaExec) {
+	group = 'notes'
+	description = 'docs/notes/http2 6절: server.http2.enabled 로 h2c 를 켠 Spring Boot 를 띄운다'
+	classpath = sourceSets.http2.runtimeClasspath
+	mainClass = 'com.example.demo.notes.http2.H2cApp'
+	javaLauncher = javaToolchains.launcherFor(java.toolchain)
+	if (project.hasProperty('args')) {
+		args project.property('args').toString().trim().split(/\s+/)
+	}
+}

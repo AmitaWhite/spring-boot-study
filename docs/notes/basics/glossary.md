@@ -43,8 +43,10 @@
 - [JWT](#jwt)
 - [서버 여러 대 · 확장](#서버-여러-대--확장)
 - [리버스 프록시](#리버스-프록시)
+- [HTTP/2 · HTTP/3](#http2--http3)
 - [Redis](#redis)
 - [백업 · 시점 복구](#백업--시점-복구)
+- [TLS · 인증서](#tls--인증서)
 - [패킷 보기](#패킷-보기)
 
 ## 컴퓨터 · 운영체제
@@ -331,7 +333,7 @@ JPA · Hibernate가 SQL을 언제 · 몇 번 보내는지에 관한 말들.
 | 마감 시간 (deadline)                    | 요청 전체(연결 · 헤더 · 본문)에 거는 시간 한도. "무슨 일이 있어도 이때까지 끝난다"를 보장하는 유일한 타임아웃                                                                         | [장애 전파 4-3](../resilience/concept.md#4-3-마감-시간deadline--요청-전체에-거는-타임아웃)                                                                                               |
 | 마감 시간 전파                          | 위에서 받은 남은 시간을 아래 호출로 넘기고, 지난 요청은 버리는 것. gRPC가 기본으로 해 준다                                                                                            | [장애 전파 4-5](../resilience/concept.md#4-5-값은-얼마로--숫자를-정하는-근거)                                                                                                            |
 | keep-alive (연결 재사용)                | 응답을 받은 뒤 TCP 연결을 끊지 않고 다음 요청에 다시 쓰는 것. HTTPS에서 새 연결보다 30배 이상 싸다                                                                                    | [장애 전파 5](../resilience/concept.md#5-연결은-비싸다--keep-alive--tls--time_wait)                                                                                                      |
-| TLS 핸드셰이크 · 세션 재개              | HTTPS 연결을 시작할 때 인증서를 확인하고 키를 나누는 과정과, 지난 연결의 티켓으로 그 일부를 줄이는 것                                                                                 | [장애 전파 5](../resilience/concept.md#5-연결은-비싸다--keep-alive--tls--time_wait)                                                                                                      |
+| TLS 핸드셰이크 · 세션 재개              | HTTPS 연결을 시작할 때 인증서를 확인하고 키를 나누는 과정과, 지난 연결의 티켓으로 그 일부를 줄이는 것                                                                                 | [장애 전파 5](../resilience/concept.md#5-연결은-비싸다--keep-alive--tls--time_wait) · [TLS 5](../tls/concept.md#5-핸드셰이크-왕복과-세션-재개) |
 | 임시 포트 (ephemeral port)              | 바깥으로 연결할 때 OS가 클라이언트 쪽에 빌려주는 포트. macOS는 49152~65535(16,384개). Linux 기본은 32768~60999(28,232개). 한도는 목적지(IP:포트)마다 따로다. 바닥나면 `BindException` | [장애 전파 5](../resilience/concept.md#5-연결은-비싸다--keep-alive--tls--time_wait) · [TCP 3-3](../tcp/concept.md#3-3-포트-범위를-1000개로-줄이면)                                       |
 | 풀 대기 타임아웃                        | 커넥션 풀의 빈 연결을 기다리는 한도. Reactor Netty 45초, HikariCP 30초가 기본. 연결 · 읽기 타임아웃과 별개다                                                                          | [장애 전파 2](../resilience/concept.md#2-외부-호출-한-번의-일생--어디서-멈출-수-있나) · [장애 전파 6](../resilience/concept.md#6-커넥션-풀--상한과-대기열)                               |
 | 리틀의 법칙 (L = λW)                    | 시스템 안 개수 = 도착률 × 머무는 시간. 외부 API가 느려지면 요청 수가 그대로여도 동시에 붙잡힌 요청이 늘어난다                                                                         | [장애 전파 7-1](../resilience/concept.md#7-1-리틀의-법칙)                                                                                                                                |
@@ -857,6 +859,22 @@ Spring Security가 요청을 막고 들여보내는 방법.
 | upstream keepalive | 프록시 → 앱 연결을 요청마다 새로 맺지 않고 다시 쓰는 것. nginx 1.29.7부터 기본 | [리버스 프록시 7](../reverse-proxy/concept.md#7-프록시--앱-연결--기본값이-바뀌었다) |
 | `client_max_body_size` | nginx가 받는 요청 본문 한도(기본 1m). 넘으면 앱에 넘기지 않고 413 | [리버스 프록시 8](../reverse-proxy/concept.md#8-413--업로드-크기는-누가-막나) |
 
+## HTTP/2 · HTTP/3
+
+연결 하나에 요청을 몇 개 싣느냐 — 심화 노트 [HTTP/2 · HTTP/3](../http2/concept.md). TCP · keep-alive는 위의 네트워크 절, nginx → 앱 연결은 리버스 프록시 절.
+
+| 용어 | 뜻 | 자세히 |
+| --- | --- | --- |
+| 다중화 · 스트림 (multiplexing · stream) | HTTP/2가 연결 하나에 요청 여럿을 동시에 싣는 것. 요청 하나마다 스트림 번호가 붙고, 응답 조각(프레임)이 섞여 온다 | [HTTP/2 4](../http2/concept.md#4-다중화와-연결-수--느린-응답-하나가-막는-것) |
+| ALPN | TLS 핸드셰이크 안에서 "`h2` · `http/1.1` 중 무엇으로 말할지"를 정하는 확장(RFC 7301). HTTPS에서 HTTP/2는 이것으로 고른다 | [HTTP/2 3](../http2/concept.md#3-어느-버전으로-붙었나--alpn과-h2c) |
+| h2c | TLS 없는 HTTP/2. 처음부터 HTTP/2로 말하는 사전 지식(prior knowledge)과 `Upgrade: h2c`(폐기됨)가 있다. nginx는 사전 지식만, 평문의 자바 `HttpClient`는 Upgrade만 해서 둘이 만나면 HTTP/1.1이 된다 | [HTTP/2 3](../http2/concept.md#3-어느-버전으로-붙었나--alpn과-h2c) |
+| HOL 블로킹 (head-of-line blocking) | 줄 맨 앞이 막혀 뒤가 다 서는 것. HTTP 단(HTTP/1.1 연결에서 느린 응답 뒤의 요청)과 TCP 단(잃은 패킷 하나 뒤의 모든 HTTP/2 스트림)이 있다 | [HTTP/2 4](../http2/concept.md#4-다중화와-연결-수--느린-응답-하나가-막는-것) · [5](../http2/concept.md#5-손실이-있으면--버전-탓인가-연결-수-탓인가) |
+| QUIC | UDP 위에서 연결 · 재전송 · 암호화(TLS 1.3)를 직접 하는 전송 프로토콜(RFC 9000). 순서를 스트림마다 지켜 TCP 단 HOL이 없다. HTTP/3가 이 위에서 돈다 | [HTTP/2 6](../http2/concept.md#6-http3--udp-위의-quic) |
+| `Alt-Svc` | "같은 내용을 이 프로토콜 · 포트로도 준다"는 응답 헤더(RFC 7838). `h3=":443"; ma=86400`을 받은 클라이언트가 다음부터 HTTP/3로 옮긴다 | [HTTP/2 6](../http2/concept.md#6-http3--udp-위의-quic) |
+| RST_STREAM · GOAWAY | HTTP/2에서 스트림 하나만 닫는 프레임과, "이 번호까지만 처리하고 새 스트림은 받지 않는다"며 연결을 정리하는 프레임 | [HTTP/2 8-2](../http2/concept.md#8-2-연결-하나의-운명--rst_stream--goaway--끊김) |
+| `MAX_CONCURRENT_STREAMS` | 서버가 SETTINGS로 알리는 "연결 하나에 동시 스트림 몇 개까지"(nginx 기본 128). 넘기면 자바 21 `HttpClient`는 넘친 요청을 예외로 끝낸다 | [HTTP/2 8-3](../http2/concept.md#8-3-동시-스트림-상한--자바-httpclient가-넘치면) |
+| netem | 리눅스 `tc`로 패킷을 늦추거나 버리게 하는 기능. 실험에서 지연 · 손실을 만든다 | [HTTP/2 2](../http2/concept.md#2-실험-무대) |
+
 ## Redis
 
 캐시로 쓰던 Redis가 서비스를 붙잡거나 쓰기를 잃는 장면 — 실무 노트 [Redis를 하나 더 알 때](../redis/concept.md). 캐시 쪽 말(TTL · `UNLINK` · 교체 정책)은 위의 캐시 절, 복제 · 장애 조치는 서버 여러 대 · 확장 절.
@@ -887,6 +905,24 @@ Spring Security가 요청을 막고 들여보내는 방법.
 | `binlog_expire_logs_seconds` | binlog 파일을 저절로 지우기까지의 보관 시간. 8.0 기본 30일. 백업 위치부터의 binlog가 지워지면 시점 복구가 끊긴다 | [백업 5](../backup/concept.md#5-binlog가-없으면--보관-기간) |
 | 복원 연습 (restore drill) | 백업을 새 서버에 실제로 되살려 보는 일. 백업 파일이 온전한지와 걸리는 시간을 이것으로만 안다 | [백업 6-2](../backup/concept.md#6-2-복원-연습과-두-가지-목표--rpo--rto) |
 | RPO · RTO | 사고 때 잃어도 되는 데이터의 양(시간으로, Recovery Point Objective)과, 다시 쓸 수 있게 되기까지 걸려도 되는 시간(Recovery Time Objective) | [백업 6-2](../backup/concept.md#6-2-복원-연습과-두-가지-목표--rpo--rto) |
+
+## TLS · 인증서
+
+HTTPS 연결이 상대를 확인하는 장치와, 그것이 거절될 때의 말 — [TLS/HTTPS 노트](../tls/concept.md).
+
+| 용어 | 뜻 | 자세히 |
+| --- | --- | --- |
+| 인증서 사슬 (certificate chain) · 리프 · 중간 CA · 루트 CA | 서버 인증서(리프)부터 그것을 서명한 중간 CA, 맨 위의 자체 서명 루트 CA까지 이어진 줄. 서버는 리프 + 중간을 보내고, 루트는 클라이언트가 가진 것으로 끝을 맺는다 | [TLS 2](../tls/concept.md#2-인증서-사슬-읽기--서버가-보내는-것-클라이언트가-가진-것) |
+| 신뢰 저장소 (truststore) · `cacerts` | 클라이언트가 믿는 루트 CA 목록. 자바는 `$JAVA_HOME/lib/security/cacerts`(기본 비밀번호 `changeit`), curl은 OS 묶음을 읽어 서로 다를 수 있다. `-Djavax.net.ssl.trustStore`는 더하지 않고 바꾼다 | [TLS 1](../tls/concept.md#1-먼저-찍어-보기--같은-서버-두-클라이언트) · [TLS 4-1](../tls/concept.md#4-1-자바가-믿는-곳) |
+| 키 저장소 (keystore) | 내 키와 인증서(내 신분증)를 담은 파일. 서버 인증서나 mTLS의 클라이언트 인증서에 쓴다. 신뢰 저장소와 다르다 | [TLS 7](../tls/concept.md#7-mtls-맛보기--클라이언트도-인증서를-낼-때) |
+| PKIX path building failed | 자바가 서버의 사슬을 신뢰 저장소의 루트까지 잇지 못했다는 예외. 중간 빠짐 · 자체 서명 · 모르는 루트가 모두 이 글자라 openssl로 가른다 | [TLS 3](../tls/concept.md#3-거절-장면들--오류-글자-한-표) |
+| SAN (subject alternative name) | 인증서로 증명할 수 있는 이름(DNS · IP) 목록. 클라이언트는 붙은 주소를 여기서 찾는다. CN으로 이름을 맞추는 것은 옛 방식이다 | [TLS 3](../tls/concept.md#3-거절-장면들--오류-글자-한-표) |
+| SNI (Server Name Indication) | 클라이언트가 첫 메시지에 붙을 이름을 실어 보내는 것. 서버는 이것으로 이름마다 다른 인증서를 고른다. IP로 붙으면 보내지 않는다 | [TLS 3-2](../tls/concept.md#3-2-sni--이름을-먼저-말하지-않으면-다른-인증서) |
+| AIA (Authority Information Access) | 인증서에 적힌 "내 발급자 인증서를 받을 주소". 브라우저는 빠진 중간을 이걸로 받아 오기도 한다. 자바는 기본으로 안 쓴다 | [TLS 3-1](../tls/concept.md#3-1-중간이-빠지면--브라우저는-되고-서버는-안-되는-이유) |
+| 중간자 공격 (man-in-the-middle) | 클라이언트와 서버 사이에 끼어 양쪽과 따로 TLS를 맺는 공격. 인증서 검사를 끄면(`trust-all` · `curl -k`) 막을 수 없다 | [TLS 4-2](../tls/concept.md#4-2-모두-믿기는-무엇을-잃나) |
+| 세션 티켓 · PSK (pre-shared key) | 지난 연결에서 서버가 준 재개용 값. TLS 1.3에서는 PSK가 되어 다음 연결의 인증서 교환을 건너뛴다. 자바는 같은 `SSLContext`에서 저절로 쓴다 | [TLS 5-2](../tls/concept.md#5-2-세션-재개--openssl로-먼저) · [TLS 5-3](../tls/concept.md#5-3-자바에서-재개가-정말-일어났나--외부-호출-노트의-빈칸) |
+| TLS 종료 (TLS termination) | 앞의 프록시가 TLS를 풀고 뒤쪽에는 평문(또는 다시 TLS)으로 넘기는 것. 뒤쪽은 `X-Forwarded-Proto`로 원래 scheme을 안다 | [TLS 6](../tls/concept.md#6-프록시에서-tls를-풀-때) · [스레드 모델 6](../thread-model/concept.md#6-nginx--tomcat-앞에-세우는-이유) |
+| mTLS (mutual TLS) | 클라이언트도 인증서를 내는 TLS. nginx는 인증서가 없으면 핸드셰이크 뒤에 HTTP 400으로 답했다 | [TLS 7](../tls/concept.md#7-mtls-맛보기--클라이언트도-인증서를-낼-때) |
 
 ## 패킷 보기
 

@@ -1,0 +1,19 @@
+# docs/notes/http2 실험용 Caddy(v2.11.4). 컨테이너 h2-lab-caddy 안에서 돈다.
+{
+    auto_https off
+    admin off
+}
+
+# 18444: TLS. 기본 protocols 는 h1 h2 h3 (따로 적지 않았다)
+https://:18444 {
+    tls /certs/cert.pem /certs/key.pem
+    respond /hello "caddy {http.request.proto}" 200
+    # 위(upstream)를 h2c 로: nginx 18441 은 h2c 를 받는다
+    reverse_proxy /h2c/* {
+        to h2c://h2-lab-nginx:18441
+    }
+    # 같은 곳을 기본 transport 로(versions 안 적음)
+    reverse_proxy /h1/* {
+        to http://h2-lab-nginx:18441
+    }
+}
