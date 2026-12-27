@@ -96,7 +96,7 @@
 
 앱 서버는 옆으로 늘리기 쉽고, 데이터를 든 DB는 어렵다. DB는 흔히 위로 먼저, 읽기는 복제(5절)로, 그래도 안 되면 나누기(6절)로 간다.
 
-부하에 따라 대수를 자동으로 바꾸는 것이 **오토스케일**(autoscaling)이다. 새 서버가 준비되기까지 시간이 걸려([배포 생명주기 7절](../deploy/concept.md#7-시작은-어디서-어디까지--5초의-내역)) 순간 몰림은 못 받는다. 그 몫은 큐의 완충(4-2)이다.
+부하에 따라 대수를 자동으로 바꾸는 것이 **오토스케일**(autoscaling)이다([EC2 Auto Scaling 문서](https://docs.aws.amazon.com/autoscaling/ec2/userguide/what-is-amazon-ec2-auto-scaling.html)). 새 서버가 준비되기까지 시간이 걸려([배포 생명주기 7절](../deploy/concept.md#7-시작은-어디서-어디까지--5초의-내역)) 순간 몰림은 못 받는다. 그 몫은 큐의 완충(4-2)이다.
 
 ### 2-2. 옆으로 늘리려면 상태가 서버 밖에 있어야 한다
 
@@ -126,9 +126,9 @@
 죽은 서버를 빼는 방법은 둘이다.
 
 - **수동**(passive): 실제 요청이 실패해 본 뒤 뺀다. 3-2의 nginx다. 오픈소스 nginx에는 능동 방식이 없다(상용판 모듈, [문서](https://nginx.org/en/docs/http/ngx_http_upstream_hc_module.html)).
-- **능동**(active): 헬스 주소를 주기적으로 묻고 연달아 실패하면 뺀다. 클라우드 LB · 쿠버네티스다([배포 생명주기 4절](../deploy/concept.md#4-sigterm-뒤에-오는-요청--lb-흉내와-드레인-지연)의 readiness). 헬스 주소가 DB까지 보면 DB가 잠깐 느릴 때 모든 서버가 한꺼번에 빠진다.
+- **능동**(active): 헬스 주소를 주기적으로 묻고 연달아 실패하면 뺀다. 클라우드 LB([ALB 헬스 체크](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/target-group-health-checks.html)) · 쿠버네티스다([배포 생명주기 4절](../deploy/concept.md#4-sigterm-뒤에-오는-요청--lb-흉내와-드레인-지연)의 readiness, [쿠버네티스 프로브 문서](https://kubernetes.io/docs/concepts/configuration/liveness-readiness-startup-probes/)). 헬스 주소가 DB까지 보면 DB가 잠깐 느릴 때 모든 서버가 한꺼번에 빠진다(쿠버네티스 readiness가 그렇다. AWS ALB는 모두 실패하면 거꾸로 모두에 보낸다).
 
-같은 사용자를 늘 같은 서버로 보내는 **고정 세션**(sticky session)도 로드밸런서가 한다.
+같은 사용자를 늘 같은 서버로 보내는 **고정 세션**(sticky session)도 로드밸런서가 한다([ALB 고정 세션 문서](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/sticky-sessions.html#sticky-sessions)).
 
 로드밸런서는 **무엇을 보고 나누느냐**로 다시 둘이다(숫자는 OSI 모델의 층 번호).
 
@@ -247,7 +247,7 @@ docker rm -f scale-nginx
 | --- | --- | --- |
 | **[Nginx](https://nginx.org/en/)** | 설정 파일 | 웹 서버 · 프록시 · LB · 캐시. 가장 흔히 만난다(3-2 · 3-3) |
 | **Caddy** | 설정 파일 | **기본으로 모든 사이트를 HTTPS로** 낸다. 인증서를 받아 갱신한다([문서](https://caddyserver.com/docs/automatic-https)) |
-| **HAProxy** | 설정 파일 | 나눠 보내기 전문. 오픈소스판에 능동 헬스 체크, 10가지 넘는 분산 방식(라운드로빈 · 최소 연결 등)([소개](https://docs.haproxy.org/3.2/intro.html)) |
+| **HAProxy** | 설정 파일 | 나눠 보내기 전문. 오픈소스판에 능동 헬스 체크, 10가지 이상의 분산 방식(라운드로빈 · 최소 연결 등)([소개](https://docs.haproxy.org/3.2/intro.html)) |
 | **[Pingora](https://github.com/cloudflare/pingora)** | **Rust 코드로** | 서버가 아니라 프록시를 짜는 **재료**(Cloudflare). 직접 고를 일은 드물다. 이런 갈래도 있다 |
 | **클라우드 LB** | 콘솔 · API | 관리형(AWS ALB · NLB 등). LB 자체도 여러 대로 운영해 준다 |
 
@@ -328,9 +328,9 @@ DB에 같은 질문을 계속 한다면(1-1의 (가)), 답을 가까운 곳(앱 
        처리한 것 [주문1, 주문2, 주문3, 주문1, 주문2, 주문3, 주문4, 주문5]
 ```
 
-- 큐에서 알림은 **하나도 못 받았다.** 포인트가 읽으며 지웠다. 둘 다 받으려면 두 큐에 복사한다(브로커가 대신 해 주기도 한다. RabbitMQ의 fanout 등).
+- 큐에서 알림은 **하나도 못 받았다.** 포인트가 읽으며 지웠다. 둘 다 받으려면 두 큐에 복사한다(브로커가 대신 해 주기도 한다. RabbitMQ의 [fanout](https://www.rabbitmq.com/tutorials/amqp-concepts#exchange-fanout) 등).
 - 로그에서는 **둘 다 다섯 개를 받았다.** 읽는 쪽마다 자기 오프셋을 가진다. 되돌리면 다시 읽는다(버그를 고친 뒤 다시 처리할 때).
-- 마지막 줄: 다시 뜬 소비자는 **마지막으로 적은 오프셋(0)** 부터 읽어 주문1 ~ 3을 **두 번 처리했다.** 오프셋을 먼저 적고 처리하면 그 사이에 죽을 때 **잃는다**(at-most-once, 많아야 한 번). 대부분은 "두 번"(at-least-once, 적어도 한 번)을 고르고 받는 쪽을 멱등하게 만든다([두 번 쓰기 5절](../dual-write/concept.md#5-받는-쪽--두-번-와도-한-번만)).
+- 마지막 줄: 다시 뜬 소비자는 **마지막으로 적은 오프셋(0)** 부터 읽어 주문1 ~ 3을 **두 번 처리했다.** 오프셋을 먼저 적고 처리하면 그 사이에 죽을 때 **잃는다**(at-most-once, 많아야 한 번. [Kafka 설계 문서](https://kafka.apache.org/41/design/design/#message-delivery-semantics)). 대부분은 "두 번"(at-least-once, 적어도 한 번)을 고르고 받는 쪽을 멱등하게 만든다([두 번 쓰기 5절](../dual-write/concept.md#5-받는-쪽--두-번-와도-한-번만)).
 
 Kafka가 로그인 이유다. 한 토픽을 여러 서비스가 각자 읽고, 새 서비스가 나중에 붙어도 처음부터 읽을 수 있다. 단, 적어 둔 오프셋이 없으면 기본으로 **가장 뒤**(`auto.offset.reset=latest`)부터 읽는다. 처음부터는 `earliest`다([소비자 설정](https://kafka.apache.org/41/configuration/consumer-configs/)).
 
@@ -355,7 +355,7 @@ Kafka에서 이 여섯이 어떻게 보이는지는 이어질 Kafka 노트에서
 
 ### 5-1. 왜 복제하나, 무엇을 기다리나
 
-복제(replication)는 같은 데이터를 다른 서버에 **계속 베껴 두는** 일이다. 쓰기를 받는 **원본**(source)을 **레플리카**(replica)가 따라 한다. 읽기를 레플리카로 나누고, 원본이 죽으면 레플리카를 올린다(5-2). MySQL 원본은 바뀐 내용을 **binlog**라는 일지에 적고, 레플리카는 그것을 받아 자기 **relay log**에 적은 뒤 따라 실행한다([복제 지연 2-2](../replication/concept.md#2-2-한-줄이-건너가는-길)의 그림).
+복제(replication)는 같은 데이터를 다른 서버에 **계속 베껴 두는** 일이다. 쓰기를 받는 **원본**(source)을 **레플리카**(replica)가 따라 한다. 읽기를 레플리카로 나누고, 원본이 죽으면 레플리카를 올린다(5-2). MySQL 원본은 바뀐 내용을 **binlog**라는 일지에 적고, 레플리카는 그것을 받아 자기 **relay log**에 적은 뒤 따라 실행한다([MySQL 복제 구현 문서](https://dev.mysql.com/doc/refman/8.0/en/replication-implementation.html), [복제 지연 2-2](../replication/concept.md#2-2-한-줄이-건너가는-길)의 그림).
 
 복제 방식은 **원본이 "커밋됐다"고 답하기 전에 무엇을 기다리느냐**로 나뉜다([MySQL 반동기 복제 문서](https://dev.mysql.com/doc/refman/8.0/en/replication-semisync.html)).
 
@@ -363,7 +363,7 @@ Kafka에서 이 여섯이 어떻게 보이는지는 이어질 Kafka 노트에서
 | --- | --- | --- |
 | **비동기** (MySQL 기본) | 아무것도 | "커밋됐다"고 답한 것이 어느 레플리카에도 안 갔을 수 있다 |
 | **반동기** (semi-synchronous) | 레플리카 **하나 이상**이 받아 relay log에 적고 flush했다는 답. **적용**은 안 기다린다 | 받은 레플리카가 있다. 단, 답이 늦으면 원본은 **비동기로 돌아가** 계속 커밋한다 |
-| **동기** | 모든 레플리카의 커밋. MySQL 기본 복제엔 없다(그룹 복제 · 클라우드 저장소 복제의 자리) | 잃지 않는다. 대신 가장 느린 레플리카를 기다린다 |
+| **동기** | 모든 레플리카의 커밋. MySQL 기본 복제엔 없다([그룹 복제](https://dev.mysql.com/doc/refman/8.0/en/group-replication-configuring-consistency-guarantees.html)도 8.0 기본값 `EVENTUAL`([8.0.46 소스](https://github.com/mysql/mysql-server/blob/mysql-8.0.46/sql/sys_vars.cc#L7350-L7358), 8.4는 `BEFORE_ON_PRIMARY_FAILOVER`)은 과반이 순서에 합의하면 커밋하고 적용은 안 기다린다. RDS 다중 AZ 인스턴스의 대기 서버 복제가 이 자리다, 5-2) | 잃지 않는다. 대신 가장 느린 레플리카를 기다린다 |
 
 비동기에서는 원본의 커밋과 레플리카에 보이는 때 사이에 늘 틈이 있다. 이것이 **복제 지연**이다(5-3에서 넣자마자 보면 빈 표가 보이기도 한다). 이 틈이 만드는 버그가 [복제 지연 노트](../replication/concept.md)이고, 반동기가 틈을 못 메우는 이유는 [그 노트 9절](../replication/concept.md#9-세미-동기-복제는-해결책인가)에 있다.
 
@@ -373,7 +373,7 @@ Kafka에서 이 여섯이 어떻게 보이는지는 이어질 Kafka 노트에서
 
 1. 원본이 죽었다고 **판단**한다(네트워크만 끊긴 것과 구분이 어렵다).
 2. 가장 많이 따라온 레플리카를 골라 쓰기 가능한 원본으로 바꾼다.
-3. 앱이 새 원본에 붙게 한다(접속 주소 · DNS를 바꾼다). 앱의 커넥션 풀 · JVM의 DNS 캐시가 옛 주소를 한동안 쥐고 있다.
+3. 앱이 새 원본에 붙게 한다(접속 주소 · DNS를 바꾼다). 앱의 커넥션 풀 · JVM의 DNS 캐시([JDK 21 `InetAddress`](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/InetAddress.html)의 InetAddress Caching)가 옛 주소를 한동안 쥐고 있다.
 
 비동기 복제라면 **원본에 커밋됐지만 아직 건너오지 않은 쓰기는 잃는다**. 사용자는 "주문 완료"를 봤는데 새 원본에는 없다. 1번 판단이 틀려(원본이 살아 있었는데) 원본이 두 대가 되는 것이 **split-brain**이다.
 
@@ -454,7 +454,7 @@ id	item
 | 복제 | 서버 · 디스크가 죽는 것, 읽기 분산 | 사람의 실수 · 잘못된 배포의 쓰기(그대로 따라 한다) |
 | 백업 | 과거 시점으로 돌아가기 | 백업 뒤의 쓰기(백업 주기만큼 잃는다) |
 
-실제 사고에서는 운영 원본에 바로 붓지 않는다. 덤프의 `DROP TABLE`(`--add-drop-table`, 기본으로 켜진 `--opt`에 들어 있다)이 백업 뒤에 들어온 줄까지 덮는다. **새 서버**에 되살려 필요한 줄만 옮긴다. 백업 뒤의 쓰기까지 살리려면 binlog를 이어 붙여 원하는 시점까지 다시 실행한다(**시점 복구**, point-in-time recovery. 클라우드 DB는 이것으로 새 인스턴스를 만든다). 그리고 백업은 **되살려 봐야** 백업이다.
+실제 사고에서는 운영 원본에 바로 붓지 않는다. 덤프의 `DROP TABLE`(`--add-drop-table`, 기본으로 켜진 `--opt`에 들어 있다)이 백업 뒤에 들어온 줄까지 덮는다. **새 서버**에 되살려 필요한 줄만 옮긴다. 백업 뒤의 쓰기까지 살리려면 binlog를 이어 붙여 원하는 시점까지 다시 실행한다(**시점 복구**, point-in-time recovery, [MySQL 문서](https://dev.mysql.com/doc/refman/8.0/en/point-in-time-recovery-binlog.html). 클라우드 DB는 이것으로 [새 인스턴스를 만든다](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_PIT.html)). 그리고 백업은 **되살려 봐야** 백업이다.
 
 </details>
 
@@ -474,7 +474,7 @@ docker compose -f docs/notes/basics/scale/docker-compose.yml down -v
 
 복제는 **읽기**만 나눈다. 쓰기는 원본 한 대가 받고, 데이터 전체가 모든 레플리카에 있다. 쓰기가 한 대를 넘거나 데이터가 안 들어가면(1-1의 (라)) **데이터를 나눈다**.
 
-- **파티셔닝**(partitioning): 큰 표를 조각(파티션)으로 나눈다. 한 서버 안에서도 된다(MySQL `PARTITION BY`). 날짜로 나누면 오래된 조각을 통째로 뗀다.
+- **파티셔닝**(partitioning): 큰 표를 조각(파티션)으로 나눈다. 한 서버 안에서도 된다(MySQL `PARTITION BY`). 날짜로 나누면 오래된 조각을 통째로 뗀다([MySQL 파티셔닝 개요](https://dev.mysql.com/doc/refman/8.0/en/partitioning-overview.html)).
 - **샤딩**(sharding): 조각(샤드)을 **서로 다른 서버**에 둔다. 앱(또는 라우터)이 "이 줄은 어느 샤드에"를 매번 계산한다.
 
 ### 6-2. 무엇으로 나누나 — 범위 · 해시 · 목록
@@ -491,7 +491,7 @@ docker compose -f docs/notes/basics/scale/docker-compose.yml down -v
 
 `hash % 4`를 `hash % 5`로 바꾸면 사는 곳이 바뀐 키는 데이터를 옮겨야 한다.
 
-**일관 해싱**(consistent hashing)은 이것을 줄인다. 해시 값의 범위를 원처럼 놓고 서버마다 원 위에 점을 찍는다. 키는 **시계 방향으로 처음 만나는 점**의 서버로 간다. 서버를 더하면 새 점 바로 앞의 키만 옮겨진다. 서버 하나에 점을 여러 개(가상 노드) 찍기도 한다.
+**일관 해싱**(consistent hashing)은 이것을 줄인다([Karger 외 1997](https://people.csail.mit.edu/karger/Papers/web.pdf)). 해시 값의 범위를 원처럼 놓고 서버마다 원 위에 점을 찍는다. 키는 **시계 방향으로 처음 만나는 점**의 서버로 간다. 서버를 더하면 새 점 바로 앞의 키만 옮겨진다. 서버 하나에 점을 여러 개(가상 노드) 찍기도 한다.
 
 `ScaleDemo 6`은 키 100만 개(`user:0` ~ `user:999999`)를 MD5로 해시해 두 방법으로 나눈다. 일관 해싱은 점의 이름표(`server-0#0`, `node-0#0` 등)만 바꿔 여섯 번 돌린 범위를 찍는다.
 
@@ -545,7 +545,7 @@ docker compose -f docs/notes/basics/scale/docker-compose.yml down -v
 
 ### 7-1. 레벨 다섯
 
-**RAID**는 디스크 여러 개를 하나처럼 묶어, 빠르게 하거나(나눠 쓰기) 하나가 죽어도 살게(겹쳐 쓰기) 한다. 4TB 디스크 4개로 본다.
+**RAID**는 디스크 여러 개를 하나처럼 묶어, 빠르게 하거나(나눠 쓰기) 하나가 죽어도 살게(겹쳐 쓰기) 한다(레벨별 설명은 [man 4 md](https://man7.org/linux/man-pages/man4/md.4.html)). 4TB 디스크 4개로 본다.
 
 | 레벨 | 어떻게 | 몇 개가 죽어도 사나 | 쓸 수 있는 용량 (4TB × 4) |
 | --- | --- | --- | --- |
@@ -557,7 +557,7 @@ docker compose -f docs/notes/basics/scale/docker-compose.yml down -v
 
 ### 7-2. 패리티는 XOR이다
 
-RAID 5의 "패리티"는 데이터 칸들을 **XOR**(두 비트가 다르면 1)한 값이다. `a ^ a = 0`, `a ^ 0 = a`라서, 칸 `d0`, `d1`, `d2`로 `p = d0 ^ d1 ^ d2`를 만들어 두면 `d1`이 사라져도 `d0 ^ d2 ^ p`가 `d1`이다(`d0` · `d2`가 두 번씩 나와 지워진다).
+RAID 5의 "패리티"는 데이터 칸들을 **XOR**(두 비트가 다르면 1)한 값이다([OSTEP 38장 RAID](https://pages.cs.wisc.edu/~remzi/OSTEP/file-raid.pdf)). `a ^ a = 0`, `a ^ 0 = a`라서, 칸 `d0`, `d1`, `d2`로 `p = d0 ^ d1 ^ d2`를 만들어 두면 `d1`이 사라져도 `d0 ^ d2 ^ p`가 `d1`이다(`d0` · `d2`가 두 번씩 나와 지워진다).
 
 ### 7-3. 실험 — 하나 잃으면 되살리고, 둘 잃으면
 
@@ -612,7 +612,7 @@ RAID 5의 "패리티"는 데이터 칸들을 **XOR**(두 비트가 다르면 1)�
 (1)은 손 계산과 같은 일이다.
 
 1. **안 된다.** 아는 것은 "디스크 1 XOR 디스크 2" 값 하나다. 모르는 칸 둘에 식 하나라 그 값을 만드는 쌍은 얼마든지 있다. 식을 하나 더 두는 것이 RAID 6의 둘째 패리티다.
-2. **틀린 값**(`ORDER-9:`)이 오류 없이 나온다. 데이터와 패리티가 어긋난 채 남은 **쓰기 구멍**(write hole)이다. 그래서 RAID 장비 · 소프트웨어는 쓰다 만 것을 마칠 장치(배터리 달린 캐시, 쓰기 일지 등)를 둔다.
+2. **틀린 값**(`ORDER-9:`)이 오류 없이 나온다. 데이터와 패리티가 어긋난 채 남은 **쓰기 구멍**(write hole)이다. 그래서 RAID 장비 · 소프트웨어는 쓰다 만 것을 마칠 장치(배터리 달린 캐시, 쓰기 일지 등)를 둔다(OSTEP 38장의 consistent-update 문제, man 4 md의 journal).
 
 </details>
 
@@ -622,7 +622,7 @@ RAID 5의 "패리티"는 데이터 칸들을 **XOR**(두 비트가 다르면 1)�
 - **재구축(rebuild) 동안.** 새 디스크를 채우려 남은 디스크를 **끝까지 읽는다**. 디스크가 클수록 오래 걸리고, 그동안 하나가 더 죽으면 RAID 5는 끝이다. RAID 6을 쓰는 이유다.
 - **서버 통째로.** 컨트롤러 · 서버가 멈추면 소용없다. 다른 서버로의 복제(5절)가 따로 필요하다.
 
-클라우드 디스크는 이미 복제되어 있다. AWS EBS 볼륨은 같은 가용 영역(한 지역 안의, 전원 · 네트워크가 따로인 데이터 센터 묶음) 안에서 자동 복제되지만, 백업은 따로 스냅숏으로 뜬다([EBS 문서](https://docs.aws.amazon.com/ebs/latest/userguide/EBSFeatures.html)).
+클라우드 디스크는 이미 복제되어 있다. AWS EBS 볼륨은 같은 가용 영역(한 지역 안의, 전원 · 네트워크가 따로인 데이터 센터 묶음, [AWS 설명](https://docs.aws.amazon.com/whitepapers/latest/aws-fault-isolation-boundaries/availability-zones.html)) 안에서 자동 복제되지만, 백업은 따로 스냅숏으로 뜬다([EBS 문서](https://docs.aws.amazon.com/ebs/latest/userguide/EBSFeatures.html)).
 
 ---
 
@@ -693,11 +693,11 @@ RAID 5의 "패리티"는 데이터 칸들을 **XOR**(두 비트가 다르면 1)�
 
 | 주제 | 이런 일이 생기면 펼친다 | 어디서 |
 | --- | --- | --- |
-| CAP 정리 — 서버 사이가 끊기면 일관성 · 가용성 중 하나를 포기 | 분산 DB의 일관성 설정(쿼럼 등)을 고를 때 | Gilbert · Lynch의 CAP 증명 논문 |
-| 합의 알고리즘(Raft · Paxos) | 자동 장애 조치가 원본을 어떻게 뽑나 궁금할 때 | Raft 논문 |
+| CAP 정리 — 서버 사이가 끊기면 일관성 · 가용성 중 하나를 포기 | 분산 DB의 일관성 설정(쿼럼 등)을 고를 때 | Gilbert · Lynch의 [CAP 증명 논문](https://www.comp.nus.edu.sg/~gilbert/pubs/BrewersConjecture-SigAct.pdf) |
+| 합의 알고리즘(Raft · Paxos) | 자동 장애 조치가 원본을 어떻게 뽑나 궁금할 때 | [Raft 논문](https://raft.github.io/raft.pdf) |
 | 지연 레플리카 — 일부러 N초 늦게 따라 한다 | N초 안에 알아챈 실수를 건질 때 | [복제 지연 5-5](../replication/concept.md#5-5-source_delay는-n초가-아니라-n1초였다) |
 | 일관 해싱의 점 수 정하기 · 슬롯 방식 | 샤드 · 캐시 서버를 직접 나눌 때 | 이어질 샤딩 노트 |
-| RAID 5의 작은 쓰기 — 칸 하나에 읽기 2 · 쓰기 2 | 작은 쓰기가 많은 DB 디스크를 RAID로 묶을 때 | RAID 장비 · 소프트웨어의 문서 |
+| RAID 5의 작은 쓰기 — 칸 하나에 읽기 2 · 쓰기 2 | 작은 쓰기가 많은 DB 디스크를 RAID로 묶을 때 | RAID 장비 · 소프트웨어의 문서, [OSTEP 38장](https://pages.cs.wisc.edu/~remzi/OSTEP/file-raid.pdf)의 small-write problem |
 
 다음: [복제 지연 노트](../replication/concept.md)는 5-1의 비동기 틈이 앱에서 어떤 버그가 되는지 실험으로 보여 준다. 3-3의 다시 보내기가 걸리면 [두 번 쓰기 노트](../dual-write/concept.md) 6절(멱등 키)로 간다.
 
