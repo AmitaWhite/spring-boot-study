@@ -28,7 +28,7 @@ public class RaceConditionDemo {
         syncCount++;
     }
 
-    // AtomicInteger — CPU 의 CAS(compare-and-swap) 명령으로 락 없이 원자적 증가
+    // AtomicInteger — CPU 원자 명령으로 락 없이 증가 (x86 JIT는 lock xadd 하나, CAS 반복이 아님)
     static final AtomicInteger atomicCount = new AtomicInteger();
 
     public static void main(String[] args) throws InterruptedException {
