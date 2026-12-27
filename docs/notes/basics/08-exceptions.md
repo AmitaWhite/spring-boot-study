@@ -192,9 +192,9 @@ void top() {
 - **B · C**: `throws`로 선언하면 그 메서드는 통과하지만, **부르는 쪽에 같은 의무가 넘어간다.** C는 한 칸 올렸는데 `top()`에서 또 막혔다. 끝까지 올라가거나(D처럼) 누군가 잡아야 끝난다.
 
 **그래서 실제 코드에서 생기는 일.** 서비스 하나가 `throws Exception`이면 그걸 부르는 메서드도 전부 `throws Exception`이 되거나, 귀찮아서 `catch (Exception e) { log… }`로 덮게 된다. 후자가 6절의 "삼키기"다.
-Spring이 자기 예외(`DataAccessException` 등)를 전부 언체크로 만든 이유가 이것이다([Spring Framework 6.2 레퍼런스 "Consistent Exception Hierarchy"](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/data-access/dao.adoc)). 대부분의 DB 오류는 그 자리에서 할 수 있는 게 없는데, 체크 예외면 모든 층이 선언하거나 잡아야 한다.
+Spring이 자기 예외(`DataAccessException` 등)를 전부 언체크로 만든 이유가 이것이다([Spring Framework 6.2.19 레퍼런스 원본 "Consistent Exception Hierarchy"](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/data-access/dao.adoc)). 대부분의 DB 오류는 그 자리에서 할 수 있는 게 없는데, 체크 예외면 모든 층이 선언하거나 잡아야 한다.
 
-**트랜잭션과 이어지는 곳.** Spring의 `@Transactional`은 이 분류를 그대로 빌려 쓴다. 기본으로 **언체크 예외에서만 롤백**하고, 체크 예외는 커밋한다([Spring Framework 6.2 레퍼런스 "Rolling Back a Declarative Transaction"](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/data-access/transaction/declarative/rolling-back.adoc)). [트랜잭션 9절](../transactions/concept.md#9-롤백-규칙--체크-예외가-나도-롤백될까)이 그 실험이다.
+**트랜잭션과 이어지는 곳.** Spring의 `@Transactional`은 이 분류를 그대로 빌려 쓴다. 기본으로 **언체크 예외에서만 롤백**하고, 체크 예외는 커밋한다([Spring Framework 6.2.19 레퍼런스 원본 "Rolling Back a Declarative Transaction"](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/data-access/transaction/declarative/rolling-back.adoc)). [트랜잭션 9절](../transactions/concept.md#9-롤백-규칙--체크-예외가-나도-롤백될까)이 그 실험이다.
 
 </details>
 
@@ -515,7 +515,7 @@ try {
 (부모 줄은 한 줄인데 접었다.)
 
 - (a)는 H2 드라이버의 예외다. 부모를 따라가면 `SQLException` → `Exception`이라 **체크 예외**다. 무슨 실패인지는 `SQLState`(표준 규칙을 따르는 다섯 글자 코드. 앞 두 글자 23 = 무결성 제약 위반, H2는 유일 제약 위반에 23505를 준다)와 벤더 코드로 알아내야 한다([JDK 21 `SQLException` 문서](https://docs.oracle.com/en/java/javase/21/docs/api/java.sql/java/sql/SQLException.html), [PostgreSQL 17 부록 A](https://www.postgresql.org/docs/17/errcodes-appendix.html)). 벤더 코드는 DB마다 다르고, SQLState도 DB마다 다를 수 있다(MySQL의 중복 키는 벤더 코드 1062, SQLState 23000 — [MySQL 8.4 오류 목록](https://dev.mysql.com/doc/mysql-errors/8.4/en/server-error-reference.html#error_er_dup_entry)).
-- (b)는 **`DuplicateKeyException`**이다. 부모에 `RuntimeException`이 있어 **언체크**다. Spring이 `SQLException`을 받아 "무슨 실패인가"를 보고 알맞은 `DataAccessException` 자식으로 바꿨다. 이걸 **예외 번역**이라 한다([Spring Framework 6.2 레퍼런스 "Using `SQLExceptionTranslator`"](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/data-access/jdbc/core.adoc)).
+- (b)는 **`DuplicateKeyException`**이다. 부모에 `RuntimeException`이 있어 **언체크**다. Spring이 `SQLException`을 받아 "무슨 실패인가"를 보고 알맞은 `DataAccessException` 자식으로 바꿨다. 이걸 **예외 번역**이라 한다([Spring Framework 6.2.19 레퍼런스 원본 "Using `SQLExceptionTranslator`"](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/data-access/jdbc/core.adoc)).
 - 원래 예외는 **cause로 붙어 있다.** 5절 규칙을 Spring도 지킨다.
 
 얻는 것은 셋이다.
