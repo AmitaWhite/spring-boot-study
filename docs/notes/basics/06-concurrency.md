@@ -24,7 +24,7 @@
 
 ## 1. 동시성과 병렬성
 
-- **동시성(concurrency)**: 여러 일이 **겹친 시간 동안** 진행된다. 코어가 하나라도 번갈아 하면 동시성이다.
+- **동시성(concurrency)**: 여러 일이 **겹친 시간 동안** 진행된다. 코어가 하나라도 번갈아 하면 동시성이다([Java Tutorials "Processes and Threads"](https://docs.oracle.com/javase/tutorial/essential/concurrency/procthread.html)).
 - **병렬성(parallelism)**: 여러 일이 **같은 순간에** 실제로 실행된다. 코어가 여러 개여야 한다.
 
 ```text
@@ -145,9 +145,9 @@ $ java -Xmx2g Scale.java
 2. **메모리 대역폭.** ②는 2개부터 막힌다. 1개로 이미 초당 약 13GB(800MB ÷ 60ms)를 끌어오고, 8개로도 약 24GB에서 멈춘다. 메모리로 가는 길은 모든 코어가 같이 쓰는 하나다.
 3. **공유 데이터.** ③은 오히려 3 ~ 4배 **느려진다.** 같은 변수(같은 캐시 라인)를 코어들이 서로 뺏어 가며 고친다([01. 6절](01-computer.md#6-코어가-여러-개일-때-생기는-문제)). 1BRC가 스레드마다 자기 HashMap을 두고 끝에서 한 번 합친 이유다.
 
-**암달의 법칙**: 일 가운데 나눌 수 있는 비율이 p이면, 스레드 N개로 얻는 최대 배수는 `1 / ((1 − p) + p / N)`이다. p = 0.9라면 4개 3.1배, 8개 4.7배, 무한히 늘려도 10배다. 혼자 해야 하는 10%(파일 나누기, 결과 합치기)가 상한을 정한다. ② · ③은 코드로는 전부 나눌 수 있는데도, 메모리 · 캐시 라인이라는 **나눌 수 없는 자원**을 같이 써서 공식보다 더 낮다.
+**암달의 법칙**: 일 가운데 나눌 수 있는 비율이 p이면, 스레드 N개로 얻는 최대 배수는 `1 / ((1 − p) + p / N)`이다([Hill · Marty, "Amdahl's Law in the Multicore Era"](https://research.cs.wisc.edu/multifacet/papers/ieeecomputer08_amdahl_multicore.pdf), IEEE Computer 2008). p = 0.9라면 4개 3.1배, 8개 4.7배, 무한히 늘려도 10배다. 혼자 해야 하는 10%(파일 나누기, 결과 합치기)가 상한을 정한다. ② · ③은 코드로는 전부 나눌 수 있는데도, 메모리 · 캐시 라인이라는 **나눌 수 없는 자원**을 같이 써서 공식보다 더 낮다.
 
-실무 규칙: CPU를 쓰는 일의 스레드 수는 물리 코어 수 근처에서 멈춘다. Tomcat 스레드가 200개인 건 대부분이 **기다리는 일**(DB · 외부 호출)이라서다.
+실무 규칙: CPU를 쓰는 일의 스레드 수는 물리 코어 수 근처에서 멈춘다. Tomcat 스레드가 200개인 건([Spring Boot 3.5 `server.tomcat.threads.max` 기본값](https://docs.spring.io/spring-boot/3.5/appendix/application-properties/index.html#application-properties.server.server.tomcat.threads.max)) 대부분이 **기다리는 일**(DB · 외부 호출)이라서다.
 
 </details>
 
@@ -155,7 +155,7 @@ $ java -Xmx2g Scale.java
 
 ## 2. 경쟁 조건 — 400만 번 더하면 몇이 나올까
 
-**경쟁 조건(race condition)**: 결과가 스레드들이 실행된 **순서 · 타이밍에 따라** 달라지는 상황.
+**경쟁 조건(race condition)**: 결과가 스레드들이 실행된 **순서 · 타이밍에 따라** 달라지는 상황([OSTEP 26장 "Concurrency: An Introduction"](https://pages.cs.wisc.edu/~remzi/OSTEP/threads-intro.pdf)).
 
 [03. JVM 2절](03-jvm.md#2-바이트코드-직접-보기)에서 본 것처럼 `count++`는 읽기 · 더하기 · 쓰기 세 단계다. 스레드 4개가 각자 100만 번씩 하면:
 
@@ -209,7 +209,7 @@ if (!userRepository.existsByEmail(email)) {   // 둘 다 "없네"
 
 ## 3. 원자성 — 쪼개지지 않는 한 덩어리
 
-**원자적(atomic)** = 중간 상태 없이 "전부 일어났거나, 아예 안 일어났거나" 둘 중 하나로만 보이는 것. 다른 스레드가 **중간에 끼어들 틈이 없다.**
+**원자적(atomic)** = 중간 상태 없이 "전부 일어났거나, 아예 안 일어났거나" 둘 중 하나로만 보이는 것([OSTEP 26.5절](https://pages.cs.wisc.edu/~remzi/OSTEP/threads-intro.pdf)). 다른 스레드가 **중간에 끼어들 틈이 없다.**
 
 경쟁 조건을 없애는 방법은 결국 세 가지다.
 
@@ -227,7 +227,7 @@ if (!userRepository.existsByEmail(email)) {   // 둘 다 "없네"
 
 ### 4-1. 상호 배제
 
-**락(lock, 뮤텍스)** 은 "이 열쇠를 가진 스레드만 이 구간에 들어올 수 있다"는 장치다. 락으로 보호하는 구간을 **임계 구역(critical section)** 이라 한다.
+**락(lock, 뮤텍스)** 은 "이 열쇠를 가진 스레드만 이 구간에 들어올 수 있다"는 장치다. 락으로 보호하는 구간을 **임계 구역(critical section)** 이라 한다([OSTEP 26.4절](https://pages.cs.wisc.edu/~remzi/OSTEP/threads-intro.pdf)).
 
 ```java
 private final Object lock = new Object();
@@ -240,7 +240,7 @@ void increment() {
 }
 ```
 
-메서드에 `synchronized`를 붙이면 `this`(그 객체)가 열쇠다.
+메서드에 `synchronized`를 붙이면 `this`(그 객체)가 열쇠다. `static` 메서드면 그 클래스의 `Class` 객체가 열쇠다([JLS 8.4.3.6](https://docs.oracle.com/javase/specs/jls/se21/html/jls-8.html#jls-8.4.3.6)).
 
 ### 4-2. 락의 비용
 
@@ -253,15 +253,15 @@ void increment() {
 
 **① 열쇠가 다르면 소용없다.** 스레드마다 다른 객체로 `synchronized`하면 아무도 안 막힌다. 프로토타입 빈, 요청마다 `new` 하는 객체의 `synchronized` 메서드가 그렇다.
 
-**② JVM 하나만 막는다.** `synchronized`는 그 JVM 안의 스레드끼리만 막는다. 서버를 2대로 늘리면 각 서버가 자기 열쇠를 갖고 있으니 소용없다. 여러 서버 사이는 **DB 락이나 Redis 같은 분산 락**이 필요하다.
+**② JVM 하나만 막는다.** `synchronized`는 그 JVM 안의 스레드끼리만 막는다. 서버를 2대로 늘리면 각 서버가 자기 열쇠를 갖고 있으니 소용없다. 여러 서버 사이는 **DB 락이나 Redis 같은 분산 락**이 필요하다([Redis 문서 "Distributed Locks with Redis"](https://redis.io/docs/latest/develop/clients/patterns/distributed-locks/)).
 
-**③ 트랜잭션보다 안쪽에 두면 틀린다.** `@Transactional` 메서드에 `synchronized`를 붙이면, 락이 풀린 **다음에** 커밋이 일어난다. 그 틈에 다음 스레드가 들어와 아직 커밋 안 된(옛) 값을 읽는다. 트랜잭션 노트 재고 실험 ②가 이 함정이다(재고 50개인데 98개 판매).
+**③ 트랜잭션보다 안쪽에 두면 틀린다.** `@Transactional` 메서드에 `synchronized`를 붙이면, 락이 풀린 **다음에** 커밋이 일어난다(커밋은 메서드를 감싼 프록시가 한다, [Spring Framework 6.2 레퍼런스 "Understanding the Spring Framework's Declarative Transaction Implementation" (v6.2.19 원본)](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/data-access/transaction/declarative/tx-decl-explained.adoc)). 그 틈에 다음 스레드가 들어와 아직 커밋 안 된(옛) 값을 읽는다. 트랜잭션 노트 재고 실험 ②가 이 함정이다(재고 50개인데 98개 판매).
 
 ---
 
 ## 5. CAS와 Atomic — 잠그지 않고 맞추기
 
-**CAS(Compare-And-Swap)** 는 CPU가 제공하는 원자적 명령이다.
+**CAS(Compare-And-Swap)** 는 CPU가 제공하는 원자적 명령이다(x86에서는 compare-and-exchange, [OSTEP 28.9절](https://pages.cs.wisc.edu/~remzi/OSTEP/threads-locks.pdf)).
 
 ```text
 CAS(주소, 예상값, 새값):
@@ -269,7 +269,7 @@ CAS(주소, 예상값, 새값):
   — 이 전체가 CPU 명령 하나로 원자적으로 일어난다
 ```
 
-`AtomicInteger.incrementAndGet()`은 이렇게 돈다.
+`AtomicInteger.incrementAndGet()`은 Java 코드로는 이런 CAS 반복이다([JDK 21 `Unsafe.getAndAddInt`](https://github.com/openjdk/jdk/blob/jdk-21-ga/src/java.base/share/classes/jdk/internal/misc/Unsafe.java#L2444-L2451)).
 
 ```java
 while (true) {
@@ -281,7 +281,7 @@ while (true) {
 }
 ```
 
-잠그지 않으니 줄 서서 잘 일이 없다. 실측 70ms — 락(206ms)보다 3배 빠르다(다시 9번 돌리면 83 ~ 88ms, 락의 약 2 ~ 3분의 1). 대신 **경합이 심하면 재시도가 늘어난다.**
+잠그지 않으니 줄 서서 잘 일이 없다. 실측 70ms — 락(206ms)보다 3배 빠르다(다시 9번 돌리면 83 ~ 88ms, 락의 약 2 ~ 3분의 1). 대신 `compareAndSet` · `updateAndGet`처럼 비교하고 쓰기를 반복하는 코드는 **경합이 심하면 재시도가 늘어난다.** `incrementAndGet()`의 위 반복은 JIT가 x86에서 `lock xadd` 명령 하나로 바꿔서 재시도 없이 끝난다([HotSpot `x86_64.ad`, JDK 21](https://github.com/openjdk/jdk/blob/jdk-21-ga/src/hotspot/cpu/x86/x86_64.ad#L8373-L8382); ARM64는 LSE가 있으면 `ldadd` 한 명령, 없으면 짧은 재시도 루프, [`macroAssembler_aarch64.cpp`, JDK 21](https://github.com/openjdk/jdk/blob/jdk-21-ga/src/hotspot/cpu/aarch64/macroAssembler_aarch64.cpp#L2783-L2814)).
 
 ---
 
@@ -330,11 +330,11 @@ transfer-1 ── 쥠 ──▶ [계좌 A] ◀── 기다림 ── transfer-2
   [계좌 B] ◀───────────── 쥠 ─────────────────┘
 ```
 
-둘 다 상대가 쥔 걸 기다린다. **영원히.** JVM은 데드락을 **찾아는 주지만**(`jstack`, `ThreadMXBean`) **풀어 주지는 않는다.** 실제 서버라면 그 두 스레드는 재시작할 때까지 묶여 있다.
+둘 다 상대가 쥔 걸 기다린다. **영원히.** JVM은 데드락을 **찾아는 주지만**(`jstack`, [`ThreadMXBean.findDeadlockedThreads()`](https://docs.oracle.com/en/java/javase/21/docs/api/java.management/java/lang/management/ThreadMXBean.html#findDeadlockedThreads())) **풀어 주지는 않는다.** 실제 서버라면 그 두 스레드는 재시작할 때까지 묶여 있다.
 
 ### 7-2. 데드락의 네 가지 조건
 
-넷이 **모두** 성립할 때만 데드락이 생긴다. 하나만 깨면 된다.
+넷이 **모두** 성립할 때만 데드락이 생긴다. 하나만 깨면 된다([OSTEP 32.3절](https://pages.cs.wisc.edu/~remzi/OSTEP/threads-bugs.pdf)).
 
 | 조건      | 뜻                               | 깨는 방법                                           |
 | --------- | -------------------------------- | --------------------------------------------------- |
@@ -366,7 +366,7 @@ transfer-1 ── 쥠 ──▶ [계좌 A] ◀── 기다림 ── transfer-2
 
 ### 7-4. DB는 다르다
 
-DB도 행 락으로 똑같은 데드락이 생긴다. 차이는 **DB는 데드락을 감지하면 한쪽 트랜잭션을 강제로 롤백해서 풀어 준다**는 것. MySQL은 즉시, PostgreSQL은 1초 기다렸다가 감지한다. 롤백당한 쪽은 에러(MySQL `1213 Deadlock found`)를 받으니, 애플리케이션은 **재시도**할 준비를 해야 한다. → 트랜잭션 노트에서 실측.
+DB도 행 락으로 똑같은 데드락이 생긴다. 차이는 **DB는 데드락을 감지하면 한쪽 트랜잭션을 강제로 롤백해서 풀어 준다**는 것([MySQL 8.0 "Deadlock Detection"](https://dev.mysql.com/doc/refman/8.0/en/innodb-deadlock-detection.html)). MySQL은 즉시, PostgreSQL은 1초 기다렸다가 감지한다([PostgreSQL 16 `deadlock_timeout`](https://www.postgresql.org/docs/16/runtime-config-locks.html#GUC-DEADLOCK-TIMEOUT)). 롤백당한 쪽은 에러(MySQL `1213 Deadlock found`, [MySQL 8.0 "An InnoDB Deadlock Example"](https://dev.mysql.com/doc/refman/8.0/en/innodb-deadlock-example.html))를 받으니, 애플리케이션은 **재시도**할 준비를 해야 한다. → 트랜잭션 노트에서 실측.
 
 ---
 
@@ -393,7 +393,7 @@ DB도 행 락으로 똑같은 데드락이 생긴다. 차이는 **DB는 데드�
 
 ### 8-2. 왜?
 
-JIT 컴파일러는 이 반복문을 보고 "이 안에서 `stop`을 바꾸는 코드가 없네? 그럼 한 번만 읽고 말자"로 최적화한다.
+JIT 컴파일러는 이 반복문을 보고 "이 안에서 `stop`을 바꾸는 코드가 없네? 그럼 한 번만 읽고 말자"로 최적화한다. [JLS 17.3](https://docs.oracle.com/javase/specs/jls/se21/html/jls-17.html#jls-17.3)이 같은 예로 이 최적화를 허용한다.
 
 ```java
 // JIT 가 실제로 만든 것에 가까운 모양
@@ -402,20 +402,20 @@ if (!stop) {
 }
 ```
 
-혼자 도는 프로그램이라면 맞는 최적화다. CPU도 비슷한 일을 한다. 쓴 값을 잠깐 모아 두었다가 나중에 캐시로 내보내거나, 서로 상관없어 보이는 명령의 순서를 바꾼다. 캐시끼리는 하드웨어가 맞춰 주지만([01. 6절](01-computer.md#6-코어가-여러-개일-때-생기는-문제)), 값이 레지스터나 그 앞 단계에 머무는 동안은 다른 코어에서 안 보인다.
-자바 메모리 모델은 "다른 스레드가 바꾼 값이 **언제** 보이는지"를 보장하지 않는다. **특별한 장치를 쓸 때만** 보장한다.
+혼자 도는 프로그램이라면 맞는 최적화다. CPU도 비슷한 일을 한다([리눅스 커널 문서 "Linux Kernel Memory Barriers"](https://docs.kernel.org/core-api/wrappers/memory-barriers.html)). 쓴 값을 잠깐 모아 두었다가 나중에 캐시로 내보내거나, 서로 상관없어 보이는 명령의 순서를 바꾼다. 캐시끼리는 하드웨어가 맞춰 주지만([01. 6절](01-computer.md#6-코어가-여러-개일-때-생기는-문제)), 값이 레지스터나 그 앞 단계에 머무는 동안은 다른 코어에서 안 보인다.
+자바 메모리 모델은 "다른 스레드가 바꾼 값이 **언제** 보이는지"를 보장하지 않는다. **특별한 장치를 쓸 때만** 보장한다([JLS 17.4](https://docs.oracle.com/javase/specs/jls/se21/html/jls-17.html#jls-17.4)).
 
 ### 8-3. 보이게 하는 장치
 
-| 장치               | 보장                                                                                                                                                                                     |
-| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `volatile`         | 레지스터에 담아 두지 않고 매번 새로 읽는다. 쓴 값은 다른 스레드에 바로 보이고, 앞뒤 명령과 순서를 바꾸지 못한다. **원자성은 보장 안 함** (`volatile int count; count++`는 여전히 틀린다) |
-| `synchronized`     | 락을 풀기 전에 쓴 모든 것이, 같은 락을 다음에 잡는 스레드에게 보인다                                                                                                                     |
-| `Atomic*`          | volatile + CAS                                                                                                                                                                           |
-| `final` 필드       | 생성자가 끝난 뒤에는 다른 스레드도 올바른 값을 본다                                                                                                                                      |
-| 스레드 시작 · join | `start()` 전에 한 일은 새 스레드가 보고, 끝난 스레드가 한 일은 `join()` 뒤에 보인다                                                                                                      |
+| 장치               | 보장                                                                                                                                                                                                                                                                           |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `volatile`         | 레지스터에 담아 두지 않고 매번 새로 읽는다. 쓴 값은 다른 스레드에 바로 보이고, volatile 쓰기 앞의 명령은 그 뒤로, volatile 읽기 뒤의 명령은 그 앞으로 넘어가지 못한다. volatile끼리는 순서가 그대로다. **원자성은 보장 안 함** (`volatile int count; count++`는 여전히 틀린다) |
+| `synchronized`     | 락을 풀기 전에 쓴 모든 것이, 같은 락을 다음에 잡는 스레드에게 보인다                                                                                                                                                                                                           |
+| `Atomic*`          | volatile 값 + 원자 명령(CAS · x86 `lock xadd` 등)                                                                                                                                                                                                                              |
+| `final` 필드       | 생성자가 끝난 뒤에는 다른 스레드도 올바른 값을 본다(생성 중 `this`를 밖에 내보내지 않을 때)                                                                                                                                                                                    |
+| 스레드 시작 · join | `start()` 전에 한 일은 새 스레드가 보고, 끝난 스레드가 한 일은 `join()` 뒤에 보인다                                                                                                                                                                                            |
 
-이 "A가 한 일이 B에게 보인다"는 순서 보장을 **happens-before** 관계라고 부른다. 처음에는 "**공유 변수는 락이나 volatile · Atomic 없이 여러 스레드가 만지지 않는다**"만 기억하면 된다.
+이 "A가 한 일이 B에게 보인다"는 순서 보장을 **happens-before** 관계라고 부른다([JLS 17.4.5](https://docs.oracle.com/javase/specs/jls/se21/html/jls-17.html#jls-17.4.5), `final` 필드는 [17.5](https://docs.oracle.com/javase/specs/jls/se21/html/jls-17.html#jls-17.5), `volatile` 앞뒤로 못 넘어가는 순서는 [JSR-133 Cookbook](https://gee.cs.oswego.edu/dl/jmm/cookbook.html)의 "Can Reorder" 표). 처음에는 "**공유 변수는 락이나 volatile · Atomic 없이 여러 스레드가 만지지 않는다**"만 기억하면 된다.
 
 > 이 맥(x86)에서 순서가 실제로 뒤집혀 보이는 두 경우(쓰고 나서 읽기, JIT가 바꾼 읽기 순서)와 `volatile`이 무엇을 막는지는 [Java 메모리 모델 노트](../jmm/concept.md)에서 JCStress로 센다.
 
@@ -426,13 +426,13 @@ if (!stop) {
 가장 좋은 동시성 제어는 **공유하지 않는 것**이다.
 
 1. **지역 변수를 쓴다.** 스택은 스레드마다 따로라서 안전하다([03. JVM 4절](03-jvm.md#4-jvm-메모리-구조--힙--스택--그-밖)).
-2. **불변 객체를 쓴다.** 필드가 전부 `final`이고 바꾸는 메서드가 없으면 아무리 공유해도 안전하다. `String`, `record`, `LocalDate`.
-3. **Spring 싱글톤 빈에 상태(필드)를 두지 않는다.** 빈 하나를 모든 요청 스레드가 공유한다. 주입받는 의존성(`final` 필드)만 둔다.
-4. **스레드 안전한 도구를 쓴다.** `HashMap` 대신 `ConcurrentHashMap`, `int` 카운터 대신 `AtomicLong`/`LongAdder`.
-5. **스레드마다 따로 가질 것은 `ThreadLocal`에.** 스레드별 보관함이다. Spring은 `@Transactional`이 연 **DB 커넥션을 `ThreadLocal`에 묶어 둔다.** 그래서 같은 스레드에서 부른 리포지토리들이 같은 커넥션(같은 트랜잭션)을 쓴다. 반대로, 트랜잭션 안에서 **새 스레드를 만들면 그 스레드는 트랜잭션 밖**이다.
+2. **불변 객체를 쓴다.** 필드가 전부 `final`이고 바꾸는 메서드가 없으면(필드가 가리키는 객체도 바뀌지 않아야 한다) 아무리 공유해도 안전하다. `String`, [`LocalDate`](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/time/LocalDate.html), 불변 값만 담은 `record`([JDK 21 `Record` 문서](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Record.html): "shallowly immutable").
+3. **Spring 싱글톤 빈에 상태(필드)를 두지 않는다.** 빈 하나를 모든 요청 스레드가 공유한다([Spring Framework 6.2 레퍼런스 "Bean Scopes"의 Singleton (v6.2.19 원본)](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/core/beans/factory-scopes.adoc)). 주입받는 의존성(`final` 필드)만 둔다.
+4. **스레드 안전한 도구를 쓴다.** `HashMap`([JDK 21 `HashMap` 문서](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/HashMap.html): "not synchronized") 대신 `ConcurrentHashMap`, `int` 카운터 대신 `AtomicLong`/`LongAdder`.
+5. **스레드마다 따로 가질 것은 `ThreadLocal`에.** 스레드별 보관함이다. Spring은 `@Transactional`이 연 **DB 커넥션을 `ThreadLocal`에 묶어 둔다**([Spring 6.2 `DataSourceTransactionManager` 문서](https://docs.spring.io/spring-framework/docs/6.2.x/javadoc-api/org/springframework/jdbc/datasource/DataSourceTransactionManager.html)). 그래서 같은 스레드에서 부른 리포지토리들이 같은 커넥션(같은 트랜잭션)을 쓴다. 반대로, 트랜잭션 안에서 **새 스레드를 만들면 그 스레드는 트랜잭션 밖**이다([Spring Framework 6.2 레퍼런스 (v6.2.19 원본)](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/data-access/transaction/declarative/tx-decl-explained.adoc): "does not propagate to newly started threads").
    `ThreadLocal`을 직접 쓸 때 함정이 둘 있다.
    - **다 쓰면 `finally`에서 `remove()`한다.** Tomcat은 스레드를 풀에서 돌려 쓴다. 값을 남겨 두면 그 스레드가 받는 **다음 요청**이 앞 요청의 값을 본다.
-   - **다른 스레드로 넘어가면 안 보인다.** `@Async`, `CompletableFuture` 안에서는 비어 있다. `parallelStream()`은 부른 스레드도 일부 원소를 처리해서, 될 때도 있고 안 될 때도 있다.
+   - **다른 스레드로 넘어가면 안 보인다.** `@Async`, `CompletableFuture.supplyAsync` 같은 *Async 단계 안에서는 비어 있다(`thenApply` 같은 non-async 단계는 부른 스레드에서 돌 수도 있다, [JDK 21 `CompletableFuture` 문서](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/CompletableFuture.html)). `parallelStream()`은 부른 스레드도 일부 원소를 처리해서, 될 때도 있고 안 될 때도 있다.
 
    Spring이 지금 요청을 넣어 두는 `RequestContextHolder`도 `ThreadLocal`이다. 실제로 돌려 보는 실험과, 세션 유틸 안에 `ThreadLocal`을 넣어 보는 연습은 [07. 웹 7 · 8절](07-web.md#7-requestcontextholder--인자-없이-요청을-꺼내는-법)에 있다.
 6. **공유해야 한다면 저장소에게 맡긴다.** 여러 서버가 공유하는 상태(재고, 잔액)는 애초에 JVM 메모리가 아니라 DB에 있다. 그러면 동시성 제어도 DB의 도구(트랜잭션, 락, 원자적 UPDATE)로 한다.
@@ -511,10 +511,10 @@ public class CommitOrder {
 
 번호는 **받은** 순서이고, 커밋은 그 뒤에 따로 일어난다. DB에서도 같다.
 
-- **auto_increment**: MySQL은 INSERT하는 순간 번호를 나눠 주고, 커밋까지 기다리지 않는다. 롤백해도 번호를 돌려받지 않아 빈 번호도 생긴다. 번호를 나눠 주는 방식은 `innodb_autoinc_lock_mode`로 정하는데, 번호와 커밋 순서가 어긋나는 건 이 설정과 상관없다(어느 방식이든 번호는 문장이 끝날 때 이미 정해진다). 8.0 기본값 2는 여기에 더해, 표 전체를 잠그지 않는 대신 동시에 돈 INSERT 문끼리 번호를 엇갈려 나눠 줄 수 있다. 쓰기 경로 노트에서 8스레드로 넣자 묶음끼리 끝 페이지에서 엇갈려 PK 페이지 채움이 92% → 83%로 떨어졌다.
-- **시각으로 만드는 id(UUIDv7 등)**: 순서는 **밀리초까지만** 있고, 같은 밀리초 안에서는 뒤가 무작위다(카운터로 순서를 지키는 구현도 있지만, 여러 스레드 · 서버가 만든 값끼리는 같은 밀리초 안에서 섞인다). 쓰기 경로 실험은 밀리초마다 100행 넘게 넣어서, 8스레드에서 UUIDv7 PK의 채움이 64%까지 떨어졌다.
+- **auto_increment**: MySQL은 INSERT하는 순간 번호를 나눠 주고, 커밋까지 기다리지 않는다. 롤백해도 번호를 돌려받지 않아 빈 번호도 생긴다([MySQL 8.0 "AUTO_INCREMENT Handling in InnoDB"](https://dev.mysql.com/doc/refman/8.0/en/innodb-auto-increment-handling.html)). 번호를 나눠 주는 방식은 `innodb_autoinc_lock_mode`로 정하는데, 번호와 커밋 순서가 어긋나는 건 이 설정과 상관없다(어느 방식이든 번호는 문장이 끝날 때 이미 정해진다). 8.0 기본값 2는 여기에 더해, 표 전체를 잠그지 않는 대신 동시에 돈 INSERT 문끼리 번호를 엇갈려 나눠 줄 수 있다. 쓰기 경로 노트에서 8스레드로 넣자 묶음끼리 끝 페이지에서 엇갈려 PK 페이지 채움이 92% → 83%로 떨어졌다.
+- **시각으로 만드는 id(UUIDv7 등)**: 순서는 **밀리초까지만** 있고, 같은 밀리초 안에서는 뒤가 무작위다(카운터로 순서를 지키는 구현도 있지만, 여러 스레드 · 서버가 만든 값끼리는 같은 밀리초 안에서 섞인다. [RFC 9562 5.7절](https://www.rfc-editor.org/rfc/rfc9562.html#section-5.7) · [6.2절](https://www.rfc-editor.org/rfc/rfc9562.html#section-6.2)). 쓰기 경로 실험은 밀리초마다 100행 넘게 넣어서, 8스레드에서 UUIDv7 PK의 채움이 64%까지 떨어졌다.
 
-실무 규칙: "id가 크면 나중에 커밋됐다"고 믿지 않는다. `WHERE id > 마지막으로 읽은 id`로 새 행을 퍼 가는 배치는, 첫 실행처럼 3을 읽고 기억한 뒤에 커밋된 1 · 2를 영영 놓친다. 처리 여부는 상태 컬럼으로 표시하거나([두 번 쓰기 노트 4-2](../dual-write/concept.md#4-2-릴레이를-만드는-두-가지-방법)), 커밋 순서대로 남는 binlog를 읽는다(CDC).
+실무 규칙: "id가 크면 나중에 커밋됐다"고 믿지 않는다. `WHERE id > 마지막으로 읽은 id`로 새 행을 퍼 가는 배치는, 첫 실행처럼 3을 읽고 기억한 뒤에 커밋된 1 · 2를 영영 놓친다. 처리 여부는 상태 컬럼으로 표시하거나([두 번 쓰기 노트 4-2](../dual-write/concept.md#4-2-릴레이를-만드는-두-가지-방법)), 커밋 순서대로 남는 binlog([MySQL 8.0 "The Binary Log"](https://dev.mysql.com/doc/refman/8.0/en/binary-log.html))를 읽는다(CDC).
 
 </details>
 
