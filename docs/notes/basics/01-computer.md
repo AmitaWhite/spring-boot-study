@@ -41,7 +41,7 @@
 ```
 
 여기서 중요한 사실 하나: **CPU는 계산보다 기다리는 데 시간을 더 많이 쓴다.**
-계산(③) 자체는 1ns도 안 걸리는데, 데이터가 메모리에 있으면 받아 오는 데(②) 100ns가 걸린다([Peter Norvig의 시간 표](https://norvig.com/21-days.html#answers)).
+계산(③) 자체는 1ns 안팎인데, 데이터가 메모리에 있으면 받아 오는 데(②) 100ns가 걸린다([Peter Norvig의 시간 표](https://norvig.com/21-days.html#answers)).
 그래서 "빠른 코드"는 대개 계산을 줄인 코드가 아니라 **기다림을 줄인 코드**다. 4절에서 실제로 잰다.
 
 ---
@@ -121,7 +121,7 @@ $6 ==> -56
 ```
 
 음수는 **2의 보수**라는 규칙으로 저장한다: 맨 앞 비트가 1이면 음수, -1은 비트가 전부 1.
-이 규칙 덕분에 CPU는 덧셈 회로 하나로 양수 · 음수를 다 처리한다.
+이 규칙 덕분에 CPU는 덧셈 회로 하나로 양수 · 음수를 다 처리한다([Intel SDM 1권](https://cdrdv2-public.intel.com/825744/253665-sdm-vol-1.pdf) 7.3.2.1절).
 `(byte) 200`이 -56인 것도 같은 이유다 — 자바의 `byte`는 부호가 있어서 128 이상을 담지 못한다. 그래서 파일 바이트를 다룰 때 `b & 0xFF`로 0~255로 바꾸는 코드가 자주 나온다.
 
 ### 2-4. 소수는 정확하지 않다
@@ -157,6 +157,8 @@ $5 ==> "[4, 3, 2, 1]"
 
 `ByteBuffer`는 기본이 빅 엔디언이라 `[1, 2, 3, 4]`, 리틀 엔디언으로 바꾸면 거꾸로 놓인다.
 인터넷 프로토콜은 여러 바이트 값을 큰 자리부터 보내고([RFC 791 부록 B](https://www.rfc-editor.org/rfc/rfc791.html#page-39)), x86 CPU는 리틀 엔디언이다([Intel SDM 1권](https://cdrdv2-public.intel.com/825744/253665-sdm-vol-1.pdf) 1.3.1절).
+
+ARM은 아키텍처로는 데이터 엔디언을 고를 수 있지만([Arm AArch64 메모리 속성 가이드](https://documentation-service.arm.com/static/63a43e333f28e5456434e18b) 12.2절), macOS의 Apple silicon([Apple 이식 안내](https://developer.apple.com/documentation/apple-silicon/porting-your-macos-apps-to-apple-silicon))과 리눅스 arm64 배포판([커널 arm64 Kconfig v6.18](https://github.com/torvalds/linux/blob/v6.18/arch/arm64/Kconfig#L1502-L1506))은 리틀 엔디언으로 쓴다.
 
 평소엔 신경 쓸 일이 없다. 하지만 1BRC의 SWAR처럼 **바이트 8개를 `long` 하나로 한꺼번에 읽는** 코드에서는 "파일의 첫 바이트가 `long`의 어느 자리에 들어가나"가 결과를 바꾼다(리틀 엔디언이면 맨 아래 자리).
 
@@ -253,7 +255,7 @@ $10 ==> 1
 
 </details>
 
-**왜 DB의 PK에서 이게 중요한가.** InnoDB의 표는 PK 순서로 정렬된 B+트리다([05 5-2절](05-database.md#5-2-btree)). 새 ID가 언제나 가장 크면 새 행은 늘 **맨 오른쪽 리프 페이지**에 붙는다. 무작위 ID는 트리 한가운데 아무 페이지에나 끼어들어 꽉 찬 페이지를 반으로 가른다([MySQL 8.0 InnoDB 인덱스의 물리 구조](https://dev.mysql.com/doc/refman/8.0/en/innodb-physical-structure.html)). 쓰기 경로 노트의 실측에서 auto_increment는 페이지가 92% 찼고, UUIDv4는 65%만 차서 PK 인덱스가 148MB 대 254MB였다([쓰기 경로 3절](../write-path/concept.md#3-다-메모리에-들어갈-때--구조의-차이)).
+**왜 DB의 PK에서 이게 중요한가.** InnoDB의 표는 PK 순서로 정렬된 B+트리다([05 5-2절](05-database.md#5-2-btree), [MySQL 8.0 InnoDB 물리 구조](https://dev.mysql.com/doc/refman/8.0/en/innodb-physical-structure.html)). 새 ID가 언제나 가장 크면 새 행은 늘 **맨 오른쪽 리프 페이지**에 붙는다. 무작위 ID는 트리 한가운데 아무 페이지에나 끼어들어 꽉 찬 페이지를 반으로 가른다. 쓰기 경로 노트의 실측에서 auto_increment는 페이지가 92% 찼고, UUIDv4는 65%만 차서 PK 인덱스가 148MB 대 254MB였다([쓰기 경로 3절](../write-path/concept.md#3-다-메모리에-들어갈-때--구조의-차이)).
 
 ---
 
@@ -282,7 +284,7 @@ hw.logicalcpu: 8
 machdep.cpu.brand_string: Intel(R) Core(TM) i5-8259U CPU @ 2.30GHz
 ```
 
-물리 코어 4개, 논리 코어 8개다. 자바의 [`Runtime.getRuntime().availableProcessors()`](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Runtime.html#availableProcessors())는 논리 코어 수(8)를 돌려준다.
+물리 코어 4개, 논리 코어 8개다. 자바의 [`Runtime.getRuntime().availableProcessors()`](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Runtime.html#availableProcessors())는 JVM이 쓸 수 있는 프로세서 수를 돌려주는데, 이 기계에서는 논리 코어 수(8)다.
 1BRC에서 스레드를 8개 넘게 늘려도 안 빨라진 이유, 4개 → 8개가 2배가 아니었던 이유가 이것이다.
 
 ### 3-3. 레지스터
@@ -336,9 +338,9 @@ hw.cachelinesize: 64
 
 ### 4-2. 캐시 라인 — 1바이트를 원해도 64바이트가 온다
 
-캐시는 바이트 하나씩이 아니라 **64바이트 덩어리(캐시 라인)** 단위로 RAM에서 가져온다([Drepper](https://lwn.net/Articles/252125/) 3.2절).
+캐시는 바이트 하나씩이 아니라 **64바이트 덩어리(캐시 라인)** 단위로 RAM에서 가져온다([Drepper 메모리 글](https://lwn.net/Articles/252125/) 3.2절).
 그래서 `arr[0]`을 읽으면 `arr[1]`~`arr[15]`(int 기준)도 같이 캐시에 들어온다. 바로 다음 칸을 읽는 건 거의 공짜다.
-게다가 CPU는 "순서대로 읽고 있구나"를 눈치채면 다음 라인을 **미리 가져온다(prefetch)**([Drepper](https://lwn.net/Articles/255364/) 6.3.1절).
+게다가 CPU는 "순서대로 읽고 있구나"를 눈치채면 다음 라인을 **미리 가져온다(prefetch)**([Drepper 메모리 글](https://lwn.net/Articles/255364/) 6.3.1절).
 
 ### 4-3. 실측 — 배열이 캐시를 넘치는 순간
 
@@ -383,10 +385,10 @@ hw.cachelinesize: 64
 | L1 캐시 읽기                                           | ~1 ns     | 1초                |
 | L3 캐시 읽기                                           | ~20 ns    | 20초               |
 | RAM 읽기                                               | ~100 ns   | 1분 40초           |
-| 같은 기계 안 다른 프로세스와 통신                      | ~수십 µs  | 반나절             |
+| 같은 기계 안 다른 프로세스와 통신                      | ~10 ~ 수십 µs | 몇 시간 ~ 반나절 |
 | SSD에서 4KB 무작위 읽기                                | ~100 µs   | 하루               |
 | 같은 데이터센터 안 서버 왕복 (DB 쿼리 1번의 최소 비용) | ~0.5 ms   | 6일                |
-| 서울 ↔ 미국 서부 왕복                                  | ~150 ms   | 5년                |
+| 대륙 간 왕복 (캘리포니아 ↔ 네덜란드)                   | ~150 ms   | 5년                |
 
 웹 서버가 느린 이유가 대부분 **DB · 외부 API 왕복**인 이유가 이 표에 있다. CPU 계산 몇 줄 줄이는 것보다 왕복 한 번 줄이는 게 수천 배 크다.
 
@@ -485,8 +487,8 @@ public class Warm {
 | 계층           | 순차가 빠른 이유                                                                                          | 이 레포에서                                                            |
 | -------------- | --------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
 | CPU 캐시 ↔ RAM | 캐시 라인(64B) 단위 전송 + 미리 가져오기                                                                  | 1BRC V3: `HashMap` 대신 배열(SoA)로 바꿔 흩어진 객체를 안 쫓아감       |
-| RAM ↔ 디스크   | OS가 파일을 4KB 페이지 단위로 읽고, 순차면 미리 더 읽어 둠([read-ahead](https://docs.kernel.org/core-api/mm-api.html#readahead))                                    | 1BRC V6: 파일이 RAM보다 크면 순서대로 읽는 방식이 이긴다               |
-| DB 페이지      | InnoDB는 16KB 페이지 단위로 읽음([MySQL 8.0 문서](https://dev.mysql.com/doc/refman/8.0/en/innodb-physical-structure.html)). 순차 스캔은 페이지를 연달아, 인덱스로 띄엄띄엄 찾으면 페이지를 여기저기 | MySQL 튜닝: 인덱스를 쓰면 오히려 느린 경우(많은 행을 찾을 때 랜덤 I/O) |
+| RAM ↔ 디스크   | OS가 파일을 4KB(x86 기준) 페이지 단위로 읽고, 순차면 미리 더 읽어 둠(read-ahead, [커널 문서 Readahead](https://docs.kernel.org/core-api/mm-api.html#readahead))                                    | 1BRC V6: 파일이 RAM보다 크면 순서대로 읽는 방식이 이긴다               |
+| DB 페이지      | InnoDB는 16KB 페이지 단위로 읽음([MySQL 8.0 InnoDB 물리 구조](https://dev.mysql.com/doc/refman/8.0/en/innodb-physical-structure.html)). 순차 스캔은 페이지를 연달아, 인덱스로 띄엄띄엄 찾으면 페이지를 여기저기 | MySQL 튜닝: 인덱스를 쓰면 오히려 느린 경우(많은 행을 찾을 때 랜덤 I/O) |
 
 한 줄로: **"얼마나 많이 읽나"만큼 "어떤 순서로 읽나"가 중요하다.**
 
@@ -506,7 +508,7 @@ L1 · L2 캐시는 **코어마다 따로** 있다. 코어 두 개가 같은 `cou
 → 두 번 더했는데 결과는 6
 ```
 
-코어 1이 옛값을 본 게 아니다. 코어 1이 읽은 순간에는 5가 맞는 값이었다. 하드웨어가 캐시끼리 맞춰 주는 장치(캐시 일관성 프로토콜, [Drepper](https://lwn.net/Articles/252125/) 3.3.4절)가 있어서 두 캐시가 서로 다른 값을 오래 들고 있지는 않는다. 하지만 **"읽고 → 더하고 → 쓰는" 세 단계 사이에 다른 코어가 끼어드는 것**까지 막아 주지는 않는다.
+코어 1이 옛값을 본 게 아니다. 코어 1이 읽은 순간에는 5가 맞는 값이었다. 하드웨어가 캐시끼리 맞춰 주는 장치(캐시 일관성 프로토콜, [Drepper 메모리 글](https://lwn.net/Articles/252125/) 3.3.4절)가 있어서 두 캐시가 서로 다른 값을 오래 들고 있지는 않는다. 하지만 **"읽고 → 더하고 → 쓰는" 세 단계 사이에 다른 코어가 끼어드는 것**까지 막아 주지는 않는다.
 이것이 경쟁 조건(race condition)이다. 세 단계를 한 덩어리로 묶는 도구가 자바의 `synchronized` · `AtomicInteger`, DB의 락과 트랜잭션이다(`volatile`은 바뀐 값이 다른 스레드에 보이게만 해 주고, 세 단계를 묶지는 못한다. [Java 튜토리얼 Atomic Access](https://docs.oracle.com/javase/tutorial/essential/concurrency/atomic.html)).
 → [06. 동시성](06-concurrency.md)
 
@@ -519,7 +521,7 @@ L1 · L2 캐시는 **코어마다 따로** 있다. 코어 두 개가 같은 `cou
 | 바이트 · 16진수 | 파일과 메모리는 바이트의 나열. 1바이트 = 16진수 두 글자                            |
 | 오버플로        | `int` 최댓값 + 1 = 음수. 에러가 안 난다                                            |
 | `double`        | 0.1을 정확히 못 담는다. 돈에는 쓰지 않는다                                         |
-| 엔디언          | 여러 바이트의 저장 순서. x86 · ARM은 리틀 엔디언                                   |
+| 엔디언          | 여러 바이트의 저장 순서. x86은 리틀 엔디언, ARM도 macOS · 리눅스에서는 리틀 엔디언 |
 | 비트 연산       | `>>`는 부호로, `>>>`는 0으로 채운다. 같은 값 XOR = 0, `&`로 원하는 칸만 남긴다     |
 | 시간순 ID       | 위쪽 칸에 시각을 두면 만든 순서대로 커진다 → B+트리 오른쪽 끝에 붙는다             |
 | 코어            | 동시에 일하는 계산기 수. 논리 코어(하이퍼스레딩)는 물리 코어 두 배만큼 빠르지 않다 |
