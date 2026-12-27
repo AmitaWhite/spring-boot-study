@@ -199,7 +199,7 @@ p.setString(2, pw);
 | `' OR '1'='1` | `' OR '1'='1` |
 | `alice' --`   | `x`           |
 
-(`--`는 SQL에서 줄 끝까지 주석이다. [H2 문법 "Comment"](https://h2database.com/html/grammar.html#comment))
+(`--`는 줄 끝까지 주석이다 — [H2 문법 "Comment"](https://h2database.com/html/grammar.html#comment). MySQL은 `--` 뒤에 공백이 있어야 주석이라 `alice' -- `처럼 끝에 공백을 두거나 `#`을 쓴다 — [MySQL 8.4 Comments](https://dev.mysql.com/doc/refman/8.4/en/comments.html))
 
 **예측**: 네 입력에 대해 (1)과 (2)는 각각 몇 명을 돌려줄까? 셋째 · 넷째 입력이 특히 궁금하다. (1)에서 셋째는 0명 · 1명 · 3명 중 어느 것일까?
 
