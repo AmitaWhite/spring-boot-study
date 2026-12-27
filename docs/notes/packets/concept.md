@@ -519,7 +519,7 @@ docker exec pkt-lab-cli curl -s -o /dev/null \
 
 connect가 왕복 하나(SYN), ttfb가 왕복 하나(요청 → 응답)를 더 쌓았다. 패킷 없이도 "맺기가 느린가, 응답이 느린가"를 가른다.
 
-HTTPS면 TLS 핸드셰이크가 왕복을 더한다([외부 호출 5절](../resilience/concept.md#5-연결은-비싸다--keep-alive--tls--time_wait), 자세히는 TLS/HTTPS 노트(준비 중)).
+HTTPS면 TLS 핸드셰이크가 왕복을 더한다([외부 호출 5절](../resilience/concept.md#5-연결은-비싸다--keep-alive--tls--time_wait), 자세히는 [TLS/HTTPS 노트](../tls/concept.md)).
 
 ### 5-2. 손실 — 평균과 꼬리 중 어디가 변할까
 
@@ -744,7 +744,7 @@ timeout 3600 tcpdump -i eth0 -nn -G 600 -W 6 \
 | `iptables`의 DROP과 REJECT | 방화벽이 timeout을 만드나 refused를 만드나 가를 때 |
 | netem을 받는 쪽 들어오는 길에 걸기(ifb) | 5절의 "tcpdump보다 앞에서 버린다"를 피해 실제와 같게 뜰 때 |
 | Toxiproxy(Testcontainers) · 카오스 도구 | 지연 · 끊김을 커널 권한 없이 테스트 코드에서 만들 때 |
-| TLS 핸드셰이크를 패킷으로 | TLS/HTTPS 노트(준비 중)에서 |
+| TLS 핸드셰이크를 패킷으로 | [TLS/HTTPS 노트](../tls/concept.md)를 본 뒤에 |
 
 ### 이 노트가 확인하지 못한 것
 
@@ -758,7 +758,7 @@ timeout 3600 tcpdump -i eth0 -nn -G 600 -W 6 \
 - [runbook.md](runbook.md) — 명령 · 회차별 원본 출력 · 다운로드 기록
 - 실험 파일: [`lab/`](lab/)
 - 출처: [tcpdump 설명서](https://www.tcpdump.org/manpages/tcpdump.1.html) · [tc-netem(8)](https://man7.org/linux/man-pages/man8/tc-netem.8.html) · [ss(8)](https://man7.org/linux/man-pages/man8/ss.8.html) · [Linux ip-sysctl](https://docs.kernel.org/networking/ip-sysctl.html) · [RFC 9293 TCP](https://www.rfc-editor.org/rfc/rfc9293#section-3.5.2) · [RFC 6298 RTO](https://www.rfc-editor.org/rfc/rfc6298) · [RFC 8985 RACK-TLP](https://www.rfc-editor.org/rfc/rfc8985) · [kubectl debug](https://kubernetes.io/docs/tasks/debug/debug-application/debug-running-pod/)
-- 관련: [TCP 심화](../tcp/concept.md) · [리버스 프록시 3절](../reverse-proxy/concept.md#3-502와-504--프록시가-무엇을-못-받았나) · 이름 풀이가 느린 경우는 DNS 노트(준비 중)
+- 관련: [TCP 심화](../tcp/concept.md) · [리버스 프록시 3절](../reverse-proxy/concept.md#3-502와-504--프록시가-무엇을-못-받았나) · 이름 풀이가 느린 경우는 [DNS 노트](../dns/concept.md)
 
 **이전 / 다음** (줄기 순서)
 

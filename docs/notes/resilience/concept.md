@@ -316,6 +316,8 @@ RestClient payClient = RestClient.builder()
 
 **교훈: 클라이언트 객체를 요청마다 만들지 마라.** `HttpClient`, `RestClient`, `WebClient`는 내부에 커넥션 풀을 들고 있다. 메서드 안에서 `HttpClient.newHttpClient()`를 부르면 풀도 매번 새로 생기고, keep-alive는 없는 것과 같다. 한 번 만들어 빈으로 등록하고 재사용한다.
 
+→ 다시 쓰는 연결은 이름이 아니라 **IP에 붙어 있다.** DNS가 바뀐 뒤(장애 조치 · 블루그린)에도 연결이 옛 서버에 남는 장면은 실무 [DNS 노트 3절](../dns/concept.md#3-연결은-ip에-붙는다)에서 잰다.
+
 ### TIME_WAIT — 끊은 연결의 흔적
 
 TCP 연결을 **먼저 끊은 쪽**은 연결을 바로 지우지 않고 **TIME_WAIT** 상태로 잠시 남겨 둔다. 늦게 도착한 옛 패킷이 같은 번호의 새 연결에 섞이지 않게 하려는 것이다 ([04 4-3절](../basics/04-network.md#4-3-연결-끊기와-time_wait)).
@@ -794,6 +796,7 @@ CLOSED ──(최근 20건 중 실패 ≥ 50%, 최소 10건)──▶ OPEN
 - [visual.html](visual.html) — 그림으로 보기
 - [`notes/resilience` 코드](../../../src/main/java/com/example/demo/notes/resilience/README.md)
 - 이전 노트 → [스레드 모델](../thread-model/concept.md) — Tomcat 워커 풀과 세 개의 대기열. 7절의 장애 전파가 이 위에서 벌어진다
+- 다음 노트 → 실무 [DNS — 이름이 주소가 되기까지](../dns/concept.md) — JVM · 리졸버의 캐시, DNS가 바뀌어도 옛 IP에 남는 연결. 부모를 끝낸 뒤 이어서 본다
 - 다음 노트 → 심화 [TCP 연결이 느릴 때](../tcp/concept.md) — 5절(keep-alive · TIME_WAIT)의 아래층. 1년 차 범위 밖이니 이 노트를 끝낸 뒤 궁금할 때만 연다. 줄기의 다음 기본 노트는 [측정을 믿을 수 있나](../latency/concept.md) — 꼬리 지연 · 조정된 누락 · 이용률의 벽 · 헤지 요청
 - 실무: [TLS/HTTPS — 인증서가 거절될 때](../tls/concept.md) — 5절의 TLS가 거절될 때(`PKIX path building failed` · 이름 불일치 · 만료)와 세션 재개 확인. 외부 API를 붙이기 시작하면 연다
 - 실무 [패킷 직접 보기](../packets/concept.md) — 2 · 4절의 연결 · 읽기 타임아웃과 5절의 keep-alive를 `tcpdump` · `ss` · `tc netem`으로 선 위에서 본다. "외부 API가 느리다"를 패킷으로 가를 때

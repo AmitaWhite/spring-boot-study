@@ -48,6 +48,7 @@
 - [백업 · 시점 복구](#백업--시점-복구)
 - [TLS · 인증서](#tls--인증서)
 - [패킷 보기](#패킷-보기)
+- [DNS](#dns)
 
 ## 컴퓨터 · 운영체제
 
@@ -945,3 +946,21 @@ HTTPS 연결이 상대를 확인하는 장치와, 그것이 거절될 때의 말
 | qdisc · `tc netem` | 장치가 패킷을 내보내는 줄과, 그 줄에서 패킷을 늦추거나 버리는 장치. `CAP_NET_ADMIN`이 필요하다 | [5절](../packets/concept.md#5-tc-netem--느리고-잃는-네트워크-흉내) |
 | `shutdown(SHUT_WR)` | 소켓의 보내는 쪽만 닫는 호출. 상대에게 FIN이 가고, 받기는 계속된다. JDK는 `close()` 전에 이것을 부른다 | [3-1](../packets/concept.md#3-1-rst가-오면-늘-connection-reset일까) |
 | CLOSE_WAIT · FIN_WAIT2 | 상대 FIN은 받았는데 내 앱이 아직 닫지 않은 상태와, 내가 FIN을 보내고 상대 FIN을 기다리는 상태. CLOSE_WAIT가 쌓이면 닫지 않는 코드를 의심한다 | [4-3](../packets/concept.md#4-3-끝난-연결이-남기는-것) |
+
+## DNS
+
+이름이 IP가 되기까지 — 실무 노트 [DNS](../dns/concept.md). TTL이라는 말은 캐시 절에도 있다(Redis 키의 TTL). 여기의 TTL은 DNS 레코드에 붙는 것이다.
+
+| 용어 | 뜻 | 자세히 |
+| --- | --- | --- |
+| 리졸버 · 권한 서버 (resolver · authoritative server) | 리졸버는 앱 대신 이름을 물어 와 캐시하는 서버(`/etc/resolv.conf`의 `nameserver`), 권한 서버는 그 영역의 답을 직접 가진 서버. dig 응답의 `aa`는 보통 "권한 서버의 답"이라는 표시다(리졸버 구현에 따라 그대로 옮겨 붙이기도 한다) | [DNS 2](../dns/concept.md#2-이름이-답을-얻는-단계) |
+| A · AAAA · CNAME | DNS 레코드 종류. IPv4 주소, IPv6 주소, 다른 이름의 별명 | [DNS 2-1](../dns/concept.md#2-1-층과-용어) |
+| DNS TTL | 권한 서버가 레코드마다 붙이는 "몇 초 동안 기억해도 되나". 리졸버는 지키고, JVM 캐시는 읽지 않는다 | [DNS 1](../dns/concept.md#1-먼저-찍어-보기--자바는-바뀐-ip를-언제-보나) · [2-1](../dns/concept.md#2-1-층과-용어) |
+| `networkaddress.cache.ttl` | JVM이 성공한 이름 조회를 기억하는 초. **보안 속성**이라 `-Dnetworkaddress.cache.ttl`은 안 듣는다(`Security.setProperty` · `java.security` · `-Djava.security.properties=파일` · `-Dsun.net.inetaddr.ttl`). 보안 관리자가 없으면 OpenJDK 21 기본 30초 | [DNS 1-1](../dns/concept.md#1-1-30초는-어디서-오나--보안-속성과-시스템-속성) |
+| `networkaddress.cache.negative.ttl` · `.stale.ttl` | 실패한 조회를 기억하는 초(기본 10), 다시 묻다 실패했을 때 옛 답을 대신 줄 초(기본 0, JDK 21 문서에는 있고 17 문서에는 없다) | [DNS 1-2](../dns/concept.md#1-2-dns-서버가-죽으면--stalettl) · [4](../dns/concept.md#4-없는-이름도-캐시된다) |
+| NXDOMAIN · NODATA | 이름이 없다는 답, 이름은 있는데 그 종류의 레코드가 없다는 답(NOERROR에 답 0개). 둘 다 음성 응답이고 둘 다 캐시된다 | [DNS 4](../dns/concept.md#4-없는-이름도-캐시된다) |
+| SOA | 영역의 머리 레코드. 음성 응답에 실려 오고, 리졸버가 "없다"를 기억하는 시간을 정한다(RFC 2308: SOA TTL과 MINIMUM 중 작은 것) | [DNS 4](../dns/concept.md#4-없는-이름도-캐시된다) |
+| search · ndots | `/etc/resolv.conf`의 이름 꼬리 목록과, "점이 이 수보다 적으면 꼬리부터 붙여 본다"는 기준. 쿠버네티스 파드는 `ndots:5` | [DNS 5](../dns/concept.md#5-search와-ndots--한-번-물으면-몇-번-갈까) |
+| FQDN (끝 점) | `api.example.test.`처럼 끝에 점을 찍은 이름. 꼬리를 붙이지 않는다 | [DNS 5](../dns/concept.md#5-search와-ndots--한-번-물으면-몇-번-갈까) |
+| Docker 내장 DNS (127.0.0.11) | 직접 만든 Docker 네트워크의 컨테이너가 묻는 곳. 컨테이너 이름 · 별칭은 직접 답하고 나머지는 `--dns` 서버로 넘긴다 | [DNS 2-3](../dns/concept.md#2-3-컨테이너-안의-dns--1270011) |
+| `/etc/nsswitch.conf` (`hosts: files dns`) | glibc가 이름을 찾는 순서. `files`(`/etc/hosts`)가 DNS보다 먼저다 | [DNS 6](../dns/concept.md#6-로컬에선-되는데--etchosts와-컨테이너) |

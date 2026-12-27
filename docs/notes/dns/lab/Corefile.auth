@@ -1,0 +1,17 @@
+# 권한 서버(authoritative) — lab.test · example.test 두 영역의 답을 직접 가진 서버.
+# 영역 파일은 lab.sh가 lab/run/zones/에 만든다. SOA 일련번호가 바뀌면 1초 안에 다시 읽는다.
+lab.test:53 {
+    file /zones/lab.test.db {
+        reload 1s
+    }
+    log
+    errors
+}
+
+example.test:53 {
+    file /zones/example.test.db {
+        reload 1s
+    }
+    log
+    errors
+}

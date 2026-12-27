@@ -44,6 +44,7 @@
 | [└ 심화: HTTP/2 · HTTP/3](../http2/concept.md) | 04 4절 (TCP) · 6절 (HTTP) · 7절 (프록시) → 외부 호출 노트 5 · 6절 (연결 비용 · 풀) → 리버스 프록시 노트 7절 |
 | [외부 호출 · 장애 전파](../resilience/concept.md)                 | 04 (소켓 · TCP · TIME_WAIT · 타임아웃) → 06 (동시성) → 스레드 모델 3~5절 → 트랜잭션 노트 14절                                                                                                      |
 | [└ 실무: TLS/HTTPS — 인증서가 거절될 때](../tls/concept.md) | 04 4-2절 (3-way handshake) · 11 4-2절 (HTTPS가 지켜 주는 것) → 외부 호출 노트 5절 → 스레드 모델 노트 6절 ③ (SSL 종료) |
+| [└ 실무: DNS — 이름이 주소가 되기까지](../dns/concept.md) | 04 1절 (① DNS 조회) · 3절 (소켓) → 10 2절 (컨테이너 안의 localhost · 이름) → 13 5-2절 (장애 조치) → 외부 호출 노트 5 · 6절 (keep-alive · 커넥션 풀) |
 | [└ 심화: TCP 연결이 느릴 때](../tcp/concept.md)                   | 04 (소켓 · TCP · TIME_WAIT · 백로그) → 외부 호출 노트 5절                                                                                                                                          |
 | [└ 실무: 패킷 직접 보기](../packets/concept.md) | 04 4-2절 (3-way handshake) · 4-3절 (끊기 · TIME_WAIT) · 6-1절 (HTTP는 글자) · 8절 (타임아웃) → 외부 호출 노트 2 · 4 · 5절 → TCP 심화 4-3절 (SYN 재전송) |
 | [측정을 믿을 수 있나](../latency/concept.md)                      | 06 (스레드 풀 · 대기열) → 외부 호출 노트 7-1절(리틀의 법칙) · 8-2절(열린 루프) → 03 (GC 멈춤)                                                                                                      |
