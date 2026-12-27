@@ -1,18 +1,25 @@
 #!/usr/bin/env bash
 # DNS 노트 실험 무대. 레포 루트에서: bash docs/notes/dns/lab/lab.sh <명령>
 #
-#   up | down | status            무대 올리기 · 내리기 · 보기
+#   up | down | status            무대 올리기(남은 것은 먼저 지움) · 내리기 · 보기
 #   set db=<ip> ttl=<초> soattl=<초> min=<초> new=<ip|없음>   영역 파일 바꾸기
 #   dig                           2절 dig 출력 (맥의 dig로 18420 · 18421에 묻는다)
 #   docker                        2절 컨테이너 안의 resolv.conf · 컨테이너 이름
 #   ttl [레코드TTL] [-D… --…]     1절 자바가 바뀐 IP를 언제 보나
 #   stale [-D… --…]               1절 리졸버가 죽으면
+#   slow                          1절 리졸버가 죽었을 때 getent가 걸리는 시간
 #   pool http|keep|life|kill|cut  3절 연결은 IP에 붙는다
 #   neg [SOA TTL] [-D… --…]       4절 없는 이름의 캐시
-#   search <이름> <ndots> [java [-D…]]  5절 search · ndots로 질의가 몇 번 가나
+#   search <이름> <ndots> [java [-D…] | all]  5절 search · ndots 질의 수
 #   hosts                         6절 /etc/hosts · localhost · host.docker.internal
 #
-# -D로 시작하는 인자는 JVM에, --로 시작하는 인자는 자바 프로그램에 간다.
+# 첫 숫자는 레코드(또는 SOA) TTL이다. -D로 시작하는 인자는 JVM에,
+# --로 시작하는 인자는 Lookup.java에 간다.
+#   --security-ttl=N        첫 조회 전 Security.setProperty("networkaddress.cache.ttl")
+#   --security-stale=N      같은 방법으로 networkaddress.cache.stale.ttl
+#   --security-negative=N   같은 방법으로 networkaddress.cache.negative.ttl
+#   --late-security-ttl=N   첫 조회 "뒤"에 Security.setProperty (듣지 않는 것을 보기)
+#   -Djava.security.properties=/lab/ttl5.security   보안 속성 파일을 덧붙이기
 set -euo pipefail
 
 LAB="$(cd "$(dirname "$0")" && pwd)"
@@ -97,6 +104,8 @@ set_zone() {
 
 # ---- 무대 --------------------------------------------------------------------
 up() {
+    docker ps -a --format '{{.Names}}' | { grep '^dns-lab-' || true; } |
+        while read -r c; do docker rm -f "$c" >/dev/null; done
     mkdir -p "$RUN"
     rm -f "$RUN/state"
     load_state
@@ -127,9 +136,8 @@ start_backend() { # 이름 표시
 }
 
 down() {
-    docker ps -a --format '{{.Names}}' | grep '^dns-lab-' | while read -r c; do
-        docker rm -f "$c" >/dev/null
-    done
+    docker ps -a --format '{{.Names}}' | { grep '^dns-lab-' || true; } |
+        while read -r c; do docker rm -f "$c" >/dev/null; done
     docker network rm $NET >/dev/null 2>&1 || true
     rm -rf "$RUN"
     say "무대 내림"
@@ -302,6 +310,7 @@ sc_search() {
     since=$(date +%s)
     local cmd="cat /etc/resolv.conf | grep -v '^#'; echo '---'; getent ahosts $name | head -1 || echo '(못 찾음)'"
     [ "$how" = java ] && cmd="java $EXPORTS $* /lab/Lookup.java $name 0"
+    [ "$how" = all ] && cmd="getent --no-addrconfig ahosts $name | head -1 || echo '(못 찾음)'"
     docker run --rm --network $NET --dns $SUB.54 \
         --dns-search shop.svc.lab.test --dns-search svc.lab.test --dns-search lab.test \
         --dns-opt ndots:"$ndots" -v "$LAB:/lab:ro" $JDK bash -c "$cmd"
@@ -309,6 +318,24 @@ sc_search() {
     echo "--- 리졸버가 받은 질의 (시각 · 종류 · 이름 · 결과)"
     docker logs -t --since "$since" dns-lab-res 2>&1 | grep -F '[INFO]' |
         sed -E 's/^[0-9-]+T([0-9:]+\.[0-9]{3})[0-9]*Z .*"([A-Z]+) IN ([^ ]+) [^"]*" ([A-Z]+) .*/  \1 \2 \3 \4/'
+}
+
+sc_slow() {
+    docker stop dns-lab-res >/dev/null
+    say "리졸버(dns-lab-res)를 멈췄다"
+    local o
+    for o in "" "--dns-opt attempts:1"; do
+        echo "===== --dns $SUB.54 ${o:-(옵션 없음)}"
+        # shellcheck disable=SC2086
+        docker run --rm --network $NET --dns $SUB.54 $o $JDK bash -c '
+            grep -E "^(nameserver|options)" /etc/resolv.conf
+            for n in 1 2; do
+                s=$(date +%s%N); getent ahosts db.lab.test >/dev/null; rc=$?
+                e=$(date +%s%N); echo "getent ahosts db.lab.test  rc=$rc  $(( (e-s)/1000000 )) ms"
+            done'
+    done
+    docker start dns-lab-res >/dev/null
+    say "리졸버를 다시 띄웠다"
 }
 
 sc_dig() {
@@ -335,23 +362,29 @@ sc_docker() {
     docker run --rm $JDK bash -c 'echo "--- /etc/resolv.conf"; grep -v "^#" /etc/resolv.conf | grep -v "^$"'
 }
 
-sc_hosts() {
+# 컨테이너 하나에서 명령 하나를 돌리고, 그동안 리졸버가 받은 질의를 따로 센다.
+hosts_one() { # 제목 명령
     local since
-    set_zone db=$SUB.10 ttl=5 >/dev/null
     sleep 1
     since=$(date +%s)
-    echo "===== --add-host db.lab.test:$SUB.99"
+    echo "--- $1"
     docker run --rm --network $NET --dns $SUB.54 --add-host db.lab.test:$SUB.99 \
-        -v "$LAB:/lab:ro" $JDK bash -c '
-        echo "--- /etc/nsswitch.conf"; grep "^hosts" /etc/nsswitch.conf
-        echo "--- /etc/hosts의 db.lab.test 줄"; grep db.lab.test /etc/hosts
-        echo "--- getent hosts db.lab.test"; getent hosts db.lab.test
-        echo "--- 자바"; java '"$EXPORTS"' /lab/Lookup.java db.lab.test 0'
+        -v "$LAB:/lab:ro" $JDK bash -c "$2"
     sleep 1
-    echo "--- 리졸버가 받은 db.lab.test 질의 (시각 · 종류 · 이름 · 결과)"
-    qlog dns-lab-res "$since" db.lab.test. | sed 's/^/  /'
-    echo "  (끝)"
+    echo "  리졸버가 받은 db.lab.test 질의:"
+    { qlog dns-lab-res "$since" db.lab.test. || true; } | sed 's/^/    /'
+    echo "    (끝)"
+}
 
+sc_hosts() {
+    set_zone db=$SUB.10 ttl=5 >/dev/null
+    echo "===== --add-host db.lab.test:$SUB.99"
+    docker run --rm --network $NET --add-host db.lab.test:$SUB.99 $JDK bash -c '
+        echo "--- /etc/nsswitch.conf"; grep "^hosts" /etc/nsswitch.conf
+        echo "--- /etc/hosts의 db.lab.test 줄"; grep db.lab.test /etc/hosts'
+    hosts_one "getent hosts db.lab.test" "getent hosts db.lab.test"
+    hosts_one "getent ahosts db.lab.test" "getent ahosts db.lab.test"
+    hosts_one "자바 (Lookup.java)" "java $EXPORTS /lab/Lookup.java db.lab.test 0"
     echo "===== 맥 127.0.0.1:18425에 작은 서버를 띄우고 컨테이너에서 부르기"
     python3 -m http.server 18425 --bind 127.0.0.1 >/dev/null 2>&1 &
     local pid=$!
@@ -382,5 +415,6 @@ case "$cmd" in
     neg) sc_neg "$@" ;;
     search) sc_search "$@" ;;
     hosts) sc_hosts ;;
-    *) sed -n '2,17p' "$0"; exit 2 ;;
+    slow) sc_slow ;;
+    *) sed -n '2,24p' "$0"; exit 2 ;;
 esac

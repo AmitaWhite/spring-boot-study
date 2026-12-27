@@ -1,6 +1,6 @@
 # DNS — 런북
 
-[concept.md](concept.md)의 실험을 돌리는 절차와, 2026-12-27에 이 맥에서 얻은 원본 출력이다. 시나리오마다 **세 번** 돌렸다. 아래는 1회차 출력 그대로이고, 2 · 3회차와 다른 곳은 각 절 끝의 "회차 비교"에 적었다. 시각 · 손님 포트 번호 · 영역 일련번호 · dig의 `id` · 1ms 단위의 조회 시간은 회차마다 달라 비교에서 뺐다. 시각은 모두 UTC다(컨테이너 · Docker 로그가 UTC라서 맞췄다). 출력 중 80칸이 넘는 줄은 공백에서 접어 다음 줄을 4칸 들여 썼고, dig의 탭은 8칸 공백으로 펼쳤다.
+[concept.md](concept.md)의 실험을 돌리는 절차와, 2026-12-27에 이 맥에서 얻은 원본 출력이다. 시나리오마다 **세 번** 돌렸다. ①의 (라) · (마), ②의 `slow`, ⑦의 `all`, ⑧은 검토 뒤 같은 날 바꾼 `lab.sh`로 새로 돌린 것이다. 아래는 1회차 출력 그대로이고, 2 · 3회차와 다른 곳은 각 절 끝의 "회차 비교"에 적었다. 시각 · 손님 포트 번호 · 영역 일련번호 · dig의 `id` · 1ms 단위의 조회 시간은 회차마다 달라 비교에서 뺐다. 시각은 모두 UTC다(컨테이너 · Docker 로그가 UTC라서 맞췄다). 출력 중 80칸이 넘는 줄은 공백에서 접어 다음 줄을 4칸 들여 썼고, dig의 탭은 8칸 공백으로 펼쳤다.
 
 ## 목차
 
@@ -25,7 +25,7 @@
 - 명령은 레포 루트에서 친다. fish · zsh 모두 `bash 스크립트` 형태로 부른다.
 
 ```bash
-bash docs/notes/dns/lab/lab.sh up        # 무대 올리기 (몇 초)
+bash docs/notes/dns/lab/lab.sh up        # 올리기 (남은 dns-lab-* 먼저 지움)
 bash docs/notes/dns/lab/lab.sh status    # 무엇이 떠 있나
 bash docs/notes/dns/lab/lab.sh down      # 다 내리기 (컨테이너 · 망 · run/)
 ```
@@ -50,7 +50,8 @@ bash docs/notes/dns/lab/lab.sh down      # 다 내리기 (컨테이너 · 망 ·
 | `lab.sh`            | 무대 올리기 · 내리기 · 영역 바꾸기 · 시나리오. 맨 위 주석이 사용법                                     |
 | `Corefile.auth`     | 권한 서버 설정. `file` 플러그인이 `lab/run/zones/`의 영역 파일을 1초마다 확인해 일련번호가 바뀌면 다시 읽는다 |
 | `Corefile.res`      | 리졸버 설정. `forward . 172.29.53.53` + `cache`(기본값) + `log`                                        |
-| `Lookup.java`       | 1초마다 `InetAddress.getByName` 하고 찍는다. `--security-ttl=` 등으로 보안 속성을 첫 조회 전에 바꾼다   |
+| `Lookup.java`       | 1초마다 `InetAddress.getByName` 하고 찍는다. `--security-ttl=` 등으로 보안 속성을 첫 조회 전에, `--late-security-ttl=`로 첫 조회 뒤에 바꾼다 |
+| `ttl5.security`     | `networkaddress.cache.ttl=5` 한 줄. `-Djava.security.properties=/lab/ttl5.security`로 덧붙인다           |
 | `HttpPool.java`     | `java.net.http.HttpClient` 하나로 0.2초마다 GET                                                        |
 | `DbPool.java`       | 연결 2개짜리 DB 풀 흉내. 깨지거나 수명이 다 될 때만 새로 연다                                           |
 | `backend.py`        | HTTP/1.1 keep-alive 서버. 본문은 "자기 이름 + 손님 IP:포트"                                            |
@@ -152,7 +153,7 @@ JVM 캐시 정책: 성공 30초 · 실패 10초 · stale 0초 (-1은 영원히)
   08:16:13.000 A db.lab.test. NOERROR
 ```
 
-회차 비교: 2 · 3회차는 1회차와 같았다(시각 · 포트 · 일련번호 · id · ms · 칸마다 요청 수를 가린 뒤 `diff`). 3회차는 줄 순서만 바뀌었다(질의 로그에서 거의 같은 시각에 찍힌 A · AAAA).
+회차 비교: 2 · 3회차는 1회차와 같았다(시각 · 포트 · 일련번호 · id · ms(0 · 1 ~ 999 · 천 단위로만 가름) · 칸마다 요청 수를 가린 뒤 `diff`). 3회차는 줄 순서만 바뀌었다(질의 로그에서 거의 같은 시각에 찍힌 A · AAAA).
 
 ### (가) `-Dnetworkaddress.cache.ttl=5`
 
@@ -223,7 +224,7 @@ JVM 캐시 정책: 성공 30초 · 실패 10초 · stale 0초 (-1은 영원히)
   08:18:42.425 A db.lab.test. NOERROR
 ```
 
-회차 비교: 2 · 3회차는 1회차와 같았다(시각 · 포트 · 일련번호 · id · ms · 칸마다 요청 수를 가린 뒤 `diff`).
+회차 비교: 2 · 3회차는 1회차와 같았다(시각 · 포트 · 일련번호 · id · ms(0 · 1 ~ 999 · 천 단위로만 가름) · 칸마다 요청 수를 가린 뒤 `diff`).
 
 ### (나) `-Dsun.net.inetaddr.ttl=5`
 
@@ -300,7 +301,47 @@ JVM 캐시 정책: 성공 5초 · 실패 10초 · stale 0초 (-1은 영원히)
   08:21:21.404 A db.lab.test. NOERROR
 ```
 
-회차 비교: 2 · 3회차는 1회차와 같았다(시각 · 포트 · 일련번호 · id · ms · 칸마다 요청 수를 가린 뒤 `diff`).
+회차 비교(시각 · 포트 · 일련번호 · id · ms(0 · 1 ~ 999 · 천 단위로만 가름) · 칸마다 요청 수를 가린 뒤 1회차와 `diff`, `-`는 1회차 · `+`는 그 회차):
+
+```text
+# 2회차
+-HH:MM:SS  23.0s  172.29.53.11         (n ms)
+-HH:MM:SS  24.0s  172.29.53.11         (0 ms)
++HH:MM:SS  23.0s  172.29.53.11         (0 ms)
++HH:MM:SS  24.0s  172.29.53.11         (n ms)
+-HH:MM:SS  29.0s  172.29.53.11         (n ms)
+-HH:MM:SS  30.0s  172.29.53.11         (0 ms)
++HH:MM:SS  29.0s  172.29.53.11         (0 ms)
++HH:MM:SS  30.0s  172.29.53.11         (n ms)
+-HH:MM:SS  35.0s  172.29.53.11         (n ms)
+-HH:MM:SS  36.0s  172.29.53.11         (0 ms)
++HH:MM:SS  35.0s  172.29.53.11         (0 ms)
++HH:MM:SS  36.0s  172.29.53.11         (n ms)
+-HH:MM:SS  41.0s  172.29.53.11         (n ms)
+-HH:MM:SS  42.0s  172.29.53.11         (0 ms)
++HH:MM:SS  41.0s  172.29.53.11         (0 ms)
++HH:MM:SS  42.0s  172.29.53.11         (n ms)
+```
+
+```text
+# 3회차
+-HH:MM:SS  23.0s  172.29.53.11         (n ms)
+-HH:MM:SS  24.0s  172.29.53.11         (0 ms)
++HH:MM:SS  23.0s  172.29.53.11         (0 ms)
++HH:MM:SS  24.0s  172.29.53.11         (n ms)
+-HH:MM:SS  29.0s  172.29.53.11         (n ms)
+-HH:MM:SS  30.0s  172.29.53.11         (0 ms)
++HH:MM:SS  29.0s  172.29.53.11         (0 ms)
++HH:MM:SS  30.0s  172.29.53.11         (n ms)
+-HH:MM:SS  35.0s  172.29.53.11         (n ms)
+-HH:MM:SS  36.0s  172.29.53.11         (0 ms)
++HH:MM:SS  35.0s  172.29.53.11         (0 ms)
++HH:MM:SS  36.0s  172.29.53.11         (n ms)
+-HH:MM:SS  41.0s  172.29.53.11         (n ms)
+-HH:MM:SS  42.0s  172.29.53.11         (0 ms)
++HH:MM:SS  41.0s  172.29.53.11         (0 ms)
++HH:MM:SS  42.0s  172.29.53.11         (n ms)
+```
 
 ### (다) `Security.setProperty`
 
@@ -377,7 +418,158 @@ JVM 캐시 정책: 성공 5초 · 실패 10초 · stale 0초 (-1은 영원히)
   08:23:51.348 A db.lab.test. NOERROR
 ```
 
-회차 비교: 2 · 3회차는 1회차와 같았다(시각 · 포트 · 일련번호 · id · ms · 칸마다 요청 수를 가린 뒤 `diff`). 2회차는 줄 순서만 바뀌었다(질의 로그에서 거의 같은 시각에 찍힌 A · AAAA).
+회차 비교: 2 · 3회차는 1회차와 같았다(시각 · 포트 · 일련번호 · id · ms(0 · 1 ~ 999 · 천 단위로만 가름) · 칸마다 요청 수를 가린 뒤 `diff`). 2회차는 줄 순서만 바뀌었다(질의 로그에서 거의 같은 시각에 찍힌 A · AAAA).
+
+### (라) `-Djava.security.properties=/lab/ttl5.security`
+
+```bash
+bash docs/notes/dns/lab/lab.sh ttl 5 \
+    -Djava.security.properties=/lab/ttl5.security
+```
+
+```text
+$ bash docs/notes/dns/lab/lab.sh ttl 5 \
+    -Djava.security.properties=/lab/ttl5.security
+  (회차 1, 2026-12-27T10:09:27Z)
+[10:09:30] 자바 시작: 1초마다 db.lab.test 조회, 45초. 레코드 TTL 5초. JVM
+    -Djava.security.properties=/lab/ttl5.security 프로그램 
+[10:09:41] 권한 서버 영역 바뀜: db=172.29.53.11 ttl=5 soattl=3600 min=30
+    new=없음 (일련번호 8)
+JVM 캐시 정책: 성공 5초 · 실패 10초 · stale 0초 (-1은 영원히)
+10:09:31   0.0s  172.29.53.10         (6 ms)
+10:09:32   1.0s  172.29.53.10         (0 ms)
+10:09:33   2.0s  172.29.53.10         (0 ms)
+10:09:34   3.0s  172.29.53.10         (0 ms)
+10:09:35   4.0s  172.29.53.10         (0 ms)
+10:09:36   5.0s  172.29.53.10         (0 ms)
+10:09:37   6.0s  172.29.53.10         (1 ms)
+10:09:38   7.0s  172.29.53.10         (0 ms)
+10:09:39   8.0s  172.29.53.10         (0 ms)
+10:09:40   9.0s  172.29.53.10         (0 ms)
+10:09:41  10.0s  172.29.53.10         (0 ms)
+10:09:42  11.0s  172.29.53.10         (0 ms)
+10:09:43  12.0s  172.29.53.11         (2 ms)
+10:09:44  13.0s  172.29.53.11         (0 ms)
+10:09:45  14.0s  172.29.53.11         (0 ms)
+10:09:46  15.0s  172.29.53.11         (0 ms)
+10:09:47  16.0s  172.29.53.11         (0 ms)
+10:09:48  17.0s  172.29.53.11         (0 ms)
+10:09:49  18.0s  172.29.53.11         (2 ms)
+10:09:50  19.0s  172.29.53.11         (0 ms)
+10:09:51  20.0s  172.29.53.11         (0 ms)
+10:09:52  21.0s  172.29.53.11         (0 ms)
+10:09:53  22.0s  172.29.53.11         (0 ms)
+10:09:54  23.0s  172.29.53.11         (0 ms)
+10:09:55  24.0s  172.29.53.11         (3 ms)
+10:09:56  25.0s  172.29.53.11         (0 ms)
+10:09:57  26.0s  172.29.53.11         (0 ms)
+10:09:58  27.0s  172.29.53.11         (0 ms)
+10:09:59  28.0s  172.29.53.11         (0 ms)
+10:10:00  29.0s  172.29.53.11         (0 ms)
+10:10:01  30.0s  172.29.53.11         (3 ms)
+10:10:02  31.0s  172.29.53.11         (0 ms)
+10:10:03  32.0s  172.29.53.11         (0 ms)
+10:10:04  33.0s  172.29.53.11         (0 ms)
+10:10:05  34.0s  172.29.53.11         (0 ms)
+10:10:06  35.0s  172.29.53.11         (0 ms)
+10:10:07  36.0s  172.29.53.11         (3 ms)
+10:10:08  37.0s  172.29.53.11         (0 ms)
+10:10:09  38.0s  172.29.53.11         (0 ms)
+10:10:10  39.0s  172.29.53.11         (0 ms)
+10:10:11  40.0s  172.29.53.11         (0 ms)
+10:10:12  41.0s  172.29.53.11         (0 ms)
+10:10:13  42.0s  172.29.53.11         (2 ms)
+10:10:14  43.0s  172.29.53.11         (0 ms)
+10:10:15  44.0s  172.29.53.11         (0 ms)
+10:10:16  45.0s  172.29.53.11         (0 ms)
+--- 리졸버(dns-lab-res)가 받은 질의 수: db.lab.test
+  8 A NOERROR
+  8 AAAA NOERROR
+--- 권한 서버(dns-lab-auth)가 받은 질의 (시각 · 종류 · 결과)
+  10:09:31.172 A db.lab.test. NOERROR
+  10:09:31.173 AAAA db.lab.test. NOERROR
+  10:09:37.172 A db.lab.test. NOERROR
+  10:09:43.172 A db.lab.test. NOERROR
+  10:09:49.172 A db.lab.test. NOERROR
+  10:09:55.173 A db.lab.test. NOERROR
+  10:10:01.174 A db.lab.test. NOERROR
+  10:10:07.173 A db.lab.test. NOERROR
+  10:10:13.173 A db.lab.test. NOERROR
+```
+
+회차 비교: 2 · 3회차는 1회차와 같았다(시각 · 포트 · 일련번호 · id · ms(0 · 1 ~ 999 · 천 단위로만 가름) · 칸마다 요청 수를 가린 뒤 `diff`).
+
+### (마) 첫 조회 뒤 `Security.setProperty`
+
+```bash
+bash docs/notes/dns/lab/lab.sh ttl 5 --late-security-ttl=5
+```
+
+```text
+$ bash docs/notes/dns/lab/lab.sh ttl 5 --late-security-ttl=5
+  (회차 1, 2026-12-27T10:11:56Z)
+[10:11:59] 자바 시작: 1초마다 db.lab.test 조회, 45초. 레코드 TTL 5초. JVM
+    프로그램 --late-security-ttl=5
+[10:12:10] 권한 서버 영역 바뀜: db=172.29.53.11 ttl=5 soattl=3600 min=30
+    new=없음 (일련번호 14)
+JVM 캐시 정책: 성공 30초 · 실패 10초 · stale 0초 (-1은 영원히)
+10:12:00   0.0s  172.29.53.10         (5 ms)
+첫 조회 뒤 Security.setProperty(ttl=5) → 보안 속성 5 · 정책 성공 30초
+10:12:01   1.0s  172.29.53.10         (0 ms)
+10:12:02   2.0s  172.29.53.10         (0 ms)
+10:12:03   3.0s  172.29.53.10         (0 ms)
+10:12:04   4.0s  172.29.53.10         (0 ms)
+10:12:05   5.0s  172.29.53.10         (0 ms)
+10:12:06   6.0s  172.29.53.10         (0 ms)
+10:12:07   7.0s  172.29.53.10         (0 ms)
+10:12:08   8.0s  172.29.53.10         (0 ms)
+10:12:09   9.0s  172.29.53.10         (0 ms)
+10:12:10  10.0s  172.29.53.10         (0 ms)
+10:12:11  11.0s  172.29.53.10         (0 ms)
+10:12:12  12.0s  172.29.53.10         (0 ms)
+10:12:13  13.0s  172.29.53.10         (0 ms)
+10:12:14  14.0s  172.29.53.10         (0 ms)
+10:12:15  15.0s  172.29.53.10         (0 ms)
+10:12:16  16.0s  172.29.53.10         (0 ms)
+10:12:17  17.0s  172.29.53.10         (0 ms)
+10:12:18  18.0s  172.29.53.10         (0 ms)
+10:12:19  19.0s  172.29.53.10         (0 ms)
+10:12:20  20.0s  172.29.53.10         (0 ms)
+10:12:21  21.0s  172.29.53.10         (0 ms)
+10:12:22  22.0s  172.29.53.10         (0 ms)
+10:12:23  23.0s  172.29.53.10         (0 ms)
+10:12:24  24.0s  172.29.53.10         (0 ms)
+10:12:25  25.0s  172.29.53.10         (0 ms)
+10:12:26  26.0s  172.29.53.10         (0 ms)
+10:12:27  27.0s  172.29.53.10         (0 ms)
+10:12:28  28.0s  172.29.53.10         (0 ms)
+10:12:29  29.0s  172.29.53.10         (0 ms)
+10:12:30  30.0s  172.29.53.10         (0 ms)
+10:12:31  31.0s  172.29.53.11         (4 ms)
+10:12:32  32.0s  172.29.53.11         (0 ms)
+10:12:33  33.0s  172.29.53.11         (0 ms)
+10:12:34  34.0s  172.29.53.11         (0 ms)
+10:12:35  35.0s  172.29.53.11         (0 ms)
+10:12:36  36.0s  172.29.53.11         (0 ms)
+10:12:37  37.0s  172.29.53.11         (0 ms)
+10:12:38  38.0s  172.29.53.11         (0 ms)
+10:12:39  39.0s  172.29.53.11         (0 ms)
+10:12:40  40.0s  172.29.53.11         (0 ms)
+10:12:41  41.0s  172.29.53.11         (0 ms)
+10:12:42  42.0s  172.29.53.11         (0 ms)
+10:12:43  43.0s  172.29.53.11         (0 ms)
+10:12:44  44.0s  172.29.53.11         (0 ms)
+10:12:45  45.0s  172.29.53.11         (0 ms)
+--- 리졸버(dns-lab-res)가 받은 질의 수: db.lab.test
+  2 A NOERROR
+  2 AAAA NOERROR
+--- 권한 서버(dns-lab-auth)가 받은 질의 (시각 · 종류 · 결과)
+  10:12:00.236 AAAA db.lab.test. NOERROR
+  10:12:00.236 A db.lab.test. NOERROR
+  10:12:31.237 A db.lab.test. NOERROR
+```
+
+회차 비교: 2 · 3회차는 1회차와 같았다(시각 · 포트 · 일련번호 · id · ms(0 · 1 ~ 999 · 천 단위로만 가름) · 칸마다 요청 수를 가린 뒤 `diff`). 3회차는 줄 순서만 바뀌었다(질의 로그에서 거의 같은 시각에 찍힌 A · AAAA).
 
 ### JVM 캐시 0 · 레코드 TTL 30초 (2-1절)
 
@@ -448,7 +640,15 @@ JVM 캐시 정책: 성공 0초 · 실패 10초 · stale 0초 (-1은 영원히)
   08:26:07.529 A db.lab.test. NOERROR
 ```
 
-회차 비교: 2 · 3회차는 1회차와 같았다(시각 · 포트 · 일련번호 · id · ms · 칸마다 요청 수를 가린 뒤 `diff`). 3회차는 줄 순서만 바뀌었다(질의 로그에서 거의 같은 시각에 찍힌 A · AAAA).
+회차 비교(시각 · 포트 · 일련번호 · id · ms(0 · 1 ~ 999 · 천 단위로만 가름) · 칸마다 요청 수를 가린 뒤 1회차와 `diff`, `-`는 1회차 · `+`는 그 회차):
+
+```text
+# 2회차
+-HH:MM:SS  10.0s  172.29.53.10         (n ms)
++HH:MM:SS  10.0s  172.29.53.10         (0 ms)
+```
+
+3회차: 줄 순서만 바뀌었다(질의 로그에서 거의 같은 시각에 찍힌 A · AAAA).
 
 ## ② stale — 리졸버가 죽으면
 
@@ -501,7 +701,7 @@ JVM 캐시 정책: 성공 2초 · 실패 10초 · stale 0초 (-1은 영원히)
 [09:00:03] 리졸버를 다시 띄웠다
 ```
 
-회차 비교: 2 · 3회차는 1회차와 같았다(시각 · 포트 · 일련번호 · id · ms · 칸마다 요청 수를 가린 뒤 `diff`).
+회차 비교: 2 · 3회차는 1회차와 같았다(시각 · 포트 · 일련번호 · id · ms(0 · 1 ~ 999 · 천 단위로만 가름) · 칸마다 요청 수를 가린 뒤 `diff`).
 
 ### stale 60초
 
@@ -550,22 +750,86 @@ JVM 캐시 정책: 성공 2초 · 실패 10초 · stale 60초 (-1은 영원히)
 [09:02:43] 리졸버를 다시 띄웠다
 ```
 
-회차 비교(시각 · 포트 · 일련번호 · id · ms · 칸마다 요청 수를 가린 뒤 1회차와 `diff`, `-`는 1회차 · `+`는 그 회차):
+회차 비교(시각 · 포트 · 일련번호 · id · ms(0 · 1 ~ 999 · 천 단위로만 가름) · 칸마다 요청 수를 가린 뒤 1회차와 `diff`, `-`는 1회차 · `+`는 그 회차):
 
 ```text
 # 2회차
--HH:MM:SS  14.0s  172.29.53.10         (n ms)
--HH:MM:SS  15.0s  172.29.53.10         (n ms)
-+HH:MM:SS  14.0s  UnknownHostException (n ms)
-+HH:MM:SS  15.0s  UnknownHostException (n ms)
+-HH:MM:SS   5.0s  172.29.53.10         (n ms)
+-HH:MM:SS   6.0s  172.29.53.10         (0 ms)
+-HH:MM:SS   7.0s  172.29.53.10         (0 ms)
++HH:MM:SS   5.0s  172.29.53.10         (0 ms)
++HH:MM:SS   6.0s  172.29.53.10         (8000대 ms)
++HH:MM:SS   7.0s  172.29.53.10         (8000대 ms)
+-HH:MM:SS  14.0s  172.29.53.10         (8000대 ms)
+-HH:MM:SS  15.0s  172.29.53.10         (8000대 ms)
+-HH:MM:SS  16.0s  UnknownHostException (8000대 ms)
++HH:MM:SS  14.0s  UnknownHostException (8000대 ms)
++HH:MM:SS  15.0s  UnknownHostException (0 ms)
++HH:MM:SS  16.0s  UnknownHostException (0 ms)
 ```
 
 ```text
 # 3회차
--HH:MM:SS  14.0s  172.29.53.10         (n ms)
--HH:MM:SS  15.0s  172.29.53.10         (n ms)
-+HH:MM:SS  14.0s  UnknownHostException (n ms)
-+HH:MM:SS  15.0s  UnknownHostException (n ms)
+-HH:MM:SS   5.0s  172.29.53.10         (n ms)
+-HH:MM:SS   6.0s  172.29.53.10         (0 ms)
+-HH:MM:SS   7.0s  172.29.53.10         (0 ms)
++HH:MM:SS   5.0s  172.29.53.10         (0 ms)
++HH:MM:SS   6.0s  172.29.53.10         (8000대 ms)
++HH:MM:SS   7.0s  172.29.53.10         (8000대 ms)
+-HH:MM:SS  14.0s  172.29.53.10         (8000대 ms)
+-HH:MM:SS  15.0s  172.29.53.10         (8000대 ms)
+-HH:MM:SS  16.0s  UnknownHostException (8000대 ms)
++HH:MM:SS  14.0s  UnknownHostException (8000대 ms)
++HH:MM:SS  15.0s  UnknownHostException (0 ms)
++HH:MM:SS  16.0s  UnknownHostException (0 ms)
+```
+
+### slow — 8초는 어디서 오나
+
+리졸버를 멈추고, 앱과 같은 네트워크의 컨테이너에서 `getent ahosts db.lab.test`를 두 번씩 잰다. 둘째 컨테이너는 `--dns-opt attempts:1`로 glibc의 재시도를 끈다.
+
+```bash
+bash docs/notes/dns/lab/lab.sh slow
+```
+
+```text
+$ bash docs/notes/dns/lab/lab.sh slow   (회차 1, 2026-12-27T10:08:02Z)
+[10:08:03] 리졸버(dns-lab-res)를 멈췄다
+===== --dns 172.29.53.54 (옵션 없음)
+nameserver 127.0.0.11
+options ndots:0
+getent ahosts db.lab.test  rc=2  8011 ms
+getent ahosts db.lab.test  rc=2  8011 ms
+===== --dns 172.29.53.54 --dns-opt attempts:1
+nameserver 127.0.0.11
+options attempts:1 ndots:0
+getent ahosts db.lab.test  rc=2  4013 ms
+getent ahosts db.lab.test  rc=2  4012 ms
+[10:08:28] 리졸버를 다시 띄웠다
+```
+
+회차 비교(시각 · 포트 · 일련번호 · id · ms(0 · 1 ~ 999 · 천 단위로만 가름) · 칸마다 요청 수를 가린 뒤 1회차와 `diff`, `-`는 1회차 · `+`는 그 회차):
+
+```text
+# 2회차
+-getent ahosts db.lab.test  rc=2  8011 ms
+-getent ahosts db.lab.test  rc=2  8011 ms
++getent ahosts db.lab.test  rc=2  8013 ms
++getent ahosts db.lab.test  rc=2  8015 ms
+-getent ahosts db.lab.test  rc=2  4013 ms
+-getent ahosts db.lab.test  rc=2  4012 ms
++getent ahosts db.lab.test  rc=2  4010 ms
++getent ahosts db.lab.test  rc=2  4010 ms
+```
+
+```text
+# 3회차
+-getent ahosts db.lab.test  rc=2  8011 ms
+-getent ahosts db.lab.test  rc=2  8011 ms
++getent ahosts db.lab.test  rc=2  8014 ms
++getent ahosts db.lab.test  rc=2  8019 ms
+-getent ahosts db.lab.test  rc=2  4013 ms
++getent ahosts db.lab.test  rc=2  4011 ms
 ```
 
 ## ③ dig — 층마다 묻기
@@ -687,7 +951,7 @@ lab.test.               3600    IN      SOA     ns.lab.test. admin.lab.test.
 ;; SERVER: 127.0.0.1#18420(127.0.0.1)
 ```
 
-회차 비교: 2 · 3회차는 1회차와 같았다(시각 · 포트 · 일련번호 · id · ms · 칸마다 요청 수를 가린 뒤 `diff`).
+회차 비교: 2 · 3회차는 1회차와 같았다(시각 · 포트 · 일련번호 · id · ms(0 · 1 ~ 999 · 천 단위로만 가름) · 칸마다 요청 수를 가린 뒤 `diff`).
 
 ## ④ docker — 컨테이너 안의 resolv.conf
 
@@ -723,7 +987,7 @@ options ndots:0
 nameserver 0.250.250.200
 ```
 
-회차 비교: 2 · 3회차는 1회차와 같았다(시각 · 포트 · 일련번호 · id · ms · 칸마다 요청 수를 가린 뒤 `diff`).
+회차 비교: 2 · 3회차는 1회차와 같았다(시각 · 포트 · 일련번호 · id · ms(0 · 1 ~ 999 · 천 단위로만 가름) · 칸마다 요청 수를 가린 뒤 `diff`).
 
 ## ⑤ pool — 연결은 IP에 붙는다
 
@@ -784,7 +1048,7 @@ HttpClient 하나 · 간격 200ms · 40초 · JVM DNS 캐시 1초
 08:41:06  39s  B×5 (손님 포트 34004)
 ```
 
-회차 비교(시각 · 포트 · 일련번호 · id · ms · 칸마다 요청 수를 가린 뒤 1회차와 `diff`, `-`는 1회차 · `+`는 그 회차):
+회차 비교(시각 · 포트 · 일련번호 · id · ms(0 · 1 ~ 999 · 천 단위로만 가름) · 칸마다 요청 수를 가린 뒤 1회차와 `diff`, `-`는 1회차 · `+`는 그 회차):
 
 ```text
 # 3회차
@@ -859,7 +1123,7 @@ $ bash docs/notes/dns/lab/lab.sh pool keep   (회차 1, 2026-12-27T08:42:40Z)
 08:43:25  39s  A×5 (손님 포트 50042,50054)
 ```
 
-회차 비교: 2 · 3회차는 1회차와 같았다(시각 · 포트 · 일련번호 · id · ms · 칸마다 요청 수를 가린 뒤 `diff`).
+회차 비교: 2 · 3회차는 1회차와 같았다(시각 · 포트 · 일련번호 · id · ms(0 · 1 ~ 999 · 천 단위로만 가름) · 칸마다 요청 수를 가린 뒤 `diff`).
 
 ### life — 연결 수명 10초
 
@@ -916,7 +1180,7 @@ $ bash docs/notes/dns/lab/lab.sh pool life   (회차 1, 2026-12-27T08:44:58Z)
 08:45:43  39s  B×5 (손님 포트 55130,55142)
 ```
 
-회차 비교: 2 · 3회차는 1회차와 같았다(시각 · 포트 · 일련번호 · id · ms · 칸마다 요청 수를 가린 뒤 `diff`).
+회차 비교: 2 · 3회차는 1회차와 같았다(시각 · 포트 · 일련번호 · id · ms(0 · 1 ~ 999 · 천 단위로만 가름) · 칸마다 요청 수를 가린 뒤 `diff`).
 
 ### kill — A를 docker kill
 
@@ -975,7 +1239,7 @@ $ bash docs/notes/dns/lab/lab.sh pool kill   (회차 1, 2026-12-27T08:47:16Z)
 08:48:01  39s  B×5 (손님 포트 37824,37840)
 ```
 
-회차 비교: 2 · 3회차는 1회차와 같았다(시각 · 포트 · 일련번호 · id · ms · 칸마다 요청 수를 가린 뒤 `diff`).
+회차 비교: 2 · 3회차는 1회차와 같았다(시각 · 포트 · 일련번호 · id · ms(0 · 1 ~ 999 · 천 단위로만 가름) · 칸마다 요청 수를 가린 뒤 `diff`).
 
 ### cut — A를 네트워크에서 뗌, 읽기 타임아웃 2초
 
@@ -1035,7 +1299,7 @@ $ bash docs/notes/dns/lab/lab.sh pool cut   (회차 1, 2026-12-27T08:49:33Z)
 08:50:18  39s  B×5 (손님 포트 34240,34250)
 ```
 
-회차 비교(시각 · 포트 · 일련번호 · id · ms · 칸마다 요청 수를 가린 뒤 1회차와 `diff`, `-`는 1회차 · `+`는 그 회차):
+회차 비교(시각 · 포트 · 일련번호 · id · ms(0 · 1 ~ 999 · 천 단위로만 가름) · 칸마다 요청 수를 가린 뒤 1회차와 `diff`, `-`는 1회차 · `+`는 그 회차):
 
 ```text
 # 2회차
@@ -1128,7 +1392,21 @@ lab.test.               1755    IN      SOA     ns.lab.test. admin.lab.test.
     88 60 60 3600 30
 ```
 
-회차 비교: 2 · 3회차는 1회차와 같았다(시각 · 포트 · 일련번호 · id · ms · 칸마다 요청 수를 가린 뒤 `diff`). 3회차는 줄 순서만 바뀌었다(질의 로그에서 거의 같은 시각에 찍힌 A · AAAA).
+회차 비교(시각 · 포트 · 일련번호 · id · ms(0 · 1 ~ 999 · 천 단위로만 가름) · 칸마다 요청 수를 가린 뒤 1회차와 `diff`, `-`는 1회차 · `+`는 그 회차):
+
+```text
+# 3회차
+-HH:MM:SS  32.0s  UnknownHostException (0 ms)
+-HH:MM:SS  33.0s  UnknownHostException (n ms)
++HH:MM:SS  32.0s  UnknownHostException (n ms)
++HH:MM:SS  33.0s  UnknownHostException (0 ms)
+-HH:MM:SS  43.0s  UnknownHostException (0 ms)
+-HH:MM:SS  44.0s  UnknownHostException (n ms)
++HH:MM:SS  43.0s  UnknownHostException (n ms)
++HH:MM:SS  44.0s  UnknownHostException (0 ms)
++  HH:MM:SS A new.lab.test. NXDOMAIN
+-  HH:MM:SS A new.lab.test. NXDOMAIN
+```
 
 ### SOA TTL 30
 
@@ -1204,7 +1482,7 @@ JVM 캐시 정책: 성공 30초 · 실패 10초 · stale 0초 (-1은 영원히)
 new.lab.test.           5       IN      A       172.29.53.12
 ```
 
-회차 비교: 2 · 3회차는 1회차와 같았다(시각 · 포트 · 일련번호 · id · ms · 칸마다 요청 수를 가린 뒤 `diff`). 3회차는 줄 순서만 바뀌었다(질의 로그에서 거의 같은 시각에 찍힌 A · AAAA).
+회차 비교: 2 · 3회차는 1회차와 같았다(시각 · 포트 · 일련번호 · id · ms(0 · 1 ~ 999 · 천 단위로만 가름) · 칸마다 요청 수를 가린 뒤 `diff`). 3회차는 줄 순서만 바뀌었다(질의 로그에서 거의 같은 시각에 찍힌 A · AAAA).
 
 ### SOA TTL 5
 
@@ -1282,11 +1560,11 @@ JVM 캐시 정책: 성공 30초 · 실패 10초 · stale 0초 (-1은 영원히)
 new.lab.test.           2       IN      A       172.29.53.12
 ```
 
-회차 비교: 2 · 3회차는 1회차와 같았다(시각 · 포트 · 일련번호 · id · ms · 칸마다 요청 수를 가린 뒤 `diff`). 2회차 · 3회차는 줄 순서만 바뀌었다(질의 로그에서 거의 같은 시각에 찍힌 A · AAAA).
+회차 비교: 2 · 3회차는 1회차와 같았다(시각 · 포트 · 일련번호 · id · ms(0 · 1 ~ 999 · 천 단위로만 가름) · 칸마다 요청 수를 가린 뒤 `diff`). 2회차 · 3회차는 줄 순서만 바뀌었다(질의 로그에서 거의 같은 시각에 찍힌 A · AAAA).
 
 ## ⑦ search — search와 ndots
 
-concept 5절. `--dns-search shop.svc.lab.test --dns-search svc.lab.test --dns-search lab.test --dns-opt ndots:<둘째 인자>`로 컨테이너를 띄워 한 번 조회하고, 그 뒤 리졸버 로그를 찍는다. 셋째 인자가 `java`면 `getent` 대신 `Lookup.java`로 한 번 조회한다.
+concept 5절. `--dns-search shop.svc.lab.test --dns-search svc.lab.test --dns-search lab.test --dns-opt ndots:<둘째 인자>`로 컨테이너를 띄워 한 번 조회하고, 그 뒤 리졸버 로그를 찍는다. 셋째 인자가 `java`면 `getent` 대신 `Lookup.java`로, `all`이면 `getent --no-addrconfig ahosts`로 한 번 조회한다.
 
 ### `search api.example.test 5`
 
@@ -1311,7 +1589,7 @@ options ndots:5
   08:39:08.456 A api.example.test. NOERROR
 ```
 
-회차 비교: 2 · 3회차는 1회차와 같았다(시각 · 포트 · 일련번호 · id · ms · 칸마다 요청 수를 가린 뒤 `diff`).
+회차 비교: 2 · 3회차는 1회차와 같았다(시각 · 포트 · 일련번호 · id · ms(0 · 1 ~ 999 · 천 단위로만 가름) · 칸마다 요청 수를 가린 뒤 `diff`).
 
 ### `search api.example.test. 5`
 
@@ -1333,7 +1611,7 @@ options ndots:5
   08:39:15.935 A api.example.test. NOERROR
 ```
 
-회차 비교: 2 · 3회차는 1회차와 같았다(시각 · 포트 · 일련번호 · id · ms · 칸마다 요청 수를 가린 뒤 `diff`).
+회차 비교: 2 · 3회차는 1회차와 같았다(시각 · 포트 · 일련번호 · id · ms(0 · 1 ~ 999 · 천 단위로만 가름) · 칸마다 요청 수를 가린 뒤 `diff`).
 
 ### `search api.example.test 1`
 
@@ -1355,7 +1633,7 @@ options ndots:1
   08:39:23.454 A api.example.test. NOERROR
 ```
 
-회차 비교: 2 · 3회차는 1회차와 같았다(시각 · 포트 · 일련번호 · id · ms · 칸마다 요청 수를 가린 뒤 `diff`).
+회차 비교: 2 · 3회차는 1회차와 같았다(시각 · 포트 · 일련번호 · id · ms(0 · 1 ~ 999 · 천 단위로만 가름) · 칸마다 요청 수를 가린 뒤 `diff`).
 
 ### `search db 5`
 
@@ -1378,7 +1656,7 @@ options ndots:5
   08:39:30.862 A db.lab.test. NOERROR
 ```
 
-회차 비교: 2 · 3회차는 1회차와 같았다(시각 · 포트 · 일련번호 · id · ms · 칸마다 요청 수를 가린 뒤 `diff`).
+회차 비교: 2 · 3회차는 1회차와 같았다(시각 · 포트 · 일련번호 · id · ms(0 · 1 ~ 999 · 천 단위로만 가름) · 칸마다 요청 수를 가린 뒤 `diff`).
 
 ### `search api.example.test 5 java`
 
@@ -1402,7 +1680,7 @@ JVM 캐시 정책: 성공 30초 · 실패 10초 · stale 0초 (-1은 영원히)
   08:39:39.034 AAAA api.example.test. NOERROR
 ```
 
-회차 비교: 2 · 3회차는 1회차와 같았다(시각 · 포트 · 일련번호 · id · ms · 칸마다 요청 수를 가린 뒤 `diff`). 2회차 · 3회차는 줄 순서만 바뀌었다(질의 로그에서 거의 같은 시각에 찍힌 A · AAAA).
+회차 비교: 2 · 3회차는 1회차와 같았다(시각 · 포트 · 일련번호 · id · ms(0 · 1 ~ 999 · 천 단위로만 가름) · 칸마다 요청 수를 가린 뒤 `diff`). 2회차 · 3회차는 줄 순서만 바뀌었다(질의 로그에서 거의 같은 시각에 찍힌 A · AAAA).
 
 ### `search api.example.test 5 java -Djava.net.preferIPv4Stack=true`
 
@@ -1424,7 +1702,7 @@ JVM 캐시 정책: 성공 30초 · 실패 10초 · stale 0초 (-1은 영원히)
   08:39:48.383 A api.example.test. NOERROR
 ```
 
-회차 비교: 2 · 3회차는 1회차와 같았다(시각 · 포트 · 일련번호 · id · ms · 칸마다 요청 수를 가린 뒤 `diff`).
+회차 비교: 2 · 3회차는 1회차와 같았다(시각 · 포트 · 일련번호 · id · ms(0 · 1 ~ 999 · 천 단위로만 가름) · 칸마다 요청 수를 가린 뒤 `diff`).
 
 ### `search api.example.test. 5 java`
 
@@ -1442,18 +1720,41 @@ JVM 캐시 정책: 성공 30초 · 실패 10초 · stale 0초 (-1은 영원히)
   08:39:57.740 AAAA api.example.test. NOERROR
 ```
 
-회차 비교: 2 · 3회차는 1회차와 같았다(시각 · 포트 · 일련번호 · id · ms · 칸마다 요청 수를 가린 뒤 `diff`).
+회차 비교: 2 · 3회차는 1회차와 같았다(시각 · 포트 · 일련번호 · id · ms(0 · 1 ~ 999 · 천 단위로만 가름) · 칸마다 요청 수를 가린 뒤 `diff`).
+
+### `search api.example.test 5 all`
+
+```bash
+bash docs/notes/dns/lab/lab.sh search api.example.test 5 all
+```
+
+```text
+$ bash docs/notes/dns/lab/lab.sh search api.example.test 5 all
+  (회차 1, 2026-12-27T10:09:19Z)
+172.29.53.20    STREAM api.example.test
+--- 리졸버가 받은 질의 (시각 · 종류 · 이름 · 결과)
+  10:09:20.796 AAAA api.example.test.shop.svc.lab.test. NXDOMAIN
+  10:09:20.796 A api.example.test.shop.svc.lab.test. NXDOMAIN
+  10:09:20.798 AAAA api.example.test.svc.lab.test. NXDOMAIN
+  10:09:20.798 A api.example.test.svc.lab.test. NXDOMAIN
+  10:09:20.799 AAAA api.example.test.lab.test. NXDOMAIN
+  10:09:20.799 A api.example.test.lab.test. NXDOMAIN
+  10:09:20.800 AAAA api.example.test. NOERROR
+  10:09:20.801 A api.example.test. NOERROR
+```
+
+회차 비교: 2 · 3회차는 1회차와 같았다(시각 · 포트 · 일련번호 · id · ms(0 · 1 ~ 999 · 천 단위로만 가름) · 칸마다 요청 수를 가린 뒤 `diff`). 2회차 · 3회차는 줄 순서만 바뀌었다(질의 로그에서 거의 같은 시각에 찍힌 A · AAAA).
 
 ## ⑧ hosts — /etc/hosts와 host.docker.internal
 
-concept 6절. 맥에서 `python3 -m http.server 18425 --bind 127.0.0.1`을 몇 초 띄웠다 끈다.
+concept 6절. `getent hosts` · `getent ahosts` · 자바를 컨테이너 하나씩 따로 띄워, 그동안 리졸버가 받은 질의를 따로 센다. 끝에 맥에서 `python3 -m http.server 18425 --bind 127.0.0.1`을 몇 초 띄웠다 끈다.
 
 ```bash
 bash docs/notes/dns/lab/lab.sh hosts
 ```
 
 ```text
-$ bash docs/notes/dns/lab/lab.sh hosts   (회차 1, 2026-12-27T08:40:05Z)
+$ bash docs/notes/dns/lab/lab.sh hosts   (회차 1, 2026-12-27T10:07:30Z)
 ===== --add-host db.lab.test:172.29.53.99
 --- /etc/nsswitch.conf
 hosts:          files dns
@@ -1461,12 +1762,20 @@ hosts:          files dns
 172.29.53.99    db.lab.test
 --- getent hosts db.lab.test
 172.29.53.99    db.lab.test
---- 자바
+  리졸버가 받은 db.lab.test 질의:
+    10:07:32.382 AAAA db.lab.test. NOERROR
+    (끝)
+--- getent ahosts db.lab.test
+172.29.53.99    STREAM db.lab.test
+172.29.53.99    DGRAM  
+172.29.53.99    RAW    
+  리졸버가 받은 db.lab.test 질의:
+    (끝)
+--- 자바 (Lookup.java)
 JVM 캐시 정책: 성공 30초 · 실패 10초 · stale 0초 (-1은 영원히)
-08:40:07   0.0s  172.29.53.99         (3 ms)
---- 리졸버가 받은 db.lab.test 질의 (시각 · 종류 · 이름 · 결과)
-  08:40:07.143 AAAA db.lab.test. NOERROR
-  (끝)
+10:07:38   0.0s  172.29.53.99         (6 ms)
+  리졸버가 받은 db.lab.test 질의:
+    (끝)
 ===== 맥 127.0.0.1:18425에 작은 서버를 띄우고 컨테이너에서 부르기
 --- /etc/hosts에 host.docker.internal이 있나
 (없다)
@@ -1478,7 +1787,7 @@ JVM 캐시 정책: 성공 30초 · 실패 10초 · stale 0초 (-1은 영원히)
 연결됨
 ```
 
-회차 비교: 2 · 3회차는 1회차와 같았다(시각 · 포트 · 일련번호 · id · ms · 칸마다 요청 수를 가린 뒤 `diff`).
+회차 비교: 2 · 3회차는 1회차와 같았다(시각 · 포트 · 일련번호 · id · ms(0 · 1 ~ 999 · 천 단위로만 가름) · 칸마다 요청 수를 가린 뒤 `diff`).
 
 ## 단서 — 소스 · 문서로 확인한 것
 
@@ -1489,25 +1798,36 @@ JVM 캐시 정책: 성공 30초 · 실패 10초 · stale 0초 (-1은 영원히)
 | JVM 성공 캐시 기본 30초                 | `sun/net/InetAddressCachePolicy.java`                                                      | `DEFAULT_POSITIVE = 30`. 속성이 없고 보안 관리자가 없을 때 쓴다                                                                                    |
 | 보안 속성 → 시스템 속성 순서           | 같은 파일 `getProperty`                                                                    | `Security.getProperty("networkaddress.cache.ttl")` → 없으면 `System.getProperty("sun.net.inetaddr.ttl")`. stale · negative도 같은 짝              |
 | stale은 성공 캐시가 양수일 때만        | 같은 파일 static 블록                                                                      | `if (cachePolicy > 0) { … cacheStalePolicyProp … }`                                                                                               |
+| 정책은 한 번만 읽는다 | 같은 파일 static 블록 | 클래스가 처음 쓰일 때 읽고 다시 읽지 않는다. 첫 조회 뒤 `Security.setProperty`는 듣지 않는다(①의 `--late-security-ttl`로 실측) |
+| 보안 속성 파일 덧붙이기 | 컨테이너 JDK `java.security` 4 · 7 · 16 · 322줄 | `-Djava.security.properties=<URL>`로 덧붙인다(같은 키는 덧붙인 파일이 이긴다, `==`면 통째로 대체). `security.overridePropertiesFile=true` |
 | stale 갱신은 부른 스레드가 한다        | `java/net/InetAddress.java` `ValidCachedLookup.get`                                        | 갱신 시각이 지났고 `lookupLock.tryLock()`을 잡으면 그 자리에서 `getAddressesFromNameService`. 실패하면 옛 주소를 그대로 돌려준다. 락을 못 잡은 스레드는 기다리지 않고 옛 주소를 받는다(이 부분은 실행으로 확인하지 않았다) |
 | 컨테이너 JDK의 기본값 줄               | `/opt/java/openjdk/conf/security/java.security` (Temurin 21.0.13.1)                       | `#networkaddress.cache.ttl=-1`(주석) · `#networkaddress.cache.stale.ttl=0`(주석) · `networkaddress.cache.negative.ttl=10`(설정). 주석 설명에 "보안 관리자가 없으면 30초" |
-| `HttpClient`가 요청마다 이름을 푼다    | `java.net.http/jdk/internal/net/http/HttpRequestImpl.java` `getAddress`                    | 프록시가 없으면 `new InetSocketAddress(host, port)`                                                                                                |
+| `HttpClient`가 요청마다 이름을 푼다    | `java.net.http/jdk/internal/net/http/HttpRequestImpl.java` `getAddress`                    | 프록시가 없으면 `new InetSocketAddress(host, port)`, 있으면 `InetSocketAddress.createUnresolved(host, port)`(이름이 열쇠, 재지 않았다) |
 | `HttpClient` 연결 풀의 열쇠            | `java.net.http/jdk/internal/net/http/ConnectionPool.java` `CacheKey.equals`                | `destination`(`InetSocketAddress`)의 `Objects.equals` — 풀린 주소끼리는 IP · 포트로 비교된다                                                       |
 | 보안 속성이라 `-D`로 안 된다           | [Oracle JDK 21 Networking Properties](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/doc-files/net-properties.html) | 세 캐시 속성은 보안 속성이라 `-D` · `System.setProperty()`로 정해지지 않는다. negative 기본 10 |
+| stale.ttl은 JDK 21부터 문서에 | [JDK 17 Networking Properties](https://docs.oracle.com/en/java/javase/17/docs/api/java.base/java/net/doc-files/net-properties.html) | 17 문서는 `networkaddress.cache.ttl` · `.negative.ttl`만 적는다 |
 | `HttpClient` 쉬는 연결 30초            | [java.net.http 모듈 문서](https://docs.oracle.com/en/java/javase/21/docs/api/java.net.http/module-summary.html) | `jdk.httpclient.keepalive.timeout` 기본 30초                                                                                  |
-| JVM TTL 권고                           | [RDS 장애 조치](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Concepts.MultiAZ.Failover.html) · [SDK for Java](https://docs.aws.amazon.com/sdk-for-java/latest/developer-guide/jvm-ttl-dns.html) | 60초 이하 · 5초. 장애 조치가 DNS 레코드를 대기 인스턴스로 바꾼다 |
-| 음성 캐시 시간                         | [RFC 2308 5절](https://www.rfc-editor.org/rfc/rfc2308)                                     | 권한 서버가 싣는 SOA의 TTL = min(SOA의 TTL, SOA.MINIMUM)                                                                                          |
+| JVM TTL 권고                           | [RDS 장애 조치](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Concepts.MultiAZ.Failover.html) · [SDK for Java](https://docs.aws.amazon.com/sdk-for-java/latest/developer-guide/jvm-ttl-dns.html) | 60초 이하(기본이 60초보다 짧은 JVM이면 무시해도 된다고 적는다) · 5초. 장애 조치가 DNS 레코드를 대기 인스턴스로 바꾼다 |
+| Aurora 장애 조치 · 읽기 엔드포인트 | [Aurora 고가용성](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/Concepts.AuroraHighAvailability.html) · [읽기 엔드포인트](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/Aurora.Endpoints.Reader.html) | Aurora MySQL은 쓰기 인스턴스와 승격될 읽기 인스턴스를 재시작한다. RDS Proxy는 DNS 캐시를 거치지 않는다. 읽기 엔드포인트는 연결 단위로 나눈다 |
+| AWS Advanced JDBC Wrapper | [README](https://github.com/aws/aws-advanced-jdbc-wrapper) | 클러스터 구성을 캐시해 DNS 조회 지연을 건너뛴다고 적는다 |
+| Reactor Netty 리졸버 | [Host Name Resolution](https://docs.spring.io/projectreactor/reactor-netty/docs/1.2.x/reference/html/http-client.html) | JVM 리졸버 대신 Netty 비동기 리졸버. `cacheNegativeTimeToLive` 0 · `queryTimeout` 5000ms 기본 |
+| 음성 캐시 시간                         | [RFC 2308 3 · 5절](https://www.rfc-editor.org/rfc/rfc2308)                                     | 권한 서버가 싣는 SOA의 TTL = min(SOA의 TTL, SOA.MINIMUM)                                                                                          |
+| CoreDNS `file`의 음성 응답 | [`plugin/file/lookup.go` (v1.15.0)](https://github.com/coredns/coredns/blob/v1.15.0/plugin/file/lookup.go) | NXDOMAIN · NODATA에 `ap.soa(do)` — 저장된 SOA를 그대로 싣는다(TTL을 줄이지 않는다) |
+| CoreDNS `cache`의 음성 TTL | [`plugin/cache/cache.go`](https://github.com/coredns/coredns/blob/v1.15.0/plugin/cache/cache.go) · [`plugin/pkg/dnsutil/ttl.go`](https://github.com/coredns/coredns/blob/v1.15.0/plugin/pkg/dnsutil/ttl.go) | AUTHORITY 줄들의 헤더 TTL 중 최솟값을 쓰고 MINIMUM 칸은 읽지 않는다. 음성 상한 1800 = 3600/2 |
+| CoreDNS `cache`의 플래그 | [`plugin/cache/item.go` (v1.15.0)](https://github.com/coredns/coredns/blob/v1.15.0/plugin/cache/item.go) | 상류 답의 `Authoritative` · `RecursionAvailable`을 그대로 저장하고 돌려준다 |
+| 쿠버네티스 기본 Corefile | [DNS 사용자 정의 문서](https://kubernetes.io/docs/tasks/administer-cluster/dns-custom-nameservers/) | `cache 30` |
+| Docker 내장 DNS의 4초 | [moby `daemon/libnetwork/resolver.go`](https://github.com/moby/moby/blob/master/daemon/libnetwork/resolver.go) | `extIOTimeout = 4 * time.Second`. 상류가 답하지 않으면 SERVFAIL |
 | CoreDNS cache 기본값                   | [CoreDNS cache 플러그인](https://coredns.io/plugins/cache/)                                | 성공 최대 3600초 · 없음 최대 1800초 · 최소 5초. TTL은 상한일 뿐 늘리지 않는다                                                                       |
 | ndots · search                         | [resolv.conf(5)](https://man7.org/linux/man-pages/man5/resolv.conf.5.html) · [쿠버네티스 DNS 문서](https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/) | ndots 기본 1 · 최대 15. 파드 예시는 `search <ns>.svc.cluster.local svc.cluster.local cluster.local` + `ndots:5` |
 | Docker 내장 DNS                        | [Docker 문서 Networking](https://docs.docker.com/engine/network/)                          | 사용자 정의 네트워크는 127.0.0.11, 바깥 이름은 설정된 DNS로 넘김, 기본 bridge는 호스트 `resolv.conf` 복사본, 호스트의 `/etc/hosts`는 물려주지 않음 |
-| HikariCP 수명                          | [README](https://github.com/brettwooldridge/HikariCP) · [HikariPool.java (`dev`)](https://github.com/brettwooldridge/HikariCP/blob/dev/src/main/java/com/zaxxer/hikari/pool/HikariPool.java) | `maxLifetime` 기본 1800000ms. `createPoolEntry`가 0 ~ `maxLifetime`/4를 빼서 연결마다 수명을 흩는다 |
+| HikariCP 수명                          | [README](https://github.com/brettwooldridge/HikariCP) · [HikariPool.java (`dev`)](https://github.com/brettwooldridge/HikariCP/blob/dev/src/main/java/com/zaxxer/hikari/pool/HikariPool.java) | `maxLifetime` 기본 1800000ms. `createPoolEntry`가 0 ~ `maxLifetime`/4를 빼서 연결마다 수명을 흩는다. 500ms 넘게 쉰 연결은 빌려줄 때 검사(`aliveBypassWindowMs`) |
+| HikariCP 설정 검사 | [HikariConfig.java (`dev`)](https://github.com/brettwooldridge/HikariCP/blob/dev/src/main/java/com/zaxxer/hikari/HikariConfig.java) | `maxLifetime` < 30000ms(0 제외)면 경고 후 30분. `keepaliveTime` 기본 2분 |
 
-실측에서 나온 것 중 원인을 확인하지 못한 것이다.
+실측으로 원인을 가른 것이다(출력은 위의 각 절).
 
-- **리졸버가 죽었을 때 조회 하나가 약 8초**(②). 앱 컨테이너의 `resolv.conf`에는 timeout · attempts 옵션이 없다(glibc 기본은 5초 · 2번). 8초가 glibc 쪽에서 오는지, Docker 내장 DNS가 바깥 서버를 기다리는 시간에서 오는지는 확인하지 않았다.
-- **`/etc/hosts`에 있는 이름인데 AAAA 질의 한 번**(⑧). glibc가 IPv6 답을 찾으러 DNS까지 간 것으로 본다.
-- **`getent ahosts`는 A만, 자바는 A · AAAA**(⑦). 컨테이너에 IPv6 주소가 없어 glibc의 `AI_ADDRCONFIG`가 AAAA를 거른 것으로 보지만, `getent`와 JDK가 넘기는 플래그를 확인하지 않았다.
-- **CoreDNS `file`이 NXDOMAIN에 SOA를 TTL 3600 그대로 실었다**(③ · ⑥). RFC 2308대로면 min(3600, 30) = 30이어야 한다. CoreDNS 소스는 읽지 않았다.
+- **리졸버가 죽었을 때 조회 하나가 약 8초**(② · `slow`). Docker 내장 DNS가 상류를 4초 기다린 뒤 SERVFAIL을 주고, glibc가 기본 `attempts:2`로 한 번 더 묻는다. `--dns-opt attempts:1`이면 4초였다. Docker 밖의 glibc 기본(timeout 5초 × 2)은 재지 않았다.
+- **`/etc/hosts`에 있는 이름의 AAAA 질의 한 번**(⑧). 명령마다 따로 세니 `getent hosts`의 몫이었다. `getent ahosts`와 자바는 리졸버에 묻지 않았다.
+- **`getent ahosts`는 A만, 자바는 A · AAAA**(⑦). `getent --no-addrconfig`(`search … all`)면 8번이 됐다. glibc의 `AI_ADDRCONFIG`가 IPv6 주소 없는 컨테이너에서 AAAA를 거른 것이다. 자바는 이 컨테이너에서도 AAAA를 물었다.
 
 ## 치우기
 
