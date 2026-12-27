@@ -3,8 +3,10 @@
 //   ok          18410에 GET 한 번, Connection: close
 //   keep        18410에 연결 하나로 GET 두 번, 끝나면 클라이언트가 close()
 //   refused     18411(아무도 없음)에 connect
-//   reset       18412에 GET을 보내고 바로 응답을 읽는다
-//   reset-late  18412에 GET을 보내고 0.5초 뒤에 읽는다
+//   unread      18412(JDK 서버)에 GET을 보내고 바로 응답을 읽는다
+//   unread-late 18412에 GET을 보내고 0.5초 뒤에 읽는다
+//   unread-perl 18416(perl 서버, 대조군)에 GET을 보내고 바로 읽는다
+//   unread-perl-late 18416에 GET을 보내고 0.5초 뒤에 읽는다
 //   abort       18415에 GET을 보내고 응답을 읽는다
 //   silent      18413에 GET을 보내고 읽기 타임아웃 1초로 기다린다
 //   stale       18414에 GET 한 번 → 3초 쉼 → 같은 연결로 GET 한 번 더
@@ -40,9 +42,10 @@ public class Call {
                     log("close()");
                 }
                 case "refused" -> connect(18411, 0);
-                case "reset" -> once(18412, false, 0);
-                case "reset-late" -> {
-                    Socket s = connect(18412, 0);
+                case "unread" -> once(18412, false, 0);
+                case "unread-perl" -> once(18416, false, 0);
+                case "unread-late", "unread-perl-late" -> {
+                    Socket s = connect(scene.contains("perl") ? 18416 : 18412, 0);
                     send(s, false);
                     Thread.sleep(500);
                     log("0.5초 뒤 읽는다");

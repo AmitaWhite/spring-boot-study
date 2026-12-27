@@ -8,28 +8,29 @@
 - [파일](#파일)
 - [① 요청 하나 — ok · keep](#-요청-하나--ok--keep)
 - [② 내용 보기 — -A](#-내용-보기---a)
-- [③ 끊기는 장면 다섯](#-끊기는-장면-다섯)
+- [③ 끊기는 장면](#-끊기는-장면)
 - [④ SYN에 대답이 없을 때](#-syn에-대답이-없을-때)
 - [⑤ ss — rtt · rto](#-ss--rtt--rto)
 - [⑥ ss — 끝난 연결의 상태](#-ss--끝난-연결의-상태)
 - [⑦ 지연 100ms](#-지연-100ms)
 - [⑧ 손실 0 · 1 · 5 · 20%](#-손실-0--1--5--20)
-- [⑨ 손실 20%의 커널 카운터](#-손실-20의-커널-카운터)
+- [⑨ 커널 카운터 — TLP와 RTO](#-커널-카운터--tlp와-rto)
 - [⑩ 재전송을 패킷으로](#-재전송을-패킷으로)
 - [⑪ 큰 응답과 SACK](#-큰-응답과-sack)
 - [⑫ 읽기 타임아웃 1초](#-읽기-타임아웃-1초)
 - [⑬ 손실 5%의 새 연결](#-손실-5의-새-연결)
 - [⑭ 권한](#-권한)
 - [⑮ -s로 앞부분만](#--s로-앞부분만)
+- [⑯ curl -w로 구간 나누기](#-curl--w로-구간-나누기)
 - [다시 돌려 대조](#다시-돌려-대조)
 - [정리](#정리)
 
 ## 0. 준비
 
-- Docker(이 맥은 OrbStack, 커널 7.2.12). 이미지 `eclipse-temurin:21-jdk`(477MB)는 이미 받아 둔 것을 썼다.
+- Docker(이 맥은 OrbStack, 커널 7.2.12). 이미지 `eclipse-temurin:21-jdk`(477MB)는 이미 받아 둔 것을 썼다. 없으면 `build`가 이것도 받는다(477MB 더).
 - **다운로드 한 번.** `pkt.sh build`가 [`lab/Dockerfile`](lab/Dockerfile)로 `pkt-lab:local`을 만든다. 무엇을: Ubuntu 패키지 `tcpdump` · `iproute2`(`ss` · `tc` · `ip`)와 그 의존성 17개. 왜: 기본 이미지에는 셋 다 없다(`which`로 확인, `curl`은 있다). 크기: 패키지 목록 약 29MB + 패키지 8,402kB(apt가 찍은 "Need to get"), 설치 뒤 26.8MB. 이미지는 477MB → 502MB가 됐다. 화면 도구(Wireshark · termshark)는 받지 않는다.
-- 포트는 컨테이너 **안**의 18410 ~ 18415만 쓴다. 맥으로 열지 않는다. 맥의 8080은 건드리지 않는다.
-- 두 컨테이너는 `--cap-add NET_ADMIN`으로 띄운다(`tc`에 필요하다, ⑭). 접두사는 `pkt-lab-`다.
+- 포트는 컨테이너 **안**의 18410 ~ 18416만 쓴다. 맥으로 열지 않는다. 맥의 8080은 건드리지 않는다.
+- 두 컨테이너는 `--cap-add NET_ADMIN`으로 띄운다(`tc`에만 필요하다. tcpdump는 기본 권한으로 된다, ⑭). 접두사는 `pkt-lab-`다.
 - Gradle은 쓰지 않는다. 자바는 컨테이너 안에서 `java X.java`(단일 파일 실행, JDK 21.0.13)로 돈다.
 - 명령은 레포 루트에서 친다. fish · zsh 어느 쪽에서도 그대로 된다.
 
@@ -38,12 +39,18 @@ bash docs/notes/packets/lab/pkt.sh build     # 처음 한 번 (약 25초)
 bash docs/notes/packets/lab/pkt.sh up
 ```
 
-`up`의 출력(이 날):
+`up`의 출력(처음 날, 아래는 대조군 서버를 넣은 뒤의 `up`):
 
 ```text
 Srv: 18410 18412 18413 18414 18415 듣는 중
 192.168.155.2   pkt-lab-srv
 192.168.155.3   pkt-lab-cli
+```
+
+```text
+Srv: 18410 18412 18413 18414 18415 듣는 중
+192.168.156.2   pkt-lab-srv
+192.168.156.3   pkt-lab-cli
 ```
 
 IP는 Docker가 고른다. 다른 기계에서는 다를 수 있다. `cap.sh`는 IP를 `cli` · `srv`로 바꿔 찍는다.
@@ -57,6 +64,7 @@ IP는 Docker가 고른다. 다른 기계에서는 다를 수 있다. `cap.sh`는
 | `Dockerfile` | `eclipse-temurin:21-jdk` + tcpdump · iproute2                                    |
 | `pkt.sh`     | `build` · `up` · `netem '<인자>'` · `show` · `clear` · `down`                    |
 | `Srv.java`   | 서버. 포트마다 다르게 끝낸다(18410 · 18412 ~ 18415, 파일 머리 주석)              |
+| `unread.pl`  | 대조군 서버(perl, 18416). 읽지 않은 채 0.2초 뒤 `close()`. `up`이 띄운다         |
 | `Call.java`  | 장면 하나를 돌리는 클라이언트. 시각은 프로그램 시작부터의 ms                     |
 | `Bench.java` | 요청 n번의 p50 · p90 · p99 · 최대, 50ms 넘은 요청을 100ms 단위로 센 줄            |
 | `cap.sh`     | tcpdump를 띄우고 명령 하나를 돌린 뒤, 뜬 것을 표로 찍는다                        |
@@ -237,18 +245,23 @@ Connection: close
 hello
 ```
 
-## ③ 끊기는 장면 다섯
+## ③ 끊기는 장면
 
 ```bash
 docker exec pkt-lab-cli bash /lab/cap.sh 'port 18411' java Call.java refused
 docker exec pkt-lab-cli bash /lab/cap.sh 'port 18415' java Call.java abort
-docker exec pkt-lab-cli bash /lab/cap.sh 'port 18412' java Call.java reset
-docker exec pkt-lab-cli bash /lab/cap.sh 'port 18412' java Call.java reset-late
+docker exec pkt-lab-cli bash /lab/cap.sh 'port 18412' java Call.java unread
+docker exec pkt-lab-cli bash /lab/cap.sh 'port 18412' \
+  java Call.java unread-late
+docker exec pkt-lab-cli bash /lab/cap.sh 'port 18416' \
+  java Call.java unread-perl
+docker exec pkt-lab-cli bash /lab/cap.sh 'port 18416' \
+  java Call.java unread-perl-late
 docker exec pkt-lab-cli bash /lab/cap.sh 'port 18414' java Call.java stale
 docker exec pkt-lab-cli bash /lab/cap.sh 'port 18413' java Call.java silent
 ```
 
-장면마다 세 번. 플래그 순서와 자바가 본 것은 세 번 모두 같았다. 다만 `reset` 1회차에만 FIN과 RST 사이에 클라이언트의 ACK 한 줄이 더 있다.
+장면마다 세 번. 플래그 순서와 자바가 본 것은 세 번 모두 같았다. `unread` 장면은 처음에 `reset`이라는 이름으로 세 번(0.5초 뒤 읽기 `reset-late`도 세 번) 돌렸고 결과는 아래와 같았다. 이름이 결과(-1)와 어긋나 바꾸고, 대조군(`unread-perl`)을 넣어 다시 세 번씩 돌린 것이 아래다. 처음 이름으로 돌린 회차 하나에서는 FIN과 RST 사이에 클라이언트의 ACK가 한 줄 끼었다. 서버가 RST를 보낸 뒤에 그 ACK가 닿으면, 이미 연결이 없는 서버가 `[R]`로 한 번 더 답하기도 한다(검토 회차에서 보였다, concept 2절의 규칙).
 
 **refused**
 
@@ -326,108 +339,204 @@ docker exec pkt-lab-cli bash /lab/cap.sh 'port 18413' java Call.java silent
      5.110  srv:18415 → cli:46514 [R.]   1           38             128     0
 ```
 
-**reset** (읽지 않은 채 `close()`)
-
-```text
-      14ms  connect pkt-lab-srv:18412
-      31ms  연결됨 (내 포트 41356)
-      35ms  요청 보냄 (37바이트)
-     235ms  read() = -1 (상대가 닫았다)
-
-  시각(ms)  보낸 쪽 → 받는 쪽      플래그 seq         ack            win  길이
-     0.000  cli:41356 → srv:18412 [S]    198670866                64240     0
-     0.063  srv:18412 → cli:41356 [S.]   3245847686  198670867    65160     0
-     0.070  cli:41356 → srv:18412 [.]                1              126     0
-     5.374  cli:41356 → srv:18412 [P.]   1:38        1              126    37
-     5.403  srv:18412 → cli:41356 [.]                38             128     0
-   205.071  srv:18412 → cli:41356 [F.]   1           38             128     0
-   205.212  cli:41356 → srv:18412 [.]                2              126     0
-   205.279  srv:18412 → cli:41356 [R.]   2           38             128     0
-```
+**unread** (JDK 서버, 읽지 않은 채 `close()`)
 
 ```text
       20ms  connect pkt-lab-srv:18412
-      38ms  연결됨 (내 포트 42088)
-      42ms  요청 보냄 (37바이트)
-     240ms  read() = -1 (상대가 닫았다)
+      45ms  연결됨 (내 포트 51198)
+      52ms  요청 보냄 (37바이트)
+     250ms  read() = -1 (상대가 닫았다)
 
   시각(ms)  보낸 쪽 → 받는 쪽      플래그 seq         ack            win  길이
-     0.000  cli:42088 → srv:18412 [S]    1087419558               64240     0
-     0.043  srv:18412 → cli:42088 [S.]   1098316509  1087419559   65160     0
-     0.051  cli:42088 → srv:18412 [.]                1              126     0
-     5.614  cli:42088 → srv:18412 [P.]   1:38        1              126    37
-     5.642  srv:18412 → cli:42088 [.]                38             128     0
-   202.723  srv:18412 → cli:42088 [F.]   1           38             128     0
-   202.815  srv:18412 → cli:42088 [R.]   2           38             128     0
+     0.000  cli:51198 → srv:18412 [S]    1741118576               64240     0
+     0.029  srv:18412 → cli:51198 [S.]   1502997820  1741118577   65160     0
+     0.037  cli:51198 → srv:18412 [.]                1              126     0
+     7.839  cli:51198 → srv:18412 [P.]   1:38        1              126    37
+     7.867  srv:18412 → cli:51198 [.]                38             128     0
+   206.034  srv:18412 → cli:51198 [F.]   1           38             128     0
+   206.105  srv:18412 → cli:51198 [R.]   2           38             128     0
+```
+
+```text
+      15ms  connect pkt-lab-srv:18412
+      32ms  연결됨 (내 포트 40708)
+      35ms  요청 보냄 (37바이트)
+     232ms  read() = -1 (상대가 닫았다)
+
+  시각(ms)  보낸 쪽 → 받는 쪽      플래그 seq         ack            win  길이
+     0.000  cli:40708 → srv:18412 [S]    920300278                64240     0
+     0.044  srv:18412 → cli:40708 [S.]   3498126109  920300279    65160     0
+     0.053  cli:40708 → srv:18412 [.]                1              126     0
+     4.283  cli:40708 → srv:18412 [P.]   1:38        1              126    37
+     4.310  srv:18412 → cli:40708 [.]                38             128     0
+   201.073  srv:18412 → cli:40708 [F.]   1           38             128     0
+   201.188  srv:18412 → cli:40708 [R.]   2           38             128     0
 ```
 
 ```text
       16ms  connect pkt-lab-srv:18412
-      33ms  연결됨 (내 포트 47182)
+      33ms  연결됨 (내 포트 50966)
       37ms  요청 보냄 (37바이트)
      235ms  read() = -1 (상대가 닫았다)
 
   시각(ms)  보낸 쪽 → 받는 쪽      플래그 seq         ack            win  길이
-     0.000  cli:47182 → srv:18412 [S]    1568613691               64240     0
-     0.057  srv:18412 → cli:47182 [S.]   1370622733  1568613692   65160     0
-     0.070  cli:47182 → srv:18412 [.]                1              126     0
-     5.575  cli:47182 → srv:18412 [P.]   1:38        1              126    37
-     5.601  srv:18412 → cli:47182 [.]                38             128     0
-   203.078  srv:18412 → cli:47182 [F.]   1           38             128     0
-   203.183  srv:18412 → cli:47182 [R.]   2           38             128     0
+     0.000  cli:50966 → srv:18412 [S]    970941761                64240     0
+     0.045  srv:18412 → cli:50966 [S.]   318636839   970941762    65160     0
+     0.054  cli:50966 → srv:18412 [.]                1              126     0
+     4.743  cli:50966 → srv:18412 [P.]   1:38        1              126    37
+     4.801  srv:18412 → cli:50966 [.]                38             128     0
+   202.176  srv:18412 → cli:50966 [F.]   1           38             128     0
+   202.291  srv:18412 → cli:50966 [R.]   2           38             128     0
 ```
 
-**reset-late** (0.5초 뒤에 읽기)
+**unread-late** (0.5초 뒤에 읽기)
+
+```text
+      14ms  connect pkt-lab-srv:18412
+      29ms  연결됨 (내 포트 51214)
+      33ms  요청 보냄 (37바이트)
+     536ms  0.5초 뒤 읽는다
+     537ms  read() = -1 (상대가 닫았다)
+
+  시각(ms)  보낸 쪽 → 받는 쪽      플래그 seq         ack            win  길이
+     0.000  cli:51214 → srv:18412 [S]    314797394                64240     0
+     0.045  srv:18412 → cli:51214 [S.]   1309421487  314797395    65160     0
+     0.053  cli:51214 → srv:18412 [.]                1              126     0
+     4.459  cli:51214 → srv:18412 [P.]   1:38        1              126    37
+     4.485  srv:18412 → cli:51214 [.]                38             128     0
+   202.637  srv:18412 → cli:51214 [F.]   1           38             128     0
+   202.709  srv:18412 → cli:51214 [R.]   2           38             128     0
+```
+
+```text
+      24ms  connect pkt-lab-srv:18412
+      47ms  연결됨 (내 포트 38598)
+      53ms  요청 보냄 (37바이트)
+     555ms  0.5초 뒤 읽는다
+     556ms  read() = -1 (상대가 닫았다)
+
+  시각(ms)  보낸 쪽 → 받는 쪽      플래그 seq         ack            win  길이
+     0.000  cli:38598 → srv:18412 [S]    1105147087               64240     0
+     0.065  srv:18412 → cli:38598 [S.]   806386022   1105147088   65160     0
+     0.080  cli:38598 → srv:18412 [.]                1              126     0
+     6.221  cli:38598 → srv:18412 [P.]   1:38        1              126    37
+     6.248  srv:18412 → cli:38598 [.]                38             128     0
+   201.123  srv:18412 → cli:38598 [F.]   1           38             128     0
+   201.150  srv:18412 → cli:38598 [R.]   2           38             128     0
+```
 
 ```text
       15ms  connect pkt-lab-srv:18412
-      32ms  연결됨 (내 포트 33028)
-      38ms  요청 보냄 (37바이트)
-     541ms  0.5초 뒤 읽는다
-     543ms  read() = -1 (상대가 닫았다)
-
-  시각(ms)  보낸 쪽 → 받는 쪽      플래그 seq         ack            win  길이
-     0.000  cli:33028 → srv:18412 [S]    369757410                64240     0
-     0.055  srv:18412 → cli:33028 [S.]   2874891558  369757411    65160     0
-     0.068  cli:33028 → srv:18412 [.]                1              126     0
-     6.646  cli:33028 → srv:18412 [P.]   1:38        1              126    37
-     6.687  srv:18412 → cli:33028 [.]                38             128     0
-   201.337  srv:18412 → cli:33028 [F.]   1           38             128     0
-   201.401  srv:18412 → cli:33028 [R.]   2           38             128     0
-```
-
-```text
-      16ms  connect pkt-lab-srv:18412
-      34ms  연결됨 (내 포트 42096)
-      38ms  요청 보냄 (37바이트)
+      33ms  연결됨 (내 포트 50982)
+      37ms  요청 보냄 (37바이트)
      539ms  0.5초 뒤 읽는다
      542ms  read() = -1 (상대가 닫았다)
 
   시각(ms)  보낸 쪽 → 받는 쪽      플래그 seq         ack            win  길이
-     0.000  cli:42096 → srv:18412 [S]    3262977895               64240     0
-     0.044  srv:18412 → cli:42096 [S.]   2663261252  3262977896   65160     0
-     0.052  cli:42096 → srv:18412 [.]                1              126     0
-     5.128  cli:42096 → srv:18412 [P.]   1:38        1              126    37
-     5.153  srv:18412 → cli:42096 [.]                38             128     0
-   202.897  srv:18412 → cli:42096 [F.]   1           38             128     0
-   202.961  srv:18412 → cli:42096 [R.]   2           38             128     0
+     0.000  cli:50982 → srv:18412 [S]    1603503565               64240     0
+     0.044  srv:18412 → cli:50982 [S.]   2289622515  1603503566   65160     0
+     0.053  cli:50982 → srv:18412 [.]                1              126     0
+     5.071  cli:50982 → srv:18412 [P.]   1:38        1              126    37
+     5.097  srv:18412 → cli:50982 [.]                38             128     0
+   201.600  srv:18412 → cli:50982 [F.]   1           38             128     0
+   201.667  srv:18412 → cli:50982 [R.]   2           38             128     0
+```
+
+**unread-perl** (perl 서버, 같은 일)
+
+```text
+      14ms  connect pkt-lab-srv:18416
+      30ms  연결됨 (내 포트 39508)
+      34ms  요청 보냄 (37바이트)
+     233ms  java.net.SocketException: Connection reset
+
+  시각(ms)  보낸 쪽 → 받는 쪽      플래그 seq         ack            win  길이
+     0.000  cli:39508 → srv:18416 [S]    790914840                64240     0
+     0.045  srv:18416 → cli:39508 [S.]   253232872   790914841    65160     0
+     0.054  cli:39508 → srv:18416 [.]                1              126     0
+     4.852  cli:39508 → srv:18416 [P.]   1:38        1              126    37
+     4.879  srv:18416 → cli:39508 [.]                38             128     0
+   200.670  srv:18416 → cli:39508 [R.]   1           38             128     0
 ```
 
 ```text
-      18ms  connect pkt-lab-srv:18412
-      35ms  연결됨 (내 포트 48970)
-      39ms  요청 보냄 (37바이트)
-     541ms  0.5초 뒤 읽는다
-     543ms  read() = -1 (상대가 닫았다)
+      30ms  connect pkt-lab-srv:18416
+      46ms  연결됨 (내 포트 57176)
+      50ms  요청 보냄 (37바이트)
+     249ms  java.net.SocketException: Connection reset
 
   시각(ms)  보낸 쪽 → 받는 쪽      플래그 seq         ack            win  길이
-     0.000  cli:48970 → srv:18412 [S]    233923337                64240     0
-     0.044  srv:18412 → cli:48970 [S.]   1388318101  233923338    65160     0
-     0.053  cli:48970 → srv:18412 [.]                1              126     0
-     5.571  cli:48970 → srv:18412 [P.]   1:38        1              126    37
-     5.597  srv:18412 → cli:48970 [.]                38             128     0
-   201.183  srv:18412 → cli:48970 [F.]   1           38             128     0
-   201.245  srv:18412 → cli:48970 [R.]   2           38             128     0
+     0.000  cli:57176 → srv:18416 [S]    4193491977               64240     0
+     0.073  srv:18416 → cli:57176 [S.]   66280658    4193491978   65160     0
+     0.082  cli:57176 → srv:18416 [.]                1              126     0
+     4.735  cli:57176 → srv:18416 [P.]   1:38        1              126    37
+     4.761  srv:18416 → cli:57176 [.]                38             128     0
+   201.144  srv:18416 → cli:57176 [R.]   1           38             128     0
+```
+
+```text
+      38ms  connect pkt-lab-srv:18416
+      65ms  연결됨 (내 포트 57756)
+      71ms  요청 보냄 (37바이트)
+     266ms  java.net.SocketException: Connection reset
+
+  시각(ms)  보낸 쪽 → 받는 쪽      플래그 seq         ack            win  길이
+     0.000  cli:57756 → srv:18416 [S]    3197981325               64240     0
+     0.059  srv:18416 → cli:57756 [S.]   467754418   3197981326   65160     0
+     0.072  cli:57756 → srv:18416 [.]                1              126     0
+     7.230  cli:57756 → srv:18416 [P.]   1:38        1              126    37
+     7.274  srv:18416 → cli:57756 [.]                38             128     0
+   200.421  srv:18416 → cli:57756 [R.]   1           38             128     0
+```
+
+**unread-perl-late**
+
+```text
+      26ms  connect pkt-lab-srv:18416
+      61ms  연결됨 (내 포트 39514)
+      65ms  요청 보냄 (37바이트)
+     569ms  0.5초 뒤 읽는다
+     572ms  java.net.SocketException: Connection reset
+
+  시각(ms)  보낸 쪽 → 받는 쪽      플래그 seq         ack            win  길이
+     0.000  cli:39514 → srv:18416 [S]    4093653883               64240     0
+     0.044  srv:18416 → cli:39514 [S.]   756895540   4093653884   65160     0
+     0.066  cli:39514 → srv:18416 [.]                1              126     0
+     5.212  cli:39514 → srv:18416 [P.]   1:38        1              126    37
+     5.238  srv:18416 → cli:39514 [.]                38             128     0
+   200.699  srv:18416 → cli:39514 [R.]   1           38             128     0
+```
+
+```text
+      15ms  connect pkt-lab-srv:18416
+      31ms  연결됨 (내 포트 57178)
+      36ms  요청 보냄 (37바이트)
+     539ms  0.5초 뒤 읽는다
+     543ms  java.net.SocketException: Connection reset
+
+  시각(ms)  보낸 쪽 → 받는 쪽      플래그 seq         ack            win  길이
+     0.000  cli:57178 → srv:18416 [S]    279339911                64240     0
+     0.045  srv:18416 → cli:57178 [S.]   655993541   279339912    65160     0
+     0.053  cli:57178 → srv:18416 [.]                1              126     0
+     5.834  cli:57178 → srv:18416 [P.]   1:38        1              126    37
+     5.861  srv:18416 → cli:57178 [.]                38             128     0
+   202.708  srv:18416 → cli:57178 [R.]   1           38             128     0
+```
+
+```text
+      13ms  connect pkt-lab-srv:18416
+      29ms  연결됨 (내 포트 57668)
+      34ms  요청 보냄 (37바이트)
+     536ms  0.5초 뒤 읽는다
+     539ms  java.net.SocketException: Connection reset
+
+  시각(ms)  보낸 쪽 → 받는 쪽      플래그 seq         ack            win  길이
+     0.000  cli:57668 → srv:18416 [S]    3497922771               64240     0
+     0.044  srv:18416 → cli:57668 [S.]   1465458652  3497922772   65160     0
+     0.052  cli:57668 → srv:18416 [.]                1              126     0
+     4.896  cli:57668 → srv:18416 [P.]   1:38        1              126    37
+     4.931  srv:18416 → cli:57668 [.]                38             128     0
+   200.431  srv:18416 → cli:57668 [R.]   1           38             128     0
 ```
 
 **stale** (서버가 2초에 닫은 연결을 3초에 다시 씀)
@@ -563,6 +672,19 @@ JDK가 닫기 전에 FIN을 보내는 곳은 `sun/nio/ch/NioSocketImpl.java`의 
 895-                    }
 ```
 
+`-late`에서도 JDK 서버는 -1, perl 서버는 reset인 까닭은 Linux `net/ipv4/tcp.c`의 `tcp_recvmsg_locked()`에 있다. 읽을 데이터가 없을 때 "상대가 다 보냈다(`SOCK_DONE`, FIN을 받으면 켜진다)"를 소켓 오류(RST)보다 먼저 본다. 아래는 torvalds/linux master에서 그 부분이다(2026-12-27에 봄).
+
+```c
+if (sock_flag(sk, SOCK_DONE))
+	break;
+
+copied = sock_error(sk);
+if (copied)
+	break;
+```
+
+`stale`의 끝 줄 `[R] 240613617`이 큰 수인 까닭: tcpdump는 ACK가 켜진 패킷만 상대 번호로 바꾼다(`print-tcp.c`의 `if (!ndo->ndo_Sflag && (flags & TH_ACK))`). 이 RST는 RFC 9293 3.5.2대로(concept 2절) 받은 요청의 ack 값을 seq로 삼고 ACK를 켜지 않았다.
+
 ## ④ SYN에 대답이 없을 때
 
 ```bash
@@ -672,7 +794,7 @@ docker exec pkt-lab-srv tcpdump -nn -ttttt -r /tmp/srv.pcap
 
 이때는 아직 netem을 서버 `eth0` 전체에 걸어 두었다(`tc qdisc add dev eth0 root netem loss 100%`). 클라이언트에 서버의 ARP 항목이 아직 남아 있어서 SYN이 나갔다.
 
-**eth0 전체에 걸었을 때 — ARP.** 같은 설정에서 몇 번 더 돌리자 SYN이 아예 안 보이는 회차가 나왔다. ARP까지 필터에 넣고 `cnotimeout`을 한 번 돌렸다.
+**eth0 전체에 걸었을 때 — ARP.** 같은 설정에서 몇 번 더 돌리자 SYN이 아예 안 보이는 회차가 나왔다. ARP까지 필터에 넣고 `cnotimeout`을 한 번 돌렸다. 요청이 두 줄씩 찍혔다.
 
 ```bash
 docker exec pkt-lab-srv tc qdisc add dev eth0 root netem loss 100%
@@ -694,6 +816,80 @@ docker exec pkt-lab-srv tc qdisc del dev eth0 root
 ```
 
 그래서 그 뒤로는 `pkt.sh netem`(18410에서 나가는 패킷만)으로 바꿨다. 위 `ctimeout` 세 회차는 바꾼 뒤에 다시 뜬 것이다.
+
+**두 줄의 정체.** 클라이언트의 ARP 항목을 지우고(`ip neigh flush`), 나가는 것(`-Q out`)과 들어오는 것(`-Q in`)을 따로 뜨며 같은 일을 세 번 했다. 세 번 모두 방송이 1초 간격 세 번, 양쪽에 같은 시각으로 하나씩 찍혔다. 내가 보낸 방송이 브리지에서 되돌아온 것이다. 네트워크를 다시 만든 뒤라 주소가 `192.168.156.x`다.
+
+```bash
+docker exec pkt-lab-cli ip neigh flush dev eth0
+docker exec pkt-lab-srv tc qdisc add dev eth0 root netem loss 100%
+docker exec pkt-lab-cli bash -c 'tcpdump -i eth0 -nn -ttttt -Q out arp \
+  > /tmp/out.txt 2>/dev/null & tcpdump -i eth0 -nn -ttttt -Q in arp \
+  > /tmp/in.txt 2>/dev/null & sleep 1; cd /lab; java Call.java cnotimeout;
+  sleep 1; kill -INT %1 %2; wait; echo OUT; cat /tmp/out.txt;
+  echo IN; cat /tmp/in.txt'
+docker exec pkt-lab-srv tc qdisc del dev eth0 root
+```
+
+```text
+      15ms  connect pkt-lab-srv:18410
+   3,115ms  java.net.NoRouteToHostException: No route to host
+OUT
+00:00:00.000000 ARP, Request who-has 192.168.156.2 tell 192.168.156.3, length…
+00:00:01.027171 ARP, Request who-has 192.168.156.2 tell 192.168.156.3, length…
+00:00:02.050985 ARP, Request who-has 192.168.156.2 tell 192.168.156.3, length…
+
+IN
+00:00:00.000000 ARP, Request who-has 192.168.156.2 tell 192.168.156.3, length…
+00:00:01.027130 ARP, Request who-has 192.168.156.2 tell 192.168.156.3, length…
+00:00:02.050969 ARP, Request who-has 192.168.156.2 tell 192.168.156.3, length…
+```
+
+```text
+      15ms  connect pkt-lab-srv:18410
+   3,151ms  java.net.NoRouteToHostException: No route to host
+OUT
+00:00:00.000000 ARP, Request who-has 192.168.156.2 tell 192.168.156.3, length…
+00:00:01.060949 ARP, Request who-has 192.168.156.2 tell 192.168.156.3, length…
+00:00:02.085501 ARP, Request who-has 192.168.156.2 tell 192.168.156.3, length…
+
+IN
+00:00:00.000000 ARP, Request who-has 192.168.156.2 tell 192.168.156.3, length…
+00:00:01.060969 ARP, Request who-has 192.168.156.2 tell 192.168.156.3, length…
+00:00:02.085556 ARP, Request who-has 192.168.156.2 tell 192.168.156.3, length…
+```
+
+```text
+      14ms  connect pkt-lab-srv:18410
+   3,130ms  java.net.NoRouteToHostException: No route to host
+OUT
+00:00:00.000000 ARP, Request who-has 192.168.156.2 tell 192.168.156.3, length…
+00:00:01.047283 ARP, Request who-has 192.168.156.2 tell 192.168.156.3, length…
+00:00:02.071282 ARP, Request who-has 192.168.156.2 tell 192.168.156.3, length…
+
+IN
+00:00:00.000000 ARP, Request who-has 192.168.156.2 tell 192.168.156.3, length…
+00:00:01.047282 ARP, Request who-has 192.168.156.2 tell 192.168.156.3, length…
+00:00:02.071288 ARP, Request who-has 192.168.156.2 tell 192.168.156.3, length…
+```
+
+묻는 횟수는 클라이언트의 이웃 설정이다(`/proc/sys/net/ipv4/neigh/eth0/`).
+
+```text
+mcast_solicit 3
+ucast_solicit 3
+app_solicit 0
+retrans_time_ms 1000
+```
+
+항목이 없으면 방송만 `mcast_solicit`(3)번, 남아 있으면 먼저 상대에게 직접 `ucast_solicit`(3)번 묻는다. "다시 돌려 대조"의 14.3초 회차가 한 줄 셋 · 두 줄 셋이었던 것과 맞는다(직접 묻는 것은 되돌아오지 않는다).
+
+**늦게 울린 타이머.** `cnotimeout`의 포기는 커널 문서의 131초보다 1.5 ~ 5.5초 늦었다. 먼 타이머의 단위는 `kernel/time/timer.c` 머리 주석의 표를 따른다. HZ 1000일 때의 넷째 · 다섯째 단계다(이 커널의 HZ는 확인하지 않았다).
+
+```text
+ * Level Offset  Granularity            Range
+ *  3    192       512 ms             4096 ms -      32767 ms (~4s - ~32s)
+ *  4    256      4096 ms (~4s)      32768 ms -     262143 ms (~32s - ~4m)
+```
 
 ```bash
 bash docs/notes/packets/lab/pkt.sh clear
@@ -1094,9 +1290,108 @@ TcpExtTCPTimeouts               323                0.0
 ```
 
 
-## ⑨ 손실 20%의 커널 카운터
+**손실 5% 세 번 더** (타임아웃 없이만, concept 5-2의 최대 819.1ms가 여기서 나왔다)
 
-`nstat -n`은 지금 값을 기억만 하고, 다음 `nstat <이름>`은 그 뒤로 늘어난 만큼을 찍는다.
+```text
+500번 keep  p50 0.3ms  p90 0.8ms  p99 208.1ms  최대 819.1ms  1초 넘음 0
+      타임아웃 0
+  50ms 넘은 요청(100ms 단위): 200ms×19 400ms×1 800ms×1
+```
+
+```text
+500번 keep  p50 0.1ms  p90 0.5ms  p99 207.5ms  최대 210.0ms  1초 넘음 0
+      타임아웃 0
+  50ms 넘은 요청(100ms 단위): 200ms×25
+```
+
+```text
+500번 keep  p50 0.2ms  p90 0.4ms  p99 209.0ms  최대 416.7ms  1초 넘음 0
+      타임아웃 0
+  50ms 넘은 요청(100ms 단위): 200ms×22 400ms×1
+```
+
+## ⑨ 커널 카운터 — TLP와 RTO
+
+`nstat -n`은 지금 값을 기억만 하고, 다음 `nstat <이름>`은 그 뒤로 늘어난 만큼을 찍는다. 0인 카운터는 찍히지 않는다.
+
+**손실 1%** (concept 5-3) 1 · 2 · 3회차. 200ms 칸 수와 `TCPLossProbes`가, 400ms 칸 수와 `TCPTimeouts`가 맞는다.
+
+```bash
+bash docs/notes/packets/lab/pkt.sh netem 'loss 1%'
+docker exec pkt-lab-srv nstat -n
+docker exec pkt-lab-cli bash -c 'cd /lab && java Bench.java 500 keep'
+docker exec pkt-lab-srv nstat TcpRetransSegs TcpExtTCPLossProbes \
+  TcpExtTCPTimeouts TcpExtTCPLossProbeRecovery
+```
+
+```text
+500번 keep  p50 0.2ms  p90 0.5ms  p99 203.2ms  최대 416.9ms  1초 넘음 0
+      타임아웃 0
+  50ms 넘은 요청(100ms 단위): 200ms×7 400ms×1
+#kernel
+TcpRetransSegs                  9                  0.0
+TcpExtTCPTimeouts               1                  0.0
+TcpExtTCPLossProbes             8                  0.0
+TcpExtTCPLossProbeRecovery      7                  0.0
+```
+
+```text
+500번 keep  p50 0.1ms  p90 0.4ms  p99 203.7ms  최대 208.7ms  1초 넘음 0
+      타임아웃 0
+  50ms 넘은 요청(100ms 단위): 200ms×9
+#kernel
+TcpRetransSegs                  9                  0.0
+TcpExtTCPLossProbes             9                  0.0
+TcpExtTCPLossProbeRecovery      9                  0.0
+```
+
+```text
+500번 keep  p50 0.1ms  p90 0.3ms  p99 2.4ms  최대 207.5ms  1초 넘음 0
+      타임아웃 0
+  50ms 넘은 요청(100ms 단위): 200ms×4
+#kernel
+TcpRetransSegs                  4                  0.0
+TcpExtTCPLossProbes             4                  0.0
+TcpExtTCPLossProbeRecovery      4                  0.0
+```
+
+**지연 100ms + 손실 5%**, `Bench 200 keep`(concept 5-4의 300ms 기다림). 칸이 100ms(평소) · 400ms(TLP) · 700ms(그 뒤 RTO)에 섰다. TLP 기다림 = min(2 × 100 + 200, `rto` 약 300) = 300ms다.
+
+```text
+200번 keep  p50 101.4ms  p90 103.1ms  p99 410.4ms  최대 413.3ms  1초 넘음 0
+      타임아웃 0
+  50ms 넘은 요청(100ms 단위): 100ms×191 400ms×9
+#kernel
+TcpRetransSegs                  9                  0.0
+TcpExtTCPLossProbes             9                  0.0
+TcpExtTCPLossProbeRecovery      9                  0.0
+```
+
+```text
+200번 keep  p50 101.3ms  p90 102.8ms  p99 411.2ms  최대 710.4ms  1초 넘음 0
+      타임아웃 0
+  50ms 넘은 요청(100ms 단위): 100ms×193 400ms×6 700ms×1
+#kernel
+TcpRetransSegs                  8                  0.0
+TcpExtTCPTimeouts               1                  0.0
+TcpExtTCPLossProbes             7                  0.0
+TcpExtTCPLossProbeRecovery      6                  0.0
+```
+
+```text
+200번 keep  p50 101.7ms  p90 103.0ms  p99 410.8ms  최대 711.6ms  1초 넘음 0
+      타임아웃 0
+  50ms 넘은 요청(100ms 단위): 100ms×187 400ms×12 700ms×1
+#kernel
+TcpRetransSegs                  14                 0.0
+TcpExtTCPTimeouts               2                  0.0
+TcpExtTCPLossProbes             12                 0.0
+TcpExtTCPLossProbeRecovery      10                 0.0
+```
+
+Linux가 TLP 기다림을 정하는 곳은 `net/ipv4/tcp_output.c`의 `tcp_schedule_loss_probe()`다. 주석 "Probe timeout is 2*rtt"와 함께, 보낸 패킷이 하나면 `tcp_rto_min_us`(200ms)를 더하고, RTO까지 남은 시간과 견줘 짧은 쪽을 쓴다.
+
+**손실 20%** (처음 쟀던 카운터).
 
 ```bash
 bash docs/notes/packets/lab/pkt.sh netem 'loss 20%'
@@ -1184,6 +1479,8 @@ docker exec pkt-lab-cli bash /lab/cap.sh 'port 18410' java Bench.java 30 keep
 
 1회차는 `200ms×4`, 2회차는 `200ms×6 600ms×1`이었다. 2회차의 842.837ms 줄은 응답이 세 번 버려진 뒤(약 612ms) 도착한 것이다.
 
+227.442ms 서버 줄의 SACK `{334:371}`은 ack 371 **앞쪽**이다. "이 구간을 두 번 받았다"는 뜻이다(D-SACK, RFC 2883). 클라이언트가 다시 보낸 요청이 서버에 두 번 닿았다는 표시다.
+
 ## ⑪ 큰 응답과 SACK
 
 손실 5%에서 64KB 응답 6번(데우기 포함). 세 번 떴다.
@@ -1200,7 +1497,9 @@ docker exec pkt-lab-cli bash /lab/cap.sh 'port 18410' \
 3회차  패킷 41개  SACK 줄 0   p50 0.9ms  최대 1.1ms
 ```
 
-64KB에 패킷 수가 적은 것은 이 가상 장치가 큰 덩어리를 한 줄로 넘기기 때문이다(한 줄 길이가 1,448바이트를 넘는다). 1회차 앞부분 — 첫 SYN-ACK가 버려져 SYN이 1,064ms에 다시 갔다.
+64KB에 패킷 수가 적은 것은 이 가상 장치가 큰 덩어리를 한 줄로 넘기기 때문이다(한 줄 길이가 1,448바이트를 넘는다). 중간 하나가 빠지면 받는 쪽이 SACK으로 "그 뒤는 받았다"를 알리고, 보낸 쪽은 기다리지 않고 빠진 것만 곧바로 다시 보낸다. 계단은 **끝 쪽**이 버려질 때 생긴다. 작은 응답은 패킷 하나가 곧 끝이다.
+
+1회차 앞부분 — 첫 SYN-ACK가 버려져 SYN이 1,064ms에 다시 갔다. 응답의 처음 세 줄은 `[.]`인데 데이터 1,448바이트씩이 실렸고, 넷째부터 `[P.]`다. `P`는 데이터가 있다는 뜻이 아니라 보낸 쪽이 한 번에 쓴 덩어리의 끝이다. 데이터는 길이 칸으로 본다.
 
 ```text
 5번 keep  p50 1.7ms  p90 2.7ms  p99 2.7ms  최대 2.7ms  1초 넘음 0  타임아웃 0
@@ -1332,6 +1631,26 @@ docker exec pkt-lab-cli bash -c 'cd /lab && java Bench.java 300 keep'
 ```
 
 
+**손실 20% · 1,500번을 세 번 더** (계단 줄을 넣은 판)
+
+```text
+1500번 keep  p50 0.2ms  p90 207.7ms  p99 617.0ms  최대 1015.9ms  1초 넘음 6
+      타임아웃 5
+  50ms 넘은 요청(100ms 단위): 200ms×241 400ms×41 600ms×9 800ms×7 1000ms×6
+```
+
+```text
+1500번 keep  p50 0.2ms  p90 207.7ms  p99 416.9ms  최대 1003.7ms  1초 넘음 2
+      타임아웃 2
+  50ms 넘은 요청(100ms 단위): 200ms×221 400ms×48 600ms×3 800ms×8 1000ms×2
+```
+
+```text
+1500번 keep  p50 0.2ms  p90 207.7ms  p99 616.0ms  최대 1005.3ms  1초 넘음 5
+      타임아웃 5
+  50ms 넘은 요청(100ms 단위): 200ms×235 400ms×42 600ms×4 800ms×7 1000ms×5
+```
+
 ## ⑬ 손실 5%의 새 연결
 
 ```bash
@@ -1365,6 +1684,30 @@ docker exec pkt-lab-cli bash -c \
 300번 keep  p50 0.2ms  p90 0.7ms  p99 208.7ms  최대 210.5ms  1초 넘음 0
       타임아웃 0
   50ms 넘은 요청(100ms 단위): 200ms×18
+```
+
+**`new`만 세 번 더** (계단 줄을 넣은 판. 1초 넘은 것은 모두 1,000 ~ 1,400ms 칸이다)
+
+```bash
+docker exec pkt-lab-cli bash -c 'cd /lab && java Bench.java 300 new'
+```
+
+```text
+300번 new  p50 1.1ms  p90 2.3ms  p99 1063.6ms  최대 1421.2ms  1초 넘음 18
+      타임아웃 0
+  50ms 넘은 요청(100ms 단위): 200ms×1 1000ms×9 1100ms×7 1300ms×1 1400ms×1
+```
+
+```text
+300번 new  p50 1.0ms  p90 3.1ms  p99 1056.1ms  최대 1217.0ms  1초 넘음 22
+      타임아웃 0
+  50ms 넘은 요청(100ms 단위): 1000ms×18 1100ms×3 1200ms×1
+```
+
+```text
+300번 new  p50 0.7ms  p90 1.5ms  p99 1021.2ms  최대 1052.4ms  1초 넘음 6
+      타임아웃 0
+  50ms 넘은 요청(100ms 단위): 1000ms×5 1100ms×1
 ```
 
 ## ⑭ 권한
@@ -1430,6 +1773,53 @@ Host: pkt-lab-
 
 `test-token`이 찍힌 회차: `-s 0` 세 번 모두, `-s 96` 세 번 모두 없음.
 
+## ⑯ curl -w로 구간 나누기
+
+패킷 없이 구간을 가른다. 그대로 세 번, `delay 100ms`를 걸고 세 번, 이것을 세 회차. 값은 초다. `time_namelookup`(dns)은 이름 풀이, `time_connect`는 TCP 맺기 끝, `time_starttransfer`(ttfb)는 응답 첫 바이트, `time_total`은 끝이다(모두 시작부터 누적).
+
+```bash
+docker exec pkt-lab-cli bash -c \
+  'W="dns %{time_namelookup}  connect %{time_connect}"
+  W="$W  ttfb %{time_starttransfer}  total %{time_total}\n"
+  curl -s -o /dev/null -w "$W" http://pkt-lab-srv:18410/'
+bash docs/notes/packets/lab/pkt.sh netem 'delay 100ms'
+```
+
+```text
+# 그대로
+dns 0.000573  connect 0.000668  ttfb 0.008578  total 0.008603
+dns 0.000654  connect 0.000764  ttfb 0.001558  total 0.001580
+dns 0.000495  connect 0.000603  ttfb 0.001304  total 0.001328
+# delay 100ms
+dns 0.000559  connect 0.101037  ttfb 0.202133  total 0.202166
+dns 0.000475  connect 0.101082  ttfb 0.202245  total 0.202275
+dns 0.001931  connect 0.102909  ttfb 0.203868  total 0.203934
+```
+
+```text
+# 그대로
+dns 0.000541  connect 0.000648  ttfb 0.001270  total 0.001334
+dns 0.000521  connect 0.000662  ttfb 0.001311  total 0.001330
+dns 0.000528  connect 0.000822  ttfb 0.001542  total 0.001565
+# delay 100ms
+dns 0.000661  connect 0.103248  ttfb 0.205401  total 0.205461
+dns 0.000496  connect 0.103488  ttfb 0.205258  total 0.205315
+dns 0.000406  connect 0.103007  ttfb 0.205528  total 0.205571
+```
+
+```text
+# 그대로
+dns 0.000720  connect 0.000823  ttfb 0.001556  total 0.001581
+dns 0.000588  connect 0.000686  ttfb 0.001491  total 0.001514
+dns 0.000560  connect 0.000758  ttfb 0.001574  total 0.001622
+# delay 100ms
+dns 0.000528  connect 0.101334  ttfb 0.202459  total 0.202487
+dns 0.000667  connect 0.103336  ttfb 0.203909  total 0.203963
+dns 0.000614  connect 0.103577  ttfb 0.205467  total 0.205524
+```
+
+그대로일 때 1회차 첫 줄의 ttfb 8.6ms는 처음 한 번의 데우기로 본다(나머지 여덟은 1.3 ~ 1.6ms). 지연을 걸면 connect가 약 100ms, ttfb가 거기서 약 100ms 더 늘었다.
+
 ## 다시 돌려 대조
 
 노트를 다 쓴 뒤 위 ① ~ ⑮를 처음부터 한 번씩 다시 돌렸다(같은 날, `pkt.sh down` → `up`부터). concept의 범위는 이 회차까지 넣은 것이다.
@@ -1437,7 +1827,7 @@ Host: pkt-lab-
 | 실험 | 위 회차들 | 다시 돌림 |
 | --- | --- | --- |
 | ① 패킷 수 `ok` · `keep` | 10 · 12 | 10 · 12 |
-| ③ 플래그 순서 · 자바가 본 것 | 장면마다 같음 | 같음(`reset`은 `[F.]` → `[R.]`, `read() = -1`) |
+| ③ 플래그 순서 · 자바가 본 것 | 장면마다 같음 | 같음(지금의 `unread`는 `[F.]` → `[R.]`, `read() = -1`) |
 | ④ `ctimeout` SYN 시각 | 0 · 1.05 ~ 1.06 · 2.07 ~ 2.08초 | 0 · **1.02 · 2.04초**, 3.04초에 포기 |
 | ④ `cnotimeout` 포기 | 133.0 · 136.2 · 136.5초 | **132.5 · 132.9 · 133.4초**, SYN 11개 |
 | ④ eth0 전체 `loss 100%` | SYN 없음, 3.1초 | **SYN 7개, 14.3초** (아래) |
@@ -1599,6 +1989,25 @@ TcpExtTCPLossProbeRecovery      55                 0.0
       타임아웃 0
   50ms 넘은 요청(100ms 단위): 100ms×245 400ms×45 700ms×7 1000ms×1
       1100ms×1 1300ms×1
+```
+
+**할 수 있다 확인**(검토 반영 뒤, 1회). concept 7절의 확인 명령 넷을 차례로 돌렸다. 차례대로 `ok`의 패킷 수, `stale`의 `[R]` 원본 줄, 4-2의 클라이언트 · 서버 칸, 5-3의 명령을 `loss 5%`로 돌린 것이다. 200ms 칸 30개 · 400ms 칸 2개가 TLP 32 · RTO 2와 맞는다. 서버 `rtt` 0.055ms는 concept 4-2의 범위에 넣었다.
+
+```text
+10
+ 00:00:03.013961 IP 192.168.156.2.18414 > 192.168.156.3.39478: Flags [R], seq
+      767969973, win 0, length 0
+rto:201 rtt:0.274/0.087 cwnd:10 bytes_acked:630 minrtt:0.046 
+rto:201 rtt:0.055/0.019 cwnd:10 bytes_acked:792 minrtt:0.008 
+500번 keep  p50 0.2ms  p90 0.5ms  p99 207.7ms  최대 415.1ms  1초 넘음 0
+      타임아웃 0
+  50ms 넘은 요청(100ms 단위): 200ms×30 400ms×2
+#kernel
+TcpRetransSegs                  34                 0.0
+TcpExtTCPTimeouts               2                  0.0
+TcpExtTCPLossProbes             32                 0.0
+pkt-lab-srv: qdisc noqueue 0: root refcnt 2 
+pkt-lab-cli: qdisc noqueue 0: root refcnt 2 
 ```
 
 
