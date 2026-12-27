@@ -136,7 +136,7 @@
 관문은 순서가 있다. 누구인지 모르면 권한을 물을 수 없다. 두 가지는 따로 기억한다.
 
 - **관문 ④ 입력 검증은 SQL 주입을 막지 못한다.** 검증은 형식 · 범위를 거를 뿐이다. 이름 칸에 따옴표가 든 값은 형식상 멀쩡할 수 있다. 주입은 SQL을 만드는 자리(관문 ⑤)에서 자리표시자가 막는다(2절). 검증과 자리표시자는 **다른 겹**이다(1-5의 심층 방어).
-- **"이 주문이 네 것이냐"는 입구의 필터에서 물을 수 없다.** 주문을 꺼내 봐야 주인을 안다. 그래서 관문 ⑤ 안, 서비스 코드에서 묻는다. 남의 것에는 403 대신 404를 주는 곳도 많다. 그 id가 있는지조차 알려 주지 않으려는 것이다.
+- **"이 주문이 네 것이냐"는 입구의 필터에서 물을 수 없다.** 주문을 꺼내 봐야 주인을 안다. 그래서 관문 ⑤ 안, 서비스 코드에서 묻는다. 남의 것에는 403 대신 404를 주는 곳도 많다. 그 id가 있는지조차 알려 주지 않으려는 것이다([RFC 9110 15.5.4절](https://www.rfc-editor.org/rfc/rfc9110#section-15.5.4)이 허용하는 방식이다).
 
 ### 1-4. 만드는 과정의 단계
 
@@ -153,8 +153,8 @@
 
 ### 1-5. 원칙 둘
 
-- **심층 방어**: 한 겹이 뚫려도 다음 겹이 막게 여러 겹을 둔다. 2절의 주입을 자리표시자로 막고, 그래도 앱의 DB 계정에는 `DROP` 권한을 주지 않는다. 3절의 해시는 DB가 이미 털린 뒤를 위한 겹이다.
-- **최소 권한**: 사람 · 프로그램 · 계정에 필요한 만큼만 준다. 조회만 하는 배치는 읽기 전용 계정으로, 운영 DB 쓰기 권한은 꼭 필요한 사람만. 뚫렸을 때 피해의 크기를 정하는 것이 이 원칙이다.
+- **심층 방어**([NIST 용어집 defense-in-depth](https://csrc.nist.gov/glossary/term/defense_in_depth)): 한 겹이 뚫려도 다음 겹이 막게 여러 겹을 둔다. 2절의 주입을 자리표시자로 막고, 그래도 앱의 DB 계정에는 `DROP` 권한을 주지 않는다. 3절의 해시는 DB가 이미 털린 뒤를 위한 겹이다.
+- **최소 권한**([NIST 용어집 least privilege](https://csrc.nist.gov/glossary/term/least_privilege)): 사람 · 프로그램 · 계정에 필요한 만큼만 준다. 조회만 하는 배치는 읽기 전용 계정으로, 운영 DB 쓰기 권한은 꼭 필요한 사람만. 뚫렸을 때 피해의 크기를 정하는 것이 이 원칙이다.
 
 ---
 
@@ -199,7 +199,7 @@ p.setString(2, pw);
 | `' OR '1'='1` | `' OR '1'='1` |
 | `alice' --`   | `x`           |
 
-(`--`는 SQL에서 줄 끝까지 주석이다.)
+(`--`는 줄 끝까지 주석이다 — [H2 문법 "Comment"](https://h2database.com/html/grammar.html#comment). MySQL은 `--` 뒤에 공백이 있어야 주석이라 `alice' -- `처럼 끝에 공백을 두거나 `#`을 쓴다 — [MySQL 8.4 Comments](https://dev.mysql.com/doc/refman/8.4/en/comments.html))
 
 **예측**: 네 입력에 대해 (1)과 (2)는 각각 몇 명을 돌려줄까? 셋째 · 넷째 입력이 특히 궁금하다. (1)에서 셋째는 0명 · 1명 · 3명 중 어느 것일까?
 
@@ -235,11 +235,11 @@ name=alice' -- | pw=x → []
 </details>
 
 - **평범한 입력에서는 둘이 똑같다.** 정상 · 틀린 비밀번호 테스트만 하면 (1)의 문제가 안 보인다. 1-2의 ⑤ "공격 입력을 넣어 봤나"가 여기서 갈린다.
-- **셋째 입력은 세 명 전부.** 만들어진 SQL을 보면 입력의 `'`가 문자열을 닫고 `OR '1'='1'`이 조건이 됐다. `AND`가 `OR`보다 먼저 묶이므로 `name = '' OR ('1'='1' AND pw = '') OR '1'='1'`이고, 마지막 `'1'='1'`이 늘 참이다. 로그인 코드가 "1명 이상이면 첫 사람으로 로그인"이라면 alice로 들어간다.
+- **셋째 입력은 세 명 전부.** 만들어진 SQL을 보면 입력의 `'`가 문자열을 닫고 `OR '1'='1'`이 조건이 됐다. `AND`가 `OR`보다 먼저 묶이므로([MySQL 8.4 연산자 우선순위](https://dev.mysql.com/doc/refman/8.4/en/operator-precedence.html)) `name = '' OR ('1'='1' AND pw = '') OR '1'='1'`이고, 마지막 `'1'='1'`이 늘 참이다. 로그인 코드가 "1명 이상이면 첫 사람으로 로그인"이라면 alice로 들어간다.
 - **넷째 입력은 비밀번호 없이 alice.** `--`가 뒤의 비밀번호 조건을 주석으로 지웠다. 이름 하나만 알면 된다.
-- **(2)는 넷 다 문자 그대로 비교했다.** `?` 자리에 들어간 값은 SQL의 모양을 바꾸지 못하고 값 하나로만 쓰인다. 이름이 정말로 `' OR '1'='1`인 사람을 찾았고, 없으니 0명이다. 어떻게 값으로 만드는지는 드라이버마다 다르다. H2는 값을 따로 받고, MySQL 드라이버는 기본 설정에서 값을 문자열 리터럴 하나로 감싸 끼워 한 문장으로 보낸다([MyBatis 노트 2절](../mybatis/concept.md#2-와---서버는-무엇을-받나)). 어느 쪽이든 따옴표 처리(이스케이프)를 내가 손으로 하지 않고 드라이버 · DB가 맡으니 빠뜨릴 일이 없다.
+- **(2)는 넷 다 문자 그대로 비교했다.** `?` 자리에 들어간 값은 SQL의 모양을 바꾸지 못하고 값 하나로만 쓰인다. 이름이 정말로 `' OR '1'='1`인 사람을 찾았고, 없으니 0명이다. 어떻게 값으로 만드는지는 드라이버마다 다르다. H2는 값을 따로 받고, MySQL 드라이버는 기본 설정([Connector/J `useServerPrepStmts`](https://dev.mysql.com/doc/connector-j/en/connector-j-connp-props-prepared-statements.html) 기본값 `false`)에서 값을 문자열 리터럴 하나로 감싸 끼워 한 문장으로 보낸다([MyBatis 노트 2절](../mybatis/concept.md#2-와---서버는-무엇을-받나)). 어느 쪽이든 따옴표 처리(이스케이프)를 내가 손으로 하지 않고 드라이버 · DB가 맡으니 빠뜨릴 일이 없다.
 
-JPA의 `@Query`와 Spring Data 메서드 이름 쿼리, MyBatis의 `#{}`는 모두 (2)로 간다. **(1)이 생기는 곳은 문자열을 직접 만드는 곳이다.** JPQL을 `+`로 잇거나, MyBatis에서 `${}`를 쓰거나, `JdbcTemplate`에 이어 붙인 SQL을 넘길 때. MyBatis의 `#{}` · `${}`가 서버에 무엇을 보내는지는 [MyBatis 노트 2절](../mybatis/concept.md#2-와---서버는-무엇을-받나)이 MySQL 일반 로그로 보여 준다. 실무에서 `${}`가 가장 많이 끼어드는 곳은 검색의 `LIKE '%${q}%'`와 `IN (${ids})`다. 둘 다 `#{}`로 쓰는 법이 그 노트 [2-1절](../mybatis/concept.md#2-1-like도-로-쓸-수-있다) · [2-4절](../mybatis/concept.md#2-4-in-목록--쉼표-문자열-하나를-넘기면)에 있다.
+JPA의 `@Query`와 Spring Data 메서드 이름 쿼리, MyBatis의 `#{}`는 모두 (2)로 간다. **(1)이 생기는 곳은 문자열을 직접 만드는 곳이다.** JPQL을 `+`로 잇거나, MyBatis에서 `${}`를 쓰거나([MyBatis 문서 "String Substitution"](https://mybatis.org/mybatis-3/sqlmap-xml.html)), `JdbcTemplate`에 이어 붙인 SQL을 넘길 때. MyBatis의 `#{}` · `${}`가 서버에 무엇을 보내는지는 [MyBatis 노트 2절](../mybatis/concept.md#2-와---서버는-무엇을-받나)이 MySQL 일반 로그로 보여 준다. 실무에서 `${}`가 가장 많이 끼어드는 곳은 검색의 `LIKE '%${q}%'`와 `IN (${ids})`다. 둘 다 `#{}`로 쓰는 법이 그 노트 [2-1절](../mybatis/concept.md#2-1-like도-로-쓸-수-있다) · [2-4절](../mybatis/concept.md#2-4-in-목록--쉼표-문자열-하나를-넘기면)에 있다.
 
 ### 2-1. `?`로 못 넣는 곳 — 정렬 칸은 허용 목록으로
 
@@ -308,7 +308,7 @@ WARN  로그인 실패 user=mallory\nINFO  로그인 성공 user=admin
 
 로그를 보는 사람에게는 admin이 로그인에 성공한 것처럼 보인다. 1-2의 ⑥ "그 기록은 믿을 만한가"가 깨졌다. 사고 뒤 로그로 원인을 찾으려 할 때 가짜 줄이 섞여 있으면 추적이 흔들린다.
 
-막는 법은 둘이다. 로그에 넣기 전에 `\r` · `\n`을 보이는 글자로 바꾸거나(위 둘째 줄), 로그를 JSON 형식으로 내서 값 안의 줄바꿈이 `\n`으로 이스케이프되게 한다. 로그를 JSON으로 내는 법은 [관측 비용 노트](../observability/concept.md)와 Spring Boot의 구조화 로깅 문서에 있다.
+막는 법은 둘이다([OWASP Logging Cheat Sheet "Log Injection"](https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html#log-injection)). 로그에 넣기 전에 `\r` · `\n`을 보이는 글자로 바꾸거나(위 둘째 줄), 로그를 JSON 형식으로 내서 값 안의 줄바꿈이 `\n`으로 이스케이프되게 한다. 로그를 JSON으로 내는 법은 [관측 비용 노트](../observability/concept.md)와 [Spring Boot 3.5 "Structured Logging"](https://docs.spring.io/spring-boot/3.5/reference/features/logging.html#features.logging.structured)에 있다.
 
 ---
 
@@ -338,16 +338,16 @@ AES 다른 열쇠로 복호화 → AEADBadTagException
 SHA-256 → 3a7bd3e2360a3d29eea436fc… → 되돌리는 함수가 없다
 ```
 
-`YXBwbGU=`처럼 읽을 수 없어 보이는 값이 Base64면 누구나 한 줄로 되돌린다. "비밀번호를 Base64로 바꿔 저장했다", "토큰을 Base64로 감췄다"는 보안이 아니다. JWT 토큰의 본문도 Base64url이라 누구나 읽는다. 서명은 위조를 막을 뿐 내용을 가리지 않으니, 개인정보를 JWT에 넣지 않는다.
+`YXBwbGU=`처럼 읽을 수 없어 보이는 값이 Base64면 누구나 한 줄로 되돌린다([RFC 4648 4절](https://www.rfc-editor.org/rfc/rfc4648#section-4), 열쇠가 없는 변환이다). "비밀번호를 Base64로 바꿔 저장했다", "토큰을 Base64로 감췄다"는 보안이 아니다. 흔히 쓰는 서명만 한 JWT(JWS)의 본문도 Base64url이라 누구나 읽는다([RFC 7519 3절](https://www.rfc-editor.org/rfc/rfc7519#section-3)). 서명은 위조를 막을 뿐 내용을 가리지 않으니, 개인정보를 JWT에 넣지 않는다.
 
-`AEADBadTagException`은 "열쇠가 틀려 복호화가 거절됐다"는 뜻이다. 열쇠 없이는 원문을 못 얻는다. (AES 줄의 암호문은 돌릴 때마다 다르다. 실험이 열쇠와 IV — 암호화할 때마다 새로 섞는 무작위 시작값 — 를 매번 새로 만들어서다.)
+`AEADBadTagException`은 복호화할 때 인증 태그를 검증하지 못했다는 예외다([JDK 21 API](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/javax/crypto/AEADBadTagException.html)). 여기서는 열쇠가 틀려 복호화가 거절됐다. 열쇠 없이는 원문을 못 얻는다. (AES 줄의 암호문은 돌릴 때마다 다르다. 실험이 열쇠와 IV — 암호화할 때마다 새로 섞는 무작위 시작값 — 를 매번 새로 만들어서다.)
 
 그런데 해시도 그냥 쓰면 안 된다.
 
 **예측**:
 
 1. alice와 bob이 둘 다 비밀번호 `apple`을 쓴다. SHA-256 해시값은 같을까, 다를까?
-2. SHA-256 한 번은 이 맥에서 1µs쯤 걸린다. 비밀번호 전용 느린 해시 PBKDF2를 60만 번 반복(OWASP가 PBKDF2-HMAC-SHA256에 권하는 값)으로 돌리면 한 번에 얼마나 걸릴까? ① 1ms 안팎 ② 50ms 안팎 ③ 0.5초 안팎
+2. SHA-256 한 번은 이 맥에서 1µs쯤 걸린다. 비밀번호 전용 느린 해시 PBKDF2를 60만 번 반복([OWASP가 PBKDF2-HMAC-SHA256에 권하는 값](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html#pbkdf2))으로 돌리면 한 번에 얼마나 걸릴까? ① 1ms 안팎 ② 50ms 안팎 ③ 0.5초 안팎
 
 ```bash
 ./gradlew -q runMain -Pmain=com.example.demo.notes.basics.SecurityDemo -Pargs=3
@@ -385,7 +385,7 @@ PBKDF2 x600,000       521.8ms            1
 
 더 큰 문제는 (3)이다. 해시를 되돌리는 함수는 없지만, **맞혀 볼 수는 있다.** 흔한 비밀번호 목록(사전)을 하나씩 해시해서 털린 값과 같은지 본다. 실험은 후보 여섯 개 중 다섯 번째에서 찾았다. 실제 사전은 유출 사고에서 모인 수억 개짜리이고, 흔한 비밀번호의 SHA-256 값을 미리 계산해 둔 표도 돌아다닌다.
 
-**솔트**(salt)는 사용자마다 다른 무작위 값이다. 비밀번호 앞에 붙여 해시하고, 해시값 옆에 그대로 저장한다(비밀이 아니다). (2)처럼 같은 `apple`이 서로 다른 값이 된다. 미리 계산한 표가 쓸모없어지고, 공격자는 사용자마다 따로 맞혀 봐야 한다.
+**솔트**(salt)는 사용자마다 다른 무작위 값이다. 비밀번호 앞에 붙여 해시하고, 해시값 옆에 그대로 저장한다(비밀이 아니다). (2)처럼 같은 `apple`이 서로 다른 값이 된다. 미리 계산한 표가 쓸모없어지고([OWASP "Salting"](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html#salting)), 공격자는 사용자마다 따로 맞혀 봐야 한다.
 
 **2. ③, 0.5초 남짓.** 솔트가 있어도 SHA-256은 너무 빠르다. 이 맥의 코어 하나로 1초에 수십만 ~ 100만 번 남짓 맞혀 본다(매번 해시 객체를 만드는 시간까지 넣은 값이라, 해시만 재면 더 빠르다). 비밀번호 전용 해시(PBKDF2 · bcrypt · Argon2)는 **반복 횟수로 일부러 느리게** 만든다. 반복이 10배면 시간도 대략 10배다(1만 → 10만 → 60만 번이 10ms → 93ms → 0.5초대).
 
@@ -400,10 +400,10 @@ PBKDF2 x600,000       521.8ms            1
 
 **무엇을 고르나.** 실험이 PBKDF2인 것은 JDK에 내장돼 있어서다. 새로 고른다면 권고 순서는 Argon2id → scrypt → bcrypt → PBKDF2이고, PBKDF2는 FIPS 인증 같은 규정이 요구할 때 쓴다(출처: [OWASP Password Storage Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html)). 60만 번은 PBKDF2-HMAC-SHA256을 **쓴다면**의 값이다.
 
-**실제 Spring 앱에서는 직접 만들지 않는다.** `PasswordEncoder`가 솔트 생성 · 저장 형식 · 비교를 다 한다(`PasswordEncoderFactories.createDelegatingPasswordEncoder()`가 만드는 기본 위임 인코더는 bcrypt다). 두 가지를 같이 기억한다.
+**실제 Spring 앱에서는 직접 만들지 않는다.** `PasswordEncoder`가 솔트 생성 · 저장 형식 · 비교를 다 한다(`PasswordEncoderFactories.createDelegatingPasswordEncoder()`가 만드는 기본 위임 인코더는 bcrypt로 인코딩한다. [Spring Security 6.5 `PasswordEncoderFactories`](https://docs.spring.io/spring-security/reference/6.5/api/java/org/springframework/security/crypto/factory/PasswordEncoderFactories.html)). 두 가지를 같이 기억한다.
 
-- bcrypt 결과 문자열(`$2a$10$` + 솔트 + 해시)에는 **솔트가 안에 들어 있다.** 위에서 "솔트는 옆에 저장한다"고 했지만, bcrypt를 쓰면 솔트 칸을 따로 만들지 않는다.
-- 비교는 `encode()`로 다시 만들어 `equals`하지 않고 `matches(입력, 저장값)`로 한다. 솔트가 매번 새로 생기니 `encode()`는 부를 때마다 다른 문자열을 낸다.
+- bcrypt 결과 문자열(`$2a$10$` + 솔트 + 해시)에는 **솔트가 안에 들어 있다**([OpenBSD crypt(3)](https://man.openbsd.org/crypt.3): 비용 뒤에 솔트와 해시를 이어 붙인다). 위에서 "솔트는 옆에 저장한다"고 했지만, bcrypt를 쓰면 솔트 칸을 따로 만들지 않는다.
+- 비교는 `encode()`로 다시 만들어 `equals`하지 않고 `matches(입력, 저장값)`로 한다([Spring Security 6.5 "Password Storage"](https://docs.spring.io/spring-security/reference/6.5/features/authentication/password-storage.html)). 솔트가 매번 새로 생기니 `encode()`는 부를 때마다 다른 문자열을 낸다.
 
 bcrypt의 비용 숫자와 그것이 API 처리량의 천장이 되는 장면은 [Security 노트 7절](../security-chain/concept.md#7-비밀번호-해시는-일부러-느리다)에 실측이 있다. 이 절에서 가져갈 것은 "왜 그렇게 생겼나"다. 솔트는 같은 비밀번호를 가리고, 느림은 맞혀 보기를 비싸게 한다.
 
@@ -444,7 +444,7 @@ java.lang.IllegalArgumentException: PIN 형식이 아님: 4321-secret
 
 </details>
 
-**③ 전부.** record는 `toString`을 자동으로 만들고, 거기에 모든 필드를 넣는다. Lombok의 `@Data` · `@ToString`도 같다. "객체를 통째로 찍는" 디버그 로그 한 줄이 비밀번호 로그가 된다.
+**③ 전부.** record는 `toString`을 자동으로 만들고, 거기에 모든 필드를 넣는다([JDK 21 `Record.toString`](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Record.html#toString())). Lombok의 `@Data` · `@ToString`도 같다([Lombok `@ToString`](https://projectlombok.org/features/ToString), [`@Data`](https://projectlombok.org/features/Data)). "객체를 통째로 찍는" 디버그 로그 한 줄이 비밀번호 로그가 된다.
 
 고치는 법은 둘이다.
 
@@ -455,9 +455,9 @@ java.lang.IllegalArgumentException: PIN 형식이 아님: 4321-secret
 
 `toString`과 예외 메시지보다 실제로 더 많이 새는 곳은 **디버그용으로 켠 로그**다. 개발 중에 켜기 쉽고, 운영에 그대로 따라간다. (실측 없음. 정리 목록이다.)
 
-- **HTTP 클라이언트 전체 로깅**(Feign `Logger.Level.FULL` · `HEADERS`, 헤더를 찍는 `RestTemplate` 인터셉터): `Authorization` 헤더의 토큰과 본문이 찍힌다. 운영에서는 끄고, 헤더를 찍어야 하면 `Authorization`은 가린다.
-- **요청 본문 로깅 필터**(`CommonsRequestLoggingFilter`의 `includePayload`): 로그인 요청의 비밀번호가 찍힌다. 경로 · 상태 코드 · 시간만 남긴다.
-- **SQL 바인드 값 로그**(Hibernate 6 `logging.level.org.hibernate.orm.jdbc.bind=trace`): `?`에 들어간 값, 곧 비밀번호 해시 · 전화번호가 찍힌다. 운영에서는 끈다.
+- **HTTP 클라이언트 전체 로깅**([Feign `Logger.Level.FULL` · `HEADERS`](https://docs.spring.io/spring-cloud-openfeign/reference/spring-cloud-openfeign.html#feign-logging), 헤더를 찍는 `RestTemplate` 인터셉터): `Authorization` 헤더의 토큰과 본문이 찍힌다. 운영에서는 끄고, 헤더를 찍어야 하면 `Authorization`은 가린다.
+- **요청 본문 로깅 필터**(`CommonsRequestLoggingFilter`의 [`includePayload`](https://docs.spring.io/spring-framework/docs/6.2.x/javadoc-api/org/springframework/web/filter/AbstractRequestLoggingFilter.html)): 로그인 요청의 비밀번호가 찍힌다. 경로 · 상태 코드 · 시간만 남긴다.
+- **SQL 바인드 값 로그**(Hibernate 6 `logging.level.org.hibernate.orm.jdbc.bind=trace`, [Hibernate 6.6 `JdbcBindingLogging`](https://github.com/hibernate/hibernate-orm/blob/6.6.53/hibernate-core/src/main/java/org/hibernate/type/descriptor/JdbcBindingLogging.java)): `?`에 들어간 값, 곧 비밀번호 해시 · 전화번호가 찍힌다. 운영에서는 끈다.
 - **개인정보를 그대로 찍는 업무 로그**: 전화번호 · 이메일 · 주소. id로 대신하거나 `010-****-1234`처럼 가린다.
 
 ### 4-1. 깃에 커밋한 비밀번호 — 지워도 남는다
@@ -492,13 +492,13 @@ spring.datasource.url=jdbc:mysql://db:3306/shop
 spring.datasource.password=hunter2
 ```
 
-지금 파일에는 없지만 **히스토리에는 그대로 있다.** `git log -S`(그 글자가 나오는 횟수가 바뀐 커밋, 곧 생기거나 없어진 커밋 찾기)가 두 커밋을 바로 짚고, `git show`가 옛 파일을 통째로 보여 준다. `git log -p`는 최신 커밋부터 보여 줘서 지운 줄(`-`)이 먼저 나왔다. 저장소를 클론한 모든 사람, 포크, CI 캐시가 이 히스토리를 갖고 있다. 공개 저장소라면 올린 순간 자동 수집기가 긁어 간다고 보는 게 맞다.
+지금 파일에는 없지만 **히스토리에는 그대로 있다.** `git log -S`(그 글자가 나오는 횟수가 바뀐 커밋, 곧 생기거나 없어진 커밋 찾기. [git-log 문서](https://git-scm.com/docs/git-log#Documentation/git-log.txt--Sstring))가 두 커밋을 바로 짚고, `git show`가 옛 파일을 통째로 보여 준다. `git log -p`는 최신 커밋부터 보여 줘서 지운 줄(`-`)이 먼저 나왔다. 저장소를 클론한 모든 사람, 포크, CI 캐시가 이 히스토리를 갖고 있다. 공개 저장소라면 올린 순간 자동 수집기가 긁어 간다고 보는 게 맞다.
 
 그래서 순서가 정해져 있다.
 
-1. **먼저 비밀번호를 바꾼다**(비밀값 교체). 히스토리를 지우는 것보다 이것이 먼저다. 이미 복사된 것은 지울 수 없다.
+1. **먼저 비밀번호를 바꾼다**(비밀값 교체). 히스토리를 지우는 것보다 이것이 먼저다([GitHub 문서 "Removing sensitive data from a repository"](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository)). 이미 복사된 것은 지울 수 없다.
 2. 그다음 필요하면 히스토리에서 지운다(`git filter-repo` 등, 모두가 다시 클론해야 하는 큰 작업이다).
-3. 처음부터 비밀값은 코드 밖에 둔다. 위처럼 `${DB_PASSWORD}`라고 쓰면 Spring이 실행할 때 환경 변수에서 채운다. 운영에서는 쿠버네티스 Secret이나 비밀값 관리 서비스가 그 환경 변수를 넣어 준다.
+3. 처음부터 비밀값은 코드 밖에 둔다. 위처럼 `${DB_PASSWORD}`라고 쓰면 Spring이 실행할 때 환경 변수에서 채운다([Spring Boot 3.5 "Property Placeholders"](https://docs.spring.io/spring-boot/3.5/reference/features/external-config.html#features.external-config.files.property-placeholders)). 운영에서는 [쿠버네티스 Secret](https://kubernetes.io/docs/concepts/configuration/secret/)이나 비밀값 관리 서비스가 그 환경 변수를 넣어 준다.
 
 로컬용 값은 `.env` · `application-local.yml` 같은 파일에 두고 `.gitignore`에 넣는다. 다만 **처음 만들 때** 넣어야 한다. 이미 커밋한 `.env`를 나중에 `.gitignore`에 넣고 비밀번호를 바꿔 봤다.
 
@@ -517,11 +517,11 @@ $ git ls-files
 .gitignore
 ```
 
-`.gitignore`는 아직 추적하지 않는 파일에만 듣는다. 이미 추적 중인 `.env`는 계속 ` M`으로 잡혔고, 습관대로 `git add -A`로 커밋하자 **새 비밀번호까지** 올라갔다. `git rm --cached <파일>`로 추적을 끊어야 한다(내 폴더의 파일은 남는다). 그리고 이미 올라간 값은 위의 1번대로 바꾼다.
+`.gitignore`는 아직 추적하지 않는 파일에만 듣는다([gitignore 문서](https://git-scm.com/docs/gitignore)). 이미 추적 중인 `.env`는 계속 ` M`으로 잡혔고, 습관대로 `git add -A`로 커밋하자 **새 비밀번호까지** 올라갔다. `git rm --cached <파일>`로 추적을 끊어야 한다(내 폴더의 파일은 남는다). 그리고 이미 올라간 값은 위의 1번대로 바꾼다.
 
 ### 4-2. HTTPS가 지켜 주는 것 · 못 지켜 주는 것
 
-(실측 없음. 정리 표다.) "HTTPS를 켰으니 안전하다"는 말이 어디까지 맞는지 1-3의 관문으로 가른다.
+(실측 없음. 정리 표다. HTTPS가 쓰는 TLS가 주는 성질은 [RFC 8446 1절](https://www.rfc-editor.org/rfc/rfc8446#section-1)의 인증 · 기밀성 · 무결성이다.) "HTTPS를 켰으니 안전하다"는 말이 어디까지 맞는지 1-3의 관문으로 가른다.
 
 | HTTPS가 지켜 준다                                    | HTTPS가 못 지켜 준다                         |
 | ---------------------------------------------------- | -------------------------------------------- |
@@ -538,11 +538,11 @@ HTTPS는 관문 ① 하나다. 나머지 여섯 관문은 앱 코드가 지킨�
 
 > 1-2의 조건 ③ 공격 면(의존성 · 설정) · 조건 ⑥ 대응. 1-4의 점검 · 운영 단계. OWASP Top 10:2025의 2위(설정 실수) · 3위(소프트웨어 공급망).
 
-2 ~ 4절은 내가 짠 코드의 구멍이었다. 그런데 앱 jar 안의 코드는 대부분 내가 짜지 않았다. 뉴스에 나오는 큰 보안 사고는 라이브러리의 취약점(2021년 Log4j의 Log4Shell 같은)이나, 기본값을 누군가 열어 둔 설정에서 시작하는 일이 많다.
+2 ~ 4절은 내가 짠 코드의 구멍이었다. 그런데 앱 jar 안의 코드는 대부분 내가 짜지 않았다. 뉴스에 나오는 큰 보안 사고는 라이브러리의 취약점(2021년 Log4j의 Log4Shell, [CVE-2021-44228](https://logging.apache.org/log4j/2.x/security.html) 같은)이나, 기본값을 누군가 열어 둔 설정에서 시작하는 일이 많다.
 
 ### 5-1. 의존성 — 알림이 오면 어디서 들어왔나부터
 
-라이브러리 취약점에는 **CVE**(공개된 취약점 번호, 예: `CVE-2021-44228`)가 붙고, 저장소에 Dependabot 같은 알림이 켜져 있으면 "tomcat-embed-core 10.1.x에 취약점"처럼 온다. 그런데 이 레포의 `build.gradle`에는 tomcat이 한 줄도 없다.
+라이브러리 취약점에는 **CVE**(공개된 취약점 번호, 예: `CVE-2021-44228`)가 붙고, 저장소에 [Dependabot](https://docs.github.com/en/code-security/dependabot/dependabot-alerts/about-dependabot-alerts) 같은 알림이 켜져 있으면 "tomcat-embed-core 10.1.x에 취약점"처럼 온다. 그런데 이 레포의 `build.gradle`에는 tomcat이 한 줄도 없다.
 
 **예측**: `tomcat-embed-core`는 누가 끌고 왔고, 버전은 누가 정했을까? ① 내가 어딘가 적었다 ② `spring-boot-starter-web`이 끌고 왔고 버전은 Spring Boot가 정했다 ③ Gradle이 그날의 최신 버전을 골랐다
 
@@ -570,13 +570,13 @@ org.apache.tomcat.embed:tomcat-embed-core:10.1.55
 
 </details>
 
-**②.** 아래에서 위로 읽는다. 내가 적은 `spring-boot-starter-web`이 `spring-boot-starter-tomcat`을, 그것이 `tomcat-embed-core`를 끌고 왔다. 첫 줄의 `selected by rule`은 버전을 **규칙**이 정했다는 뜻이다. 이 레포는 Spring Boot의 의존성 관리 플러그인(`io.spring.dependency-management`)을 쓰고, 그 규칙이 "Boot 3.5.15에는 tomcat 10.1.55"처럼 서로 맞춰 둔 버전 목록(BOM)을 적용한다.
+**②.** 아래에서 위로 읽는다. 내가 적은 `spring-boot-starter-web`이 `spring-boot-starter-tomcat`을, 그것이 `tomcat-embed-core`를 끌고 왔다. 첫 줄의 `selected by rule`은 버전을 **규칙**이 정했다는 뜻이다. 이 레포는 Spring Boot의 의존성 관리 플러그인(`io.spring.dependency-management`)을 쓰고([Spring Boot Gradle 플러그인 "Managing Dependencies"](https://docs.spring.io/spring-boot/3.5/gradle-plugin/managing-dependencies.html)), 그 규칙이 "Boot 3.5.15에는 tomcat 10.1.55"처럼 서로 맞춰 둔 버전 목록(BOM)을 적용한다.
 
 그래서 알림이 왔을 때 1년 차가 할 일은 이 순서다.
 
 1. `dependencyInsight`로 그 라이브러리가 **어느 경로로, 몇 버전으로** 들어왔는지 본다. 테스트에만 쓰는 것인지(`testRuntimeClasspath`), 실제 앱에 들어가는 것인지도 여기서 갈린다.
-2. 첫 수는 **Spring Boot 패치 버전**(3.5.15의 마지막 숫자)을 올리는 것이다. Boot가 맞춰 둔 라이브러리 버전이 함께 올라가고, 패치 버전은 기능을 바꾸지 않는 것이 원칙이라 부담이 작다.
-3. Boot의 새 패치가 아직 없으면 그 라이브러리 버전만 덮어쓰는 방법이 있다(Spring Boot 문서 "Customizing Managed Versions". 이 장에서는 해 보지 않았다).
+2. 첫 수는 **Spring Boot 패치 버전**(3.5.15의 마지막 숫자)을 올리는 것이다. Boot가 맞춰 둔 라이브러리 버전이 함께 올라가고, 패치 버전은 이전 버전과 호환되는 것이 원칙이라 부담이 작다([Spring Boot "Supported Versions"](https://github.com/spring-projects/spring-boot/wiki/Supported-Versions)).
+3. Boot의 새 패치가 아직 없으면 그 라이브러리 버전만 덮어쓰는 방법이 있다(Spring Boot 문서 ["Customizing Managed Versions"](https://docs.spring.io/spring-boot/3.5/gradle-plugin/managing-dependencies.html#managing-dependencies.dependency-management-plugin.customizing). 이 장에서는 해 보지 않았다).
 
 (Dependabot 알림을 켜는 곳은 GitHub 저장소 설정이다. 이 장에서는 켜 보지 않았다.)
 
@@ -584,11 +584,11 @@ org.apache.tomcat.embed:tomcat-embed-core:10.1.55
 
 Spring Boot의 기본값은 대체로 닫혀 있다. 구멍은 개발 중에 편하려고 **내가 연** 설정이 운영까지 따라갈 때 생긴다. (실측은 각 근거 노트에 있다. 이 장에서는 다시 돌리지 않았다.)
 
-| 연 설정                                              | 무엇이 새나                                                                                                                    | 기본값                                            | 근거                                                                                                 |
-| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `management.endpoints.web.exposure.include=*`        | `/actuator/env`(설정값), `/actuator/heapdump`(힙 전체). 힙 덤프에는 해시하기 전의 비밀번호와 토큰이 평문으로 있다(4절 첫 문단) | HTTP로는 `health`만 열림                          | [Spring 기초 런북 "정리"](../spring-fundamentals/runbook.md#정리--학습용-코드-제거)                  |
-| `@ExceptionHandler`가 `e.getMessage()`를 응답 본문에 | 4절의 예외 메시지(입력값 · SQL · 내부 경로)가 클라이언트에게                                                                   | Boot의 기본 오류 응답은 메시지 · 스택을 넣지 않음 | [예외가 HTTP 응답이 될 때 2절](../error-response/concept.md#2-아무것도-안-했을-때--boot의-기본-응답) |
-| `-XX:+HeapDumpOnOutOfMemoryError`의 덤프 파일        | 위의 힙 덤프와 같다. 볼륨에 남은 덤프 파일이 비밀값 보관물이 된다                                                              | 꺼져 있음                                         | [컨테이너 JVM 노트](../container-jvm/concept.md) 체크리스트                                          |
+| 연 설정                                              | 무엇이 새나                                                                                                                    | 기본값                                                                                                                                                                                                                                     | 근거                                                                                                 |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------- |
+| `management.endpoints.web.exposure.include=*`        | `/actuator/env`(설정값), `/actuator/heapdump`(힙 전체). 힙 덤프에는 해시하기 전의 비밀번호와 토큰이 평문으로 있다(4절 첫 문단) | HTTP로는 `health`만 열림([문서](https://docs.spring.io/spring-boot/3.5/reference/actuator/endpoints.html#actuator.endpoints.exposing))                                                                                                     | [Spring 기초 런북 "정리"](../spring-fundamentals/runbook.md#정리--학습용-코드-제거)                  |
+| `@ExceptionHandler`가 `e.getMessage()`를 응답 본문에 | 4절의 예외 메시지(입력값 · SQL · 내부 경로)가 클라이언트에게                                                                   | Boot의 기본 오류 응답은 메시지 · 스택을 넣지 않음([`server.error.include-*` 기본값 `never`](https://docs.spring.io/spring-boot/3.5/appendix/application-properties/index.html#application-properties.server.server.error.include-message)) | [예외가 HTTP 응답이 될 때 2절](../error-response/concept.md#2-아무것도-안-했을-때--boot의-기본-응답) |
+| `-XX:+HeapDumpOnOutOfMemoryError`의 덤프 파일        | 위의 힙 덤프와 같다. 볼륨에 남은 덤프 파일이 비밀값 보관물이 된다                                                              | 꺼져 있음([JDK 21 `java` 문서](https://docs.oracle.com/en/java/javase/21/docs/specs/man/java.html))                                                                                                                                        | [컨테이너 JVM 노트](../container-jvm/concept.md) 체크리스트                                          |
 
 직접 만든 오류 핸들러는 Boot가 막아 둔 것을 다시 여는 대표적인 곳이다. 응답에는 미리 정한 문구와 오류 코드만 넣고, 자세한 내용은 로그(비밀값은 가린)로 보낸다.
 
@@ -616,15 +616,15 @@ Spring Boot의 기본값은 대체로 닫혀 있다. 구멍은 개발 중에 편
 
 ### 지금은 건너뛰어도 되는 것
 
-| 주제                                  | 이런 일이 생기면 펼친다                                              | 어디서                                                                                      |
-| ------------------------------------- | -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| XSS · CSRF                            | 사용자가 쓴 글을 HTML로 보여 주거나, 쿠키 로그인에서 POST가 403일 때 | OWASP Cheat Sheet "XSS Prevention", [Security 노트 4절](../security-chain/concept.md)(CSRF) |
-| JWT · OAuth2 · 세션 설계              | 로그인 방식을 직접 고르거나 토큰 만료 · 재발급을 설계할 때           | Spring Security 문서 "OAuth2", [Security 노트](../security-chain/concept.md)                |
-| 의존성 점검 도구 고르기 · CI에 붙이기 | 알림을 받는 것을 넘어, 취약한 버전이 빌드에서 막히게 하고 싶을 때    | GitHub Dependabot, OWASP Dependency-Check 문서                                              |
-| 비밀값 검사 · 비밀값 관리 서비스      | 저장소에 비밀값이 올라가는 것을 자동으로 막고 싶을 때                | GitHub "Secret scanning", 쿠버네티스 Secret 문서                                            |
-| 암호화 알고리즘 고르기 · 열쇠 관리    | 개인정보 칸을 암호화해 저장해야 할 때                                | 직접 만들지 말고 클라우드 KMS · 검증된 라이브러리 문서부터                                  |
-| 시도 횟수 제한 · 봇 차단              | 로그인 · 인증번호 API에 반복 요청이 몰릴 때                          | [외부 호출 · 장애 전파 노트](../resilience/concept.md), 게이트웨이 문서                     |
-| 위협 모델링 방법(STRIDE 등)           | 새 서비스 설계 리뷰에서 1-2의 ① ~ ③을 체계적으로 적어야 할 때        | OWASP "Threat Modeling" 문서                                                                |
+| 주제                                  | 이런 일이 생기면 펼친다                                              | 어디서                                                                                                                                                                                         |
+| ------------------------------------- | -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| XSS · CSRF                            | 사용자가 쓴 글을 HTML로 보여 주거나, 쿠키 로그인에서 POST가 403일 때 | [OWASP Cheat Sheet "XSS Prevention"](https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html), [Security 노트 4절](../security-chain/concept.md)(CSRF) |
+| JWT · OAuth2 · 세션 설계              | 로그인 방식을 직접 고르거나 토큰 만료 · 재발급을 설계할 때           | [Spring Security 문서 "OAuth2"](https://docs.spring.io/spring-security/reference/6.5/servlet/oauth2/index.html), [Security 노트](../security-chain/concept.md)                                 |
+| 의존성 점검 도구 고르기 · CI에 붙이기 | 알림을 받는 것을 넘어, 취약한 버전이 빌드에서 막히게 하고 싶을 때    | GitHub Dependabot, [OWASP Dependency-Check](https://owasp.org/www-project-dependency-check/) 문서                                                                                              |
+| 비밀값 검사 · 비밀값 관리 서비스      | 저장소에 비밀값이 올라가는 것을 자동으로 막고 싶을 때                | [GitHub "Secret scanning"](https://docs.github.com/en/code-security/secret-scanning/introduction/about-secret-scanning), 쿠버네티스 Secret 문서                                                |
+| 암호화 알고리즘 고르기 · 열쇠 관리    | 개인정보 칸을 암호화해 저장해야 할 때                                | 직접 만들지 말고 클라우드 KMS · 검증된 라이브러리 문서부터                                                                                                                                     |
+| 시도 횟수 제한 · 봇 차단              | 로그인 · 인증번호 API에 반복 요청이 몰릴 때                          | [외부 호출 · 장애 전파 노트](../resilience/concept.md), 게이트웨이 문서                                                                                                                        |
+| 위협 모델링 방법(STRIDE 등)           | 새 서비스 설계 리뷰에서 1-2의 ① ~ ③을 체계적으로 적어야 할 때        | [OWASP "Threat Modeling"](https://owasp.org/www-community/Threat_Modeling) 문서                                                                                                                |
 
 다음: [Security 필터 체인 노트](../security-chain/concept.md)를 읽을 때 1-3의 그림을 옆에 둔다. 그 노트는 관문 ② · ③을 Spring이 어떻게 맡는지를 401 · 403 · CSRF 실험으로 보여 준다. 기초의 다음 장은 [12. 어노테이션](12-annotations.md)이다.
 
