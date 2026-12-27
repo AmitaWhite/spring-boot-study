@@ -548,7 +548,7 @@ L4 로드밸런서(TCP 연결 단위로 서버를 고르는 장치. L7은 요청
 **더 보기**
 
 - [runbook.md](runbook.md) — 명령 · 회차별 원본 출력
-- 인증서 거절 · TLS → 같은 시기에 만든 "TLS/HTTPS — 인증서가 거절될 때" 노트(이 노트는 실험용 자체 서명 인증서를 클라이언트가 믿게 해서 쓴다)
+- 인증서 거절 · TLS → [TLS/HTTPS — 인증서가 거절될 때](../tls/concept.md)(이 노트는 실험용 자체 서명 인증서를 클라이언트가 믿게 해서 쓴다)
 - 부모 · 이전 노트 → [스레드 모델 6절](../thread-model/concept.md#6-nginx--tomcat-앞에-세우는-이유) · 실무 [리버스 프록시 앞에서](../reverse-proxy/concept.md)
 - 연결 비용 → [외부 호출 5 · 6절](../resilience/concept.md#5-연결은-비싸다--keep-alive--tls--time_wait) · 심화 [TCP 연결이 느릴 때](../tcp/concept.md)
 - RFC: [9113 HTTP/2](https://www.rfc-editor.org/rfc/rfc9113.html) · [9114 HTTP/3](https://www.rfc-editor.org/rfc/rfc9114.html) · [9000 QUIC](https://www.rfc-editor.org/rfc/rfc9000.html) · [7301 ALPN](https://www.rfc-editor.org/rfc/rfc7301.html) · [7838 Alt-Svc](https://www.rfc-editor.org/rfc/rfc7838.html) · [9218 우선순위](https://www.rfc-editor.org/rfc/rfc9218.html)

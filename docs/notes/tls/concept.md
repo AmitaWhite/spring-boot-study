@@ -472,7 +472,7 @@ java Resume.java TLSv1.3 2000 1000
 
 원래 `KeepAliveLab`도 디버그 로그를 켜고 워밍업 포함 연결 3,000번 가운데 재개된 수를 셌다(맥, 2회 같음, [keepalive-debug.sh](lab/keepalive-debug.sh)). "전체 핸드셰이크" 줄은 **2,999번이 재개**, "세션 재개" 줄은 **3,000번** 모두 재개였다. 남은 1번은 그 줄의 첫 연결이다. 맨 처음 프로토콜을 찍는 `protocolOf`가 1.3 티켓을 받기 전에 닫아 캐시가 비어 있었던 것으로 보인다(추론). 두 줄의 시간 차이(3.18ms · 2.80ms)는 전체 대 재개의 차이가 아니었다.
 
-컨테이너(Temurin 21.0.13)에서도 재개 횟수는 같았다. p99(45 ~ 48ms)의 40ms 계단은 서버에 `TCP_NODELAY`를 켜면 5.6 ~ 9.3ms로 사라졌다(runbook 5). Nagle × 지연 ACK([TCP 노트 2절](../tcp/concept.md#2-작은-쓰기-두-번이면-왕복은-몇-ms일까))로 본 **추론**이고, 패킷은 패킷 노트의 몫이다.
+컨테이너(Temurin 21.0.13)에서도 재개 횟수는 같았다. p99(45 ~ 48ms)의 40ms 계단은 서버에 `TCP_NODELAY`를 켜면 5.6 ~ 9.3ms로 사라졌다(runbook 5). Nagle × 지연 ACK([TCP 노트 2절](../tcp/concept.md#2-작은-쓰기-두-번이면-왕복은-몇-ms일까))로 본 **추론**이다. 패킷으로 확인하려면 [패킷 직접 보기 2절](../packets/concept.md#2-tcpdump-한-줄-읽기)처럼 떠 보면 된다(이 장면은 그 노트에 없다).
 
 </details>
 
@@ -652,7 +652,7 @@ JDK를 올리면 막히는 것도 생긴다. 이 JDK(21.0.13)의 `java.security`
 | 0-RTT (TLS 1.3 early data) | 재개 연결의 첫 왕복까지 없애고 싶을 때. 멱등 요청만 |
 | JKS · PKCS12 · PEM 변환 | 받은 인증서 파일 형식이 맞지 않을 때 |
 | 앱이 직접 받는 HTTPS (`server.ssl.*`) | nginx 없이 앱이 HTTPS를 받아야 할 때 |
-| 패킷으로 핸드셰이크 보기 | `-msg`로 모자랄 때(패킷 노트에서 다룬다) |
+| 패킷으로 핸드셰이크 보기 | `-msg`로 모자랄 때. 뜨는 법은 [패킷 직접 보기 2절](../packets/concept.md#2-tcpdump-한-줄-읽기)(TLS 장면은 그 노트에 없다) |
 | Temurin `USE_SYSTEM_CA_CERTS=1` (OS 묶음 · `/certificates/*crt`를 cacerts에) | 1절의 어긋남을 이미지에서 맞출 때 → runbook 4 |
 
 ### 이 노트가 확인하지 못한 것
