@@ -45,6 +45,7 @@
 - [리버스 프록시](#리버스-프록시)
 - [Redis](#redis)
 - [백업 · 시점 복구](#백업--시점-복구)
+- [패킷 보기](#패킷-보기)
 
 ## 컴퓨터 · 운영체제
 
@@ -886,3 +887,21 @@ Spring Security가 요청을 막고 들여보내는 방법.
 | `binlog_expire_logs_seconds` | binlog 파일을 저절로 지우기까지의 보관 시간. 8.0 기본 30일. 백업 위치부터의 binlog가 지워지면 시점 복구가 끊긴다 | [백업 5](../backup/concept.md#5-binlog가-없으면--보관-기간) |
 | 복원 연습 (restore drill) | 백업을 새 서버에 실제로 되살려 보는 일. 백업 파일이 온전한지와 걸리는 시간을 이것으로만 안다 | [백업 6-2](../backup/concept.md#6-2-복원-연습과-두-가지-목표--rpo--rto) |
 | RPO · RTO | 사고 때 잃어도 되는 데이터의 양(시간으로, Recovery Point Objective)과, 다시 쓸 수 있게 되기까지 걸려도 되는 시간(Recovery Time Objective) | [백업 6-2](../backup/concept.md#6-2-복원-연습과-두-가지-목표--rpo--rto) |
+
+## 패킷 보기
+
+선 위의 패킷을 직접 뜨고, 지금 연결의 상태를 보고, 느린 네트워크를 흉내 내는 도구 — 실무 노트 [패킷 직접 보기](../packets/concept.md).
+
+| 용어 | 뜻 | 자세히 |
+| --- | --- | --- |
+| `tcpdump` · pcap | 장치를 지나는 패킷을 뜨는 도구와, `-w`로 남긴 파일 형식. root이거나 `CAP_NET_RAW`가 있어야 뜬다 | [2절](../packets/concept.md#2-tcpdump-한-줄-읽기) · [6-1](../packets/concept.md#6-1-권한) |
+| TCP 플래그 (`S` · `.` · `P` · `F` · `R`) | 패킷의 뜻 표시. SYN 연결하자, ACK 받았다, PSH 데이터, FIN 다 보냈다, RST 없던 일로. `[S.]`처럼 붙으면 둘 다 | [2절](../packets/concept.md#2-tcpdump-한-줄-읽기) |
+| seq · ack 번호 | 보내는 바이트마다 붙는 번호와, "여기까지 받았으니 다음은 이 번호"라는 답. 같은 seq가 두 번이면 재전송이다 | [2절](../packets/concept.md#2-tcpdump-한-줄-읽기) · [5-3](../packets/concept.md#5-3-계단은-어디서-오나--재전송-타이머) |
+| 수신 창 (`win` · `wscale`) | 받는 쪽이 더 받을 수 있는 양. SYN 때 정한 배율(`wscale`)을 곱해 읽는다 | [2절](../packets/concept.md#2-tcpdump-한-줄-읽기) |
+| ARP | 같은 네트워크 안에서 IP 주소를 가진 기계의 하드웨어 주소를 묻는 방송. 답이 없으면 SYN도 못 나가고 `No route to host` | [3-5](../packets/concept.md#3-5-버리는-범위가-넓으면--arp) |
+| `ss` | 커널이 쥔 소켓의 상태(LISTEN · ESTAB · TIME-WAIT …)와 소켓마다의 rtt · rto를 보는 도구(`-tni`) | [4절](../packets/concept.md#4-ss로-지금-연결-보기) |
+| RTT · RTO | 왕복 시간과 재전송 타이머. ACK가 RTO만큼 안 오면 다시 보낸다. Linux는 RTO 바닥이 200ms | [4-2](../packets/concept.md#4-2-연결-하나-들여다보기) |
+| TLP (tail loss probe) | 마지막 패킷의 ACK가 안 올 때 RTO보다 먼저 그 패킷을 한 번 더 보내는 장치(RFC 8985) | [5-3](../packets/concept.md#5-3-계단은-어디서-오나--재전송-타이머) |
+| SACK · D-SACK | 받는 쪽이 "빠진 곳 뒤의 이 구간은 받았다"를 알리는 옵션과, "이 구간은 두 번 받았다"는 쓰임 | [5-3](../packets/concept.md#5-3-계단은-어디서-오나--재전송-타이머) |
+| qdisc · `tc netem` | 장치가 패킷을 내보내는 줄과, 그 줄에서 패킷을 늦추거나 버리는 장치. `CAP_NET_ADMIN`이 필요하다 | [5절](../packets/concept.md#5-tc-netem--느리고-잃는-네트워크-흉내) |
+| CLOSE_WAIT · FIN_WAIT2 | 상대 FIN은 받았는데 내 앱이 아직 닫지 않은 상태와, 내가 FIN을 보내고 상대 FIN을 기다리는 상태. CLOSE_WAIT가 쌓이면 닫지 않는 코드를 의심한다 | [4-3](../packets/concept.md#4-3-끝난-연결이-남기는-것) |
