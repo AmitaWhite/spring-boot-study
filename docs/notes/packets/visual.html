@@ -1,0 +1,902 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>패킷 직접 보기 — tcpdump · ss · tc netem</title>
+<link rel="stylesheet" href="../../visual-kit/kit.css">
+<style>
+  /* 이 페이지 고유: 클라이언트 ─ 서버 두 줄 시간선 (SVG, viewBox 폭 320 — 폰 그림 칸에 거의 1:1, 글자 12px, SPEC 8-2) */
+  .pk-svg { display: block; width: 100%; height: auto; }
+  .pk-svg text { font-size: 12px; fill: var(--text); }
+  .pk-svg .pk-b { font-weight: 700; }
+  .pk-svg .pk-m { fill: var(--muted); }
+  .pk-svg .pk-mono { font-family: var(--mono); }
+  .pk-svg .pk-c1 { fill: var(--c1); }
+  .pk-svg .pk-c2 { fill: var(--c2); }
+  .pk-svg .pk-bad { fill: var(--bad); }
+  .pk-svg .pk-ok { fill: var(--ok); }
+  .pk-svg .pk-wait { fill: var(--wait); }
+  .pk-svg .pk-halo { paint-order: stroke; stroke: var(--surface); stroke-width: 4px; stroke-linejoin: round; }
+  .pk-head { fill: var(--surface-2); stroke-width: 1.5; }
+  .pk-life { stroke: var(--line); stroke-width: 2; }
+  .pk-ln { fill: none; stroke-width: 1.6; }
+  .pk-ln.bold { stroke-width: 2.6; }
+  .pk-ln.dash { stroke-dasharray: 4 3; }          /* 선의 점선 = 끝까지 가지 않은 길 (SPEC 7-1) */
+  .pk-x { stroke: var(--bad); stroke-width: 2.2; stroke-linecap: round; }
+  .pk-ghost { opacity: .32; }                      /* 옅음 = 이 장의 주인공이 아닌 패킷 */
+  .pk-hl { fill: var(--hl); }
+  .pk-waitbar { fill: var(--wait); fill-opacity: .28; stroke: var(--wait); stroke-width: 1.2; }
+  .pk-brk { fill: none; stroke: var(--muted); stroke-width: 1.2; }
+  .pk-state { fill: var(--surface); stroke: var(--line); stroke-width: 1.4; }
+  .pk-state.on { stroke: var(--wait); stroke-width: 2; }
+  .pk-state.none { fill: none; stroke: var(--quiet); stroke-dasharray: 3 2; }   /* 점선 빈 상자 = 아무것도 남지 않음 */
+  .pk-glyph { font-weight: 700; }
+</style>
+</head>
+<body>
+<main>
+
+<header class="cover">
+  <h1>패킷<br>직접 보기</h1>
+  <p class="lede">"외부 API가 느려요", "<code>Connection reset</code>이 찍혔어요" — 자바가 보여 주는 건 예외 글자 하나예요. 그때 <b>선 위에서는</b> 무슨 일이 있었을까요? 같은 장면을 <code>tcpdump</code>로 떠서, <b>클라이언트와 서버 사이의 두 줄 시간선</b> 하나 위에 패킷 화살표로 따라가요.</p>
+  <nav class="chips" data-auto></nav>
+  <p class="readtime" data-readtime></p>
+  <p class="small muted" id="envNote"></p>
+  <p class="small muted"><b>실무 노트</b>예요. 부모는 <a href="../resilience/visual.html">외부 호출과 장애 전파 visual</a>이에요. 그 노트가 자바 쪽 시간으로 잰 연결 · 읽기 타임아웃을 여기서는 패킷으로 봐요. 먼저 보면 좋은 것: <a href="../basics/04-network.md#4-2-연결-맺기--3-way-handshake">기초 04 4-2절 — 3-way handshake</a> · <a href="../tcp/visual.html">TCP 연결이 느릴 때 visual</a></p>
+</header>
+
+<!-- ═════════════ 무대 ═════════════ -->
+<h2 id="stage" data-short="그림 읽기"><span class="step">먼저</span>두 컨테이너 사이의 시간선</h2>
+<p>실험은 컨테이너 둘로 했어요. <b>클라이언트 컨테이너</b>가 자바로 요청을 보내면서 <code>tcpdump</code>로 패킷을 뜨고, <b>서버 컨테이너</b>는 포트마다 다르게 굴어요(대답하기 · 끊기 · 대답 안 하기). 둘은 Docker 네트워크 하나에 붙어 있어서 왕복이 1ms 안쪽이에요.</p>
+<p>이 글의 그림은 모두 아래 틀이에요. 왼쪽 줄이 클라이언트, 오른쪽 줄이 서버이고, <b>위에서 아래로 시간</b>이 흘러요. 화살표 하나가 패킷 하나예요. 왼쪽 숫자는 클라이언트에서 뜬 시각(ms)이라, 화살표가 <b>클라이언트 줄에 닿는 쪽</b>에 적었어요.</p>
+<figure>
+  <div id="mapSvg"></div>
+  <figcaption><span class="tag fig">그림</span> 연결을 맺고, 요청 하나를 보내고, 응답을 받는 모습이에요. 장마다 서버를 바꾸고 · 패킷을 버리고 · 늦추면서 이 틀에서 무엇이 달라지는지 봐요.</figcaption>
+</figure>
+<figure>
+  <div id="keySvg"></div>
+  <figcaption><span class="tag fig">그림</span> 이 페이지의 기호예요. 모양의 뜻은 다른 노트의 그림과 같아요.</figcaption>
+</figure>
+<p>화살표 위 대괄호가 <b>플래그</b>예요. <code>[S]</code>는 "연결하자"(SYN), <code>[.]</code>는 "여기까지 받았다"(ACK), <code>[P.]</code>는 데이터, <code>[F.]</code>는 "나는 다 보냈다"(FIN), <code>[R]</code>은 "이 연결은 없던 것으로"(RST)예요. 2장에서 한 칸씩 읽어요.</p>
+<p class="small muted">서버 <code>Srv.java</code>와 클라이언트 <code>Call.java</code>는 HTTP를 소켓에 직접 써요. 라이브러리의 연결 풀 · 재시도를 빼고 패킷만 보려고요. <a href="concept.md#1-먼저-찍어-보기--요청-하나는-패킷-몇-개인가">노트 1절</a></p>
+
+<!-- ═════════════ 1장 ═════════════ -->
+<h2 id="count" data-short="요청 하나"><span class="step">1장</span>요청 하나는 패킷 몇 개일까요?</h2>
+<p><code>Connection: close</code>를 붙인 GET 하나를 보내요. 응답 본문은 <code>hello\n</code> 6바이트예요.</p>
+<h3><span class="step">질문</span></h3>
+<p>이 요청 하나에 선 위로 오가는 TCP 패킷은 몇 개일까요?</p>
+<div class="choices" id="p1">
+  <button data-v="2">2개 — 요청 · 응답</button>
+  <button data-v="6">6개</button>
+  <button data-v="10">10개</button>
+  <button data-v="14">14개</button>
+</div>
+<p class="readout" id="p1n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b1">▶ 결과 보기</button></p>
+<div class="reveal" id="r1">
+  <div class="kicker"><code>ok</code> — GET 하나, <code>Connection: close</code> <span class="tag real">실측 · 3회 같음</span></div>
+  <div class="big">패킷 <span class="c1">10</span>개</div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>열 줄, 그리고 연결을 다시 쓰면</h3>
+<figure>
+  <div class="seg" id="s1">
+    <button data-v="ok" aria-pressed="true">요청 하나 (ok)</button>
+    <button data-v="keep">같은 연결로 두 번 (keep)</button>
+  </div>
+  <div id="v1"></div>
+  <p class="readout" id="v1n"></p>
+  <figcaption><span class="tag real">실측</span> 런북 ①의 <code>ok</code> 2회차 · <code>keep</code> 1회차예요. 시각과 플래그는 출력 그대로예요. <span class="tag fig">그림</span> 줄 사이 간격은 고르게 놓았어요(실제 간격은 왼쪽 숫자로 봐요).</figcaption>
+</figure>
+<p>요청 · 응답과 그 ACK는 넷뿐이고, <span class="mark">여섯 개는 맺고 끊는 데</span> 썼어요. 끊기는 셋이에요. 클라이언트가 서버 FIN의 ACK를 자기 FIN에 얹었거든요. <b>첫 FIN을 보낸 쪽이 먼저 끊은 쪽</b>이에요. <code>Connection: close</code>라 서버가 먼저 끊었어요.</p>
+<p><b>같은 연결로 한 번 더 보내면 2개만 늘어요</b>(세 번 모두 12개). 둘째 요청은 ACK를 따로 받지 않았어요. 서버는 응답에 "요청 받았다"를, 클라이언트는 FIN에 "응답 받았다"를 얹었어요. 서버의 ACK만 담은 패킷은 첫 요청 뒤에만 있었어요. 연결 초반의 quickack으로 보여요 <span class="tag est">추정</span>.</p>
+<p class="small muted">실무에서는 — 연결 풀이 연결을 다시 쓰는 까닭이 이 그림이에요. 새 연결은 요청 앞뒤로 맺기 · 끊기를 붙여요. <a href="concept.md#1-먼저-찍어-보기--요청-하나는-패킷-몇-개인가">노트 1절</a> · <a href="runbook.md#-요청-하나--ok--keep">런북 ①</a></p>
+
+<!-- ═════════════ 2장 ═════════════ -->
+<h2 id="line" data-short="한 줄 읽기"><span class="step">2장</span>tcpdump 한 줄에는 무엇이 적혀 있을까요?</h2>
+<p>화살표 하나가 <code>tcpdump</code>의 한 줄이에요. 1장 <code>ok</code>의 SYN-ACK(둘째 화살표)는 원래 이렇게 찍혀요.</p>
+<pre class="wrap">00:00:00.000045 IP 192.168.155.2.18410 &gt; 192.168.155.3.58546: Flags [S.], seq 2481960088, ack 2755243437, win 65160, options [mss 1460,sackOK,TS val 1813553624 ecr 1437689510,nop,wscale 9], length 0</pre>
+<table>
+  <thead><tr><th>칸</th><th>이 줄에서</th><th>뜻</th></tr></thead>
+  <tbody>
+    <tr><td>보낸 쪽 &gt; 받는 쪽</td><td><code>…2.18410 &gt; …3.58546</code></td><td>마지막 점 뒤가 포트. 서버(18410)가 보냈어요</td></tr>
+    <tr><td>플래그</td><td><code>[S.]</code></td><td>SYN + ACK. 붙어 나오면 둘 다 켜진 것</td></tr>
+    <tr><td>seq · ack</td><td><code>seq 2481960088</code></td><td>내 번호 · 상대에게 받은 끝 + 1</td></tr>
+    <tr><td>win · length</td><td><code>win 65160</code> · <code>0</code></td><td>더 받을 수 있는 양 · 실린 데이터 바이트</td></tr>
+  </tbody>
+</table>
+<h3><span class="step">장면</span>같은 열 줄, 번호로 보기</h3>
+<figure>
+  <div class="seg" id="s2">
+    <button data-v="flag" aria-pressed="true">플래그</button>
+    <button data-v="seq">seq · ack</button>
+  </div>
+  <div id="v2"></div>
+  <p class="readout" id="v2n"></p>
+  <figcaption><span class="tag real">실측</span> 런북 ①의 <code>ok</code> 2회차, 1장과 같은 캡처예요. 첫 두 줄 뒤로는 <code>tcpdump</code>가 시작 번호를 뺀 상대 번호로 보여요.</figcaption>
+</figure>
+<p>TCP는 <b>바이트마다 번호</b>를 매겨요. <code>seq 1:57</code>은 1번부터 56바이트를 보낸다는 뜻이고, <code>ack 57</code>은 "56번째까지 받았으니 다음엔 57번을 달라"예요. SYN과 FIN은 데이터가 없어도 번호 하나를 써요. 그래서 서버 FIN(<code>seq 64</code>) 뒤에 클라이언트는 <code>ack 65</code>를 보냈어요.</p>
+<p><b>RST는 두 모양이에요.</b> 연결이 없거나 닫힌 쪽이 ACK 달린 패킷을 받으면 ACK 없이 <code>[R]</code>, SYN을 받으면 <code>[R.]</code>로 답해요. 살아 있는 연결을 앱이 끊을 때도 <code>[R.]</code>예요(RFC 9293 3.5.2). 3 · 4장에서 둘 다 나와요. <code>win</code>은 각자 자기 SYN에 적은 <code>wscale</code>만큼 곱해요. 클라이언트의 <code>win 126</code>은 512배라 64,512바이트예요 <span class="tag calc">계산</span>.</p>
+<p class="small muted">실무에서는 — <code>-nn</code>(이름 풀이 끄기)과 필터(<code>'port 18410'</code>)부터 붙여요. 평문 HTTP면 <code>-A</code>로 요청 글자가 그대로 보여요(토큰도요, 정리 장). <a href="concept.md#2-tcpdump-한-줄-읽기">노트 2절</a> · <a href="runbook.md#-내용-보기---a">런북 ②</a></p>
+
+<!-- ═════════════ 3장 ═════════════ -->
+<h2 id="rst" data-short="RST와 예외"><span class="step">3장</span>RST가 오면 늘 Connection reset일까요?</h2>
+<p>서버가 요청에 답하지 않고 닫는 장면 셋을 봐요. <b>abort</b>는 요청을 읽고 <code>SO_LINGER 0</code>으로 닫아요. <b>unread</b>(JDK 서버)와 <b>unread-perl</b>(perl 서버)은 요청을 <b>읽지 않은 채</b> 0.2초 뒤 <code>close()</code>해요. 같은 일을 언어만 바꾼 거예요. 비교하려고 아무도 듣지 않는 포트(<b>refused</b>)도 넣었어요.</p>
+<h3><span class="step">질문</span></h3>
+<p>abort · unread · unread-perl에서 자바 클라이언트가 보는 것은 무엇일까요? <code>SocketException: Connection reset</code>일까요, <code>read()</code>가 -1(정상 끝)일까요?</p>
+<div class="choices" id="p2">
+  <button data-v="reset">셋 다 Connection reset — 답 없이 끊겼으니까요</button>
+  <button data-v="eof">셋 다 read() = -1</button>
+  <button data-v="mix">장면마다 달라요</button>
+</div>
+<p class="readout" id="p2n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b2">▶ 결과 보기</button></p>
+<div class="reveal" id="r2">
+  <div class="kicker">세 장면 × 3회 <span class="tag real">실측 · 3회 같음</span></div>
+  <div class="big">unread만 <span class="wait">read() = -1</span></div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>끊기는 넷, 자바가 본 것</h3>
+<figure>
+  <div class="seg" id="s3">
+    <button data-v="refused" aria-pressed="true">refused</button>
+    <button data-v="abort">abort</button>
+    <button data-v="unread">unread (JDK)</button>
+    <button data-v="perl">unread-perl</button>
+  </div>
+  <div id="v3"></div>
+  <p class="readout" id="v3n"></p>
+  <figcaption><span class="tag real">실측</span> 런북 ③이에요. 마름모 줄이 자바가 본 것이에요. 자바의 시각은 JVM 시작부터라 패킷 시각과 기준이 달라 적지 않았어요.</figcaption>
+</figure>
+<p><b>refused는 2개</b>예요. SYN에 상대 커널이 곧장 <code>[R.]</code>로 답했어요(0.04 ~ 0.08ms). abort와 unread-perl은 RST 하나로 끝났고 자바는 <code>Connection reset</code>을 봤어요.</p>
+<p><span class="mark">unread만 RST 앞에 FIN이 먼저 왔어요.</span> 읽지 않은 데이터를 남긴 채 닫으면 Linux는 RST를 보내요. 그 앞의 FIN은 JDK가 보냈어요. JDK의 <code>NioSocketImpl.close()</code>는 <code>SO_LINGER</code>가 0이 아니면 닫기 전에 보내는 쪽만 닫아(<code>shutdown</code>) FIN을 먼저 보내요. 그리고 Linux는 읽을 때 "상대가 다 보냈다(FIN)"를 소켓 오류(RST)보다 먼저 봐요. 0.5초 뒤에 읽어도 JDK 서버는 -1, perl 서버는 reset이었어요.</p>
+<p class="small muted">실무에서는 — "reset이 났으니 상대가 죽었다"는 섣불러요. 같은 "답 없이 닫힘"이 JDK 서버면 조용한 -1(HTTP 클라이언트면 "응답 도중 끝" 류), <code>shutdown</code> 없이 닫는 서버(perl · C 서버 대부분)면 reset이에요. <a href="concept.md#3-1-rst가-오면-늘-connection-reset일까">노트 3-1절</a> · <a href="runbook.md#-끊기는-장면">런북 ③</a></p>
+
+<!-- ═════════════ 4장 ═════════════ -->
+<h2 id="stale" data-short="쉬던 연결"><span class="step">4장</span>서버가 먼저 닫은 연결에 요청을 쓰면?</h2>
+<p>연결 풀에서 꺼낸 연결이 사실은 서버가 이미 닫은 것일 때예요. <b>stale</b>은 첫 요청 뒤 3초를 쉬어요. 서버는 응답한 뒤 2초를 쉬면 닫아요.</p>
+<h3><span class="step">질문</span></h3>
+<p>3초 뒤 클라이언트가 같은 연결로 요청을 <code>write</code>하면 어떻게 될까요?</p>
+<div class="choices" id="p3">
+  <button data-v="w">write에서 바로 예외가 나요</button>
+  <button data-v="r">write는 성공하고, 서버가 RST로 답해요</button>
+  <button data-v="ok">서버가 그 요청에도 응답해요</button>
+</div>
+<p class="readout" id="p3n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b3">▶ 결과 보기</button></p>
+<div class="reveal" id="r3">
+  <div class="kicker"><code>stale</code> — 2초에 닫힌 연결을 3초에 다시 씀 <span class="tag real">실측 · 3회 같음</span></div>
+  <div class="big">write 성공 → <span class="bad">[R]</span></div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>내 요청보다 먼저 와 있던 FIN</h3>
+<figure>
+  <div id="v4"></div>
+  <figcaption><span class="tag real">실측</span> 런북 ③의 <code>stale</code> 1회차예요. <span class="tag fig">그림</span> 쉰 구간은 줄여 그렸어요.</figcaption>
+</figure>
+<p>2초에 서버 FIN이 왔고 <b>클라이언트 커널은 ACK만</b> 했어요. 앱은 다시 쓸 때까지 몰라요. 3초의 요청은 커널 버퍼에 들어가 <code>write</code>는 성공했어요. 이미 닫힌 서버 쪽이 받은 요청의 ack 값을 seq로 삼아 ACK 없는 <code>[R]</code>로 답했어요(2장의 규칙). 앱의 <code>read()</code>는 먼저 온 FIN 때문에 -1이었어요.</p>
+<p class="small muted">실무에서는 — HTTP 클라이언트가 저절로 피해 주지 않아요. Reactor Netty 연결 풀은 기본으로 쉬는 시간 한도가 없어요. 풀의 한도를 <b>서버 keep-alive와 중간 장비(LB · NAT)의 idle 한도 중 짧은 쪽보다 짧게</b> 잡아요. 엇갈리면 요청이 띄엄띄엄 실패하고, 단서는 <b>내 요청보다 먼저 와 있던 상대 FIN</b>이에요. <a href="concept.md#3-2-쉬던-연결을-서버가-먼저-닫았다면">노트 3-2절</a></p>
+
+<!-- ═════════════ 5장 ═════════════ -->
+<h2 id="silent" data-short="대답 없음"><span class="step">5장</span>대답이 없을 때, 선 위에는 무엇이 남을까요?</h2>
+<p>대답이 없는 장면은 둘이에요. <b>요청에</b> 대답이 없거나(<code>silent</code> — 서버 앱이 읽고 답하지 않음, 읽기 타임아웃 1초), <b>SYN에</b> 대답이 없거나요. 뒤의 것은 서버가 18410에서 내보내는 패킷을 <code>tc netem</code>으로 모두 버려 만들었어요(netem은 8장). <code>ctimeout</code>은 connect 타임아웃 3초, <code>cnotimeout</code>은 타임아웃 없이 연결해요.</p>
+<h3><span class="step">질문</span></h3>
+<p>connect 타임아웃 3초 동안 SYN은 몇 번 나갈까요?</p>
+<div class="choices" id="p4">
+  <button data-v="1">1번 — 보내고 3초 기다려요</button>
+  <button data-v="3">3번</button>
+  <button data-v="6">6번 이상</button>
+</div>
+<p class="readout" id="p4n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b4">▶ 결과 보기</button></p>
+<div class="reveal" id="r4">
+  <div class="kicker"><code>ctimeout</code> — SYN-ACK를 모두 버림, connect 타임아웃 3초 <span class="tag real">실측 · 4회 같음</span></div>
+  <div class="big">SYN <span class="c1">3</span>번</div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>요청 · SYN · ARP에 대답이 없으면</h3>
+<figure>
+  <div class="seg" id="s5">
+    <button data-v="silent" aria-pressed="true">silent</button>
+    <button data-v="ct">ctimeout</button>
+    <button data-v="cnt">cnotimeout</button>
+    <button data-v="arp">ARP까지 버림</button>
+  </div>
+  <div id="v5"></div>
+  <p class="readout" id="v5n"></p>
+  <figcaption><span class="tag real">실측</span> 런북 ③ · ④예요. <span class="tag fig">그림</span> 버려진 SYN-ACK와 ARP 답은 캡처에 없어요. netem이 <code>tcpdump</code>보다 앞에서 버려서 서버 쪽 캡처에도 한 줄도 없었어요. 서버가 답을 만들었다고 보고 ×로 그렸어요.</figcaption>
+</figure>
+<p><b>silent</b>에서 서버 <b>커널은</b> 요청에 ACK했어요. 서버 <b>앱이</b> 답하지 않았을 뿐이에요. 1초 뒤 클라이언트가 포기하고 FIN을 보냈어요. <span class="mark">읽기 타임아웃 자체는 선 위에 패킷을 남기지 않아요.</span></p>
+<p><b>타임아웃이 없으면</b> 첫 SYN과 재전송 10번, 모두 11개가 나갔어요. 처음 다섯 번은 1초 간격, 그 뒤 두 배씩이에요. 약 133초에 <code>Connection timed out</code>이었고 끝에 RST · FIN은 없었어요. 커널은 조용히 포기해요. 그동안 자바 스레드는 <code>connect()</code>에 붙잡혀 있어요.</p>
+<p><b>버리는 범위가 넓으면</b> SYN이 한 번도 나가지 않았어요. 같은 서브넷에서는 IP 패킷 전에 ARP로 "이 IP의 하드웨어 주소는?"을 물어요. 답까지 버려지니 세 번 묻고 3.1초에 <code>No route to host</code>였어요. 같은 서브넷의 꺼진 기계는 이렇게, 라우터 너머에서 버리는 방화벽은 SYN만 되풀이하는 모양으로 보여요.</p>
+<p class="small muted">실무에서는 — "느리다"를 가를 때 두 간격을 견줘요. <b>왕복</b>은 <code>[S]</code> → <code>[S.]</code> 간격이나 6장의 <code>rtt</code>로, <b>상대가 일한 시간</b>은 "요청의 마지막 패킷 → 응답의 첫 데이터"로 재요. 뒤가 훨씬 길면 상대 쪽이 느려요. <code>Connect timed out</code>이면 보안 그룹 · 상대 허용 목록(내 쪽 NAT IP)을 물어요. <a href="concept.md#3-3-대답이-없을-때">노트 3-3절</a> · <a href="concept.md#3-4-syn에-대답이-없을-때">3-4절</a> · <a href="concept.md#3-5-버리는-범위가-넓으면--arp">3-5절</a> · <a href="runbook.md#-syn에-대답이-없을-때">런북 ④</a></p>
+
+<!-- ═════════════ 6장 ═════════════ -->
+<h2 id="ss" data-short="ss rtt · rto"><span class="step">6장</span>왕복이 1ms 안쪽이면, 재전송 타이머는 얼마일까요?</h2>
+<p><code>ss</code>(socket statistics)는 커널이 지금 쥔 소켓마다의 값을 보여 줘요. 패킷을 뜰 권한이 없어도 쓸 수 있는 때가 많아요. <code>ss -tni</code>의 칸 중 둘을 봐요. <b><code>rtt</code></b>는 커널이 잰 왕복 시간, <b><code>rto</code></b>는 재전송 타이머예요. ACK가 이만큼 안 오면 다시 보내요. 연결 하나로 0.2초마다 GET을 보내는 중에 양쪽에서 쟀어요.</p>
+<h3><span class="step">질문</span></h3>
+<p>지금 왕복은 1ms 안쪽이에요. <code>rto</code>는 얼마일까요?</p>
+<div class="choices" id="p5">
+  <button data-v="tiny">1ms 안쪽 — 왕복의 몇 배쯤</button>
+  <button data-v="200">200ms 언저리</button>
+  <button data-v="1s">1초 — RFC 6298이 권하는 최솟값</button>
+</div>
+<p class="readout" id="p5n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b5">▶ 결과 보기</button></p>
+<div class="reveal" id="r5">
+  <div class="kicker">지연 없음, 클라이언트 · 서버 모두 <span class="tag real">실측 · 5회</span></div>
+  <div class="big">rto <span class="wait">201</span>ms</div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>왕복과 타이머를 같은 자로</h3>
+<figure>
+  <div class="seg" id="s6">
+    <button data-v="d0" aria-pressed="true">그대로</button>
+    <button data-v="d100">서버가 내보내는 것 100ms 지연</button>
+  </div>
+  <div id="v6"></div>
+  <p class="readout" id="v6n"></p>
+  <figcaption><span class="tag real">실측</span> 런북 ⑤ 1회차의 클라이언트 값이에요. <span class="tag fig">그림</span> 세로 길이는 ms에 비례해요(1px ≈ 2ms). 지연이 없을 때의 응답 화살표는 0.2ms라 비례대로면 평평해서 조금 기울여 그렸어요.</figcaption>
+</figure>
+<pre id="ssRaw"></pre>
+<p>왕복이 0.02ms여도 <code>rto</code>는 201ms예요. <span class="mark">Linux는 바닥을 200ms로 두고</span>(<code>tcp_rto_min_us</code>) 잰 왕복 몫을 더해요. 왕복 100ms면 약 300ms예요. 대략 "평균 왕복 + max(흔들림 × 4, 200ms)" = 100 + 200이에요. 서버의 내보냄에만 지연을 걸었는데 양쪽 <code>rtt</code>가 다 100ms예요. 왕복에는 한쪽 길만 늦어도 들어가요.</p>
+<p class="small muted">실무에서는 — 재전송이 있으면 <code>ss -tni</code>에 <code>retrans:지금/누적</code> 칸이 생겨요(이 실험에서는 칸 자체가 없었어요). 클라이언트 <code>rtt</code>가 서버의 10배쯤인 건 서버 앱이 응답을 만드는 시간이 들어가서로 보여요 <span class="tag est">추정</span>. 8 · 9장에서 이 <code>rto</code>가 응답 시간에 그대로 찍혀요. <a href="concept.md#4-2-연결-하나-들여다보기">노트 4-2절</a> · <a href="runbook.md#-ss--rtt--rto">런북 ⑤</a></p>
+
+<!-- ═════════════ 7장 ═════════════ -->
+<h2 id="tw" data-short="끝난 연결"><span class="step">7장</span>끝난 연결은 어느 쪽에 무엇을 남길까요?</h2>
+<p>연결이 끝난 뒤에도 커널은 한동안 그 연결을 상태로 쥐고 있어요. 장면 하나를 돌리고 1초 뒤 양쪽에서 <code>ss -tan</code>으로 봤어요. 1장의 <code>ok</code>는 서버가 먼저 FIN, <code>keep</code>은 클라이언트가 먼저 FIN이었어요.</p>
+<h3><span class="step">질문</span></h3>
+<p><code>ok</code>와 <code>keep</code> 뒤, TIME-WAIT는 각각 어느 컨테이너에 남을까요?</p>
+<div class="choices" id="p6">
+  <button data-v="ss">둘 다 서버 — 서버가 연결을 받은 쪽이니까요</button>
+  <button data-v="first">ok는 서버, keep은 클라이언트</button>
+  <button data-v="cc">둘 다 클라이언트 — 연결을 건 쪽이니까요</button>
+</div>
+<p class="readout" id="p6n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b6">▶ 결과 보기</button></p>
+<div class="reveal" id="r6">
+  <div class="kicker"><code>ok</code> · <code>keep</code> 뒤 1초, 양쪽 <code>ss -tan</code> <span class="tag real">실측 · 3회 같음</span></div>
+  <div class="big">첫 <span class="wait">FIN</span>을 보낸 쪽</div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>끊는 패킷과 남은 상태</h3>
+<figure>
+  <div class="seg" id="s7">
+    <button data-v="ok" aria-pressed="true">ok</button>
+    <button data-v="keep">keep</button>
+    <button data-v="silent">silent</button>
+  </div>
+  <div id="v7"></div>
+  <p class="readout" id="v7n"></p>
+  <figcaption><span class="tag real">실측</span> 끊는 패킷은 런북 ① · ③, 맨 아래 상태는 런북 ⑥의 <code>ss</code> 출력이에요(<code>ss</code>는 TIME-WAIT처럼 하이픈으로 찍어요). 점선 빈 상자는 아무것도 남지 않은 쪽이에요.</figcaption>
+</figure>
+<p><b>TIME-WAIT는 첫 FIN을 보낸 쪽</b>에 남아요(Linux 60초). <code>silent</code> 뒤 서버에는 <b>CLOSE-WAIT</b>가 남았어요. 상대 FIN은 받았는데 내 앱이 아직 <code>close()</code>하지 않은 상태예요. 서버 앱이 닫지 않으니 서버 FIN도 안 나갔고, 클라이언트는 그 FIN을 FIN-WAIT-2로 기다려요. CLOSE-WAIT는 앱이 닫을 때까지 남아요.</p>
+<p class="small muted">실무에서는 — <b>CLOSE-WAIT가 계속 느는 서버</b>는 내 코드가 연결을 닫지 않는 버그(닫지 않은 응답 객체, 반납하지 않은 커넥션)를 의심해요. TIME-WAIT가 많은 건 대개 정상이에요. 다만 내 쪽에 같은 목적지로 수만 개면 임시 포트가 바닥나요(<a href="../tcp/visual.html">TCP visual</a>). <a href="concept.md#4-3-끝난-연결이-남기는-것">노트 4-3절</a> · <a href="runbook.md#-ss--끝난-연결의-상태">런북 ⑥</a></p>
+
+<!-- ═════════════ 8장 ═════════════ -->
+<h2 id="delay" data-short="지연 100ms"><span class="step">8장</span>왕복 100ms, 새 연결과 keep-alive는 얼마나 다를까요?</h2>
+<p><code>tc netem</code>(network emulator)은 Linux가 패킷을 내보내는 줄에 끼어 패킷을 늦추거나 버려요. 이 노트는 서버가 <b>18410에서 내보내는 패킷에만</b> 걸었어요. netem은 <b>내보내는 길</b>에 걸려서 서버 → 클라이언트 길만 늦어지지만, 왕복에는 그대로 다 들어가요.</p>
+<h3><span class="step">질문</span></h3>
+<p>왕복을 100ms로 만들고 요청 20번을 보내요. 요청마다 새 연결(<code>new</code>)과 연결 하나(<code>keep</code>)의 중앙값은요?</p>
+<div class="choices" id="p7">
+  <button data-v="1">둘 다 약 100ms</button>
+  <button data-v="2">new 약 200ms · keep 약 100ms</button>
+  <button data-v="3">new 약 300ms · keep 약 100ms</button>
+</div>
+<p class="readout" id="p7n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b7">▶ 결과 보기</button></p>
+<div class="reveal" id="r7">
+  <div class="kicker">delay 100ms, 20번의 p50(4회 범위의 대략값) <span class="tag real">실측</span></div>
+  <div class="big"><span class="bad">203</span> → <span class="ok">102</span>ms</div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>늦어진 화살표</h3>
+<figure>
+  <div class="seg" id="s8">
+    <button data-v="new" aria-pressed="true">새 연결</button>
+    <button data-v="keep">연결 재사용</button>
+  </div>
+  <div id="v8"></div>
+  <p class="readout" id="v8n"></p>
+  <figcaption><span class="tag real">실측</span> 런북 ⑦의 <code>ok</code> 1회차 앞부분, <code>keep</code> 2회차 둘째 요청이에요. <span class="tag fig">그림</span> 세로 길이는 ms에 비례하고, 서버 쪽 출발점은 "도착 − 100ms"로 놓았어요. SYN-ACK 바로 뒤의 ACK(0.05ms 뒤)와 응답 바로 앞의 ACK(0.01ms 앞)는 겹쳐서 뺐어요. <span class="tag calc">계산</span> 재사용 쪽 왕복은 두 시각의 차예요.</figcaption>
+</figure>
+<p>새 연결은 요청 앞에 <b>SYN → SYN-ACK 왕복을 한 번 더</b> 해요. 캡처로는 <code>[S]</code> → <code>[S.]</code> 102ms, 요청 → 응답 101ms였어요. <span class="mark">내가 보낸 것과 상대 답 사이가 곧 왕복</span>이에요(1장에서는 0.05ms).</p>
+<p>패킷 없이도 구간을 가를 수 있어요. <code>curl -w 'connect %{time_connect} ttfb %{time_starttransfer}'</code>를 지연 뒤에 치면 connect가 101.0 ~ 103.6ms(왕복 하나), 첫 바이트가 202.1 ~ 205.5ms(왕복 하나 더)였어요(세 번). "맺기가 느린가, 응답이 느린가"를 이걸로 갈라요.</p>
+<p class="small muted">실무에서는 — HTTPS면 TLS 핸드셰이크가 왕복을 더해요. 왕복이 긴 길일수록 연결 재사용의 값이 커요. <b>운영 장비에는 netem을 걸지 않아요.</b> <code>del … root</code>는 "원래대로"가 아니라 커널 기본값으로 돌리는 거예요. <a href="concept.md#5-1-지연-100ms--새-연결과-keep-alive는-얼마나-다를까">노트 5-1절</a> · <a href="runbook.md#-지연-100ms">런북 ⑦</a> · <a href="../tls/concept.md">TLS 노트</a></p>
+
+<!-- ═════════════ 9장 ═════════════ -->
+<h2 id="loss" data-short="손실 · 계단"><span class="step">9장</span>패킷을 5% 잃으면, 평균과 꼬리 중 어디가 변할까요?</h2>
+<p>이번에는 서버가 18410에서 내보내는 패킷(응답 · ACK)을 무작위로 버려요. 연결 하나로 500번 보내요. 왕복은 다시 1ms 안쪽이에요.</p>
+<h3><span class="step">질문</span></h3>
+<p>손실 5%에서 p50과 p99는 어떻게 될까요?</p>
+<div class="choices" id="p8">
+  <button data-v="1">둘 다 5%쯤 느려져요</button>
+  <button data-v="2">p50은 그대로, p99가 수 ms</button>
+  <button data-v="3">p50은 그대로, p99가 수백 ms</button>
+</div>
+<p class="readout" id="p8n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b8">▶ 결과 보기</button></p>
+<div class="reveal" id="r8">
+  <div class="kicker">loss 5%, keep 500번 <span class="tag real">실측 · 11회 범위</span></div>
+  <div class="big">p99 <span class="bad">207.5 ~ 209.8</span>ms</div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>응답 시간이 선 계단</h3>
+<figure>
+  <div id="bars9"></div>
+  <figcaption><span class="tag real">실측</span> 런북 ⑨ — 손실 20%, keep 500번 1회차에서 50ms를 넘은 117번을 100ms 단위로 센 줄이에요. <span class="tag calc">계산</span> 나머지 383번은 50ms 안쪽이에요.</figcaption>
+</figure>
+<p>중앙값은 손실 20%에서도 그대로였고, 꼬리가 <b>200 · 400 · 600ms …의 계단</b>에 섰어요. 계단은 어디서 올까요? 같은 시간선에서 봐요.</p>
+<figure>
+  <div class="seg" id="s9">
+    <button data-v="keep" aria-pressed="true">쓰던 연결 · 응답을 잃음</button>
+    <button data-v="new">새 연결 · SYN-ACK를 잃음</button>
+  </div>
+  <div id="v9"></div>
+  <p class="readout" id="v9n"></p>
+  <figcaption><span class="tag real">실측</span> 런북 ⑩ 2회차(손실 20%) · ⑪ 1회차(손실 5%)예요. <span class="tag fig">그림</span> 버려진 패킷은 캡처에 없어 시각 없이 ×로 그렸어요. 기다림 막대는 두 시각 사이예요.</figcaption>
+</figure>
+<p>응답이 버려지면 보낸 쪽은 ACK를 기다리다 다시 보내요. 첫 칸은 RTO보다 먼저 울리는 <b>TLP</b>(tail loss probe)예요. Linux는 마지막 패킷의 ACK를 "2 × 왕복 + 200ms"와 <code>rto</code> 중 짧은 쪽만큼 기다린 뒤 한 번 더 보내요. 이 길은 왕복이 0.1ms 안쪽이라 약 200ms, <code>rto</code> 201ms와 거의 같아요. <span class="mark">같은 seq가 두 번 보이면 재전송</span>이에요.</p>
+<p>손실 1%로 500번씩 세 번 돌리며 서버 카운터(<code>nstat</code>)를 읽었더니, 200ms 칸 수가 TLP 횟수와, 400ms 칸 수가 RTO 횟수와 맞았어요. 둘째 칸부터 400 · 600 · 800ms로 같은 폭인 까닭은 따라가지 않았어요(확인하지 못함).</p>
+<p><b>새 연결의 계단은 1초</b>예요. 맺기 전에는 왕복을 잰 적이 없어 첫 타이머가 1초거든요(5장의 SYN 간격과 같아요). 손실 5%에서 요청마다 새 연결을 열면 300번 중 6 ~ 25번이 1초를 넘었고, 연결 하나로는 네 번 모두 0번이었어요.</p>
+<p><b>읽기 타임아웃 1초는 언제 터질까요?</b> 손실 20%에서 1,500번 보내도 타임아웃은 0 ~ 5번이었어요. 1초까지 계단이 다섯 칸이라서요. 왕복이 100ms면 기다림이 min(2 × 100 + 200, <code>rto</code> 약 300) = 300ms로 넓어져 칸이 100 · 400 · 700 · 1,000ms가 돼요. <b>세 번 잃으면 1초</b>예요.</p>
+<p class="small muted">실무에서는 — 응답 시간이 200 · 400 · 600ms에 몰리면 재전송을, 1초 · 2초 · 3초 근처에 몰리면 SYN이 버려지는지를 의심하고 <code>nstat</code>의 <code>TcpRetransSegs</code>로 확인해요. 읽기 타임아웃은 "평소 50ms니 1초면 넉넉하다"가 아니라 <b>왕복과 rto를 보고</b> 정해요. 타임아웃 난 요청은 이미 도착했을 수 있어요. <a href="concept.md#5-2-손실--평균과-꼬리-중-어디가-변할까">노트 5-2절</a> · <a href="concept.md#5-3-계단은-어디서-오나--재전송-타이머">5-3절</a> · <a href="concept.md#5-4-읽기-타임아웃-1초는-언제-터지나">5-4절</a> · <a href="concept.md#5-5-손실이-있는-길의-새-연결은-어떤-계단에-설까">5-5절</a> · <a href="../latency/visual.html">지연 측정 visual</a></p>
+
+<!-- ═════════════ 정리 ═════════════ -->
+<h2 id="wrap" data-short="정리"><span class="step">정리</span>이제 할 수 있는 것</h2>
+<ul class="take">
+  <li><b>요청 하나는 패킷 10개, 요청 · 응답은 그중 4개예요.</b> keep-alive 둘째 요청은 2개만 더해요. 첫 FIN을 보낸 쪽에 TIME-WAIT가 남아요.</li>
+  <li><b>예외 글자에서 선 위의 일을 떠올려요.</b> refused는 <code>[S]</code> 뒤 <code>[R.]</code>, reset은 FIN 없는 RST, -1은 상대 FIN(뒤에 RST가 붙어도), Read timed out은 ACK만 오고 데이터가 없음, Connect timed out은 <code>[S]</code>만 되풀이예요.</li>
+  <li><b>SYN에 답이 없으면 11개를 보내고 약 133초에 포기해요.</b> 1초 × 5, 그 뒤 두 배씩이에요.</li>
+  <li><b><code>rto</code>는 왕복 0.02ms에도 201ms예요.</b> 손실이 있으면 응답 시간이 TLP · RTO의 계단에 서고, 새 연결은 1초 계단을 타요.</li>
+</ul>
+<p><b>운영에서 뜰 때</b>는 권한부터 막혀요. <code>tcpdump</code>는 root나 <code>CAP_NET_RAW</code>, <code>tc</code>는 <code>CAP_NET_ADMIN</code>이 필요해요. 그래서 <code>ss</code>와 <code>nstat</code> 카운터부터 봐요. 평문 HTTP를 뜨면 <code>Authorization</code> 헤더의 토큰까지 pcap에 남아요. <code>-s 96</code>(패킷마다 앞 96바이트만)으로 자르면 네 번 모두 토큰이 남지 않았지만, URL 쿼리의 토큰은 남아요. <b>pcap은 비밀번호 파일처럼</b> 다뤄요. <a href="concept.md#6-운영에서-뜰-때">노트 6절</a></p>
+<p>"느려요"를 받았을 때의 조사 순서와 PR에서 물어볼 것은 <a href="concept.md#7-다-했다면">노트 7절</a>, 예외 글자와 패킷을 짝지은 표는 <a href="concept.md#3-6-한-표로">3-6절</a>에 있어요.</p>
+<details><summary>실측 원본 표</summary>
+  <div id="rawTables"></div>
+</details>
+<details><summary>그림이 보여 주는 것과 안 보여 주는 것</summary>
+  <ul>
+    <li>이 페이지에는 시뮬레이션 모형이 없어요. 시간선의 플래그 · 시각 · 길이, 자바가 본 예외, <code>ss</code>의 값, 백분위와 계단 칸은 런북의 실제 출력이에요.</li>
+    <li>시각은 모두 <b>클라이언트에서 뜬</b> 값이라, 화살표의 클라이언트 쪽 끝에만 적었어요. 서버 쪽 끝의 높이는 그림이에요. 1 ~ 5 · 7장은 줄 사이 간격을 고르게 놓았고, 6 · 8장만 ms에 비례해요.</li>
+    <li>버려진 패킷(5장의 SYN-ACK · ARP 답, 9장의 응답 · SYN-ACK)은 캡처에 없어요. netem은 <code>tcpdump</code>보다 앞에서 버려서 보낸 쪽 캡처에도 남지 않아요. 서버가 답을 만들었다는 해석으로 그린 ×예요. 실제 네트워크에서는 길 중간에서 사라지니 보낸 쪽 캡처에 원래 패킷이 남아요(이 노트는 직접 보지 못했어요).</li>
+    <li>자바가 본 줄(마름모)은 JVM 시작부터의 시각이라 패킷 시각과 기준이 달라요. 순서만 맞춰 놓았어요.</li>
+    <li>확인하지 못한 것 — 계단의 둘째 칸부터(400 · 600 · 800ms로 같은 폭인 까닭, 1.4 ~ 3.4초로 튀는 까닭), 이 커널의 HZ와 quickack, 실제 네트워크, 쿠버네티스 · 클라우드에서 뜨기. <a href="concept.md#이-노트가-확인하지-못한-것">노트 7절</a></li>
+  </ul>
+</details>
+<details><summary>실험 환경 · 출처</summary>
+  <p id="envFull"></p>
+  <p>RST의 두 모양은 RFC 9293 3.5.2, 첫 타이머 1초와 권하는 rto 최솟값은 RFC 6298, TLP는 RFC 8985, 200ms 바닥은 Linux ip-sysctl 문서가 근거예요 <span class="tag lit">문헌</span>. 링크는 <a href="concept.md#더-보기">노트 7절 "더 보기"</a>에 있어요. 실험 파일은 <a href="lab/">lab/</a>이에요.</p>
+</details>
+<div class="links"><a class="chip" href="concept.md">노트 본문</a><a class="chip" href="runbook.md">런북 · 원본 출력</a><a class="chip" href="../resilience/visual.html">이전 — 외부 호출과 장애 전파</a><a class="chip" href="../latency/visual.html">다음 — 측정을 믿을 수 있나</a></div>
+
+</main>
+<script src="../../visual-kit/kit.js"></script>
+<script>
+'use strict';
+/* 실측 값은 여기 한곳에 — concept.md · runbook.md 와 같은 값 (SPEC 6절).
+   시간선 줄: { f: 'c'|'s' 보낸 쪽, t: 클라이언트에서 뜬 시각, flag, lab, lab2(아래 줄), drop, bold, hl, ghost, note(오른쪽 칸) }
+              { gap: '글' } 줄인 구간 · { java: '예외 글자', k: 'bad'|'wait'|'ok' } 자바가 본 것
+   d.end = { c, s } 끝에 남은 ss 상태 */
+const M = {
+  env: '맥(Intel i5-8259U) · OrbStack · Linux 커널 7.2.12 · JDK 21.0.13 · tcpdump 4.99.6 · iproute2 6.19.0 · 2026-12-27 · 대개 3회',
+  envFull: '맥(Intel i5-8259U) 위의 OrbStack, Linux 커널 7.2.12. 이미지 pkt-lab:local(eclipse-temurin:21-jdk + tcpdump 4.99.6 · iproute2 6.19.0), JDK 21.0.13. 컨테이너 둘(pkt-lab-srv · pkt-lab-cli)을 Docker 네트워크 pkt-lab-net 하나에 붙였고 포트는 맥으로 열지 않았어요(왕복 1ms 안쪽). 2026-12-27에 쟀고 횟수는 장마다 적었어요(대개 3회).',
+  /* 런북 ① ok 2회차 */
+  ok: [
+    { f: 'c', t: '0.000', flag: 'S', lab: 'SYN', seq: 'seq 2755243436' },
+    { f: 's', t: '0.045', flag: 'S.', lab: 'SYN-ACK', seq: 'seq 2481960088', seq2: 'ack 2755243437' },
+    { f: 'c', t: '0.054', flag: '.', lab: 'ACK', seq: 'ack 1' },
+    { f: 'c', t: '4.573', flag: 'P.', lab: '요청 56B', bold: true, seq: 'seq 1:57', seq2: 'ack 1 · 56B' },
+    { f: 's', t: '4.605', flag: '.', lab: 'ACK', seq: 'ack 57' },
+    { f: 's', t: '5.033', flag: 'P.', lab: '응답 63B', bold: true, seq: 'seq 1:64', seq2: 'ack 57 · 63B' },
+    { f: 'c', t: '5.044', flag: '.', lab: 'ACK', seq: 'ack 64' },
+    { f: 's', t: '5.100', flag: 'F.', lab: 'FIN', note: '서버가 먼저', seq: 'seq 64', seq2: 'ack 57' },
+    { f: 'c', t: '9.105', flag: 'F.', lab: 'FIN + ACK', seq: 'seq 57', seq2: 'ack 65' },
+    { f: 's', t: '10.187', flag: '.', lab: 'ACK', seq: 'ack 58' },
+  ],
+  /* 런북 ① keep 1회차 */
+  keep: [
+    { f: 'c', t: '0.000', flag: 'S', lab: 'SYN', ghost: true },
+    { f: 's', t: '0.044', flag: 'S.', lab: 'SYN-ACK', ghost: true },
+    { f: 'c', t: '0.052', flag: '.', lab: 'ACK', ghost: true },
+    { f: 'c', t: '4.206', flag: 'P.', lab: '요청 37B', ghost: true },
+    { f: 's', t: '4.247', flag: '.', lab: 'ACK', ghost: true },
+    { f: 's', t: '5.055', flag: 'P.', lab: '응답 44B', ghost: true },
+    { f: 'c', t: '5.068', flag: '.', lab: 'ACK', ghost: true },
+    { f: 'c', t: '9.376', flag: 'P.', lab: '둘째 요청', bold: true, hl: true, note: '+1' },
+    { f: 's', t: '9.746', flag: 'P.', lab: '응답 + ACK', bold: true, hl: true, note: '+1' },
+    { f: 'c', t: '11.475', flag: 'F.', lab: 'FIN + ACK', note: '클라이언트가 먼저' },
+    { f: 's', t: '11.643', flag: 'F.', lab: 'FIN' },
+    { f: 'c', t: '11.649', flag: '.', lab: 'ACK' },
+  ],
+  /* 런북 ③ */
+  rst: {
+    refused: { rows: [
+      { f: 'c', t: '0.000', flag: 'S', lab: 'SYN' },
+      { f: 's', t: '0.043', flag: 'R.', lab: 'RST', note: '듣는 이 없음' },
+      { java: 'ConnectException: Connection refused', k: 'bad' },
+    ], say: '포트 18411에는 아무도 듣지 않아요. SYN에 상대 커널이 0.043ms 만에 <code>[R.]</code>로 답했어요. 패킷은 <b>2개</b>예요. 연결을 맺기 전이라 <code>[R.]</code>예요(SYN을 받은 쪽의 RST).' },
+    abort: { rows: [
+      { f: 'c', t: '0.000', flag: 'S', lab: 'SYN', ghost: true },
+      { f: 's', t: '0.042', flag: 'S.', lab: 'SYN-ACK', ghost: true },
+      { f: 'c', t: '0.051', flag: '.', lab: 'ACK', ghost: true },
+      { f: 'c', t: '5.270', flag: 'P.', lab: '요청 37B', bold: true },
+      { f: 's', t: '5.302', flag: '.', lab: 'ACK' },
+      { f: 's', t: '5.482', flag: 'R.', lab: 'RST', note: ['linger 0', '으로 닫음'] },
+      { java: 'SocketException: Connection reset', k: 'bad' },
+    ], say: '서버가 요청을 읽고 <code>SO_LINGER 0</code>으로 닫았어요. 살아 있는 연결을 앱이 끊는 거라 <code>[R.]</code> 하나로 끝나요. FIN은 없어요. 자바는 <code>Connection reset</code>이에요.' },
+    unread: { rows: [
+      { f: 'c', t: '0.000', flag: 'S', lab: 'SYN', ghost: true },
+      { f: 's', t: '0.044', flag: 'S.', lab: 'SYN-ACK', ghost: true },
+      { f: 'c', t: '0.053', flag: '.', lab: 'ACK', ghost: true },
+      { f: 'c', t: '4.283', flag: 'P.', lab: '요청 37B', bold: true },
+      { f: 's', t: '4.310', flag: '.', lab: 'ACK' },
+      { gap: '0.2초 — 서버는 요청을 안 읽음' },
+      { f: 's', t: '201.073', flag: 'F.', lab: 'FIN', hl: true, note: ['JDK가', '먼저 보냄'] },
+      { f: 's', t: '201.188', flag: 'R.', lab: 'RST', note: ['안 읽은', '데이터 때문'] },
+      { java: 'read() = -1 (상대가 닫았다)', k: 'wait' },
+    ], say: 'RST가 왔는데도 자바는 <code>read() = -1</code>을 봤어요. RST 0.1ms 앞에 <b>FIN</b>이 먼저 왔어요. JDK 서버의 <code>close()</code>가 닫기 전에 FIN을 보내고, Linux는 FIN을 RST보다 먼저 읽어요.' },
+    perl: { rows: [
+      { f: 'c', t: '0.000', flag: 'S', lab: 'SYN', ghost: true },
+      { f: 's', t: '0.045', flag: 'S.', lab: 'SYN-ACK', ghost: true },
+      { f: 'c', t: '0.054', flag: '.', lab: 'ACK', ghost: true },
+      { f: 'c', t: '4.852', flag: 'P.', lab: '요청 37B', bold: true },
+      { f: 's', t: '4.879', flag: '.', lab: 'ACK' },
+      { gap: '0.2초 — 서버는 요청을 안 읽음' },
+      { f: 's', t: '200.670', flag: 'R.', lab: 'RST', note: ['FIN 없이', 'RST만'] },
+      { java: 'SocketException: Connection reset', k: 'bad' },
+    ], say: '같은 일을 perl 서버가 하면 FIN 없이 <code>[R.]</code>만 와요. 자바는 <code>Connection reset</code>이에요. 서버 언어만 바꿨는데 클라이언트가 보는 예외가 달라졌어요.' },
+  },
+  /* 런북 ③ stale 1회차 */
+  stale: [
+    { f: 'c', t: '0.000', flag: 'S', lab: 'SYN', ghost: true },
+    { f: 's', t: '0.044', flag: 'S.', lab: 'SYN-ACK', ghost: true },
+    { f: 'c', t: '0.052', flag: '.', lab: 'ACK', ghost: true },
+    { f: 'c', t: '4.719', flag: 'P.', lab: '요청 37B', ghost: true },
+    { f: 's', t: '4.776', flag: '.', lab: 'ACK', ghost: true },
+    { f: 's', t: '11.990', flag: 'P.', lab: '응답 44B', ghost: true },
+    { f: 'c', t: '12.006', flag: '.', lab: 'ACK', ghost: true },
+    { gap: '2초 쉼' },
+    { f: 's', t: '2016.661', flag: 'F.', lab: 'FIN', hl: true, note: ['서버가', '닫음'] },
+    { f: 'c', t: '2056.805', flag: '.', lab: 'ACK', note: ['커널만', '답함'] },
+    { gap: '1초 더 쉼 — 앱은 아직 모름' },
+    { f: 'c', t: '3018.134', flag: 'P.', lab: '요청 37B', bold: true, note: ['write', '성공'] },
+    { f: 's', t: '3018.221', flag: 'R', lab: 'RST', note: ['ACK 없는', '[R]'] },
+    { java: 'read() = -1 (상대가 닫았다)', k: 'wait' },
+  ],
+  /* 런북 ③ silent 1회차 · ④ ctimeout 1회차 · ④ cnotimeout 1회차 첫 연결 · concept 3-5 */
+  quiet: {
+    silent: { rows: [
+      { f: 'c', t: '0.000', flag: 'S', lab: 'SYN', ghost: true },
+      { f: 's', t: '0.044', flag: 'S.', lab: 'SYN-ACK', ghost: true },
+      { f: 'c', t: '0.053', flag: '.', lab: 'ACK', ghost: true },
+      { f: 'c', t: '5.148', flag: 'P.', lab: '요청 37B', bold: true },
+      { f: 's', t: '5.179', flag: '.', lab: 'ACK', note: ['커널은', '받았음'] },
+      { gap: '1초 — 서버 앱이 답하지 않음' },
+      { java: 'SocketTimeoutException: Read timed out', k: 'bad' },
+      { f: 'c', t: '1011.628', flag: 'F.', lab: 'FIN', note: ['클라이언트', '포기'] },
+      { f: 's', t: '1053.734', flag: '.', lab: 'ACK' },
+    ], say: '요청에 ACK는 왔는데 데이터가 없어요. 1초 뒤 자바가 <code>Read timed out</code>을 내고 소켓을 닫아 FIN이 나갔어요(세 번 1011 ~ 1013ms). 타임아웃이 난 순간에는 아무 패킷도 없어요.' },
+    ct: { unit: 'ms', rows: [
+      { f: 'c', t: '0.000', flag: 'S', lab: 'SYN' },
+      { f: 's', drop: true, flag: 'S.', lab: 'SYN-ACK', note: '버림' },
+      { f: 'c', t: '1045.212', flag: 'S', lab: 'SYN 다시', note: '+1초' },
+      { f: 's', drop: true, flag: 'S.', lab: 'SYN-ACK', note: '버림' },
+      { f: 'c', t: '2069.204', flag: 'S', lab: 'SYN 다시', note: '+1초' },
+      { f: 's', drop: true, flag: 'S.', lab: 'SYN-ACK', note: '버림' },
+      { gap: '3초 무렵 — 넷째 SYN 전에 자바가 포기' },
+      { java: 'SocketTimeoutException: Connect timed out', k: 'bad' },
+    ], say: 'SYN이 0 · 1,045 · 2,069ms에 나갔어요. 같은 seq를 다시 보낸 재전송이에요. 3,039ms(JVM 시작부터)에 <code>Connect timed out</code>이에요. 넷째 SYN(3초 무렵)은 나가기 전에 자바가 포기했어요. 끝에 RST · FIN은 없어요.' },
+    cnt: { unit: '초', rows: [
+      { f: 'c', t: '0', flag: 'S', lab: 'SYN', tight: true },
+      { f: 'c', t: '1.04', flag: 'S', lab: '', tight: true, note: '+1초' },
+      { f: 'c', t: '2.06', flag: 'S', lab: '', tight: true, note: '+1초' },
+      { f: 'c', t: '3.09', flag: 'S', lab: '', tight: true, note: '+1초' },
+      { f: 'c', t: '4.11', flag: 'S', lab: '', tight: true, note: '+1초' },
+      { f: 'c', t: '5.14', flag: 'S', lab: '', tight: true, note: '+1초' },
+      { f: 'c', t: '7.18', flag: 'S', lab: '', tight: true, note: '+2초' },
+      { f: 'c', t: '11.22', flag: 'S', lab: '', tight: true, note: '+4초' },
+      { f: 'c', t: '19.28', flag: 'S', lab: '', tight: true, note: '+8초' },
+      { f: 'c', t: '35.67', flag: 'S', lab: '', tight: true, note: '+16초' },
+      { f: 'c', t: '67.92', flag: 'S', lab: '11번째 SYN', tight: true, note: '+32초' },
+      { gap: '약 133초까지 — 커널이 기다림' },
+      { java: 'ConnectException: Connection timed out', k: 'bad' },
+    ], say: '첫 SYN과 재전송 10번, 모두 <b>11개</b>예요. 간격은 1초 다섯 번, 그 뒤 2 · 4 · 8 · 16 · 32초예요. 약 133초(연결 여섯 개 중 132.5 ~ 136.5초)에 커널이 포기했어요. 서버의 SYN-ACK는 매번 버려졌어요(그림에서는 뺐어요).' },
+    arp: { unit: 'ms', rows: [
+      { f: 'c', t: '0.000', flag: 'ARP', lab: '누구 주소?', note: '방송' },
+      { f: 's', drop: true, flag: 'ARP', lab: '답', note: '버림' },
+      { f: 'c', t: '1007.323', flag: 'ARP', lab: '누구 주소?', note: '+1초' },
+      { f: 's', drop: true, flag: 'ARP', lab: '답', note: '버림' },
+      { f: 'c', t: '2031.139', flag: 'ARP', lab: '누구 주소?', note: '+1초' },
+      { f: 's', drop: true, flag: 'ARP', lab: '답', note: '버림' },
+      { gap: 'SYN은 한 번도 안 나감' },
+      { java: 'NoRouteToHostException: No route to host', k: 'bad' },
+    ], say: '서버의 <code>eth0</code> 전체에 <code>loss 100%</code>를 걸었더니 ARP 답까지 버려졌어요. 세 번(<code>mcast_solicit</code> 3) 묻고 3,098ms(JVM 시작부터)에 <code>No route to host</code>예요. ARP 항목이 남아 있던 회차는 SYN 7개가 나가는 동안 다시 물으며 14.3초에 끝났어요.' },
+  },
+  /* 런북 ⑤ 1회차 */
+  ss: {
+    d0: { rtt: 0.216, rto: 201, srtt: 0.02, srto: 201,
+      raw: 'cli  rto:201 rtt:0.216/0.063 cwnd:10\nsrv  rto:201 rtt:0.02/0.005 cwnd:10',
+      say: '클라이언트 <code>rtt</code> 0.216ms, <code>rto</code> 201ms예요. 서버는 <code>rtt</code> 0.02ms인데도 <code>rto</code>가 똑같이 201ms예요. 타이머가 왕복보다 <b>약 930배</b> 길어요 <span class="tag calc">계산</span>.' },
+    d100: { rtt: 100.737, rto: 301, srtt: 100.551, srto: 301,
+      raw: 'cli  rto:301 rtt:100.737/2.049 cwnd:10\nsrv  rto:301 rtt:100.551/2.019 cwnd:10',
+      say: '서버가 내보내는 패킷만 100ms 늦췄는데 양쪽 <code>rtt</code>가 다 약 100ms예요. <code>rto</code>는 301ms로 "왕복 + 200ms"쯤이에요. 다섯 · 네 번 잰 범위는 원본 표에 있어요.' },
+  },
+  /* 런북 ① · ③의 끊는 패킷 + 런북 ⑥의 ss 상태 */
+  close: {
+    ok: { rows: [
+      { gap: '… 연결 맺기 · 요청 · 응답' },
+      { f: 's', t: '5.100', flag: 'F.', lab: 'FIN', hl: true, note: '첫 FIN' },
+      { f: 'c', t: '9.105', flag: 'F.', lab: 'FIN + ACK' },
+      { f: 's', t: '10.187', flag: '.', lab: 'ACK' },
+    ], end: { c: '', s: 'TIME-WAIT' }, side: 's',
+      say: '서버가 첫 FIN을 보냈고(<code>Connection: close</code>), TIME-WAIT도 <b>서버</b>에 남았어요. 클라이언트에는 아무것도 없어요.' },
+    keep: { rows: [
+      { gap: '… 연결 맺기 · 요청 두 번' },
+      { f: 'c', t: '11.475', flag: 'F.', lab: 'FIN + ACK', hl: true, note: '첫 FIN' },
+      { f: 's', t: '11.643', flag: 'F.', lab: 'FIN' },
+      { f: 'c', t: '11.649', flag: '.', lab: 'ACK' },
+    ], end: { c: 'TIME-WAIT', s: '' }, side: 'c',
+      say: '클라이언트가 <code>close()</code>로 첫 FIN을 보냈고, TIME-WAIT는 <b>클라이언트</b>에 남았어요. 서버에는 아무것도 없어요.' },
+    silent: { rows: [
+      { gap: '… 요청 · ACK · 1초 기다림' },
+      { f: 'c', t: '1011.628', flag: 'F.', lab: 'FIN', hl: true, note: '첫 FIN' },
+      { f: 's', t: '1053.734', flag: '.', lab: 'ACK' },
+      { gap: '서버 FIN은 안 나감' },
+    ], end: { c: 'FIN-WAIT-2', s: 'CLOSE-WAIT' }, side: 'both',
+      say: '클라이언트 FIN에 서버 커널은 ACK만 했어요. 서버 앱이 <code>close()</code>하지 않으니 서버 FIN이 없어요. 서버는 <b>CLOSE-WAIT</b>, 클라이언트는 서버 FIN을 기다리는 FIN-WAIT-2예요(<code>tcp_fin_timeout</code> 60초).' },
+  },
+  /* 런북 ⑦ ok 1회차 · keep 2회차 둘째 요청 (ms) */
+  delay: {
+    new: { rows: [
+      { f: 'c', t: 0, flag: 'S', lab: 'SYN' },
+      { f: 's', t: 102.212, flag: 'S.', lab: 'SYN-ACK' },
+      { f: 'c', t: 112.510, flag: 'P.', lab: '요청', bold: true, below: true },
+      { f: 's', t: 213.077, flag: 'P.', lab: '응답', bold: true },
+    ], br: [[0, 102.212, '102ms'], [112.510, 213.077, '101ms']], tMax: 220,
+      say: '요청을 보내기 전에 SYN → SYN-ACK에서 102ms, 요청 → 응답에서 101ms예요. 왕복 둘이라 20번의 p50이 203.1 ~ 204.0ms였어요.' },
+    keep: { rows: [
+      { f: 'c', t: 0, flag: 'P.', lab: '요청', bold: true, below: true, tt: '219.104' },
+      { f: 's', t: 100.646, flag: 'P.', lab: '응답 + ACK', bold: true, tt: '319.750' },
+    ], br: [[0, 100.646, '100.6ms']], tMax: 220,
+      say: '이미 맺은 연결이라 요청 → 응답 왕복 하나뿐이에요(219.104 → 319.750ms). p50이 101.7 ~ 102.4ms였어요.' },
+  },
+  /* 런북 ⑨ 손실 20% keep 500번 1회차의 계단 줄 */
+  steps: [['200ms', 88], ['400ms', 22], ['600ms', 2], ['800ms', 3], ['1600ms', 1], ['3300ms', 1]],
+  /* 런북 ⑩ 2회차 · ⑪ 1회차 */
+  retr: {
+    keep: { rows: [
+      { f: 'c', t: '17.620', flag: 'P.', lab: '요청 334:371', bold: true },
+      { f: 's', drop: true, flag: 'P.', lab: '응답', note: '버림' },
+      { gap: '약 210ms — ACK가 안 옴', wait: true },
+      { f: 'c', t: '227.381', flag: 'P.', lab: '같은 334:371', bold: true, hl: true, note: '다시' },
+      { f: 's', t: '227.430', flag: 'P.', lab: '응답 397:441', bold: true },
+      { f: 's', t: '227.442', flag: '.', lab: 'ACK + D-SACK', note: ['두 번', '받았음'] },
+    ], waitFrom: 0, waitTo: 3, waitLab: '210ms',
+      say: '응답(서버의 ACK가 실린)이 버려지자 클라이언트는 요청을 받았다는 확인을 못 받아 <b>같은 <code>seq 334:371</code></b>을 210ms 뒤 다시 보냈어요. 서버의 SACK <code>{334:371}</code>은 "이 구간을 두 번 받았다"(D-SACK)는 표시예요. 이 요청은 200ms 칸에 들어가요.' },
+    new: { rows: [
+      { f: 'c', t: '0.000', flag: 'S', lab: 'SYN' },
+      { f: 's', drop: true, flag: 'S.', lab: 'SYN-ACK', note: '버림' },
+      { gap: '약 1초 — 첫 타이머 1초', wait: true },
+      { f: 'c', t: '1064.050', flag: 'S', lab: 'SYN 다시', hl: true, note: '+1초' },
+      { f: 's', t: '1064.081', flag: 'S.', lab: 'SYN-ACK' },
+      { f: 'c', t: '1064.098', flag: '.', lab: 'ACK' },
+      { f: 'c', t: '1064.687', flag: 'P.', lab: '요청 46B', bold: true },
+    ], waitFrom: 0, waitTo: 3, waitLab: '1초',
+      say: '첫 SYN-ACK가 버려져 SYN이 1,064ms에 다시 갔어요. 맺기 전에는 왕복을 잰 적이 없어 타이머가 1초예요. 손실 5%면 연결마다 이 일이 5% 확률이라, 300번이면 기댓값이 약 15개예요 <span class="tag calc">계산</span>. 실제로는 6 ~ 25개였어요.' },
+  },
+};
+
+const $ = (id) => document.getElementById(id);
+$('envNote').textContent = M.env;
+$('envFull').textContent = M.envFull;
+
+/* ── SVG 도우미 (viewBox 폭 320, 글자 12px) ── */
+const VW = 320, TX = 58, CX = 72, SX = 234, MID = (CX + SX) / 2, RX = 244;
+let PFX = 'm';   /* 화살촉 id 앞머리 — 그림마다 다르게 */
+const f1 = (v) => (+v).toFixed(1);
+const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const T = (x, y, s, cls = '', a = '') => `<text x="${f1(x)}" y="${f1(y)}"${a ? ` text-anchor="${a}"` : ''}${cls ? ` class="${cls}"` : ''}>${s}</text>`;
+const R = (x, y, w, h, cls, rx = 4) => `<rect x="${f1(x)}" y="${f1(y)}" width="${f1(Math.max(0, w))}" height="${f1(h)}" rx="${rx}" class="${cls}"/>`;
+const L = (x1, y1, x2, y2, cls, extra = '') => `<line x1="${f1(x1)}" y1="${f1(y1)}" x2="${f1(x2)}" y2="${f1(y2)}" class="${cls}"${extra}/>`;
+const MK = (c) => ` marker-end="url(#${PFX}-${c})"`;
+const defs = () => '<defs>' + ['c1', 'c2', 'bad'].map((c) => `<marker id="${PFX}-${c}" viewBox="0 0 8 8" refX="7" refY="4" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="9" orient="auto"><path class="f-${c}" d="M0 0 L8 4 L0 8 z"/></marker>`).join('') + '</defs>';
+const svg = (H, body, label) => `<svg class="pk-svg" viewBox="0 0 ${VW} ${Math.ceil(H)}" role="img" aria-label="${esc(label)}">${defs()}${body}</svg>`;
+const put = (el, H, body, label) => { $(el).innerHTML = svg(H, body, label); };
+/* 글자 폭 어림 (12px) */
+const tw = (s, mono) => [...String(s)].reduce((a, ch) => a + (/[가-힣]/.test(ch) ? 12 : mono ? 7.3 : /[A-Z0-9]/.test(ch) ? 7.4 : 6.4), 0);
+const xm = (x, y, r = 4.5) => L(x - r, y - r, x + r, y + r, 'pk-x') + L(x - r, y + r, x + r, y - r, 'pk-x');
+const diamond = (x, y, k) => `<path d="M${f1(x)} ${f1(y - 6)} L${f1(x + 6)} ${f1(y)} L${f1(x)} ${f1(y + 6)} L${f1(x - 6)} ${f1(y)} Z" class="f-${k}"/>`;
+
+function head(H, unit = 'ms', top = 36, bot = H - 4) {
+  return T(TX, 22, unit, 'pk-m', 'end')
+    + R(CX - 40, 6, 80, 24, 'pk-head s-c1', 8) + T(CX, 22, '클라이언트', 'pk-b pk-c1', 'middle')
+    + R(SX - 34, 6, 68, 24, 'pk-head s-c2', 8) + T(SX, 22, '서버', 'pk-b pk-c2', 'middle')
+    + L(CX, top, CX, bot, 'pk-life') + L(SX, top, SX, bot, 'pk-life');
+}
+/* 패킷 이름표: [플래그] 글 */
+const label = (flag, lab) => `<tspan class="pk-mono">[${esc(flag)}]</tspan>${lab ? ' ' + esc(lab) : ''}`;
+/* 패킷 하나 — from 'c' | 's', y1 = 보낸 쪽 높이, y2 = 받는 쪽 높이 */
+function pkt(from, y1, y2, o = {}) {
+  const rst = /R/.test(o.flag || '');
+  const c = rst ? 'bad' : from === 'c' ? 'c1' : 'c2';
+  const x1 = from === 'c' ? CX : SX;
+  let s = '';
+  if (o.drop) {
+    const x2 = from === 'c' ? x1 + 36 : x1 - 36;
+    s += L(x1, y1, x2, y1 + (y2 - y1) * 0.25, `pk-ln dash s-${c}`) + xm(x2 + (from === 'c' ? 7 : -7), y1 + (y2 - y1) * 0.25);
+    const lx = from === 'c' ? x2 + 18 : x2 - 18;
+    s += T(lx, y1 + 4, label(o.flag, o.lab), 'pk-m pk-halo', from === 'c' ? 'start' : 'end');
+  } else {
+    const x2 = from === 'c' ? SX - 1 : CX + 1;
+    s += L(x1, y1, x2, y2, `pk-ln s-${c}${o.bold ? ' bold' : ''}`, MK(c));
+    if (o.side && o.lab) {
+      /* 가파른 화살표: 이름표를 화살표 오른쪽 아래에 */
+      const yy = y2 - 16, xAt = (yv) => x2 + (y2 - yv) / (y2 - y1) * (x1 - x2);
+      s += T(xAt(yy - 12) + 6, yy, label(o.flag, o.lab), 'pk-halo', 'start');
+    } else if (o.lab !== undefined && (o.lab || o.flag)) {
+      const ly = o.ly !== undefined ? o.ly : o.below ? (y1 + y2) / 2 + 15 : (y1 + y2) / 2 - 5;
+      s += T(o.lx !== undefined ? o.lx : MID, ly, o.raw ? esc(o.lab) : label(o.flag, o.lab), (rst ? 'pk-bad ' : '') + (o.raw ? 'pk-mono ' : '') + 'pk-halo', o.anchor || 'middle');
+    }
+    if (o.lab2) s += T(MID, (y1 + y2) / 2 + 15, esc(o.lab2), 'pk-m pk-mono pk-halo', 'middle');
+  }
+  return o.ghost ? `<g class="pk-ghost">${s}</g>` : s;
+}
+const note = (y, txt, cls = 'pk-m') => (Array.isArray(txt) ? txt : [txt]).map((t, i) => T(RX, y + i * 14, esc(t), cls)).join('');
+/* 자바가 본 것 — 한 줄에 안 들어가면 ': '에서 나눠요 */
+function javaRow(y, txt, k) {
+  const parts = txt.includes(': ') && !txt.startsWith('read') ? [txt.split(': ')[0] + ':', txt.split(': ').slice(1).join(': ')] : [txt];
+  let s = diamond(CX, y + 8, k) + T(TX, y + 12, '자바', 'pk-m pk-b', 'end');
+  parts.forEach((p, i) => { s += T(CX + 11, y + 12 + i * 15, esc(p), 'pk-halo pk-' + k + (i ? '' : ' pk-b')); });
+  return { s, h: 8 + parts.length * 15 };
+}
+
+/* 줄 사이 간격이 고른 시간선 */
+function ladder(rows, o = {}) {
+  const mode = o.mode || 'flag';
+  const twoLine = mode === 'seq';
+  let y = 44, s = '';
+  const ys = [];
+  rows.forEach((r, i) => {
+    ys[i] = y;
+    if (r.gap) {
+      s += T(MID, y + 13, '⋮ ' + esc(r.gap), 'pk-m pk-halo', 'middle');
+      y += 22; return;
+    }
+    if (r.java) { y += 8; const j = javaRow(y, r.java, r.k); s += j.s; y += j.h + 6; return; }
+    const tight = r.tight;
+    const rh = tight ? 20 : twoLine && r.seq2 ? 40 : 30;
+    const y1 = y + (tight ? 8 : 16), y2 = y1 + (tight ? 5 : 8);
+    if (r.hl) s += R(TX - 54, y + 2, VW - TX + 54, rh - 2, 'pk-hl', 4);
+    const lab = mode === 'seq' ? r.seq : r.lab;
+    s += pkt(r.f, y1, y2, { flag: r.flag, lab: mode === 'seq' ? lab : r.lab, raw: mode === 'seq', lab2: mode === 'seq' ? r.seq2 : '', bold: r.bold, ghost: r.ghost, drop: r.drop });
+    if (r.t !== undefined) {
+      const ty = r.f === 'c' ? y1 : y2;
+      s += T(TX, ty + 4, esc(r.t), 'pk-mono' + (r.ghost ? ' pk-m' : ''), 'end');
+    }
+    if (r.note) s += note(r.f === 'c' ? y1 + 4 : y1 + 4, r.note, /R/.test(r.flag) ? 'pk-bad' : r.drop ? 'pk-bad' : 'pk-m');
+    y += rh;
+  });
+  /* 기다림 막대 (9장) */
+  if (o.waitFrom !== undefined) {
+    const a = ys[o.waitFrom] + 16, b = ys[o.waitTo] + 16;
+    s += R(CX - 4, a, 8, b - a, 'pk-waitbar', 2) + T(CX - 9, (a + b) / 2 + 4, esc(o.waitLab), 'pk-wait pk-b', 'end');
+  }
+  /* 끝에 남은 상태 (7장) */
+  let life;
+  if (o.end) {
+    life = y + 8;
+    y += 8;
+    const st = (x, txt, on) => {
+      const w = Math.max(64, tw(txt || '없음', true) + 14);
+      const bx = Math.min(Math.max(x - w / 2, 0), VW - w);
+      return R(bx, y, w, 24, 'pk-state' + (txt ? (on ? ' on' : '') : ' none'), 6)
+        + T(bx + w / 2, y + 16, esc(txt || '없음'), txt ? 'pk-mono pk-b' : 'pk-m', 'middle');
+    };
+    s += st(CX, o.end.c, o.side === 'c' || o.side === 'both') + st(SX, o.end.s, o.side === 's' || o.side === 'both');
+    y += 30;
+  }
+  return { s, h: y + 6, life };
+}
+function drawLadder(el, pfx, rows, label, o = {}) {
+  PFX = pfx;
+  const r = ladder(rows, o);
+  put(el, r.h, head(r.h, o.unit, 36, r.life) + r.s, label);
+}
+
+/* 예측 + 결과 보기 버튼 */
+function ask(n, answer, html) {
+  const q = Kit.predict('#p' + n, { answer, note: '#p' + n + 'n', picked: '좋아요. 결과를 열어 볼게요.' });
+  $('b' + n).addEventListener('click', () => q.reveal('#r' + n, html));
+}
+const segView = (sel, fn) => { const s = Kit.seg(sel, { onChange: fn }); fn(s.value); return s; };
+
+/* ── 무대 · 기호 ── */
+(function map() {
+  const rows = [
+    { f: 'c', t: '0.000', flag: 'S', lab: 'SYN', note: '연결하자' },
+    { f: 's', t: '0.045', flag: 'S.', lab: 'SYN-ACK', note: '좋아' },
+    { f: 'c', t: '0.054', flag: '.', lab: 'ACK', note: '맺어짐' },
+    { f: 'c', t: '4.573', flag: 'P.', lab: '요청', bold: true },
+    { f: 's', t: '5.033', flag: 'P.', lab: '응답', bold: true },
+  ];
+  drawLadder('mapSvg', 'mp', rows, '클라이언트와 서버 두 줄, 위에서 아래로 시간. SYN, SYN-ACK, ACK, 요청, 응답');
+})();
+(function key() {
+  PFX = 'ky';
+  const items = [
+    ['c', '파란 화살표 — 클라이언트가 보낸 패킷', '굵으면 데이터가 실린 것'],
+    ['s', '자홍 화살표 — 서버가 보낸 패킷', ''],
+    ['r', '빨간 화살표 — RST', '"이 연결은 없던 것으로"'],
+    ['x', '점선 + × — 버려진 패킷', '캡처에 없어요 (netem)'],
+    ['j', '마름모 — 자바가 본 것', '예외 · read()의 결과'],
+    ['w', '기다림 막대 — 다시 보내기 전', '재전송 타이머가 도는 동안'],
+  ];
+  let s = '';
+  items.forEach(([k, a, b], i) => {
+    const y = i * 38 + 6, cy = y + 10;
+    if (k === 'c') s += L(4, cy - 3, 40, cy + 3, 'pk-ln bold s-c1', MK('c1'));
+    if (k === 's') s += L(40, cy - 3, 4, cy + 3, 'pk-ln s-c2', MK('c2'));
+    if (k === 'r') s += L(40, cy - 3, 4, cy + 3, 'pk-ln s-bad', MK('bad'));
+    if (k === 'x') s += L(40, cy - 3, 18, cy, 'pk-ln dash s-c2') + xm(11, cy);
+    if (k === 'j') s += diamond(22, cy, 'bad');
+    if (k === 'w') s += R(18, cy - 10, 8, 22, 'pk-waitbar', 2);
+    s += T(50, y + 12, esc(a), 'pk-b');
+    if (b) s += T(50, y + 27, esc(b), 'pk-m');
+  });
+  $('keySvg').innerHTML = svg(items.length * 38 + 6, s, '그림 기호 설명');
+})();
+
+/* ── 1장: 요청 하나 ── */
+ask(1, '10', '요청 · 응답과 그 ACK가 4개, 연결 맺기 3개, 끊기 3개예요. 세 번 모두 같은 순서였어요. <b>여섯 개가 맺고 끊는 데</b> 쓰였어요.');
+const SAY1 = {
+  ok: '줄 1 ~ 3이 연결 맺기, 4 · 5가 요청과 그 ACK, 6 · 7이 응답 63바이트(머리 57 + 몸 6)와 그 ACK, 8 ~ 10이 끊기예요. <b>서버가 먼저 FIN</b>을 보냈어요.',
+  keep: '옅은 일곱 줄은 첫 요청까지예요. 둘째 요청은 <b>2줄</b>만 더했어요(노란 줄). 서버는 응답에 ack 75를, 클라이언트는 FIN에 ack 89를 얹었어요. 이번엔 클라이언트의 <code>close()</code>가 먼저 FIN을 보냈어요.',
+};
+segView('#s1', (v) => {
+  drawLadder('v1', 'a' + v, M[v], v === 'ok' ? '요청 하나에 패킷 열 개' : '같은 연결로 두 번, 패킷 열두 개');
+  $('v1n').innerHTML = SAY1[v];
+});
+
+/* ── 2장: 한 줄 읽기 ── */
+const SAY2 = {
+  flag: '플래그로 보면 맺기(S · S. · .) → 데이터(P.) → 끊기(F.)의 순서가 보여요. 맺어진 뒤에는 거의 모든 패킷이 <code>.</code>(ACK)를 달아요.',
+  seq: '첫 두 줄은 무작위 시작 번호라 큰 수예요. 그 뒤로는 시작 번호를 뺀 상대 번호예요. <code>seq 1:57</code>(56바이트)을 받은 서버가 <code>ack 57</code>, FIN(<code>seq 64</code>) 하나를 받은 클라이언트가 <code>ack 65</code>예요.',
+};
+segView('#s2', (v) => {
+  drawLadder('v2', 'b' + v, M.ok, v === 'flag' ? '열 줄을 플래그로' : '열 줄을 seq와 ack 번호로', { mode: v });
+  $('v2n').innerHTML = SAY2[v];
+});
+
+/* ── 3장: RST ── */
+ask(2, 'mix', 'abort와 unread-perl은 <code>Connection reset</code>, <b>unread(JDK 서버)만 <code>read() = -1</code></b>이었어요. 셋 다 RST가 왔는데, unread만 RST 앞에 FIN이 있었어요.');
+segView('#s3', (v) => {
+  const d = M.rst[v];
+  drawLadder('v3', 'c' + v, d.rows, '끊기는 장면 ' + v + '의 패킷과 자바가 본 것');
+  $('v3n').innerHTML = d.say;
+});
+
+/* ── 4장: 쉬던 연결 ── */
+ask(3, 'r', '요청은 커널 버퍼에 들어가 <code>write</code>는 성공했고, 서버가 ACK 없는 <code>[R]</code>로 답했어요. 앱의 <code>read()</code>는 2초에 먼저 와 있던 FIN 때문에 -1이었어요.');
+drawLadder('v4', 'st', M.stale, '서버가 2초에 FIN으로 닫은 연결에 3초에 요청을 쓰자 RST가 와요');
+
+/* ── 5장: 대답 없음 ── */
+ask(4, '3', 'SYN은 0 · 약 1 · 약 2초에 3번 나가고, 3.04 ~ 3.05초에 <code>Connect timed out</code>이었어요. 넷째 SYN(3초 무렵)은 나가기 전에 자바가 포기했어요. 처음 다섯 번은 1초 간격이에요.');
+segView('#s5', (v) => {
+  const d = M.quiet[v];
+  drawLadder('v5', 'q' + v, d.rows, '대답이 없는 장면 ' + v, { unit: d.unit });
+  $('v5n').innerHTML = d.say;
+});
+
+/* ── 6장: ss rtt · rto ── */
+ask(5, '200', '왕복이 0.02 ~ 0.38ms인데 <code>rto</code>는 양쪽 모두 201ms였어요. Linux의 바닥 200ms에 잰 왕복 몫이 더해진 값이에요. 100ms 지연이면 301 ~ 303ms예요.');
+const K6 = 0.5;   /* 1px = 2ms */
+segView('#s6', (v) => {
+  const d = M.ss[v];
+  PFX = 'r' + v;
+  const y0 = 52, H = 52 + 310 * K6 + 34;
+  let s = head(H);
+  const yr = y0 + Math.max(10, d.rtt * K6);           /* 응답이 클라이언트에 닿는 높이 */
+  s += pkt('c', y0, y0 + 3, { flag: 'P.', lab: 'GET', bold: true });
+  s += pkt('s', y0 + 3, yr, { flag: 'P.', lab: '응답 + ACK', bold: true, side: d.rtt > 1, below: d.rtt < 1 });
+  s += T(TX, y0 + 4, '0', 'pk-mono', 'end') + T(TX, yr + 4, String(d.rtt), 'pk-mono', 'end');
+  s += note(yr + 4, ['rtt', d.rtt + 'ms'], 'pk-c2 pk-b');
+  const ye = y0 + d.rto * K6;
+  s += R(CX - 4, y0, 8, ye - y0, 'pk-waitbar', 2);
+  s += L(CX - 10, ye, CX + 10, ye, 'pk-brk');
+  s += T(TX, ye + 4, String(d.rto), 'pk-mono pk-wait pk-b', 'end');
+  s += T(CX + 14, ye - 10, 'rto ' + d.rto + 'ms', 'pk-wait pk-b pk-halo') + T(CX + 14, ye + 6, 'ACK가 이때까지 안 오면 다시 보내요', 'pk-m pk-halo');
+  put('v6', H, s, '왕복 ' + d.rtt + 'ms와 재전송 타이머 ' + d.rto + 'ms를 같은 비율로');
+  $('v6n').innerHTML = d.say;
+  $('ssRaw').textContent = d.raw;
+});
+
+/* ── 7장: 끝난 연결 ── */
+ask(6, 'first', '<code>ok</code> 뒤에는 <b>서버</b>, <code>keep</code> 뒤에는 <b>클라이언트</b>에 TIME-WAIT가 남았어요. 연결을 건 쪽이 아니라 <b>첫 FIN을 보낸 쪽</b>이에요.');
+segView('#s7', (v) => {
+  const d = M.close[v];
+  drawLadder('v7', 'e' + v, d.rows, v + ' 뒤의 끊는 패킷과 양쪽에 남은 상태', { end: d.end, side: d.side });
+  $('v7n').innerHTML = d.say;
+});
+
+/* ── 8장: 지연 100ms ── */
+ask(7, '2', '새 연결은 p50 203.1 ~ 204.0ms, 연결 하나는 101.7 ~ 102.4ms였어요. 새 연결은 요청 전에 SYN 왕복을 한 번 더 해요.');
+const K8 = 1.3;
+segView('#s8', (v) => {
+  const d = M.delay[v];
+  PFX = 'd' + v;
+  const y0 = 52, Y = (t) => y0 + t * K8, H = Y(d.tMax) + 20;
+  let s = head(H);
+  d.rows.forEach((r) => {
+    if (r.f === 'c') s += pkt('c', Y(r.t), Y(r.t) + 3, { flag: r.flag, lab: r.lab, bold: r.bold, below: r.below });
+    else s += pkt('s', Y(r.t - 100), Y(r.t), { flag: r.flag, lab: r.lab, bold: r.bold, side: true });
+    s += T(TX, Y(r.t) + 4, r.tt || (r.t ? r.t.toFixed(3) : '0.000'), 'pk-mono', 'end');
+  });
+  d.br.forEach(([a, b, txt]) => {
+    const x = RX + 4;
+    s += `<path d="M${x} ${f1(Y(a))} h6 V${f1(Y(b))} h-6" class="pk-brk"/>`;
+    s += T(x + 12, (Y(a) + Y(b)) / 2 - 3, '왕복', 'pk-m') + T(x + 12, (Y(a) + Y(b)) / 2 + 12, txt, 'pk-b pk-mono');
+  });
+  put('v8', H, s, v === 'new' ? '새 연결은 왕복 둘' : '재사용 연결은 왕복 하나');
+  $('v8n').innerHTML = d.say;
+});
+
+/* ── 9장: 손실 · 계단 ── */
+ask(8, '3', '중앙값은 0.1 ~ 0.3ms로 그대로였고, p99가 207.5 ~ 209.8ms로 뛰었어요. 느려진 요청은 고르게 퍼지지 않고 <b>약 200ms</b>에 몰렸어요.');
+Kit.bars('#bars9', M.steps.map(([lab, n], i) => ({ label: lab + ' 칸', value: n, color: i === 0 ? 'wait' : 'quiet', text: n + '번', hl: i === 0 })), { max: 90 });
+segView('#s9', (v) => {
+  const d = M.retr[v];
+  drawLadder('v9', 'g' + v, d.rows, v === 'keep' ? '응답이 버려져 같은 요청을 210ms 뒤 다시 보냄' : 'SYN-ACK가 버려져 SYN을 1초 뒤 다시 보냄', { waitFrom: d.waitFrom, waitTo: d.waitTo, waitLab: d.waitLab });
+  $('v9n').innerHTML = d.say;
+});
+
+/* ── 표 ── */
+const table = (head, rows) => '<table><thead><tr>' + head.map((h) => '<th>' + h + '</th>').join('') +
+  '</tr></thead><tbody>' + rows.map((r) => '<tr>' + r.map((c, i) => '<td' + (i ? ' class="r"' : '') + '>' + c + '</td>').join('') + '</tr>').join('') + '</tbody></table>';
+$('rawTables').innerHTML =
+  '<p class="small">예외 글자와 패킷 (노트 3-6절)</p>' +
+  table(['자바가 본 것', '걸린 시간', '패킷'], [
+    ['<code>Connection refused</code>', '수 ms', '<code>[S]</code> 뒤 <code>[R.]</code>'],
+    ['<code>Connection reset</code>', '즉시', 'FIN 없이 <code>[R.]</code>'],
+    ['<code>read()</code> = -1', '즉시', '상대 <code>[F.]</code> (뒤에 RST 가능)'],
+    ['<code>Read timed out</code>', '읽기 타임아웃', '<code>[.]</code>만, 끝은 내 <code>[F.]</code>'],
+    ['<code>Connect timed out</code>', 'connect 타임아웃', '<code>[S]</code>만 되풀이'],
+    ['<code>Connection timed out</code>', '약 132 ~ 137초', '<code>[S]</code> 11개'],
+    ['<code>No route to host</code>', '약 3 ~ 14초', 'ARP 요청만'],
+  ]) +
+  '<p class="small">ss -tni (런북 ⑤, 그대로 5회 · 지연 4회)</p>' +
+  table(['조건', '클라이언트', '서버'], [
+    ['그대로', 'rtt 0.211 ~ 0.38 · rto 201', 'rtt 0.020 ~ 0.055 · rto 201'],
+    ['100ms 지연', 'rtt 100.7 ~ 102.0 · rto 301 ~ 303', 'rtt 100.6 ~ 101.5 · rto 301 ~ 302'],
+  ]) +
+  '<p class="small">지연 100ms, 20번 (런북 ⑦, 4회)</p>' +
+  table(['방식', 'p50', '최대'], [
+    ['new', '203.1 ~ 204.0ms', '205.4 ~ 207.1ms'],
+    ['keep', '101.7 ~ 102.4ms', '103.5 ~ 104.3ms'],
+  ]) +
+  '<p class="small">손실, keep 500번 (런북 ⑧, 손실마다 8회 · 5%는 11회)</p>' +
+  table(['손실', 'p50', 'p99', '최대'], [
+    ['0%', '0.1 ~ 0.2ms', '0.5 ~ 1.5ms', '1.1 ~ 3.2ms'],
+    ['1%', '0.1 ~ 0.2ms', '0.8 ~ 204.3ms', '202.7 ~ 211.6ms'],
+    ['5%', '0.1 ~ 0.3ms', '207.5 ~ 209.8ms', '210.0 ~ 819.1ms'],
+    ['20%', '0.2 ~ 0.4ms', '414.4 ~ 823.6ms', '616.5 ~ 3,352.5ms'],
+  ]) +
+  '<p class="small">손실 20%의 p90은 206.8 ~ 208.3ms예요.</p>' +
+  '<p class="small">TLP · RTO 카운터 (런북 ⑨, 손실 1% × 3회)</p>' +
+  table(['', '1회', '2회', '3회'], [
+    ['200ms 칸', '7', '9', '4'],
+    ['TCPLossProbes (TLP)', '8', '9', '4'],
+    ['400ms 칸', '1', '0', '0'],
+    ['TCPTimeouts (RTO)', '1', '0', '0'],
+  ]) +
+  '<p class="small">타임아웃 · 새 연결 (런북 ⑫ · ⑬)</p>' +
+  table(['조건', '횟수', '결과'], [
+    ['손실 20%, 읽기 1초', '1,500번 × 7', '타임아웃 0 · 2 · 0 · 3 · 5 · 2 · 5'],
+    ['100ms + 20%, 읽기 1초', '300번 × 4', '타임아웃 2 · 1 · 9 · 1'],
+    ['손실 5%, new', '300번 × 7', '1초 넘음 12 · 17 · 25 · 11 · 18 · 22 · 6'],
+    ['손실 5%, keep', '300번 × 4', '1초 넘음 0 · 0 · 0 · 0'],
+  ]);
+</script>
+</body>
+</html>

@@ -1,0 +1,879 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DNS — 이름이 주소가 되기까지 · JVM 캐시 · 리졸버 · 옛 IP를 쥔 연결 · 음성 캐시 · ndots</title>
+<link rel="stylesheet" href="../../visual-kit/kit.css">
+<style>
+  /* 이 페이지 고유: 층 그림(자바 앱 → 리졸버 → 권한 서버 · 백엔드 A/B) · 층마다의 시간 줄 · 질의 목록 (SVG, viewBox 폭 320 — 폰 그림 칸에 거의 1:1, 글자 12px, SPEC 8-2) */
+  .dn-svg { display: block; width: 100%; height: auto; }
+  .dn-svg text { font-size: 12px; fill: var(--text); }
+  .dn-svg .dn-b { font-weight: 700; }
+  .dn-svg .dn-m { fill: var(--muted); }
+  .dn-svg .dn-mono { font-family: var(--mono); }
+  .dn-svg .dn-on { fill: var(--on-accent); font-weight: 700; }
+  .dn-svg .dn-oktx { fill: var(--ok); font-weight: 700; }
+  .dn-svg .dn-badtx { fill: var(--bad); font-weight: 700; }
+  .dn-svg .dn-waittx { fill: var(--wait); font-weight: 700; }
+  .dn-svg .dn-c1tx { fill: var(--c1); font-weight: 700; }
+  .dn-svg .dn-c2tx { fill: var(--c2); font-weight: 700; }
+  .dn-svg .dn-texttx { fill: var(--text); font-weight: 700; }
+  .dn-svg .dn-quiettx { fill: var(--muted); font-weight: 700; }
+  .dn-svg .dn-big { font-size: 15px; font-weight: 700; }
+  .dn-box { fill: var(--surface); stroke: var(--line); stroke-width: 1.5; }
+  .dn-out { fill: none; stroke: var(--text); stroke-width: 1.5; }
+  .dn-hol { fill: none; stroke: var(--quiet); stroke-width: 1.5; stroke-dasharray: 3 2; }   /* 점선 빈 칸 = 아무것도 쥐지 않음 (SPEC 7-1) */
+  .dn-ln { fill: none; stroke-width: 2; }
+  .dn-ln.c1 { stroke: var(--c1); }
+  .dn-ln.c2 { stroke: var(--c2); }
+  .dn-ln.text { stroke: var(--muted); }
+  .dn-ln.thick { stroke-width: 4; }
+  .dn-ln.dash { stroke: var(--quiet); stroke-width: 1.5; stroke-dasharray: 4 3; }   /* 선의 점선 = 보내지 않은 길 · 문턱 (SPEC 7-1) */
+  .dn-ln.mark { stroke: var(--text); stroke-width: 1.2; stroke-dasharray: 3 3; }
+  .dn-xm { fill: none; stroke: var(--bad); stroke-width: 2.5; stroke-linecap: round; }
+  .dn-xm.sm { stroke-width: 1.8; }
+  .dn-tl { fill: var(--surface-2); }
+  .dn-track { stroke: var(--line); stroke-width: 1; }
+  .dn-ghost { opacity: .35; }                                       /* 옅음 = 지난 것 · 예정 */
+  .dn-band { fill: var(--bad); opacity: .12; }                      /* 띠 = 그 구간에 바깥에서 벌어진 일 */
+  .dn-hatch-line { stroke: var(--wait); stroke-width: 2.4; }        /* 빗금 = 자리를 쥔 채 기다림 */
+  .dn-hatch-edge { fill: none; stroke: var(--wait); stroke-width: 1.5; }
+</style>
+</head>
+<body>
+<main>
+
+<header class="cover">
+  <h1>DNS — 이름이<br>주소가 되기까지</h1>
+  <p class="lede">이름 하나가 <b>여러 층에서 따로 기억돼요.</b> JVM이 기억하고, 리졸버가 기억해요. 그리고 연결은 이름을 몰라요. 레코드를 바꿨는데 앱이 옛 기계로 가는 일, 방금 만든 이름이 안 보이는 일, 쿠버네티스에서 질의가 몇 배로 느는 일이 모두 여기서 나와요. <b>자바 앱 → 리졸버 → 권한 서버 층 그림 하나</b> 위에서 따라가요.</p>
+  <nav class="chips" data-auto></nav>
+  <p class="readtime" data-readtime></p>
+  <p class="small muted" id="envNote"></p>
+  <p class="small muted"><b>실무 노트</b>예요. DB 장애 조치 · 블루그린 배포 뒤에도 앱이 옛 기계로 갈 때, 방금 만든 레코드가 안 보일 때, "로컬에선 되는데"일 때 봐요. 부모는 <a href="../resilience/visual.html">외부 호출과 장애 전파 visual</a>이에요. 먼저 보면 좋은 것: <a href="../resilience/concept.md#5-연결은-비싸다--keep-alive--tls--time_wait">외부 호출 5절 — 연결을 다시 쓰는 이유</a> · <a href="../resilience/concept.md#6-커넥션-풀--상한과-대기열">6절 — 커넥션 풀</a> · <a href="../basics/10-container.md#2-컨테이너-안의-localhost">기초 10 2절 — 컨테이너 안의 localhost</a></p>
+</header>
+
+<!-- ═════════════ 무대 ═════════════ -->
+<h2 id="stage" data-short="그림 읽기"><span class="step">먼저</span>이름은 세 층을 지나 주소가 돼요</h2>
+<p>앱이 <code>db.lab.test</code>의 IP를 알고 싶으면 먼저 <b>JVM 캐시</b>를 봐요. 없으면 <b>리졸버</b>(대신 물어 와 주는 DNS 서버)에게 묻고, 리졸버는 그 이름의 답을 직접 가진 <b>권한 서버</b>에게 물어 와요. 리졸버와 JVM은 받은 답을 한동안 기억해요.</p>
+<p>오른쪽은 백엔드 둘이에요. 이름이 가리키는 IP를 <b>A(.10)</b>에서 <b>B(.11)</b>로 바꾸는 게 이 글의 사건이에요. 관리형 DB의 장애 조치가 꼭 이 모양이에요. 이름은 그대로고, 가리키는 IP만 새 기계로 바뀌어요.</p>
+<figure>
+  <div id="mapSvg"></div>
+  <figcaption><span class="tag fig">그림</span> 평소 모습이에요. 층마다 오른쪽 칸이 <b>그 층이 지금 쥔 답</b>이에요. 앱과 백엔드 사이 굵은 선은 열려 있는 연결이에요. 장마다 레코드를 바꾸고 · 서버를 멈추고 · 없는 이름을 물으면서 이 칸들이 무엇을 쥐는지만 바꿔요.</figcaption>
+</figure>
+<p>장면 대부분은 이 층들을 <b>시간 줄</b>로 펼쳐서 봐요. 왼쪽에서 오른쪽으로 시간이 흐르고, 줄마다 그 층이 쥔 값이 색으로 칠해져요.</p>
+<figure>
+  <div id="keySvg"></div>
+  <figcaption><span class="tag fig">그림</span> 이 페이지의 기호예요. 모양의 뜻은 다른 노트의 그림과 같아요. 이 페이지에서 <b class="c1">파랑은 옛 값 A</b>, <b class="c2">자홍은 새 값 B</b>예요.</figcaption>
+</figure>
+<p class="small muted">실험은 맥의 Docker 네트워크에 CoreDNS 둘(권한 서버 <code>dns-lab-auth</code> · 리졸버 <code>dns-lab-res</code>)과 백엔드 둘을 띄우고 돌렸어요. 앱 컨테이너는 먼저 Docker 내장 DNS(<code>127.0.0.11</code>)에 묻고, 내장 DNS가 모르는 이름을 리졸버로 넘겨요. 내장 DNS는 캐시하지 않고 그대로 넘겼어요(2-1의 자바 46번 = 리졸버 46번). 이름은 모두 실험용 <code>.test</code> 영역이에요. <a href="concept.md#1-먼저-찍어-보기--자바는-바뀐-ip를-언제-보나">노트 1절</a> · <a href="concept.md#2-3-컨테이너-안의-dns--127011">2-3절</a></p>
+
+<!-- ═════════════ 1장 ═════════════ -->
+<h2 id="ttl" data-short="언제 B를 보나"><span class="step">1장</span>레코드를 바꾸면, 자바는 언제 B를 볼까요?</h2>
+<p><code>Lookup.java</code>가 1초마다 <code>InetAddress.getByName("db.lab.test")</code>를 불러 IP를 찍어요. 레코드의 <b>TTL</b>(이 답을 몇 초 동안 기억해도 되는지 레코드마다 붙는 숫자)은 5초예요. 10초째에 권한 서버의 레코드를 A에서 B로 바꿔요.</p>
+<h3><span class="step">질문</span></h3>
+<p>자바가 B를 처음 찍는 것은 몇 초째일까요? 같은 45초 동안 권한 서버는 질문을 몇 번 받을까요?</p>
+<div class="choices" id="p1">
+  <button data-v="10">10 ~ 11초 — 레코드가 바뀌자마자</button>
+  <button data-v="15">15초 안팎 — TTL 5초가 지나면</button>
+  <button data-v="30">30초 안팎</button>
+  <button data-v="never">45초 동안 끝내 A</button>
+</div>
+<p class="readout" id="p1n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b1">▶ 결과 보기</button></p>
+<div class="reveal" id="r1">
+  <div class="kicker">JVM 기본값 · 레코드 TTL 5초 · 10초째에 바꿈 <span class="tag real">실측 · 세 번 같음</span></div>
+  <div class="big"><span class="c2">31.0</span>초</div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>층마다 무엇을 쥐었나</h3>
+<figure>
+  <div id="v1"></div>
+  <p class="readout" id="v1n"></p>
+  <figcaption><span class="tag real">실측</span> 자바가 찍은 값과 권한 서버가 질문을 받은 시각(마름모)은 런북 ①의 2회차예요. <span class="tag calc">계산</span> 리졸버 줄은 리졸버가 물어 온 시각 + 레코드 TTL로 칠했어요.</figcaption>
+</figure>
+<p><span class="mark">JVM 캐시는 레코드의 TTL을 읽지 않아요.</span> 0초에 받은 A를 <b>자기 설정값</b>인 30초 동안 들고 있었어요. 0.0초의 조회만 6 ~ 15ms(세 번)였고 30.0초까지는 전부 0ms였어요. 레코드의 TTL 5초는 리졸버만 지켰어요. 그런데 그동안 아무도 리졸버에게 묻지 않았으니 결과에는 아무 영향이 없었어요.</p>
+<p>권한 서버가 받은 질문 3번은 A 둘 · AAAA 하나예요. 자바는 A(IPv4)와 AAAA(IPv6)를 함께 묻는데, 31초의 AAAA는 리졸버가 "AAAA 없음"을 기억하고 있어서 권한 서버까지 가지 않았어요(7장).</p>
+<p class="small muted">실무에서는 — "TTL을 5초로 줄였는데 왜 아직 옛 곳이죠?"의 첫 번째 범인이 JVM 캐시예요. <a href="concept.md#1-먼저-찍어-보기--자바는-바뀐-ip를-언제-보나">노트 1절</a> · <a href="runbook.md#-ttl--자바는-바뀐-ip를-언제-보나">런북 ①</a></p>
+
+<!-- ═════════════ 2장 ═════════════ -->
+<h2 id="prop" data-short="30초 줄이기"><span class="step">2장</span>30초를 5초로 줄이는 다섯 가지, 어느 것이 들을까요?</h2>
+<p>JVM 캐시의 30초를 5초로 줄여 봐요. 걸어 본 방법은 다섯이에요.</p>
+<ul>
+  <li>(가) <code>-Dnetworkaddress.cache.ttl=5</code></li>
+  <li>(나) <code>-Dsun.net.inetaddr.ttl=5</code></li>
+  <li>(다) 코드 맨 앞에서 <code>Security.setProperty("networkaddress.cache.ttl", "5")</code></li>
+  <li>(라) <code>-Djava.security.properties=파일</code> (파일에 <code>networkaddress.cache.ttl=5</code> 한 줄)</li>
+  <li>(마) 첫 조회 <b>뒤에</b> (다)를 해요</li>
+</ul>
+<h3><span class="step">질문</span></h3>
+<p>어느 것이 들을까요?</p>
+<div class="choices" id="p2">
+  <button data-v="all">(가) ~ (라) 다 들어요 — (마)만 늦었으니까요</button>
+  <button data-v="a">(가)가 가장 확실해요 — 속성 이름이 같으니까요</button>
+  <button data-v="bcd">(나) · (다) · (라)만 들어요</button>
+  <button data-v="none">다섯 다 안 들어요</button>
+</div>
+<p class="readout" id="p2n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b2">▶ 결과 보기</button></p>
+<div class="reveal" id="r2">
+  <div class="kicker">다섯 가지 설정, 각각 세 번 <span class="tag real">실측 · 세 번 같음</span></div>
+  <div class="big">(가)는 <span class="bad">31.0</span>초 그대로</div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>JVM 칸이 정책을 읽는 순서</h3>
+<figure>
+  <div id="v2a"></div>
+  <figcaption><span class="tag lit">문헌</span> JDK 소스 <code>sun.net.InetAddressCachePolicy</code>의 static 블록을 그림으로 옮겼어요(노트 1-1).</figcaption>
+</figure>
+<p><code>networkaddress.cache.ttl</code>은 <b>보안 속성</b>(security property)이에요. <code>Security.getProperty</code>로 읽고, JDK의 <code>conf/security/java.security</code> 파일이나 <code>Security.setProperty</code>로 정해요. <code>-D</code>로 주는 <b>시스템 속성</b>과는 다른 저장소라, (가)처럼 같은 이름을 <code>-D</code>로 줘도 아무도 읽지 않아요. <span class="mark">오류도 경고도 없이 30초 그대로</span>였어요.</p>
+<figure>
+  <div id="v2b"></div>
+  <figcaption><span class="tag real">실측</span> B가 처음 나온 때예요. 세 번 모두 같았어요. 점선은 레코드를 바꾼 10초예요.</figcaption>
+</figure>
+<p>(라)가 듣는 건 <code>-D</code>로 <b>보안 속성 파일을 가리켰기</b> 때문이에요. (마)는 보안 속성 값은 5로 바뀌었는데 정책은 30초 그대로였어요. 정책은 <b>처음 쓰일 때 한 번만</b> 읽거든요. 듣는 셋에서는 JVM이 6초마다(5초가 지난 다음 1초 틱) 새로 물었고, 10초째에 바꿨으니 12.0초가 첫 기회였어요.</p>
+<p class="small muted">실무에서는 — 배포 설정에 <code>-Dnetworkaddress.cache.ttl=…</code>이 보이면 무시되고 있어요. "코드 맨 앞"은 <b>이 JVM에서 이름을 처음 조회하기 전</b>이에요. Spring Boot라면 <code>SpringApplication.run</code> 앞이지만, 자바 에이전트 · static 초기화가 먼저 조회하면 그것도 늦어요. <a href="concept.md#1-1-30초는-어디서-오나--보안-속성과-시스템-속성">노트 1-1</a></p>
+
+<!-- ═════════════ 3장 ═════════════ -->
+<h2 id="stale" data-short="stale.ttl"><span class="step">3장</span>리졸버가 죽으면, stale은 무엇을 돌려줄까요?</h2>
+<p><code>networkaddress.cache.stale.ttl</code>은 캐시가 만료된 뒤 다시 묻다가 <b>실패하면</b>, 이 시간 동안 옛 답을 대신 돌려주는 보안 속성이에요. 기본은 0(쓰지 않음)이에요. JVM 캐시를 2초로 걸고, stale을 60초로 걸고, 5초째에 리졸버 컨테이너를 멈춰요.</p>
+<h3><span class="step">질문</span></h3>
+<p>리졸버가 죽은 뒤의 조회는 무엇을 받을까요?</p>
+<div class="choices" id="p3">
+  <button data-v="fast">옛 IP를 바로(0ms) 돌려줘요</button>
+  <button data-v="slow">옛 IP를 돌려주지만 매번 기다려요</button>
+  <button data-v="fail">바로 실패해요</button>
+</div>
+<p class="readout" id="p3n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b3">▶ 결과 보기</button></p>
+<div class="reveal" id="r3">
+  <div class="kicker">JVM 캐시 2초 · stale 60초 · 5초째 리졸버 멈춤 <span class="tag real">실측 · 세 번</span></div>
+  <div class="big">옛 IP, 조회마다 <span class="wait">8초</span></div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>리졸버가 멈춘 뒤</h3>
+<figure>
+  <div class="seg" id="s3">
+    <button data-v="stale" aria-pressed="true">stale 60초</button>
+    <button data-v="none">stale 없음</button>
+  </div>
+  <div id="v3"></div>
+  <p class="readout" id="v3n"></p>
+  <figcaption><span class="tag real">실측</span> 조회 하나가 8002 ~ 8006ms, 멈춘 뒤 73 ~ 75초에 실패로 바뀐 것은 런북 ②예요. <span class="tag fig">그림</span> 빗금 칸을 8초씩 이어 붙인 위치는 그 두 값으로 놓은 그림이에요.</figcaption>
+</figure>
+<p><span class="mark">stale은 옛 주소를 주지만, 공짜로 주지 않아요.</span> 다시 묻는 일을 부른 스레드가 그 자리에서 하고, 실패한 뒤에야 옛 주소를 받아요. 그 실패에 8초가 걸렸어요. 조회하는 스레드는 그동안 자리를 쥔 채 기다려요(빗금). stale이 없으면 첫 조회가 8초 만에 실패하고, 그 뒤 10초는 JVM의 실패 캐시에서 0ms로 실패했어요.</p>
+<p>8초는 Docker 내장 DNS가 상류를 4초 기다린 뒤 SERVFAIL을 주고, glibc(리눅스의 이름 풀이 라이브러리)가 기본 <code>attempts:2</code>로 한 번 더 물어서예요. 컨테이너에 <code>--dns-opt attempts:1</code>을 주자 <code>getent</code> 조회가 4010 ~ 4013ms로 줄었어요.</p>
+<p class="small muted">실무에서는 — stale을 켜도 DNS 장애 동안 요청 스레드마다 조회 시간만큼 붙잡혀요. 스레드 풀이 작으면 이 시간이 그대로 쌓여요(<a href="../resilience/visual.html">외부 호출 visual</a>). <a href="concept.md#1-2-dns-서버가-죽으면--stalettl">노트 1-2</a> · <a href="runbook.md#-stale--리졸버가-죽으면">런북 ②</a></p>
+
+<!-- ═════════════ 4장 ═════════════ -->
+<h2 id="layers" data-short="리졸버 층"><span class="step">4장</span>JVM 캐시를 끄면, B는 바로 보일까요?</h2>
+<p>이번에는 JVM 캐시를 끄고(<code>--security-ttl=0</code>) 레코드 TTL을 30초로 둬요. 자바는 이제 1초마다 리졸버에게 물어요. 10초째에 바꾸는 건 같아요.</p>
+<h3><span class="step">질문</span></h3>
+<p>B는 몇 초째에 나올까요?</p>
+<div class="choices" id="p4">
+  <button data-v="10">10 ~ 11초 — 매초 물으니까요</button>
+  <button data-v="15">15초 안팎</button>
+  <button data-v="31">31초 안팎</button>
+</div>
+<p class="readout" id="p4n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b4">▶ 결과 보기</button></p>
+<div class="reveal" id="r4">
+  <div class="kicker">JVM 0초 · 레코드 TTL 30초 <span class="tag real">실측 · 세 번 같음</span></div>
+  <div class="big">또 <span class="c2">31.0</span>초</div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>같은 45초, 세 가지 설정</h3>
+<figure>
+  <div class="seg" id="s4">
+    <button data-v="j0" aria-pressed="true">JVM 0초 · TTL 30초</button>
+    <button data-v="j30">JVM 30초 · TTL 5초</button>
+    <button data-v="j5">JVM 5초 · TTL 5초</button>
+  </div>
+  <div id="v4"></div>
+  <p class="readout" id="v4n"></p>
+  <figcaption><span class="tag real">실측</span> B가 나온 때와 층마다 받은 질의 수는 런북 ①이에요. <span class="tag calc">계산</span> 리졸버 줄은 물어 온 시각 + 레코드 TTL, JVM 5초의 조회 시각은 "6초마다"로 놓았어요.</figcaption>
+</figure>
+<p>이번에 옛 답을 쥔 건 <b>리졸버</b>예요. 0초에 받은 A를 TTL 30초 동안 들고 있었어요. 자바는 1초마다 물었지만(리졸버가 받은 질의 92번), 리졸버는 권한 서버에 0초와 31초에만 물었어요. 캐시가 질문을 어디서 흡수하는지가 층마다 받은 질의 수로 보여요.</p>
+<p><span class="mark">리졸버는 바꾸기 <b>전</b> 레코드의 TTL만큼 옛 답을 들고 있어요.</span> 바꿀 때 TTL을 줄이면 늦어요. 바꿀 계획이 있는 레코드는 <b>미리</b> TTL을 줄여 둬요.</p>
+<pre class="flow">;; 리졸버(18421)에 dig, 처음
+db.lab.test.  5  IN  A  172.29.53.10
+;; 2초 뒤
+db.lab.test.  3  IN  A  172.29.53.10</pre>
+<p>리졸버가 아직 옛 값인지는 <code>dig</code>(DNS 질문 하나를 보내고 답을 그대로 보여 주는 도구)로 알아요. 같은 질문을 2초 뒤에 다시 하면 TTL이 5에서 3으로 줄어 있어요. 캐시에서 나온 답의 <b>남은 시간</b>이고, "이 리졸버는 이만큼 더 옛 답을 줄 수 있다"는 뜻이에요.</p>
+<p class="small muted">실무에서는 — "JVM TTL을 줄였는데 아직 옛 곳"이면 다음 후보가 리졸버예요. <code>dig @리졸버</code>로 ANSWER의 IP와 남은 TTL을 봐요. <a href="concept.md#2-1-층과-용어">노트 2-1</a> · <a href="concept.md#2-2-dig로-읽기">2-2</a> · <a href="runbook.md#-dig--층마다-묻기">런북 ③</a></p>
+
+<!-- ═════════════ 5장 ═════════════ -->
+<h2 id="pool" data-short="연결은 IP에"><span class="step">5장</span>이름이 B를 가리키면, 연결도 B로 갈까요?</h2>
+<p>1 ~ 4장은 <b>이름을 조회하는</b> 순간만 봤어요. TCP 연결은 (내 IP:포트, 상대 IP:포트)로 정해져요. <span class="mark">그 안에 이름은 없어요.</span> 이번에는 JVM 캐시를 1초로 걸어(DNS 캐시가 원인이 아니게) 0.2초마다 요청을 보내고, 5초째에 레코드를 A에서 B로 바꿔요. 백엔드는 손님 포트를 돌려줘서, 포트가 같으면 같은 연결이에요.</p>
+<ul>
+  <li><b><code>HttpPool</code></b> — JDK <code>HttpClient</code> 하나를 계속 써요. keep-alive로 연결을 다시 써요.</li>
+  <li><b><code>DbPool</code></b> — DB 커넥션 풀 흉내예요. 처음에 연결 2개를 열고 돌아가며 써요. 연결이 깨지거나 수명이 다 될 때만 새로 열고, 이름은 새로 열 때만 조회해요(HikariCP의 큰 줄기만 본떴어요).</li>
+</ul>
+<h3><span class="step">질문</span></h3>
+<p>레코드를 바꾼 뒤 40초째까지, 각 클라이언트는 어느 서버로 갈까요?</p>
+<div class="choices" id="p5">
+  <button data-v="both">둘 다 B로 옮겨요</button>
+  <button data-v="http">HttpPool만 옮겨요</button>
+  <button data-v="db">DbPool만 옮겨요</button>
+  <button data-v="none">둘 다 끝까지 A</button>
+</div>
+<p class="readout" id="p5n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b5">▶ 결과 보기</button></p>
+<div class="reveal" id="r5">
+  <div class="kicker">JVM 캐시 1초 · 5초째에 A → B <span class="tag real">실측 · 세 번</span></div>
+  <div class="big"><span class="c2">HttpPool</span>만 B로</div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>연결 하나가 한 줄</h3>
+<figure>
+  <div class="seg" id="s5">
+    <button data-v="http" aria-pressed="true">HttpPool</button>
+    <button data-v="keep">DbPool</button>
+  </div>
+  <div id="v5"></div>
+  <p class="readout" id="v5n"></p>
+  <figcaption><span class="tag real">실측</span> 런북 ⑤의 1회차예요. 줄 이름이 손님 포트, 색이 그 연결이 붙은 서버예요. 위 층 그림은 40초째의 모습이에요.</figcaption>
+</figure>
+<p><b><code>DbPool</code>은 이름을 다시 묻지 않았어요.</b> 연결이 깨지지 않으니 물을 일이 없었어요. 손님 포트 두 개가 40초 내내 같아요. <code>HttpPool</code>이 따라온 이유는 JDK 소스에 있어요. <code>HttpClient</code>는 요청마다 이름을 풀어 IP가 든 주소를 만들고, <span class="mark">쉬는 연결을 그 주소로 찾아요.</span> 이름이 B를 가리키는 순간 A로 맺은 연결은 열쇠가 맞지 않아 쓰이지 않아요.</p>
+<p>옮긴 칸은 회차마다 달랐어요(5초 칸 두 번, 11초 칸 한 번). 리졸버 캐시(5초)가 언제 채워졌느냐의 차이예요. 그래서 이 결과는 <b><code>InetAddress</code>로 풀어 IP로 연결을 찾는 클라이언트</b>의 이야기예요. 풀이 호스트 이름으로 연결을 찾으면 <code>DbPool</code>처럼 남아요. JDBC 드라이버는 확인하지 않았어요.</p>
+<p class="small muted">실무에서는 — 장애 조치 대비가 "JVM TTL을 줄였다"뿐이면, 풀의 연결은 옛 IP에 남아요. Spring WebClient(Reactor Netty)는 자체 리졸버라 JVM 캐시와 무관하고 레코드 TTL을 따라요(재지 않았어요). <a href="concept.md#3-연결은-ip에-붙는다">노트 3절</a> · <a href="runbook.md#-pool--연결은-ip에-붙는다">런북 ⑤</a></p>
+
+<!-- ═════════════ 6장 ═════════════ -->
+<h2 id="move" data-short="수명 · kill · cut"><span class="step">6장</span>무엇이 연결을 A에서 떼어 낼까요?</h2>
+<p><code>DbPool</code>이 A를 떠나게 하는 세 가지를 쟀어요. 모두 5초째에 레코드를 B로 바꿔요.</p>
+<ul>
+  <li><b>life</b> — 연결 수명 10초(HikariCP <code>maxLifetime</code>에 해당, 10초는 관찰용)</li>
+  <li><b>kill</b> — 20초째에 A 컨테이너를 <code>docker kill</code>로 죽여요(프로세스가 죽은 서버)</li>
+  <li><b>cut</b> — 20초째에 A를 네트워크에서 떼요. 패킷이 답 없이 사라져요. 읽기 타임아웃 2초</li>
+</ul>
+<figure>
+  <div class="seg" id="s6">
+    <button data-v="life" aria-pressed="true">life</button>
+    <button data-v="kill">kill</button>
+    <button data-v="cut">cut</button>
+  </div>
+  <div id="v6"></div>
+  <p class="readout" id="v6n"></p>
+  <figcaption><span class="tag real">실측</span> 런북 ⑤예요. 세 번 모두 같은 모양이었어요. <span class="tag fig">그림</span> cut에서 어느 연결이 먼저 타임아웃했는지는 그림이에요. 실측은 20초 · 22초 칸의 실패 두 번이에요.</figcaption>
+</figure>
+<p><b>kill</b>에서는 커널이 소켓을 닫아요. 연결마다 다음 요청이 "닫혔다"를 <b>0ms</b>에 받았어요. 실패는 <b>연결 수만큼</b>(2번)이에요. <b>cut</b>에서는 기계가 사라져서 아무도 "닫혔다"를 알려 주지 않아요. <span class="mark">연결마다 타임아웃 2초를 쥔 채 기다렸고</span>(2003 ~ 2005ms), 스레드 하나로 도는 <code>DbPool</code>은 그동안 다른 요청도 못 보냈어요. 21 · 23초 칸이 비었어요.</p>
+<p>타임아웃이 없으면 TCP 재전송이 포기할 때까지 기다려요(재지 않았어요). JDBC라면 이 자리는 드라이버의 <code>socketTimeout</code>이에요. 진짜 HikariCP는 쉬는 연결을 검사하고(<code>keepaliveTime</code> 기본 2분), <code>maxLifetime</code>이 30초보다 짧으면 경고 후 기본 30분이 되고, 수명을 연결마다 흩어요. 그래서 kill의 실패는 진짜 풀에서 더 적을 수 있어요(재지 않았어요).</p>
+<p class="small muted">실무에서는 — 관리형 DB 장애 조치에서는 옛 원본이 재시작되니 연결은 깨져요(kill · cut). 위험은 <b>다시 붙을 때의 캐시된 옛 IP</b>예요. 블루그린의 파랑처럼 옛 서버가 살아 있으면 연결은 안 깨져요(5장의 DbPool). 끄기 전에 기다릴 시간은 리졸버 TTL + JVM 캐시 + 연결 수명이에요. 기다리는 대신 앱을 재시작하거나 풀을 비우면(HikariCP <code>softEvictConnections</code>) 바로 옮겨요. <a href="concept.md#3-1-무엇이-연결을-옮기나">노트 3-1</a> · <a href="concept.md#3-2-장애-조치--블루그린에서">3-2</a></p>
+
+<!-- ═════════════ 7장 ═════════════ -->
+<h2 id="neg" data-short="음성 캐시"><span class="step">7장</span>없는 이름을 먼저 물었다면, 만든 뒤 언제 보일까요?</h2>
+<p>없는 이름을 물으면 권한 서버는 <b>NXDOMAIN</b>(그런 이름 없음)을 답해요. 이름은 있는데 그 종류만 없으면(A는 있고 AAAA는 없음) 답이 빈 <b>NODATA</b>예요. 둘 다 <b>음성 응답</b>이고, 둘 다 캐시돼요. JVM은 <code>networkaddress.cache.negative.ttl</code>(10초)로, 리졸버는 응답에 실린 <b>SOA</b>(영역 하나의 머리 레코드)로 기간을 정해요.</p>
+<pre class="flow">lab.test.  3600  IN  SOA  ns.lab.test. admin.lab.test. 2 60 60 3600 30</pre>
+<p>RFC 2308은 "없다"를 기억하는 시간을 <b>SOA 자신의 TTL(3600)과 마지막 칸 MINIMUM(30) 중 작은 것</b>으로 정해요. 그러니 30초여야 해요. <code>new.lab.test</code>는 처음에 없어요. 자바가 1초마다 조회하고, 3초째에 레코드를 만들어요.</p>
+<h3><span class="step">질문</span></h3>
+<p>자바가 <code>new.lab.test</code>를 처음 찾는 것은 몇 초째일까요?</p>
+<div class="choices" id="p7">
+  <button data-v="3">3 ~ 4초 — 만들자마자</button>
+  <button data-v="10">10초 안팎</button>
+  <button data-v="30">30초 안팎 — RFC대로</button>
+  <button data-v="never">45초 동안 못 찾아요</button>
+</div>
+<p class="readout" id="p7n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b7">▶ 결과 보기</button></p>
+<div class="reveal" id="r7">
+  <div class="kicker">SOA TTL 3600 · MINIMUM 30, 3초째에 만듦 <span class="tag real">실측 · 세 번 같음</span></div>
+  <div class="big word">45초 동안 <span class="bad">못 찾아요</span></div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>"없다"를 누가 얼마나 쥐었나</h3>
+<figure>
+  <div class="seg" id="s7">
+    <button data-v="s3600" aria-pressed="true">SOA TTL 3600</button>
+    <button data-v="s30">SOA TTL 30</button>
+    <button data-v="s5">SOA TTL 5</button>
+  </div>
+  <div id="v7"></div>
+  <p class="readout" id="v7n"></p>
+  <figcaption><span class="tag real">실측</span> 자바가 1ms 넘게 걸린 조회(×)와 찾은 때, 권한 서버가 받은 질문(마름모)은 런북 ⑥이에요. <span class="tag calc">계산</span> JVM 실패 캐시 줄은 조회 시각 + 10초, 리졸버 줄은 0초 + SOA TTL이에요. <span class="tag fig">그림</span> 찾은 뒤 리졸버가 쥔 시간은 재지 않아 비워 뒀어요.</figcaption>
+</figure>
+<p>SOA TTL 3600(기본)에서 <span class="mark">리졸버는 한 번도 권한 서버에 다시 묻지 않았어요.</span> 끝난 뒤 리졸버에 dig하자 SOA의 TTL이 <b>1755</b>였어요. 남은 시간이 29분이라는 뜻이에요. 권한 서버(CoreDNS)는 SOA를 저장된 그대로(TTL 3600) 실었고, 리졸버의 cache 플러그인은 MINIMUM 칸을 읽지 않고 SOA 줄의 TTL을 썼어요. 그 3600을 "없음"의 기본 상한 1800초에서 잘랐어요. 1800은 이 무대의 값이에요(쿠버네티스 기본 Corefile은 <code>cache 30</code>).</p>
+<p>그 사이 JVM은 <b>11초마다</b>(실패 캐시 10초가 지난 다음 틱) 다시 물었고, 사이의 조회는 JVM 실패 캐시에서 0ms로 실패했어요. SOA TTL을 5로 낮추면 JVM 실패 캐시 10초가 남은 마지막 층이 돼요.</p>
+<p class="small muted">실무에서는 — 없는 이름은 <b>물어본 순간부터</b> 캐시돼요. 배포 스크립트 · 헬스 체크 · 사람이 dig로 "아직 없네" 한 것도 리졸버에 "없다"를 심어요. 이름은 먼저 만들고 그다음에 불러요. 만들기 전 확인은 권한 서버에 직접(<code>dig @권한서버</code>) 해요. 얼마 동안 안 보일지는 NXDOMAIN 응답의 SOA 줄 TTL이 알려 줘요. <a href="concept.md#4-없는-이름도-캐시된다">노트 4절</a> · <a href="runbook.md#-neg--없는-이름의-캐시">런북 ⑥</a></p>
+
+<!-- ═════════════ 8장 ═════════════ -->
+<h2 id="ndots" data-short="search · ndots"><span class="step">8장</span>ndots:5에서 한 번 조회하면, 질의는 몇 번 갈까요?</h2>
+<p>쿠버네티스 파드의 <code>/etc/resolv.conf</code>에는 두 줄이 더 있어요. <b>search</b>는 이름 뒤에 차례로 붙여 볼 꼬리 목록이에요. 그래서 같은 네임스페이스의 서비스를 <code>orders</code>처럼 짧게 불러요. <b>ndots</b>는 "이름에 점이 이 수보다 적으면 꼬리를 먼저 붙여 본다"예요. 쿠버네티스 예는 5예요.</p>
+<p>이 무대에서 같은 모양을 Docker 옵션으로 만들었어요. 꼬리는 <code>shop.svc.lab.test</code> · <code>svc.lab.test</code> · <code>lab.test</code>예요. <code>api.example.test</code>의 점은 2개예요.</p>
+<h3><span class="step">질문</span></h3>
+<p><code>ndots:5</code>에서 자바가 <code>api.example.test</code>를 한 번 조회하면, 리졸버에 질의가 몇 번 갈까요?</p>
+<div class="choices" id="p8">
+  <button data-v="1">1번</button>
+  <button data-v="2">2번 — A와 AAAA</button>
+  <button data-v="4">4번 — 꼬리 셋 + 원래 이름</button>
+  <button data-v="8">8번</button>
+</div>
+<p class="readout" id="p8n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b8">▶ 결과 보기</button></p>
+<div class="reveal" id="r8">
+  <div class="kicker">자바 · <code>ndots:5</code> · 꼬리 셋 <span class="tag real">실측 · 세 번 같음</span></div>
+  <div class="big">리졸버 질의 <span class="bad">8</span>번</div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>자바 앱 → 리졸버, 한 번 조회의 질의</h3>
+<figure>
+  <div class="seg" id="s8">
+    <button data-v="java" aria-pressed="true">자바</button>
+    <button data-v="v4">자바 + IPv4만</button>
+    <button data-v="dot">자바 · 끝 점</button>
+    <button data-v="getent">getent</button>
+    <button data-v="nd1">getent · ndots:1</button>
+    <button data-v="db">getent db</button>
+  </div>
+  <div id="v8"></div>
+  <p class="readout" id="v8n"></p>
+  <figcaption><span class="tag real">실측</span> 리졸버가 받은 질의예요(런북 ⑦). 줄 하나가 이름 하나, 칸 하나가 질의 하나예요.</figcaption>
+</figure>
+<p>점이 2개라 5보다 적으니 꼬리 셋을 먼저 다 붙여 보고, 셋 다 NXDOMAIN이 난 뒤에야 원래 이름을 물었어요. 자바는 꼬리마다 A와 AAAA를 같이 물어서 <b>8번</b>, 그중 6번이 헛걸음이에요. <code>getent</code>(glibc로 조회하는 명령)는 이 컨테이너에 IPv6 주소가 없으면 AAAA를 묻지 않아 4번이었어요. 자바는 IPv4만 있는 이 컨테이너에서도 AAAA를 물었어요.</p>
+<p><span class="mark">끝에 점을 찍은 이름</span>(<code>api.example.test.</code>, FQDN)은 꼬리를 붙이지 않아 2번이었어요. 짧은 이름 <code>db</code>는 꼬리 덕분에 찾지만 앞 꼬리 둘이 헛걸음이에요. 이 무대의 헛걸음은 같은 기계 안이라 1ms 안쪽이었어요. 실제 클러스터에서는 질의마다 왕복이 붙고 DNS 서버의 부하가 몇 배가 돼요.</p>
+<p class="small muted">실무에서는 — 줄이는 순서는 ① 파드 <code>dnsConfig.options</code>로 <code>ndots</code>를 낮춰요(쿠버네티스 문서의 예는 2) ② 연결을 다시 써서 조회 자체를 줄여요 ③ 바깥 이름에 끝 점을 찍어요(TLS · <code>Host</code> 헤더를 서버 쪽이 어떻게 다루는지 확인한 뒤). <a href="concept.md#5-search와-ndots--한-번-물으면-몇-번-갈까">노트 5절</a> · <a href="runbook.md#-search--search와-ndots">런북 ⑦</a></p>
+
+<!-- ═════════════ 9장 ═════════════ -->
+<h2 id="hosts" data-short="/etc/hosts"><span class="step">9장</span>/etc/hosts에 다른 IP가 있으면, 누가 이길까요?</h2>
+<p>glibc는 <code>/etc/nsswitch.conf</code>의 <code>hosts:</code> 줄 순서대로 찾아요. 이 이미지는 <code>files dns</code>이고, <code>files</code>가 <code>/etc/hosts</code>예요. 컨테이너를 <code>--add-host db.lab.test:172.29.53.99</code>로 띄웠어요. DNS에는 <code>.10</code>이 있어요.</p>
+<h3><span class="step">질문</span></h3>
+<p>자바는 무엇을 찍을까요? 리졸버는 이 이름의 질문을 받을까요?</p>
+<div class="choices" id="p9">
+  <button data-v="10">.10 — DNS의 답이에요</button>
+  <button data-v="99q">.99 — 그래도 DNS에 한 번은 물어요</button>
+  <button data-v="99">.99 — DNS에는 묻지 않아요</button>
+</div>
+<p class="readout" id="p9n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b9">▶ 결과 보기</button></p>
+<div class="reveal" id="r9">
+  <div class="kicker"><code>--add-host db.lab.test:172.29.53.99</code> <span class="tag real">실측 · 세 번 같음</span></div>
+  <div class="big"><b>.99</b>, 리졸버 질의 0번</div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>앱 층 안에서 끝나는 조회</h3>
+<figure>
+  <div class="seg" id="s9">
+    <button data-v="java" aria-pressed="true">자바</button>
+    <button data-v="ahosts">getent ahosts</button>
+    <button data-v="hosts">getent hosts</button>
+  </div>
+  <div id="v9"></div>
+  <p class="readout" id="v9n"></p>
+  <figcaption><span class="tag real">실측</span> 런북 ⑧이에요. 점선 화살표는 리졸버에 질문이 가지 않았다는 뜻이에요.</figcaption>
+</figure>
+<p>셋 다 DNS의 <code>.10</code>이 아니라 <code>/etc/hosts</code>의 <b>.99</b>를 돌려줬어요. <span class="mark">DNS의 레코드를 아무리 바꿔도 이 컨테이너는 .99로 가요.</span> <code>getent hosts</code>의 AAAA 하나는 IPv6 답을 먼저 찾는데 <code>/etc/hosts</code>에 IPv4 줄만 있어 DNS까지 간 거예요.</p>
+<p>나머지 "로컬에선 되는데"는 이름이 아니라 <b>주소가 가리키는 곳</b>의 문제예요. 컨테이너 안의 <code>localhost</code>는 그 컨테이너 자신이라, 맥의 <code>127.0.0.1:18425</code>에 <code>localhost</code>로는 연결 실패, <code>host.docker.internal</code>로는 연결됐어요.</p>
+<p class="small muted">실무에서는 — <code>/etc/hosts</code>가 끼어드는 자리는 맥의 <code>/etc/hosts</code>, <code>docker run --add-host</code> · Compose <code>extra_hosts</code>, 쿠버네티스 <code>hostAliases</code>예요. "이 서버만 옛 곳"이면 먼저 봐요. 맥의 <code>/etc/hosts</code>는 컨테이너에 물려주지 않아요. <a href="concept.md#6-로컬에선-되는데--etchosts와-컨테이너">노트 6절</a> · <a href="runbook.md#-hosts--etchosts와-hostdockerinternal">런북 ⑧</a></p>
+
+<!-- ═════════════ 정리 ═════════════ -->
+<h2 id="wrap" data-short="정리"><span class="step">정리</span>이제 할 수 있는 것</h2>
+<ul class="take">
+  <li><b>JVM은 이름을 30초 기억하고 레코드 TTL은 읽지 않아요.</b> <code>networkaddress.cache.ttl</code>은 보안 속성이라 <code>-D</code>로 주면 무시되고, 첫 조회 뒤에 바꿔도 안 들어요.</li>
+  <li><b>리졸버는 바꾸기 전 레코드의 TTL만큼 옛 답을 들고 있어요.</b> 바꿀 레코드는 미리 TTL을 줄여 둬요.</li>
+  <li><b>stale은 옛 주소를 주지만 조회마다 실패할 때까지 기다려요.</b></li>
+  <li><b>연결은 이름을 몰라요.</b> IP로 연결을 찾는 JDK <code>HttpClient</code>는 따라왔고, DB 풀 흉내는 깨지거나 수명이 다 될 때까지 옛 서버에 남았어요.</li>
+  <li><b>없는 이름도 캐시돼요.</b> JVM 10초, 리졸버는 SOA로(이 무대는 1800초). 이름은 먼저 만들고 부르기 전에 확인은 권한 서버에.</li>
+  <li><b><code>ndots:5</code>면 바깥 이름 한 번 조회가 질의 8번이에요.</b> <code>/etc/hosts</code>는 DNS보다 먼저 이겨요.</li>
+</ul>
+<p>"DNS를 바꿨는데 아직 옛 곳"이면 바깥에서 안으로 층마다 하나씩 봐요.</p>
+<ol>
+  <li>권한 서버가 새 값을 내나 — <code>dig @권한서버</code>의 ANSWER</li>
+  <li>리졸버가 아직 옛 값인가 — <code>dig @리졸버</code>의 IP와 남은 TTL</li>
+  <li>앱이 도는 곳에서 무엇이 나오나 — <code>getent ahosts</code>, <code>/etc/hosts</code> 줄이 이기지 않았나</li>
+  <li>JVM은 무엇을 쥐고 있나 — 시작 로그에 <code>Security.getProperty("networkaddress.cache.ttl")</code></li>
+  <li>연결은 어디에 붙어 있나 — 서버 쪽 접속 목록 · <code>ss -tn</code>, 풀의 <code>maxLifetime</code></li>
+</ol>
+<p>손으로 해 볼 체크리스트는 <a href="concept.md#7-2-할-수-있다">노트 7-2</a>, 확인 순서의 이 무대 명령은 <a href="concept.md#7-1-dns를-바꿨는데-아직-옛-곳으로-간다--확인-순서">7-1</a>에 있어요.</p>
+<details><summary>실측 원본 표</summary>
+  <div id="rawTables"></div>
+</details>
+<details><summary>그림이 보여 주는 것과 안 보여 주는 것</summary>
+  <ul>
+    <li>이 페이지에는 시뮬레이션 모형이 없어요. B가 처음 나온 때 · 층마다 받은 질의 수 · 조회 시간 · 실패 수 · 손님 포트 · 질의 목록은 런북의 실제 출력이고, 시나리오마다 세 번 돌렸어요.</li>
+    <li>리졸버 줄의 "쥔 구간"은 물어 온 시각 + 레코드 TTL(음성은 SOA TTL)로 칠한 계산이에요. 리졸버 캐시를 직접 들여다본 건 dig의 남은 TTL(5 → 3, 1755)뿐이에요. 비워 둔 점선 칸은 "쥔 것이 없음"이라는 계산이지 잰 값이 아니에요.</li>
+    <li>3장의 8초 빗금 칸을 이어 붙인 위치, stale 없음의 뒷부분("같은 반복")은 그림이에요. 실측은 조회 하나의 8002 ~ 8006ms, 실패로 바뀐 73 ~ 75초, stale 없음의 첫 8초 실패와 10초 실패 캐시예요.</li>
+    <li>6장 cut에서 어느 연결이 먼저 타임아웃했는지는 그림이에요. 4장 JVM 5초의 조회 시각은 "6초마다"로 놓았어요.</li>
+    <li>JVM 캐시 1초 · 0.2초 간격이라 5장 · 6장의 칸 경계는 1초 단위예요. 캐시 만료와 1초 틱이 겹치는 경계값은 다시 돌리면 1초 앞뒤로 나올 수 있어요.</li>
+    <li>확인하지 못한 것 — 다른 권한 서버 · 리졸버의 음성 캐시, 진짜 HikariCP · JDBC 드라이버, 다른 HTTP 클라이언트의 풀 열쇠, stale을 여러 스레드가 부를 때, Docker 밖의 8초, 실제 쿠버네티스. <a href="concept.md#이-노트가-확인하지-못한-것">노트 "이 노트가 확인하지 못한 것"</a></li>
+  </ul>
+</details>
+<details><summary>실험 환경 · 출처</summary>
+  <p id="envFull"></p>
+  <p>JVM 캐시 정책은 JDK 소스 <code>sun.net.InetAddressCachePolicy</code>, 음성 캐시 규칙은 RFC 2308, 1800초 상한은 CoreDNS cache 플러그인 문서와 소스가 근거예요 <span class="tag lit">문헌</span>. 링크는 <a href="concept.md#더-보기">노트 "더 보기"</a>와 본문에 있어요. 실험 무대는 <a href="lab/lab.sh">lab/lab.sh</a> · <a href="lab/Lookup.java">Lookup.java</a> · <a href="lab/HttpPool.java">HttpPool.java</a> · <a href="lab/DbPool.java">DbPool.java</a>예요.</p>
+</details>
+<div class="links"><a class="chip" href="concept.md">노트 본문</a><a class="chip" href="runbook.md">런북 · 원본 출력</a><a class="chip" href="../resilience/visual.html">이전 — 외부 호출과 장애 전파</a><a class="chip" href="../latency/visual.html">다음 — 측정을 믿을 수 있나</a></div>
+
+</main>
+<script src="../../visual-kit/kit.js"></script>
+<script>
+'use strict';
+/* 실측 값은 여기 한곳에 — concept.md · runbook.md 와 같은 값 (SPEC 6절).
+   시간 줄 구간: [시작, 끝, 색, 글, 모양] — 모양 'hol' 점선 빈 칸(쥔 것 없음) · 'hatch' 빗금(쥔 채 기다림) · 'ghost' 옅음(지난 것 · 예정)
+   표시: [시각, 색, 글, 'x'] — 'x'면 ×(실패), 아니면 마름모(한순간 사건) */
+const M = {
+  env: 'MacBook Pro 2018(Intel i5-8259U) · macOS 15.8.3 · OrbStack(Docker 29.8.2) · CoreDNS 1.15.0 · Temurin 21.0.13.1 · 2026-12-27 · 시나리오마다 세 번',
+  envFull: 'MacBook Pro 2018(Intel i5-8259U, RAM 8GB) · macOS 15.8.3 · OrbStack 2.2.5(Docker 29.8.2, Linux 커널 7.2.12) · CoreDNS 1.15.0(권한 서버 · 리졸버) · 앱 컨테이너 eclipse-temurin:21-jdk(Temurin 21.0.13.1, Ubuntu 26.04.1, glibc 리졸버) · 백엔드 python:3-alpine(Python 3.14.7) · 맥의 dig 9.10.6. 네트워크 dns-lab-net(172.29.53.0/24): 권한 서버 .53(맥에서 18420) · 리졸버 .54(18421) · 백엔드 A .10 · B .11. 2026-12-27에 쟀고 시나리오마다 세 번 돌렸어요. 이름은 모두 실험용 .test 영역이고 바깥 DNS에는 묻지 않았어요.',
+  /* 런북 ① — 1장 · 4장 (0 ~ 45초, 10초째에 A → B) */
+  ttl: {
+    j30: { first: '31.0초', res: '2 · 2', auth: 3, rows: [
+      { label: '자바', segs: [[0, 31, 'c1', 'A .10'], [31, 45, 'c2', 'B .11']] },
+      { label: 'JVM 캐시', segs: [[0, 31, 'c1', '30초 쥠'], [31, 45, 'c2', '']], marks: [[0, 'text', ''], [31, 'text', '']] },
+      { label: '리졸버', segs: [[0, 5, 'c1', ''], [5, 31, 'quiet', '비어 있음', 'hol'], [31, 36, 'c2', ''], [36, 45, 'quiet', '', 'hol']] },
+      { label: '권한 서버', segs: [[0, 10, 'c1', 'A'], [10, 45, 'c2', 'B .11']], marks: [[0, 'ok', ''], [31, 'ok', '']] },
+    ], say: 'JVM이 0초에 받은 A를 <b>30초</b> 쥐었어요. 리졸버의 A는 5초에 만료됐지만 아무도 묻지 않았어요. 31초에야 JVM이 다시 물어 B가 나왔어요. 리졸버가 받은 질의 A 2 · AAAA 2, 권한 서버 3번이에요.' },
+    j5: { first: '12.0초', res: '8 · 8', auth: 9, rows: [
+      { label: '자바', segs: [[0, 12, 'c1', 'A'], [12, 45, 'c2', 'B .11']] },
+      { label: 'JVM 캐시', segs: [[0, 12, 'c1', ''], [12, 45, 'c2', '']], marks: [0, 6, 12, 18, 24, 30, 36, 42].map((t) => [t, 'text', '']) },
+      { label: '리졸버', segs: [[0, 5, 'c1', ''], [5, 6, 'quiet', '', 'hol'], [6, 11, 'c1', ''], [11, 12, 'quiet', '', 'hol'],
+        ...[12, 18, 24, 30, 36, 42].flatMap((t) => [[t, Math.min(t + 5, 45), 'c2', ''], ...(t + 5 < 45 ? [[t + 5, t + 6, 'quiet', '', 'hol']] : [])])] },
+      { label: '권한 서버', segs: [[0, 10, 'c1', ''], [10, 45, 'c2', '']], marks: [0, 6, 12, 18, 24, 30, 36, 42].map((t) => [t, 'ok', '']) },
+    ], say: 'JVM 캐시를 5초로 걸자(2장의 (나) · (다) · (라)) JVM이 6초마다 새로 물었어요. 10초째에 바꿨으니 <b>12.0초</b>가 첫 기회였어요. 리졸버 A 8 · AAAA 8, 권한 서버 9번이에요.' },
+    j0: { first: '31.0초', res: '46 · 46', auth: 3, rows: [
+      { label: '자바', segs: [[0, 31, 'c1', 'A .10'], [31, 45, 'c2', 'B .11']] },
+      { label: 'JVM 캐시', segs: [[0, 45, 'quiet', '0초 — 1초마다 리졸버에', 'hol']] },
+      { label: '리졸버', segs: [[0, 30, 'c1', 'TTL 30초 쥠'], [30, 31, 'quiet', '', 'hol'], [31, 45, 'c2', 'B']], marks: [[0, 'text', ''], [31, 'text', '']] },
+      { label: '권한 서버', segs: [[0, 10, 'c1', 'A'], [10, 45, 'c2', 'B .11']], marks: [[0, 'ok', ''], [31, 'ok', '']] },
+    ], say: 'JVM은 아무것도 쥐지 않고 1초마다 물었어요(리졸버 A 46 · AAAA 46). 이번에는 <b>리졸버</b>가 0초에 받은 A를 TTL 30초 동안 쥐었고, 권한 서버에는 0초와 31초에만 물었어요(3번). B는 똑같이 <b>31.0초</b>예요.' },
+  },
+  /* 노트 1-1 — B가 처음 나온 때 */
+  prop: [
+    { label: '없음 (기본)', sub: '성공 30초', value: 31, text: '31.0초', color: 'quiet' },
+    { label: '(가) -Dnetworkaddress…', sub: '정책 30초 · 무시됨', value: 31, text: '31.0초 · 안 들음', color: 'bad', hl: true },
+    { label: '(나) -Dsun.net.inetaddr.ttl', sub: '정책 5초', value: 12, text: '12.0초', color: 'ok' },
+    { label: '(다) Security.setProperty', sub: '정책 5초', value: 12, text: '12.0초', color: 'ok' },
+    { label: '(라) -Djava.security.properties', sub: '정책 5초', value: 12, text: '12.0초', color: 'ok' },
+    { label: '(마) 첫 조회 뒤 setProperty', sub: '값은 5, 정책 30초', value: 31, text: '31.0초 · 안 들음', color: 'bad' },
+  ],
+  /* 런북 ② — 리졸버 멈춤, JVM 2초 */
+  stale: {
+    stale: { tMax: 80, rows: [
+      { label: '자바', segs: [[0, 6, 'c1', 'A'], ...[6, 14, 22, 30, 38, 46, 54, 62].map((t) => [t, t + 8, 'wait', '8초', 'hatch']), [70, 78, 'wait', '', 'hatch']],
+        marks: [...[14, 22, 30, 38, 46, 54, 62, 70].map((t) => [t, 'c1', '']), [78, 'bad', '', 'x']] },
+      { label: '리졸버', segs: [[0, 5, 'c1', ''], [5, 80, 'quiet', '멈춤', 'hol']] },
+      { label: '권한 서버', segs: [[0, 80, 'c1', 'A .10', 'ghost']] },
+    ], bands: [[5, 80, '5초에 리졸버 멈춤']],
+      say: '조회마다 <b>8002 ~ 8006ms</b>를 기다린 뒤 옛 IP <code>172.29.53.10</code>을 받았어요(파란 마름모). 멈춘 뒤 <b>73 ~ 75초</b>에 <code>UnknownHostException</code>으로 바뀌었어요 — 마지막 성공 갱신 + ttl 2초 + stale 60초 + 실패 조회의 8초예요.' },
+    none: { tMax: 80, rows: [
+      { label: '자바', segs: [[0, 6, 'c1', 'A'], [6, 14, 'wait', '8초', 'hatch'], [14, 24, 'bad', '실패 캐시', 'ghost'], [24, 80, 'quiet', '같은 반복', 'ghost']],
+        marks: [[14, 'bad', '', 'x']] },
+      { label: '리졸버', segs: [[0, 5, 'c1', ''], [5, 80, 'quiet', '멈춤', 'hol']] },
+      { label: '권한 서버', segs: [[0, 80, 'c1', 'A .10', 'ghost']] },
+    ], bands: [[5, 80, '5초에 리졸버 멈춤']],
+      say: 'stale이 없으면 첫 조회가 <b>8초 만에 실패</b>했고, 그 뒤 10초는 JVM의 실패 캐시에서 0ms로 실패했어요. 옛 주소는 없어요.' },
+  },
+  /* 런북 ⑤ — 연결 줄 (0 ~ 40초, 5초째에 A → B) */
+  pool: {
+    http: { conns: ['B'], rows: [
+      { label: ':43366', segs: [[0, 5, 'c1', 'A']] },
+      { label: ':34004', segs: [[5, 40, 'c2', 'B — 새 연결 하나']] },
+    ], say: '<code>HttpClient</code>는 레코드가 바뀌자 5초 칸에서 <b>B로 새 연결</b>(<code>:34004</code>)을 맺고 옮겼어요. A로 맺은 <code>:43366</code>은 더 쓰이지 않았어요. 옮긴 칸은 5초 두 번, 11초 한 번이에요.' },
+    keep: { conns: ['A', 'A'], rows: [
+      { label: ':50042', segs: [[0, 40, 'c1', 'A — 40초 내내']] },
+      { label: ':50054', segs: [[0, 40, 'c1', 'A — 40초 내내']] },
+    ], say: '<code>DbPool</code>은 <b>끝까지 A</b>예요. 손님 포트 <code>:50042</code> · <code>:50054</code>가 40초 내내 같아요. 연결이 깨지지 않으니 이름을 다시 물을 일이 없었어요. 세 번 같았어요.' },
+  },
+  move: {
+    life: { rows: [
+      { label: '연결 1', segs: [[0, 10, 'c1', 'A'], [10, 20, 'c2', 'B'], [20, 31, 'c2', 'B'], [31, 40, 'c2', 'B']], marks: [[10, 'text', ''], [20, 'text', ''], [31, 'text', '']] },
+      { label: '연결 2', segs: [[0, 10, 'c1', 'A'], [10, 20, 'c2', 'B'], [20, 31, 'c2', 'B'], [31, 40, 'c2', 'B']], marks: [[10, 'text', ''], [20, 'text', ''], [31, 'text', '']] },
+      { label: '요청', segs: [[0, 40, 'ok', '빈 칸 없음', 'ghost']] },
+    ], say: '두 연결을 같이 열었으니 수명 10초가 차자 <b>10초에 같이 B로</b> 갔어요(마름모 = 새로 엶). 실패 0번, 빈 칸 없음이에요. HikariCP는 한꺼번에 끊기지 않게 연결마다 수명을 흩어요.' },
+    kill: { rows: [
+      { label: '연결 1', segs: [[0, 20, 'c1', 'A'], [20, 40, 'c2', 'B']], marks: [[20, 'bad', '', 'x']] },
+      { label: '연결 2', segs: [[0, 20, 'c1', 'A'], [20, 40, 'c2', 'B']], marks: [[20, 'bad', '', 'x']] },
+      { label: '요청', segs: [[0, 40, 'ok', '빈 칸 없음', 'ghost']] },
+    ], band: [20, 40, 'A 죽음'],
+      say: '20초 칸에서 연결마다 다음 요청이 <code>IOException(연결이 닫혔다)</code>를 <b>0ms</b>에 받았어요. 실패 2번, 그 칸에서 바로 B로 새로 열었어요.' },
+    cut: { rows: [
+      { label: '연결 1', segs: [[0, 20, 'c1', 'A'], [20, 22, 'wait', '', 'hatch'], [24, 40, 'c2', 'B']], marks: [[22, 'bad', '', 'x']] },
+      { label: '연결 2', segs: [[0, 20, 'c1', 'A'], [20, 22, 'c1', '', 'ghost'], [22, 24, 'wait', '', 'hatch'], [25, 40, 'c2', 'B']], marks: [[24, 'bad', '', 'x']] },
+      { label: '요청', segs: [[0, 20, 'ok', '', 'ghost'], [21, 22, 'quiet', '', 'hol'], [23, 24, 'quiet', '', 'hol'], [24, 40, 'ok', '', 'ghost']] },
+    ], band: [20, 40, 'A 떼어 냄'],
+      say: '연결마다 <code>SocketTimeoutException(Read timed out)</code>을 <b>2003 ~ 2005ms</b> 기다렸어요. 실패 2번, 그동안 21 · 23초 칸이 비었고(점선) 24초에야 B로 갔어요.' },
+  },
+  /* 런북 ⑥ — new.lab.test, 3초째에 만듦 */
+  neg: {
+    s3600: { rows: [
+      { label: '자바', segs: [[0, 45, 'bad', '', 'ghost']], marks: [0, 11, 22, 33, 44].map((t) => [t, 'bad', '', 'x']) },
+      { label: 'JVM 실패', segs: [[0, 10, 'bad', '10초'], [11, 21, 'bad', ''], [22, 32, 'bad', ''], [33, 43, 'bad', ''], [44, 45, 'bad', '']] },
+      { label: '리졸버', segs: [[0, 45, 'bad', 'NXDOMAIN — 1800초 쥠']] },
+      { label: '권한 서버', segs: [[0, 3, 'quiet', '', 'hol'], [3, 45, 'c2', 'new .12']], marks: [[0, 'bad', '']] },
+    ], say: '권한 서버는 0초에 한 번 질문을 받고(NXDOMAIN) 다시는 받지 않았어요. 리졸버가 "없다"를 끝까지 쥐었고, 끝난 뒤 dig의 SOA TTL은 <b>1755</b>(남은 29분)였어요. 자바는 11초마다 물었지만 늘 리졸버의 "없다"를 받았어요.' },
+    s30: { rows: [
+      { label: '자바', segs: [[0, 33, 'bad', '', 'ghost'], [33, 45, 'c2', 'new']], marks: [...[0, 11, 22].map((t) => [t, 'bad', '', 'x']), [33, 'ok', '']] },
+      { label: 'JVM 실패', segs: [[0, 10, 'bad', '10초'], [11, 21, 'bad', ''], [22, 32, 'bad', '']] },
+      { label: '리졸버', segs: [[0, 30, 'bad', 'NXDOMAIN 30초'], [30, 45, 'quiet', '', 'hol']] },
+      { label: '권한 서버', segs: [[0, 3, 'quiet', '', 'hol'], [3, 45, 'c2', 'new .12']], marks: [[0, 'bad', ''], [33, 'ok', '']] },
+    ], say: 'SOA 자신의 TTL을 30으로 낮추자 리졸버가 30초 쥐었고, 그 뒤 JVM의 다음 11초 틱인 <b>33.0초</b>에 찾았어요.' },
+    s5: { rows: [
+      { label: '자바', segs: [[0, 11, 'bad', '', 'ghost'], [11, 45, 'c2', 'new']], marks: [[0, 'bad', '', 'x'], [11, 'ok', '']] },
+      { label: 'JVM 실패', segs: [[0, 10, 'bad', '10초']] },
+      { label: '리졸버', segs: [[0, 5, 'bad', ''], [5, 45, 'quiet', '', 'hol']] },
+      { label: '권한 서버', segs: [[0, 3, 'quiet', '', 'hol'], [3, 45, 'c2', 'new .12']], marks: [[0, 'bad', ''], [11, 'ok', '']] },
+    ], say: 'SOA TTL을 5로 낮추면 리졸버의 "없다"는 5초에 끝나고, 붙잡은 건 <b>JVM 실패 캐시 10초</b>예요. <b>11.0초</b>에 찾았어요.' },
+  },
+  /* 런북 ⑦ — 리졸버가 받은 질의. 줄: [꼬리, 묻는 종류들, 결과 'nx'|'ok'] */
+  ndots: {
+    java: { who: '자바 · ndots:5', name: 'api.example.test', n: 8, waste: 6, rows: [
+      ['shop.svc.lab.test', ['A', 'AAAA'], 'nx'], ['svc.lab.test', ['A', 'AAAA'], 'nx'], ['lab.test', ['A', 'AAAA'], 'nx'], ['(꼬리 없음)', ['A', 'AAAA'], 'ok']],
+      say: '꼬리 셋을 다 붙여 본 뒤에야 원래 이름을 물었어요. 꼬리마다 A와 AAAA를 같이 물어 <b>8번</b>, 헛걸음 6번이에요.' },
+    v4: { who: '자바 · -Djava.net.preferIPv4Stack=true', name: 'api.example.test', n: 4, waste: 3, rows: [
+      ['shop.svc.lab.test', ['A'], 'nx'], ['svc.lab.test', ['A'], 'nx'], ['lab.test', ['A'], 'nx'], ['(꼬리 없음)', ['A'], 'ok']],
+      say: 'IPv6를 끄자 AAAA가 빠져 <b>4번</b>이에요.' },
+    dot: { who: '자바 · 끝에 점', name: 'api.example.test.', n: 2, waste: 0, rows: [
+      ['(꼬리 없음)', ['A', 'AAAA'], 'ok']],
+      say: '끝에 점을 찍은 이름은 꼬리를 붙이지 않아 <b>2번</b>, 헛걸음 0번이에요.' },
+    getent: { who: 'getent ahosts · ndots:5', name: 'api.example.test', n: 4, waste: 3, rows: [
+      ['shop.svc.lab.test', ['A'], 'nx'], ['svc.lab.test', ['A'], 'nx'], ['lab.test', ['A'], 'nx'], ['(꼬리 없음)', ['A'], 'ok']],
+      say: 'glibc의 <code>AI_ADDRCONFIG</code>는 그 기계에 IPv6 주소가 없으면 AAAA를 묻지 않아요. A만 <b>4번</b>이에요. <code>--no-addrconfig</code>로 끄자 8번이 됐어요.' },
+    nd1: { who: 'getent ahosts · ndots:1', name: 'api.example.test', n: 1, waste: 0, rows: [
+      ['(꼬리 없음)', ['A'], 'ok']],
+      say: '점이 2개라 1보다 적지 않으니 원래 이름을 바로 물어 <b>1번</b>이에요. <code>ndots:1</code>까지 낮추면 <code>orders.shop</code>처럼 점이 있는 클러스터 안 이름이 바깥으로 먼저 나갈 거예요(노트의 추론, 재지 않았어요).' },
+    db: { who: 'getent ahosts · ndots:5', name: 'db', n: 3, waste: 2, rows: [
+      ['shop.svc.lab.test', ['A'], 'nx'], ['svc.lab.test', ['A'], 'nx'], ['lab.test', ['A'], 'ok']],
+      say: '짧은 이름 <code>db</code>는 세 번째 꼬리에서 <code>db.lab.test</code>를 찾았어요. <b>3번</b>, 앞 꼬리 둘이 헛걸음이에요. 쿠버네티스에서 서비스를 짧게 부르게 해 주는 게 이거예요.' },
+  },
+  /* 런북 ⑧ — /etc/hosts */
+  hosts: {
+    java: { q: 0, qtxt: '질의 0번', out: '.99 (6 ms)', say: '자바는 <code>172.29.53.99</code>를 찍었고(6ms), 리졸버는 <code>db.lab.test</code> 질문을 <b>한 번도</b> 받지 않았어요.' },
+    ahosts: { q: 0, qtxt: '질의 0번', out: '.99 STREAM', say: '<code>getent ahosts</code>도 <code>.99</code>, 리졸버 질의 <b>0번</b>이에요.' },
+    hosts: { q: 1, qtxt: 'AAAA 1번', out: '.99', say: '<code>getent hosts</code>도 <code>.99</code>를 돌려줬지만 리졸버가 <b>AAAA 질의 하나</b>를 받았어요(NOERROR). IPv6 답을 먼저 찾는데 <code>/etc/hosts</code>에는 IPv4 줄만 있어서예요.' },
+  },
+};
+
+const $ = (id) => document.getElementById(id);
+$('envNote').textContent = M.env;
+$('envFull').textContent = M.envFull;
+
+/* ── SVG 도우미 ── */
+const VW = 320;
+const f1 = (v) => (+v).toFixed(1);
+const T = (x, y, s, cls = '', a = '') => `<text x="${f1(x)}" y="${f1(y)}"${a ? ` text-anchor="${a}"` : ''}${cls ? ` class="${cls}"` : ''}>${s}</text>`;
+const R = (x, y, w, h, cls, rx = 4, extra = '') => `<rect x="${f1(x)}" y="${f1(y)}" width="${f1(Math.max(0, w))}" height="${f1(h)}" rx="${rx}" class="${cls}"${extra}/>`;
+const L = (x1, y1, x2, y2, cls) => `<line x1="${f1(x1)}" y1="${f1(y1)}" x2="${f1(x2)}" y2="${f1(y2)}" class="${cls}"/>`;
+const P = (d, cls) => `<path d="${d}" class="${cls}"/>`;
+const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const tw = (s) => [...String(s)].reduce((a, ch) => a + (/[가-힣]/.test(ch) ? 12 : /[A-Z0-9]/.test(ch) ? 7.4 : 6.4), 0);
+const xm = (x, y, r = 5, sm = false) => P(`M${f1(x - r)},${f1(y - r)} L${f1(x + r)},${f1(y + r)} M${f1(x + r)},${f1(y - r)} L${f1(x - r)},${f1(y + r)}`, 'dn-xm' + (sm ? ' sm' : ''));
+const dia = (x, y, cls, r = 6) => P(`M${f1(x)},${f1(y - r)} l${r},${r} l${-r},${r} l${-r},${-r} z`, cls);
+const headDown = (x, y, cls) => P(`M${f1(x)},${f1(y)} l-4.5,-7 l9,0 z`, cls);
+const headRight = (x, y, cls) => P(`M${f1(x)},${f1(y)} l-7,-4.5 l0,9 z`, cls);
+let hatchN = 0;
+/* 빗금 무늬는 SVG마다 따로 둔다(id가 겹치지 않게). 본문에서 HATCH를 그 id로 바꾼다 */
+function svg(h, body, label) {
+  const id = 'dnh' + (++hatchN);
+  const defs = `<defs><pattern id="${id}" patternUnits="userSpaceOnUse" width="6" height="6" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" class="dn-hatch-line"/></pattern></defs>`;
+  return `<svg class="dn-svg" viewBox="0 0 ${VW} ${Math.ceil(h)}" role="img" aria-label="${esc(label)}">${defs}${body.replace(/HATCH/g, id)}</svg>`;
+}
+const hatchRect = (x, y, w, h) => R(x, y, w, h, '', 4, ' fill="url(#HATCH)"') + R(x + .75, y + .75, w - 1.5, h - 1.5, 'dn-hatch-edge', 4);
+
+/* 값 칩 — 'A' · 'B' · 'none'(점선 빈 칸) · 'nx'(없음) · 'other'(다른 값, 테두리) */
+function chip(x, y, v, txt) {
+  const w = 58, h = 22;
+  if (v === 'A') return R(x, y, w, h, 'f-c1', 4) + T(x + w / 2, y + 15, txt || 'A .10', 'dn-on', 'middle');
+  if (v === 'B') return R(x, y, w, h, 'f-c2', 4) + T(x + w / 2, y + 15, txt || 'B .11', 'dn-on', 'middle');
+  if (v === 'nx') return R(x, y, w, h, 'f-bad', 4) + T(x + w / 2, y + 15, txt || '없음', 'dn-on', 'middle');
+  if (v === 'other') return R(x, y, w, h, 'dn-out', 4) + T(x + w / 2, y + 15, txt, 'dn-b', 'middle');
+  return R(x + .75, y + .75, w - 1.5, h - 1.5, 'dn-hol', 4) + T(x + w / 2, y + 15, txt || '비어 있음', 'dn-m', 'middle');
+}
+
+/* 층 그림 — 자바 앱 → 리졸버 → 권한 서버 · 백엔드 A / B
+   o = { app:{sub,v,txt}, res:{...}, auth:{...}, q1:{txt,dash}, q2:{txt,dash}, conns:['A','A'|'B'], back:false } */
+function layers(o) {
+  const BX = 0, BW = 186, BH = 50, G = 36;
+  const ys = [0, BH + G, 2 * (BH + G)];
+  const keys = [['app', '자바 앱'], ['res', '리졸버'], ['auth', '권한 서버']];
+  let s = '';
+  keys.forEach(([k, name], i) => {
+    const d = o[k] || {}, y = ys[i];
+    s += R(BX, y, BW, BH, 'dn-box', 6);
+    s += T(BX + 10, y + 21, name, 'dn-b');
+    if (d.sub) s += T(BX + 10, y + 38, esc(d.sub), 'dn-m');
+    s += chip(BX + BW - 66, y + 14, d.v, d.txt);
+  });
+  [['q1', 0], ['q2', 1]].forEach(([k, i]) => {
+    const q = o[k] || {}, x = 40, y1 = ys[i] + BH, y2 = ys[i + 1];
+    if (q.dash) s += L(x, y1 + 2, x, y2 - 2, 'dn-ln dash');
+    else s += L(x, y1 + 2, x, y2 - 7, 'dn-ln text') + headDown(x, y2, 'f-muted');
+    if (q.txt) s += T(x + 12, (y1 + y2) / 2 + 4, esc(q.txt), q.dash ? 'dn-m' : 'dn-b');
+  });
+  if (o.back !== false) {
+    const AX = 232, AW = 88, AH = 44, ay = [0, 64];
+    [['A', '백엔드 A', '.10', 'c1'], ['B', '백엔드 B', '.11', 'c2']].forEach(([k, nm, ip, c], i) => {
+      s += R(AX, ay[i], AW, AH, 'dn-box', 6);
+      s += T(AX + AW / 2, ay[i] + 18, nm, 'dn-b', 'middle') + T(AX + AW / 2, ay[i] + 35, ip, 'dn-' + c + 'tx', 'middle');
+    });
+    const conns = o.conns || [];
+    conns.forEach((k, i) => {
+      const off = (i - (conns.length - 1) / 2) * 8;
+      const y1 = BH / 2 + off, y2 = (k === 'A' ? ay[0] : ay[1]) + AH / 2 + off;
+      s += L(BX + BW, y1, AX, y2, 'dn-ln thick ' + (k === 'A' ? 'c1' : 'c2'));
+    });
+    if (o.connTxt) s += T(VW, ay[1] + AH + 18, esc(o.connTxt), 'dn-m', 'end');
+  }
+  return { s, h: ys[2] + BH + 4 };
+}
+
+/* 시간 줄 — rows: { label, segs: [[a, b, 색, 글, 모양]], marks: [[t, 색, 글, 'x']] } */
+function timeline(o, top = 0) {
+  const LW = 70, X = (t) => LW + (t / o.tMax) * (VW - LW - 8);
+  const RH = 22, RB = 34;
+  let s = '', y = top;
+  const by0 = top + 6;
+  o.rows.forEach((r) => {
+    const by = y + 6;
+    s += T(0, by + 15, esc(r.label), 'dn-b');
+    s += R(X(0), by, X(o.tMax) - X(0), RH, 'dn-tl', 4);
+    for (const [a, b, c, txt, kind] of r.segs || []) {
+      const w = X(b) - X(a);
+      if (kind === 'hol') s += R(X(a) + .75, by + .75, w - 1.5, RH - 1.5, 'dn-hol', 4);
+      else if (kind === 'hatch') s += hatchRect(X(a), by, w, RH);
+      else s += R(X(a), by, w, RH, 'f-' + c + (kind === 'ghost' ? ' dn-ghost' : ''), 4);
+      const cls = kind === 'hol' ? 'dn-m' : kind === 'hatch' ? 'dn-waittx' : kind === 'ghost' ? 'dn-b' : 'dn-on';
+      if (txt) {
+        let sx = X(a) + ((r.marks || []).some(([t]) => Math.abs(X(t) - X(a)) < 10) ? 12 : 6);
+        const cx = o.change != null ? X(o.change) : -99;
+        if (cx >= sx - 3 && cx <= sx + tw(txt) + 3) sx = cx + 5;
+        if (sx + tw(txt) + 4 <= X(b)) s += T(sx, by + 15, esc(txt), cls);
+      }
+    }
+    for (const [t, c, txt, kind] of r.marks || []) {
+      const mx = X(t), my = by + RH / 2;
+      if (kind === 'x') s += R(mx - 7, my - 7, 14, 14, 'f-surface', 3) + xm(mx, my, 4.5);
+      else s += dia(mx, my, 'f-' + c, 6) + (c === 'text' ? '' : '');
+      if (txt) s += T(mx, by - 3, esc(txt), 'dn-' + c + 'tx', 'middle');
+    }
+    y += RB;
+  });
+  const byEnd = y - RB + 6 + RH;
+  if (o.change != null) { const cx = X(o.change); s += L(cx, by0 - 4, cx, byEnd + 4, 'dn-ln mark'); }
+  for (const [a, b] of o.bands || []) s += R(X(a), by0 - 3, X(b) - X(a), byEnd - by0 + 6, 'dn-band', 2);
+  const ay = byEnd + 18;
+  const ticks = o.ticks || Kit.ticks(0, o.tMax, 5);
+  ticks.forEach((t) => { s += T(X(t), ay, t + '초', 'dn-m', X(t) > VW - 16 ? 'end' : 'middle'); });
+  let h = ay + 6;
+  const notes = [];
+  if (o.change != null) notes.push([o.change, '┆ ' + o.changeTxt, 'dn-texttx']);
+  for (const [a, , txt] of o.bands || []) if (txt) notes.push([a, '▲ ' + txt, 'dn-badtx']);
+  notes.forEach(([a, txt, cls], i) => { s += T(Math.min(Math.max(X(a) - 4, LW), VW - tw(txt) - 4), ay + 20 + i * 18, esc(txt), cls); h = ay + 26 + i * 18; });
+  return { s, h: h - top };
+}
+
+/* 예측 + 결과 보기 버튼 */
+function ask(n, answer, html) {
+  const q = Kit.predict('#p' + n, { answer, note: '#p' + n + 'n', picked: '좋아요. 결과를 열어 볼게요.' });
+  $('b' + n).addEventListener('click', () => q.reveal('#r' + n, html));
+}
+const segView = (sel, fn) => { const s = Kit.seg(sel, { onChange: fn }); fn(s.value); return s; };
+
+/* ── 무대 · 기호 ── */
+(function map() {
+  const r = layers({
+    app: { sub: 'JVM 캐시 · 30초', v: 'A' }, res: { sub: '캐시 · 레코드 TTL', v: 'A' }, auth: { sub: '영역 파일 · TTL 5', v: 'A' },
+    q1: { txt: '모르면 물어요' }, q2: { txt: '모르면 물어요' }, conns: ['A', 'A'], connTxt: '굵은 선 = 연결',
+  });
+  $('mapSvg').innerHTML = svg(r.h, r.s, '자바 앱, 리졸버, 권한 서버 층 그림과 백엔드 A · B — 평소');
+})();
+(function key() {
+  const rows = [
+    ['A', '파란 칸 — 옛 값 A (.10)', '그 층이 A를 쥐고 있어요'],
+    ['B', '자홍 칸 — 새 값 B (.11)', '바꾼 뒤의 레코드'],
+    ['hol', '점선 빈 칸 — 쥔 것이 없음', '만료 · 캐시 0초 · 멈춤'],
+    ['hatch', '빗금 — 자리를 쥔 채 기다림', '조회 · 읽기가 답을 기다려요'],
+    ['x', '× — 실패', 'UnknownHost · 끊김 · 타임아웃'],
+    ['dia', '마름모 — 한순간 사건', '질문이 도착 · 연결을 새로 엶'],
+    ['ln', '점선 세로줄 — 레코드를 바꾼 때', ''],
+  ];
+  let s = '';
+  rows.forEach(([k, a, b], i) => {
+    const y = i * 38 + 4, cy = y + 12;
+    if (k === 'A') s += R(2, cy - 10, 40, 20, 'f-c1', 4);
+    if (k === 'B') s += R(2, cy - 10, 40, 20, 'f-c2', 4);
+    if (k === 'hol') s += R(2.75, cy - 9.25, 38.5, 18.5, 'dn-hol', 4);
+    if (k === 'hatch') s += hatchRect(2, cy - 10, 40, 20);
+    if (k === 'x') s += xm(22, cy);
+    if (k === 'dia') s += dia(22, cy, 'f-ok');
+    if (k === 'ln') s += L(22, cy - 11, 22, cy + 11, 'dn-ln mark');
+    s += T(52, b ? y + 11 : y + 16, esc(a), 'dn-b');
+    if (b) s += T(52, y + 27, esc(b), 'dn-m');
+  });
+  $('keySvg').innerHTML = svg(rows.length * 38 + 4, s, '그림 기호 설명');
+})();
+
+/* ── 1장 · 4장: 층마다의 시간 줄 ── */
+function ttlView(el, note, d) {
+  const r = timeline({ tMax: 45, rows: d.rows, change: 10, changeTxt: '10초에 A → B', ticks: [0, 10, 20, 30, 40] });
+  let s = r.s, y = r.h + 6;
+  s += L(0, y, VW, y, 'dn-track');
+  y += 22;
+  s += T(0, y, '자바가 B를 처음 찍은 때', 'dn-m') + T(VW, y, d.first, 'dn-big dn-c2tx', 'end');
+  y += 20;
+  s += T(0, y, '받은 질의 — 리졸버 A · AAAA', 'dn-m') + T(VW, y, d.res, 'dn-b', 'end');
+  y += 20;
+  s += T(0, y, '받은 질의 — 권한 서버', 'dn-m') + T(VW, y, d.auth + '번', 'dn-b', 'end');
+  $(el).innerHTML = svg(y + 6, s, '층마다 쥔 값의 시간 줄');
+  $(note).innerHTML = d.say;
+}
+ask(1, '30', '세 번 모두 <b>31.0초</b>, 레코드를 바꾼 지 21초 뒤예요. 권한 서버가 받은 질문은 세 번 모두 <b>3번</b>(A 둘 · AAAA 하나)이었어요. JVM이 첫 답을 30초 들고 있었거든요.');
+ttlView('v1', 'v1n', M.ttl.j30);
+
+/* ── 2장: 정책을 읽는 순서 · 다섯 가지 결과 ── */
+ask(2, 'bcd', '(나) · (다) · (라)는 정책이 5초가 돼 <b>12.0초</b>에 B가 나왔어요. (가)는 아무 일도 하지 않았고, (마)는 값만 바뀌고 정책은 30초 그대로였어요.');
+(function policy() {
+  const steps = [
+    ['①', '보안 속성', 'networkaddress.cache.ttl', 'java.security · Security.setProperty', 'c1'],
+    ['②', '없으면 시스템 속성', 'sun.net.inetaddr.ttl', '-D로 주는 값', 'c1'],
+    ['③', '둘 다 없으면', '30초', 'DEFAULT_POSITIVE = 30', 'quiet'],
+  ];
+  let s = R(0, 0, VW, 214, 'dn-box', 6);
+  s += T(12, 22, '자바 앱 · JVM 캐시 정책', 'dn-b');
+  s += T(12, 40, '처음 쓰일 때 한 번만 읽어요', 'dn-m');
+  steps.forEach(([n, a, code, b, c], i) => {
+    const y = 56 + i * 50;
+    s += R(12, y, VW - 24, 40, 'dn-tl', 4);
+    s += T(22, y + 17, n, 'dn-' + c + 'tx') + T(42, y + 17, esc(a), 'dn-b') + T(42 + tw(a) + 6, y + 17, esc(code), 'dn-b dn-mono');
+    s += T(42, y + 33, esc(b), 'dn-m');
+    if (i < 2) s += headDown(28, y + 49, 'f-muted');
+  });
+  s += T(0, 238, '(가) -Dnetworkaddress.cache.ttl', 'dn-badtx dn-mono');
+  s += T(0, 256, '→ 시스템 속성 저장소에 들어가서 ①이 못 봐요', 'dn-m');
+  s += xm(VW - 10, 234, 5);
+  $('v2a').innerHTML = svg(264, s, 'JVM이 캐시 정책을 읽는 순서');
+})();
+Kit.bars('#v2b', M.prop, { max: 45, ref: { value: 10, label: '10초 바꿈' } });
+
+/* ── 3장: stale ── */
+ask(3, 'slow', '조회마다 약 <b>8초</b>(8002 ~ 8006ms) 기다린 뒤 옛 IP를 받았어요. 다시 묻는 일을 부른 스레드가 그 자리에서 하고, 실패한 뒤에야 옛 주소를 줘요.');
+segView('#s3', (v) => {
+  const d = M.stale[v];
+  const r = timeline({ tMax: d.tMax, rows: d.rows, bands: d.bands, ticks: [0, 20, 40, 60, 80] });
+  $('v3').innerHTML = svg(r.h, r.s, '리졸버가 멈춘 뒤 자바 조회의 시간 줄');
+  $('v3n').innerHTML = d.say;
+});
+
+/* ── 4장: 세 설정 ── */
+ask(4, '31', 'JVM 캐시를 꺼도 <b>31.0초</b>였어요. 이번에는 리졸버가 0초에 받은 A를 레코드 TTL 30초 동안 들고 있었어요.');
+segView('#s4', (v) => ttlView('v4', 'v4n', M.ttl[v]));
+
+/* ── 5장: 연결 ── */
+ask(5, 'http', '<code>HttpPool</code>은 B로 새 연결을 맺어 옮겼고, <code>DbPool</code>은 40초째까지 같은 두 연결로 A에 붙어 있었어요.');
+segView('#s5', (v) => {
+  const d = M.pool[v];
+  const lay = layers({
+    app: { sub: 'JVM 캐시 1초', v: 'B' }, res: { sub: '캐시 · TTL 5', v: 'B' }, auth: { sub: '5초에 바꿈', v: 'B' },
+    q1: { txt: '' }, q2: { txt: '' }, conns: d.conns, connTxt: '40초째',
+  });
+  const tl = timeline({ tMax: 40, rows: d.rows, change: 5, changeTxt: '5초에 A → B', ticks: [0, 10, 20, 30, 40] }, lay.h + 26);
+  const s = lay.s + T(0, lay.h + 18, '연결마다의 시간 줄 (줄 이름 = 손님 포트)', 'dn-b') + tl.s;
+  $('v5').innerHTML = svg(lay.h + 26 + tl.h, s, '연결 풀과 백엔드 A · B');
+  $('v5n').innerHTML = d.say;
+});
+
+/* ── 6장: 무엇이 연결을 옮기나 ── */
+segView('#s6', (v) => {
+  const d = M.move[v];
+  const r = timeline({ tMax: 40, rows: d.rows, change: 5, changeTxt: '5초에 A → B', bands: d.band ? [d.band] : [], ticks: [0, 10, 20, 30, 40] });
+  $('v6').innerHTML = svg(r.h, r.s, 'DbPool 연결 둘의 시간 줄');
+  $('v6n').innerHTML = d.say;
+});
+
+/* ── 7장: 음성 캐시 ── */
+ask(7, 'never', '세 번 모두 45초 동안 못 찾았어요. 30초가 아니었어요. 리졸버가 0초의 NXDOMAIN을 <b>1800초</b>짜리로 쥐고 있었거든요.');
+segView('#s7', (v) => {
+  const d = M.neg[v];
+  const r = timeline({ tMax: 45, rows: d.rows, change: 3, changeTxt: '3초에 new.lab.test 만듦', ticks: [0, 10, 20, 30, 40] });
+  $('v7').innerHTML = svg(r.h, r.s, '없는 이름의 캐시 시간 줄');
+  $('v7n').innerHTML = d.say;
+});
+
+/* ── 8장: search · ndots ── */
+ask(8, '8', '꼬리 셋과 원래 이름, 넷 모두에 A와 AAAA를 물어 <b>8번</b>이에요. 그중 6번이 NXDOMAIN 헛걸음이에요.');
+segView('#s8', (v) => {
+  const d = M.ndots[v];
+  let s = R(0, 0, VW, 44, 'dn-box', 6) + T(10, 18, '자바 앱 · 조회 한 번', 'dn-b') + T(10, 35, esc(d.who), 'dn-m');
+  s += L(40, 46, 40, 63, 'dn-ln text') + headDown(40, 70, 'f-muted') + T(54, 62, esc(d.name), 'dn-b dn-mono');
+  let y = 72;
+  s += R(0, y, VW, 30 + d.rows.length * 34, 'dn-box', 6);
+  s += T(10, y + 20, '리졸버가 받은 질의', 'dn-b');
+  y += 30;
+  d.rows.forEach(([tail, types, res]) => {
+    s += T(10, y + 16, esc(tail), (tail.startsWith('(') ? 'dn-m' : 'dn-mono'));
+    let x = VW - 10;
+    [...types].reverse().forEach((t) => {
+      const w = t === 'A' ? 36 : 62;
+      x -= w;
+      if (res === 'nx') s += R(x, y + 2, w, 22, 'dn-out', 4) + T(x + 8, y + 17, t, 'dn-b') + xm(x + w - 10, y + 13, 3.5, true);
+      else s += R(x, y + 2, w, 22, 'f-ok', 4) + T(x + w / 2, y + 17, t + ' ✓', 'dn-on', 'middle');
+      x -= 6;
+    });
+    y += 34;
+  });
+  y += 24;
+  s += T(0, y, '질의', 'dn-m') + T(VW, y, d.n + '번', 'dn-big dn-' + (d.n >= 4 ? 'bad' : 'ok') + 'tx', 'end');
+  y += 20;
+  s += T(0, y, '그중 헛걸음(NXDOMAIN)', 'dn-m') + T(VW, y, d.waste + '번', 'dn-b', 'end');
+  $('v8').innerHTML = svg(y + 6, s, '한 번 조회에 리졸버가 받은 질의');
+  $('v8n').innerHTML = d.say;
+});
+
+/* ── 9장: /etc/hosts ── */
+ask(9, '99', '자바는 <code>/etc/hosts</code>의 <b>.99</b>를 찍었고, 리졸버에 한 번도 묻지 않았어요. DNS를 아무리 바꿔도 이 컨테이너는 .99로 가요.');
+segView('#s9', (v) => {
+  const d = M.hosts[v];
+  const r = layers({
+    app: { sub: '/etc/hosts가 먼저', v: 'other', txt: '.99' }, res: { sub: '캐시 · TTL', v: d.q ? 'other' : 'none', txt: d.q ? 'NODATA' : '' },
+    auth: { sub: '영역 파일', v: 'A' }, q1: { txt: d.qtxt, dash: !d.q }, q2: { txt: '', dash: !d.q }, back: false,
+  });
+  let s = r.s;
+  const hx = 200, hy = 4;
+  s += R(hx, hy, VW - hx, 42, 'dn-tl', 4) + T(hx + 8, hy + 17, '/etc/hosts', 'dn-b dn-mono') + T(hx + 8, hy + 34, '172.29.53.99', 'dn-mono dn-texttx');
+  s += T(VW, 120, '결과', 'dn-m', 'end') + T(VW, 140, esc(d.out), 'dn-big dn-texttx', 'end');
+  $('v9').innerHTML = svg(r.h, s, '/etc/hosts가 앱 층에서 답하는 그림');
+  $('v9n').innerHTML = d.say;
+});
+
+/* ── 표 ── */
+const table = (head, rows) => '<table><thead><tr>' + head.map((h) => '<th>' + h + '</th>').join('') +
+  '</tr></thead><tbody>' + rows.map((r) => '<tr>' + r.map((c) => '<td>' + c + '</td>').join('') + '</tr>').join('') + '</tbody></table>';
+$('rawTables').innerHTML =
+  '<p class="small">B가 처음 나온 때 (런북 ①, 세 번 같음)</p>' +
+  table(['설정', 'B', '리졸버 A · AAAA', '권한'], [
+    ['기본 (30초)', '31.0초', '2 · 2', '3'],
+    ['(가) -Dnetworkaddress…', '<b class="bad">31.0초</b>', '2 · 2', '3'],
+    ['(나) · (다) · (라)', '12.0초', '8 · 8', '9'],
+    ['(마) 첫 조회 뒤', '<b class="bad">31.0초</b>', '2 · 2', '3'],
+    ['JVM 0초 · TTL 30초', '31.0초', '46 · 46', '3'],
+  ]) +
+  '<p class="small">연결을 옮기는 것 (런북 ⑤, DbPool, 세 번 같음)</p>' +
+  table(['장면', 'B로 간 칸', '실패', '실패 하나'], [
+    ['keep', '끝까지 A', '0', '—'],
+    ['life', '10s', '0', '—'],
+    ['kill', '20s', '2', '0ms'],
+    ['cut', '24s', '2', '2003 ~ 2005ms'],
+  ]) +
+  '<p class="small">없는 이름 (런북 ⑥, 세 번 같음)</p>' +
+  table(['SOA TTL · MINIMUM', '자바가 찾은 때', '붙잡은 층'], [
+    ['3600 · 30', '<b class="bad">45초 동안 못 찾음</b>', '리졸버 (1800초로 잘림)'],
+    ['30 · 30', '33.0초', '리졸버 30초 → JVM 11초 틱'],
+    ['5 · 30', '11.0초', 'JVM 실패 캐시 10초'],
+  ]) +
+  '<p class="small">search · ndots (런북 ⑦, 리졸버 질의, 세 번 같음)</p>' +
+  table(['조회', '질의', '헛걸음'], [
+    ['자바 · ndots:5', '8', '6'],
+    ['자바 + preferIPv4Stack', '4', '3'],
+    ['자바 · 끝 점', '2', '0'],
+    ['getent · ndots:5', '4', '3'],
+    ['getent + --no-addrconfig', '8', '6'],
+    ['getent · 끝 점', '1', '0'],
+    ['getent · ndots:1', '1', '0'],
+    ['getent db · ndots:5', '3', '2'],
+  ]) +
+  '<p class="small">리졸버가 멈췄을 때 (런북 ②)</p>' +
+  table(['조건', '결과'], [
+    ['stale 60초', '옛 IP, 조회마다 8002 ~ 8006ms → 73 ~ 75초에 실패'],
+    ['stale 없음', '8초 만에 실패 → 10초 동안 0ms 실패'],
+    ['getent, 옵션 없음', '8011 ~ 8019ms'],
+    ['getent, attempts:1', '4010 ~ 4013ms'],
+  ]);
+</script>
+</body>
+</html>

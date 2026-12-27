@@ -1,0 +1,812 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HTTP/2 · HTTP/3 — 연결 하나에 요청 여럿 · 연결 수 · HOL · 손실 · Alt-Svc · 프록시 뒤 · GOAWAY · 스트림 상한</title>
+<link rel="stylesheet" href="../../visual-kit/kit.css">
+<style>
+  /* 이 페이지 고유: 클라이언트 → 연결(관) → nginx/Caddy → 위 앱 그림 (SVG, viewBox 폭 320 — 폰 그림 칸에 거의 1:1, 글자 12px, SPEC 8-2) */
+  .hv-defs { position: absolute; width: 0; height: 0; overflow: hidden; }
+  .hv-svg { display: block; width: 100%; height: auto; }
+  .hv-svg text { font-size: 12px; fill: var(--text); }
+  .hv-svg .hv-b { font-weight: 700; }
+  .hv-svg .hv-m { fill: var(--muted); }
+  .hv-svg .hv-mono { font-family: var(--mono); }
+  .hv-svg .hv-oktx { fill: var(--ok); font-weight: 700; }
+  .hv-svg .hv-badtx { fill: var(--bad); font-weight: 700; }
+  .hv-svg .hv-waittx { fill: var(--wait); font-weight: 700; }
+  .hv-svg .hv-c1tx { fill: var(--c1); font-weight: 700; }
+  .hv-svg .hv-c2tx { fill: var(--c2); font-weight: 700; }
+  .hv-box { fill: var(--surface); stroke: var(--line); stroke-width: 1.5; }
+  .hv-box.hol { fill: none; stroke: var(--quiet); stroke-dasharray: 3 2; }        /* 점선 빈 상자 = 아무도 없는 자리 (SPEC 7-1) */
+  .hv-pipe { fill: var(--surface-2); stroke: var(--line); stroke-width: 1.2; }    /* 관 = 연결 하나 (칸 = 일할 자리) */
+  .hv-pipe.hatch { fill: url(#hv-hatch); stroke: var(--wait); stroke-width: 1.4; } /* 빗금 = 응답을 기다리며 연결을 쥔 채 */
+  .hv-pipe.dash { fill: none; stroke: var(--quiet); stroke-width: 1.5; stroke-dasharray: 4 3; } /* 점선 = 끝까지 가지 않은 길 */
+  .hv-hatch-bg { fill: var(--surface); }
+  .hv-hatch-ln { stroke: var(--wait); stroke-width: 2.2; }
+  .hv-hair { stroke: var(--muted); stroke-width: .9; }
+  .hv-ln { fill: none; stroke-width: 2; }
+  .hv-ln.c1 { stroke: var(--c1); }
+  .hv-ln.ok { stroke: var(--ok); }
+  .hv-ln.wait { stroke: var(--wait); stroke-width: 3; }
+  .hv-ln.dash { stroke: var(--quiet); stroke-width: 1.5; stroke-dasharray: 4 3; }
+  .hv-xm { fill: none; stroke: var(--bad); stroke-width: 2.4; stroke-linecap: round; }
+  .hv-xm.sm { stroke-width: 1.8; }
+  .hv-tl { fill: var(--surface-2); }
+  .hv-axis { stroke: var(--line); stroke-width: 1; }
+  .hv-ghost { opacity: .35; }
+</style>
+</head>
+<body>
+<svg class="hv-defs" aria-hidden="true" focusable="false"><defs>
+  <pattern id="hv-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+    <rect width="6" height="6" class="hv-hatch-bg"/><line x1="0" y1="0" x2="0" y2="6" class="hv-hatch-ln"/>
+  </pattern>
+</defs></svg>
+<main>
+
+<header class="cover">
+  <h1>HTTP/2 · HTTP/3<br>연결 하나에 요청 여럿</h1>
+  <p class="lede">"HTTP/2로 바꾸면 빨라지나요?", "gRPC가 nginx 뒤에서 안 돼요", "<code>HTTP_2</code>로 설정했는데 정말 HTTP/2로 붙나요?" — 이 질문들은 모두 <b>연결 하나에 요청을 몇 개 싣느냐</b>에서 나와요. <b>클라이언트 → 연결 → nginx · Caddy → 위 앱 그림 하나</b> 위에서 연결 수만 바꿔 가며 따라가요.</p>
+  <nav class="chips" data-auto></nav>
+  <p class="readtime" data-readtime></p>
+  <p class="small muted" id="envNote"></p>
+  <p class="small muted"><b>심화 노트</b>예요. 부모는 <a href="../thread-model/visual.html">스레드 모델 visual</a>이고, <a href="../reverse-proxy/visual.html">리버스 프록시 visual</a>이 미룬 HTTP/2를 받아요. 먼저 보면 좋은 것: <a href="../resilience/concept.md#5-연결은-비싸다--keep-alive--tls--time_wait">외부 호출 5절 — 연결은 비싸다</a> · <a href="../basics/04-network.md#4-tcp--연결을-맺고-끊는-법">기초 04의 4절 TCP</a></p>
+</header>
+
+<!-- ═════════════ 무대 ═════════════ -->
+<h2 id="stage" data-short="그림 읽기"><span class="step">먼저</span>클라이언트와 nginx 사이에 관이 몇 개인가요</h2>
+<p>HTTP/1.1은 <b>연결 하나에 한 번에 요청 하나</b>예요. 요청을 보내고 응답을 다 받아야 그 연결로 다음 요청을 보내요. HTTP/2는 연결 하나에 요청 여럿을 <b>동시에</b> 실어요. 연결 안에서 요청 하나에 붙는 번호를 <b>스트림</b>이라 하고, 이렇게 섞어 싣는 것을 <b>다중화</b>라 해요.</p>
+<p>이 글의 그림은 모두 아래 한 줄이에요. 왼쪽이 클라이언트(자바 <code>HttpClient</code> · curl), 가운데 관 하나하나가 TCP 연결, 오른쪽이 nginx(또는 Caddy)예요. 프록시 뒤에서 요청을 받는 앱을 <b>위(upstream)</b>라 불러요. 장마다 관의 개수, 관 안의 공, 막힌 곳만 바꿔요.</p>
+<figure>
+  <div id="mapSvg"></div>
+  <figcaption><span class="tag fig">그림</span> 평소 모습이에요. HTTP/2 연결 하나에 스트림 셋이 함께 실려 가요. nginx에서 위 앱으로 가는 연결은 따로 정해요(7장).</figcaption>
+</figure>
+<figure>
+  <div id="keySvg"></div>
+  <figcaption><span class="tag fig">그림</span> 이 페이지의 기호예요. 모양의 뜻은 다른 노트의 그림과 같아요. 이 페이지에서 <b class="c1">파란 공</b>은 요청(스트림), <b class="c2">자홍 공</b>은 3장의 빠른 요청 <code>/fast</code>예요.</figcaption>
+</figure>
+<p class="small muted">실험은 맥(OrbStack) 위의 컨테이너들로 했어요. nginx 컨테이너가 서버이고, 그 뒤에 파이썬으로 짠 작은 백엔드가 있어요. 지연과 손실은 <code>tc netem</code>(리눅스가 패킷을 늦추거나 버리게 하는 기능)으로 nginx 쪽 응답 방향에만 걸었어요. <a href="concept.md#2-실험-무대">노트 2절</a></p>
+
+<!-- ═════════════ 1장 ═════════════ -->
+<h2 id="first" data-short="연결 몇 개"><span class="step">1장</span>요청 100개를 한꺼번에, 연결은 몇 개일까요?</h2>
+<p>2KB짜리 파일 100개(작은 이미지 조각이라고 쳐요)를 자바 21 <code>HttpClient</code>의 <code>sendAsync</code>로 한꺼번에 받아요. 세 가지로 받아요. <b>A</b>는 HTTP/1.1에 연결 6개까지(브라우저처럼), <b>B</b>는 <code>HttpClient.Version.HTTP_2</code>로 그냥, <b>C</b>는 B와 같은데 먼저 요청 하나로 연결을 맺어 둔 뒤예요.</p>
+<h3><span class="step">질문</span></h3>
+<p>B에서 nginx가 본 TCP 연결은 몇 개일까요?</p>
+<div class="choices" id="p1">
+  <button data-v="1">1개 — HTTP/2니까 연결 하나에 다 실어요</button>
+  <button data-v="6">6개 — 브라우저처럼 여섯 개쯤 열어요</button>
+  <button data-v="100">100개 — 요청마다 새 연결이에요</button>
+</div>
+<p class="readout" id="p1n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b1">▶ 결과 보기</button></p>
+<div class="reveal" id="r1">
+  <div class="kicker">B — <code>HTTP_2</code>, 연결이 아직 없을 때 100개 <span class="tag real">실측 · 3회 같음</span></div>
+  <div class="big"><span class="bad">100개</span></div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>세 가지로 받을 때의 관</h3>
+<figure>
+  <div class="seg" id="s1">
+    <button data-v="A" aria-pressed="true">A HTTP/1.1 · 6개</button>
+    <button data-v="B">B HTTP/2 그냥</button>
+    <button data-v="C">C 맺어 두고</button>
+  </div>
+  <div id="v1"></div>
+  <p class="readout" id="v1n"></p>
+  <figcaption><span class="tag real">실측</span> 연결 수는 nginx 로그의 서로 다른 연결 번호(<code>c=</code>) 수예요. 시간은 3회의 범위예요. <span class="tag fig">그림</span> 관 안의 공 개수는 모양만 보여 줘요.</figcaption>
+</figure>
+<p>B의 응답은 전부 <code>HTTP_2</code>였어요. 그런데 연결이 아직 없을 때 100개가 동시에 출발하자 <code>HttpClient</code>가 <b>요청마다 새 연결</b>을 열었어요. 맺는 중인 연결을 기다리지 않거든요(JDK 소스 <code>Http2ClientImpl.getConnectionFor</code>). TLS 핸드셰이크를 100번 해서, 지연 0에서는 A보다 느렸어요.</p>
+<p>C는 연결 하나에 100개를 실어 가장 빨랐어요. 하지만 응답에 100ms 지연을 걸면 C도 왕복 한 번(100ms)으로 끝나지 않고 <span class="mark">0.5 ~ 0.6초 남짓</span>이 걸렸어요 <span class="tag real">실측</span>. 새 TCP 연결은 처음에 조금만 보내고 왕복마다 보내는 양을 늘리거든요(느린 시작, slow start). <b>다중화는 왕복 수를 줄이지, TCP의 규칙을 없애지 않아요.</b></p>
+<p class="small muted">실무에서는 — <code>HttpClient</code>는 하나 만들어 계속 쓰고, 같은 서버로 한꺼번에 보낼 때는 동시 수에 상한(세마포어)을 둬요. "첫 요청 뒤에 몰아 보내기"는 보조예요. 맺어 둔 연결도 유휴 타임아웃 · GOAWAY(8장) · nginx <code>keepalive_requests</code>로 닫혀요. <a href="concept.md#1-먼저-찍어-보기">노트 1절</a> · <a href="runbook.md#-먼저-찍어-보기">런북 ①</a></p>
+
+<!-- ═════════════ 2장 ═════════════ -->
+<h2 id="version" data-short="ALPN · h2c"><span class="step">2장</span><code>HTTP_2</code>로 설정하면, 정말 HTTP/2로 붙을까요?</h2>
+<p>TLS 위의 HTTP/2는 <b>ALPN</b>(응용 계층 프로토콜 협상)으로 정해요. TLS 핸드셰이크 안에서 클라이언트가 "<code>h2</code>, <code>http/1.1</code> 할 줄 알아요"라고 내밀고, 서버가 하나를 골라요. TLS 없는 HTTP/2는 <b>h2c</b>라 하고, 시작하는 법이 둘이에요. 처음부터 HTTP/2 머리말(<code>PRI * HTTP/2.0</code>)을 보내는 <b>사전 지식</b>, 그리고 HTTP/1.1 요청에 <code>Upgrade: h2c</code>를 붙이는 <b>Upgrade</b>예요.</p>
+<h3><span class="step">질문</span></h3>
+<p>자바 <code>HttpClient</code>를 <code>HTTP_2</code>로 두고 <b>평문</b> <code>http://</code> 주소의 nginx(<code>http2 on</code>)를 부르면, 응답의 <code>version()</code>은 무엇일까요?</p>
+<div class="choices" id="p2">
+  <button data-v="h2">HTTP_2 — 그렇게 설정했으니까요</button>
+  <button data-v="h11">HTTP_1_1 — 조용히 1.1로 가요</button>
+  <button data-v="ex">예외 — 평문에서는 HTTP/2를 못 해요</button>
+</div>
+<p class="readout" id="p2n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b2">▶ 결과 보기</button></p>
+<div class="reveal" id="r2">
+  <div class="kicker">자바 <code>HTTP_2</code> → 평문 nginx 18441(<code>http2 on</code>) <span class="tag real">실측 · 3회 같음</span></div>
+  <div class="big word"><span class="wait">HTTP_1_1</span></div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>내민 것과 고른 것</h3>
+<figure>
+  <div class="seg" id="s2">
+    <button data-v="tls" aria-pressed="true">TLS · curl</button>
+    <button data-v="prior">평문 · 사전 지식</button>
+    <button data-v="java">평문 · 자바</button>
+    <button data-v="boot">자바 → Tomcat</button>
+  </div>
+  <div id="v2"></div>
+  <p class="readout" id="v2n"></p>
+  <figcaption><span class="tag real">실측</span> 내민 것 · 받은 답 · 붙은 버전은 런북 ②와 노트 7절 끝의 출력 그대로예요.</figcaption>
+</figure>
+<p>자바가 평문에서 보낸 요청을 <code>nc</code>(받은 바이트를 그대로 찍는 작은 도구)로 받아 보면 이래요.</p>
+<pre>GET / HTTP/1.1
+Connection: Upgrade, HTTP2-Settings
+HTTP2-Settings: AAEAAEAAAAIAAAAAAAMAAAAAAAQBAAAAAAUAAEAAAAYABgAA
+<mark>Upgrade: h2c</mark></pre>
+<p><span class="mark">nginx는 h2c를 사전 지식으로만 받아요.</span> <code>Upgrade: h2c</code>는 못 본 척하고 HTTP/1.1로 답했어요. 자바는 평문에서 Upgrade만 하니, 예외도 경고도 없이 1.1로 계속했어요. Tomcat(Spring Boot의 <code>server.http2.enabled=true</code>)은 Upgrade를 받아서 자바도 <code>HTTP_2</code>였어요.</p>
+<p><b><code>HTTP_2</code>로 설정했다는 건 "할 수 있으면 HTTP/2"라는 뜻이에요.</b> 실제로 무엇으로 붙었는지는 응답의 <code>version()</code>, 서버 로그, <code>curl -v</code>로 확인해요.</p>
+<p class="small muted">실무에서는 — <code>curl -s -o /dev/null -w '%{http_version}\n' https://…</code>가 <code>2</code> · <code>1.1</code>을 찍어요. nginx 로그라면 <code>$server_protocol</code> · <code>$http2</code>예요. <a href="concept.md#3-어느-버전으로-붙었나--alpn과-h2c">노트 3절</a> · <a href="runbook.md#-어느-버전으로-붙었나">런북 ②</a> · <a href="concept.md#9-운영에서-확인할-것">노트 9절</a></p>
+
+<!-- ═════════════ 3장 ═════════════ -->
+<h2 id="hol" data-short="HTTP 단 HOL"><span class="step">3장</span>느린 응답 6개 뒤의 빠른 요청, 얼마나 기다릴까요?</h2>
+<p>앞 응답이 늦으면 뒤 요청이 그 연결에서 기다려요. 줄 맨 앞이 막혀 뒤가 다 서는 것을 <b>HOL 블로킹</b>(head-of-line blocking)이라 해요. 그래서 클라이언트는 연결을 여러 개 열어요. 브라우저는 도메인 하나에 보통 6개까지예요.</p>
+<p>2초 걸리는 <code>/slow</code> 6개를 보내고, 0.2초 뒤 <code>/fast</code> 하나를 보내요(<code>/fast</code>는 서버가 바로 답하는 경로예요). <code>/fast</code>를 받을 때까지 걸린 시간을 줄 선 시간까지 넣어 재요.</p>
+<h3><span class="step">질문</span></h3>
+<p>HTTP/1.1, 연결 6개 상한(브라우저처럼)이면 <code>/fast</code>는 얼마 만에 받을까요?</p>
+<div class="choices" id="p3">
+  <button data-v="ms">한 자리 ms — 바로 답하는 경로니까요</button>
+  <button data-v="100">100ms 남짓 — 연결을 하나 더 맺는 값이에요</button>
+  <button data-v="2s">2초 넘게 — 빈 연결을 기다려요</button>
+</div>
+<p class="readout" id="p3n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b3">▶ 결과 보기</button></p>
+<div class="reveal" id="r3">
+  <div class="kicker">HTTP/1.1, 연결 6개 상한 — <code>/fast</code>가 걸린 시간 <span class="tag real">실측 · 3회</span></div>
+  <div class="big"><span class="wait">2,140 ~ 2,167ms</span></div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>관 6개가 모두 쥐여 있을 때</h3>
+<figure>
+  <div class="seg" id="s3">
+    <button data-v="h1" aria-pressed="true">HTTP/1.1 · 6개 상한</button>
+    <button data-v="h2">HTTP/2 · 연결 1개</button>
+    <button data-v="free">HTTP/1.1 · 상한 없음</button>
+  </div>
+  <div id="v3"></div>
+  <p class="readout" id="v3n"></p>
+  <figcaption><span class="tag real">실측</span> <code>/fast</code>의 시간과 연결 수는 런북 ③의 3회 범위예요. <span class="tag fig">그림</span> 빗금 관은 <code>/slow</code> 응답을 기다리며 쥐인 연결이에요.</figcaption>
+</figure>
+<p>연결 6개가 모두 <code>/slow</code>에 묶여, <code>/fast</code>는 하나가 빌 때까지 2초를 기다렸어요. 이것이 <span class="mark">HTTP 단 HOL 블로킹</span>이에요. HTTP/2에서는 같은 연결의 일곱 번째 스트림으로 바로 나갔어요. 늦은 응답이 있어도 다른 스트림의 조각(프레임)은 지나가거든요.</p>
+<p>자바 <code>HttpClient</code>(HTTP/1.1)는 상한이 없어서 7번째 연결을 새로 열었어요. 줄은 안 섰지만 TLS 핸드셰이크 값을 냈어요. 같은 클라이언트로 100개를 상한 없이 보내면 연결도 100개였어요. <b>HTTP/1.1의 HOL은 연결 수 상한이 있는 클라이언트(브라우저 · 커넥션 풀)에서 보이고, 상한이 없으면 대신 연결 수가 늘어요.</b></p>
+<p class="small muted">실무에서는 — 외부 API를 부르는 커넥션 풀이 HTTP/1.1이면 느린 응답 몇 개가 풀을 다 쥐고 나머지가 줄을 서요. <a href="concept.md#4-다중화와-연결-수--느린-응답-하나가-막는-것">노트 4절</a> · <a href="runbook.md#-다중화와-연결-수">런북 ③</a> · <a href="../resilience/visual.html">외부 호출과 장애 전파 visual</a></p>
+
+<!-- ═════════════ 4장 ═════════════ -->
+<h2 id="loss" data-short="TCP 단 손실"><span class="step">4장</span>패킷을 5% 잃으면, 어느 쪽이 빠를까요?</h2>
+<p>TCP는 바이트 순서를 지켜요. 패킷 하나가 사라지면 그 뒤에 도착한 바이트는 사라진 패킷이 다시 올 때까지 앱에 넘어가지 않아요. HTTP/2 스트림 100개가 연결 하나에 섞여 있으면, 패킷 하나를 잃을 때 <b>그 패킷과 상관없는 스트림까지</b> 기다려요. 이것이 <b>TCP 단 HOL 블로킹</b>이에요.</p>
+<p>TCP는 손실을 보면 그 연결이 한 번에 보내는 양(<b>혼잡 창</b>)도 줄여요. 연결이 여럿이면 창도 여럿이에요. 32KB 파일 100개를 받는데, 응답 방향에 지연 20ms와 손실을 걸어요.</p>
+<h3><span class="step">질문</span></h3>
+<p>손실 5%에서 HTTP/1.1 연결 6개와 HTTP/2 연결 1개(맺어 둔 뒤) 중 어느 쪽이 빠를까요?</p>
+<div class="choices" id="p4">
+  <button data-v="h2">HTTP/2 연결 1개 — 다중화가 효율적이에요</button>
+  <button data-v="same">비슷해요 — 같은 망이니까요</button>
+  <button data-v="h1">HTTP/1.1 연결 6개 — 관이 여럿이에요</button>
+</div>
+<p class="readout" id="p4n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b4">▶ 결과 보기</button></p>
+<div class="reveal" id="r4">
+  <div class="kicker">손실 5% · 지연 20ms · 32KB × 100, HTTP/2 연결 1개가 HTTP/1.1 연결 6개보다 <span class="tag calc">계산 · 회차끼리</span></div>
+  <div class="big"><span class="bad">3.7 ~ 6.6배</span> 느려요</div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>패킷 하나를 잃은 순간</h3>
+<figure>
+  <div class="seg" id="s4">
+    <button data-v="h1" aria-pressed="true">HTTP/1.1 · 6개</button>
+    <button data-v="h2">HTTP/2 · 1개</button>
+  </div>
+  <div id="v4"></div>
+  <p class="readout" id="v4n"></p>
+  <figcaption><span class="tag fig">그림</span> × 자리가 잃은 패킷이에요. 어느 관에서 잃는지는 그림이에요. <span class="tag real">실측</span> 아래 막대는 손실 5%의 전체 시간 3회 범위예요.</figcaption>
+</figure>
+<figure>
+  <div id="v4b"></div>
+  <figcaption><span class="tag real">실측</span> 막대의 왼쪽 끝 · 오른쪽 끝이 3회 중 가장 빠른 · 느린 값이에요. 손실 0 · 1%는 마무리의 원본 표에 있어요.</figcaption>
+</figure>
+<p>연결 6개면 혼잡 창이 6개라, 하나가 줄어도 나머지가 계속 날라요. 연결 1개면 하나뿐인 창이 줄어 100개 전부가 느려져요. 손실 0%에서는 반대로 HTTP/2 연결 1개가 가장 빨랐어요(251 ~ 339ms) <span class="tag real">실측</span>.</p>
+<p>그런데 이게 정말 <b>HTTP/2 탓</b>일까요, <b>연결이 하나라서</b>일까요? 다음 장에서 둘을 엇갈려 봐요.</p>
+<p class="small muted"><a href="concept.md#5-손실이-있으면--버전-탓인가-연결-수-탓인가">노트 5절</a> · <a href="runbook.md#-손실이-있으면">런북 ④</a> · <a href="../tcp/visual.html">TCP 연결이 느릴 때 visual</a></p>
+
+<!-- ═════════════ 5장 ═════════════ -->
+<h2 id="cross" data-short="버전 vs 연결 수"><span class="step">5장</span>버전과 연결 수를 엇갈리면, 누구를 따라갈까요?</h2>
+<p>이번에는 HTTP/1.1을 연결 1개로(상한 1), HTTP/2를 연결 100개로(맺어 두지 않고 몰아 보내기, 1장의 B) 받아요. 손실 5% 조건은 같아요.</p>
+<h3><span class="step">질문</span></h3>
+<p>손실 5%에서 이 둘은 4장의 어느 쪽과 비슷할까요?</p>
+<div class="choices" id="p5">
+  <button data-v="ver">버전을 따라가요 — HTTP/1.1 연결 1개는 빠르고, HTTP/2 연결 100개는 느려요</button>
+  <button data-v="conn">연결 수를 따라가요 — HTTP/1.1 연결 1개는 느리고, HTTP/2 연결 100개는 빨라요</button>
+  <button data-v="same">넷 다 비슷해요</button>
+</div>
+<p class="readout" id="p5n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b5">▶ 결과 보기</button></p>
+<div class="reveal" id="r5">
+  <div class="kicker">손실 5%, 넷을 나란히 <span class="tag real">실측 · 3회</span></div>
+  <div class="big word">느린 둘은 <span class="bad">연결 1개</span></div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">비교</span>같은 손실, 버전 둘 × 연결 수 둘</h3>
+<div class="multiples cols-4" id="m5"></div>
+<p><span class="mark">차이를 만든 것은 HTTP 버전이 아니라 TCP 연결 수예요.</span> HTTP/1.1도 연결 1개로 줄이면 더 느렸고, HTTP/2도 연결 100개로 늘리면 HTTP/1.1 연결 6개와 같은 급이었어요. <b>연결 하나에 몰면 손실에서 처리량이 줄어요 — HTTP/1.1도 연결 하나면 같아요.</b></p>
+<p class="sentence">어림으로 흐름 하나는 손실 5% · RTT 20ms에서 초당 400KB쯤 날라요. 3.2MB면 8초쯤, 연결 6개면 1.4초쯤이에요 <span class="tag calc">계산 · 노트의 어림(Mathis 식)</span></p>
+<p>실측과 크기가 맞아요. TCP 단 HOL은 <b>스트림 하나하나의 지연</b>을 설명하고, 100개를 다 받아야 끝나는 전체 시간은 주로 혼잡 창(처리량)이 정했어요. HTTP/1.1 연결 1개는 손실 0%에서도 2.8초였는데, 요청을 하나씩 주고받아 왕복이 100번 들어서예요(3장의 HTTP 단 HOL).</p>
+<p>이건 <b>이 실험 조건</b>(고른 랜덤 손실 5% · RTT 20ms · 응답 방향만)의 이야기예요. "HTTP/2를 끄자"로 읽지 않아요. <b>"HTTP/2로 바꾸면 빨라진다"는 손실이 적은 망에서, 지연이 큰 곳의 작은 요청이 많을 때 가장 잘 맞아요.</b></p>
+<p class="small muted">실무에서는 — 바꾼 뒤 p99(요청 시간을 줄 세웠을 때 99% 자리 값)를 실사용자 쪽에서 다시 재요. 브라우저 쪽 구간은 보통 CDN · 로드밸런서가 정해요. <a href="concept.md#5-손실이-있으면--버전-탓인가-연결-수-탓인가">노트 5절</a></p>
+
+<!-- ═════════════ 6장 ═════════════ -->
+<h2 id="h3" data-short="HTTP/3"><span class="step">6장</span>UDP가 막히면, HTTP/3 클라이언트는 언제 포기할까요?</h2>
+<p>HTTP/3는 TCP 대신 <b>QUIC</b>(UDP 위에서 연결 · 재전송 · 암호화를 직접 하는 전송 프로토콜) 위에서 돌아요. QUIC은 순서를 <b>스트림마다</b> 지켜요. 한 스트림의 패킷을 잃어도 다른 스트림은 기다리지 않아요. 연결 하나의 TCP 단 HOL을 없애려고 나온 거예요.</p>
+<p>클라이언트는 보통 TCP(HTTP/2 · 1.1)로 먼저 붙고, 응답의 <b><code>Alt-Svc</code></b> 헤더("같은 내용을 이 프로토콜 · 포트로도 줘요")를 본 뒤 다음 요청부터 QUIC으로 옮겨요. <code>ma</code>는 그 정보를 기억할 초예요.</p>
+<h3><span class="step">질문</span></h3>
+<p>서버 쪽에서 UDP를 버리면 HTTP/3 클라이언트(aioquic, 파이썬 QUIC · HTTP/3 라이브러리)는 몇 초 만에 포기할까요?</p>
+<div class="choices" id="p6">
+  <button data-v="now">곧바로 — 혼자 TCP로 넘어가요</button>
+  <button data-v="few">몇 초 안에 포기해요</button>
+  <button data-v="min">1분쯤 붙들고 있다 실패해요</button>
+</div>
+<p class="readout" id="p6n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b6">▶ 결과 보기</button></p>
+<div class="reveal" id="r6">
+  <div class="kicker">nginx 쪽에서 UDP를 버릴 때, aioquic이 실패하기까지 <span class="tag real">실측 · 3회</span></div>
+  <div class="big"><span class="bad">61초</span></div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>TCP 관과 QUIC 관</h3>
+<figure>
+  <div class="seg" id="s6">
+    <button data-v="alt" aria-pressed="true">Alt-Svc로 옮기기</button>
+    <button data-v="udp">UDP를 막으면</button>
+    <button data-v="loss">손실 5%</button>
+  </div>
+  <div id="v6"></div>
+  <p class="readout" id="v6n"></p>
+  <figcaption><span class="tag real">실측</span> 헤더 값 · 포기한 시간 · 손실 막대는 런북 ⑤ 그대로예요. <span class="tag fig">그림</span> 관의 길이와 공 위치는 그림이에요.</figcaption>
+</figure>
+<p><span class="mark">TCP로 넘어가기는 클라이언트(브라우저)의 일이에요.</span> aioquic은 혼자 넘어가지 않고 자기 유휴 시간(60초)을 다 쓴 뒤 실패했어요. UDP를 막은 그대로 HTTP/2(TCP)로 부르니 10ms 안에 받았어요. 그래서 서버는 TCP를 끄지 않고 HTTP/3를 "덤"으로 알려요.</p>
+<p>손실 5%에서 HTTP/3는 <b>이 실험에서는 빠르지 않았어요</b>. 3회 모두 HTTP/2보다 느렸어요. 다만 보내는 쪽이 리눅스 커널 TCP 대 nginx가 직접 구현한(실험적) QUIC으로 달라, 프로토콜 차이인지 구현 차이인지는 가르지 못했어요.</p>
+<p class="small muted">실무에서는 — HTTP/3를 켜면 UDP 포트(보통 443/udp)를 열고, <code>ma</code>는 짧게 시작해요. 클라이언트가 <code>ma</code> 동안 기억해서, 꺼도 기억한 손님에게는 남거든요. Caddy는 설정 없이 HTTP/3와 <code>Alt-Svc</code>(30일)를 켜요. JDK 21 <code>HttpClient</code>에는 HTTP/3가 없어요. <a href="concept.md#6-http3--udp-위의-quic">노트 6절</a> · <a href="runbook.md#-http3">런북 ⑤</a></p>
+
+<!-- ═════════════ 7장 ═════════════ -->
+<h2 id="proxy" data-short="프록시 뒤 버전"><span class="step">7장</span>손님이 HTTP/2면, 위 앱도 HTTP/2를 받을까요?</h2>
+<p>손님 ↔ nginx가 HTTP/2여도 nginx → 앱은 따로 정해요. <a href="../reverse-proxy/visual.html">리버스 프록시 visual</a> 5장이 그 연결의 keepalive를 봤다면, 여기서는 버전을 봐요. 백엔드는 받은 요청 줄의 버전과 헤더를 그대로 돌려줘요.</p>
+<h3><span class="step">질문</span></h3>
+<p>손님이 HTTP/2로 붙은 nginx가 기본 <code>proxy_pass</code>로 앱에 넘길 때, 앱이 받는 요청 줄의 버전은 무엇일까요?</p>
+<div class="choices" id="p7">
+  <button data-v="h2">HTTP/2 — 손님이 HTTP/2니까요</button>
+  <button data-v="h11">HTTP/1.1 — 위로는 따로 정해요</button>
+  <button data-v="h10">HTTP/1.0 — 옛 기본값이에요</button>
+</div>
+<p class="readout" id="p7n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b7">▶ 결과 보기</button></p>
+<div class="reveal" id="r7">
+  <div class="kicker">nginx(손님 쪽 h2) → 백엔드, <code>proxy_http_version</code> 기본 <span class="tag real">실측 · 3회 같음</span></div>
+  <div class="big word"><span class="c1">HTTP/1.1</span></div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>앞단 설정마다 위로 가는 버전</h3>
+<figure>
+  <div class="seg" id="s7">
+    <button data-v="nd" aria-pressed="true">nginx 기본</button>
+    <button data-v="n2">proxy_http_version 2</button>
+    <button data-v="ng">grpc_pass</button>
+    <button data-v="cd">Caddy 기본</button>
+    <button data-v="ch">Caddy h2c://</button>
+  </div>
+  <div id="v7"></div>
+  <p class="readout" id="v7n"></p>
+  <figcaption><span class="tag real">실측</span> 위가 받은 버전은 런북 ⑥의 출력 그대로예요.</figcaption>
+</figure>
+<pre>backend saw HTTP/1.1
+Host: backend
+<mark>user-agent</mark>: curl/8.23.0
+accept: */*</pre>
+<p><span class="mark">손님 ↔ nginx가 HTTP/2여도 앱은 HTTP/1.1을 받아요.</span> 앱에서 <code>request.getProtocol()</code>을 찍으면 <code>HTTP/1.1</code>이에요. 손님이 무엇으로 붙었는지는 nginx 로그(<code>$server_protocol</code>)에서 봐요. gRPC는 HTTP/2 위에서만 돌아서, nginx 뒤에 두려면 <code>grpc_pass</code>를 써요.</p>
+<p>위 출력의 <code>user-agent</code>처럼 HTTP/2로 받은 헤더 이름은 <b>소문자 그대로</b> 앱까지 가요. HTTP/2는 헤더 이름이 소문자여야 하거든요. 필터에서 <code>"User-Agent".equals(name)</code>처럼 대소문자를 가려 비교하면 HTTP/2 손님에게서만 깨져요.</p>
+<p class="small muted">실무에서는 — Spring Boot의 <code>server.http2.enabled</code>는 앱이 nginx 뒤에 있으면 nginx가 위로 HTTP/2를 쓸 때(<code>proxy_http_version 2</code> · <code>grpc_pass</code>)만 의미가 있어요. <code>proxy_http_version 2</code>는 nginx 1.29.4에 생겼고, 그 버전대의 보안 권고는 노트 9절에 있어요. <a href="concept.md#7-프록시-뒤에서--위로는-무엇으로-가나">노트 7절</a> · <a href="concept.md#8-1-헤더--소문자--의사-헤더--금지된-헤더">8-1절 헤더</a> · <a href="runbook.md#-프록시-뒤에서--spring-boot">런북 ⑥</a></p>
+
+<!-- ═════════════ 8장 ═════════════ -->
+<h2 id="cut" data-short="끊김 · GOAWAY"><span class="step">8장</span>요청 여럿이 실린 연결 하나, 끊기면 어떻게 되나요</h2>
+<p>HTTP/1.1에서는 요청 하나가 연결 하나라, 끊기면 그 요청만 실패해요. HTTP/2에서는 끊는 단위가 둘이에요. 스트림 하나만 닫는 <b>RST_STREAM</b>과, 연결을 정리하는 <b>GOAWAY</b>("이 번호까지만 처리할게요, 새 스트림은 새 연결로")예요. 연결 하나에 요청 4 ~ 5개를 실어 두고 세 가지로 끊어 봐요.</p>
+<h3><span class="step">장면</span>스트림 하나 · 정리 · 통째로</h3>
+<figure>
+  <div class="seg" id="s8">
+    <button data-v="rst" aria-pressed="true">하나가 중간에 끊김</button>
+    <button data-v="reload">nginx -s reload</button>
+    <button data-v="kill">nginx를 죽임</button>
+  </div>
+  <div id="v8"></div>
+  <p class="readout" id="v8n"></p>
+  <figcaption><span class="tag real">실측</span> 결과와 예외 문자열은 런북 ⑦의 출력 그대로예요(3회 같고 시간만 조금씩 달랐어요). <span class="tag fig">그림</span> 마름모는 GOAWAY를 받은 순간이에요.</figcaption>
+</figure>
+<p>nginx는 끊긴 스트림 하나만 RST_STREAM으로 닫았고, 같은 연결의 다른 스트림은 멀쩡했어요. reload 때는 GOAWAY를 보내고 이미 받은 스트림을 끝까지 처리해서, 자바는 예외 없이 5개를 다 받았어요. <span class="mark">프로세스가 죽으면 그 연결에 실린 요청이 한꺼번에 실패했어요.</span></p>
+<p class="small muted">실무에서는 — 로그에서 찾을 문자열이 HTTP/1.1과 달라요. <code>GOAWAY … NO_ERROR</code>는 정상 정리라 오류가 아니에요. 배포 때 GOAWAY를 받으면 다음 요청이 새 연결로 가는지, 로드밸런서 유휴 타임아웃이 GOAWAY 없이 끊지 않는지 봐요. <a href="concept.md#8-2-연결-하나의-운명--rst_stream--goaway--끊김">노트 8-2절</a> · <a href="runbook.md#-끊김--rst_stream--goaway--죽이기">런북 ⑦</a> · <a href="../error-response/concept.md#5-2-응답-커밋-전과-뒤">오류 응답 5-2절</a></p>
+
+<!-- ═════════════ 9장 ═════════════ -->
+<h2 id="streams" data-short="스트림 상한"><span class="step">9장</span>스트림 상한 128인 연결에 300개를 보내면요?</h2>
+<p>서버는 SETTINGS 프레임으로 "연결 하나에 동시에 스트림 몇 개까지"(<code>SETTINGS_MAX_CONCURRENT_STREAMS</code>)를 알려요. nginx 기본은 128이에요. 연결 하나를 맺어 둔 자바 <code>HttpClient</code>로 1초 걸리는 요청 300개를 한꺼번에 보내요.</p>
+<pre>recv SETTINGS ... [SETTINGS_MAX_CONCURRENT_STREAMS(0x03):128]</pre>
+<h3><span class="step">질문</span></h3>
+<p>클라이언트는 어떻게 할까요?</p>
+<div class="choices" id="p9">
+  <button data-v="queue">129번째부터 줄을 세워요</button>
+  <button data-v="conn">연결을 하나 더 열어요</button>
+  <button data-v="fail">넘친 만큼 실패해요</button>
+</div>
+<p class="readout" id="p9n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b9">▶ 결과 보기</button></p>
+<div class="reveal" id="r9">
+  <div class="kicker">자바 <code>HTTP_2</code>, 연결 1개, 1초 요청 300개 <span class="tag real">실측 · 3회 같음</span></div>
+  <div class="big"><span class="bad">172개</span> 실패</div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>관 하나에 실린 공</h3>
+<figure>
+  <div class="seg" id="s9">
+    <button data-v="n100" aria-pressed="true">100개</button>
+    <button data-v="n300">300개</button>
+  </div>
+  <div id="v9"></div>
+  <p class="readout" id="v9n"></p>
+  <figcaption><span class="tag real">실측</span> 성공 · 실패 수와 연결 수는 런북 ⑧ 그대로예요. 공 하나가 요청 하나예요.</figcaption>
+</figure>
+<pre class="err">java.io.IOException: too many concurrent streams</pre>
+<p>JDK 21의 <code>HttpClient</code>는 줄을 세우지도, 연결을 더 열지도 않고 이 예외를 던졌어요. 100개는 문제없었어요. 곧바로 실패한다는 근거는 JDK 소스(<code>Http2Connection.reserveStream</code>)예요.</p>
+<p><span class="mark">그래서 동시 수를 직접 묶어요</span>(세마포어 · 작업 큐). 1장의 A가 쓴 그 상한이에요. 상한은 클라이언트가 직접 붙는 홉(CDN · 로드밸런서 · 사이드카)이 알린 값이라 경로마다 달라요. 딱 맞추지 말고 넉넉히 작게 둬요. 이 예외는 <code>IOException</code>이라, 범용 재시도가 곧바로 다시 보내면 더 넘쳐요.</p>
+<p class="small muted">실무에서는 — 서버의 <code>http2_max_concurrent_streams</code>를 올려서 풀지 않아요(노트 9절의 Rapid Reset 안내). 서비스끼리 HTTP/2 · gRPC로 부르면 연결 단위 로드밸런서 뒤에서 한 서버로 쏠릴 수 있어요 <span class="tag est">추정</span>. <a href="concept.md#8-3-동시-스트림-상한--자바-httpclient가-넘치면">노트 8-3절</a> · <a href="concept.md#8-4-로드밸런싱이-한쪽으로-쏠린다-추론">8-4절</a> · <a href="runbook.md#-헤더--동시-스트림-상한">런북 ⑧</a></p>
+
+<!-- ═════════════ 정리 ═════════════ -->
+<h2 id="wrap" data-short="정리"><span class="step">정리</span>이제 할 수 있는 것</h2>
+<ul class="take">
+  <li><b>HTTP/2는 연결 하나에 요청 여럿을 실어요.</b> 느린 응답 뒤의 줄(HTTP 단 HOL)과 연결 수를 줄여요. 그래도 TCP의 느린 시작은 그대로예요.</li>
+  <li><b>자바 <code>HTTP_2</code>는 "할 수 있으면"이에요.</b> 연결 없이 몰아 보내면 연결이 요청 수만큼, 평문 nginx에는 조용히 1.1이에요. <code>version()</code>으로 확인해요.</li>
+  <li><b>손실에서 느린 쪽은 버전이 아니라 연결 1개였어요.</b> 연결 하나에 몰면 혼잡 창도 하나예요.</li>
+  <li><b>HTTP/3는 이 실험에서 빠르지 않았어요.</b> UDP가 막히면 TCP로 넘어가기는 클라이언트의 일이에요.</li>
+  <li><b>프록시 뒤의 앱은 보통 HTTP/1.1을 받아요.</b> gRPC는 <code>grpc_pass</code>로 끝까지 HTTP/2예요.</li>
+  <li><b>연결 하나의 운명을 함께 져요.</b> 스트림 하나는 RST_STREAM, reload는 GOAWAY로 지켜지지만, 프로세스가 죽으면 다 같이 실패해요.</li>
+  <li><b>스트림 상한을 넘기면 넘친 만큼 예외예요.</b> 동시 수를 직접 묶어요.</li>
+</ul>
+<p>켜기 전 확인할 것과 오류 글자 → 원인 표는 <a href="concept.md#9-운영에서-확인할-것">노트 9절</a>, 손으로 해 볼 체크리스트와 리뷰에서 물어볼 것은 <a href="concept.md#10-할-수-있다--pr--운영-리뷰에서-물어볼-것">10절</a>에 있어요.</p>
+<details><summary>실측 원본 표</summary>
+  <div id="rawTables"></div>
+</details>
+<details><summary>그림이 보여 주는 것과 안 보여 주는 것</summary>
+  <ul>
+    <li>이 페이지에는 시뮬레이션 모형이 없어요. 연결 수 · 걸린 시간 · 버전 · 예외 문자열 · 성공 · 실패 수는 노트와 런북의 실제 출력이에요. 시간은 3회(검증 재실행 포함)의 범위예요.</li>
+    <li>관 안의 공 개수는 모양만 보여 줘요. 1장 C의 "스트림 100개", 4장의 "공 100개"는 공을 다 그리지 않았어요. 1장 B의 가는 선 100줄, 9장의 공 100 · 300개는 실제 개수대로 그렸어요.</li>
+    <li>4장 × 자리(어느 관 · 어느 패킷을 잃었는지)는 그림이에요. 노트는 전체 시간과 연결 수만 쟀어요.</li>
+    <li>4장의 "3.7 ~ 6.6배"는 노트가 회차끼리 나눈 값이고, 5장의 "초당 400KB · 8초 · 1.4초"는 노트의 Mathis 식 어림(크기만 봄)이에요.</li>
+    <li>6장의 Alt-Svc 옮기기 장면은 RFC가 적은 순서를 그린 거예요. 브라우저의 실제 전환은 노트가 확인하지 못했어요. 61초는 aioquic 하나의 값이에요.</li>
+    <li>9장 8-4의 로드밸런서 쏠림은 노트가 실험하지 않은 추론이에요.</li>
+    <li>확인하지 못한 것 — 같은 클라이언트 · 같은 보내는 쪽으로 h2 대 h3, 다른 JDK 버전의 <code>HttpClient</code>, 진짜 gRPC 서버(<code>grpc_pass</code>의 위는 h2c를 받는 nginx였어요), 요청 · ACK 쪽 손실이나 몰려서 나는 손실, UDP가 일부만 막힐 때. <a href="concept.md#11-점검-표--핵심-정리--지금은-건너뛰어도-되는-것">노트 11절</a></li>
+  </ul>
+</details>
+<details><summary>실험 환경 · 출처</summary>
+  <p id="envFull"></p>
+  <p>ALPN · h2c Upgrade 폐기 · GOAWAY · 동시 스트림 권고는 RFC 9113 · 7301, QUIC · HTTP/3 · Alt-Svc는 RFC 9000 · 9114 · 7838, nginx 기본값은 nginx 문서가 근거예요 <span class="tag lit">문헌</span>. 링크는 <a href="concept.md#11-점검-표--핵심-정리--지금은-건너뛰어도-되는-것">노트 11절 "더 보기"</a>에 있어요. 실험 파일은 <a href="lab/">lab/</a>(서버 설정 · <code>Fetch.java</code> · <code>run.sh</code>)이에요.</p>
+</details>
+<div class="links"><a class="chip" href="concept.md">노트 본문</a><a class="chip" href="runbook.md">런북 · 원본 출력</a><a class="chip" href="../thread-model/visual.html">부모 — 스레드 모델</a><a class="chip" href="../reverse-proxy/visual.html">리버스 프록시 앞에서</a></div>
+
+</main>
+<script src="../../visual-kit/kit.js"></script>
+<script>
+'use strict';
+/* 실측 값은 여기 한곳에 — concept.md · runbook.md 와 같은 값 (SPEC 6절).
+   관(conn): { st: 'free' 빈 관 | 'hatch' 응답을 기다리며 쥔 관 | 'dash' 끝까지 가지 않은 길, balls: [색|'x'|'wait'|'ok'], lab, lost: 0~1 (× 자리) }
+   공 색: 'c1' 요청 · 'c2' /fast · 'wait' 잃은 패킷 뒤에서 기다림 · 'ok' 성공 · 'x' 실패 */
+const M = {
+  env: '맥(OrbStack) 컨테이너 · nginx 1.31.10 · Caddy v2.11.4 · 자바 Temurin 21.0.13.1 · 2026-12-27 · 시간이 흔들리는 실험은 3회',
+  envFull: '맥(OrbStack) 위의 컨테이너들 · nginx 1.31.10 · Caddy v2.11.4 · 자바 Temurin 21.0.13.1 · Spring Boot 3.5.15. 2026-12-27에 쟀어요. 시간이 흔들리는 실험은 3회 돌려 범위로 적었고, 다 쓴 뒤 모든 시나리오를 한 번 더 돌려 모양이 같은지 확인했어요. 지연 · 손실은 nginx 컨테이너 eth0의 나가는 쪽(응답 방향)에만 걸었어요. 자바 클라이언트는 실험용 자체 서명 인증서를 신뢰 목록에 넣어 썼고, 인증서 검증은 끄지 않았어요.',
+  /* 노트 1절 · 런북 ① — 2KB × 100 */
+  first: {
+    A: { conns: 6, t0: '418 ~ 567ms', t100: '2,342 ~ 2,473ms' },
+    B: { conns: 100, t0: '728 ~ 854ms', t100: '981 ~ 1,034ms' },
+    C: { conns: 1, t0: '105 ~ 217ms', t100: '523 ~ 617ms' },
+  },
+  /* 노트 3절 · 런북 ② */
+  ver: {
+    tls: { cl: 'curl', sv: 'nginx', ssub: '18440 TLS', offer: 'ALPN: h2, http/1.1', reply: 'ALPN: h2', replySt: 'ok', got: 'HTTP/2', gotCls: 'c1',
+      say: '<code>* ALPN: curl offers h2,http/1.1</code> → <code>* ALPN: server accepted h2</code> → <code>&lt; HTTP/2 200</code>. 자바도 TLS에서는 <code>version=HTTP_2</code>였어요.' },
+    prior: { cl: 'curl', sv: 'nginx', ssub: '18441 평문', offer: 'PRI * HTTP/2.0', reply: '받아 줌 (h2c)', replySt: 'ok', got: 'HTTP/2', gotCls: 'c1',
+      say: '<code>curl --http2-prior-knowledge</code>는 <b>2</b>로 붙었어요(로그 <code>h2="h2c"</code>). <code>http2</code>가 없는 18442에 보내면 로그에 <code>"PRI * HTTP/2.0" 400</code>이 남고 실패했어요.' },
+    java: { cl: '자바', sv: 'nginx', ssub: '18441 평문', offer: 'Upgrade: h2c', reply: '못 본 척', replySt: 'none', got: 'HTTP/1.1', gotCls: 'wait',
+      say: '<code>-- 18441 Java h2(평문): version=HTTP_1_1 status=200 body=hello</code> — 예외도 경고도 없어요. <code>curl --http2</code>(Upgrade 시도)도 1.1이었어요.' },
+    boot: { cl: '자바', sv: 'Tomcat', ssub: 'Boot h2c', offer: 'Upgrade: h2c', reply: '101 Switching', replySt: 'ok', got: 'HTTP/2', gotCls: 'c1',
+      say: '<code>server.http2.enabled=true</code>인 Spring Boot(TLS 없음)는 Upgrade를 받았어요. 자바 <code>version=HTTP_2</code>, 맥 curl <code>--http2</code>는 <code>HTTP/1.1 101</code> 다음 <code>HTTP/2 200</code>. 끄면 둘 다 1.1이에요.' },
+  },
+  /* 노트 4절 · 런북 ③ — /slow 2초 × 6 + /fast */
+  hol: {
+    h1: { fast: '2,140 ~ 2,167ms', conns: 6 },
+    h2: { fast: '4 ~ 8ms', conns: 1 },
+    free: { fast: '107 ~ 149ms', conns: 7 },
+  },
+  /* 노트 5절 · 런북 ④ — 지연 20ms, 32KB × 100, 전체 시간(ms) */
+  loss: {
+    h1x6:   { name: 'HTTP/1.1 연결 6개',   p0: [907, 1015], p1: [1006, 1180], p5: [1474, 1902] },
+    h2x1:   { name: 'HTTP/2 연결 1개',     p0: [251, 339],  p1: [261, 3364],  p5: [6976, 9970] },
+    h1x1:   { name: 'HTTP/1.1 연결 1개',   p0: [2766, 2779], p1: [4549, 5282], p5: [11329, 11724] },
+    h2x100: { name: 'HTTP/2 연결 100개',   p0: [820, 876],  p1: [812, 1173],  p5: [1443, 2385] },
+  },
+  /* 노트 6절 · 런북 ⑤ */
+  h3: {
+    altNginx: 'alt-svc: h3=":18440"; ma=60',
+    altCaddy: 'alt-svc: h3=":18444"; ma=2592000',
+    udpFail: '61초', tcpOk: '0.009707s',
+    loss: { h2: { name: 'HTTP/2 (자바)', p0: [265, 280], p1: [2751, 3551], p5: [8463, 10396] },
+            h3: { name: 'HTTP/3 (aioquic)', p0: [493, 529], p1: [1501, 4084], p5: [10805, 11136] } },
+  },
+  /* 노트 7절 · 런북 ⑥ — 위가 받은 버전 */
+  proxy: {
+    nd: { px: 'nginx', cfg: 'proxy_pass (기본)', up: 'HTTP/1.1' },
+    n2: { px: 'nginx', cfg: 'proxy_http_version 2', up: 'HTTP/2.0' },
+    ng: { px: 'nginx', cfg: 'grpc_pass grpc://…', up: 'HTTP/2.0' },
+    cd: { px: 'Caddy', cfg: 'reverse_proxy http://… (기본)', up: 'HTTP/1.1' },
+    ch: { px: 'Caddy', cfg: 'reverse_proxy h2c://…', up: 'HTTP/2.0' },
+  },
+  /* 노트 8-2절 · 런북 ⑦ */
+  cut: {
+    rst: { balls: ['x', 'ok', 'ok', 'ok'], h2: '<code>IOException: Received RST_STREAM: Internal error</code>', h1: '<code>IOException: fixed content-length: 100000, bytes received: 1000</code>',
+      say: '응답 중간에 끊긴 하나만 실패하고 나머지 셋은 <b>같은 연결에서 200</b>이었어요. HTTP/1.1에서도 나머지 셋은 200이었어요(각자 다른 연결).' },
+    reload: { balls: ['ok', 'ok', 'ok', 'ok', 'ok'], h2: 'nghttp가 <code>GOAWAY last_stream_id=1, NO_ERROR</code>를 받음', h1: '재지 않았어요',
+      say: '도는 중 <code>nginx -s reload</code> — 5개 다 200이에요. nginx는 GOAWAY를 보내고 이미 받은 스트림을 끝까지 처리했어요.' },
+    kill: { balls: ['x', 'x', 'x', 'x', 'x'], h2: '<code>EOFException: EOF reached while reading</code>', h1: '<code>ConnectException</code> (← <code>ClosedChannelException</code>)',
+      say: '도는 중 nginx 컨테이너를 죽이자 그 연결에 실린 <b>5개가 한꺼번에</b> 실패했어요. HTTP/1.1도 5개 다 실패였어요.' },
+  },
+  /* 노트 8-3절 · 런북 ⑧ */
+  streams: { limit: 128, n100: { ok: 100, fail: 0 }, n300: { ok: 128, fail: 172 } },
+};
+
+const $ = (id) => document.getElementById(id);
+$('envNote').textContent = M.env;
+$('envFull').textContent = M.envFull;
+
+/* ── SVG 도우미 ── */
+const VW = 320;
+const f1 = (v) => (+v).toFixed(1);
+const T = (x, y, s, cls = '', a = '') => `<text x="${f1(x)}" y="${f1(y)}"${a ? ` text-anchor="${a}"` : ''}${cls ? ` class="${cls}"` : ''}>${s}</text>`;
+const R = (x, y, w, h, cls, rx = 4) => `<rect x="${f1(x)}" y="${f1(y)}" width="${f1(Math.max(0, w))}" height="${f1(h)}" rx="${rx}" class="${cls}"/>`;
+const L = (x1, y1, x2, y2, cls) => `<line x1="${f1(x1)}" y1="${f1(y1)}" x2="${f1(x2)}" y2="${f1(y2)}" class="${cls}"/>`;
+const P = (d, cls) => `<path d="${d}" class="${cls}"/>`;
+const C = (x, y, r, cls) => `<circle cx="${f1(x)}" cy="${f1(y)}" r="${r}" class="${cls}"/>`;
+const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const svg = (h, body, label) => `<svg class="hv-svg" viewBox="0 0 ${VW} ${Math.ceil(h)}" role="img" aria-label="${esc(label)}">${body}</svg>`;
+const tw = (s) => [...String(s)].reduce((a, ch) => a + (/[가-힣]/.test(ch) ? 12 : /[A-Z0-9]/.test(ch) ? 7.4 : 6.4), 0);
+const head = (x, y, dir, cls) => P(`M${f1(x)},${f1(y)} l${-7 * dir},-4.5 l0,9 z`, cls);
+const xm = (x, y, r = 5, sm = false) => P(`M${f1(x - r)},${f1(y - r)} L${f1(x + r)},${f1(y + r)} M${f1(x + r)},${f1(y - r)} L${f1(x - r)},${f1(y + r)}`, 'hv-xm' + (sm ? ' sm' : ''));
+const dia = (x, y, cls, r = 7) => P(`M${f1(x)},${f1(y - r)} l${r},${r} l${-r},${r} l${-r},${-r} z`, cls);
+
+function box(x, y, w, h, name, sub, off) {
+  let s = R(x, y, w, h, 'hv-box' + (off ? ' hol' : ''), 6);
+  const cy = y + h / 2;
+  s += T(x + w / 2, sub ? cy - 3 : cy + 4, esc(name), off ? 'hv-b hv-m' : 'hv-b', 'middle');
+  if (sub) s += T(x + w / 2, cy + 13, esc(sub), 'hv-m', 'middle');
+  return s;
+}
+
+/* 공 하나 */
+function ball(x, y, k, r = 4.5) {
+  if (k === 'x') return xm(x, y, r - 0.5, true);
+  if (k === 'hol') return C(x, y, r, 'hv-pipe dash');
+  return C(x, y, r, 'f-' + k);
+}
+
+/* 무대 — 클라이언트 → 관(연결) 여럿 → 프록시 (→ 위 앱) */
+const PH = 20, PG = 6;
+function stage(o) {
+  const hasApp = !!o.app;
+  const g = hasApp ? { cW: 58, x0: 66, x1: 130, pX: 138, pW: 62, aX: 258, aW: 62 }
+                   : { cW: 58, x0: 66, x1: 250, pX: 258, pW: 62 };
+  let s = '', y = 0;
+  if (o.title) { s += T(0, 13, esc(o.title), 'hv-b'); y = 22; }
+  const top = y;
+  let inner = '';
+  let py = top + 6;
+  if (o.many) {
+    const step = 1.5;
+    for (let i = 0; i < o.many; i++) inner += L(g.x0, py + i * step, g.x1, py + i * step, 'hv-hair');
+    const mh = o.many * step;
+    if (o.manyLab) { inner += R(g.x0 + 8, py + mh / 2 - 11, tw(o.manyLab) + 12, 20, 'f-surface', 4) + T(g.x0 + 14, py + mh / 2 + 4, esc(o.manyLab), 'hv-b'); }
+    py += mh + PG;
+  }
+  for (const c of o.conns || []) {
+    inner += R(g.x0, py, g.x1 - g.x0, PH, 'hv-pipe' + (c.st && c.st !== 'free' ? ' ' + c.st : ''), 5);
+    const cy = py + PH / 2;
+    let bx = g.x0 + 9;
+    const lostX = c.lost != null ? g.x0 + (g.x1 - g.x0) * c.lost : null;
+    (c.balls || []).forEach((k, i) => {
+      inner += ball(bx, cy, k, c.r || 4.5);
+      bx += c.gap || 11;
+    });
+    if (lostX != null) inner += R(lostX - 8, cy - 8, 16, 16, 'f-surface', 3) + xm(lostX, cy, 5);
+    if (c.dia) inner += dia(g.x0 + (g.x1 - g.x0) * c.dia[0], cy, 'f-' + c.dia[1]);
+    if (c.lab) {
+      const lw = tw(c.lab);
+      const lx = g.x1 - 6 - lw;
+      if (c.st === 'hatch') inner += R(lx - 4, cy - 8, lw + 8, 16, 'f-surface', 3);
+      inner += T(lx, cy + 4, esc(c.lab), c.labCls || 'hv-b');
+    }
+    py += PH + PG;
+  }
+  if (o.queue) {
+    const cy = py + 10;
+    inner += ball(g.x0 + 9, cy, o.queue.k);
+    inner += L(g.x0 + 18, cy, g.x1, cy, 'hv-ln wait');
+    if (o.queue.lab) inner += R(g.x0 + 24, cy - 9, tw(o.queue.lab) + 8, 18, 'f-surface', 3) + T(g.x0 + 28, cy + 4, esc(o.queue.lab), 'hv-waittx');
+    py += 26;
+  }
+  const bh = Math.max(46, py - top + 2);
+  s += box(0, top, g.cW, bh, o.client || '클라이언트', o.csub || '');
+  s += box(g.pX, top, g.pW, bh, o.proxy || 'nginx', o.psub || '', o.proxyOff);
+  s += inner;
+  if (hasApp) {
+    const cy = top + bh / 2;
+    const ah = 46, ay = cy - ah / 2;
+    s += box(g.aX, ay, g.aW, ah, o.app.name, o.app.sub);
+    const x1 = g.pX + g.pW, x2 = g.aX;
+    s += L(x1 + 2, cy, x2 - 7, cy, 'hv-ln c1') + head(x2 - 1, cy, 1, 'f-c1');
+    if (o.app.ver) s += T((x1 + x2) / 2, cy - 9, esc(o.app.ver), o.app.verCls || 'hv-c1tx', 'middle');
+  }
+  let bottom = top + bh;
+  (o.foot || []).forEach((ln) => { bottom += 18; s += T(0, bottom, esc(ln), 'hv-m'); });
+  return { s, h: bottom + 4 };
+}
+
+/* 범위 막대 — rows: [{ name, a, b, cls }] (ms) */
+function rangeBars(rows, tMax) {
+  const X0 = 4, X1 = VW - 8, X = (t) => X0 + (t / tMax) * (X1 - X0);
+  let s = '', y = 0;
+  rows.forEach((r) => {
+    s += T(0, y + 13, esc(r.name), 'hv-b');
+    const rng = Kit.num(r.a) + ' ~ ' + Kit.num(r.b) + 'ms';
+    s += T(VW, y + 13, esc(rng), 'hv-' + r.cls + 'tx', 'end');
+    s += R(X0, y + 20, X1 - X0, 14, 'hv-tl', 4);
+    s += R(X(r.a), y + 20, Math.max(4, X(r.b) - X(r.a)), 14, 'f-' + r.cls, 4);
+    y += 44;
+  });
+  s += L(X0, y - 4, X1, y - 4, 'hv-axis');
+  Kit.ticks(0, tMax / 1000, 5).forEach((t) => {
+    const x = X(t * 1000);
+    s += T(x, y + 12, t + '초', 'hv-m', x > VW - 16 ? 'end' : x < 12 ? 'start' : 'middle');
+  });
+  return { s, h: y + 18 };
+}
+
+/* 예측 + 결과 보기 버튼 */
+function ask(n, answer, html) {
+  const q = Kit.predict('#p' + n, { answer, note: '#p' + n + 'n', picked: '좋아요. 결과를 열어 볼게요.' });
+  $('b' + n).addEventListener('click', () => q.reveal('#r' + n, html));
+}
+const segView = (sel, fn) => { const s = Kit.seg(sel, { onChange: fn }); fn(s.value); return s; };
+const fill = (n, k) => Array.from({ length: n }, () => k);
+
+/* ── 무대 · 기호 ── */
+(function map() {
+  const r = stage({ csub: '자바 · curl', psub: '1.31.10',
+    conns: [{ balls: ['c1', 'c1', 'c1'], lab: 'h2' }],
+    app: { name: '위 앱', sub: 'backend', ver: '?' } });
+  $('mapSvg').innerHTML = svg(r.h, r.s, '클라이언트, 연결 하나, nginx, 위 앱을 잇는 그림 — 평소');
+})();
+(function key() {
+  const rows = [
+    ['pipe', '관 — TCP 연결 하나', '칸과 같은 뜻 · 일할 자리'],
+    ['ball', '공 — 요청 하나 (스트림)', '자홍 공은 3장의 /fast'],
+    ['hatch', '빗금 관 — 응답을 기다리며 쥔 연결', '다른 요청이 못 들어가요'],
+    ['wait', '황토색 선 — 기다림', '빈 관 · 잃은 패킷을 기다려요'],
+    ['x', '× — 실패 · 포기 · 잃은 패킷', ''],
+    ['ok', '초록 공 — 성공한 요청', ''],
+    ['dash', '점선 — 끝까지 가지 않은 길', '아무도 없는 자리는 점선 상자'],
+    ['dia', '마름모 — 한순간 사건', 'GOAWAY를 받은 순간'],
+  ];
+  let s = '';
+  rows.forEach(([k, a, b], i) => {
+    const y = i * 40 + 4, cy = y + 12;
+    if (k === 'pipe') s += R(2, cy - 9, 38, 18, 'hv-pipe', 5);
+    if (k === 'ball') s += C(14, cy, 5, 'f-c1') + C(30, cy, 5, 'f-c2');
+    if (k === 'hatch') s += R(2, cy - 9, 38, 18, 'hv-pipe hatch', 5);
+    if (k === 'wait') s += L(2, cy, 40, cy, 'hv-ln wait');
+    if (k === 'x') s += xm(21, cy);
+    if (k === 'ok') s += C(21, cy, 5, 'f-ok');
+    if (k === 'dash') s += R(2, cy - 9, 38, 18, 'hv-pipe dash', 5);
+    if (k === 'dia') s += dia(21, cy, 'f-ok');
+    s += T(50, b ? y + 12 : y + 17, esc(a), 'hv-b');
+    if (b) s += T(50, y + 28, esc(b), 'hv-m');
+  });
+  $('keySvg').innerHTML = svg(rows.length * 40 + 4, s, '그림 기호 설명');
+})();
+
+/* ── 1장: 연결 몇 개 ── */
+ask(1, '100', '응답은 전부 <code>HTTP_2</code>였는데 연결은 <b>100개</b>였어요. 연결이 아직 없을 때 100개가 동시에 출발하자, <code>HttpClient</code>가 맺는 중인 연결을 기다리지 않고 요청마다 새 연결을 열었어요. curl은 같은 상황(<code>--parallel</code>)에서 연결 1개로 100개를 보냈어요.');
+segView('#s1', (v) => {
+  const d = M.first[v];
+  let o;
+  if (v === 'A') o = { csub: 'HTTP/1.1', conns: fill(6, { balls: ['c1'] }), queue: { k: 'c1', lab: '나머지는 줄에서 차례' } };
+  if (v === 'B') o = { csub: 'HTTP_2', many: 100, manyLab: '연결 100개 · TLS 100번' };
+  if (v === 'C') o = { csub: 'HTTP_2', conns: [{ balls: fill(10, 'c1'), gap: 9, r: 3.5, lab: '스트림 100개' }] };
+  const r = stage(o);
+  $('v1').innerHTML = svg(r.h, r.s, '방식 ' + v + '의 연결 그림');
+  $('v1n').innerHTML = `nginx가 본 연결 <b>${d.conns}개</b> · 지연 0에서 ${d.t0} · 응답에 지연 100ms를 걸면 ${d.t100}` +
+    (v === 'A' ? '. 연결 6개로 100개를 나르면 왕복이 열일곱 번쯤이에요 <span class="tag calc">계산 · 100 ÷ 6</span>' : v === 'B' ? '. 지연 100ms에서는 핸드셰이크 100개가 <b>동시에</b> 돌아 A를 이겼어요.' : '. 가장 빨랐어요.');
+});
+
+/* ── 2장: ALPN · h2c ── */
+ask(2, 'h11', '자바 <code>HttpClient</code>는 평문에서 <code>Upgrade: h2c</code>만 보내고, nginx는 Upgrade를 못 본 척해요. 그래서 <b>예외 없이 <code>HTTP_1_1</code></b>로 계속했어요. JDK 문서도 업그레이드가 실패하면 HTTP/1.1로 처리한다고 적어요.');
+function verSvg(d) {
+  const x0 = 66, x1 = 250;
+  let s = '';
+  const bh = 116;
+  s += box(0, 0, 58, bh, d.cl, '');
+  s += box(258, 0, 62, bh, d.sv, d.ssub);
+  // 내민 것 (→)
+  s += T(x0, 16, '내민 것', 'hv-m') + T(x1, 16, esc(d.offer), 'hv-c1tx', 'end');
+  s += L(x0, 26, x1 - 7, 26, 'hv-ln c1') + head(x1 - 1, 26, 1, 'f-c1');
+  // 답 (←)
+  s += T(x0, 50, '받은 답', 'hv-m') + T(x1, 50, esc(d.reply), d.replySt === 'ok' ? 'hv-oktx' : 'hv-m', 'end');
+  if (d.replySt === 'ok') s += L(x1, 60, x0 + 7, 60, 'hv-ln ok') + head(x0 + 1, 60, -1, 'f-ok');
+  else s += L(x1, 60, x0, 60, 'hv-ln dash');
+  // 붙은 관
+  s += R(x0, 80, x1 - x0, PH + 4, 'hv-pipe', 5);
+  s += T(x0 + 8, 96, '붙은 버전', 'hv-m') + T(x1 - 8, 96, esc(d.got), 'hv-' + d.gotCls + 'tx', 'end');
+  return { s, h: bh + 4 };
+}
+segView('#s2', (v) => {
+  const d = M.ver[v];
+  const r = verSvg(d);
+  $('v2').innerHTML = svg(r.h, r.s, '클라이언트가 내민 것과 서버가 고른 것');
+  $('v2n').innerHTML = d.say;
+});
+
+/* ── 3장: HTTP 단 HOL ── */
+ask(3, '2s', '연결 6개가 모두 <code>/slow</code>에 묶여, <code>/fast</code>는 하나가 빌 때까지 줄에서 2초를 기다렸어요. HTTP/2 연결 하나에서는 <b>4 ~ 8ms</b>였어요.');
+segView('#s3', (v) => {
+  const d = M.hol[v];
+  let o;
+  const held = fill(6, { st: 'hatch', balls: ['c1'], lab: '/slow 2초', labCls: 'hv-waittx' });
+  if (v === 'h1') o = { csub: 'HTTP/1.1', conns: held, queue: { k: 'c2', lab: '빈 관을 기다림' } };
+  if (v === 'h2') o = { csub: 'HTTP/2', conns: [{ balls: [...fill(6, 'c1'), 'c2'], lab: '스트림 7개' }] };
+  if (v === 'free') o = { csub: 'HTTP/1.1', conns: [...held, { balls: ['c2'], lab: '새 연결 · TLS' }] };
+  const r = stage(o);
+  $('v3').innerHTML = svg(r.h, r.s, '느린 요청 6개와 빠른 요청 하나의 연결 그림');
+  $('v3n').innerHTML = `<code>/fast</code> <b>${d.fast}</b> · nginx가 본 연결 ${d.conns}개`;
+});
+
+/* ── 4장: 손실 ── */
+ask(4, 'h1', '손실 5%에서 HTTP/1.1 연결 6개는 <b>1,474 ~ 1,902ms</b>, HTTP/2 연결 1개는 <b>6,976 ~ 9,970ms</b>였어요. 패킷 하나를 잃으면 연결 하나에 실린 100개가 함께 기다리고, 하나뿐인 혼잡 창이 줄었어요.');
+segView('#s4', (v) => {
+  let o;
+  if (v === 'h1') o = { csub: 'HTTP/1.1', conns: [
+    { balls: ['wait', 'wait'], lost: 0.42, lab: '재전송 기다림', labCls: 'hv-waittx' },
+    ...fill(5, { balls: ['c1', 'c1', 'c1'], lab: '계속 날라요' }) ] };
+  if (v === 'h2') o = { csub: 'HTTP/2', conns: [
+    { balls: fill(8, 'wait'), gap: 9, r: 3.5, lost: 0.62, lab: '' } ],
+    foot: ['× 뒤에 온 바이트도 넘겨지지 않아요', '→ 스트림 100개가 함께 기다려요'] };
+  const r = stage(o);
+  $('v4').innerHTML = svg(r.h, r.s, '패킷 하나를 잃은 순간의 연결 그림');
+  $('v4n').innerHTML = v === 'h1'
+    ? '관 하나가 재전송을 기다리고 그 관의 혼잡 창이 줄어도, <b>나머지 다섯 관은 계속 날라요</b>.'
+    : '관이 하나라 <b>모든 스트림이 같은 × 뒤에</b> 서요. 혼잡 창도 하나뿐이라 줄면 100개 전부가 느려져요.';
+});
+(function lossBars() {
+  const L5 = M.loss;
+  const r = rangeBars([
+    { name: L5.h1x6.name, a: L5.h1x6.p5[0], b: L5.h1x6.p5[1], cls: 'c1' },
+    { name: L5.h2x1.name, a: L5.h2x1.p5[0], b: L5.h2x1.p5[1], cls: 'bad' },
+  ], 12000);
+  $('v4b').innerHTML = svg(r.h, r.s, '손실 5%의 전체 시간 범위 막대');
+})();
+
+/* ── 5장: 버전 × 연결 수 ── */
+ask(5, 'conn', '손실 5%에서 <b>느린 둘은 연결 1개, 빠른 둘은 연결 여럿</b>이었어요. HTTP/1.1 연결 1개는 11,329 ~ 11,724ms로 가장 느렸고, HTTP/2 연결 100개는 1,443 ~ 2,385ms로 HTTP/1.1 연결 6개와 같은 급이었어요.');
+(function cross() {
+  const cells = [
+    { k: 'h1x6', h: 'HTTP/1.1 · 연결 6개', sub: '4장의 빠른 쪽', o: { csub: 'HTTP/1.1', conns: fill(6, { balls: ['c1', 'c1'] }) }, cls: 'ok', cost: '연결을 맺는 값(TLS 6번)이 들어요.' },
+    { k: 'h2x1', h: 'HTTP/2 · 연결 1개', sub: '4장의 느린 쪽', o: { csub: 'HTTP/2', conns: [{ balls: fill(8, 'c1'), gap: 9, r: 3.5 }] }, cls: 'bad', cost: '손실 1%에서도 0.26초인 회차와 3.4초인 회차가 있었어요.' },
+    { k: 'h1x1', h: 'HTTP/1.1 · 연결 1개', sub: '상한 1, 맺어 둔 뒤', o: { csub: 'HTTP/1.1', conns: [{ balls: ['c1'] }] }, cls: 'bad', cost: '손실 0%에서도 왕복 100번이라 가장 느렸어요.' },
+    { k: 'h2x100', h: 'HTTP/2 · 연결 100개', sub: '1장의 B, 몰아 보내기', o: { csub: 'HTTP/2', many: 100 }, cls: 'ok', cost: 'TLS 핸드셰이크 100번과 서버 쪽 연결 100개가 들어요.' },
+  ];
+  $('m5').innerHTML = cells.map((c, i) => {
+    const r = stage(c.o);
+    const d = M.loss[c.k];
+    return `<figure><h3>${esc(c.h)}</h3><p class="sub">${esc(c.sub)}</p>` +
+      svg(r.h, r.s, c.h + ' 그림') +
+      `<div class="result"><div><strong class="${c.cls}">${Kit.num(d.p5[0])} ~ ${Kit.num(d.p5[1])}ms</strong>손실 5% <span class="tag real">실측</span></div></div>` +
+      `<p class="cost"><b>대가</b> — ${c.cost}</p></figure>`;
+  }).join('');
+})();
+
+/* ── 6장: HTTP/3 ── */
+ask(6, 'min', 'aioquic은 혼자 TCP로 넘어가지 않고, 자기 유휴 시간(60초)을 다 쓴 뒤 <b>61초</b> 만에 실패했어요. UDP를 막은 그대로 HTTP/2(TCP)로 부르니 10ms 안에 받았어요.');
+segView('#s6', (v) => {
+  let o, extra = '';
+  if (v === 'alt') o = { csub: '', conns: [
+    { balls: ['ok'], lab: 'TCP · h2 → Alt-Svc' },
+    { balls: ['c1', 'c1', 'c1'], lab: 'QUIC(UDP) · h3' } ],
+    foot: ['첫 요청은 TCP, 응답의 Alt-Svc를 보고', '다음 요청부터 QUIC으로 옮겨요'] };
+  if (v === 'udp') o = { csub: '', conns: [
+    { st: 'dash', balls: ['x'], lab: 'QUIC · 61초 뒤 포기', labCls: 'hv-badtx' },
+    { balls: ['ok'], lab: 'TCP · h2 → 200' } ] };
+  if (v === 'loss') {
+    o = { csub: '', conns: [
+      { balls: fill(8, 'wait'), gap: 9, r: 3.5, lost: 0.62, lab: '' },
+      { balls: ['c1', 'c1', 'wait', 'c1', 'c1'], lost: 0.62, lab: '' } ],
+      foot: ['위: TCP · HTTP/2 — 하나를 잃으면 모두 기다려요', '아래: QUIC · HTTP/3 — 그 스트림만 기다려요'] };
+    const H = M.h3.loss;
+    const b = rangeBars([
+      { name: H.h2.name, a: H.h2.p5[0], b: H.h2.p5[1], cls: 'c1' },
+      { name: H.h3.name, a: H.h3.p5[0], b: H.h3.p5[1], cls: 'wait' },
+    ], 12000);
+    extra = svg(b.h, b.s, '손실 5%, HTTP/2와 HTTP/3의 전체 시간 범위 막대');
+  }
+  const r = stage(o);
+  $('v6').innerHTML = svg(r.h, r.s, 'TCP 연결과 QUIC 연결 그림') + extra;
+  $('v6n').innerHTML = v === 'alt'
+    ? `nginx는 <code>listen … quic</code>과 헤더를 직접 적어야 해요(<code>${esc(M.h3.altNginx)}</code>). Caddy는 설정 없이 보냈어요(<code>${esc(M.h3.altCaddy)}</code>, 30일).`
+    : v === 'udp'
+    ? `UDP를 버리자 h3는 <b>${M.h3.udpFail}</b> 만에 실패, 그 뒤 h2는 <code>2 200 ${M.h3.tcpOk}</code>였어요.`
+    : '손실 5%, 지연 20ms, 32KB × 100, 연결 하나. <b>이 실험에서는 HTTP/3가 빠르지 않았어요.</b> 검증 재실행 3회 중 1회만 HTTP/3가 빨랐어요(9.5초 대 10.2초).';
+});
+
+/* ── 7장: 프록시 뒤 ── */
+ask(7, 'h11', '손님 쪽이 HTTP/2여도 nginx 기본 <code>proxy_pass</code>는 위로 <b>HTTP/1.1</b>을 보냈어요. 백엔드가 돌려준 첫 줄이 <code>backend saw HTTP/1.1</code>이에요.');
+segView('#s7', (v) => {
+  const d = M.proxy[v];
+  const is2 = d.up === 'HTTP/2.0';
+  const r = stage({ csub: 'curl', proxy: d.px, psub: '',
+    conns: [{ balls: ['c1'], lab: 'h2' }],
+    app: { name: '위 앱', sub: 'backend', ver: d.up, verCls: is2 ? 'hv-c1tx' : 'hv-waittx' },
+    foot: ['설정: ' + d.cfg] });
+  $('v7').innerHTML = svg(r.h, r.s, '손님, 프록시, 위 앱과 위로 가는 버전');
+  $('v7n').innerHTML = `${esc(d.px)} <code>${esc(d.cfg)}</code> → 위가 받은 버전 <b>${esc(d.up)}</b>` +
+    (v === 'ng' ? '. 이 실험의 위는 진짜 gRPC 서버가 아니라 h2c를 받는 nginx라, "끝까지 HTTP/2로 가는가"만 확인했어요.' : '');
+});
+
+/* ── 8장: 끊김 · GOAWAY ── */
+segView('#s8', (v) => {
+  const d = M.cut[v];
+  const c = { balls: d.balls, gap: 14 };
+  if (v === 'reload') c.dia = [0.72, 'ok'];
+  if (v === 'rst') c.lab = 'RST_STREAM 하나';
+  const r = stage({ csub: 'HTTP/2', conns: [c], proxyOff: v === 'kill', psub: v === 'kill' ? '죽음' : '' });
+  $('v8').innerHTML = svg(r.h, r.s, '연결 하나에 실린 요청들이 끊길 때');
+  $('v8n').innerHTML = `${d.say}<br>HTTP/2: ${d.h2}<br>HTTP/1.1: ${d.h1}`;
+});
+
+/* ── 9장: 동시 스트림 상한 ── */
+ask(9, 'fail', 'JDK 21 <code>HttpClient</code>는 줄을 세우지도, 연결을 더 열지도 않았어요. 128개는 <code>HTTP_2/200</code>, 나머지 <b>172개</b>는 <code>IOException: too many concurrent streams</code>였어요. 연결은 1개 그대로예요.');
+function gridSvg(ok, fail) {
+  const cols = 20, sp = 15.6, r0 = 4.6;
+  let s = T(0, 13, '연결 1개 · 상한 ' + M.streams.limit, 'hv-b');
+  const n = ok + fail;
+  for (let i = 0; i < n; i++) {
+    const cx = 8 + (i % cols) * sp, cy = 30 + Math.floor(i / cols) * sp;
+    s += i < ok ? C(cx, cy, r0, 'f-ok') : xm(cx, cy, 3.8, true);
+  }
+  const rows = Math.ceil(n / cols);
+  let y = 30 + (rows - 1) * sp + 24;
+  s += C(6, y - 4, 4.6, 'f-ok') + T(16, y, '200 ' + ok + '개', 'hv-oktx');
+  if (fail) s += xm(96, y - 4, 3.8, true) + T(106, y, '예외 ' + fail + '개', 'hv-badtx');
+  return { s, h: y + 6 };
+}
+segView('#s9', (v) => {
+  const d = M.streams[v];
+  const r = gridSvg(d.ok, d.fail);
+  $('v9').innerHTML = svg(r.h, r.s, '연결 하나에 보낸 요청의 성공과 실패');
+  $('v9n').innerHTML = v === 'n100' ? '100개는 상한 128 안이라 <b>전부 200</b>이었어요. nginx가 본 연결 1개.' : '128개까지는 200, 넘친 <b>172개는 곧바로 예외</b>예요. nginx가 본 연결 1개.';
+});
+
+/* ── 원본 표 ── */
+(function raw() {
+  const rng = (p) => Kit.num(p[0]) + ' ~ ' + Kit.num(p[1]);
+  const F = M.first;
+  let h = '<p>1장 — 2KB × 100 (ms, 3회)</p><table><thead><tr><th>방식</th><th class="r">연결</th><th class="r">지연 0</th><th class="r">지연 100ms</th></tr></thead><tbody>' +
+    [['A HTTP/1.1 · 6개', F.A], ['B HTTP/2 그냥', F.B], ['C HTTP/2 맺어 두고', F.C]].map(([n, d]) => `<tr><td>${n}</td><td class="r">${d.conns}</td><td class="r">${d.t0}</td><td class="r">${d.t100}</td></tr>`).join('') + '</tbody></table>';
+  h += '<p>3장 — <code>/fast</code> 걸린 시간 (3회)</p><table><thead><tr><th>방식</th><th class="r"><code>/fast</code></th><th class="r">연결</th></tr></thead><tbody>' +
+    [['HTTP/1.1 · 6개 상한', M.hol.h1], ['HTTP/2 · 연결 1개', M.hol.h2], ['HTTP/1.1 · 상한 없음', M.hol.free]].map(([n, d]) => `<tr><td>${n}</td><td class="r">${d.fast}</td><td class="r">${d.conns}</td></tr>`).join('') + '</tbody></table>';
+  h += '<p>4 · 5장 — 지연 20ms, 32KB × 100, 전체 시간 (ms, 3회)</p><table><thead><tr><th>연결</th><th class="r">0%</th><th class="r">1%</th><th class="r">5%</th></tr></thead><tbody>' +
+    Object.values(M.loss).map((d) => `<tr><td>${d.name}</td><td class="r">${rng(d.p0)}</td><td class="r">${rng(d.p1)}</td><td class="r">${rng(d.p5)}</td></tr>`).join('') + '</tbody></table>';
+  h += '<p>6장 — 같은 조건, 연결 하나, 연결을 맺은 뒤부터 (ms, 3회)</p><table><thead><tr><th>버전</th><th class="r">0%</th><th class="r">1%</th><th class="r">5%</th></tr></thead><tbody>' +
+    Object.values(M.h3.loss).map((d) => `<tr><td>${d.name}</td><td class="r">${rng(d.p0)}</td><td class="r">${rng(d.p1)}</td><td class="r">${rng(d.p5)}</td></tr>`).join('') + '</tbody></table>';
+  h += '<p class="small muted">연결 1개인 쪽은 맺어 둔 뒤부터 쟀고, 나머지는 TLS 핸드셰이크(6번 · 100번)가 들어 있어요. 그래서 비교는 전체 시간으로만 해요. 4장과 6장의 HTTP/2 범위가 다른 건 따로 돌린 시나리오이고 연결 1개는 회차마다 크게 흔들려서예요(3.7초인 회차도 있었어요).</p>';
+  $('rawTables').innerHTML = h;
+})();
+</script>
+</body>
+</html>

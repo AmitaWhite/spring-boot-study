@@ -1,0 +1,922 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TLS/HTTPS — 인증서가 거절될 때 · 사슬 · 신뢰 저장소 · 왕복 · 세션 재개 · mTLS</title>
+<link rel="stylesheet" href="../../visual-kit/kit.css">
+<style>
+  /* 이 페이지 고유: 인증서 사슬(리프 · 중간) → 신뢰 저장소(루트) 세로 그림 · 핸드셰이크 사다리 · 프록시 줄 (SVG, viewBox 폭 320 — 폰 그림 칸에 거의 1:1, 글자 12px, SPEC 8-2) */
+  .tl-svg { display: block; width: 100%; height: auto; }
+  .tl-svg text { font-size: 12px; fill: var(--text); }
+  .tl-svg .tl-b { font-weight: 700; }
+  .tl-svg .tl-m { fill: var(--muted); }
+  .tl-svg .tl-mono { font-family: var(--mono); }
+  .tl-svg .tl-oktx { fill: var(--ok); font-weight: 700; }
+  .tl-svg .tl-badtx { fill: var(--bad); font-weight: 700; }
+  .tl-svg .tl-c1tx { fill: var(--c1); font-weight: 700; }
+  .tl-svg .tl-c2tx { fill: var(--c2); font-weight: 700; }
+  .tl-svg .tl-code { font-size: 15px; font-weight: 700; }
+  .tl-card { fill: var(--surface); stroke-width: 2; }
+  .tl-card.c1 { stroke: var(--c1); }
+  .tl-card.c2 { stroke: var(--c2); }
+  .tl-card.hol { fill: none; stroke: var(--quiet); stroke-width: 1.5; stroke-dasharray: 4 3; }   /* 점선 빈 칸 = 빠진 자리 · 없음 (SPEC 7-1) */
+  .tl-box { fill: var(--surface); stroke: var(--line); stroke-width: 1.5; }
+  .tl-store { fill: var(--surface-2); }
+  .tl-cell { fill: var(--quiet); opacity: .45; }                       /* 옅음 = 이 장의 주인공이 아닌 다른 루트 */
+  .tl-ln { fill: none; stroke-width: 2; }
+  .tl-ln.ok { stroke: var(--ok); }
+  .tl-ln.c1 { stroke: var(--c1); }
+  .tl-ln.mut { stroke: var(--muted); stroke-width: 1.5; }
+  .tl-ln.q { stroke: var(--quiet); }
+  .tl-ln.dash { stroke: var(--quiet); stroke-width: 1.5; stroke-dasharray: 4 3; }   /* 선의 점선 = 끝까지 가지 않은 길 · 건너뛴 검사 */
+  .tl-xm { fill: none; stroke: var(--bad); stroke-width: 2.5; stroke-linecap: round; }
+  .tl-dot { fill: var(--surface); }
+  .tl-ghost { opacity: .35; }
+  .tl-track { fill: var(--surface-2); }
+  .tl-rule { stroke: var(--line); stroke-width: 1; }
+</style>
+</head>
+<body>
+<main>
+
+<header class="cover">
+  <h1>TLS/HTTPS<br>인증서가 거절될 때</h1>
+  <p class="lede">로그의 <code>PKIX path building failed</code>, "curl은 되는데 자바만 안 돼요", 급하게 붙인 "모두 믿기" 코드. 전부 <b>서버가 보낸 인증서 사슬</b>을 <b>클라이언트가 가진 루트</b>까지 이어 보는 일에서 나와요. <b>사슬 → 신뢰 저장소 세로 그림 하나</b> 위에서 어느 칸이 빠지거나 틀렸는지 따라가요.</p>
+  <nav class="chips" data-auto></nav>
+  <p class="readtime" data-readtime></p>
+  <p class="small muted" id="envNote"></p>
+  <p class="small muted"><b>실무 노트</b>예요. 외부 API를 붙이는 첫 주, PR에 <code>trust-all</code>이 올라왔을 때, 인증서를 교체할 때 봐요. 부모는 <a href="../resilience/visual.html">외부 호출과 장애 전파 visual</a>(5절 연결은 비싸다)이에요. 먼저 보면 좋은 것: <a href="../basics/04-network.md#4-2-연결-맺기--3-way-handshake">기초 04 4-2 — 3-way handshake</a> · <a href="../basics/11-security.md#4-2-https가-지켜-주는-것--못-지켜-주는-것">기초 11 4-2 — HTTPS가 지켜 주는 것</a></p>
+</header>
+
+<!-- ═════════════ 무대 ═════════════ -->
+<h2 id="stage" data-short="그림 읽기"><span class="step">먼저</span>서버가 보낸 사슬, 클라이언트가 가진 루트</h2>
+<p><b>인증서</b>는 "이 공개 키의 주인은 <code>api.lab.test</code>예요"라는 문서에 발급자가 서명한 거예요. 발급자의 인증서는 또 그 위 발급자가 서명해요. 이렇게 이어진 것이 <b>인증서 사슬</b>이에요. 맨 아래가 서버 인증서(<b>리프</b>), 가운데가 <b>중간 CA</b>, 맨 위가 스스로 서명한 <b>루트 CA</b>예요.</p>
+<p>이 글의 그림은 모두 아래 한 장이에요. 위쪽 두 칸은 서버(nginx)가 보내는 것, 아래 회색 칸은 클라이언트(curl · openssl · 자바)가 원래 가진 <b>신뢰 저장소</b>예요. 클라이언트는 리프에서 시작해 위 칸의 발급자(<code>i:</code>)가 다음 칸의 주인(<code>s:</code>)과 같은지 이어 가고, 끝이 자기 저장소의 루트에 닿으면 믿어요. 장마다 칸 하나를 빼거나 바꿔요.</p>
+<figure>
+  <div id="mapSvg"></div>
+  <figcaption><span class="tag fig">그림</span> 평소 모습이에요. 이름 · 기간은 리프에서 따로 검사해요. 회색 작은 칸 하나가 저장소의 루트 하나예요(여기선 OS 묶음의 공인 루트 113개).</figcaption>
+</figure>
+<figure>
+  <div id="keySvg"></div>
+  <figcaption><span class="tag fig">그림</span> 이 페이지의 기호예요. 모양의 뜻은 다른 노트의 그림과 같아요.</figcaption>
+</figure>
+<p class="small muted">실험장은 맥(OrbStack) 위 컨테이너 셋이에요. 클라이언트(curl · openssl · Temurin 21), nginx(포트마다 인증서 하나), 뒤쪽 서버예요. 인증서는 띄울 때마다 실습 루트(<code>TLS Lab Root CA</code>) → 중간 → 서버의 3단으로 새로 만들어요. 외부 사이트에는 붙지 않아요. <a href="concept.md#1-먼저-찍어-보기--같은-서버-두-클라이언트">노트 1절</a></p>
+
+<!-- ═════════════ 1장 ═════════════ -->
+<h2 id="two" data-short="두 클라이언트"><span class="step">1장</span>같은 서버, curl과 자바는 같은 답을 낼까요?</h2>
+<p>둘 다 <code>https://api.lab.test/</code>에 붙어요. 인증서는 실습 CA가 정상으로 서명했어요. 리프 + 중간도 제대로 보내요.</p>
+<h3><span class="step">질문</span></h3>
+<p><code>curl -sS https://api.lab.test/</code>와 <code>java Fetch.java https://api.lab.test/</code>의 결과는?</p>
+<div class="choices" id="p1">
+  <button data-v="both">둘 다 붙어요 — 인증서가 멀쩡하니까요</button>
+  <button data-v="none">둘 다 거절해요 — 실습 CA는 공인 CA가 아니니까요</button>
+  <button data-v="curl">curl만 붙어요</button>
+  <button data-v="java">자바만 붙어요</button>
+</div>
+<p class="readout" id="p1n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b1">▶ 결과 보기</button></p>
+<div class="reveal" id="r1">
+  <div class="kicker">같은 서버, 두 클라이언트 <span class="tag real">실측 · 두 회차 같음</span></div>
+  <div class="big">curl만 붙어요</div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>사슬은 같고, 저장소가 달라요</h3>
+<figure>
+  <div class="seg" id="s1">
+    <button data-v="curl" aria-pressed="true">curl</button>
+    <button data-v="java">자바 기본</button>
+    <button data-v="javat">자바 + trust.p12</button>
+  </div>
+  <div id="v1"></div>
+  <p class="readout" id="v1n"></p>
+  <figcaption><span class="tag real">실측</span> 런북 1이에요. 회색 칸 수는 그 컨테이너에서 센 루트 수예요(OS 113 + 실습 루트, 자바 117).</figcaption>
+</figure>
+<p>서버는 하나인데 결과가 갈렸어요. <span class="mark">인증서가 틀린 게 아니라 누구를 믿는지가 달라요.</span> 실습 루트는 클라이언트 컨테이너의 <b>OS 신뢰 저장소에만</b> 넣었어요. curl은 OS 묶음(<code>/etc/ssl/certs/ca-certificates.crt</code>)을, 자바는 JDK에 딸린 <code>cacerts</code>를 읽어요.</p>
+<p class="small muted">실무에서는 — 내부 CA가 서명한 내부 API, 프록시가 인증서를 바꿔 끼우는 망에서 만나요. "curl은 되는데"는 두 클라이언트의 저장소가 다르다는 증거일 뿐이에요. <a href="concept.md#1-먼저-찍어-보기--같은-서버-두-클라이언트">노트 1절</a> · <a href="runbook.md#1-먼저-찍어-보기">런북 1</a></p>
+
+<!-- ═════════════ 2장 ═════════════ -->
+<h2 id="read" data-short="사슬 읽기"><span class="step">2장</span>서버가 보낸 사슬은 어떻게 읽을까요?</h2>
+<p>서버가 보낸 사슬은 <code>openssl s_client -connect api.lab.test:443 -servername api.lab.test</code>로 봐요. <code>s:</code>는 주체(이 인증서의 주인), <code>i:</code>는 발급자예요. <b>0번의 <code>i:</code>가 1번의 <code>s:</code>와 같아야</b> 사슬이 이어져요.</p>
+<pre>Certificate chain
+ 0 s:CN=api.lab.test
+   i:CN=TLS Lab Intermediate CA
+ 1 s:CN=TLS Lab Intermediate CA
+   i:CN=TLS Lab Root CA
+Verify return code: 0 (ok)</pre>
+<p>1번의 발급자인 루트는 목록에 없어요. <b>서버가 보내지 않았어요.</b> 클라이언트는 어차피 <b>자기가 가진</b> 루트로만 끝을 맺으니까요. 서버가 보낸 루트는 믿을 근거가 못 돼요.</p>
+<h3><span class="step">장면</span>서버 없이 사슬만 검사하기</h3>
+<figure>
+  <div class="seg" id="s2">
+    <button data-v="sc" aria-pressed="true">s_client</button>
+    <button data-v="nomid">verify, 중간 없이</button>
+    <button data-v="untr">verify -untrusted</button>
+  </div>
+  <div id="v2"></div>
+  <p class="readout" id="v2n"></p>
+  <figcaption><span class="tag real">실측</span> 노트 2절의 출력이에요. 리프의 날짜는 <code>Dec 27 08:42:12 2026</code> ~ <code>Jan 26 08:42:12 2027</code>을 줄여 적었어요.</figcaption>
+</figure>
+<p>리프의 줄마다 3장의 거절 장면과 짝이 돼요.</p>
+<table>
+  <thead><tr><th>리프의 줄</th><th>틀리면</th><th>3장 장면</th></tr></thead>
+  <tbody>
+    <tr><td><code>issuer</code> (<code>i:</code>)</td><td>사슬이 안 이어져요</td><td>leaf-only · self-signed · other-ca</td></tr>
+    <tr><td><code>notBefore</code> · <code>notAfter</code></td><td>만료 · 아직 전</td><td>expired · future</td></tr>
+    <tr><td>SAN (주체 대체 이름)</td><td>이름 불일치</td><td>wrong-name · ip · cn-only</td></tr>
+  </tbody>
+</table>
+<p><b>SAN</b>은 이 인증서로 증명할 수 있는 이름 목록이에요. 옛날에는 주체의 <code>CN=</code>으로 이름을 맞췄어요. 지금 표준(RFC 9525)은 SAN을 쓰라고 해요. 실제 클라이언트가 SAN 없는 인증서를 어떻게 다루는지는 3장에서 봐요.</p>
+<p class="small muted">실무에서는 — 인증서 하나를 자세히 볼 때는 <code>s_client … | openssl x509 -noout -subject -issuer -dates -ext subjectAltName</code>으로 리프의 줄을 꺼내요. <a href="concept.md#2-인증서-사슬-읽기--서버가-보내는-것-클라이언트가-가진-것">노트 2절</a> · <a href="runbook.md#2-사슬-읽기">런북 2</a></p>
+
+<!-- ═════════════ 3장 ═════════════ -->
+<h2 id="scenes" data-short="거절 장면"><span class="step">3장</span>여덟 장면, 세 클라이언트가 모두 통과시키는 것이 있을까요?</h2>
+<p>nginx의 4430 ~ 4436 포트에 장면마다 인증서 하나씩을 달고, 장면마다 curl · openssl · 자바를 한 번씩 불렀어요. 자바는 실습 루트를 믿게 해 둔 채예요(1장의 trust.p12).</p>
+<h3><span class="step">질문</span></h3>
+<p>아래 장면 버튼을 누르기 전에 골라요. 여덟 장면 중 <b>셋 다 통과시키는 것</b>이 있다면 무엇일까요?</p>
+<div class="choices" id="p3">
+  <button data-v="none">없어요 — 모두 어딘가 틀렸으니까요</button>
+  <button data-v="leaf">leaf-only — 리프는 멀쩡하니까요</button>
+  <button data-v="cn">cn-only — 이름은 CN에 있으니까요</button>
+  <button data-v="future">future — 곧 유효해지니까요</button>
+</div>
+<p class="readout" id="p3n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b3">▶ 결과 보기</button></p>
+<div class="reveal" id="r3">
+  <div class="kicker">여덟 장면 × curl · openssl · 자바 <span class="tag real">실측 · 3회 같음</span></div>
+  <div class="big word">cn-only</div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>어느 칸이 틀렸나</h3>
+<figure>
+  <div class="seg" id="s3">
+    <button data-v="leaf" aria-pressed="true">leaf-only</button>
+    <button data-v="wrong">wrong-name</button>
+    <button data-v="ip">ip</button>
+    <button data-v="cn">cn-only</button>
+    <button data-v="exp">expired</button>
+    <button data-v="fut">future</button>
+    <button data-v="self">self-signed</button>
+    <button data-v="other">other-ca</button>
+  </div>
+  <div id="v3"></div>
+  <p class="readout" id="v3n"></p>
+  <figcaption><span class="tag real">실측</span> 런북 3이에요. 오류 글자는 원본에서 핵심만 옮겼어요. IP 주소는 컨테이너 네트워크가 정한 값이라 바뀔 수 있어요.</figcaption>
+</figure>
+<p>읽는 법은 세 갈래예요.</p>
+<ul>
+  <li><b><code>PKIX path building failed</code></b> = 사슬을 저장소의 루트까지 <b>잇지 못했어요</b>. 중간 빠짐 · 자체 서명 · 모르는 루트가 <span class="mark">모두 같은 글자</span>예요. openssl 번호로 갈라요. 18이면 자체 서명, 20이면 사슬의 마지막 <code>i:</code>를 봐요. 모르는 루트면 저장소 쪽, 중간 CA면 서버가 중간을 빠뜨린 거예요.</li>
+  <li><b><code>No subject alternative … matching</code></b> = 사슬은 믿을 만한데 <b>이름이 달라요</b>. 붙은 주소와 SAN을 맞대 봐요.</li>
+  <li><b>날짜</b> = 자바는 맨 안쪽 원인에 <code>NotAfter</code> · <code>NotBefore</code> 시각을 적어요. 만료는 <code>certificate_expired</code>, 아직 전은 <code>bad_certificate</code>예요.</li>
+</ul>
+<p>cn-only는 SAN이 없을 때 curl(OpenSSL)과 자바가 옛 규칙대로 <code>CN</code>을 이름으로 써서 통과했어요. RFC 9525는 이를 금지하고, 크롬 같은 브라우저는 거절한다고 알려져 있어요(확인하지 않았어요). <b>서버끼리는 되고 브라우저에선 안 되는 인증서</b>예요.</p>
+<p class="small muted">실무에서는 — 로그 글자 → openssl 번호 → 사슬 줄 순서로 봐요. 같은 cn-only 인증서에 IP로 붙으면 자바는 <code>No subject alternative names present</code>를 내요. <a href="concept.md#3-거절-장면들--오류-글자-한-표">노트 3절</a> · <a href="runbook.md#3-거절-장면들">런북 3</a></p>
+
+<!-- ═════════════ 4장 ═════════════ -->
+<h2 id="aia" data-short="중간 빠짐 · SNI"><span class="step">4장</span>중간이 빠지면 누가 고칠까요? 이름을 먼저 말하지 않으면요?</h2>
+<p>leaf-only는 셋 다 거절했어요. 그런데 실무에서는 "브라우저로 열면 되는데요"가 붙어 와요. 브라우저는 빠진 중간을 리프의 <b>AIA</b>(Authority Information Access, 발급자 인증서를 받을 주소) 주소로 받아 오거나 전에 본 것을 기억해 <b>스스로 채우는</b> 경우가 많아요(브라우저로 확인하지는 않았어요).</p>
+<p>자바에도 AIA로 중간을 받아 오는 기능이 있어요. 시스템 속성 <code>com.sun.security.enableAIAcaIssuers</code>로 켜고, <b>기본은 꺼져 있어요</b>(JDK 소스 주석: 호환성 때문).</p>
+<h3><span class="step">장면</span>빠진 중간 칸을 누가 채우나 · SNI</h3>
+<figure>
+  <div class="seg" id="s4">
+    <button data-v="def" aria-pressed="true">자바 기본</button>
+    <button data-v="on">AIA 켬</button>
+    <button data-v="allow">+ 허용 목록</button>
+    <button data-v="sni">SNI 없이</button>
+  </div>
+  <div id="v4"></div>
+  <p class="readout" id="v4n"></p>
+  <figcaption><span class="tag real">실측</span> 런북 3-1 · 3-2예요(컨테이너 JDK 21.0.13). "SNI 없이"의 리프는 <code>openssl s_client -noservername</code>이 받은 인증서이고, 이름 ×는 curl로 IP에 붙었을 때의 이름 불일치예요.</figcaption>
+</figure>
+<p><code>enableAIAcaIssuers</code>만 켜서는 <b>통과하지 않았어요.</b> 이 JDK는 AIA 주소를 허용 목록(<code>com.sun.security.allowedAIALocations</code>)에 있는 것만 받아 오고, <code>java.security</code>의 기본값은 빈 값, 곧 전부 막기예요. 둘 다 켜자 뒤쪽 서버 로그에 <code>GET /int.der</code>가 한 줄 찍히고 붙었어요.</p>
+<p>그래도 <span class="mark">고치는 쪽은 서버예요.</span> 서버가 리프 + 중간을 보내면 모든 클라이언트가 붙어요. 클라이언트의 AIA는 상대의 실수를 내 쪽에서 메우는 것이고, 검증 중에 외부로 HTTP 요청이 나가요. 근거는 <code>s_client</code>의 <code>Certificate chain</code>이 한 줄뿐인 출력이에요.</p>
+<p><b>SNI</b>(Server Name Indication)는 원하는 이름을 첫 메시지(ClientHello)에 실어 보내는 거예요. 한 IP · 한 포트에서 이름마다 다른 인증서를 내려면, 서버가 인증서를 보내기 <b>전에</b> 이름을 알아야 하거든요. SNI에는 IP를 넣지 못해서, IP로 붙으면 기본 서버 블록의 인증서(<code>default.lab.test</code>)가 와요.</p>
+<p class="small muted">실무에서는 — 상대에게 "중간 인증서를 사슬에 넣어 달라"고 해요. PR에 <code>enableAIAcaIssuers=true</code>가 보이면 상대에게 고쳐 달라고 했는지 물어요. "IP로 붙으니 엉뚱한 인증서가 온다"면 SNI예요(curl은 <code>--resolve api.lab.test:443:&lt;IP&gt;</code>로 이름을 줘요). <a href="concept.md#3-1-중간이-빠지면--브라우저는-되고-서버는-안-되는-이유">노트 3-1</a> · <a href="concept.md#3-2-sni--이름을-먼저-말하지-않으면-다른-인증서">3-2</a> · <a href="runbook.md#3-1-리프만-보낼-때--aia">런북 3-1</a></p>
+
+<!-- ═════════════ 5장 ═════════════ -->
+<h2 id="store" data-short="신뢰 저장소"><span class="step">5장</span>자바에 실습 루트를 주면, 원래 루트는 어떻게 될까요?</h2>
+<p>JDK의 기본 신뢰 저장소는 <code>$JAVA_HOME/lib/security/cacerts</code>이고, 기본 비밀번호는 <code>changeit</code>이에요. 1장에서 자바를 붙게 한 건 <code>-Djavax.net.ssl.trustStore=out/trust.p12</code>였어요. 이 파일에는 실습 루트 <b>하나만</b> 들어 있어요.</p>
+<h3><span class="step">질문</span></h3>
+<p>이 옵션을 운영 앱에 그대로 주면 어떻게 될까요?</p>
+<div class="choices" id="p5">
+  <button data-v="add">더해져요 — 실습 루트도, 공인 루트도 믿어요</button>
+  <button data-v="swap">바뀌어요 — 실습 루트만 믿어요</button>
+  <button data-v="noop">그대로예요 — 기본 cacerts가 먼저예요</button>
+</div>
+<p class="readout" id="p5n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b5">▶ 결과 보기</button></p>
+<div class="reveal" id="r5">
+  <div class="kicker">자바가 믿는 루트 수 <span class="tag real">실측</span></div>
+  <div class="big">117 → <span class="bad">1</span>개</div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>저장소 칸을 바꿔 끼우기</h3>
+<figure>
+  <div class="seg" id="s5">
+    <button data-v="def" aria-pressed="true">기본 cacerts</button>
+    <button data-v="p12">-D trust.p12</button>
+    <button data-v="copy">cacerts 사본 + 실습 루트</button>
+  </div>
+  <div id="v5"></div>
+  <p class="readout" id="v5n"></p>
+  <figcaption><span class="tag real">실측</span> 런북 4의 <code>keytool -list … | grep -c trustedCertEntry</code>(117 · 1 · 118)와 api.lab.test 결과예요. <span class="tag fig">그림</span> 맨 아래 "공인 CA 외부 API" 줄은 저장소 고르는 순서(<code>javax.net.ssl.trustStore</code> → <code>jssecacerts</code> → <code>cacerts</code>)로 그렸어요. 외부 사이트에는 붙지 않았어요.</figcaption>
+</figure>
+<p><code>-Djavax.net.ssl.trustStore</code>를 주면 <b>그 파일만</b> 써요. 기본 cacerts에 <span class="mark">더하는 게 아니라 바꿔요.</span> 실습 서버에는 붙지만, 루트 117개를 하나로 바꿔 끼웠으니 공인 CA가 서명한 다른 외부 API는 PKIX로 거절돼요. 게다가 이 옵션은 <b>JVM 전체</b>에 걸려요. 기본 <code>SSLContext</code>를 쓰는 JDBC 드라이버 · Redis 클라이언트 · 외부 SDK도 같이 바뀌어요(라이브러리별로 돌려 보지는 않았어요).</p>
+<p>고치는 길은 셋이에요. 위에서부터 골라요.</p>
+<table>
+  <thead><tr><th>방법</th><th>대가</th></tr></thead>
+  <tbody>
+    <tr><td>① 상대 서버가 고쳐요 (중간 · 만료 · 이름)</td><td>클라이언트에서 메우지 않아요</td></tr>
+    <tr><td>② cacerts <b>사본</b>에 루트를 더해 사본을 써요</td><td>만든 날의 루트에 얼어붙어요. 레포에 커밋하지 말고 이미지 빌드 때 새로 만들어요</td></tr>
+    <tr><td>③ 그 연결에만 쓰는 저장소 (Spring SSL bundle)</td><td>그 클라이언트는 번들의 루트만 믿어요(추론). 상대가 CA를 바꾸면 같이 갱신해요</td></tr>
+  </tbody>
+</table>
+<p class="small muted">실무에서는 — <code>-Djavax.net.ssl.trustStore=내부루트만.jks</code>가 보이면 "공인 CA를 쓰는 다른 외부 API · 드라이버가 끊기지 않나요? 그 클라이언트에만 번들을 줄 수 있나요?"를 물어요. SSL bundle은 Spring Boot 앱으로 돌려 보지 않았어요(문서와 jar의 클래스까지). <a href="concept.md#4-1-자바가-믿는-곳">노트 4-1</a> · <a href="runbook.md#4-신뢰-저장소">런북 4</a></p>
+
+<!-- ═════════════ 6장 ═════════════ -->
+<h2 id="trustall" data-short="모두 믿기"><span class="step">6장</span>"모두 믿기"로 붙으면 몇 개가 통과할까요?</h2>
+<p>인터넷에서 흔히 보는 고치기는 둘이에요. <code>curl -k</code>(<code>--insecure</code>)와, 검사를 비워 둔 <code>X509TrustManager</code>(<a href="lab/Fetch.java">Fetch.java</a>의 <code>trust-all</code>)예요.</p>
+<h3><span class="step">질문</span></h3>
+<p><code>trust-all</code>로 넷에 붙어요. 자체 서명(4434) · 모르는 CA(4436) · 만료(4432) · 이름 불일치(<code>wrong.lab.test:4430</code>). 몇 개가 통과할까요?</p>
+<div class="choices" id="p6">
+  <button data-v="4">4개 — 다 믿으니까요</button>
+  <button data-v="3">3개</button>
+  <button data-v="2">2개</button>
+  <button data-v="0">0개 — JDK가 막아요</button>
+</div>
+<p class="readout" id="p6n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b6">▶ 결과 보기</button></p>
+<div class="reveal" id="r6">
+  <div class="kicker">자바 trust-all, 네 대상 <span class="tag real">실측</span></div>
+  <div class="big">4개 중 <span class="bad">3</span>개</div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>검사를 건너뛴 사슬</h3>
+<figure>
+  <div class="seg" id="s6">
+    <button data-v="self" aria-pressed="true">자체 서명</button>
+    <button data-v="other">모르는 CA</button>
+    <button data-v="exp">만료</button>
+    <button data-v="wrong">이름 불일치</button>
+    <button data-v="nohv">+ 이름 확인 끔</button>
+  </div>
+  <div id="v6"></div>
+  <p class="readout" id="v6n"></p>
+  <figcaption><span class="tag real">실측</span> 런북 4-2예요. 점선 연결은 trust-all이 건너뛴 사슬 · 기간 검사예요.</figcaption>
+</figure>
+<p>잃은 것은 <b>"상대가 진짜 그 서버인가"</b> 하나예요. 그런데 TLS가 지켜 주는 것은 거의 그거예요. 암호화는 남지만, <b>중간자</b>(클라이언트와 서버 사이에 끼어 양쪽과 따로 TLS를 맺는 공격자)와 암호화돼요. 4434 · 4436은 아무 인증서나 들고 <code>api.lab.test</code>라고 주장한 중간자 역할인데, <code>trust-all</code>과 <code>-k</code>는 의심 없이 요청을 보냈어요. 요청의 API 키 · 토큰도 그대로 넘어가요.</p>
+<p>자바에서 이름 확인이 남은 건, JDK가 그냥 <code>X509TrustManager</code>를 받으면 감싸서 <b>이름 확인을 따로</b> 하기 때문이에요. 그런데 흔히 같이 붙는 <code>-Djdk.internal.httpclient.disableHostnameVerification</code>을 주면 그것도 꺼져요.</p>
+<p class="small muted">실무에서는 — 손으로 한 번 진단할 때 <code>curl -k</code>까지는 괜찮아요. <b>코드 · 스크립트 · 설정에는 남기지 않아요.</b> 테스트용이라도 설정 하나로 운영에 딸려 가요. 대신 5장의 ② · ③처럼 그 루트만 더 믿어요. <a href="concept.md#4-2-모두-믿기는-무엇을-잃나">노트 4-2</a> · <a href="runbook.md#4-2-모두-믿기">런북 4-2</a></p>
+
+<!-- ═════════════ 7장 ═════════════ -->
+<h2 id="rtt" data-short="왕복"><span class="step">7장</span>TLS 핸드셰이크는 왕복 몇 번일까요?</h2>
+<p>지금까지의 사슬은 핸드셰이크 안의 <code>Certificate</code> 메시지 하나에 실려 와요. 이번에는 그 메시지들의 순서를 봐요. <code>openssl s_client -msg</code>는 주고받은 메시지를 찍어요. <code>&gt;&gt;&gt;</code>는 클라이언트가 보낸 것, <code>&lt;&lt;&lt;</code>는 받은 것이고, 방향이 바뀌는 곳에서 끊으면 왕복이 보여요.</p>
+<h3><span class="step">질문</span></h3>
+<p>TCP 연결이 맺어진 뒤, 클라이언트가 첫 요청을 보낼 수 있을 때까지 TLS가 쓰는 왕복은? TLS 1.2와 1.3 각각요.</p>
+<div class="choices" id="p7">
+  <button data-v="11">1.2 하나 · 1.3 하나</button>
+  <button data-v="21">1.2 둘 · 1.3 하나</button>
+  <button data-v="22">1.2 둘 · 1.3 둘</button>
+  <button data-v="32">1.2 셋 · 1.3 둘</button>
+</div>
+<p class="readout" id="p7n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b7">▶ 결과 보기</button></p>
+<div class="reveal" id="r7">
+  <div class="kicker">openssl -msg, TLS 1.2 → 1.3 <span class="tag real">실측 · 3회 같은 순서</span></div>
+  <div class="big">왕복 2 → 1</div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>클라이언트 ↔ nginx 메시지 사다리</h3>
+<figure>
+  <div class="seg" id="s7">
+    <button data-v="t12" aria-pressed="true">TLS 1.2</button>
+    <button data-v="t13">TLS 1.3</button>
+    <button data-v="r13">1.3 재개</button>
+    <button data-v="r12">1.2 재개</button>
+  </div>
+  <div id="v7"></div>
+  <p class="readout" id="v7n"></p>
+  <figcaption><span class="tag real">실측</span> 런북 5-1 · 5-2의 메시지 순서예요(길이는 뺐어요). 파란 줄이 사슬을 싣는 메시지예요. 옅은 줄은 핸드셰이크가 끝난 뒤 온 것이에요.</figcaption>
+</figure>
+<p><b>1.3은 ClientHello에 키 공유(key_share)를 미리 실어 보내서</b>, 서버가 첫 답에 키 교환 · 인증서 · 서명 · Finished를 한꺼번에 보내요. 1.3의 <code>ChangeCipherSpec</code>은 옛 중간 장비를 위한 흉내예요. 왕복 150ms인 곳이면 1.2에서는 요청 전에 450ms(TCP 1 + TLS 2)예요 <span class="tag calc">계산</span>.</p>
+<p><b>세션 재개</b>는 지난 연결에서 받은 <b>세션 티켓</b>(<code>NewSessionTicket</code>)을 다음 ClientHello에 실어 인증서 교환을 건너뛰는 거예요. <code>-sess_out</code>으로 저장하고 <code>-sess_in</code>으로 꺼내 쓰면 <code>Reused</code>가 찍혀요. <span class="mark">Certificate · CertificateVerify가 빠져요.</span> 왕복 수는 1.3에서 그대로 1, 1.2 재개도 1이에요. nginx는 따로 설정하지 않아도 티켓을 줘요(<code>ssl_session_tickets</code> 기본 <code>on</code>).</p>
+<p class="small muted">실무에서는 — 1.3의 티켓은 핸드셰이크가 <b>끝난 뒤</b>에 와요. <code>&lt;/dev/null</code>로 바로 끊으면 티켓을 못 받아 다음 연결이 <code>Can't open session file</code>을 낼 수 있어요(다섯 번 중 세 번, 매번 같지는 않음). 요청을 보내고 <code>-ign_eof</code>로 답을 기다려요. <a href="concept.md#5-1-핸드셰이크는-왕복-몇-번인가">노트 5-1</a> · <a href="concept.md#5-2-세션-재개--openssl로-먼저">5-2</a> · <a href="runbook.md#5-왕복--세션-재개">런북 5</a></p>
+
+<!-- ═════════════ 8장 ═════════════ -->
+<h2 id="resume" data-short="자바 재개"><span class="step">8장</span>자바에서 host를 null로 주면 재개될까요?</h2>
+<p>부모 노트(외부 호출 5절)의 표는 <code>KeepAliveLab</code>에서 TLS 소켓을 만들 때 host를 <code>null</code>로 준 줄을 "전체 핸드셰이크", <code>"127.0.0.1"</code>을 준 줄을 "세션 재개"로 봤고, 재개 여부는 확인하지 않았어요. <a href="lab/Resume.java">Resume.java</a>는 같은 조건(같은 JVM 안의 서버, TLS 1.3, 연결마다 GET 하나 후 닫기, 2,000번 + 워밍업 1,000번)에서 host 세 가지를 비교해요. 재개 여부는 <b>클라이언트가 서버 인증서를 검사한 횟수</b>로 세요. 재개는 사슬을 받지 않으니까요.</p>
+<h3><span class="step">질문</span></h3>
+<p>host를 <code>null</code>로 준 줄은 2,000번 중 몇 번 재개될까요?</p>
+<div class="choices" id="p8">
+  <button data-v="0">0번 — 이름이 없으면 캐시를 못 찾아요</button>
+  <button data-v="1000">1,000번 언저리</button>
+  <button data-v="2000">2,000번</button>
+</div>
+<p class="readout" id="p8n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b8">▶ 결과 보기</button></p>
+<div class="reveal" id="r8">
+  <div class="kicker">host = null, TLS 1.3, 맥 Corretto 21.0.10 <span class="tag real">실측 · 3회 같음</span></div>
+  <div class="big">재개 <span class="ok">2,000</span> / 2,000</div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>사슬을 받은 연결 · 건너뛴 연결</h3>
+<figure>
+  <div id="v8"></div>
+  <figcaption><span class="tag real">실측</span> 노트 5-3의 표예요. 왼쪽 작은 두 칸이 사슬(리프 · 중간)이에요. 꽉 차면 받아서 검사함, 점선이면 재개로 건너뜀이에요. p50은 3회의 범위예요.</figcaption>
+</figure>
+<p>JDK는 host가 비어 있으면 <b>소켓이 붙은 주소의 문자열</b>을 써요(<code>SSLSocketImpl.useImplicitHost</code>). <code>127.0.0.1</code>로 붙었으니 "127.0.0.1"이 들어가고, 세션 캐시의 열쇠(호스트:포트)가 두 줄에서 같아져요. 진짜 전체 핸드셰이크를 보려면 캐시에 없는 이름을 매번 줘야 했어요. 원래 <code>KeepAliveLab</code>도 디버그 로그로 세 보니 "전체 핸드셰이크" 줄이 3,000번 중 <b>2,999번 재개</b>였어요.</p>
+<h3><span class="step">비교</span>1.3의 재개는 왜 덜 줄어드나</h3>
+<figure>
+  <div id="v8b"></div>
+  <figcaption><span class="tag real">실측</span> 노트 5-4예요. 맥, 3회 p50의 범위를 띠로 그렸어요. <span class="tag calc">계산</span> 재개 / 전체는 회차별로 나눈 값이에요(1.3 0.57 ~ 0.62배, 1.2 0.34 ~ 0.39배).</figcaption>
+</figure>
+<p>JDK 클라이언트는 PSK(미리 나눈 키)에 더해 <b>키 공유를 매번 하는 모드</b>(<code>psk_dhe_ke</code>)만 제안해요. 그래서 1.3 재개에서 빠지는 건 인증서 전송 · 검사와 서버의 서명뿐이에요. 1.2 재개는 지난 세션의 키를 그대로 이어 써서 키 교환도 없어요. 이 표는 같은 기계 안의 <b>CPU 일</b>이에요. 실제 네트워크에서는 7장의 왕복 수가 더 커요.</p>
+<p class="small muted">실무에서는 — 세션 캐시는 <code>SSLContext</code>마다 하나예요. <code>HttpClient</code>를 요청마다 새로 만들어 다섯 번 부르면, 기본 <code>SSLContext</code>를 함께 쓸 때 4번 재개, <code>SSLContext</code>까지 새로 만들면 0번이었어요. 그래도 재개는 keep-alive를 대신하지 못해요. 클라이언트는 빈 하나로 재사용해요. <a href="concept.md#5-3-자바에서-재개가-정말-일어났나--외부-호출-노트의-빈칸">노트 5-3</a> · <a href="concept.md#5-4-13의-재개는-왜-덜-줄어드나">5-4</a> · <a href="../resilience/visual.html">외부 호출과 장애 전파 visual</a></p>
+
+<!-- ═════════════ 9장 ═════════════ -->
+<h2 id="proxy" data-short="프록시 TLS"><span class="step">9장</span>nginx가 뒤쪽에 다시 TLS로 붙을 때, 뒤쪽 인증서를 검사할까요?</h2>
+<p>nginx가 TLS를 풀고(<b>TLS 종료</b>) 뒤쪽에는 평문 HTTP로 넘기면, 뒤쪽 서버는 <code>http</code>로 받아요. 뒤쪽이 원래 scheme을 아는 길은 nginx가 붙여 주는 <code>X-Forwarded-Proto</code>뿐이에요. 뒤쪽도 TLS로 받게 할 수 있어요. 그때는 <span class="mark">nginx가 클라이언트 자리</span>에 서요.</p>
+<h3><span class="step">질문</span></h3>
+<p>뒤쪽(9443)의 인증서는 <b>아무도 서명하지 않은 자체 서명</b>이에요. nginx에 <code>proxy_pass https://backend.lab.test:9443;</code>만 적었어요. 요청은 어떻게 될까요?</p>
+<div class="choices" id="p9">
+  <button data-v="502">502 — 자체 서명이라 nginx가 거절해요</button>
+  <button data-v="200">200 — 그대로 통과해요</button>
+  <button data-v="tls">손님의 TLS 연결부터 깨져요</button>
+</div>
+<p class="readout" id="p9n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b9">▶ 결과 보기</button></p>
+<div class="reveal" id="r9">
+  <div class="kicker">proxy_pass https://… 만, 뒤쪽 자체 서명 <span class="tag real">실측</span></div>
+  <div class="big"><span class="ok">200</span></div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>손님 → nginx → 뒤쪽, 그리고 nginx가 받은 사슬</h3>
+<figure>
+  <div class="seg" id="s9">
+    <button data-v="plain" aria-pressed="true">/plain</button>
+    <button data-v="xfp">/plain-xfp</button>
+    <button data-v="re">/reencrypt</button>
+    <button data-v="rev">/reencrypt-verify</button>
+  </div>
+  <div id="v9"></div>
+  <p class="readout" id="v9n"></p>
+  <figcaption><span class="tag real">실측</span> 런북 6이에요. 4438 포트, 뒤쪽 서버(<a href="lab/backend.py">backend.py</a>)는 받은 요청을 그대로 찍어 돌려줘요.</figcaption>
+</figure>
+<p>nginx는 뒤쪽 인증서를 <b>기본으로 검사하지 않아요</b>(<code>proxy_ssl_verify</code> 기본 <code>off</code>). 암호화는 되지만 6장의 <code>trust-all</code>과 같은 상태예요. 검사를 켜자 사슬이 이어지지 않아 <b>502</b>였어요. 뒤쪽으로 SNI를 보내는 <code>proxy_ssl_server_name</code>도 기본 <code>off</code>예요.</p>
+<p class="small muted">실무에서는 — <code>proxy_pass https://…</code>만 있으면 "그 구간을 믿을 수 있나요?"를 물어요. 믿을 수 없는 망을 지나면 <code>proxy_ssl_verify on</code>과 <code>proxy_ssl_trusted_certificate</code>를 같이 적어요. 이 기본값은 nginx의 것이에요(ingress-nginx · 다른 프록시는 확인하지 않았어요). <code>X-Forwarded-Proto</code>와 <code>server.forward-headers-strategy</code>는 <a href="../reverse-proxy/visual.html">리버스 프록시 visual</a> 3장이에요. <a href="concept.md#6-프록시에서-tls를-풀-때">노트 6절</a> · <a href="runbook.md#6-프록시에서-tls-종료">런북 6</a></p>
+
+<!-- ═════════════ 10장 ═════════════ -->
+<h2 id="mtls" data-short="mTLS"><span class="step">10장</span>mTLS 서버에 인증서 없이 붙으면, 어디서 실패할까요?</h2>
+<p>보통의 TLS는 서버만 인증서를 내요. <b>mTLS</b>(mutual TLS, 상호 TLS)는 클라이언트도 인증서를 내서, 서버가 "누가 불렀는지"를 TLS 단계에서 확인해요. 은행 · 결제 같은 기관 사이 API에서 만나요. 그림이 <b>뒤집혀요.</b> 사슬을 보내는 쪽이 클라이언트, 저장소를 가진 쪽이 nginx(4437, <code>ssl_verify_client on</code> + 실습 루트)예요.</p>
+<h3><span class="step">질문</span></h3>
+<p>인증서 없이 <code>curl https://api.lab.test:4437/</code>로 붙으면?</p>
+<div class="choices" id="p10">
+  <button data-v="tls">(가) TLS 핸드셰이크가 깨져요</button>
+  <button data-v="http">(나) 핸드셰이크는 되고 HTTP 오류가 와요</button>
+</div>
+<p class="readout" id="p10n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p><button class="primary" id="b10">▶ 결과 보기</button></p>
+<div class="reveal" id="r10">
+  <div class="kicker">nginx 4437, 클라이언트 인증서 없이 <span class="tag real">실측</span></div>
+  <div class="big">HTTP <span class="bad">400</span></div>
+  <p data-verdict></p>
+</div>
+<h3><span class="step">장면</span>뒤집힌 사슬</h3>
+<figure>
+  <div class="seg" id="s10">
+    <button data-v="none" aria-pressed="true">curl, 없이</button>
+    <button data-v="java">자바, 없이</button>
+    <button data-v="other">모르는 CA</button>
+    <button data-v="ok">client-chain</button>
+  </div>
+  <div id="v10"></div>
+  <p class="readout" id="v10n"></p>
+  <figcaption><span class="tag real">실측</span> 런북 7이에요. 클라이언트 인증서 묶음(<code>client-chain.pem</code>)은 리프(<code>CN=lab-client</code>) + 실습 중간이에요.</figcaption>
+</figure>
+<p>nginx는 핸드셰이크를 끝까지 하고 <b>HTTP 400</b>으로 답했어요. 자바도 예외 없이 상태 400을 받았어요. 그래서 <span class="mark">mTLS 상대가 400을 주면 요청 본문보다 클라이언트 인증서를 먼저</span> 의심해요. 다른 서버(예: 자바 서버의 <code>needClientAuth</code>)는 핸드셰이크 자체를 끊을 수도 있어요. 이 노트는 nginx만 쟀어요.</p>
+<p class="small muted">실무에서는 — 자바 클라이언트에서 인증서를 내려면 키와 인증서를 <b>키 저장소</b>(내 신분증. 신뢰 저장소는 남의 신분을 확인할 명단)에 담아 <code>-Djavax.net.ssl.keyStore</code>나 SSL bundle의 <code>keystore.*</code>로 줘요. 이 노트는 자바로 내 보지는 않았어요. <a href="concept.md#7-mtls-맛보기--클라이언트도-인증서를-낼-때">노트 7절</a> · <a href="runbook.md#7-mtls">런북 7</a></p>
+
+<!-- ═════════════ 정리 ═════════════ -->
+<h2 id="wrap" data-short="정리"><span class="step">정리</span>이제 할 수 있는 것</h2>
+<ul class="take">
+  <li><b>검증은 서버가 보낸 사슬(리프 + 중간)을 클라이언트가 가진 루트까지 잇는 일이에요.</b> curl과 자바는 저장소가 달라(OS 묶음 · cacerts) 같은 서버에 다른 답을 낼 수 있어요.</li>
+  <li><b><code>PKIX path building failed</code>는 중간 빠짐 · 자체 서명 · 모르는 루트를 가르지 못해요.</b> openssl 번호와 사슬의 마지막 <code>i:</code>로 가르고, 중간 빠짐은 서버가 고쳐요. 자바의 AIA는 기본으로 꺼져 있어요.</li>
+  <li><b>이름은 SAN으로 맞춰요.</b> SAN이 없으면 curl · 자바는 CN을 썼지만 브라우저는 거절한다고 알려져 있어요. 날짜 오류는 <code>certificate_expired</code> · <code>bad_certificate</code>로 갈려요.</li>
+  <li><b><code>-Djavax.net.ssl.trustStore</code>는 JVM 전체의 cacerts를 바꿔요.</b> 내부 루트는 빌드 때 만든 사본이나 SSL bundle로 더해요. <code>trust-all</code> · <code>-k</code>는 중간자를 막는 장치를 꺼요.</li>
+  <li><b>TLS 1.2는 2왕복, 1.3은 1왕복이에요.</b> 자바는 같은 <code>SSLContext</code>면 host가 <code>null</code>이어도 저절로 재개해요. 1.3 재개는 키 교환을 다시 해서 덜 줄어요.</li>
+  <li><b>nginx는 뒤쪽 인증서를 기본으로 검사하지 않아요.</b> mTLS에서 nginx는 인증서가 없거나 틀리면 핸드셰이크 뒤 HTTP 400으로 답해요.</li>
+</ul>
+<p>로그 글자별로 먼저 볼 것과 고치는 쪽, 만료 감시 · 교체 절차는 <a href="concept.md#8-운영에서-확인할-것">노트 8절</a>, 손으로 해 볼 체크리스트와 PR에서 물어볼 것은 <a href="concept.md#9-다-했다면">9절</a>에 있어요.</p>
+<details><summary>실측 원본 표</summary>
+  <div id="rawTables"></div>
+</details>
+<details><summary>그림이 보여 주는 것과 안 보여 주는 것</summary>
+  <ul>
+    <li>이 페이지에는 시뮬레이션 모형이 없어요. 오류 글자 · openssl 번호 · 상태 코드 · 루트 수 · 재개 횟수 · 시간은 노트와 런북의 실제 출력이에요. 오류 글자는 3회 같았고, 시간은 3회의 범위예요.</li>
+    <li>사슬 그림의 칸 크기 · 위치, 연결선의 ✓ · ×는 읽기 쉽게 놓은 그림이에요. 실제 검증은 클라이언트마다 순서가 다르고, ×는 "그 칸에서 이어지지 않았다"는 뜻이지 검증이 거기서 멈춘 순서를 잰 것이 아니에요.</li>
+    <li>회색 작은 칸 수(113 · 117 · 118)는 센 값이지만, 칸 하나하나가 어떤 루트인지는 그리지 않았어요.</li>
+    <li>5장 "공인 CA 외부 API" 줄은 저장소 고르는 순서로 그린 거예요 <span class="tag fig">그림</span>. 외부 사이트에는 붙지 않아 실패를 직접 찍지는 않았어요. 목록이 1개라는 것까지가 실측이에요.</li>
+    <li>4장 "SNI 없이"는 두 출력을 한 그림에 모았어요. 리프(<code>default.lab.test</code>)는 openssl <code>-noservername</code>, 이름 불일치는 curl로 IP에 붙은 결과예요.</li>
+    <li>7장 사다리는 메시지 순서만 실측이에요. 화살표 간격 · 기울기는 시간이 아니에요. 왕복 150ms의 450ms는 계산이에요.</li>
+    <li>확인하지 못한 것 — 브라우저(빠진 중간 채우기 · CN만 있는 인증서 거절), Spring Boot SSL bundle을 실제 앱에서, 실제 네트워크의 왕복 시간, 공인 CA의 외부 사이트, 자바 클라이언트 인증서, 쿠버네티스의 인증서 자동 갱신. <a href="concept.md#9-다-했다면">노트 9절</a></li>
+  </ul>
+</details>
+<details><summary>실험 환경 · 출처</summary>
+  <p id="envFull"></p>
+  <p>SAN · CN 규칙은 RFC 9525, SNI는 RFC 6066, 1.3 왕복과 재개는 RFC 8446, 저장소 고르는 순서는 JSSE 참조 안내서, <code>proxy_ssl_verify</code> 기본값은 nginx proxy 모듈 문서가 근거예요 <span class="tag lit">문헌</span>. 링크는 <a href="concept.md">노트 본문</a>의 해당 절에 있어요. 실험 파일은 <a href="lab/make-certs.sh">make-certs.sh</a> · <a href="lab/nginx.conf">nginx.conf</a> · <a href="lab/scenes.sh">scenes.sh</a> · <a href="lab/Fetch.java">Fetch.java</a> · <a href="lab/Resume.java">Resume.java</a>예요.</p>
+</details>
+<div class="links"><a class="chip" href="concept.md">노트 본문</a><a class="chip" href="runbook.md">런북 · 원본 출력</a><a class="chip" href="../resilience/visual.html">부모 — 외부 호출과 장애 전파</a><a class="chip" href="../latency/visual.html">다음 — 측정을 믿을 수 있나</a></div>
+
+</main>
+<script src="../../visual-kit/kit.js"></script>
+<script>
+'use strict';
+/* 실측 값은 여기 한곳에 — concept.md · runbook.md 와 같은 값 (SPEC 6절).
+   사슬 그림 연결 상태: 'ok' 이어짐 ✓ · 'x' 안 이어짐 × · 'off' 건너뜀(점선) · 'na' 그리지 않음
+   리프 검사: 'ok' ✓ · 'x' × · 'off' 건너뜀 · 'na' – */
+const M = {
+  env: '맥(OrbStack) 컨테이너 · 클라이언트 Temurin 21.0.13 · nginx · 자바 시간은 맥 Corretto 21.0.10 · 2026-12-27 · 오류 글자 3회 같음, 시간은 3회 범위',
+  envFull: '맥 위 OrbStack 컨테이너 셋(tls-lab-client: curl · openssl · Temurin 21.0.13 / tls-lab-nginx / tls-lab-backend: Python). 맥으로 포트를 열지 않고 컨테이너 네트워크 안에서만 붙었어요. 5절의 자바 시간은 맥(Corretto 21.0.10)과 컨테이너에서 쟀어요. 2026-12-27에 쟀고, 오류 글자는 세 번 같았으며 시간은 세 번의 범위예요. 인증서는 띄울 때마다 make-certs.sh로 새로 만들어요(루트 → 중간 → 서버, 서버 · 중간은 30일짜리).',
+  /* 1장 — 런북 1 */
+  two: {
+    curl: { who: 'curl', store: { label: 'OS 묶음 · 공인 113 + 실습 루트', n: 113, lab: true, have: true }, l2: 'ok',
+      res: ['ok', '✓ 200  api.lab.test ok'],
+      say: 'curl은 OS 묶음을 읽어요. 거기 실습 루트가 있어서 중간 → 루트가 이어졌어요.' },
+    java: { who: '자바 HttpClient', store: { label: '자바 cacerts · Temurin 117개', n: 117, lab: false, have: false }, l2: 'x',
+      res: ['bad', '× PKIX path building failed'],
+      say: '<code>(certificate_unknown) PKIX path building failed … unable to find valid certification path to requested target</code> — cacerts 117개 어디에도 실습 루트가 없어요.' },
+    javat: { who: '자바 + trust.p12', store: { label: 'out/trust.p12 · 1개', n: 0, lab: true, have: true }, l2: 'ok',
+      res: ['ok', '✓ OK 200 TLSv1.3'],
+      say: '<code>-Djavax.net.ssl.trustStore=out/trust.p12</code>로 실습 루트를 준 저장소를 쓰면 붙어요. <code>OK 200 TLSv1.3 api.lab.test ok</code>' },
+  },
+  /* 2장 — 노트 2절 */
+  read: {
+    sc: { who: 'openssl s_client', l1: 'ok', l2: 'ok', store: { label: '클라이언트의 저장소 (실습 루트)', have: true },
+      res: ['ok', '✓ Verify return code: 0 (ok)'],
+      say: '0번 리프의 <code>i:</code>가 1번 중간의 <code>s:</code>와 같고, 1번의 <code>i:</code>가 저장소의 루트와 같아요.' },
+    nomid: { who: 'openssl verify -CAfile root.pem', mid: null, l1: 'x', l2: 'na', store: { label: '-CAfile out/root.pem', have: true },
+      res: ['bad', '× error 20 at 0 depth'],
+      say: '<code>openssl verify -CAfile out/root.pem out/api.pem</code> — 중간을 주지 않으면 <code>error 20 at 0 depth lookup: unable to get local issuer certificate</code>예요.' },
+    untr: { who: 'openssl verify -untrusted int.pem', l1: 'ok', l2: 'ok', store: { label: '-CAfile out/root.pem', have: true }, midVia: '-untrusted (믿지는 않음)',
+      res: ['ok', '✓ out/api.pem: OK'],
+      say: '<code>-untrusted out/int.pem</code>으로 중간을 주면 통과해요. 검증에 쓸 중간일 뿐, 믿는 건 여전히 루트 하나예요.' },
+  },
+  /* 3장 — 런북 3 (curl · openssl · 자바) */
+  scenes: {
+    leaf: { port: 4431, mid: null, l1: 'x', l2: 'na', all: 'bad',
+      r: ['× (60) unable to get local issuer certificate (20)', '20', '× PKIX path building failed'],
+      say: '서버가 리프만 보냈어요. 리프의 <code>i:</code>(중간 CA)를 이을 칸이 없어요.' },
+    wrong: { port: 4430, host: 'wrong.lab.test', name: ['x', 'SAN: api.lab.test'], all: 'bad',
+      r: ["× no alternative certificate subject name matches target hostname 'wrong.lab.test'", '62 (hostname mismatch)', '× No subject alternative DNS name matching wrong.lab.test found.'],
+      say: '사슬은 정상이에요. 붙은 이름 <code>wrong.lab.test</code>가 SAN에 없어요.' },
+    ip: { port: 4430, host: '192.168.156.3', name: ['x', 'SAN: api.lab.test'], all: 'bad',
+      r: ["× … matches target ipv4 address '192.168.156.3'", '62', '× No subject alternative names matching IP address 192.168.156.3 found'],
+      say: '사슬은 정상인데 IP로 붙었어요. SAN에는 이름만 있어요.' },
+    cn: { port: 4435, leafS: 'api.lab.test', name: ['ok', 'SAN 없음 → CN을 씀'], all: 'ok',
+      r: ['✓ port 4435 cn-only', '0 (ok)', '✓ OK 200'],
+      say: '<b>셋 다 통과했어요.</b> SAN이 없으면 curl과 자바 모두 옛 규칙대로 <code>CN=api.lab.test</code>를 이름으로 썼어요.' },
+    exp: { port: 4432, date: ['x', '어제 만료'], all: 'bad',
+      r: ['× certificate has expired (10)', '10', '× (certificate_expired) … NotAfter: Sat Dec 26 …'],
+      say: '사슬 · 이름은 맞는데 리프가 어제 만료됐어요. 자바 맨 안쪽 원인은 <code>CertificateExpiredException</code>이에요.' },
+    fut: { port: 4433, date: ['x', '열흘 뒤부터 유효'], all: 'bad',
+      r: ['× certificate is not yet valid (9)', '9', '× (bad_certificate) … NotBefore: Wed Jan 06 …'],
+      say: '리프가 열흘 뒤부터 유효해요. 자바는 <code>certificate_expired</code>가 아니라 <code>bad_certificate</code> · <code>CertificateNotYetValidException</code>이에요.' },
+    self: { port: 4434, leafI: 'api.lab.test (자기 자신)', mid: false, l2: 'x', all: 'bad',
+      r: ['× self-signed certificate (18)', '18', '× PKIX path building failed'],
+      say: '스스로 서명한 리프 하나예요. 발급자 = 자기라 저장소의 어느 루트에도 닿지 않아요.' },
+    other: { port: 4436, leafI: 'Other Lab Root CA', mid: false, l2: 'x', all: 'bad',
+      r: ['× unable to get local issuer certificate (20)', '20', '× PKIX path building failed'],
+      say: '모르는 루트(<code>Other Lab Root CA</code>)가 서명했어요. 사슬은 한 줄이고 마지막 <code>i:</code>가 저장소에 없는 루트예요. leaf-only와 번호(20)까지 같아서 <code>i:</code>로 갈라요.' },
+  },
+  /* 4장 — 런북 3-1 · 3-2 */
+  aia: {
+    def: { who: '자바 (실습 루트를 믿음)', port: 4431, mid: null, l1: 'x', l2: 'na', res: ['bad', '× PKIX path building failed'],
+      say: '기본은 AIA를 쓰지 않아요. 빠진 중간은 빠진 채예요.' },
+    on: { who: '자바 + enableAIAcaIssuers', port: 4431, mid: null, midHol: '중간 — 받으러 갔다가 막힘', l1: 'x', l2: 'na', res: ['bad', '× PKIX path building failed'],
+      say: '<code>-Djava.security.debug=certpath</code>를 붙이면 <code>The caIssuer URI http://aia.lab.test:9000/int.der … is denied access</code>가 찍혀요. 허용 목록이 비어 있어서요.' },
+    allow: { who: '자바 + AIA + 허용 목록', port: 4431, l1: 'ok', l2: 'ok', midVia: 'AIA로 받아 옴', res: ['ok', '✓ OK 200 TLSv1.3'],
+      say: '<code>-Dcom.sun.security.allowedAIALocations=http://aia.lab.test:9000/int.der</code>까지 주자 <code>OK 200 TLSv1.3 port 4431 leaf-only</code>. 뒤쪽 서버 로그에 <code>GET /int.der</code>가 한 줄 찍혀요.' },
+    sni: { who: 'SNI 없이 (443)', port: 443, leafS: 'default.lab.test', name: ['x', '붙은 이름은 api'], res: ['bad', '× 이름 불일치'],
+      say: '<code>-noservername</code>으로 붙으면 <code>subject=CN=default.lab.test</code>, 기본 서버 블록의 인증서가 와요. <code>-servername api.lab.test</code>로 바꾸면 <code>CN=api.lab.test</code>가 와요.' },
+  },
+  /* 5장 — 런북 4 */
+  store: {
+    def: { store: { label: '기본 cacerts · 117개', n: 117, lab: false, have: false }, l2: 'x', res: ['bad', '× PKIX path building failed'],
+      t: [['✓', 'ok']],
+      say: '기본 cacerts에는 공인 루트 117개가 있고 실습 루트는 없어요. 실습 서버는 1장처럼 거절이에요.' },
+    p12: { store: { label: 'out/trust.p12 · 1개', n: 0, lab: true, have: true }, l2: 'ok', res: ['ok', '✓ OK 200 TLSv1.3'],
+      t: [['×', 'bad']],
+      say: '<code>keytool -list -keystore out/trust.p12</code>의 항목은 <b>1개</b>예요. 실습 서버엔 붙지만 117개는 사라졌어요.' },
+    copy: { store: { label: 'cacerts 사본 + 실습 루트 · 118개', n: 117, lab: true, have: true }, l2: 'ok', res: ['ok', '✓ OK 200 TLSv1.3'],
+      t: [['✓', 'ok']],
+      say: '<code>cp …/cacerts /tmp/cacerts-copy</code> 뒤 <code>keytool -importcert</code>로 실습 루트를 넣으면 <b>118개</b>. 공인 루트도 그대로 남아요.' },
+  },
+  /* 6장 — 런북 4-2 */
+  trustall: {
+    self: { port: 4434, leafI: 'api.lab.test (자기 자신)', mid: false, l2: 'off', date: ['off', ''], name: ['ok', ''], ok: true, curlk: '통과',
+      say: '사슬 검사를 비워 두니 자기 서명 인증서도 그냥 믿었어요.' },
+    other: { port: 4436, leafI: 'Other Lab Root CA', mid: false, l2: 'off', date: ['off', ''], name: ['ok', ''], ok: true, curlk: '통과',
+      say: '모르는 루트가 서명해도 통과예요. 중간자가 아무 인증서나 들고 와도 마찬가지예요.' },
+    exp: { port: 4432, l1: 'off', l2: 'off', date: ['off', '어제 만료'], name: ['ok', ''], ok: true, curlk: '통과',
+      say: '기간 검사도 trust-all 안에 있어서 만료된 인증서도 통과했어요.' },
+    wrong: { port: 4430, host: 'wrong.lab.test', l1: 'off', l2: 'off', date: ['off', ''], name: ['x', 'JDK가 따로 확인'], ok: false, curlk: '통과',
+      say: '<b>이것만 거절</b>이에요. <code>No subject alternative DNS name matching wrong.lab.test found.</code> curl <code>-k</code>는 이것도 통과시켰어요.' },
+    nohv: { port: 4430, host: 'wrong.lab.test', l1: 'off', l2: 'off', date: ['off', ''], name: ['off', 'disableHostnameVerification'], ok: true, curlk: '통과',
+      say: '<code>-Djdk.internal.httpclient.disableHostnameVerification</code>을 더하자 이름 불일치도 <code>OK 200</code>이 됐어요. 남은 검사가 없어요.' },
+  },
+  /* 7장 — 런북 5-1 · 5-2: [방향, 메시지, 모양] 모양 'cert' 사슬 · 'req' 요청 · 'ghost' 핸드셰이크 뒤 · 'miss' 빠짐 */
+  ladder: {
+    t12: { rounds: [[0, 4], [5, 9]], m: [
+      ['>', 'ClientHello'], ['<', 'ServerHello'], ['<', 'Certificate', 'cert'], ['<', 'ServerKeyExchange'], ['<', 'ServerHelloDone'],
+      ['>', 'ClientKeyExchange'], ['>', 'ChangeCipherSpec'], ['>', 'Finished'], ['<', 'NewSessionTicket'], ['<', 'Finished'],
+      ['>', '이제 요청', 'req']],
+      say: '서버가 <code>ServerHelloDone</code>까지 보내면 왕복 1, 클라이언트의 키 교환 뒤 서버의 <code>Finished</code>가 오면 왕복 2예요. 그다음에야 요청을 보내요.' },
+    t13: { rounds: [[0, 6]], m: [
+      ['>', 'ClientHello (+ key_share)'], ['<', 'ServerHello'], ['<', 'ChangeCipherSpec'], ['<', 'EncryptedExtensions'], ['<', 'Certificate', 'cert'],
+      ['<', 'CertificateVerify', 'cert'], ['<', 'Finished'], ['>', 'ChangeCipherSpec'], ['>', 'Finished + 바로 요청', 'req'],
+      ['<', 'NewSessionTicket ×2', 'ghost']],
+      say: '서버가 첫 답에 키 교환 · 인증서 · 서명 · <code>Finished</code>를 한꺼번에 보내요. 클라이언트는 <code>Finished</code>와 함께 바로 요청을 보내요. 티켓은 그 뒤에 와요.' },
+    r13: { rounds: [[0, 5]], m: [
+      ['>', 'ClientHello (+ 티켓 PSK)'], ['<', 'ServerHello'], ['<', 'ChangeCipherSpec'], ['<', 'EncryptedExtensions'], ['', 'Certificate · CertificateVerify 없음', 'miss'],
+      ['<', 'Finished'], ['>', 'ChangeCipherSpec'], ['>', 'Finished + 바로 요청', 'req'], ['<', 'NewSessionTicket', 'ghost']],
+      say: '<code>Reused, TLSv1.3</code>. 사슬을 싣는 두 메시지가 빠졌어요. 왕복은 그대로 1이에요.' },
+    r12: { rounds: [[0, 3]], m: [
+      ['>', 'ClientHello (+ 세션)'], ['<', 'ServerHello'], ['', 'Certificate · 키 교환 없음', 'miss'], ['<', 'Finished'],
+      ['>', 'ChangeCipherSpec'], ['>', 'Finished + 요청', 'req']],
+      say: '<code>Reused, TLSv1.2</code>. ServerHello · Finished만 남아 2왕복이 <b>1왕복</b>이 됐어요. 서버의 ChangeCipherSpec은 이 필터에 나타나지 않았어요.' },
+  },
+  /* 8장 — 노트 5-3 · 5-4 (맥 Corretto 21.0.10, 3회) */
+  resume: [
+    { label: '매번 다른 이름', sub: 'h0 · h1 · …', check: 2000, res: 0, p50: '4.03 ~ 4.28ms' },
+    { label: 'null', sub: '→ "127.0.0.1"', check: 0, res: 2000, p50: '2.55 ~ 2.64ms' },
+    { label: '"127.0.0.1"', sub: '', check: 0, res: 2000, p50: '2.43 ~ 2.52ms' },
+  ],
+  resumeN: 2000,
+  p50: [
+    { label: 'TLS 1.3', full: [4.03, 4.28], res: [2.43, 2.52] },
+    { label: 'TLS 1.2', full: [3.46, 3.60], res: [1.21, 1.37] },
+  ],
+  /* 9장 — 런북 6 */
+  proxy: {
+    plain: { up: 'http', code: '200', saw: ['backend saw: http /plain', 'Host: backend.lab.test:9000', 'X-Forwarded-Proto: (없음)'],
+      say: '손님은 <code>https</code>로 붙었는데 뒤쪽은 <code>http</code>로 받았어요. 원래 scheme을 알려 줄 헤더도 없어요.' },
+    xfp: { up: 'http', code: '200', saw: ['backend saw: http /plain-xfp', 'Host: backend.lab.test:9000', 'X-Forwarded-Proto: https'],
+      say: 'nginx가 <code>X-Forwarded-Proto: https</code>를 붙여 주면 뒤쪽이 원래 scheme을 알아요.' },
+    re: { up: 'https', code: '200', chain: 'off', saw: ['backend saw: https /reencrypt', 'Host: backend.lab.test:9443'],
+      say: '<code>proxy_pass https://…</code>만 적었더니 자체 서명인데도 <b>200</b>이에요. nginx가 뒤쪽 사슬을 검사하지 않았어요.' },
+    rev: { up: 'https', code: '502', chain: 'x', saw: ['upstream SSL certificate verify error:', '(18:self-signed certificate)', 'while SSL handshaking to upstream'],
+      say: '<code>proxy_ssl_verify on</code> · 실습 루트 · <code>proxy_ssl_name</code> · <code>proxy_ssl_server_name on</code>을 더하자 <b>502 Bad Gateway</b>. nginx 오류 로그에 18(자체 서명)이 남아요.' },
+  },
+  /* 10장 — 런북 7 */
+  mtls: {
+    none: { who: 'curl (인증서 없이)', leaf: null, res: ['bad', '핸드셰이크는 끝남 → HTTP 400'],
+      say: '<code>400 &lt;title&gt;400 No required SSL certificate was sent&lt;/title&gt;</code>' },
+    java: { who: '자바 Fetch (인증서 없이)', leaf: null, res: ['bad', '핸드셰이크는 끝남 → HTTP 400'],
+      say: '<code>OK 400 TLSv1.3</code> + 같은 HTML. 예외가 아니라 정상 응답으로 400을 받았어요.' },
+    other: { who: 'curl --cert otherca.pem', leafI: 'Other Lab Root CA', mid: false, l2: 'x', res: ['bad', '핸드셰이크는 끝남 → HTTP 400'],
+      say: '<code>400 &lt;title&gt;400 The SSL certificate error&lt;/title&gt;</code> — 모르는 CA가 서명한 인증서라 nginx의 저장소에 닿지 않아요.' },
+    ok: { who: 'curl --cert client-chain.pem', l1: 'ok', l2: 'ok', res: ['ok', '✓ port 4437 mtls ok: CN=lab-client'],
+      say: '리프 + 중간을 내자 이어졌어요. <code>port 4437 mtls ok: CN=lab-client</code>' },
+  },
+};
+
+const $ = (id) => document.getElementById(id);
+$('envNote').textContent = M.env;
+$('envFull').textContent = M.envFull;
+
+/* ── SVG 도우미 ── */
+const VW = 320;
+const f1 = (v) => (+v).toFixed(1);
+const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const T = (x, y, s, cls = '', a = '') => `<text x="${f1(x)}" y="${f1(y)}"${a ? ` text-anchor="${a}"` : ''}${cls ? ` class="${cls}"` : ''}>${s}</text>`;
+const R = (x, y, w, h, cls, rx = 4) => `<rect x="${f1(x)}" y="${f1(y)}" width="${f1(Math.max(0, w))}" height="${f1(h)}" rx="${rx}" class="${cls}"/>`;
+const L = (x1, y1, x2, y2, cls) => `<line x1="${f1(x1)}" y1="${f1(y1)}" x2="${f1(x2)}" y2="${f1(y2)}" class="${cls}"/>`;
+const P = (d, cls) => `<path d="${d}" class="${cls}"/>`;
+const svg = (h, body, label) => `<svg class="tl-svg" viewBox="0 0 ${VW} ${Math.ceil(h)}" role="img" aria-label="${esc(label)}">${body}</svg>`;
+const tw = (s) => [...String(s)].reduce((a, ch) => a + (/[가-힣]/.test(ch) ? 12 : /[A-Z0-9]/.test(ch) ? 7.4 : 6.4), 0);
+const xm = (x, y, r = 5) => P(`M${f1(x - r)},${f1(y - r)} L${f1(x + r)},${f1(y + r)} M${f1(x + r)},${f1(y - r)} L${f1(x - r)},${f1(y + r)}`, 'tl-xm');
+const head = (x, y, dir, cls) => P(`M${f1(x)},${f1(y)} l${-7 * dir},-4.5 l0,9 z`, cls);
+const MARK = { ok: ['✓', 'tl-oktx'], x: ['×', 'tl-badtx'], off: ['건너뜀', 'tl-m'], na: ['–', 'tl-m'] };
+
+/* 인증서 칸 — kind 'c1' 서버(또는 보내는 쪽)가 보낸 것 · 'c2' 저장소의 루트 · 'hol' 빠진 자리 */
+const CX = 40, CW = 272, GX = 18;
+function card(y, kind, title, sTxt, lines) {
+  const h = 26 + lines.length * 17;
+  let s = R(CX, y, CW, h, 'tl-card ' + kind, 6);
+  const tc = kind === 'c1' ? 'tl-c1tx' : kind === 'c2' ? 'tl-c2tx' : 'tl-b tl-m';
+  s += T(CX + 10, y + 18, esc(title), tc);
+  if (sTxt) s += T(CX + 50, y + 18, esc(sTxt), 'tl-mono' + (kind === 'hol' ? ' tl-m' : ''));
+  lines.forEach((ln, i) => {
+    const yy = y + 35 + i * 17;
+    if (typeof ln === 'string') { s += T(CX + 50, yy, esc(ln), 'tl-mono tl-m'); return; }
+    const [k, st, d] = ln;   // 검사 줄: 이름 · 기간
+    const [m, mc] = MARK[st];
+    s += T(CX + 10, yy, k, 'tl-b tl-m') + T(CX + 50, yy, m, mc);
+    if (d) s += T(CX + 50 + tw(m) + 8, yy, esc(d), 'tl-m');
+  });
+  return { s, h };
+}
+/* 칸 사이 연결 — 왼쪽 홈(x = GX)의 세로선과 가운데 표시 */
+function joint(yA, yB, st, note, markY) {
+  if (!st || st === 'na') return '';
+  let s = L(GX, yA, CX, yA, 'tl-ln mut') + L(GX, yB, CX, yB, 'tl-ln mut');
+  const mid = markY != null ? markY : (yA + yB) / 2;
+  if (st === 'ok') s += L(GX, yA, GX, yB, 'tl-ln ok') + `<circle cx="${GX}" cy="${f1(mid)}" r="9" class="tl-dot"/>` + T(GX, mid + 4.5, '✓', 'tl-oktx', 'middle');
+  else if (st === 'x') s += L(GX, yA, GX, yB, 'tl-ln q') + `<circle cx="${GX}" cy="${f1(mid)}" r="9" class="tl-dot"/>` + xm(GX, mid, 5);
+  else if (st === 'off') s += L(GX, yA, GX, yB, 'tl-ln dash');
+  if (note) s += T(CX + 6, mid + 4, esc(note), 'tl-m');
+  return s;
+}
+/* 무대 — 보낸 사슬(리프 · 중간) → 저장소(루트) */
+function chain(o) {
+  let s = '', y = 0;
+  if (o.who) { s += T(0, 14, esc(o.who), 'tl-b'); if (o.host) s += T(VW, 14, '→ ' + esc(o.host), 'tl-mono tl-m', 'end'); y = 24; }
+  s += T(0, y + 12, esc(o.sent || '서버(nginx)가 보낸 사슬'), 'tl-m'); y += 22;
+  const host = o.hostName || 'api.lab.test';
+  const nodes = [];
+  /* 리프 */
+  let c;
+  if (o.leaf === null) c = card(y, 'hol', '리프', '— 보내지 않음', ['인증서를 내지 않았어요']);
+  else {
+    const L0 = o.leaf || {};
+    const lines = ['i: ' + (L0.i || 'TLS Lab Intermediate CA')];
+    if (L0.name) lines.push(['이름', L0.name[0], L0.name[1]]);
+    if (L0.date) lines.push(['기간', L0.date[0], L0.date[1]]);
+    c = card(y, 'c1', '리프', 's: ' + (L0.s || host), lines);
+  }
+  s += c.s; nodes.push([y, y + c.h]); y += c.h;
+  /* 중간 */
+  if (o.mid !== false && o.leaf !== null) {
+    y += 26;
+    c = o.mid === null ? card(y, 'hol', '중간', '— ' + (o.midHol || '보내지 않음').replace(/^중간 — /, ''), ['리프의 i:를 이을 칸이 없어요'])
+      : card(y, 'c1', '중간', 's: TLS Lab Intermediate CA', ['i: TLS Lab Root CA'].concat(o.midVia ? [o.midVia] : []));
+    s += joint(nodes[0][1] - 14, y + 14, o.l1 || 'ok');
+    s += c.s; nodes.push([y, y + c.h]); y += c.h;
+  }
+  /* 저장소 */
+  y += 26;
+  const st = o.store || {};
+  const top = y;
+  let inner = top + 22;
+  let body = T(CX, top + 16, esc(st.label || '클라이언트의 신뢰 저장소'), 'tl-b tl-m');
+  if (st.n != null) {
+    const per = 34, n = st.n + (st.lab ? 1 : 0);
+    for (let i = 0; i < n; i++) {
+      const cx = CX + (i % per) * 8, cy = inner + Math.floor(i / per) * 8;
+      body += R(cx, cy, 6, 6, i === n - 1 && st.lab ? 'f-c2' : 'tl-cell', 1);
+    }
+    inner += Math.ceil(n / per) * 8 + 6;
+  }
+  const rc = st.have ? card(inner, 'c2', '루트', 's: ' + (st.root || 'TLS Lab Root CA'), ['i: 자기 자신 (스스로 서명)'])
+    : card(inner, 'hol', '루트', st.root ? st.root + ' — 없음' : '실습 루트 — 없음', ['이 저장소에 없어요']);
+  body += rc.s;
+  const bottom = inner + rc.h + 8;
+  s += R(0, top, VW, bottom - top, 'tl-store', 6) + body;
+  const last = nodes[nodes.length - 1];
+  const lastHol = (o.mid === null && o.leaf !== null) || o.leaf === null;
+  if (!lastHol) s += joint(last[1] - 14, inner + 14, o.l2 || 'ok', '', (last[1] + top) / 2);
+  y = bottom;
+  /* 결과 · 덧줄 */
+  if (o.res) { y += 24; s += T(0, y, esc(o.res[1]), 'tl-code tl-' + (o.res[0] === 'ok' ? 'ok' : 'bad') + 'tx'); }
+  (o.extra || []).forEach(([lab, m, cls, note]) => {
+    y += 22; s += T(0, y, esc(lab), 'tl-b') + T(VW, y, esc(m + (note ? ' ' + note : '')), cls, 'end');
+  });
+  return { s, h: y + 6 };
+}
+const draw = (el, r, label) => { $(el).innerHTML = svg(r.h, r.s, label); };
+function ask(n, answer, html) {
+  const q = Kit.predict('#p' + n, { answer, note: '#p' + n + 'n', picked: '좋아요. 결과를 열어 볼게요.' });
+  $('b' + n).addEventListener('click', () => q.reveal('#r' + n, html));
+}
+const segView = (sel, fn) => { const s = Kit.seg(sel, { onChange: fn }); fn(s.value); return s; };
+
+/* ── 무대 · 기호 ── */
+draw('mapSvg', chain({ who: '클라이언트 (curl)', host: 'api.lab.test', leaf: { name: ['ok', 'SAN: api.lab.test'], date: ['ok', '12-27 ~ 01-26'] },
+  store: { label: 'OS 신뢰 저장소 · 공인 113 + 실습 루트', n: 113, lab: true, have: true }, res: ['ok', '✓ 믿어요 — 요청을 보내요'] }), '서버가 보낸 리프와 중간, 클라이언트 신뢰 저장소의 루트를 잇는 사슬 그림 — 평소');
+(function key() {
+  const rows = [
+    ['c1', '파란 테두리 칸 — 보낸 인증서', '리프 · 중간. 서버(10장은 클라이언트)가 보내요'],
+    ['c2', '자홍 테두리 칸 — 믿는 루트', '받는 쪽 신뢰 저장소 안에 원래 있어요'],
+    ['hol', '점선 빈 칸 — 빠진 자리', '보내지 않음 · 저장소에 없음'],
+    ['ok', '✓ 연결 — 사슬이 이어짐', '아래 칸의 i:가 위 칸의 s:와 같아요'],
+    ['x', '× — 이어지지 않음 · 검사 실패', '그 칸에서 끊겼어요'],
+    ['off', '점선 연결 — 검사를 건너뜀', 'trust-all · 검사를 끈 프록시'],
+    ['cell', '회색 작은 칸 — 저장소의 다른 루트', '칸 하나 = 루트 하나'],
+  ];
+  let s = '';
+  rows.forEach(([k, a, b], i) => {
+    const y = i * 40 + 4, cy = y + 12;
+    if (k === 'c1' || k === 'c2' || k === 'hol') s += R(4, cy - 10, 30, 20, 'tl-card ' + k, 4);
+    if (k === 'ok') s += L(19, cy - 14, 19, cy + 14, 'tl-ln ok') + `<circle cx="19" cy="${cy}" r="9" class="tl-dot"/>` + T(19, cy + 4.5, '✓', 'tl-oktx', 'middle');
+    if (k === 'x') s += L(19, cy - 14, 19, cy + 14, 'tl-ln q') + `<circle cx="19" cy="${cy}" r="9" class="tl-dot"/>` + xm(19, cy, 5);
+    if (k === 'off') s += L(19, cy - 14, 19, cy + 14, 'tl-ln dash');
+    if (k === 'cell') for (let j = 0; j < 4; j++) s += R(4 + j * 8, cy - 3, 6, 6, j === 3 ? 'f-c2' : 'tl-cell', 1);
+    s += T(46, y + 12, esc(a), 'tl-b') + T(46, y + 28, esc(b), 'tl-m');
+  });
+  $('keySvg').innerHTML = svg(rows.length * 40 + 4, s, '그림 기호 설명');
+})();
+
+/* ── 1장 ── */
+ask(1, 'curl', '서버는 하나인데 curl은 <code>api.lab.test ok</code>, 자바는 <code>PKIX path building failed</code>였어요. 실습 루트가 OS 저장소에만 있고 자바 cacerts에는 없어서예요.');
+segView('#s1', (v) => {
+  const d = M.two[v];
+  draw('v1', chain({ who: d.who, host: 'api.lab.test', store: d.store, l2: d.l2, res: d.res }), '1장 클라이언트별 사슬 그림');
+  $('v1n').innerHTML = d.say;
+});
+
+/* ── 2장 ── */
+segView('#s2', (v) => {
+  const d = M.read[v];
+  draw('v2', chain({ who: d.who, sent: v === 'sc' ? '서버(nginx)가 보낸 사슬' : '검사에 준 인증서', leaf: { name: ['ok', 'SAN: api.lab.test'], date: ['ok', '12-27 ~ 01-26'] },
+    mid: d.mid, midVia: d.midVia, l1: d.l1, l2: d.l2, store: d.store, res: d.res }), '2장 사슬 읽기 그림');
+  $('v2n').innerHTML = d.say;
+});
+
+/* ── 3장 ── */
+ask(3, 'cn', 'SAN이 없는 cn-only를 curl · openssl · 자바가 모두 통과시켰어요. 나머지 일곱은 셋 다 거절했어요.');
+segView('#s3', (v) => {
+  const d = M.scenes[v];
+  const leaf = { s: d.leafS, i: d.leafI, name: d.name || ['ok', 'SAN: api.lab.test'], date: d.date || ['ok', ''] };
+  if (v === 'cn') leaf.s = 'api.lab.test (CN만)';
+  const SCN = { leaf: 'leaf-only', wrong: 'wrong-name', ip: 'ip', cn: 'cn-only', exp: 'expired', fut: 'future', self: 'self-signed', other: 'other-ca' };
+  draw('v3', chain({ who: SCN[v], host: (d.host || 'api.lab.test') + ':' + d.port, hostName: 'api.lab.test', leaf, mid: d.mid, l1: d.l1, l2: d.l2,
+    store: { label: '클라이언트의 저장소 (실습 루트 있음)', have: true },
+    res: [d.all, d.all === 'ok' ? '✓ 셋 다 통과' : '× 셋 다 거절'] }), '3장 거절 장면 사슬 그림');
+  $('v3n').innerHTML = d.say + '<br><b>curl</b> <code>' + esc(d.r[0]) + '</code><br><b>openssl</b> <code>' + esc(d.r[1]) + '</code><br><b>자바</b> <code>' + esc(d.r[2]) + '</code>';
+});
+
+/* ── 4장 ── */
+segView('#s4', (v) => {
+  const d = M.aia[v];
+  draw('v4', chain({ who: d.who, host: 'api.lab.test:' + d.port, leaf: { s: d.leafS, name: d.name || ['ok', ''] }, mid: d.mid, midHol: d.midHol, midVia: d.midVia,
+    l1: d.l1, l2: d.l2, store: { label: '클라이언트의 저장소 (실습 루트 있음)', have: true }, res: d.res }), '4장 빠진 중간과 SNI 사슬 그림');
+  $('v4n').innerHTML = d.say;
+});
+
+/* ── 5장 ── */
+ask(5, 'swap', '<code>-Djavax.net.ssl.trustStore</code>는 그 파일만 써요. 기본 cacerts의 117개에 더하는 게 아니라 1개로 바꿔 끼워요.');
+segView('#s5', (v) => {
+  const d = M.store[v];
+  draw('v5', chain({ who: '자바 HttpClient', host: 'api.lab.test', store: d.store, l2: d.l2, res: d.res,
+    extra: [['공인 CA 외부 API', d.t[0][0], 'tl-m', '(재지 않음)']] }), '5장 신뢰 저장소 바꿔 끼우기 그림');
+  $('v5n').innerHTML = d.say;
+});
+
+/* ── 6장 ── */
+ask(6, '3', '자체 서명 · 모르는 CA · 만료는 통과, 이름 불일치만 거절이었어요. JDK가 그냥 <code>X509TrustManager</code>를 감싸 이름 확인을 따로 하거든요. curl <code>-k</code>는 넷 다 통과였어요.');
+segView('#s6', (v) => {
+  const d = M.trustall[v];
+  draw('v6', chain({ who: '자바 trust-all', host: (d.host || 'api.lab.test') + ':' + d.port, hostName: 'api.lab.test',
+    leaf: { i: d.leafI, name: d.name, date: d.date }, mid: d.mid, l1: d.l1, l2: d.l2,
+    store: { label: '저장소 — trust-all은 보지 않아요', have: true },
+    res: d.ok ? ['bad', '통과 — 상대를 확인하지 않았어요'] : ['bad', '× 거절 — 이름 확인만 남았어요'],
+    extra: [['curl -k', d.curlk, 'tl-m', '']] }), '6장 trust-all 사슬 그림');
+  $('v6n').innerHTML = d.say;
+});
+
+/* ── 7장: 사다리 ── */
+ask(7, '21', 'TLS 1.2는 2왕복, 1.3은 1왕복이에요. 1.3은 ClientHello에 키 공유를 미리 실어 보내서 서버가 한 번에 답해요.');
+function ladder(d) {
+  const XC = 74, XS = 312, RH = 24, top = 30;
+  let s = T(XC, 14, '클라이언트', 'tl-b', 'middle') + T(XS - 4, 14, 'nginx', 'tl-b', 'end');
+  const yEnd = top + d.m.length * RH + 6;
+  s += L(XC, 20, XC, yEnd, 'tl-rule') + L(XS, 20, XS, yEnd, 'tl-rule');
+  d.m.forEach(([dir, txt, k], i) => {
+    const y = top + i * RH, ly = y + 17, mx = (XC + XS) / 2;
+    const tcls = k === 'cert' ? 'tl-c1tx' : k === 'req' ? 'tl-b' : k === 'miss' ? 'tl-m' : '';
+    let g = '';
+    if (k === 'miss') {
+      g += R(XC + 8, y + 2, XS - XC - 16, RH - 4, 'tl-card hol', 4) + T(mx, y + 16, esc(txt), 'tl-m', 'middle');
+    } else {
+      const from = dir === '>' ? XC : XS, to = dir === '>' ? XS : XC, sgn = dir === '>' ? 1 : -1;
+      const lc = k === 'cert' ? 'tl-ln c1' : k === 'req' ? 'tl-ln ok' : 'tl-ln mut';
+      g += L(from, ly, to - sgn * 6, ly, lc) + head(to, ly, sgn, k === 'cert' ? 'f-c1' : k === 'req' ? 'f-ok' : 'f-muted');
+      g += T(mx, y + 11, esc(txt), tcls, 'middle');
+    }
+    s += k === 'ghost' ? `<g class="tl-ghost">${g}</g>` : g;
+  });
+  d.rounds.forEach(([a, b], i) => {
+    const y1 = top + a * RH + 4, y2 = top + b * RH + RH - 2;
+    s += P(`M8,${f1(y1)} h-4 V${f1(y2)} h4`, 'tl-ln mut');
+    s += T(10, (y1 + y2) / 2 + 4, '왕복 ' + (i + 1), 'tl-b');
+  });
+  return { s, h: yEnd + 4 };
+}
+segView('#s7', (v) => {
+  const d = M.ladder[v];
+  draw('v7', ladder(d), 'TLS 핸드셰이크 메시지 사다리');
+  $('v7n').innerHTML = d.say;
+});
+
+/* ── 8장: 재개 ── */
+ask(8, '2000', 'host가 <code>null</code>이어도 2,000번 모두 재개했어요. JDK가 붙은 주소 문자열 "127.0.0.1"을 대신 넣어, 세션 캐시 열쇠가 "127.0.0.1" 줄과 같아졌거든요.');
+(function resume() {
+  let s = '', y = 0;
+  const BX = 116, BW = VW - BX;
+  M.resume.forEach((r) => {
+    s += T(0, y + 14, esc(r.label), 'tl-b');
+    if (r.sub) s += T(0, y + 30, esc(r.sub), 'tl-m');
+    /* 작은 사슬 두 칸: 꽉 = 받아서 검사, 점선 = 건너뜀 */
+    for (let j = 0; j < 2; j++) s += R(BX + j * 26, y + 4, 22, 14, r.check ? 'f-c1' : 'tl-card hol', 3);
+    s += T(BX + 58, y + 15, r.check ? '사슬 검사 ' + Kit.num(r.check) : '사슬 검사 0', r.check ? 'tl-c1tx' : 'tl-m');
+    s += R(BX, y + 24, BW, 10, 'tl-track', 3);
+    if (r.res) s += R(BX, y + 24, BW * r.res / M.resumeN, 10, 'f-ok', 3);
+    s += T(BX, y + 50, '재개 ' + Kit.num(r.res) + ' / ' + Kit.num(M.resumeN), r.res ? 'tl-oktx' : 'tl-m');
+    s += T(0, y + 50, 'p50 ' + r.p50, 'tl-m');
+    y += 62;
+    s += L(0, y - 6, VW, y - 6, 'tl-rule');
+  });
+  draw('v8', { s, h: y }, 'host별 사슬 검사 횟수와 재개 횟수');
+})();
+(function p50() {
+  const X0 = 64, X1 = VW - 8, MX = 5, X = (v) => X0 + (v / MX) * (X1 - X0);
+  let s = '', y = 0;
+  M.p50.forEach((r) => {
+    s += T(0, y + 30, r.label, 'tl-b');
+    s += R(X0, y + 22, X1 - X0, 12, 'tl-track', 3);
+    const band = (rg, cls) => R(X(rg[0]), y + 20, Math.max(4, X(rg[1]) - X(rg[0])), 16, cls, 2);
+    s += band(r.full, 'f-c1') + band(r.res, 'f-ok');
+    s += T(X(r.full[1]), y + 14, '전체 ' + r.full[0].toFixed(2) + ' ~ ' + r.full[1].toFixed(2), 'tl-c1tx', 'end');
+    s += T(Math.max(X0, X(r.res[0])), y + 52, '재개 ' + r.res[0].toFixed(2) + ' ~ ' + r.res[1].toFixed(2), 'tl-oktx');
+    y += 66;
+  });
+  [0, 1, 2, 3, 4, 5].forEach((t) => { s += T(X(t), y + 6, t + 'ms', 'tl-m', t === 0 ? 'start' : t === 5 ? 'end' : 'middle'); });
+  draw('v8b', { s, h: y + 12 }, 'TLS 1.3과 1.2의 전체 · 재개 p50 범위');
+})();
+
+/* ── 9장: 프록시 ── */
+ask(9, '200', '<code>proxy_pass https://…</code>만 적으면 nginx는 뒤쪽 인증서를 검사하지 않아요(<code>proxy_ssl_verify</code> 기본 off). 자체 서명인데도 200이었어요.');
+function pipeBox(x, w, name, sub) {
+  return R(x, 0, w, 44, 'tl-box', 6) + T(x + w / 2, 18, esc(name), 'tl-b', 'middle') + T(x + w / 2, 34, esc(sub), 'tl-m', 'middle');
+}
+function proxyFig(d) {
+  let s = pipeBox(0, 56, '손님', 'curl') + pipeBox(112, 76, 'nginx', '4438') + pipeBox(244, 76, '뒤쪽', d.up === 'https' ? '9443' : '9000');
+  s += L(56, 22, 106, 22, 'tl-ln c1') + head(112, 22, 1, 'f-c1') + T(84, 15, 'https', 'tl-c1tx', 'middle');
+  if (d.code === '502') s += L(188, 22, 228, 22, 'tl-ln c1') + xm(236, 22, 5);
+  else s += L(188, 22, 238, 22, 'tl-ln c1') + head(244, 22, 1, 'f-c1');
+  s += T(216, 15, d.up, d.up === 'https' ? 'tl-c1tx' : 'tl-b', 'middle');
+  s += T(28, 66, d.code, 'tl-code tl-' + (d.code === '200' ? 'ok' : 'bad') + 'tx', 'middle');
+  let y = 94;
+  d.saw.forEach((ln) => { s += T(0, y, esc(ln), 'tl-mono tl-m'); y += 17; });
+  if (d.chain) {
+    y += 8;
+    s += L(0, y, VW, y, 'tl-rule');
+    const c = chain({ who: 'nginx가 클라이언트 자리', sent: '뒤쪽이 보낸 인증서', leaf: { s: 'backend.lab.test', i: 'backend.lab.test (자기 자신)' }, mid: false,
+      l2: d.chain, store: d.chain === 'off' ? { label: 'nginx — 검사 안 함 (기본 off)', have: false, root: '믿을 루트 설정' } : { label: 'proxy_ssl_trusted_certificate', have: true } });
+    s += `<g transform="translate(0 ${y + 10})">${c.s}</g>`;
+    y += 10 + c.h;
+  }
+  return { s, h: y + 4 };
+}
+segView('#s9', (v) => {
+  const d = M.proxy[v];
+  draw('v9', proxyFig(d), '손님, nginx, 뒤쪽 서버와 뒤쪽 인증서 사슬 그림');
+  $('v9n').innerHTML = d.say;
+});
+
+/* ── 10장: mTLS ── */
+ask(10, 'http', 'nginx는 핸드셰이크를 끝까지 하고 HTTP 400으로 답했어요. 본문 제목은 <code>400 No required SSL certificate was sent</code>예요.');
+segView('#s10', (v) => {
+  const d = M.mtls[v];
+  const leaf = d.leaf === null ? null : { s: v === 'ok' ? 'lab-client' : 'api.lab.test', i: d.leafI };
+  draw('v10', chain({ who: d.who, host: 'nginx :4437', sent: '클라이언트가 보낸 사슬', leaf, mid: d.mid, l1: d.l1, l2: d.l2,
+    store: { label: 'nginx의 신뢰 저장소 (ssl_client_certificate)', have: true }, res: d.res }), 'mTLS에서 클라이언트가 보낸 사슬과 nginx 저장소 그림');
+  $('v10n').innerHTML = d.say;
+});
+
+/* ── 표 ── */
+const table = (h, rows) => '<table><thead><tr>' + h.map((x) => '<th>' + x + '</th>').join('') +
+  '</tr></thead><tbody>' + rows.map((r) => '<tr>' + r.map((c) => '<td>' + c + '</td>').join('') + '</tr>').join('') + '</tbody></table>';
+$('rawTables').innerHTML =
+  '<p class="small">거절 장면 (런북 3, openssl 번호 · 자바 핵심)</p>' +
+  table(['장면', 'openssl', '자바'], [
+    ['leaf-only', '20', 'PKIX path building failed'],
+    ['wrong-name', '62', 'No subject alternative DNS name …'],
+    ['ip', '62', 'No subject alternative names matching IP …'],
+    ['cn-only', '<b class="ok">0 (ok)</b>', '<b class="ok">OK 200</b>'],
+    ['expired', '10', 'certificate_expired'],
+    ['future', '9', 'bad_certificate'],
+    ['self-signed', '18', 'PKIX path building failed'],
+    ['other-ca', '20', 'PKIX path building failed'],
+  ]) +
+  '<p class="small">모두 믿기 (런북 4-2)</p>' +
+  table(['대상', 'curl -k', '자바 trust-all'], [
+    ['자체 서명', '통과', '통과'], ['모르는 CA', '통과', '통과'], ['만료', '통과', '통과'],
+    ['이름 불일치', '통과', '<b class="bad">거절</b>'],
+  ]) +
+  '<p class="small">자바 재개, TLS 1.3 2,000번 (노트 5-3, 맥 3회)</p>' +
+  table(['host', '인증서 검사', '재개', 'p50'], [
+    ['매번 다른 이름', '2,000', '0', '4.03 ~ 4.28ms'],
+    ['null', '0', '<b class="ok">2,000</b>', '2.55 ~ 2.64ms'],
+    ['"127.0.0.1"', '0', '<b class="ok">2,000</b>', '2.43 ~ 2.52ms'],
+  ]) +
+  '<p class="small">프록시 · mTLS (런북 6 · 7)</p>' +
+  table(['장면', '결과'], [
+    ['/reencrypt (검사 off)', '<b class="ok">200</b>'],
+    ['/reencrypt-verify', '<b class="bad">502</b> (18:self-signed)'],
+    ['mTLS, 인증서 없이', '<b class="bad">400</b> No required SSL certificate was sent'],
+    ['mTLS, 모르는 CA', '<b class="bad">400</b> The SSL certificate error'],
+    ['mTLS, client-chain', '<b class="ok">mtls ok: CN=lab-client</b>'],
+  ]);
+</script>
+</body>
+</html>
