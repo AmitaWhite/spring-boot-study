@@ -30,7 +30,7 @@
 ./gradlew -q compileJava
 ```
 
-명령 블록에서 `#` 뒤는 설명이다. zsh는 기본 설정에서 줄 끝의 `#`을 명령의 일부로 읽으므로([zsh 옵션 `INTERACTIVE_COMMENTS`](https://zsh.sourceforge.io/Doc/Release/Options.html#index-INTERACTIVE_005fCOMMENTS)), 그대로 붙여 넣으려면 먼저 `setopt interactivecomments`를 한 번 친다(fish · bash · oh-my-zsh는 그대로 된다).
+명령 블록에서 `#` 뒤는 설명이다. zsh는 기본 설정에서 줄 끝의 `#`을 명령의 일부로 읽으므로([zsh 옵션 `INTERACTIVE_COMMENTS`](https://zsh.sourceforge.io/Doc/Release/Options.html#index-INTERACTIVE_005fCOMMENTS)), 그대로 붙여 넣으려면 먼저 `setopt interactivecomments`를 한 번 친다(fish · bash · oh-my-zsh는 그대로 된다. bash는 대화형 셸에서 기본으로 켜져 있다 — [man 1 bash](https://man7.org/linux/man-pages/man1/bash.1.html)의 `interactive_comments`).
 
 컨테이너 명령에 나오는 옵션은 이런 뜻이다([Docker `run` 문서의 `--ulimit`](https://docs.docker.com/reference/cli/docker/container/run/#ulimit) · [Docker tmpfs 문서](https://docs.docker.com/engine/storage/tmpfs/) · soft · hard는 [man 2 getrlimit](https://man7.org/linux/man-pages/man2/getrlimit.2.html)).
 
@@ -79,7 +79,7 @@ try (var f = new RandomAccessFile(sparse.toFile(), "rw")) {
 ```
 
 - **1바이트 파일도 4KB를 차지한다.** 디스크는 바이트가 아니라 **블록**(여기서는 4KB) 단위로 나눠 준다([stat(3type)](https://man7.org/linux/man-pages/man3/stat.3type.html)의 `st_blocks`). 작은 파일 수십만 개가 생각보다 큰 공간을 먹는 이유다.
-- **길이 100MB인데 0KB.** `setLength`로 길이만 늘린 파일은 쓴 적 없는 곳에 블록을 주지 않는다. 읽으면 0이 나올 뿐이다([man 2 lseek](https://man7.org/linux/man-pages/man2/lseek.2.html)의 hole). 이런 파일을 **희소 파일**(sparse file)이라 한다. 반대로 `full.bin`은 0을 **실제로 써서** 블록을 다 받았다.
+- **길이 100MB인데 0KB.** `setLength`로 길이만 늘린 파일은 쓴 적 없는 곳에 블록을 주지 않는다. 읽으면 0이 나올 뿐이다([man 2 ftruncate](https://man7.org/linux/man-pages/man2/ftruncate.2.html): 늘어난 부분은 0으로 읽힌다). 이런 파일을 **희소 파일**(sparse file)이라 한다. 반대로 `full.bin`은 0을 **실제로 써서** 블록을 다 받았다.
 - 그래서 "폴더 크기"를 `ls`로 더하면 틀린다. 어디가 공간을 먹는지는 `du`로 본다.
 
 ```bash
