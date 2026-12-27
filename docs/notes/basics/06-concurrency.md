@@ -255,7 +255,7 @@ void increment() {
 
 **② JVM 하나만 막는다.** `synchronized`는 그 JVM 안의 스레드끼리만 막는다. 서버를 2대로 늘리면 각 서버가 자기 열쇠를 갖고 있으니 소용없다. 여러 서버 사이는 **DB 락이나 Redis 같은 분산 락**이 필요하다([Redis 문서 "Distributed Locks with Redis"](https://redis.io/docs/latest/develop/clients/patterns/distributed-locks/)).
 
-**③ 트랜잭션보다 안쪽에 두면 틀린다.** `@Transactional` 메서드에 `synchronized`를 붙이면, 락이 풀린 **다음에** 커밋이 일어난다(커밋은 메서드를 감싼 프록시가 한다, [Spring Framework 6.2 레퍼런스 "Understanding the Spring Framework's Declarative Transaction Implementation"](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/data-access/transaction/declarative/tx-decl-explained.adoc)). 그 틈에 다음 스레드가 들어와 아직 커밋 안 된(옛) 값을 읽는다. 트랜잭션 노트 재고 실험 ②가 이 함정이다(재고 50개인데 98개 판매).
+**③ 트랜잭션보다 안쪽에 두면 틀린다.** `@Transactional` 메서드에 `synchronized`를 붙이면, 락이 풀린 **다음에** 커밋이 일어난다(커밋은 메서드를 감싼 프록시가 한다, [Spring Framework 6.2 레퍼런스 "Understanding the Spring Framework's Declarative Transaction Implementation" (v6.2.19 원본)](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/data-access/transaction/declarative/tx-decl-explained.adoc)). 그 틈에 다음 스레드가 들어와 아직 커밋 안 된(옛) 값을 읽는다. 트랜잭션 노트 재고 실험 ②가 이 함정이다(재고 50개인데 98개 판매).
 
 ---
 
@@ -281,7 +281,7 @@ while (true) {
 }
 ```
 
-잠그지 않으니 줄 서서 잘 일이 없다. 실측 70ms — 락(206ms)보다 3배 빠르다(다시 9번 돌리면 83 ~ 88ms, 락의 약 2 ~ 3분의 1). 대신 `compareAndSet` · `updateAndGet`처럼 비교하고 쓰기를 반복하는 코드는 **경합이 심하면 재시도가 늘어난다.** `incrementAndGet()`의 위 반복은 JIT가 x86에서 `lock xadd` 명령 하나로 바꿔서 재시도 없이 끝난다([HotSpot `x86_64.ad`, JDK 21](https://github.com/openjdk/jdk/blob/jdk-21-ga/src/hotspot/cpu/x86/x86_64.ad#L8373-L8382)).
+잠그지 않으니 줄 서서 잘 일이 없다. 실측 70ms — 락(206ms)보다 3배 빠르다(다시 9번 돌리면 83 ~ 88ms, 락의 약 2 ~ 3분의 1). 대신 `compareAndSet` · `updateAndGet`처럼 비교하고 쓰기를 반복하는 코드는 **경합이 심하면 재시도가 늘어난다.** `incrementAndGet()`의 위 반복은 JIT가 x86에서 `lock xadd` 명령 하나로 바꿔서 재시도 없이 끝난다([HotSpot `x86_64.ad`, JDK 21](https://github.com/openjdk/jdk/blob/jdk-21-ga/src/hotspot/cpu/x86/x86_64.ad#L8373-L8382); ARM64는 LSE가 있으면 `ldadd` 한 명령, 없으면 짧은 재시도 루프, [`macroAssembler_aarch64.cpp`, JDK 21](https://github.com/openjdk/jdk/blob/jdk-21-ga/src/hotspot/cpu/aarch64/macroAssembler_aarch64.cpp#L2783-L2814)).
 
 ---
 
@@ -407,13 +407,13 @@ if (!stop) {
 
 ### 8-3. 보이게 하는 장치
 
-| 장치               | 보장                                                                                                                                                                                                                                           |
-| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `volatile`         | 레지스터에 담아 두지 않고 매번 새로 읽는다. 쓴 값은 다른 스레드에 바로 보이고, volatile 쓰기 앞의 명령은 그 뒤로, volatile 읽기 뒤의 명령은 그 앞으로 넘어가지 못한다. **원자성은 보장 안 함** (`volatile int count; count++`는 여전히 틀린다) |
-| `synchronized`     | 락을 풀기 전에 쓴 모든 것이, 같은 락을 다음에 잡는 스레드에게 보인다                                                                                                                                                                           |
-| `Atomic*`          | volatile + CAS                                                                                                                                                                                                                                 |
-| `final` 필드       | 생성자가 끝난 뒤에는 다른 스레드도 올바른 값을 본다                                                                                                                                                                                            |
-| 스레드 시작 · join | `start()` 전에 한 일은 새 스레드가 보고, 끝난 스레드가 한 일은 `join()` 뒤에 보인다                                                                                                                                                            |
+| 장치               | 보장                                                                                                                                                                                                                                                                           |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `volatile`         | 레지스터에 담아 두지 않고 매번 새로 읽는다. 쓴 값은 다른 스레드에 바로 보이고, volatile 쓰기 앞의 명령은 그 뒤로, volatile 읽기 뒤의 명령은 그 앞으로 넘어가지 못한다. volatile끼리는 순서가 그대로다. **원자성은 보장 안 함** (`volatile int count; count++`는 여전히 틀린다) |
+| `synchronized`     | 락을 풀기 전에 쓴 모든 것이, 같은 락을 다음에 잡는 스레드에게 보인다                                                                                                                                                                                                           |
+| `Atomic*`          | volatile 값 + 원자 명령(CAS · x86 `lock xadd` 등)                                                                                                                                                                                                                              |
+| `final` 필드       | 생성자가 끝난 뒤에는 다른 스레드도 올바른 값을 본다(생성 중 `this`를 밖에 내보내지 않을 때)                                                                                                                                                                                    |
+| 스레드 시작 · join | `start()` 전에 한 일은 새 스레드가 보고, 끝난 스레드가 한 일은 `join()` 뒤에 보인다                                                                                                                                                                                            |
 
 이 "A가 한 일이 B에게 보인다"는 순서 보장을 **happens-before** 관계라고 부른다([JLS 17.4.5](https://docs.oracle.com/javase/specs/jls/se21/html/jls-17.html#jls-17.4.5), `final` 필드는 [17.5](https://docs.oracle.com/javase/specs/jls/se21/html/jls-17.html#jls-17.5), `volatile` 앞뒤로 못 넘어가는 순서는 [JSR-133 Cookbook](https://gee.cs.oswego.edu/dl/jmm/cookbook.html)의 "Can Reorder" 표). 처음에는 "**공유 변수는 락이나 volatile · Atomic 없이 여러 스레드가 만지지 않는다**"만 기억하면 된다.
 
@@ -427,12 +427,12 @@ if (!stop) {
 
 1. **지역 변수를 쓴다.** 스택은 스레드마다 따로라서 안전하다([03. JVM 4절](03-jvm.md#4-jvm-메모리-구조--힙--스택--그-밖)).
 2. **불변 객체를 쓴다.** 필드가 전부 `final`이고 바꾸는 메서드가 없으면(필드가 가리키는 객체도 바뀌지 않아야 한다) 아무리 공유해도 안전하다. `String`, [`LocalDate`](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/time/LocalDate.html), 불변 값만 담은 `record`([JDK 21 `Record` 문서](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Record.html): "shallowly immutable").
-3. **Spring 싱글톤 빈에 상태(필드)를 두지 않는다.** 빈 하나를 모든 요청 스레드가 공유한다([Spring Framework 6.2 레퍼런스 "Bean Scopes"의 Singleton](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/core/beans/factory-scopes.adoc)). 주입받는 의존성(`final` 필드)만 둔다.
-4. **스레드 안전한 도구를 쓴다.** `HashMap`(["not synchronized"](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/HashMap.html)) 대신 `ConcurrentHashMap`, `int` 카운터 대신 `AtomicLong`/`LongAdder`.
-5. **스레드마다 따로 가질 것은 `ThreadLocal`에.** 스레드별 보관함이다. Spring은 `@Transactional`이 연 **DB 커넥션을 `ThreadLocal`에 묶어 둔다**([Spring 6.2 `DataSourceTransactionManager` 문서](https://docs.spring.io/spring-framework/docs/6.2.x/javadoc-api/org/springframework/jdbc/datasource/DataSourceTransactionManager.html)). 그래서 같은 스레드에서 부른 리포지토리들이 같은 커넥션(같은 트랜잭션)을 쓴다. 반대로, 트랜잭션 안에서 **새 스레드를 만들면 그 스레드는 트랜잭션 밖**이다([Spring Framework 6.2 레퍼런스](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/data-access/transaction/declarative/tx-decl-explained.adoc): "does not propagate to newly started threads").
+3. **Spring 싱글톤 빈에 상태(필드)를 두지 않는다.** 빈 하나를 모든 요청 스레드가 공유한다([Spring Framework 6.2 레퍼런스 "Bean Scopes"의 Singleton (v6.2.19 원본)](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/core/beans/factory-scopes.adoc)). 주입받는 의존성(`final` 필드)만 둔다.
+4. **스레드 안전한 도구를 쓴다.** `HashMap`([JDK 21 `HashMap` 문서](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/HashMap.html): "not synchronized") 대신 `ConcurrentHashMap`, `int` 카운터 대신 `AtomicLong`/`LongAdder`.
+5. **스레드마다 따로 가질 것은 `ThreadLocal`에.** 스레드별 보관함이다. Spring은 `@Transactional`이 연 **DB 커넥션을 `ThreadLocal`에 묶어 둔다**([Spring 6.2 `DataSourceTransactionManager` 문서](https://docs.spring.io/spring-framework/docs/6.2.x/javadoc-api/org/springframework/jdbc/datasource/DataSourceTransactionManager.html)). 그래서 같은 스레드에서 부른 리포지토리들이 같은 커넥션(같은 트랜잭션)을 쓴다. 반대로, 트랜잭션 안에서 **새 스레드를 만들면 그 스레드는 트랜잭션 밖**이다([Spring Framework 6.2 레퍼런스 (v6.2.19 원본)](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/data-access/transaction/declarative/tx-decl-explained.adoc): "does not propagate to newly started threads").
    `ThreadLocal`을 직접 쓸 때 함정이 둘 있다.
    - **다 쓰면 `finally`에서 `remove()`한다.** Tomcat은 스레드를 풀에서 돌려 쓴다. 값을 남겨 두면 그 스레드가 받는 **다음 요청**이 앞 요청의 값을 본다.
-   - **다른 스레드로 넘어가면 안 보인다.** `@Async`, `CompletableFuture` 안에서는 비어 있다. `parallelStream()`은 부른 스레드도 일부 원소를 처리해서, 될 때도 있고 안 될 때도 있다.
+   - **다른 스레드로 넘어가면 안 보인다.** `@Async`, `CompletableFuture.supplyAsync` 같은 *Async 단계 안에서는 비어 있다(`thenApply` 같은 non-async 단계는 부른 스레드에서 돌 수도 있다, [JDK 21 `CompletableFuture` 문서](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/CompletableFuture.html)). `parallelStream()`은 부른 스레드도 일부 원소를 처리해서, 될 때도 있고 안 될 때도 있다.
 
    Spring이 지금 요청을 넣어 두는 `RequestContextHolder`도 `ThreadLocal`이다. 실제로 돌려 보는 실험과, 세션 유틸 안에 `ThreadLocal`을 넣어 보는 연습은 [07. 웹 7 · 8절](07-web.md#7-requestcontextholder--인자-없이-요청을-꺼내는-법)에 있다.
 6. **공유해야 한다면 저장소에게 맡긴다.** 여러 서버가 공유하는 상태(재고, 잔액)는 애초에 JVM 메모리가 아니라 DB에 있다. 그러면 동시성 제어도 DB의 도구(트랜잭션, 락, 원자적 UPDATE)로 한다.
