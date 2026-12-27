@@ -1,7 +1,7 @@
 # 08. 자바 예외 — 흐름을 끊고 위로 올라가는 신호
 
 메서드가 실패를 알리는 방법은 두 가지다. 값을 돌려주거나(`false`, `null`, `-1`), 예외를 던지거나.
-값은 부른 쪽이 확인하지 않으면 그냥 지나간다. 예외는 누군가 잡을 때까지 호출한 쪽으로 계속 올라간다.
+값은 부른 쪽이 확인하지 않으면 그냥 지나간다. 예외는 누군가 잡을 때까지 호출한 쪽으로 계속 올라간다([JLS 21 11.3절](https://docs.oracle.com/javase/specs/jls/se21/html/jls-11.html#jls-11.3)).
 이 문서는 그 "올라가는" 모양을 직접 돌려 본다. 스택 트레이스를 읽고, 체크 예외와 언체크 예외를 컴파일러로 확인하고, 감싸기 · 삼키기 · 번역을 출력으로 비교한다.
 
 > 이 문서가 받쳐 주는 노트: [트랜잭션](../transactions/concept.md) (9절 "체크 예외는 커밋된다"), [실패 신호](../failure-signals/concept.md) (통합 저장에서 실패가 어디서 사라지나).
@@ -108,7 +108,7 @@ Throwable
 
 (이 그림은 위가 부모, 아래가 자식이다. 7절 출력의 `부모 = A → B → …`는 반대로 자식에서 부모 쪽으로 올라가며 찍는다.)
 
-- **언체크 예외** = `RuntimeException`과 그 자식, 그리고 `Error`와 그 자식.
+- **언체크 예외** = `RuntimeException`과 그 자식, 그리고 `Error`와 그 자식([JLS 21 11.1.1절](https://docs.oracle.com/javase/specs/jls/se21/html/jls-11.html#jls-11.1.1)).
 - **체크 예외** = 나머지 `Exception` 자식 전부. `IOException`, `SQLException`, 그리고 `new Exception("…")`처럼 `Exception`을 그대로 쓴 것.
 
 이름이 "Runtime"이라 헷갈리지만, 둘 다 **실행 중에** 던져진다. 차이는 컴파일할 때 나온다. 다음 절이다.
@@ -188,17 +188,17 @@ void top() {
 (메시지는 한 줄인데 지면 때문에 접었다.)
 
 - **A**: 4번 줄(`checked()`)만 막혔다. 3번 줄의 언체크 예외는 아무것도 안 해도 통과한다.
-- **체크 예외는 컴파일러가 "잡든지(catch), 선언하든지(throws)" 둘 중 하나를 강제한다.** 메시지 그대로 "must be caught or declared to be thrown"이다. 차이는 이것뿐이다.
+- **체크 예외는 컴파일러가 "잡든지(catch), 선언하든지(throws)" 둘 중 하나를 강제한다**([JLS 21 11.2절](https://docs.oracle.com/javase/specs/jls/se21/html/jls-11.html#jls-11.2)). 메시지 그대로 "must be caught or declared to be thrown"이다. 차이는 이것뿐이다.
 - **B · C**: `throws`로 선언하면 그 메서드는 통과하지만, **부르는 쪽에 같은 의무가 넘어간다.** C는 한 칸 올렸는데 `top()`에서 또 막혔다. 끝까지 올라가거나(D처럼) 누군가 잡아야 끝난다.
 
 **그래서 실제 코드에서 생기는 일.** 서비스 하나가 `throws Exception`이면 그걸 부르는 메서드도 전부 `throws Exception`이 되거나, 귀찮아서 `catch (Exception e) { log… }`로 덮게 된다. 후자가 6절의 "삼키기"다.
-Spring이 자기 예외(`DataAccessException` 등)를 전부 언체크로 만든 이유가 이것이다. 대부분의 DB 오류는 그 자리에서 할 수 있는 게 없는데, 체크 예외면 모든 층이 선언하거나 잡아야 한다.
+Spring이 자기 예외(`DataAccessException` 등)를 전부 언체크로 만든 이유가 이것이다([Spring Framework 6.2 레퍼런스 "Consistent Exception Hierarchy"](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/data-access/dao.adoc)). 대부분의 DB 오류는 그 자리에서 할 수 있는 게 없는데, 체크 예외면 모든 층이 선언하거나 잡아야 한다.
 
-**트랜잭션과 이어지는 곳.** Spring의 `@Transactional`은 이 분류를 그대로 빌려 쓴다. 기본으로 **언체크 예외에서만 롤백**하고, 체크 예외는 커밋한다. [트랜잭션 9절](../transactions/concept.md#9-롤백-규칙--체크-예외가-나도-롤백될까)이 그 실험이다.
+**트랜잭션과 이어지는 곳.** Spring의 `@Transactional`은 이 분류를 그대로 빌려 쓴다. 기본으로 **언체크 예외에서만 롤백**하고, 체크 예외는 커밋한다([Spring Framework 6.2 레퍼런스 "Rolling Back a Declarative Transaction"](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/data-access/transaction/declarative/rolling-back.adoc)). [트랜잭션 9절](../transactions/concept.md#9-롤백-규칙--체크-예외가-나도-롤백될까)이 그 실험이다.
 
 </details>
 
-**직접 해 보기 — 조각 E: try-with-resources에는 무엇을 넣을 수 있나.** `try (Res r = new Res()) { … }`처럼 `try` 뒤 괄호에 자원을 만들어 두면, 블록이 끝날 때 `close()`가 저절로 불린다(4절 (d)에서 다시 나온다). 그럼 `close()` 메서드만 있으면 아무 클래스나 넣을 수 있을까? 이번에는 직접 `javac`에게 묻는다.
+**직접 해 보기 — 조각 E: try-with-resources에는 무엇을 넣을 수 있나.** `try (Res r = new Res()) { … }`처럼 `try` 뒤 괄호에 자원을 만들어 두면, 블록이 끝날 때 `close()`가 저절로 불린다([JDK 21 `AutoCloseable` 문서](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/AutoCloseable.html), 4절 (d)에서 다시 나온다). 그럼 `close()` 메서드만 있으면 아무 클래스나 넣을 수 있을까? 이번에는 직접 `javac`에게 묻는다.
 
 아래를 `E.java`로 저장한다(레포 밖의 빈 폴더가 좋다). 그 폴더에서 컴파일한다.
 
@@ -237,9 +237,9 @@ E.java:8: error: incompatible types: try-with-resources not applicable
 
 (JDK 17 · 21의 `javac`로 확인했다. 첫 줄은 한 줄인데 지면 때문에 접었다.)
 
-- **안 된다.** `close()`라는 이름의 메서드가 있는 것으로는 모자란다. 괄호 안에는 **`AutoCloseable`을 구현한 클래스**만 들어간다. 컴파일러는 메서드 이름이 아니라 타입을 본다.
-- `class Conn implements AutoCloseable {`로 고치고 다시 `javac E.java`를 돌리면 아무것도 안 찍히고 끝난다. 성공이다. 4절의 `Res`도 `implements AutoCloseable`이다. `InputStream` · JDBC `Connection`이 try-with-resources에 들어가는 것도 이 인터페이스를 구현해서다(`java.io.Closeable`은 `AutoCloseable`의 자식이다).
-- 한 걸음 더: 고친 `Conn`의 `close()`를 `public void close() throws Exception {`으로 바꿔 다시 컴파일한다. 이번에는 A ~ C와 같은 `unreported exception Exception; must be caught or declared to be thrown`이 8번 줄에 나온다. 블록 끝에서 저절로 불리는 `close()`도 체크 예외 규칙을 따른다.
+- **안 된다.** `close()`라는 이름의 메서드가 있는 것으로는 모자란다. 괄호 안에는 **`AutoCloseable`을 구현한 클래스**만 들어간다([JLS 21 14.20.3절](https://docs.oracle.com/javase/specs/jls/se21/html/jls-14.html#jls-14.20.3)). 컴파일러는 메서드 이름이 아니라 타입을 본다.
+- `class Conn implements AutoCloseable {`로 고치고 다시 `javac E.java`를 돌리면 아무것도 안 찍히고 끝난다. 성공이다. 4절의 `Res`도 `implements AutoCloseable`이다. `InputStream` · JDBC `Connection`이 try-with-resources에 들어가는 것도 이 인터페이스를 구현해서다(`java.io.Closeable`은 `AutoCloseable`의 자식이다 — [JDK 21 `Closeable` 문서](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/io/Closeable.html)).
+- 한 걸음 더: 고친 `Conn`의 `close()`를 `public void close() throws Exception {`으로 바꿔 다시 컴파일한다. 이번에는 A ~ C와 같은 `unreported exception Exception; must be caught or declared to be thrown`이 8번 줄에 나온다. 블록 끝에서 저절로 불리는 `close()`도 체크 예외 규칙을 따른다([JLS 21 11.2.2절](https://docs.oracle.com/javase/specs/jls/se21/html/jls-11.html#jls-11.2.2)).
 
 </details>
 
@@ -325,10 +325,10 @@ try (Res r = new Res()) {                // close() 가 "close 에서 던짐"
       suppressed = close 에서 던짐
 ```
 
-1. **`finally`는 `return`으로 나가도 돈다.** 값은 이미 정해 두고, `finally`를 돈 다음 돌려준다.
+1. **`finally`는 `return`으로 나가도 돈다**([JLS 21 14.20.2절](https://docs.oracle.com/javase/specs/jls/se21/html/jls-14.html#jls-14.20.2)). 값은 이미 정해 두고, `finally`를 돈 다음 돌려준다.
 2. **예외로 나가도 돈다.** `finally`를 돈 다음 예외가 그대로 위로 올라간다. 자원 정리를 `finally`에 두는 이유다.
-3. **예외가 사라졌다.** `finally` 안의 `return`이 던져지던 예외를 덮어쓴다. 컴파일러는 막지 않는다. 기본 설정의 `javac`는 경고도 안 하고, `-Xlint:finally`를 줘야 `finally clause cannot complete normally` 경고가 나온다(JDK 17로 확인. 데모 코드의 `@SuppressWarnings("finally")`는 그 경고를 끄는 표시다). IDE는 대개 기본으로 경고한다. `finally`에는 `return`을 쓰지 않는다.
-4. **본문 예외가 주인공이고, `close()` 예외는 그 안에 `suppressed`로 붙는다.** 원인(본문)이 정리 단계 예외에 덮이지 않게 한 장치다. 직접 `try-finally`로 닫으면 `close()` 예외가 본문 예외를 덮어쓴다. try-with-resources를 쓰는 이유 중 하나다.
+3. **예외가 사라졌다.** `finally` 안의 `return`이 던져지던 예외를 덮어쓴다. 컴파일러는 막지 않는다. 기본 설정의 `javac`는 경고도 안 하고, `-Xlint:finally`를 줘야 `finally clause cannot complete normally` 경고가 나온다([JDK 21 `javac` 문서](https://docs.oracle.com/en/java/javase/21/docs/specs/man/javac.html#examples-of-using--xlint-keys) `finally` 항목. JDK 17로 확인. 데모 코드의 `@SuppressWarnings("finally")`는 그 경고를 끄는 표시다). IDE는 대개 기본으로 경고한다. `finally`에는 `return`을 쓰지 않는다.
+4. **본문 예외가 주인공이고, `close()` 예외는 그 안에 `suppressed`로 붙는다**([JDK 21 `Throwable.addSuppressed` 문서](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Throwable.html#addSuppressed%28java.lang.Throwable%29)). 원인(본문)이 정리 단계 예외에 덮이지 않게 한 장치다. 직접 `try-finally`로 닫으면 `close()` 예외가 본문 예외를 덮어쓴다. try-with-resources를 쓰는 이유 중 하나다.
 
 </details>
 
@@ -394,9 +394,9 @@ Caused by: java.io.IOException: app.yml 이 없다
 - (b)는 메시지("app.yml 이 없다")는 남았지만 **어디서**가 사라졌다. 스택은 `startApp`에서 시작한다. 원인 예외의 종류(`IOException`)도 사라졌다.
 - (c)는 `Caused by:` 아래에 원래 예외가 **원래 스택 그대로** 붙었다. `readFile`의 249번 줄까지 보인다.
 
-**`Caused by`와 `... 2 more` 읽기.** 감싼 예외가 위에, 원인이 아래에 온다. 원인이 여러 겹이면 `Caused by`가 여러 번 나오고, **맨 아래 `Caused by`가 뿌리 원인**이다. `... 2 more`는 "위 예외와 겹치는 아래쪽 2줄(`section5`, `main`)은 생략했다"는 뜻이다.
+**`Caused by`와 `... 2 more` 읽기.** 감싼 예외가 위에, 원인이 아래에 온다. 원인이 여러 겹이면 `Caused by`가 여러 번 나오고, **맨 아래 `Caused by`가 뿌리 원인**이다. `... 2 more`는 "위 예외와 겹치는 아래쪽 2줄(`section5`, `main`)은 생략했다"는 뜻이다([JDK 21 `Throwable.printStackTrace` 문서](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Throwable.html#printStackTrace%28%29)).
 
-규칙은 하나다. **바꿔 던질 때는 생성자의 두 번째 인자로 원래 예외를 넘긴다.** 대부분의 예외 클래스에 `(String message, Throwable cause)` 생성자가 있다. 직접 만드는 예외에도 이 생성자를 꼭 둔다.
+규칙은 하나다. **바꿔 던질 때는 생성자의 두 번째 인자로 원래 예외를 넘긴다.** 원인이 있을 법한 예외 클래스에는 관례로 `(String message, Throwable cause)` 생성자가 있다([JDK 21 `Throwable` 문서](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Throwable.html) 클래스 설명). 직접 만드는 예외에도 이 생성자를 꼭 둔다.
 
 </details>
 
@@ -459,7 +459,7 @@ java.lang.NullPointerException: Cannot invoke "String.toUpperCase()"
 - 실패를 `null`(또는 `false`, 빈 리스트)로 바꿔 돌려주면, 실패는 **값처럼 위로 흘러가다가 엉뚱한 곳에서** 터진다. 터지는 곳이 멀수록 원인을 찾기 어렵다.
 - 터지지 않으면 더 나쁘다. `false`를 아무도 확인하지 않으면 실패한 줄 모르고 다음 단계가 진행된다. 트랜잭션 안이라면 **실패한 몫만 빠진 채 나머지가 커밋된다.** [실패 신호 노트](../failure-signals/concept.md)가 그 장면을 MyBatis로 재현한다.
 
-삼켜도 되는 경우는 "이 실패는 정말 없던 일로 해도 된다"고 말할 수 있을 때뿐이다. 그때도 로그에는 예외 객체를 통째로 남긴다(`log.warn("…", e)`). 메시지만 남기면 5절 (b)와 같아진다.
+삼켜도 되는 경우는 "이 실패는 정말 없던 일로 해도 된다"고 말할 수 있을 때뿐이다. 그때도 로그에는 예외 객체를 통째로 남긴다(`log.warn("…", e)`, 마지막 인자가 예외면 스택까지 찍힌다 — [SLF4J FAQ](https://www.slf4j.org/faq.html#paramException)). 메시지만 남기면 5절 (b)와 같아진다.
 
 </details>
 
@@ -514,17 +514,17 @@ try {
 
 (부모 줄은 한 줄인데 접었다.)
 
-- (a)는 H2 드라이버의 예외다. 부모를 따라가면 `SQLException` → `Exception`이라 **체크 예외**다. 무슨 실패인지는 `SQLState`(표준 코드, 23505 = 유일 제약 위반)와 벤더 코드로 알아내야 한다. 벤더 코드는 DB마다 다르다(MySQL의 중복 키는 1062).
-- (b)는 **`DuplicateKeyException`**이다. 부모에 `RuntimeException`이 있어 **언체크**다. Spring이 `SQLException`을 받아 "무슨 실패인가"를 보고 알맞은 `DataAccessException` 자식으로 바꿨다. 이걸 **예외 번역**이라 한다.
+- (a)는 H2 드라이버의 예외다. 부모를 따라가면 `SQLException` → `Exception`이라 **체크 예외**다. 무슨 실패인지는 `SQLState`(표준 규칙을 따르는 다섯 글자 코드. 앞 두 글자 23 = 무결성 제약 위반, H2는 유일 제약 위반에 23505를 준다)와 벤더 코드로 알아내야 한다([JDK 21 `SQLException` 문서](https://docs.oracle.com/en/java/javase/21/docs/api/java.sql/java/sql/SQLException.html), [PostgreSQL 17 부록 A](https://www.postgresql.org/docs/17/errcodes-appendix.html)). 벤더 코드는 DB마다 다르고, SQLState도 DB마다 다를 수 있다(MySQL의 중복 키는 벤더 코드 1062, SQLState 23000 — [MySQL 8.4 오류 목록](https://dev.mysql.com/doc/mysql-errors/8.4/en/server-error-reference.html#error_er_dup_entry)).
+- (b)는 **`DuplicateKeyException`**이다. 부모에 `RuntimeException`이 있어 **언체크**다. Spring이 `SQLException`을 받아 "무슨 실패인가"를 보고 알맞은 `DataAccessException` 자식으로 바꿨다. 이걸 **예외 번역**이라 한다([Spring Framework 6.2 레퍼런스 "Using `SQLExceptionTranslator`"](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/data-access/jdbc/core.adoc)).
 - 원래 예외는 **cause로 붙어 있다.** 5절 규칙을 Spring도 지킨다.
 
 얻는 것은 셋이다.
 
 1. **언체크라서** 모든 층이 `throws SQLException`을 달지 않아도 된다(3절).
-2. **DB를 바꿔도 같은 이름이다.** H2의 23505도, MySQL의 1062도 `DuplicateKeyException`이 된다. MySQL로도 같은 결과가 나오는 걸 [실패 신호 노트](../failure-signals/concept.md)에서 확인한다.
+2. **DB를 바꿔도 같은 이름이다.** H2의 23505도, MySQL의 1062도 `DuplicateKeyException`이 된다([Spring 6.2.19 `SQLStateSQLExceptionTranslator`](https://github.com/spring-projects/spring-framework/blob/v6.2.19/spring-jdbc/src/main/java/org/springframework/jdbc/support/SQLStateSQLExceptionTranslator.java)의 `indicatesDuplicateKey`). MySQL로도 같은 결과가 나오는 걸 [실패 신호 노트](../failure-signals/concept.md)에서 확인한다.
 3. **언체크라서 `@Transactional`이 롤백한다.** 서비스가 DB 오류를 잡지 않고 두기만 하면 롤백된다. 반대로 잡아서 삼키면 롤백되지 않는다. 예외가 하나 있다 → [실패 신호 5절](../failure-signals/concept.md#5-바깥에서-catch하면--안쪽의-transactional이-가른다).
 
-MyBatis(mybatis-spring)도 Spring의 예외 번역을 쓴다. 번역기 종류는 다르지만(`JdbcTemplate`은 SQLState · 예외 클래스로, MyBatis는 DB 오류 코드로 가른다) 중복 키는 똑같이 `DuplicateKeyException`이 된다. mapper 호출이 실패하면 `SQLException`이 아니라 `DataAccessException` 자식이 올라온다.
+MyBatis(mybatis-spring)도 Spring의 예외 번역을 쓴다. 번역기 종류는 다르지만(`JdbcTemplate`은 SQLState · 예외 클래스로, MyBatis는 DB 오류 코드로 가른다 — [mybatis-spring 3.0.5 `MyBatisExceptionTranslator`](https://github.com/mybatis/spring/blob/mybatis-spring-3.0.5/src/main/java/org/mybatis/spring/MyBatisExceptionTranslator.java), [Spring 6.2.19 `sql-error-codes.xml`](https://github.com/spring-projects/spring-framework/blob/v6.2.19/spring-jdbc/src/main/resources/org/springframework/jdbc/support/sql-error-codes.xml)) 중복 키는 똑같이 `DuplicateKeyException`이 된다. mapper 호출이 실패하면 `SQLException`이 아니라 `DataAccessException` 자식이 올라온다.
 
 </details>
 
@@ -551,15 +551,15 @@ MyBatis(mybatis-spring)도 Spring의 예외 번역을 쓴다. 번역기 종류�
 
 ### 지금은 건너뛰어도 되는 것
 
-| 주제                                       | 이런 일이 생기면 펼친다                                                                                                                                   | 어디서                          |
-| ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- |
-| 내 예외 계층 설계                          | 프로젝트에 비즈니스 예외를 새로 만들 때                                                                                                                   | Effective Java 10장             |
-| `@ControllerAdvice` · 예외를 HTTP 응답으로 | API 에러 응답 형식을 정할 때 → [예외가 HTTP 응답이 될 때](../error-response/concept.md)                                                                   | Spring MVC 문서                 |
-| `InterruptedException` 처리                | 스레드를 기다리는 코드에서 이 예외를 잡을 때                                                                                                              | [06. 동시성](06-concurrency.md) |
-| `Error`를 잡아도 되나                      | `OutOfMemoryError` 뒤에 앱을 살려 두고 싶을 때 (대개 안 된다)                                                                                             | [03. JVM](03-jvm.md)            |
-| 예외 생성 비용                             | 예외를 흐름 제어에 쓰다가 느려졌을 때. 비용은 대부분 스택 트레이스 채우기다                                                                               | `Throwable` 생성자 javadoc      |
-| 미리 만들어 둔 예외 재사용                 | 스택 트레이스가 던진 줄이 아니라 엉뚱한 줄을 가리킬 때. 트레이스는 `new` 한 줄을 가리킨다                                                                 | `Throwable.fillInStackTrace`    |
-| 체크 예외에도 전역 롤백                    | 체크 예외를 많이 쓰는 코드라 `rollbackFor`를 매번 달기 번거로울 때. Spring 6.2부터 `@EnableTransactionManagement(rollbackOn = RollbackOn.ALL_EXCEPTIONS)` | Spring 문서                     |
+| 주제                                       | 이런 일이 생기면 펼친다                                                                                                                                   | 어디서                                                                                                                                                                                   |
+| ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 내 예외 계층 설계                          | 프로젝트에 비즈니스 예외를 새로 만들 때                                                                                                                   | Effective Java 10장                                                                                                                                                                      |
+| `@ControllerAdvice` · 예외를 HTTP 응답으로 | API 에러 응답 형식을 정할 때 → [예외가 HTTP 응답이 될 때](../error-response/concept.md)                                                                   | Spring MVC 문서                                                                                                                                                                          |
+| `InterruptedException` 처리                | 스레드를 기다리는 코드에서 이 예외를 잡을 때                                                                                                              | [06. 동시성](06-concurrency.md)                                                                                                                                                          |
+| `Error`를 잡아도 되나                      | `OutOfMemoryError` 뒤에 앱을 살려 두고 싶을 때 (대개 안 된다)                                                                                             | [03. JVM](03-jvm.md)                                                                                                                                                                     |
+| 예외 생성 비용                             | 예외를 흐름 제어에 쓰다가 느려졌을 때. 비용은 대부분 스택 트레이스 채우기다                                                                               | [`Throwable` 생성자 javadoc](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Throwable.html#%3Cinit%3E%28java.lang.String,java.lang.Throwable,boolean,boolean%29) |
+| 미리 만들어 둔 예외 재사용                 | 스택 트레이스가 던진 줄이 아니라 엉뚱한 줄을 가리킬 때. 트레이스는 `new` 한 줄을 가리킨다                                                                 | [`Throwable.fillInStackTrace`](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Throwable.html#fillInStackTrace%28%29)                                             |
+| 체크 예외에도 전역 롤백                    | 체크 예외를 많이 쓰는 코드라 `rollbackFor`를 매번 달기 번거로울 때. Spring 6.2부터 `@EnableTransactionManagement(rollbackOn = RollbackOn.ALL_EXCEPTIONS)` | [Spring 6.2.19 `RollbackOn` javadoc](https://docs.spring.io/spring-framework/docs/6.2.19/javadoc-api/org/springframework/transaction/annotation/RollbackOn.html)                         |
 
 다음: [실패 신호 노트](../failure-signals/concept.md)에서 이 문서의 3 · 6 · 7절이 실제 통합 저장 코드에서 어떻게 엮이는지 본다. 트랜잭션이 처음이면 [트랜잭션 학습판](../transactions/study.md)의 장면 3 ~ 5를 먼저 본다. 기초의 다음 장은 [09. 파일과 디스크](09-files-disk.md)다(4절 `Too many open files`가 이 문서의 try-with-resources로 끝난다).
 
