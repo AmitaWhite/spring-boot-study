@@ -142,7 +142,7 @@ class P {
 | ② 읽는 쪽이 보는 시점까지 살아 있다(보존 정책) | 컴파일 중에 읽나, 실행 중에 읽나                | 실행 중에 `null`                              | 3절     |
 | ③ 붙인 자리가 읽는 쪽이 찾는 자리다            | 클래스냐 메서드냐, 부모냐 자식이냐              | 컴파일 에러, 또는 읽는 쪽이 다른 곳을 본다    | 4 · 6절 |
 
-Spring에서 조건 ①이 깨지는 가장 흔한 모양은 셋이다. 같은 클래스 안에서 `this.`로 부를 때, `new`로 직접 만든 객체를 부를 때, 빈이 아닌 객체를 부를 때. 셋 다 Spring이 세운 대리인(5-2의 프록시)을 거치지 않는다([Spring 6.2 트랜잭션 문서 `@Transactional` 절의 NOTE](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/data-access/transaction/declarative/annotations.adoc)).
+Spring에서 조건 ①이 깨지는 가장 흔한 모양은 셋이다. 같은 클래스 안에서 `this.`로 부를 때, `new`로 직접 만든 객체를 부를 때, 빈이 아닌 객체를 부를 때. 셋 다 Spring이 세운 대리인(5-2의 프록시)을 거치지 않는다([Spring 6.2.19 트랜잭션 문서 원본 `@Transactional` 절의 NOTE](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/data-access/transaction/declarative/annotations.adoc)).
 
 이 장의 절마다 머리에 "조건 ②" 같은 표시를 단다. 어노테이션이 안 먹으면 ① → ② → ③ 순서로 의심한다.
 
@@ -860,7 +860,7 @@ static class Job {
 ```
 
 - **마지막 줄이 `null`이다.** `@Component`는 `@Service`의 선언에 붙어 있고(첫 줄), `PayService`에 붙은 것은 `@Service`뿐이다(둘째 줄). **JDK의 `getAnnotation`은 메타 어노테이션을 따라 올라가지 않는다.**
-- 그런데도 `@Service` 클래스가 빈이 되는 것은 Spring이 어노테이션의 어노테이션까지 **따로 찾아보기** 때문이다([Spring 6.2 문서 "Using Meta-annotations and Composed Annotations"](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/core/beans/classpath-scanning.adoc)). 읽는 쪽이 JDK와 다른 자기 규칙으로 찾는다. 6-1의 인터페이스 메서드와 같은 이야기다.
+- 그런데도 `@Service` 클래스가 빈이 되는 것은 Spring이 어노테이션의 어노테이션까지 **따로 찾아보기** 때문이다([Spring 6.2.19 문서 원본 "Using Meta-annotations and Composed Annotations"](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/core/beans/classpath-scanning.adoc)). 읽는 쪽이 JDK와 다른 자기 규칙으로 찾는다. 6-1의 인터페이스 메서드와 같은 이야기다.
 - `toString`의 `("")`는 요소가 `value` 하나뿐일 때 2-2의 축약 모양으로 찍힌 것이다.
 
 ---
