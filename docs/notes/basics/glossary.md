@@ -47,6 +47,7 @@
 - [Redis](#redis)
 - [백업 · 시점 복구](#백업--시점-복구)
 - [TLS · 인증서](#tls--인증서)
+- [패킷 보기](#패킷-보기)
 - [DNS](#dns)
 
 ## 컴퓨터 · 운영체제
@@ -923,6 +924,28 @@ HTTPS 연결이 상대를 확인하는 장치와, 그것이 거절될 때의 말
 | 세션 티켓 · PSK (pre-shared key) | 지난 연결에서 서버가 준 재개용 값. TLS 1.3에서는 PSK가 되어 다음 연결의 인증서 교환을 건너뛴다. 자바는 같은 `SSLContext`에서 저절로 쓴다 | [TLS 5-2](../tls/concept.md#5-2-세션-재개--openssl로-먼저) · [TLS 5-3](../tls/concept.md#5-3-자바에서-재개가-정말-일어났나--외부-호출-노트의-빈칸) |
 | TLS 종료 (TLS termination) | 앞의 프록시가 TLS를 풀고 뒤쪽에는 평문(또는 다시 TLS)으로 넘기는 것. 뒤쪽은 `X-Forwarded-Proto`로 원래 scheme을 안다 | [TLS 6](../tls/concept.md#6-프록시에서-tls를-풀-때) · [스레드 모델 6](../thread-model/concept.md#6-nginx--tomcat-앞에-세우는-이유) |
 | mTLS (mutual TLS) | 클라이언트도 인증서를 내는 TLS. nginx는 인증서가 없으면 핸드셰이크 뒤에 HTTP 400으로 답했다 | [TLS 7](../tls/concept.md#7-mtls-맛보기--클라이언트도-인증서를-낼-때) |
+
+## 패킷 보기
+
+선 위의 패킷을 직접 뜨고, 지금 연결의 상태를 보고, 느린 네트워크를 흉내 내는 도구 — 실무 노트 [패킷 직접 보기](../packets/concept.md).
+
+| 용어 | 뜻 | 자세히 |
+| --- | --- | --- |
+| `tcpdump` · pcap | 장치를 지나는 패킷을 뜨는 도구와, `-w`로 남긴 파일 형식. root이거나 `CAP_NET_RAW`가 있어야 뜬다 | [2절](../packets/concept.md#2-tcpdump-한-줄-읽기) · [6-1](../packets/concept.md#6-1-권한) |
+| TCP 플래그 (`S` · `.` · `P` · `F` · `R`) | 패킷의 뜻 표시. SYN 연결하자, ACK 받았다, PSH 한 번에 쓴 덩어리의 끝(데이터 유무는 length로 본다), FIN 다 보냈다, RST 없던 일로. `[S.]`처럼 붙으면 둘 다 | [2절](../packets/concept.md#2-tcpdump-한-줄-읽기) |
+| `[R]` · `[R.]` | 연결이 없거나 닫힌 쪽이 답하는 RST. 받은 패킷에 ACK가 있었으면 그 ack 값을 seq로 삼아 ACK 없이 `[R]`, 없었으면(SYN) `[R.]`(RFC 9293 3.5.2). 살아 있는 연결을 앱이 끊을 때도 `[R.]` | [2절](../packets/concept.md#2-tcpdump-한-줄-읽기) · [3-2](../packets/concept.md#3-2-쉬던-연결을-서버가-먼저-닫았다면) |
+| seq · ack 번호 | 보내는 바이트마다 붙는 번호와, "여기까지 받았으니 다음은 이 번호"라는 답. 같은 seq가 두 번이면 재전송이다 | [2절](../packets/concept.md#2-tcpdump-한-줄-읽기) · [5-3](../packets/concept.md#5-3-계단은-어디서-오나--재전송-타이머) |
+| 수신 창 (`win` · `wscale`) | 받는 쪽이 더 받을 수 있는 양. 보낸 쪽이 **자기** SYN에 적은 배율(`wscale`)을 곱해 읽는다 | [2절](../packets/concept.md#2-tcpdump-한-줄-읽기) |
+| ARP | 같은 서브넷 안에서 IP 주소를 가진 기계의 하드웨어 주소를 묻는 것. 처음엔 방송으로 묻는다. 답이 없으면 SYN도 못 나가고 `No route to host` | [3-5](../packets/concept.md#3-5-버리는-범위가-넓으면--arp) |
+| 서브넷 · 방송 (broadcast) | 라우터를 거치지 않고 바로 닿는 주소 범위와, 그 범위의 모든 기계에 한꺼번에 보내는 것 | [3-5](../packets/concept.md#3-5-버리는-범위가-넓으면--arp) |
+| `ss` | 커널이 쥔 소켓의 상태(LISTEN · ESTAB · TIME-WAIT …)와 소켓마다의 rtt · rto를 보는 도구(`-tni`) | [4절](../packets/concept.md#4-ss로-지금-연결-보기) |
+| RTT · RTO | 왕복 시간과 재전송 타이머. ACK가 RTO만큼 안 오면 다시 보낸다. Linux는 RTO 바닥이 200ms라 왕복이 아주 짧아도 `ss`에 201ms쯤으로 찍힌다 | [4-2](../packets/concept.md#4-2-연결-하나-들여다보기) |
+| cwnd (혼잡 창) | 보낸 쪽이 ACK를 기다리며 내보내 둘 수 있는 양(패킷 수). 손실을 보면 줄인다 | [4-2](../packets/concept.md#4-2-연결-하나-들여다보기) |
+| TLP (tail loss probe) | 마지막 패킷의 ACK가 안 올 때 RTO보다 먼저 그 패킷을 한 번 더 보내는 장치(RFC 8985). Linux는 "2 × 왕복 + 200ms"와 rto 중 짧은 쪽만큼 기다린다 | [5-3](../packets/concept.md#5-3-계단은-어디서-오나--재전송-타이머) |
+| SACK · D-SACK | 받는 쪽이 "빠진 곳 뒤의 이 구간은 받았다"를 알리는 옵션과, "이 구간은 두 번 받았다"는 쓰임 | [5-3](../packets/concept.md#5-3-계단은-어디서-오나--재전송-타이머) |
+| qdisc · `tc netem` | 장치가 패킷을 내보내는 줄과, 그 줄에서 패킷을 늦추거나 버리는 장치. `CAP_NET_ADMIN`이 필요하다 | [5절](../packets/concept.md#5-tc-netem--느리고-잃는-네트워크-흉내) |
+| `shutdown(SHUT_WR)` | 소켓의 보내는 쪽만 닫는 호출. 상대에게 FIN이 가고, 받기는 계속된다. JDK는 `close()` 전에 이것을 부른다 | [3-1](../packets/concept.md#3-1-rst가-오면-늘-connection-reset일까) |
+| CLOSE_WAIT · FIN_WAIT2 | 상대 FIN은 받았는데 내 앱이 아직 닫지 않은 상태와, 내가 FIN을 보내고 상대 FIN을 기다리는 상태. CLOSE_WAIT가 쌓이면 닫지 않는 코드를 의심한다 | [4-3](../packets/concept.md#4-3-끝난-연결이-남기는-것) |
 
 ## DNS
 

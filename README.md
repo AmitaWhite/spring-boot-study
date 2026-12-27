@@ -43,6 +43,7 @@ book-practice/  책을 따라 직접 쓰는 별도 Gradle 프로젝트
 | └ 실무: TLS/HTTPS — 인증서가 거절될 때 — 사슬 읽기 · PKIX · 이름 · 만료 · 신뢰 저장소 · 세션 재개 · mTLS | [concept](docs/notes/tls/concept.md) · [runbook](docs/notes/tls/runbook.md) |
 | └ 실무: DNS — 이름이 주소가 되기까지 — JVM은 30초 · `-Dnetworkaddress.cache.ttl`은 무시 · 리졸버 TTL · 연결은 옛 IP에 남는다 · 없는 이름의 캐시 · ndots:5 | [concept](docs/notes/dns/concept.md) · [runbook](docs/notes/dns/runbook.md) |
 | └ 심화: TCP 연결이 느릴 때 — 작은 쓰기 두 번 = 40ms · TIME_WAIT과 포트 고갈 · accept 대기열과 SYN 재전송 (Linux)      | [concept](docs/notes/tcp/concept.md) · [runbook](docs/notes/tcp/runbook.md) · [visual](docs/notes/tcp/visual.html)                                                 |
+| └ 실무: 패킷 직접 보기 — tcpdump 한 줄 · 같은 RST가 JDK 서버면 -1, 아니면 reset · SYN 11개와 133초 · ss의 rto · 손실은 TLP 200ms 계단, 새 연결은 1초 (tcpdump · ss · tc netem) | [concept](docs/notes/packets/concept.md) · [runbook](docs/notes/packets/runbook.md) |
 | 측정을 믿을 수 있나 — 백분위수 · 조정된 누락 · 이용률의 벽 · 헤지 요청                                                | [concept](docs/notes/latency/concept.md) · [runbook](docs/notes/latency/runbook.md) · [visual](docs/notes/latency/visual.html)                                     |
 | 관측 비용 — 로그 한 줄 · 비동기 큐 · 메트릭 · 카디널리티 · 트레이싱                                                   | [concept](docs/notes/observability/concept.md) · [runbook](docs/notes/observability/runbook.md) · [visual](docs/notes/observability/visual.html)                   |
 
