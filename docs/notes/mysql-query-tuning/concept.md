@@ -233,7 +233,7 @@ for 바깥 행 in 드라이빙 테이블:           ← 먼저 읽는 쪽
 ```
 
 - **안쪽에 쓸 인덱스가 없을 때** MySQL이 쓴다([MySQL 8.0 레퍼런스 10.2.1.4 해시 조인](https://dev.mysql.com/doc/refman/8.0/en/hash-joins.html)). 03 실습의 utf8mb3 조인에서 PK를 못 쓰게 되자 `Inner hash join`이 나왔다.
-- 양쪽을 한 번씩만 읽는다. 대용량 등가 조인에 강하다. 분석 엔진 Impala의 기본 조인이다([Impala 조인 성능](https://impala.apache.org/docs/build/html/topics/impala_perf_joins.html)). Spark는 작은 쪽을 브로드캐스트할 때 해시 조인을 쓰고, 큰 테이블끼리는 정렬 병합 조인이 기본이다([Spark 4.0.0 `SQLConf` `preferSortMergeJoin`](https://github.com/apache/spark/blob/v4.0.0/sql/catalyst/src/main/scala/org/apache/spark/sql/internal/SQLConf.scala#L636-L644)).
+- 양쪽을 한 번씩만 읽는다. 대용량 등가 조인에 강하다. 분석 엔진 Impala의 기본 조인이다([Impala 조인 성능](https://impala.apache.org/docs/build/html/topics/impala_perf_joins.html)). Spark는 작은 쪽(기본 10MB 이하)을 브로드캐스트할 때 해시 조인을 쓰고([`autoBroadcastJoinThreshold`](https://github.com/apache/spark/blob/v4.0.0/sql/catalyst/src/main/scala/org/apache/spark/sql/internal/SQLConf.scala#L685-L690)), 큰 테이블끼리는 정렬 병합 조인이 기본이다([Spark 4.0.0 `SQLConf` `preferSortMergeJoin`](https://github.com/apache/spark/blob/v4.0.0/sql/catalyst/src/main/scala/org/apache/spark/sql/internal/SQLConf.scala#L636-L644)).
 - 8.0.18 이전의 "Block Nested Loop(BNL)"은 해시 조인으로 대체됐다.
 
 ### 정렬 병합 조인 (Sort Merge Join)
