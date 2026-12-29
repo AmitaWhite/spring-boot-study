@@ -103,13 +103,13 @@ DB를 어떻게든 띄웠다고 치자. 그래도 문제가 하나 더 남는다
 - 테스트를 쓰려면 바깥 두 곳을 갈아 끼울 수 있어야 한다. 그러려면 코드를 고쳐야 한다.
 - 코드를 고치려면 테스트가 있어야 한다.
 
-레거시 코드 책(Michael Feathers, 『Working Effectively with Legacy Code』, 2004)은 이 닭과 달걀을 **테스트 없이도 할 수 있을 만큼 작고 기계적인 변경**으로 끊자고 한다(책의 기법 이름으로는 시그니처를 그대로 두기 · Preserve Signatures, 컴파일러에 기대기 · Lean on the Compiler). 그 변경으로 내는 것이 3절의 이음매다.
+레거시 코드 책(Michael Feathers, [『Working Effectively with Legacy Code』, 2004](https://www.informit.com/store/working-effectively-with-legacy-code-9780131177055))은 이 닭과 달걀을 **테스트 없이도 할 수 있을 만큼 작고 기계적인 변경**으로 끊자고 한다(책의 기법 이름으로는 시그니처를 그대로 두기 · Preserve Signatures, 컴파일러에 기대기 · Lean on the Compiler). 그 변경으로 내는 것이 3절의 이음매다.
 
 ## 3. 이음매 내기 — 부르는 곳은 그대로, 테스트에서만 갈아 끼운다
 
 ### 3-1. 이음매란
 
-Feathers의 정의를 옮기면 이렇다. **이음매는 그 자리를 고치지 않고도 프로그램의 동작을 바꿀 수 있는 곳**이다. 이음매마다 "무엇을 끼울지 정하는 곳"(enabling point)이 따로 있다.
+Feathers의 정의를 옮기면 이렇다. **이음매는 그 자리를 고치지 않고도 프로그램의 동작을 바꿀 수 있는 곳**이다([책 4장 발췌 "Seams"](https://www.informit.com/articles/article.aspx?p=359417&seqNum=2)). 이음매마다 "무엇을 끼울지 정하는 곳"(enabling point)이 따로 있다([같은 발췌 "Seam Types"](https://www.informit.com/articles/article.aspx?p=359417&seqNum=3)).
 
 이 노트의 이음매는 두 개다.
 
@@ -138,8 +138,8 @@ public static long calculate(Order order) {
 - 계산 로직은 한 글자도 안 바뀌었다. 바깥을 부르는 두 줄과 필드 두 개만 늘었다.
 - `calculate(order)`의 모양이 그대로라 **부르는 곳은 0줄** 바뀐다.
 - 기본값이 원본이 부르던 메서드 그대로라, 테스트가 아무것도 안 하면 예전과 똑같이 DB와 `LocalDate.now()`를 부른다.
-- `Supplier<LocalDate>`는 기초 07 8절의 그 `Supplier<T>`다. `LongFunction<Grade>`는 "`long` 하나를 받아 `Grade`를 돌려주는 함수"로, 같은 집안이다.
-- 필드는 `private`가 아니라 **package-private**(접근 제한자 없음)이다. 같은 패키지의 테스트만 바꿀 수 있게 하려는 것이다. 바꾸는 손잡이 `Seams`는 **테스트 소스**(`src/legacyTest`)에 둔다. 운영 소스에 public 손잡이를 두면 운영 코드가 JVM 전체의 날짜 · 등급을 바꿀 길이 열린다.
+- `Supplier<LocalDate>`는 기초 07 8절의 그 `Supplier<T>`다. `LongFunction<Grade>`는 "`long` 하나를 받아 `Grade`를 돌려주는 함수"로, 같은 집안이다([JDK 21 `LongFunction` 문서](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/function/LongFunction.html)).
+- 필드는 `private`가 아니라 **package-private**(접근 제한자 없음, [JLS 6.6.1](https://docs.oracle.com/javase/specs/jls/se21/html/jls-6.html#jls-6.6.1))이다. 같은 패키지의 테스트만 바꿀 수 있게 하려는 것이다. 바꾸는 손잡이 `Seams`는 **테스트 소스**(`src/legacyTest`)에 둔다. 운영 소스에 public 손잡이를 두면 운영 코드가 JVM 전체의 날짜 · 등급을 바꿀 길이 열린다.
 
 운영 코드에서 이음매에 대입하는 줄이 없는지는 이렇게 본다.
 
@@ -182,7 +182,7 @@ void reset() { Seams.reset(); }                  // 운영 값으로 되돌린�
 
 <details><summary>답</summary>
 
-**아니다.** 이 노트의 첫 초안이 실제로 그렇게 썼고, 검토에서 잡혔다. `Clock.systemDefaultZone()`은 **만들어질 때의** 기본 시간대를 붙잡아 둔다. 원본 `LocalDate.now()`는 **부를 때마다** 기본 시간대를 읽는다.
+**아니다.** 이 노트의 첫 초안이 실제로 그렇게 썼고, 검토에서 잡혔다. `Clock.systemDefaultZone()`은 **만들어질 때의** 기본 시간대를 붙잡아 둔다(`system(ZoneId.systemDefault())`와 같다, [JDK 21 `Clock` 문서](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/time/Clock.html#systemDefaultZone())). 원본 `LocalDate.now()`는 **부를 때마다** 기본 시간대를 읽는다([JDK 21 `LocalDate.now()`](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/time/LocalDate.html#now())).
 
 앱이 UTC로 뜬 뒤 어떤 코드가 기본 시간대를 서울로 바꿨다고 치고, 서울 12월 26일(토) 0시 30분이라는 같은 순간을 두 방식의 시간대로 날짜로 바꿔 봤다(JDK 21).
 
@@ -209,7 +209,7 @@ void reset() { Seams.reset(); }                  // 운영 값으로 되돌린�
 ./gradlew -q legacyTest -Pparallel
 ```
 
-`-Pparallel`은 JUnit의 병렬 실행을 켠다(기본은 차례로). 테스트는 16개이고, 차례로 돌리면 모두 초록이다. 깨지는 수는 기계(코어 수)와 그때그때의 겹침에 따라 다르다. 아래는 이 맥(논리 코어 8개)의 값이다.
+`-Pparallel`은 JUnit의 병렬 실행을 켠다(기본은 차례로, [JUnit 5.12.2 사용자 가이드 2.21절](https://docs.junit.org/5.12.2/user-guide/#writing-tests-parallel-execution)). 테스트는 16개이고, 차례로 돌리면 모두 초록이다. 깨지는 수는 기계(코어 수)와 그때그때의 겹침에 따라 다르다. 아래는 이 맥(논리 코어 8개)의 값이다.
 
 **예측** — 각 테스트 클래스의 `@BeforeEach`(무엇으로 바꾸나)와 `@AfterEach`(무엇으로 되돌리나)를 먼저 읽는다. `ExampleTest`는 평일 · 등급표 A, `CharacterizationTest`는 평일인데 일부 테스트가 토요일로 바꾸고, `GoldenMasterTest`는 주문마다 날짜와 등급표 B(`GoldenMaster.gradeOf`)로 바꾼다.
 
@@ -251,7 +251,7 @@ import org.junit.jupiter.api.parallel.ResourceLock;
 class ExampleTest { … }
 ```
 
-같은 이름의 자원을 쥔 테스트끼리는 JUnit이 차례로 돌린다. 10번 돌려 10번 모두 16개 초록이었다.
+같은 이름의 자원을 쥔 테스트끼리는 JUnit이 차례로 돌린다([JUnit 5.12.2 사용자 가이드 2.21.2절](https://docs.junit.org/5.12.2/user-guide/#writing-tests-parallel-execution-synchronization)). 10번 돌려 10번 모두 16개 초록이었다.
 
 **예측** — 그럼 `GoldenMasterTest`에만 안 붙이면? 두 클래스는 서로 차례를 지키니 괜찮을까?
 
@@ -276,13 +276,13 @@ static 필드만 있는 게 아니다. **먼저 이미 있는 이음매를 찾�
 - 이 계산기는 바깥 호출 하나가 맨 앞, 하나가 중간에 있다. "인자로 빼기"도 된다. 이 노트가 static 필드를 고른 건 **가장 흔한 레거시 모양(static 유틸 + 깊은 곳의 호출)** 에서도 쓸 수 있어서다.
 - 첫걸음으로 static 이음매를 내고, 테스트가 쌓이면 생성자 주입으로 옮기는 순서도 흔하다.
 - **사용자 · 세션처럼 "요청마다 다른 값"에는 static 필드 이음매를 쓰지 않는다.** JVM에 하나라서 다른 요청이 그 값을 본다(기초 07 5절). 그런 값은 ThreadLocal 이음매나 이미 있는 이음매(`RequestContextHolder`)를 쓴다.
-- 이미 있는 이음매의 예: 기초 07 8절의 테스트는 `Requests.bind(session)`으로 `RequestContextHolder`에 가짜 요청을 묶는다. 세션 유틸이 `RequestContextHolder`에서 요청을 꺼낸다면, 유틸을 한 줄도 안 고치고 그 유틸의 지금 동작을 고정하는 테스트를 쓸 수 있다.
+- 이미 있는 이음매의 예: 기초 07 8절의 테스트는 `Requests.bind(session)`으로 `RequestContextHolder`(요청을 스레드에 묶어 두는 곳, [Spring 6.2 javadoc](https://docs.spring.io/spring-framework/docs/6.2.x/javadoc-api/org/springframework/web/context/request/RequestContextHolder.html))에 가짜 요청을 묶는다. 세션 유틸이 `RequestContextHolder`에서 요청을 꺼낸다면, 유틸을 한 줄도 안 고치고 그 유틸의 지금 동작을 고정하는 테스트를 쓸 수 있다.
 
 ## 4. 동작 고정 테스트 — "맞는 값"이 아니라 "지금 값"
 
 ### 4-1. 기대값을 모르는 테스트를 쓰는 법
 
-리팩터링 전에 필요한 것은 **"지금 코드가 무엇을 내나"** 다. 맞는지는 묻지 않는다. Feathers는 이것을 characterization test(동작을 그려 두는 테스트, 이 노트에서는 **동작 고정 테스트**)라고 부른다.
+리팩터링 전에 필요한 것은 **"지금 코드가 무엇을 내나"** 다. 맞는지는 묻지 않는다. Feathers는 이것을 characterization test(동작을 그려 두는 테스트, 이 노트에서는 **동작 고정 테스트**)라고 부른다([Feathers, "Characterization Testing"](https://michaelfeathers.silvrback.com/characterization-testing) — 아래의 "틀린 기대값을 적고 실패 메시지에서 받아 적기"도 이 글의 순서다).
 
 기대값을 모르니 일부러 틀린 값(0)을 적고 돌린다.
 
@@ -373,7 +373,7 @@ v0에서 `expected: <0> but was: <45590>`. 45,590을 적고 r2로 돌리면 `exp
 
 손으로 고른 12개는 생각난 곳만 지킨다. 생각 못 한 조합은 **많이 만들어서** 지킨다.
 
-1. 씨앗을 고정한 `Random`으로 주문 1만 건을 만든다. 고객 · 줄 수 · 단가 · 수량 · 쿠폰 · 날짜(12월 한 달)가 무작위다. 같은 씨앗이면 언제 돌려도 같은 주문이 나온다.
+1. 씨앗을 고정한 `Random`으로 주문 1만 건을 만든다. 고객 · 줄 수 · 단가 · 수량 · 쿠폰 · 날짜(12월 한 달)가 무작위다. 같은 씨앗이면 언제 돌려도 같은 주문이 나온다([JDK 21 `Random` 문서](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/Random.html)가 알고리즘을 정해 두어서다).
 2. 리팩터링 **시작 전** 코드(이음매만 낸 v0)로 계산해 결과를 파일에 줄마다 적는다. 이 파일이 골든 마스터다. 원본(`before/`)은 DB 때문에 돌릴 수 없다. 그래서 이음매를 내는 변경 자체는 골든 마스터가 지켜 주지 못한다(3-2).
 3. 고친 뒤 같은 주문을 다시 계산해 파일과 견준다. 다르면 몇 건이 다른지, 처음 건이 무엇인지 보여 준다.
 
@@ -389,7 +389,7 @@ v0에서 `expected: <0> but was: <45590>`. 45,590을 적고 r2로 돌리면 `exp
 
 - 1만 건을 견주는 테스트 하나가 0.07초 걸렸다(JUnit 리포트의 `time`).
 - 기록 파일은 레포에 커밋한다. 리뷰어가 "기록이 바뀌었나"를 diff로 볼 수 있다.
-- 계산 결과에 오늘 날짜 · 무작위 · 순서가 정해지지 않은 컬렉션(`HashMap` 순회)이 섞이면 기록이 매번 달라진다. 이음매로 고정한 뒤에 기록한다.
+- 계산 결과에 오늘 날짜 · 무작위 · 순서가 정해지지 않은 컬렉션(`HashMap` 순회, [JDK 21 `HashMap` 문서](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/HashMap.html))이 섞이면 기록이 매번 달라진다. 이음매로 고정한 뒤에 기록한다.
 
 골든 마스터를 쓸 때의 함정:
 
@@ -466,12 +466,12 @@ v0는 이음매만 낸 원본이다. 네 번 돌려 같은 표가 나왔다.
 | `Math.round` (원본)         | 3   | −2   | **−30,222** |
 | `RoundingMode.HALF_UP` (r1) | 3   | −3   | **−30,223** |
 
-`Math.round`는 .5를 **양의 방향**으로, `HALF_UP`은 **0에서 먼 쪽**으로 올린다(JDK 21에서 확인). 정확히 .5인 동점이 음수일 때 갈린다. 이 1만 건에서 갈린 9건은 모두 그 경우였다. 음수 결제 금액이라는 숨은 버그(4-1) 위에서만 드러난 차이다.
+`Math.round`는 .5를 **양의 방향**으로([JDK 21 `Math.round`](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Math.html#round(double))), `HALF_UP`은 **0에서 먼 쪽**으로([JDK 21 `RoundingMode.HALF_UP`](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/math/RoundingMode.html#HALF_UP)) 올린다(JDK 21에서 확인). 정확히 .5인 동점이 음수일 때 갈린다. 이 1만 건에서 갈린 9건은 모두 그 경우였다. 음수 결제 금액이라는 숨은 버그(4-1) 위에서만 드러난 차이다.
 
 ### 5-2. r4 · r5 — 1원 차이
 
 - r4는 할인 단계마다 `Math.round`를 한다. 134건이 달랐는데 차이가 한쪽이 아니다. 1원 적음 60건 · 1원 많음 51건, 그리고 **3,000원 적음 23건**. 중간 반올림이 29,999.x를 30,000으로 올려 배송비 조건을 넘긴 주문이다. 반올림 위치를 옮기면 1원이 경계를 건너 3,000원이 된다.
-- r5는 마지막 `Math.round`를 `(long)`으로 바꿨다. `(long)`은 소수를 **버린다**(0 쪽으로). 1,167건이 1원 적었고, 기록이 음수인 22건은 1원 **많았다**. 0 쪽으로 버리면 음수는 커지기 때문이다. 동작 고정 테스트 `원_단위_반올림`(32,099.709)이 32,100 대신 32,099를 받아 잡았다.
+- r5는 마지막 `Math.round`를 `(long)`으로 바꿨다. `(long)`은 소수를 **버린다**(0 쪽으로, [JLS 5.1.3](https://docs.oracle.com/javase/specs/jls/se21/html/jls-5.html#jls-5.1.3)). 1,167건이 1원 적었고, 기록이 음수인 22건은 1원 **많았다**. 0 쪽으로 버리면 음수는 커지기 때문이다. 동작 고정 테스트 `원_단위_반올림`(32,099.709)이 32,100 대신 32,099를 받아 잡았다.
 
 1원 차이는 예제 테스트로는 거의 안 걸린다. 그런데 정산 · 대사(두 시스템 금액 맞추기)에서는 1만 건 중 1,189건(약 12%)의 불일치가 된다. 골든 마스터의 `diff`가 차이를 원 단위로 묶어 보여 주는 것은 이 때문이다(runbook ④ "차이(지금 − 기록)별 건수").
 
@@ -543,7 +543,7 @@ fix (쿠폰이 더 크면 0원 — 일부러 고친 동작)
 2. **지금 값에 기대는 곳을 찾는다.** 부르는 곳 중에 음수를 "환불할 금액"으로 쓰는 코드가 있으면, 고치는 순간 그쪽이 깨진다. `grep -rn 'PriceCalculator.calculate'`로 부르는 곳을 모아 결과를 어떻게 쓰는지 본다.
 3. **정할 사람과 정한다.** 139건처럼 뜻밖의 결과가 있으면 같이 가져간다.
 4. **테스트를 바꾼다.** 동작 고정 테스트의 −4,000을 새 값으로 고치고, 골든 마스터를 다시 기록한다(`-Pargs=record`).
-5. **커밋을 나눈다.** "리팩터링(동작 그대로 · 테스트 그대로 초록)"과 "동작 변경(테스트 기대값과 기록이 바뀜)"을 다른 커밋으로 둔다. 리뷰어는 앞 커밋에서 테스트 파일이 안 바뀐 것을, 뒤 커밋에서 바뀐 기대값만 보면 된다. 레포가 PR을 squash로 머지하면 커밋 구분이 사라지니 **PR을 나눈다**(이음매 → 리팩터링 → 동작 변경). 이음매 PR은 동작이 그대로이니 먼저 배포해 두면, 문제가 생겼을 때 어느 단계 탓인지 갈린다.
+5. **커밋을 나눈다.** "리팩터링(동작 그대로 · 테스트 그대로 초록)"과 "동작 변경(테스트 기대값과 기록이 바뀜)"을 다른 커밋으로 둔다. 리뷰어는 앞 커밋에서 테스트 파일이 안 바뀐 것을, 뒤 커밋에서 바뀐 기대값만 보면 된다. 레포가 PR을 squash로 머지하면 커밋 구분이 사라지니([GitHub 문서](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/about-merge-methods-on-github#squashing-your-merge-commits)) **PR을 나눈다**(이음매 → 리팩터링 → 동작 변경). 이음매 PR은 동작이 그대로이니 먼저 배포해 두면, 문제가 생겼을 때 어느 단계 탓인지 갈린다.
 
 ## 7. 순서도 — 테스트 없는 코드를 고쳐야 할 때
 
@@ -618,17 +618,17 @@ fix (쿠폰이 더 크면 0원 — 일부러 고친 동작)
 
 **지금은 건너뛰어도 되는 것**
 
-| 무엇                                                             | 언제 펼치나                                                                                                                   |
-| ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| 새 기능은 옆에 따로(Sprout Method · Wrap Method)                 | 테스트 없는 메서드에 기능을 **더해야** 할 때(리팩터링보다 흔하다). 새 코드를 새 메서드 · 클래스로 만들어 그것만 테스트한다    |
-| 커버리지(IntelliJ · JaCoCo)                                      | 테스트가 어느 줄을 한 번도 안 지났는지 볼 때. 지났다고 값을 확인한 것은 아니다 — 5절 r1 · r4처럼 지나가도 못 잡는 실수가 있다 |
-| 뮤테이션 테스트(PIT)                                             | 커버리지는 다 초록인데 실수가 빠져나갔을 때. 5절의 "일부러 틀린 판"을 도구가 수백 개 만들어 돌린다                            |
-| 승인 테스트 라이브러리(ApprovalTests) · 가리기(scrubbing)        | 골든 마스터 파일 관리(기록 · 비교 · 승인)가 번거롭거나, 결과에 시각 · id처럼 매번 바뀌는 값이 섞여 기록 전에 가려야 할 때     |
-| `Mockito.mockStatic`                                             | static 메서드가 고칠 수 없는 곳(다른 팀 jar · 라이브러리)에 있을 때. 만든 스레드에서만 바뀌고, 테스트가 구현에 묶인다         |
-| 매퍼 XML · SQL을 고칠 때(`@MybatisTest` · Testcontainers)        | 고칠 곳이 자바가 아니라 SQL일 때. 실제 DB를 띄워 쿼리 결과를 고정한다                                                         |
-| Spring `Clock` 빈                                                | 날짜를 쓰는 클래스가 Spring 빈일 때. 3-4 표의 생성자 주입으로 `Clock`을 받는다                                                |
-| 속성 기반 테스트(jqwik)                                          | "어떤 주문이든 결과 ≥ 0" 같은 규칙을 무작위 입력으로 검사하고 싶을 때. 골든 마스터와 달리 기록 없이 규칙을 본다               |
-| 큰 덩어리를 조금씩 바꾸기(Strangler Fig · Branch by Abstraction) | 유틸 하나가 아니라 모듈 · 서비스 전체를 바꿀 때                                                                               |
+| 무엇                                                                                                                                                                                       | 언제 펼치나                                                                                                                                                                                                                                                       |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 새 기능은 옆에 따로(Sprout Method · Wrap Method)                                                                                                                                           | 테스트 없는 메서드에 기능을 **더해야** 할 때(리팩터링보다 흔하다). 새 코드를 새 메서드 · 클래스로 만들어 그것만 테스트한다                                                                                                                                        |
+| 커버리지(IntelliJ · JaCoCo)                                                                                                                                                                | 테스트가 어느 줄을 한 번도 안 지났는지 볼 때. 지났다고 값을 확인한 것은 아니다 — 5절 r1 · r4처럼 지나가도 못 잡는 실수가 있다                                                                                                                                     |
+| 뮤테이션 테스트(PIT)                                                                                                                                                                       | 커버리지는 다 초록인데 실수가 빠져나갔을 때. 5절의 "일부러 틀린 판"을 도구가 수백 개 만들어 돌린다([PIT](https://pitest.org/))                                                                                                                                    |
+| 승인 테스트 라이브러리(ApprovalTests) · 가리기(scrubbing)                                                                                                                                  | 골든 마스터 파일 관리(기록 · 비교 · 승인)가 번거롭거나, 결과에 시각 · id처럼 매번 바뀌는 값이 섞여 기록 전에 가려야 할 때([ApprovalTests.Java Scrubbers](https://github.com/approvals/ApprovalTests.Java/blob/master/approvaltests/docs/Scrubbers.md))            |
+| `Mockito.mockStatic`                                                                                                                                                                       | static 메서드가 고칠 수 없는 곳(다른 팀 jar · 라이브러리)에 있을 때. 만든 스레드에서만 바뀌고([Mockito 5.17.0 javadoc 48절](https://javadoc.io/static/org.mockito/mockito-core/5.17.0/org.mockito/org/mockito/Mockito.html#static_mocks)), 테스트가 구현에 묶인다 |
+| 매퍼 XML · SQL을 고칠 때(`@MybatisTest` · Testcontainers)                                                                                                                                  | 고칠 곳이 자바가 아니라 SQL일 때. 실제 DB를 띄워 쿼리 결과를 고정한다                                                                                                                                                                                             |
+| Spring `Clock` 빈                                                                                                                                                                          | 날짜를 쓰는 클래스가 Spring 빈일 때. 3-4 표의 생성자 주입으로 `Clock`을 받는다                                                                                                                                                                                    |
+| 속성 기반 테스트(jqwik)                                                                                                                                                                    | "어떤 주문이든 결과 ≥ 0" 같은 규칙을 무작위 입력으로 검사하고 싶을 때([jqwik](https://jqwik.net/)). 골든 마스터와 달리 기록 없이 규칙을 본다                                                                                                                      |
+| 큰 덩어리를 조금씩 바꾸기([Strangler Fig](https://martinfowler.com/bliki/StranglerFigApplication.html) · [Branch by Abstraction](https://martinfowler.com/bliki/BranchByAbstraction.html)) | 유틸 하나가 아니라 모듈 · 서비스 전체를 바꿀 때                                                                                                                                                                                                                   |
 
 **더 해 볼 거리**
 
