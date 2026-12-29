@@ -2,6 +2,8 @@
 
 `java -jar app.jar`를 치면 무슨 일이 일어나는지, 객체는 어디에 생기고 누가 치우는지, "첫 요청만 느리다"는 게 왜 그런지를 다룬다.
 
+예제는 절마다 작은 클래스 하나다. `Counter` · `StackDepthDemo` · `GarbageDemo`는 레포의 `notes/basics` 패키지에 있어 Gradle로 돌리고, `Hot` · `OffHeap` · `MapLookup` · `Alloc`은 본문의 코드를 아무 폴더에 파일로 만들어 `java`로 돌린다.
+
 > 이 문서가 받쳐 주는 노트: [1BRC](../one-billion-rows/concept.md) (JIT · GC · 할당), [스레드 모델](../thread-model/concept.md) (스레드 스택), [트랜잭션](../transactions/concept.md) (`count++`가 안전하지 않은 이유).
 
 ## 목차
@@ -40,9 +42,10 @@ Gradle로 빌드하면 `.class` 파일은 `build/classes/java/main/` 아래에 �
 
 ## 2. 바이트코드 직접 보기
 
-`Counter.java`는 이렇게 생겼다.
+`Counter.java`(레포의 `src/main/java/com/example/demo/notes/basics/`)는 이렇게 생겼다.
 
 ```java
+// notes/basics/Counter.java (package · 주석 줄은 뺐다)
 public class Counter {
     private int count;
 
@@ -60,10 +63,12 @@ public class Counter {
 **직접 해 보기** — 컴파일한 뒤 `javap`(JDK에 포함된 역어셈블러)로 연다.
 
 ```bash
+# notes/basics/Counter.java를 컴파일한다 (레포 루트에서)
 ./gradlew -q compileJava
 ```
 
 ```bash
+# notes/basics/Counter.java · increment() · add()
 javap -c -p build/classes/java/main/com/example/demo/notes/basics/Counter.class
 ```
 
@@ -87,6 +92,8 @@ javap -c -p build/classes/java/main/com/example/demo/notes/basics/Counter.class
        4: iload_3
        5: ireturn
 ```
+
+출력 읽는 법: javap는 메서드마다 `Code:` 아래에 명령을 한 줄씩 찍는다(위에서는 앞쪽의 클래스 이름 · 필드 · 생성자 부분을 뺐다). 줄 앞 숫자는 그 명령이 메서드 바이트코드의 몇 번째 바이트에서 시작하는지다. 명령마다 길이가 달라서 `2 → 5`처럼 건너뛴다. `#7`은 상수 풀(클래스 파일 안의 상수 · 이름 표) 7번 칸이고, `// Field count:I`는 그 칸이 `int`(`I`) 필드 `count`라는 javap의 풀이다.
 
 JVM은 **스택 머신**이다. 값을 "피연산자 스택"([JVMS 21 2.6.2절](https://docs.oracle.com/javase/specs/jvms/se21/html/jvms-2.html#jvms-2.6.2))에 쌓고(load), 꺼내서 계산하고(add), 결과를 다시 쌓는다.
 
@@ -140,20 +147,23 @@ JVM은 처음엔 바이트코드를 **한 줄씩 해석(인터프리트)** 해�
 | C1 컴파일러 | JIT (빠른 쪽) | 수백 번([HotSpot `compiler_globals.hpp`](https://github.com/openjdk/jdk/blob/jdk-21-ga/src/hotspot/share/compiler/compiler_globals.hpp#L179)) 불리면 번역. 번역은 빠르고 결과는 적당히 빠름           |
 | C2 컴파일러 | JIT (센 쪽)   | 수천~수만 번 불리면 번역. 번역은 오래 걸리지만 결과가 아주 빠름 |
 
-02 문서에서 본 `C1 CompilerThread0`, `C2 CompilerThread0` 스레드가 이 번역 담당이다.
+[02. 운영체제 3-3절 자바 스레드 = OS 스레드](02-os.md#3-3-직접-해-보기--자바-스레드--os-스레드)의 스레드 목록에서 본 `C1 CompilerThread0`, `C2 CompilerThread0` 스레드가 이 번역 담당이다.
 
 그래서
 
 - 서버를 막 띄웠을 때 첫 몇 요청이 느리다(**워밍업**). 배포 직후 응답 시간 그래프가 튀는 이유 중 하나다.
 - 성능을 잴 때는 몇 번 미리 돌린 뒤에 잰다. 이 레포의 측정 코드가 전부 워밍업을 하는 이유다.
-- JIT는 실행 중에 본 것을 근거로 과감하게 최적화한다(메서드 붙여 넣기, 안 쓰는 코드 지우기). 근거가 틀리면 번역을 버리고 인터프리터로 돌아간다(deopt). → [1BRC 8절](../one-billion-rows/concept.md#8-jit-깊게-보기--계층--osr--인라이닝--deopt)
-- C2를 끄고 C1만 쓰면(`-XX:TieredStopAtLevel=1`) 처음 5초는 더 빨랐지만(7,259 vs 5,093건/초) 10초부터 뒤집혀, 오래 돌 때 처리량이 약 30% 낮았다. → [배포 생명주기 8-4절](../deploy/concept.md#8-4-c1만-쓰기--처음-5초만-빠르다)
+- JIT는 실행 중에 본 것을 근거로 과감하게 최적화한다(메서드 붙여 넣기, 안 쓰는 코드 지우기). 근거가 틀리면 번역을 버리고 인터프리터로 돌아간다(deopt). → [1BRC 8절 JIT 깊게 보기](../one-billion-rows/concept.md#8-jit-깊게-보기--계층--osr--인라이닝--deopt)
+- C2를 끄고 C1만 쓰면(`-XX:TieredStopAtLevel=1`) 처음 5초는 더 빨랐지만(7,259 vs 5,093건/초) 10초부터 뒤집혀, 오래 돌 때 처리량이 약 30% 낮았다. → [배포 생명주기 8-4절 C1만 쓰기](../deploy/concept.md#8-4-c1만-쓰기--처음-5초만-빠르다)
 
 ### 3-2. 직접 해 보기 — 스택 크기와 JIT의 흔적
 
 `StackDepthDemo`는 스레드 스택 크기를 256KB → 1MB → 4MB 순서로 바꿔 가며, 끝없는 재귀가 몇 번째에서 `StackOverflowError`로 터지는지 센다.
 
+**실험 준비** — `dive(a, b)`는 `long` 인자 둘을 받아 `depth`를 1 올리고 자기를 다시 부른다. 크기마다 그 스택 크기로 새 스레드를 만들어 돌리고, 넘친 순간의 `depth`를 한 줄 찍는다. 세 크기는 한 JVM 안에서 차례로 돈다. 명령의 `-Pmain`은 돌릴 클래스, `-Pjvm`은 JVM 옵션, `-Pargs`는 프로그램 인자를 넘기는 runMain 태스크의 속성이다(`build.gradle`).
+
 ```bash
+# StackDepthDemo.java · main() — 태스크 정의는 build.gradle · runMain
 ./gradlew -q runMain -Pmain=com.example.demo.notes.basics.StackDepthDemo
 ```
 
@@ -168,6 +178,7 @@ JVM은 처음엔 바이트코드를 **한 줄씩 해석(인터프리트)** 해�
 **먼저 맞혀 보자.** JIT을 끄고(`-Xint`) 돌리면 세 숫자는 늘까, 줄까?
 
 ```bash
+# StackDepthDemo.java · main() — JIT을 끄고
 ./gradlew -q runMain -Pmain=com.example.demo.notes.basics.StackDepthDemo \
   -Pjvm=-Xint
 ```
@@ -192,6 +203,7 @@ JVM은 처음엔 바이트코드를 **한 줄씩 해석(인터프리트)** 해�
 아무 폴더에 `Hot.java`를 만든다.
 
 ```java
+// Hot.java — 직접 만드는 실습 파일 (레포에 없음)
 public class Hot {
     static int square(int x) { return x * x; }
 
@@ -205,9 +217,12 @@ public class Hot {
 }
 ```
 
-**먼저 맞혀 보자.** ① `main`은 딱 한 번 불린다. "많이 불려야 번역한다"면 `main`의 루프는 끝까지 인터프리터로 돌까? ② JIT을 끄면(`-Xint`) 몇 배 느려질까?
+**실험 준비** — `square`를 1억 번 부르는 루프 하나뿐이다. 명령은 넷이다. 컴파일, JIT 기록(`-XX:+PrintCompilation`)에서 `Hot::` 줄만 보기, 기본과 `-Xint`로 걸린 시간 재기(`time`).
+
+**먼저 맞혀 보자.** (가) `main`은 딱 한 번 불린다. "많이 불려야 번역한다"면 `main`의 루프는 끝까지 인터프리터로 돌까? (나) JIT을 끄면(`-Xint`) 몇 배 느려질까?
 
 ```bash
+# Hot.java · main() — 위에서 만든 파일 (레포에 없음)
 javac Hot.java
 java -XX:+PrintCompilation Hot | grep 'Hot::'
 time java Hot
@@ -230,9 +245,9 @@ time java -Xint Hot
 열은 시각(ms) · 컴파일 번호 · 표시 · **레벨** · 메서드다. 레벨 0은 인터프리터(호출 · 반복 횟수를 센다), 1 ~ 3은 C1(3은 분기 방향 · 타입 기록, 곧 프로파일을 넣는다), 4는 C2(프로파일을 근거로 공격적 최적화)다([HotSpot `compilationPolicy.hpp`](https://github.com/openjdk/jdk/blob/jdk-21-ga/src/hotspot/share/compiler/compilationPolicy.hpp#L37)).
 
 - `square`: 34ms에 레벨 3, 35ms에 레벨 4. C2 버전이 생기자 C1 버전은 **made not entrant**(새 호출은 받지 않음)가 됐다. 보통 경로는 0 → 3 → 4다. (돌릴 때마다 조금 다르다. 한 번은 `square`가 레벨 2로 먼저 갔다.)
-- ① `%`가 **OSR**(On-Stack Replacement)이다. 메서드가 끝나길 기다리지 않고 **도는 중인 루프**를 번역된 코드로 갈아 끼운다. `@ 4`는 바이트코드 4번(루프 시작, `javap -c Hot`으로 확인)에서 갈아탔다는 뜻이다. 한 번 불린 `main`도 36ms에 C2로 넘어갔다.
+- (가) `%`가 **OSR**(On-Stack Replacement)이다. 메서드가 끝나길 기다리지 않고 **도는 중인 루프**를 번역된 코드로 갈아 끼운다. `@ 4`는 바이트코드 4번(루프 시작, `javap -c Hot`으로 확인)에서 갈아탔다는 뜻이다. 한 번 불린 `main`도 36ms에 C2로 넘어갔다.
 - 75ms의 마지막 줄은 **deopt**다. C2는 루프가 한 번도 끝난 적이 없는 걸 보고 "탈출 경로는 안 쓴다"고 가정해 번역했다. 1억 번째에 루프가 끝나자 가정이 깨져 인터프리터로 돌아갔다. `java -Xlog:deoptimization=debug Hot`으로 보면 이유는 `unstable_if`(드물다던 분기가 실행됨), 위치는 바이트코드 7번(`if_icmpge`, 루프 탈출 비교)이다.
-- ② 기본 0.09 ~ 0.10초, `-Xint` 2.28 ~ 2.46초(각 3번, JVM 시작 포함). **약 25배**다.
+- (나) 기본 0.09 ~ 0.10초, `-Xint` 2.28 ~ 2.46초(각 3번, JVM 시작 포함). **약 25배**다.
 - 덧붙여, JIT은 `System.arraycopy` · `Math.sqrt` · `Unsafe.getLong` 같은 일부 메서드를 호출하지 않고 미리 준비한 기계어 몇 줄로 바꿔 넣는다. 이걸 **인트린식**(intrinsic)이라 한다([HotSpot `vmIntrinsics.hpp`](https://github.com/openjdk/jdk/blob/jdk-21-ga/src/hotspot/share/classfile/vmIntrinsics.hpp)).
 
 </details>
@@ -261,9 +276,10 @@ time java -Xint Hot
 └───────────────────────────────────────────────────────────────────┘
 ```
 
-코드 한 줄이 어디로 가는지:
+코드 한 줄이 어디로 가는지(`Order`는 설명용으로 지어낸 주문 클래스다):
 
 ```java
+// 설명용 예시 (레포에 없음)
 void order() {
     int qty = 3;                    // 값 3            → 스택 (이 메서드 프레임)
     Order o = new Order(qty);       // 변수 o (주소)   → 스택
@@ -284,7 +300,10 @@ void order() {
 
 **먼저 맞혀 보자.** 힙을 64MB로 잡고 32MB 버퍼를 두 번 만든다. `ByteBuffer.allocate`와 `ByteBuffer.allocateDirect`는 힙 사용량을 각각 얼마나 늘릴까? 16바이트짜리 메모리의 12번 바이트부터 8바이트를 읽으면?
 
+**실험 준비** — 아래 `OffHeap.java`를 아무 폴더에 만든다. 힙은 `-Xmx64m`이다. 단계마다 `heapMB()`가 `System.gc()`를 부른 뒤 힙 사용량(MB)을 한 줄 찍는다: 시작 → `allocate` 32MB 뒤 → `allocateDirect` 32MB 뒤. 이어서 힙 밖 16바이트를 잡아 8번 바이트부터 `42`를 쓰고, 8번과 12번에서 `long`을 하나씩 읽어 찍는다. 예외가 나면 그 이름을 `→` 뒤에 찍는다.
+
 ```java
+// OffHeap.java — 직접 만드는 실습 파일 (레포에 없음)
 import java.lang.foreign.*;
 import java.nio.ByteBuffer;
 
@@ -315,6 +334,7 @@ public class OffHeap {
 ```
 
 ```bash
+# OffHeap.java · main() — 위에서 만든 파일 (레포에 없음)
 # JDK 21에서 MemorySegment(FFM API)는 미리보기라 --enable-preview 가 필요하다
 # (JDK 22부터 정식)
 java --enable-preview --source 21 -Xmx64m OffHeap.java
@@ -355,6 +375,8 @@ allocateDirect: 힙 36 MB
 
 그래서 `==`는 참조형에서 "같은 객체인가(주소가 같나)"를 비교하고([JLS 21 15.21.3절](https://docs.oracle.com/javase/specs/jls/se21/html/jls-15.html#jls-15.21.3)), `equals`는 "내용이 같은가"를 비교한다.
 
+`jshell`(JDK에 든 대화형 셸)에서 한 줄씩 쳐 본다. `$3 ==> true`는 jshell이 그 결과에 `$3`이라는 이름을 붙였고 값이 `true`라는 뜻이다(번호는 jshell이 차례로 매긴다).
+
 ```text
 jshell> Integer a = 127, b = 127;
 jshell> a == b
@@ -374,7 +396,7 @@ $11 ==> true
 127은 `true`인데 128은 `false`다. `Integer`는 -128~127을 미리 만들어 두고 재사용(캐시)하기 때문에([JDK 21 `Integer.valueOf` 문서](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Integer.html#valueOf(int))) 그 범위에서만 우연히 같은 객체다.
 **참조형 비교는 항상 `equals`.** JPA 엔티티의 `Long id`를 `==`로 비교하는 버그가 실무에서 흔하다.
 
-`int` 대신 `Integer`를 쓰면 객체가 하나씩 생긴다(박싱). 수천만 번 반복하는 코드에서는 이게 큰 비용이 된다 → [1BRC 3절](../one-billion-rows/concept.md#3-v0--v1-객체-하나의-값--할당--문자열--double).
+`int` 대신 `Integer`를 쓰면 객체가 하나씩 생긴다(박싱). 수천만 번 반복하는 코드에서는 이게 큰 비용이 된다 → [1BRC 3절 V0 → V1: 객체 하나의 값](../one-billion-rows/concept.md#3-v0--v1-객체-하나의-값--할당--문자열--double).
 
 ### 5-1. HashMap이 한 번 찾을 때 — 칸 · 해시 · 충돌
 
@@ -385,9 +407,12 @@ key.hashCode() → 섞기 h ^ (h >>> 16) → & (칸 수 - 1) = 칸 번호
  → 그 칸의 Node 를 따라가며 key.equals(...) 로 맞는 것을 찾는다
 ```
 
-**먼저 맞혀 보자.** ① 칸이 16개일 때 `"Seoul"`과 `"Busan"`은 몇 번 칸에 들어갈까? ② 필드가 하나도 없는 `new Object()`는 몇 바이트일까?
+**먼저 맞혀 보자.** (가) 칸이 16개일 때 `"Seoul"`과 `"Busan"`은 몇 번 칸에 들어갈까? (나) 필드가 하나도 없는 `new Object()`는 몇 바이트일까?
+
+**실험 준비** — 아래 `MapLookup.java`를 아무 폴더에 만든다. 앞 네 줄은 키 넷의 `hashCode`와 16칸 기준 칸 번호다. 다음 줄은 `new Object()` 100만 개를 만드는 동안 이 스레드가 힙에 할당한 바이트를 개수로 나눈 값이다. 마지막 줄은 칸 수를 넉넉히(`2 * n`) 잡은 `HashMap`에 이미 있는 객체를 키 · 값으로 넣을 때, `put` 한 번마다 새로 할당된 바이트다.
 
 ```java
+// MapLookup.java — 직접 만드는 실습 파일 (레포에 없음)
 public class MapLookup {
     static long allocated() {   // 이 스레드가 지금까지 힙에 할당한 바이트 수
         return ((com.sun.management.ThreadMXBean)
@@ -419,6 +444,7 @@ public class MapLookup {
 ```
 
 ```bash
+# MapLookup.java · main() — 위에서 만든 파일 (레포에 없음)
 java MapLookup.java
 ```
 
@@ -433,14 +459,14 @@ new Object(): 16 바이트
 put 한 번마다 새로 생기는 것: 32 바이트
 ```
 
-- ① `Seoul`과 `Busan`은 해시값이 다른데 둘 다 5번 칸이다. 칸이 16개면 섞은 값(`h ^ (h >>> 16)`)의 아래 4비트만 보기 때문이다. 원래 해시의 아래 4비트는 4와 13으로 다르다. `Aa`와 `BB`는 해시값부터 같다. 한 칸에 여럿이 모이는 게 **충돌**이고, 충돌하면 그 칸의 Node를 차례로 따라가며 `equals`로 하나씩 비교한다. `equals`와 `hashCode`를 늘 같이 재정의하는 이유다. 충돌을 줄이려고 HashMap은 원소 수가 칸 수의 75%를 넘으면 칸을 두 배로 늘린다(load factor 0.75, [JDK 21 `HashMap` 문서](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/HashMap.html)).
-- ② 필드가 없어도 **16바이트**다. 모든 객체 앞에 **객체 헤더**(12바이트: 해시 · 락 · GC 나이 + 클래스 주소, [JEP 450의 현재 헤더 설명](https://openjdk.org/jeps/450))가 붙고, 크기를 8바이트 단위로 맞춘다.
+- (가) `Seoul`과 `Busan`은 해시값이 다른데 둘 다 5번 칸이다. 칸이 16개면 섞은 값(`h ^ (h >>> 16)`)의 아래 4비트만 보기 때문이다. 원래 해시의 아래 4비트는 4와 13으로 다르다. `Aa`와 `BB`는 해시값부터 같다. 한 칸에 여럿이 모이는 게 **충돌**이고, 충돌하면 그 칸의 Node를 차례로 따라가며 `equals`로 하나씩 비교한다. `equals`와 `hashCode`를 늘 같이 재정의하는 이유다. 충돌을 줄이려고 HashMap은 원소 수가 칸 수의 75%를 넘으면 칸을 두 배로 늘린다(load factor 0.75, [JDK 21 `HashMap` 문서](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/HashMap.html)).
+- (나) 필드가 없어도 **16바이트**다. 모든 객체 앞에 **객체 헤더**(12바이트: 해시 · 락 · GC 나이 + 클래스 주소, [JEP 450의 현재 헤더 설명](https://openjdk.org/jeps/450))가 붙고, 크기를 8바이트 단위로 맞춘다.
 - `put` 한 번마다 **Node 객체 32바이트**(헤더 + hash · key · value · next)가 새로 생긴다. 키 · 값 객체와 칸 배열(칸 하나에 참조 4바이트, 힙 32GB 미만일 때 — [HotSpot 가이드의 Compressed Oops](https://docs.oracle.com/en/java/javase/21/vm/java-hotspot-virtual-machine-performance-enhancements.html))은 또 따로다.
 - 그래서 키 하나 찾는 데 칸 배열 → Node → 키 객체 → 값 객체로 **주소를 여러 번 건너뛴다**. 객체가 힙 여기저기 흩어져 있으면 그때마다 캐시 미스가 날 수 있다.
 
 </details>
 
-이 개념은 [1BRC 5-1절](../one-billion-rows/concept.md#5-1-hashmapstring-agg가-한-번-찾을-때) · [5-2절](../one-billion-rows/concept.md#5-2-v3의-테이블) · [7-3절](../one-billion-rows/concept.md#7-3-해시도-8바이트씩)에서 쓴다.
+이 개념은 [1BRC 5-1절](../one-billion-rows/concept.md#5-1-hashmapstring-agg가-한-번-찾을-때)(`HashMap`이 한 번 찾을 때) · [5-2절](../one-billion-rows/concept.md#5-2-v3의-테이블)(V3의 테이블) · [7-3절](../one-billion-rows/concept.md#7-3-해시도-8바이트씩)(해시도 8바이트씩)에서 쓴다.
 
 ---
 
@@ -471,18 +497,21 @@ GC는 "**GC 루트**에서 참조를 따라가서 닿을 수 있는 객체는 �
 - Young이 차면 Young만 훑는다(**Minor GC / Young GC**). 대부분 죽어 있으니 살아 있는 몇 개만 옮기고 나머지는 통째로 비운다. 빠르다.
 - 여러 번 살아남은 객체는 Old로 옮긴다.
 - Old가 차 가면 G1(CPU 2개 이상 · 메모리 1792MB 이상인 server-class 기계의 기본 GC, [GC 튜닝 가이드 2장 Ergonomics](https://docs.oracle.com/en/java/javase/21/gctuning/ergonomics1.html))은 앱을 거의 세우지 않은 채 살아 있는 객체를 표시해 두고, 다음 Young GC 때 Old 일부도 같이 치운다(**Mixed GC**, [GC 튜닝 가이드 7장 G1](https://docs.oracle.com/en/java/javase/21/gctuning/garbage-first-g1-garbage-collector1.html)).
-- 그래도 못 따라가서 Old가 꽉 차면 전체를 멈추고 훑는다(**Full GC**). 느리다. 6-4절 누수 실험의 `Pause Full`이 이 경우다.
+- 그래도 못 따라가서 Old가 꽉 차면 전체를 멈추고 훑는다(**Full GC**). 느리다. [6-4절 정상 vs 누수](#6-4-직접-해-보기--정상-vs-누수)의 누수 실험에서 한 번에 40 ~ 70ms씩 멈춘 `Pause Full`이 이 경우다.
 
 ### 6-3. Stop-the-world
 
-GC가 객체를 옮기는 동안은 애플리케이션 스레드를 잠깐 **전부 멈춘다**(stop-the-world, STW). Serial · Parallel · G1 기준이다. ZGC는 옮기는 일도 앱과 동시에 해서 멈춤이 아주 짧다(6-5절, [GC 튜닝 가이드 9장 ZGC](https://docs.oracle.com/en/java/javase/21/gctuning/z-garbage-collector2.html)). 로그의 `Pause`가 그 시간이다.
+GC가 객체를 옮기는 동안은 애플리케이션 스레드를 잠깐 **전부 멈춘다**(stop-the-world, STW). Serial · Parallel · G1 기준이다. ZGC는 옮기는 일도 앱과 동시에 해서 멈춤이 아주 짧다([6-5절 GC 종류](#6-5-gc-종류) 표, [GC 튜닝 가이드 9장 ZGC](https://docs.oracle.com/en/java/javase/21/gctuning/z-garbage-collector2.html)). 로그의 `Pause`가 그 시간이다.
 이 시간이 길면 그동안 들어온 요청이 전부 늦어진다.
 
 ### 6-4. 직접 해 보기 — 정상 vs 누수
 
 `GarbageDemo`는 `"order-" + i` 문자열을 2천만 개 만들고, 1만 개 중 1개만 리스트에 남긴다. 힙을 64MB로 작게 잡고 GC 로그를 켠다.
 
+**실험 준비** — 레포의 `GarbageDemo`(`notes/basics` 패키지)다. 문자열은 루프 안에서 하나씩 만들고 바로 버린다(1만 번째마다 하나만 `kept` 리스트에 넣는다). 루프가 끝나면 만든 개수 · 남긴 개수 · 걸린 ms를 한 줄 찍는다. 그 사이에 GC가 돌 때마다 JVM이 로그를 한 줄씩 찍는다.
+
 ```bash
+# GarbageDemo.java · main() — 태스크 정의는 build.gradle · runMain
 ./gradlew -q runMain -Pmain=com.example.demo.notes.basics.GarbageDemo \
   -Pjvm='-Xmx64m -Xlog:gc::uptime'
 ```
@@ -499,12 +528,14 @@ GC가 객체를 옮기는 동안은 애플리케이션 스레드를 잠깐 **전
 만든 문자열 20,000,000개, 살려 둔 것 2,000개, 440 ms
 ```
 
-읽는 법: `38M->1M(64M) 0.749ms` = GC 전 힙 사용 38MB → GC 후 1MB (힙 전체 64MB), 멈춘 시간 0.75ms.
+출력 읽는 법: 첫 줄 `Using G1`은 이번 실행이 고른 GC다. 줄 앞 `[0.172s]`는 JVM이 뜬 뒤 지난 시간(`::uptime`), `GC(0)`은 이 실행의 몇 번째 GC인지(0부터), `Pause Young (Normal) (G1 Evacuation Pause)`는 멈춘 GC의 종류와 원인이다. `...`는 같은 모양의 줄을 줄인 것이고, 마지막 줄만 프로그램이 찍는다.
+`38M->1M(64M) 0.749ms` = GC 전 힙 사용 38MB → GC 후 1MB (힙 전체 64MB), 멈춘 시간 0.75ms.
 약 1GB(29번 × 약 37MB)의 객체를 만들었지만 매번 거의 다 죽어 있어서 Young GC 29번, 한 번에 1ms도 안 멈췄다. **금방 버려지는 객체는 싸다.**
 
 이번엔 `leak` 인자를 줘서 2천만 개를 **전부** 리스트에 들고 있게 한다.
 
 ```bash
+# GarbageDemo.java · main() — leak 인자: 만든 것을 전부 들고 있는다
 ./gradlew -q runMain -Pmain=com.example.demo.notes.basics.GarbageDemo \
   -Pjvm='-Xmx64m -Xlog:gc::uptime' -Pargs=leak
 ```
@@ -541,7 +572,7 @@ Exception in thread "main" java.lang.OutOfMemoryError: Java heap space
 | ZGC      | 거의 모든 일을 앱과 동시에. 멈춤이 1ms 안팎                                                                                   | 큰 힙 + 응답 시간이 중요할 때  |
 | Epsilon  | 아무것도 치우지 않는다. 힙이 차면 OOM으로 죽는다. 실험용 옵션이라 `-XX:+UnlockExperimentalVMOptions -XX:+UseEpsilonGC`로 켠다([JEP 318](https://openjdk.org/jeps/318)) | GC 비용 재기, 아주 짧은 작업   |
 
-비교 실측은 [1BRC 10절](../one-billion-rows/concept.md#10-gc-비교--serial--parallel--g1--zgc--epsilon).
+비교 실측은 [1BRC 10절 GC 비교](../one-billion-rows/concept.md#10-gc-비교--serial--parallel--g1--zgc--epsilon).
 
 ### 6-6. 할당 경로 — TLAB과 Eden
 
@@ -554,7 +585,10 @@ Exception in thread "main" java.lang.OutOfMemoryError: Java heap space
 
 **먼저 맞혀 보자.** `new byte[16]` 1억 번은 몇 ms 걸릴까? TLAB을 끄면(`-XX:-UseTLAB`) 몇 배가 될까?
 
+**실험 준비** — 아래 `Alloc.java`를 아무 폴더에 만든다. `new byte[16]` 1억 번을 한 바퀴로 세 바퀴 돌고, 바퀴마다 걸린 ms와 한 번에 걸린 ns를 한 줄 찍는다. 힙은 256MB로 고정한다(`-Xms` = `-Xmx`). 첫째 명령은 기본, 둘째는 TLAB을 끈 것이고, 셋째는 GC 로그에서 `Pause Young` 줄 수만 센다.
+
 ```java
+// Alloc.java — 직접 만드는 실습 파일 (레포에 없음)
 public class Alloc {
     static Object sink;   // 밖으로 내보내 JIT이 할당을 지우지 못하게 한다
 
@@ -572,6 +606,7 @@ public class Alloc {
 ```
 
 ```bash
+# Alloc.java · main() — 위에서 만든 파일 (레포에 없음)
 java -Xms256m -Xmx256m Alloc.java
 java -Xms256m -Xmx256m -XX:-UseTLAB Alloc.java
 java -Xms256m -Xmx256m -Xlog:gc Alloc.java | grep -c 'Pause Young'
@@ -588,11 +623,11 @@ java -Xms256m -Xmx256m -Xlog:gc Alloc.java | grep -c 'Pause Young'
 
 - TLAB을 끄면 **약 8 ~ 10배** 느려진다. 매번 공용 Eden에서 자리를 받아야 해서 JVM 안쪽의 느린 길로 들어가기 때문이다.
 - 3바퀴(3억 개, 약 9.6GB) 동안 Young GC는 **62회**, 멈춘 시간 합은 65 ~ 153ms였다. 만든 객체는 바로 버려져서, GC는 살아 있는 몇 개만 옮기고 나머지는 통째로 비운다. **죽은 객체를 치우는 비용은 거의 0이다.**
-- 그럼 할당이 공짜인가? 아니다. 헤더 쓰기와 0으로 채우기가 매번 일어나고, 새 메모리라 CPU 캐시에 없다. Eden이 빨리 차는 만큼 GC(멈춤) 횟수도 늘어난다. 그리고 6-4의 누수처럼 **살아남는 객체가 많으면** 옮길 게 많아져 GC가 비싸진다.
+- 그럼 할당이 공짜인가? 아니다. 헤더 쓰기와 0으로 채우기가 매번 일어나고, 새 메모리라 CPU 캐시에 없다. Eden이 빨리 차는 만큼 GC(멈춤) 횟수도 늘어난다. 그리고 [6-4 정상 vs 누수](#6-4-직접-해-보기--정상-vs-누수)의 누수처럼 **살아남는 객체가 많으면** 옮길 게 많아져 GC가 비싸진다.
 
 </details>
 
-이 개념은 [1BRC 3-3절](../one-billion-rows/concept.md#3-3-할당은-왜-비싼가--tlab과-영-세대) · [4-2절](../one-billion-rows/concept.md#4-2-gc-로그를-읽어-보면)에서 쓴다.
+이 개념은 [1BRC 3-3절](../one-billion-rows/concept.md#3-3-할당은-왜-비싼가--tlab과-영-세대)(할당은 왜 비싼가) · [4-2절](../one-billion-rows/concept.md#4-2-gc-로그를-읽어-보면)(GC 로그를 읽어 보면)에서 쓴다.
 
 ---
 
