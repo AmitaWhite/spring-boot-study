@@ -54,15 +54,15 @@ DB 콘솔에서 방금 넣은 주문 시각을 보니 9시간 전으로 찍혀 �
 
 먼저 낱말 다섯을 정한다.
 
-- **순간(instant)**: 타임라인 위의 한 점이다. 지구 어디서 보든 같다. 내부는 **에포크(epoch)**, 곧 1970-01-01 00:00:00 UTC부터 흐른 초와 나노초로 적는다.
+- **순간(instant)**: 타임라인 위의 한 점이다. 지구 어디서 보든 같다. 내부는 **에포크(epoch)**, 곧 1970-01-01 00:00:00 UTC부터 흐른 초와 나노초로 적는다([JDK 21 `Instant` 문서](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/time/Instant.html)).
 - **UTC**: 오프셋 `+00:00`인 기준 시계다. 다른 시간대는 UTC보다 몇 시간 앞서거나 뒤서는지로 적는다.
-- **시간대(time zone)**: `Asia/Seoul` · `UTC`처럼 "그 지역의 시계를 어떻게 읽나"의 규칙이다. 서머타임처럼 날짜마다 바뀌는 규칙도 들어 있다.
+- **시간대(time zone)**: `Asia/Seoul` · `UTC`처럼 "그 지역의 시계를 어떻게 읽나"의 규칙이다. 서머타임처럼 날짜마다 바뀌는 규칙도 들어 있다([JDK 21 `ZoneId` 문서](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/time/ZoneId.html)).
 - **오프셋(offset)**: 어느 한 순간에 그 지역 시계가 UTC보다 얼마나 앞서는가다. 서울은 `+09:00`이다. 시간대는 규칙, 오프셋은 그 규칙을 한 순간에 적용한 값이다.
 - **벽시계 시각(local date-time)**: 벽에 걸린 시계가 보여 주는 날짜와 시각이다. "2026-12-24 10:00"처럼 **어느 지역의 벽인지가 빠져 있다.**
 
 KST는 한국 표준시(+09:00)의 약자다. 이 노트에서 "서울"은 `Asia/Seoul`이다.
 
-JVM에는 **기본 시간대**가 하나 있다. `-Duser.timezone=` 옵션이나 `TZ` 환경 변수, 없으면 운영체제 설정에서 정해진다. `TimeZone.setDefault`로 실행 중에 바꿀 수도 있다. 실험은 한 JVM 안에서 기본 시간대를 서울 → UTC로 바꿔 가며 다섯 가지 "지금"을 바로 이어서 찍는다. 두 번 찍는 사이는 1ms도 안 걸린다.
+JVM에는 **기본 시간대**가 하나 있다. `-Duser.timezone=` 옵션이나 `TZ` 환경 변수, 없으면 운영체제 설정에서 정해진다([JDK 21 `TimeZone.getDefault` 문서](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/TimeZone.html#getDefault())). `TimeZone.setDefault`로 실행 중에 바꿀 수도 있다. 실험은 한 JVM 안에서 기본 시간대를 서울 → UTC로 바꿔 가며 다섯 가지 "지금"을 바로 이어서 찍는다. 두 번 찍는 사이는 1ms도 안 걸린다.
 
 > **예측.** 다섯 타입 `Instant` · `LocalDateTime` · `ZonedDateTime` · `java.util.Date` · `System.currentTimeMillis()`의 값이 위 낱말 중 무엇에 가까운지 먼저 적는다. 그다음 기본 시간대를 바꾸면 **값이** 달라지는 것, **보여 주는 글자만** 달라지는 것, 그대로인 것으로 나눈다.
 > 하나 더. 서울 JVM에서 `LocalDateTime.now()`로 만든 값을 UTC JVM이 `atZone(ZoneId.systemDefault()).toInstant()`로 되돌리면, 실제 순간보다 ① 9시간 앞(이르다) ② 9시간 뒤(늦다) ③ 같다 — 어느 쪽일까?
@@ -109,7 +109,7 @@ UTC 쪽 값 - 서울 쪽 값 (예열 1회 뒤 3회. 두 번 찍는 사이의 경
 
 세 번 모두 `LocalDateTime` 차이는 9시간에서 두 번 찍는 사이의 경과만 더한 값이었다. 경과는 1ms보다 훨씬 짧았다(0.04 ~ 0.2ms, `-Ptz=UTC` 실행 포함). 나머지는 그 경과만큼만 달랐다.
 
-`LocalDateTime.now()`는 "**지금 이 JVM의 기본 시간대로 본** 벽시계"다. 만들 때 시간대를 한 번 쓰고 버린다. 그래서 값 안에는 어느 지역의 벽이었는지가 없다. 출력의 (2)가 그 결과다. `PT9H`는 "9시간"을 뜻하는 ISO 8601 기간 표기다.
+`LocalDateTime.now()`는 "**지금 이 JVM의 기본 시간대로 본** 벽시계"다. 만들 때 시간대를 한 번 쓰고 버린다. 그래서 값 안에는 어느 지역의 벽이었는지가 없다. 출력의 (2)가 그 결과다. `PT9H`는 "9시간"을 뜻하는 ISO 8601 기간 표기다([JDK 21 `Duration.toString` 문서](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/time/Duration.html#toString())).
 
 ```text
    실제 순간                       2026-12-24T07:57:40Z
@@ -130,7 +130,7 @@ JVM을 `-Duser.timezone=UTC`로 띄워도(`-Ptz=UTC`) 시작 시간대만 다르
 
 MySQL에는 날짜 · 시각 열 타입이 둘 있다. `DATETIME`과 `TIMESTAMP`다. 둘 다 `'2026-12-24 10:00:00'` 같은 글자로 넣고 글자로 꺼낸다.
 
-**세션 시간대**는 연결마다 있는 서버 변수 `time_zone`이다(`@@`는 서버 변수를 읽는 표기다. `@@session.time_zone`은 이 연결의 값, `@@global.time_zone`은 서버 전역 값). `SET time_zone = '+09:00'`으로 바꾼다. 새 연결의 기본값은 서버 전역 값이고, 그 기본값 `SYSTEM`은 서버 운영체제의 시간대(`@@system_time_zone`)를 따른다.
+**세션 시간대**는 연결마다 있는 서버 변수 `time_zone`이다(`@@`는 서버 변수를 읽는 표기다. `@@session.time_zone`은 이 연결의 값, `@@global.time_zone`은 서버 전역 값). `SET time_zone = '+09:00'`으로 바꾼다. 새 연결의 기본값은 서버 전역 값이고, 그 기본값 `SYSTEM`은 서버 운영체제의 시간대(`@@system_time_zone`)를 따른다([MySQL 8.0 문서 "Time Zone Variables"](https://dev.mysql.com/doc/refman/8.0/en/time-zone-support.html#time-zone-variables)).
 
 실험은 세션 시간대 `+09:00`에서 같은 글자 `'2026-12-24 10:00:00'`을 두 열에 넣는다. 한 행은 `NOW()`를 두 열에 넣는다. 그다음 세션 시간대를 `+09:00` · `+00:00` · `-05:00`으로 바꿔 가며 읽는다. `NOW()`는 `SET timestamp`로 서울 10:00(= UTC 01:00)에 묶어 실행마다 같게 했다. 드라이버가 끼어들지 않게 값은 SQL 리터럴(SQL 문장 안에 따옴표로 직접 적은 값)로 넣고, 읽을 때도 `CAST(... AS CHAR)`로 문자열을 받는다.
 
@@ -151,7 +151,7 @@ MySQL에는 날짜 · 시각 열 타입이 둘 있다. `DATETIME`과 `TIMESTAMP`
 <summary>답 펼치기</summary>
 
 - **`DATETIME`**: 받은 벽시계 시각을 **글자 그대로** 적어 둔다. 어느 시간대인지는 적지 않는다. 자바의 `LocalDateTime`과 같은 성격이다.
-- **`TIMESTAMP`**: 받은 벽시계 시각을 **세션 시간대로 읽어 UTC 순간으로 바꿔** 적어 둔다. 꺼낼 때는 그 순간을 다시 세션 시간대의 벽시계로 바꿔 보여 준다.
+- **`TIMESTAMP`**: 받은 벽시계 시각을 **세션 시간대로 읽어 UTC 순간으로 바꿔** 적어 둔다. 꺼낼 때는 그 순간을 다시 세션 시간대의 벽시계로 바꿔 보여 준다([MySQL 8.0 문서 "The DATE, DATETIME, and TIMESTAMP Types"](https://dev.mysql.com/doc/refman/8.0/en/datetime.html)).
 
 3회 모두 글자까지 같았다. 줄 일부를 뺐다(전문은 runbook ②).
 
@@ -194,11 +194,11 @@ time_zone = '-05:00'
    SYSTEM     2026-12-24 01:00:00  2026-12-24 01:00:00  2026-12-24  1798074000
 ```
 
-`NOW()`는 세션의 벽시계, `UTC_TIMESTAMP()`는 늘 UTC, `UNIX_TIMESTAMP()`는 에포크 초라 셋 다 같은 순간이다. `CURDATE()`는 `NOW()`의 날짜 부분이다. 이 순간(서울 10:00)에는 두 시간대의 날짜가 같았다. 다른 시각에는 다를 수 있다. 5절이 잰다.
+`NOW()`는 세션의 벽시계, `UTC_TIMESTAMP()`는 늘 UTC([MySQL 8.0 문서 "Time Zone Variables"](https://dev.mysql.com/doc/refman/8.0/en/time-zone-support.html#time-zone-variables)), `UNIX_TIMESTAMP()`는 에포크 초라 셋 다 같은 순간이다. `CURDATE()`는 `NOW()`의 날짜 부분이다. 이 순간(서울 10:00)에는 두 시간대의 날짜가 같았다. 다른 시각에는 다를 수 있다. 5절이 잰다.
 
 ### 3-2. `TIMESTAMP`의 끝 — 2038년
 
-`TIMESTAMP`는 순간을 에포크 초로 적는다. 범위는 1970-01-01 00:00:01 UTC부터 2038-01-19 03:14:07 UTC까지다(MySQL 8.0 문서). 출력의 (4)에서 줄 일부만 옮겼다(전문은 runbook ②).
+`TIMESTAMP`는 순간을 에포크 초로 적는다. 범위는 1970-01-01 00:00:01 UTC부터 2038-01-19 03:14:07 UTC까지다([MySQL 8.0 문서 "The DATE, DATETIME, and TIMESTAMP Types"](https://dev.mysql.com/doc/refman/8.0/en/datetime.html)). 출력의 (4)에서 줄 일부만 옮겼다(전문은 runbook ②).
 
 ```text
    +00:00 TIMESTAMP '2038-01-19 03:14:07' → 들어감: 2038-01-19 03:14:07
@@ -211,7 +211,7 @@ time_zone = '-05:00'
 ```
 
 - 한도는 1초 단위로 정확했다. 03:14:07은 들어가고 03:14:08은 오류다. 서울 세션의 12:14:08도 UTC로 03:14:08이라 같은 오류다. `DATETIME`은 9999년까지 들어갔다.
-- 오류가 난 것은 MySQL 8.0의 기본 `sql_mode`에 엄격 모드(`STRICT_TRANS_TABLES`, 잘못된 값을 오류로 막는 모드)가 있어서다. 엄격 모드를 끈 DB에서 생기는 일은 [9절 표](#9-핵심-정리--지금은-건너뛰어도-되는-것)에 있다.
+- 오류가 난 것은 MySQL 8.0의 기본 `sql_mode`에 엄격 모드(`STRICT_TRANS_TABLES`, 잘못된 값을 오류로 막는 모드)가 있어서다([MySQL 8.0 문서 "Setting the SQL Mode"](https://dev.mysql.com/doc/refman/8.0/en/sql-mode.html#sql-mode-setting)). 엄격 모드를 끈 DB에서 생기는 일은 [9절 표](#9-핵심-정리--지금은-건너뛰어도-되는-것)에 있다.
 - 만료일 · 구독 종료일처럼 미래 날짜를 받는 열이 `TIMESTAMP`면, 10여 년 뒤 날짜가 들어오는 날 실패한다.
 
 ---
@@ -277,13 +277,13 @@ JVM 기본 시간대는 서울, 서버는 3절의 컨테이너(UTC)다. 접속 �
 
 </details>
 
-규칙은 한 줄이다. 드라이버는 순간 타입(`Instant` · `OffsetDateTime` · `ZonedDateTime` · `Timestamp` · `java.util.Date`)을 **연결 시간대**의 벽시계 글자로 바꿔 보낸다. 이 노트는 연결 시간대를 **드라이버가 믿는 시간대**라고도 부른다. 정하는 설정은 `connectionTimeZone`(옛 이름 `serverTimezone`)이고, 기본값 `LOCAL`은 서버에 묻지 않고 JVM 기본 시간대를 쓴다. `LocalDateTime`은 바꾸지 않고 그대로 보낸다. 이 실험에서는 드라이버가 서울을 믿고 서울 글자를 보냈고, 서버 세션은 UTC로 읽었다. 소스 근거는 [runbook 단서](runbook.md#단서--확인한-것과-소스--추론)에 있다.
+규칙은 한 줄이다. 드라이버는 순간 타입(`Instant` · `OffsetDateTime` · `ZonedDateTime` · `Timestamp` · `java.util.Date`)을 **연결 시간대**의 벽시계 글자로 바꿔 보낸다. 이 노트는 연결 시간대를 **드라이버가 믿는 시간대**라고도 부른다. 정하는 설정은 `connectionTimeZone`(옛 이름 `serverTimezone`)이고, 기본값 `LOCAL`은 서버에 묻지 않고 JVM 기본 시간대를 쓴다([Connector/J 설정 문서 "Datetime types processing"](https://dev.mysql.com/doc/connector-j/en/connector-j-connp-props-datetime-types-processing.html)). `LocalDateTime`은 바꾸지 않고 그대로 보낸다. 이 실험에서는 드라이버가 서울을 믿고 서울 글자를 보냈고, 서버 세션은 UTC로 읽었다. 소스 근거는 [runbook 단서](runbook.md#단서--확인한-것과-소스--추론)에 있다.
 
 ### 4-2. 접속 문자열의 시간대 설정
 
 실무에서 흔히 보는 설정과 기본값을 비교한다. 쓰는 앱은 서울 JVM이다. `Timestamp` X와 `LocalDateTime` 10:00을 두 열에 넣는다. 읽는 앱은 둘이다. 같은 설정의 서울 JVM, 그리고 같은 설정에 **JVM 시간대만 UTC**인 앱이다. 뒤의 것은 시간대를 주지 않고 컨테이너에서 띄운 앱을 흉내 낸 것이다. 시간대를 주지 않은 `eclipse-temurin:21-jdk` 컨테이너의 JVM은 `Etc/UTC`였다(실측, [runbook 컨테이너 JVM](runbook.md#컨테이너-jvm--ctrprobe). 다른 이미지는 재지 않았다).
 
-이 표는 Connector/J 8.0.23 이후(여기서는 9.7.0)의 동작이다. `preserveInstants` · `forceConnectionTimeZoneToSession`이 8.0.23에 생겼다(소스). 5.1이나 8.0.22 이하에 고정된 프로젝트는 같은 접속 문자열이 다르게 동작할 수 있으니(재지 않았다) 드라이버 버전부터 본다(`./gradlew dependencies | grep mysql`).
+이 표는 Connector/J 8.0.23 이후(여기서는 9.7.0)의 동작이다. `preserveInstants` · `forceConnectionTimeZoneToSession`이 8.0.23에 생겼다(소스, [Connector/J 문서 "Preserving Time Instants"](https://dev.mysql.com/doc/connector-j/en/connector-j-time-instants.html)). 5.1이나 8.0.22 이하에 고정된 프로젝트는 같은 접속 문자열이 다르게 동작할 수 있으니(재지 않았다) 드라이버 버전부터 본다(`./gradlew dependencies | grep mysql`).
 
 | 표시 | 접속 문자열에 더한 것                   | 어떤 설정인가                                               |
 | ---- | --------------------------------------- | ----------------------------------------------------------- |
@@ -328,14 +328,14 @@ JVM 기본 시간대는 서울, 서버는 3절의 컨테이너(UTC)다. 접속 �
 
 읽는 법:
 
-- **서버 순간이 맞는 조건은 "드라이버가 믿는 시간대(연결 시간대) = 서버 세션의 실제 시간대"다.** (C) · (D)는 드라이버가 UTC를 믿었고 세션도 UTC였다. (E)는 반대로 세션을 연결 시간대로 **바꿔서** 맞췄다. (A)는 드라이버가 서울을 믿었고 세션은 UTC였다. 드라이버 소스의 설정 설명도 `connectionTimeZone`은 세션 시간대를 바꾸지 않고, 바꾸려면 `forceConnectionTimeZoneToSession`을 켜라고 적는다(소스).
+- **서버 순간이 맞는 조건은 "드라이버가 믿는 시간대(연결 시간대) = 서버 세션의 실제 시간대"다.** (C) · (D)는 드라이버가 UTC를 믿었고 세션도 UTC였다. (E)는 반대로 세션을 연결 시간대로 **바꿔서** 맞췄다. (A)는 드라이버가 서울을 믿었고 세션은 UTC였다. 드라이버 소스의 설정 설명도 `connectionTimeZone`은 세션 시간대를 바꾸지 않고, 바꾸려면 `forceConnectionTimeZoneToSession`을 켜라고 적는다(소스. [Connector/J 설정 문서](https://dev.mysql.com/doc/connector-j/en/connector-j-connp-props-datetime-types-processing.html)도 같다).
 - **`DATETIME`의 글자는 설정마다 다르다.** (C) · (D)는 `01:00`(UTC 벽시계), (A) · (E)는 `10:00`(서울 벽시계)이다. 같은 `Timestamp`를 넣었는데 설정에 따라 다른 글자가 적힌다. 머리의 첫 장면 "DB 콘솔에서 보니 9시간 전"이 이 `01:00`이다. 앱은 같은 설정으로 다시 읽어 상쇄하니 화면에서는 맞다. 운영 중에 설정을 바꾸면 이미 쌓인 행이 어떻게 되는지는 4-4 끝에서 잰다.
 - **평범한 JDBC `setObject`에서는 `LocalDateTime`이 여섯 설정 모두 `10:00`으로 갔다**(runbook ④의 LDT→DT 줄). 드라이버는 시간대 없는 값에 시간대를 붙이지 않는다. 그래서 JDBC로 `LocalDateTime`을 쓰는 코드의 시간대 규칙은 그 값을 만든 앱이 정한다. JPA(Hibernate)는 `LocalDateTime`을 `Timestamp`로 바꿔 넘기므로 결과가 다르다(4-5). `LocalDateTime`을 `TIMESTAMP`에 넣으면 세션 시간대로 읽혀, 세션을 서울로 맞춘 (E)만 맞았다.
-- **(E)는 연결 시간대를 세션에 설정한다.** 기본값 `LOCAL`과 쓰면 그 값은 **각 앱의 JVM 시간대**다. 서울 JVM 앱의 세션은 `Asia/Seoul`, UTC JVM 앱의 세션은 `+00:00`이었다(4-4 끝의 `change` (3)). 그래서 그 연결의 `NOW()` · `CURDATE()` · `DEFAULT CURRENT_TIMESTAMP`도 앱마다 다르다(3-1). 이름 있는 시간대를 그대로 보내므로, 서버에 MySQL 시간대 표가 없으면 연결이 실패한다(소스, 9절 표).
+- **(E)는 연결 시간대를 세션에 설정한다.** 기본값 `LOCAL`과 쓰면 그 값은 **각 앱의 JVM 시간대**다. 서울 JVM 앱의 세션은 `Asia/Seoul`, UTC JVM 앱의 세션은 `+00:00`이었다(4-4 끝의 `change` (3)). 그래서 그 연결의 `NOW()` · `CURDATE()` · `DEFAULT CURRENT_TIMESTAMP`도 앱마다 다르다(3-1). 이름 있는 시간대를 그대로 보내므로, 서버에 MySQL 시간대 표가 없으면 연결이 실패한다(소스, 9절 표. 이름 있는 시간대는 표가 채워져 있어야 쓸 수 있다: [MySQL 8.0 문서 "Time Zone Support"](https://dev.mysql.com/doc/refman/8.0/en/time-zone-support.html)).
 
 ### 4-3. 서버가 서울 시간대라면
 
-운영 DB는 서버 전역 `time_zone`을 서울로 맞춰 두는 경우가 많다(관리형 DB의 파라미터 설정 등). 같은 실험을 서버 전역 `time_zone = '+09:00'`으로 돌린다. 실험 동안만 `SET GLOBAL`로 바꾸고 끝나면 처음 값으로 되돌린다.
+운영 DB는 서버 전역 `time_zone`을 서울로 맞춰 두는 경우가 많다(관리형 DB의 파라미터 설정 등. 예: [Amazon RDS for MySQL의 `time_zone` 파라미터](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/MySQL.Concepts.LocalTimeZone.html), 기본값은 UTC). 같은 실험을 서버 전역 `time_zone = '+09:00'`으로 돌린다. 실험 동안만 `SET GLOBAL`로 바꾸고 끝나면 처음 값으로 되돌린다.
 
 > **예측.** 이번에는 (A) 기본값의 서버 순간이 맞을까? 그리고 1절 4번 — (C) `serverTimezone=UTC`는?
 
@@ -402,7 +402,7 @@ JVM 기본 시간대는 서울, 서버는 3절의 컨테이너(UTC)다. 접속 �
 - 같은 열에 (A) · (C)로 한 행씩 있으면 **어느 설정으로 읽어도 한 행은 9시간 틀렸다**(A행 · C행 열을 나란히 보면 0과 ±9h가 늘 짝이다).
 - `LocalDateTime`으로 넣고 `LocalDateTime`으로 읽은 `DATETIME`만 어떤 설정에서도 `10:00`이었다. 대신 그 글자가 어느 시간대인지는 앱의 규칙이다.
 
-설정 변경은 기존 행의 변환(`UPDATE … SET ts = ts - INTERVAL 9 HOUR` 같은 일회성 이관)과 **한 번에** 하는 일이고, 같은 DB를 읽는 다른 앱 · 배치도 같이 봐야 한다. 서버 전역 값을 바꾸면 커넥션 풀에 이미 있는 연결은 옛 세션 값을 들고 있다가 교체될 때(Hikari `maxLifetime` 기본 30분) 바뀐다. 그 사이에는 같은 앱 안에서도 연결마다 규칙이 다르다(MySQL 문서의 "전역 변수는 이후의 새 세션에 적용"에 따른 추론, 재지 않았다). 이 노트를 읽고 운영 설정을 혼자 바꾸지 않는다.
+설정 변경은 기존 행의 변환(`UPDATE … SET ts = ts - INTERVAL 9 HOUR` 같은 일회성 이관)과 **한 번에** 하는 일이고, 같은 DB를 읽는 다른 앱 · 배치도 같이 봐야 한다. 서버 전역 값을 바꾸면 커넥션 풀에 이미 있는 연결은 옛 세션 값을 들고 있다가 교체될 때(Hikari `maxLifetime` 기본 30분, [HikariCP 6.3.3 README](https://github.com/brettwooldridge/HikariCP/blob/HikariCP-6.3.3/README.md#frequently-used)) 바뀐다. 그 사이에는 같은 앱 안에서도 연결마다 규칙이 다르다([MySQL 8.0 문서 "Using System Variables"](https://dev.mysql.com/doc/refman/8.0/en/using-system-variables.html)의 "세션 변수는 연결할 때 그때의 전역 값으로 초기화된다"에 따른 추론, 재지 않았다). 이 노트를 읽고 운영 설정을 혼자 바꾸지 않는다.
 
 출력의 (2) · (3)은 4-2 · 4-3의 (D) · (E) 글머리가 가리키는 결과다.
 
@@ -448,7 +448,7 @@ JVM 기본 시간대는 서울, 서버는 3절의 컨테이너(UTC)다. 접속 �
 
 </details>
 
-Hibernate 6은 `LocalDateTime`을 JVM 시간대의 순간(`Timestamp`)으로 바꿔 드라이버에 넘기고, `Instant`는 늘 UTC 달력을 붙여 보낸다(`LocalDateTimeJavaType` · `TimestampUtcAsJdbcTimestampJdbcType`, 소스). 드라이버는 그 `Timestamp`를 4-1의 규칙대로 연결 시간대 글자로 바꾼다. 그래서 JPA에서는 접속 문자열 설정과 `hibernate.jdbc.time_zone`이 `LocalDateTime` 열의 글자까지 바꾼다. 4-2 표를 JPA 앱에 그대로 대 보면 틀린다.
+Hibernate 6은 `LocalDateTime`을 JVM 시간대의 순간(`Timestamp`)으로 바꿔 드라이버에 넘기고, `Instant`는 늘 UTC 달력을 붙여 보낸다(`LocalDateTimeJavaType` · `TimestampUtcAsJdbcTimestampJdbcType`, 소스). 드라이버는 그 `Timestamp`를 4-1의 규칙대로 연결 시간대 글자로 바꾼다. 그래서 JPA에서는 접속 문자열 설정과 `hibernate.jdbc.time_zone`([Hibernate 6.6 `JDBC_TIME_ZONE` 문서](https://docs.hibernate.org/orm/6.6/javadocs/org/hibernate/cfg/JdbcSettings.html#JDBC_TIME_ZONE), 기본은 JVM 시간대)이 `LocalDateTime` 열의 글자까지 바꾼다. 4-2 표를 JPA 앱에 그대로 대 보면 틀린다.
 
 MyBatis 3.5는 소스로 보면 JDBC 쪽(4-2)에 가깝다. `LocalDateTime` · `OffsetDateTime` · `ZonedDateTime`은 `setObject`로, `Instant` · `Date`는 `setTimestamp`로 넘긴다(소스, 재지 않았다).
 
@@ -530,7 +530,7 @@ LocalDateTime start = LocalDate.now(Clock.fixed(now, SEOUL)) // 서울의 오늘
 
 ## 6. 소수 초 — 버릴까, 올릴까
 
-`DATETIME`과 `TIMESTAMP`는 소수 초 자릿수를 열마다 정한다. `DATETIME`은 0자리, `DATETIME(3)`은 밀리초, `DATETIME(6)`은 마이크로초까지다. 자바 시각은 더 길다.
+`DATETIME`과 `TIMESTAMP`는 소수 초 자릿수를 열마다 정한다. `DATETIME`은 0자리, `DATETIME(3)`은 밀리초, `DATETIME(6)`은 마이크로초까지다([MySQL 8.0 문서 "Fractional Seconds in Time Values"](https://dev.mysql.com/doc/refman/8.0/en/fractional-seconds.html)). 자바 시각은 더 길다.
 
 > **예측.** 세 가지를 적는다.
 > - 0자리 `DATETIME`에 `'2026-12-31 23:59:59.6'`을 넣으면? `.5`는? `.4`는?
@@ -566,7 +566,7 @@ sql_mode 에 TIME_TRUNCATE_FRACTIONAL 을 더하면
 ```
 
 - MySQL은 남는 자리를 **버리지 않고 반올림했다.** `.5`부터 올렸다. 12-31 23:59:59.6의 주문은 **다음 해 1월 1일 0시**로 적혔다. 12월 매출 집계에서 빠진다.
-- `TIME_TRUNCATE_FRACTIONAL`을 켜면 버렸다. 다만 이것은 서버 · 세션의 `sql_mode` 설정이라 DB 전체에 걸린다. `SET GLOBAL sql_mode = 'TIME_TRUNCATE_FRACTIONAL'`처럼 **덮어쓰면** 엄격 모드가 빠져, 3-2의 2038 오류가 조용한 `0000-00-00`으로 바뀌었다(검토에서 세션 설정으로 확인). 바꾼다면 기존 값에 덧붙인다. 먼저 쓸 것은 앱의 `truncatedTo`다(6-1).
+- `TIME_TRUNCATE_FRACTIONAL`을 켜면 버렸다([MySQL 8.0 문서 `TIME_TRUNCATE_FRACTIONAL`](https://dev.mysql.com/doc/refman/8.0/en/sql-mode.html#sqlmode_time_truncate_fractional)). 다만 이것은 서버 · 세션의 `sql_mode` 설정이라 DB 전체에 걸린다. `SET GLOBAL sql_mode = 'TIME_TRUNCATE_FRACTIONAL'`처럼 **덮어쓰면** 엄격 모드가 빠져, 3-2의 2038 오류가 조용한 `0000-00-00`으로 바뀌었다(검토에서 세션 설정으로 확인). 바꾼다면 기존 값에 덧붙인다. 먼저 쓸 것은 앱의 `truncatedTo`다(6-1).
 - 드라이버는 소수 초를 잘라 내지 않고 `'.6'`을 그대로 보냈다. 반올림은 서버가 했다.
 
 ```text
@@ -607,7 +607,7 @@ sql_mode 에 TIME_TRUNCATE_FRACTIONAL 을 더하면
 
 ## 7. JSON — 오프셋이 같이 가나
 
-API 응답으로 나가는 시각은 Jackson이 글자로 바꾼다. Spring Boot는 자동 설정으로 `ObjectMapper` 빈을 만들고 `spring.jackson.*` 속성으로 설정을 바꾼다. 실험은 Boot 앱을 띄우되 Jackson 자동 설정(`JacksonAutoConfiguration`) 하나만 들여, Boot가 만드는 매퍼를 그대로 꺼낸다. JVM은 서울이다. 여기서는 Boot 기본값 매퍼 (a)를 본다. 설정을 바꾼 매퍼 셋과 `java.util.Date`는 [9절 표](#9-핵심-정리--지금은-건너뛰어도-되는-것)로 내렸다.
+API 응답으로 나가는 시각은 Jackson이 글자로 바꾼다. Spring Boot는 자동 설정으로 `ObjectMapper` 빈을 만들고 `spring.jackson.*` 속성으로 설정을 바꾼다([Spring Boot 3.5 문서 "Customize the Jackson ObjectMapper"](https://docs.spring.io/spring-boot/3.5/how-to/spring-mvc.html#howto.spring-mvc.customize-jackson-objectmapper)). 실험은 Boot 앱을 띄우되 Jackson 자동 설정(`JacksonAutoConfiguration`) 하나만 들여, Boot가 만드는 매퍼를 그대로 꺼낸다. JVM은 서울이다. 여기서는 Boot 기본값 매퍼 (a)를 본다. 설정을 바꾼 매퍼 셋과 `java.util.Date`는 [9절 표](#9-핵심-정리--지금은-건너뛰어도-되는-것)로 내렸다.
 
 > **예측.** 1절 6번부터 답한다. (a)가 `LocalDateTime` 서울 10:00 · `Instant` X · `OffsetDateTime` 10:00+09:00을 쓰면 각각 어떤 글자일까? 그리고 오프셋 없는 `"2026-12-24T10:00:00"`을 받은 쪽이 `Instant`로 읽으면?
 
@@ -656,7 +656,7 @@ API 응답으로 나가는 시각은 Jackson이 글자로 바꾼다. Spring Boot
    America/Los_Angeles   +17h                    0
 ```
 
-오프셋 없는 글자는 클라이언트마다 다른 순간이 됐다. 오프셋을 붙인 글자는 어디서나 같은 순간이었다. 자바스크립트 `new Date("2026-12-24T10:00:00")`도 같았다. 맥의 Node(V8)에서 `TZ`만 바꿔 쟀더니 서울 0 · UTC +9h · LA +17h, `+09:00`을 붙이면 셋 다 0이었다(검토 실측. 브라우저에서는 재지 않았다). 날짜만 있는 `"2026-12-24"`는 세 시간대 모두 UTC 0시로 읽었다. 해외 사용자 · 해외 리전의 서버 · UTC로 뜬 배치가 이 응답을 받으면 2절 (2)와 같은 일이 생긴다.
+오프셋 없는 글자는 클라이언트마다 다른 순간이 됐다. 오프셋을 붙인 글자는 어디서나 같은 순간이었다. 자바스크립트 `new Date("2026-12-24T10:00:00")`도 같았다. 맥의 Node(V8)에서 `TZ`만 바꿔 쟀더니 서울 0 · UTC +9h · LA +17h, `+09:00`을 붙이면 셋 다 0이었다(검토 실측. 브라우저에서는 재지 않았다). 날짜만 있는 `"2026-12-24"`는 세 시간대 모두 UTC 0시로 읽었다. 명세가 그렇게 정한다. 오프셋이 없으면 날짜만 있는 글자는 UTC, 날짜 · 시각 글자는 로컬 시각이다([ECMAScript `Date.parse`](https://tc39.es/ecma262/multipage/numbers-and-dates.html#sec-date.parse)). 해외 사용자 · 해외 리전의 서버 · UTC로 뜬 배치가 이 응답을 받으면 2절 (2)와 같은 일이 생긴다.
 
 ---
 
@@ -730,11 +730,11 @@ PR에서 이런 코드를 보면 물어볼 것.
 | 4-2의 (B) `serverTimezone=Asia/Seoul` · (F) `preserveInstants=false`와 DT:서울앱 · DT:UTC앱 열                       | 접속 문자열에 둘 중 하나가 이미 있을 때. (B)는 앱 안에서는 JVM 시간대와 상관없이 맞게 읽지만 서버 순간은 +9h다. (F)는 (A)와 같았다. 전체 표는 runbook ④                                                                                                                                                                                           |
 | 엄격 모드를 끈 `sql_mode` · `TIMESTAMP` 하한 · `0000-00-00`                                                          | 운영 DB의 `sql_mode`가 기본값이 아닐 때. 엄격 모드를 끄면 2038 뒤 값이 `0000-00-00 00:00:00`과 경고 1264로 들어갔고, 하한 `1970-01-01 00:00:00`은 오류 1292였다(runbook ②). 그 행을 기본 드라이버로 읽으면 `SQLException: Zero date value prohibited`다(검토 실측)                                                                                |
 | 6절 (3) `Instant.now()` 10만 번 표                                                                                   | 저장 · 조회 `equals` 테스트가 CI에서만 깨질 때. 표는 runbook ⑥, 리눅스 값은 6-1                                                                                                                                                                                                                                                                   |
-| 7절의 다른 매퍼 셋: (b) `spring.jackson.time-zone` · (c) `write-dates-as-timestamps=true` · (d) `new ObjectMapper()` | 응답이 숫자 · 배열로 나올 때, 테스트에서 직접 만든 매퍼가 `InvalidDefinitionException`을 낼 때(runbook ⑦). (d)는 `JavaTimeModule`이 없다. Boot가 아니라 Spring의 `Jackson2ObjectMapperBuilder`가 클래스패스에서 찾아 등록하기 때문이다(소스). 직접 만들려면 `JsonMapper.builder().findAndAddModules()`, 더 좋은 건 Boot의 빈 주입(`@JsonTest` 등) |
+| 7절의 다른 매퍼 셋: (b) `spring.jackson.time-zone` · (c) `write-dates-as-timestamps=true` · (d) `new ObjectMapper()` | 응답이 숫자 · 배열로 나올 때, 테스트에서 직접 만든 매퍼가 `InvalidDefinitionException`을 낼 때(runbook ⑦). (d)는 `JavaTimeModule`이 없다. Boot가 아니라 Spring의 `Jackson2ObjectMapperBuilder`가 클래스패스에서 찾아 등록하기 때문이다(소스, [Spring 6.2 `Jackson2ObjectMapperBuilder` 문서](https://docs.spring.io/spring-framework/docs/6.2.x/javadoc-api/org/springframework/http/converter/json/Jackson2ObjectMapperBuilder.html)). 직접 만들려면 `JsonMapper.builder().findAndAddModules()`, 더 좋은 건 Boot의 빈 주입(`@JsonTest` 등) |
 | `java.util.Date`와 `ADJUST_DATES_TO_CONTEXT_TIME_ZONE`                                                               | 요청 DTO의 `OffsetDateTime`에서 시각을 꺼내 쓸 때, 레거시 `Date`를 만날 때. (a)는 `Date`를 UTC로 쓰고, 오프셋 없는 글자를 `Date`로 조용히 UTC로 읽었다. Boot는 `spring.jackson.time-zone`에 기본값을 두지 않아 Jackson 기본값 UTC가 쓰인다(소스). `"…+09:00"`을 `OffsetDateTime`으로 읽으면 `Z`로 옮겨져 `getHour()`가 1이었다(runbook ⑦ (3))     |
 | Hibernate `@TimeZoneStorage` · `hibernate.timezone.default_storage`                                                  | `OffsetDateTime` · `ZonedDateTime`의 오프셋을 열에 따로 남기고 싶을 때. 4-5는 기본값만 쟀다                                                                                                                                                                                                                                                       |
-| 드라이버 설정 `sendFractionalSeconds=false`                                                                          | 소수 초를 앱 단위로 버리고 싶을 때. 끄면 나노초를 0으로 자른다(소스). `sql_mode`보다 덜 위험하지만 `DATETIME(3)` · `(6)` 열의 소수 초까지 버린다                                                                                                                                                                                                  |
-| 서머타임(DST)이 있는 시간대                                                                                          | 미국 · 유럽 사용자의 시각을 다룰 때. 하루가 23시간 · 25시간인 날이 있다. 서울은 서머타임이 없다                                                                                                                                                                                                                                                   |
+| 드라이버 설정 `sendFractionalSeconds=false`                                                                          | 소수 초를 앱 단위로 버리고 싶을 때. 끄면 나노초를 0으로 자른다(소스, [Connector/J 설정 문서](https://dev.mysql.com/doc/connector-j/en/connector-j-connp-props-datetime-types-processing.html)). `sql_mode`보다 덜 위험하지만 `DATETIME(3)` · `(6)` 열의 소수 초까지 버린다                                                                                                                                                                                                  |
+| 서머타임(DST)이 있는 시간대                                                                                          | 미국 · 유럽 사용자의 시각을 다룰 때. 하루가 23시간 · 25시간인 날이 있다. 서울은 서머타임이 없다([IANA tz 데이터베이스 `asia`](https://github.com/eggert/tz/blob/2025b/asia#L2645-L2658)의 ROK 규칙은 1988년이 마지막)                                                                                                                                                                                                                                                   |
 | MySQL 시간대 표(`mysql.time_zone_name`)와 이름 있는 시간대                                                           | `SET time_zone = 'Asia/Seoul'`이 `Unknown or incorrect time zone`일 때. (E)는 이 이름을 보내므로 표가 없으면 연결이 실패한다(소스). 이 컨테이너는 표가 채워져 있었다(1,795개)                                                                                                                                                                     |
 | 서버의 `system_time_zone`이 `KST` 같은 약자일 때                                                                     | `SERVER`를 쓸 때나 예전 드라이버에서 "server time zone value 'KST' is unrecognized" 같은 오류를 볼 때. 9.7.0의 시간대 매핑에도 `KST`가 없다(소스, 재지 않았다)                                                                                                                                                                                    |
 | `useServerPrepStmts=true`(바이너리 프로토콜)에서의 변환                                                              | 서버 쪽 준비문을 켠 앱. 리터럴이 아니라 바이너리 값으로 간다. 이 노트는 기본 설정만 쟀다                                                                                                                                                                                                                                                          |
