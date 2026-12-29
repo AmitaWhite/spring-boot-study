@@ -21,14 +21,17 @@
 
 실험은 `src/main/java/com/example/demo/notes/basics/AnnotationDemo.java` 하나이고, 인자가 절 번호다. 순수 자바라 서버도 Docker도 띄우지 않는다. 레포 루트(클론한 폴더, `build.gradle`이 있는 곳)에서 돌린다.
 
+예제는 절마다 그 절에서 쓸 작은 어노테이션을 새로 만든다. 1절 `@Audit`, 2절 요소 셋짜리 `@Log`, 3절 보존 정책만 다른 빈 어노테이션 넷, 5절 `@Label`, 6절 `@Audited` · `@Schedule`이다. 모두 `AnnotationDemo` 안의 중첩 타입이다. 컴파일 실험의 조각(P, A ~ G, M · N · Q · O)은 javac에 문자열로 넘기는 짧은 소스라 레포에 클래스로는 없다.
+
 ```bash
+# AnnotationDemo.java · main() — -Pargs=절 번호, runMain은 build.gradle
 ./gradlew -q runMain -Pmain=com.example.demo.notes.basics.AnnotationDemo \
   -Pargs=1
 ```
 
-컴파일이 되는지 묻는 실험(1 · 2 · 4 · 6절)은 `javac`를 코드 안에서 불러(`javax.tools.JavaCompiler`) 결과만 찍는다. [08장 3절](08-exceptions.md#3-체크-예외와-언체크-예외--컴파일러가-강제하느냐)과 같은 방식이다. 조각마다 따로 컴파일하고, 출력의 "n번 줄"은 그 조각의 첫 줄을 1번으로 센 번호다. 노트의 조각에 `// n번 줄`을 달아 두었다.
+컴파일이 되는지 묻는 실험(1 · 2 · 4 · 6절)은 `javac`를 코드 안에서 불러(`javax.tools.JavaCompiler`) 결과만 찍는다. [08장 3절 체크 예외와 언체크 예외](08-exceptions.md#3-체크-예외와-언체크-예외--컴파일러가-강제하느냐)와 같은 방식이다. 조각마다 따로 컴파일하고, 출력의 "n번 줄"은 그 조각의 첫 줄을 1번으로 센 번호다. 노트의 조각에 `// n번 줄`을 달아 두었다. 조각을 옮긴 코드 블록 첫 줄의 파일 주석(`// AnnotationDemo.java · …`)은 조각에 들어 있지 않으니 줄 번호에 세지 않는다.
 
-> 측정: MacBook Pro 2018 · macOS 15 · JDK 21(21.0.10, Amazon Corretto) · Spring Boot 3.5.15. 2026-12-25. 절마다 세 번 돌렸고 세 번 출력이 같았다. 이 레포의 Gradle은 JDK 17로 떠도 컴파일 · 실행은 toolchain의 JDK 21로 한다. 첫 실행에는 컴파일 안내(`Note: …`)가 먼저 찍힐 수 있다(3-3에서 다시 본다). `javap`도 JDK 21 것이다. 초안을 검토자 셋(초보 독자, 사실 · 실험, 실무)이 읽고 지적한 것을 반영했다.
+> 측정: MacBook Pro 2018 · macOS 15 · JDK 21(21.0.10, Amazon Corretto) · Spring Boot 3.5.15. 2026-12-25. 절마다 세 번 돌렸고 세 번 출력이 같았다. 이 레포의 Gradle은 JDK 17로 떠도 컴파일 · 실행은 toolchain의 JDK 21로 한다. 첫 실행에는 컴파일 안내(`Note: …`)가 먼저 찍힐 수 있다(javac가 `@Deprecated`를 읽은 흔적이다. [3-3 셋을 누가 쓰나](#3-3-셋을-누가-쓰나)에서 다시 본다). `javap`도 JDK 21 것이다. 초안을 검토자 셋(초보 독자, 사실 · 실험, 실무)이 읽고 지적한 것을 반영했다.
 
 ---
 
@@ -36,9 +39,10 @@
 
 ### 1-1. 붙이기만 하면
 
-어노테이션(annotation)은 클래스 · 메서드 · 필드 같은 코드 조각에 붙이는 **꼬리표**다([JLS 9.7](https://docs.oracle.com/javase/specs/jls/se21/html/jls-9.html#jls-9.7)). `@이름(값)` 모양이다. 실험의 `@Audit`은 이렇게 선언하고 붙였다(선언 문법은 2절).
+어노테이션(annotation)은 클래스 · 메서드 · 필드 같은 코드 조각에 붙이는 **꼬리표**다([JLS 9.7](https://docs.oracle.com/javase/specs/jls/se21/html/jls-9.html#jls-9.7)). `@이름(값)` 모양이다. 실험의 `@Audit`은 이렇게 선언하고 붙였다(선언 문법은 [2절 선언하기](#2-선언하기--interface와-요소-규칙)).
 
 ```java
+// AnnotationDemo.java · Audit · OrderService (본문은 한 줄로 줄임)
 @Retention(RUNTIME)       // 3절
 @Target(METHOD)           // 4절
 @interface Audit {
@@ -55,6 +59,7 @@ static class OrderService {
 두 가지로 부른다. (1)은 평범하게 `service.place()`. (2)는 `callWithReader`를 거친다. 이 메서드는 부를 메서드에 `@Audit`이 붙어 있는지 실행 중에 확인하고, 있으면 앞뒤로 `[감사]` 줄을 찍는다.
 
 ```java
+// AnnotationDemo.java · callWithReader()
 static void callWithReader(Object target, String name) throws Exception {
     Method m = target.getClass().getMethod(name);
     Audit audit = m.getAnnotation(Audit.class);   // 없으면 null
@@ -72,9 +77,12 @@ static void callWithReader(Object target, String name) throws Exception {
 힌트: `@Audit`의 선언에는 "무엇을 하라"는 코드가 한 줄도 없다.
 
 ```bash
+# AnnotationDemo.java · main() → section1()
 ./gradlew -q runMain -Pmain=com.example.demo.notes.basics.AnnotationDemo \
   -Pargs=1
 ```
+
+출력의 `## (1)` · `## (2)`는 위의 (1) · (2) 부르기에 맞춘 소제목이다. 이 장에서 "같은 실행의 (3)"이라고 하면 이 번호를 가리킨다. 두 칸 들여 쓴 줄(`service.place()`)은 데모가 지금 무엇을 부르는지 적은 이름표이고, 네 칸 들여 쓴 줄은 그 호출 안에서 찍힌 것이다.
 
 <details>
 <summary>답 펼치기</summary>
@@ -100,7 +108,7 @@ static void callWithReader(Object target, String name) throws Exception {
 - **(1)에서는 한 줄도 안 찍힌다.** `@Audit("주문")`을 붙였는데도 `place()`는 붙이기 전과 똑같이 돈다. 어노테이션은 코드에 붙인 **메모**일 뿐, 스스로 아무 일도 하지 않는다.
 - **(2)에서는 `place`만 두 줄.** 일을 한 것은 `callWithReader`다. 메모를 **읽고**, 메모에 따라 행동했다. `cancel`에는 메모가 없으니 그냥 불렀다.
 
-`@Transactional`도 같다. 트랜잭션 코드는 그 안에 없고, Spring이 메모를 읽고 메서드 앞뒤에 끼워 넣는다([트랜잭션 8-1](../transactions/concept.md#8-1-진짜-객체-대신-대리인이-주입된다)). `callWithReader`는 그 일의 아주 작은 흉내다.
+`@Transactional`도 같다. 트랜잭션 코드는 그 안에 없고, Spring이 메모를 읽고 메서드 앞뒤에 끼워 넣는다([트랜잭션 8-1 진짜 객체 대신 "대리인"이 주입된다](../transactions/concept.md#8-1-진짜-객체-대신-대리인이-주입된다)). `callWithReader`는 그 일의 아주 작은 흉내다.
 
 ### 1-2. 읽는 쪽 셋
 
@@ -112,17 +120,20 @@ static void callWithReader(Object target, String name) throws Exception {
 | 어노테이션 프로세서 | 컴파일 중(javac에 끼우는 플러그인) | QueryDSL · MapStruct, Lombok의 `@Getter`                 | 코드를 만들어 넣는다        |
 | 실행 중에 읽는 쪽   | 프로그램이 도는 중                 | `@Component` · `@Transactional` · `@NotNull` · `@Entity` | 빈 등록, 프록시, 검증, 매핑 |
 
-- **리플렉션**(reflection)은 실행 중에 클래스 · 메서드 · 어노테이션을 객체로 꺼내 보는 자바 기능이다([`java.lang.reflect` 패키지 문서](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/reflect/package-summary.html)). `getMethod` · `getAnnotation`이 그것이고, `callWithReader`가 셋째 줄의 작은 예다. Spring의 컴포넌트 스캔은 클래스 파일을 직접 읽지만, 그때도 3절의 "실행 중에 보이는 칸"만 본다([Spring 6.2.19 `MergedAnnotationReadingVisitor`](https://github.com/spring-projects/spring-framework/blob/v6.2.19/spring-core/src/main/java/org/springframework/core/type/classreading/MergedAnnotationReadingVisitor.java#L130)).
+- **리플렉션**(reflection)은 실행 중에 클래스 · 메서드 · 어노테이션을 객체로 꺼내 보는 자바 기능이다([`java.lang.reflect` 패키지 문서](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/reflect/package-summary.html)). `getMethod` · `getAnnotation`이 그것이고, `callWithReader`가 셋째 줄의 작은 예다. Spring의 컴포넌트 스캔은 클래스 파일을 직접 읽지만, 그때도 "실행 중에 보이는 칸"([3절 보존 정책](#3-보존-정책--어디까지-살아남나)의 `RUNTIME`)만 본다([Spring 6.2.19 `MergedAnnotationReadingVisitor`](https://github.com/spring-projects/spring-framework/blob/v6.2.19/spring-core/src/main/java/org/springframework/core/type/classreading/MergedAnnotationReadingVisitor.java#L130)).
 - 표준 어노테이션 프로세서는 **새 파일**을 만든다([JDK 21 `Filer` 문서](https://docs.oracle.com/en/java/javase/21/docs/api/java.compiler/javax/annotation/processing/Filer.html), QueryDSL의 Q클래스, MapStruct의 매퍼 구현). 이미 있는 클래스를 고치는 Lombok은 특수한 경우다.
 
 첫째 줄도 직접 본다. `@Override`는 "이 메서드는 부모의 메서드를 덮어쓴다"는 메모이고, 컴파일러가 읽어서 확인한다([JDK 21 `Override` 문서](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Override.html)). `toString`을 `tostring`으로 잘못 쓴 조각을 컴파일했다(같은 실행의 (3)).
 
 ```java
+// AnnotationDemo.java · section1() — compile("P", …)에 넘긴 조각
 class P {
     @Override                                    // 2번 줄
     public String tostring() { return "P"; }
 }
 ```
+
+출력의 `[P]`는 조각 이름이다. 실패하면 그 아래에 javac 에러를 `n번 줄: 메시지`(영어 그대로)로 하나씩 찍는다. 경고는 찍지 않는다.
 
 ```text
 ## (3) 컴파일러가 읽는 어노테이션 — @Override
@@ -134,7 +145,7 @@ class P {
 
 ### 1-3. "어노테이션이 먹었다"고 말할 수 있을 때
 
-실무에서 "어노테이션이 안 먹는다"는 말을 자주 듣는다. 1-1 · 1-2를 거꾸로 읽으면, **먹었다**고 말하려면 세 가지가 다 맞아야 한다.
+실무에서 "어노테이션이 안 먹는다"는 말을 자주 듣는다. 1-1(메모를 읽는 쪽이 있어야 일이 일어난다) · 1-2(읽는 쪽마다 읽는 시점이 다르다)를 거꾸로 읽으면, **먹었다**고 말하려면 세 가지가 다 맞아야 한다.
 
 | 조건                                           | 묻는 것                                         | 깨지면                                        | 이 장   |
 | ---------------------------------------------- | ----------------------------------------------- | --------------------------------------------- | ------- |
@@ -142,7 +153,7 @@ class P {
 | ② 읽는 쪽이 보는 시점까지 살아 있다(보존 정책) | 컴파일 중에 읽나, 실행 중에 읽나                | 실행 중에 `null`                              | 3절     |
 | ③ 붙인 자리가 읽는 쪽이 찾는 자리다            | 클래스냐 메서드냐, 부모냐 자식이냐              | 컴파일 에러, 또는 읽는 쪽이 다른 곳을 본다    | 4 · 6절 |
 
-Spring에서 조건 ①이 깨지는 가장 흔한 모양은 셋이다. 같은 클래스 안에서 `this.`로 부를 때, `new`로 직접 만든 객체를 부를 때, 빈이 아닌 객체를 부를 때. 셋 다 Spring이 세운 대리인(5-2의 프록시)을 거치지 않는다([Spring 6.2.19 트랜잭션 문서 원본 `@Transactional` 절의 NOTE](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/data-access/transaction/declarative/annotations.adoc)).
+Spring에서 조건 ①이 깨지는 가장 흔한 모양은 셋이다. 같은 클래스 안에서 `this.`로 부를 때, `new`로 직접 만든 객체를 부를 때, 빈이 아닌 객체를 부를 때. 셋 다 Spring이 세운 대리인(프록시. [5-2 프록시를 직접 만든다](#5-2-프록시를-직접-만든다--호출-가로채기)에서 직접 만들어 본다)을 거치지 않는다([Spring 6.2.19 트랜잭션 문서 원본 `@Transactional` 절의 NOTE](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/data-access/transaction/declarative/annotations.adoc)).
 
 이 장의 절마다 머리에 "조건 ②" 같은 표시를 단다. 어노테이션이 안 먹으면 ① → ② → ③ 순서로 의심한다.
 
@@ -151,34 +162,35 @@ Spring에서 조건 ①이 깨지는 가장 흔한 모양은 셋이다. 같은 �
 어노테이션 하나가 만들어지고 읽히기까지의 길이다. 조건 ②가 어디서 갈리는지 같이 적었다.
 
 ```text
- ① 선언       @interface Audit { String value(); }
-               └ @Retention(어디까지 남나) · @Target(어디에 붙나)
+ 1단계 선언       @interface Audit { String value(); }
+                   └ @Retention(어디까지 남나) · @Target(어디에 붙나)
      │
- ② 붙이기     @Audit("주문") public void place()
+ 2단계 붙이기     @Audit("주문") public void place()
      │
      │ javac ── 컴파일러 · 어노테이션 프로세서가 여기서 읽는다
      │          · @Target에 없는 자리면 컴파일 에러(4절)
      ▼          · 보존 정책 SOURCE는 여기서 버려진다(3절)
- ③ 클래스 파일 OrderService의 .class 안에 "Audit(value=주문)"이 적힌다
+ 3단계 클래스 파일 OrderService의 .class 안에 "Audit(value=주문)"이 적힌다
      │
      │ 클래스 로더 ── .class를 읽어 JVM 메모리에 올린다
      ▼          · 보존 정책 CLASS는 적혀 있어도 getAnnotation에 안 보인다
- ④ 실행 중    m.getAnnotation(Audit.class) → 값을 담은 객체(5절)
+ 4단계 실행 중    m.getAnnotation(Audit.class) → 값을 담은 객체(5절)
      │
- ⑤ 행동       읽는 쪽(Spring · callWithReader)이 그 값을 보고 일한다
+ 5단계 행동       읽는 쪽(Spring · callWithReader)이 그 값을 보고 일한다
 ```
 
-[03장 1절](03-jvm.md#1-java-에서-실행까지)의 `.java → .class → JVM` 그림에 어노테이션을 얹은 것이다. 2절부터 이 단계를 하나씩 직접 깬다.
+[03장 1절 `.java`에서 실행까지](03-jvm.md#1-java-에서-실행까지)의 `.java → .class → JVM` 그림에 어노테이션을 얹은 것이다. 2절부터 이 단계를 하나씩 직접 깬다.
 
 ---
 
 ## 2. 선언하기 — `@interface`와 요소 규칙
 
-> 1-4의 단계 ① 선언 · ② 붙이기. 여기서 틀리면 컴파일이 안 된다.
+> 1-4의 1단계 선언 · 2단계 붙이기. 여기서 틀리면 컴파일이 안 된다.
 
 어노테이션은 `@interface`로 선언한다. 2절의 실험은 요소 셋짜리 `@Log`를 쓴다.
 
 ```java
+// AnnotationDemo.java · Log
 @Retention(RUNTIME)
 @interface Log {
     String value() default "";
@@ -189,11 +201,12 @@ Spring에서 조건 ①이 깨지는 가장 흔한 모양은 셋이다. 같은 �
 
 - 안의 `value()` · `level()` · `tags()`를 **요소**(element)라 부른다. 매개변수 없는 메서드 모양이고, 붙이는 쪽이 `@Log(level = 2)`처럼 값을 넣는다.
 - `default`가 있으면 붙일 때 빼도 된다. 없으면 반드시 넣어야 한다([JLS 9.7.1](https://docs.oracle.com/javase/specs/jls/se21/html/jls-9.html#jls-9.7.1)).
-- `@Retention` · `@Target`처럼 **어노테이션 선언에 붙이는 어노테이션**을 메타 어노테이션(meta-annotation)이라 부른다. 3 · 4 · 6절의 주제다. 하나 더 있는 `@Documented`는 "javadoc에 이 어노테이션을 보여 준다"는 뜻뿐이라([JDK 21 `Documented` 문서](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/annotation/Documented.html)) 이 장에서는 다루지 않는다.
+- `@Retention` · `@Target`처럼 **어노테이션 선언에 붙이는 어노테이션**을 메타 어노테이션(meta-annotation)이라 부른다. 3절(`@Retention`) · 4절(`@Target`) · 6절(`@Inherited` · `@Repeatable`)의 주제다. 하나 더 있는 `@Documented`는 "javadoc에 이 어노테이션을 보여 준다"는 뜻뿐이라([JDK 21 `Documented` 문서](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/annotation/Documented.html)) 이 장에서는 다루지 않는다.
 
-`@interface`는 이름처럼 **인터페이스**다. 컴파일한 클래스 파일을 `javap`로 열면 보인다(`javap` 사용법은 [03장 2절](03-jvm.md#2-바이트코드-직접-보기)).
+`@interface`는 이름처럼 **인터페이스**다. 컴파일한 클래스 파일을 `javap`로 열면 보인다(`javap` 사용법은 [03장 2절 바이트코드 직접 보기](03-jvm.md#2-바이트코드-직접-보기)).
 
 ```bash
+# 컴파일한 뒤 AnnotationDemo.java의 Log를 javap(JDK 도구)로 연다
 ./gradlew -q compileJava
 javap -v -p -cp build/classes/java/main \
   'com.example.demo.notes.basics.AnnotationDemo$Log'
@@ -218,13 +231,14 @@ interface com.example.demo.notes.basics.AnnotationDemo$Log
 
 (첫 줄은 한 줄인데 지면 때문에 접었다. `#13` 같은 번호는 클래스 파일 안 상수 표의 칸 번호라 코드가 바뀌면 달라진다. `major version: 65`는 Java 21로 컴파일했다는 뜻이다([JVMS 4.1](https://docs.oracle.com/javase/specs/jvms/se21/html/jvms-4.html#jvms-4.1) 표 4.1-A).)
 
-`java.lang.annotation.Annotation`을 상속한 인터페이스이고, `ACC_ANNOTATION` 표시가 붙었다. 요소는 추상 메서드다. `level()` 옆의 `AnnotationDefault`는 2-3에서 다시 본다.
+`java.lang.annotation.Annotation`을 상속한 인터페이스이고, `ACC_ANNOTATION` 표시가 붙었다. 요소는 추상 메서드다. `level()` 옆의 `AnnotationDefault`는 기본값 `1`이 어노테이션 선언 쪽 클래스 파일에 적혀 있다는 표시다. [2-3 안 쓴 요소의 값은 어디에 있나](#2-3-안-쓴-요소의-값은-어디에-있나)에서 다시 본다.
 
 ### 2-1. 요소에 쓸 수 있는 타입
 
 요소의 타입은 아무것이나 되지 않는다. 다섯 조각을 따로 컴파일했다.
 
 ```java
+// AnnotationDemo.java · section2() — compile()에 넘긴 조각 A ~ E
 @interface A {                           // 조각 A
     Integer level();                     // 2번 줄
 }
@@ -249,9 +263,10 @@ import java.util.List;                   // 조각 B
 ```
 
 **예측**: A ~ E 중 컴파일되는 것은? `Integer`는 `int`와 거의 같고, `List<String>`은 `String[]`과 거의 같은데 둘 다 될까?
-힌트: 붙인 값은 1-4의 단계 ③에서 **클래스 파일에 적혀야** 한다. 클래스 파일에 적을 수 있는 값의 종류는 정해져 있다. 숫자 같은 기본형 값 · 문자열 · 클래스(`Object.class`) · enum 상수 · 다른 어노테이션, 그리고 이것들의 배열이다.
+힌트: 붙인 값은 1-4의 3단계에서 **클래스 파일에 적혀야** 한다. 클래스 파일에 적을 수 있는 값의 종류는 정해져 있다. 숫자 같은 기본형 값 · 문자열 · 클래스(`Object.class`) · enum 상수 · 다른 어노테이션, 그리고 이것들의 배열이다.
 
 ```bash
+# AnnotationDemo.java · main() → section2()
 ./gradlew -q runMain -Pmain=com.example.demo.notes.basics.AnnotationDemo \
   -Pargs=2
 ```
@@ -283,6 +298,7 @@ import java.util.List;                   // 조각 B
 붙이는 쪽에도 규칙이 있다. 요소 이름이 `value`면 이름을 뺄 수 있다. 다만 언제나 되는 것은 아니다. 조각 둘을 컴파일했다(같은 실행의 (2)).
 
 ```java
+// AnnotationDemo.java · section2() — compile("F", …)에 넘긴 조각
 @interface F {
     String value();
     int level() default 1;
@@ -293,6 +309,7 @@ import java.util.List;                   // 조각 B
 ```
 
 ```java
+// AnnotationDemo.java · section2() — compile("G", …)에 넘긴 조각
 @interface G {
     String name();
     int level();
@@ -311,13 +328,14 @@ import java.util.List;                   // 조각 B
 
 - **F3(7번 줄)만 틀렸다.** 이름을 빼는 축약은 **`value` 하나만 넣을 때**만 된다([JLS 9.7.3](https://docs.oracle.com/javase/specs/jls/se21/html/jls-9.html#jls-9.7.3)). 다른 요소와 같이 쓰면 `value = "x"`로 이름을 다 써야 한다. 에러가 둘인 것은 컴파일러가 이름 없는 `"x"`를 받아들이지 못해 `value`가 빠진 것으로도 본 것으로 보인다.
 - **G1은 `level`이 빠져서 안 된다.** `default`가 없는 요소는 반드시 넣는다.
-- 배열 요소에 값이 하나면 `{}`를 뺄 수 있다([JLS 9.7.1](https://docs.oracle.com/javase/specs/jls/se21/html/jls-9.html#jls-9.7.1)). `@Log(tags = "pay")`는 `@Log(tags = {"pay"})`와 같다. Spring의 `@RequestMapping("/posts")`는 두 축약을 한꺼번에 쓴 것이다. `value()`의 타입이 `String[]`이라서다([Spring 6.2 `RequestMapping` 문서](https://docs.spring.io/spring-framework/docs/6.2.x/javadoc-api/org/springframework/web/bind/annotation/RequestMapping.html#value()), 조합은 [Spring 기초 6절](../spring-fundamentals/concept.md#6-어노테이션-지도--무엇--무엇--무엇)).
+- 배열 요소에 값이 하나면 `{}`를 뺄 수 있다([JLS 9.7.1](https://docs.oracle.com/javase/specs/jls/se21/html/jls-9.html#jls-9.7.1)). `@Log(tags = "pay")`는 `@Log(tags = {"pay"})`와 같다. Spring의 `@RequestMapping("/posts")`는 두 축약을 한꺼번에 쓴 것이다. `value()`의 타입이 `String[]`이라서다([Spring 6.2 `RequestMapping` 문서](https://docs.spring.io/spring-framework/docs/6.2.x/javadoc-api/org/springframework/web/bind/annotation/RequestMapping.html#value()), 조합은 [Spring 기초 6절 어노테이션 지도](../spring-fundamentals/concept.md#6-어노테이션-지도--무엇--무엇--무엇)).
 
 ### 2-3. 안 쓴 요소의 값은 어디에 있나
 
-`@Log`를 네 모양으로 붙이고 실행 중에 값을 읽었다(같은 실행의 (3)).
+`@Log`를 `LogUse` 클래스의 메서드 a ~ d에 네 모양으로 붙이고 실행 중에 값을 읽었다(같은 실행의 (3)).
 
 ```java
+// AnnotationDemo.java · LogUse (메서드마다 한 줄로 줄임)
 @Log("order")                    public void a() {}
 @Log(value = "order", level = 2) public void b() {}
 @Log(tags = "pay")               public void c() {}
@@ -338,6 +356,7 @@ import java.util.List;                   // 조각 B
 힌트: 2절 첫 `javap`에서 `level()` 옆에 무엇이 있었나.
 
 ```bash
+# 위 LogUse의 클래스 파일을 연다 (compileJava 뒤)
 javap -v -p -cp build/classes/java/main \
   'com.example.demo.notes.basics.AnnotationDemo$LogUse'
 ```
@@ -364,7 +383,7 @@ javap -v -p -cp build/classes/java/main \
 
 </details>
 
-**붙인 자리에는 직접 쓴 값만 적힌다.** `d()`에는 이름만 있고 값이 하나도 없다. `b()`에도 `tags`가 없다. **기본값은 어노테이션 선언 쪽 클래스 파일(`AnnotationDefault`)에 산다**([JVMS 4.7.22](https://docs.oracle.com/javase/specs/jvms/se21/html/jvms-4.html#jvms-4.7.22)). 실행 중에 읽을 때 둘을 합치고, 합친 표를 5절의 객체가 들고 있다. 위의 `level=1 tags=[]`가 그 결과다.
+**붙인 자리에는 직접 쓴 값만 적힌다.** `d()`에는 이름만 있고 값이 하나도 없다. `b()`에도 `tags`가 없다. **기본값은 어노테이션 선언 쪽 클래스 파일(`AnnotationDefault`)에 산다**([JVMS 4.7.22](https://docs.oracle.com/javase/specs/jvms/se21/html/jvms-4.html#jvms-4.7.22)). 실행 중에 읽을 때 둘을 합치고, 합친 표를 `getAnnotation`이 돌려주는 객체가 들고 있다(그 객체의 정체는 [5절](#5-getannotation이-돌려주는-객체의-정체)). 위의 `level=1 tags=[]`가 그 결과다.
 
 그래서 여러 서비스가 함께 쓰는 공통 라이브러리가 어노테이션의 기본값을 바꾸면, 쓰는 쪽은 다시 컴파일하지 않아도 jar만 바뀌면 새 기본값을 읽는다(검토 중 따로 확인했다. 명세도 기본값은 읽을 때 적용된다고 적는다: [JLS 9.6.2](https://docs.oracle.com/javase/specs/jls/se21/html/jls-9.html#jls-9.6.2)). 버전을 올렸더니 동작이 바뀌었다면 기본값도 의심한다.
 
@@ -372,7 +391,7 @@ javap -v -p -cp build/classes/java/main \
 
 ## 3. 보존 정책 — 어디까지 살아남나
 
-> 1-3의 조건 ② 살아 있다. 1-4 그림의 단계 ② → ③ → ④에서 어디까지 가나.
+> 1-3의 조건 ② 살아 있다. 1-4 그림의 2단계 붙이기 → 3단계 클래스 파일 → 4단계 실행 중에서 어디까지 가나.
 
 `@Retention`은 어노테이션이 **어디까지 남는지**를 정한다. 이것을 보존 정책(retention policy)이라 부른다. 값은 셋이다([JDK 21 `RetentionPolicy` 문서](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/annotation/RetentionPolicy.html)).
 
@@ -387,6 +406,7 @@ javap -v -p -cp build/classes/java/main \
 모양이 똑같은 빈 어노테이션 넷을 만들었다. 셋은 보존 정책만 다르고, 넷째는 `@Retention`을 **아예 안 썼다.** 넷을 한 클래스에 붙였다.
 
 ```java
+// AnnotationDemo.java · InSource ~ NoRetention · Shop (한 줄씩으로 줄임)
 @Retention(SOURCE)  @interface InSource {}
 @Retention(CLASS)   @interface InClass {}
 @Retention(RUNTIME) @interface InRuntime {}
@@ -402,6 +422,7 @@ static class Shop {}
 힌트: `NoRetention`이 가장 궁금하다. 아무것도 안 쓰면 가장 넓은 `RUNTIME`일까, 가장 좁은 `SOURCE`일까, 그 사이일까?
 
 ```bash
+# AnnotationDemo.java · main() → section3()
 ./gradlew -q runMain -Pmain=com.example.demo.notes.basics.AnnotationDemo \
   -Pargs=3
 ```
@@ -459,6 +480,7 @@ static class Shop {}
 `CLASS`와 `SOURCE`는 둘 다 `null`이었다. 차이는 클래스 파일에 있다.
 
 ```bash
+# 위 Shop의 클래스 파일을 연다 (compileJava 뒤)
 javap -v -p -cp build/classes/java/main \
   'com.example.demo.notes.basics.AnnotationDemo$Shop'
 ```
@@ -502,7 +524,7 @@ RuntimeInvisibleAnnotations:
 
 ## 4. `@Target` — 어디에 붙일 수 있나
 
-> 1-3의 조건 ③ 자리. 1-4 그림의 단계 ② 붙이기를 컴파일러가 검사한다.
+> 1-3의 조건 ③ 자리. 1-4 그림의 2단계 붙이기를 컴파일러가 검사한다.
 
 `@Target`은 어노테이션을 **붙일 수 있는 자리**를 정한다. 자리의 종류는 `ElementType` enum에 있다([JDK 21 `ElementType` 문서](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/annotation/ElementType.html)). 1년 차가 자주 보는 것은 다섯이다.
 
@@ -516,9 +538,10 @@ RuntimeInvisibleAnnotations:
 
 여러 자리를 허락하려면 배열로 쓴다. `@Transactional`은 `@Target({TYPE, METHOD})`다([Spring 6.2 `Transactional` 문서](https://docs.spring.io/spring-framework/docs/6.2.x/javadoc-api/org/springframework/transaction/annotation/Transactional.html)). 나머지 자리(생성자 · 지역 변수 · 패키지 등)와 `TYPE_USE`의 자세한 이야기는 "지금은 건너뛰어도 되는 것" 표에 두었다.
 
-메서드에만 붙게 한 어노테이션 M과, `@Target`을 **아예 안 쓴** 어노테이션 `@Any`를 여러 자리에 붙여 컴파일했다.
+메서드에만 붙게 한 어노테이션 `@OnMethod`(조각 M)와, `@Target`을 **아예 안 쓴** 어노테이션 `@Any`(조각 N · Q · O)를 여러 자리에 붙여 컴파일했다. 조각 이름은 그 조각 안의 클래스 이름이고, 출력의 `[M]` 같은 이름표가 이것이다.
 
 ```java
+// AnnotationDemo.java · section4() — compile("M", …)에 넘긴 조각
 import java.lang.annotation.*;
 @Target(ElementType.METHOD)
 @interface OnMethod {}
@@ -531,6 +554,7 @@ class M {
 ```
 
 ```java
+// AnnotationDemo.java · section4() — compile("N", …)에 넘긴 조각
 import java.util.List;
 @interface Any {}
 
@@ -543,11 +567,13 @@ class N {
 ```
 
 ```java
+// AnnotationDemo.java · section4() — compile("Q", …)에 넘긴 조각
 @interface Any {}
 class Q<@Any T> {}                // 2번 줄 — 타입 매개변수
 ```
 
 ```java
+// AnnotationDemo.java · section4() — compile("O", …)에 넘긴 조각
 import java.util.List;
 @interface Any {}
 
@@ -560,6 +586,7 @@ class O {
 힌트: O의 `String`은 무언가를 **선언**하는 자리가 아니다.
 
 ```bash
+# AnnotationDemo.java · main() → section4()
 ./gradlew -q runMain -Pmain=com.example.demo.notes.basics.AnnotationDemo \
   -Pargs=4
 ```
@@ -593,13 +620,14 @@ class O {
 
 ## 5. `getAnnotation`이 돌려주는 객체의 정체
 
-> 1-4 그림의 단계 ④ 실행 중. `getAnnotation`이 돌려준 "값을 담은 객체"는 무엇인가.
+> 1-4 그림의 4단계 실행 중. `getAnnotation`이 돌려준 "값을 담은 객체"는 무엇인가.
 
-2절에서 `@interface`는 인터페이스였다. 그런데 `getAnnotation(Label.class)`는 객체를 돌려줬고, `value()`를 부르면 값이 나왔다. 인터페이스는 `new`할 수 없다. 그러면 그 객체의 클래스는 무엇일까.
+2절에서 `@interface`는 인터페이스였다. 그런데 1-1의 `m.getAnnotation(Audit.class)`는 객체를 돌려줬고, `audit.value()`를 부르면 값이 나왔다. 인터페이스는 `new`할 수 없다. 그러면 그 객체의 클래스는 무엇일까.
 
 5절의 실험은 요소 둘짜리 `@Label`을 클래스에 붙였다.
 
 ```java
+// AnnotationDemo.java · Label · P1 · P3, 아래 두 줄은 section5() · 일부
 @Retention(RUNTIME)
 public @interface Label {
     String value();
@@ -619,9 +647,12 @@ Label c = P3.class.getAnnotation(Label.class);
 (가) `…AnnotationDemo$Label` (나) `java.lang.annotation.Annotation` (다) 처음 보는 이름
 
 ```bash
+# AnnotationDemo.java · main() → section5()
 ./gradlew -q runMain -Pmain=com.example.demo.notes.basics.AnnotationDemo \
   -Pargs=5
 ```
+
+출력은 물은 식을 한 줄 찍고, 그 아래 `→` 줄에 그 값을 찍는다(6절도 같다).
 
 <details>
 <summary>답 펼치기</summary>
@@ -647,7 +678,7 @@ Label c = P3.class.getAnnotation(Label.class);
 </details>
 
 - **(다)다.** (가)와 (나)는 둘 다 인터페이스라 객체의 클래스가 될 수 없다. `jdk.proxy2.$Proxy1`은 JDK가 **실행 중에 만든** 클래스이고, `Label`을 구현했다(`getInterfaces()`). 실행 중에 인터페이스 구현 클래스를 만들어 내는 이 JDK 기능을 **동적 프록시**(dynamic proxy, `java.lang.reflect.Proxy`)라 부른다([JDK 21 `Proxy` 문서](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/reflect/Proxy.html)).
-- 프록시의 메서드 호출은 모두 **호출 처리기**(`InvocationHandler`) 하나로 간다. 어노테이션의 처리기(`AnnotationInvocationHandler`, JDK 내부)가 `요소 이름 → 값` 표를 들고 있다가 `a.value()`에 `"a"`를 꺼내 준다. 2-3의 "합친 표"가 이것이다.
+- 프록시의 메서드 호출은 모두 **호출 처리기**(`InvocationHandler`) 하나로 간다. 어노테이션의 처리기(`AnnotationInvocationHandler`, JDK 내부)가 `요소 이름 → 값` 표를 들고 있다가 `a.value()`에 `"a"`를 꺼내 준다. 2-3에서 본 "합친 표"(붙인 값 + 선언 쪽 기본값)가 이것이다.
 - 프록시 이름과 `toString` 모양은 **JDK 버전마다 다르다**(문서도 둘 다 구현마다 다르다고 적는다: [JDK 21 `Annotation` 문서](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/annotation/Annotation.html#toString())). JDK 17은 `Outer$Label`처럼 `$`로 찍고, JDK 8은 따옴표 없이 찍고 프록시도 `com.sun.proxy.…`였다. 요소 순서도 선언 순서와 다를 수 있다. 이 글자들에 기대는 코드는 짜지 않는다.
 
 ### 5-2. 프록시를 직접 만든다 — 호출 가로채기
@@ -655,6 +686,7 @@ Label c = P3.class.getAnnotation(Label.class);
 동적 프록시는 어노테이션 전용이 아니다. 인터페이스만 있으면 누구나 만들 수 있다. 인사하는 인터페이스와 진짜 구현을 두고, 그 앞에 프록시를 세웠다.
 
 ```java
+// AnnotationDemo.java · Greeter · RealGreeter, 아래는 section5() · 일부
 public interface Greeter {
     String hello(String name);
     String helloAll(String... names);
@@ -711,7 +743,7 @@ Greeter proxy = (Greeter) Proxy.newProxyInstance(
 - **1번이다.** 프록시는 **바깥에서 프록시로 들어온 호출**만 가로챈다. 처리기가 진짜 객체에게 넘긴 뒤, `helloAll` 안의 `this`는 `RealGreeter` 자신이다. 그 안의 `this.hello(n)` 두 번은 프록시를 거치지 않는다. (`helloAll[[kim, lee]]`의 겹괄호는 가변 인자 `String...`가 배열 하나로 넘어왔다는 뜻이다.)
 - **프록시는 진짜 클래스의 자식이 아니다.** `proxy instanceof RealGreeter`가 `false`다. JDK 동적 프록시는 **인터페이스**를 구현할 뿐이다.
 
-Spring의 `@Transactional` · `@Cacheable`이 이 모양이다. 빈 앞에 프록시를 세우고, 처리기가 메서드의 어노테이션을 읽어 일을 끼워 넣는다([Spring 기초 3절 ⑧](../spring-fundamentals/concept.md#이-왜-중요한가--프록시)). Spring Boot는 기본 설정(`proxyTargetClass=true`, [Spring Boot 3.5 AOP 문서](https://docs.spring.io/spring-boot/3.5/reference/features/aop.html))에서 **클래스를 상속한** 프록시(CGLIB, [트랜잭션 8-1](../transactions/concept.md#8-1-진짜-객체-대신-대리인이-주입된다))를 만들지만 "바깥 호출만 가로챈다"는 같다. 같은 클래스 안의 `this.` 호출에 `@Transactional`이 안 걸리는 것([트랜잭션 8-2](../transactions/concept.md#8-2-자기-호출--프록시를-안-거치면-transactional은-없는-것) · [캐시 3절](../cache/concept.md#3-cacheable이-안-걸리는-호출))을 "가로챔 1번"이 Spring 없이 재현했다. 조건 ①이 깨진 모양이다.
+Spring의 `@Transactional` · `@Cacheable`이 이 모양이다. 빈 앞에 프록시를 세우고, 처리기가 메서드의 어노테이션을 읽어 일을 끼워 넣는다([Spring 기초 3절 ⑧이 왜 중요한가 — 프록시](../spring-fundamentals/concept.md#이-왜-중요한가--프록시)). Spring Boot는 기본 설정(`proxyTargetClass=true`, [Spring Boot 3.5 AOP 문서](https://docs.spring.io/spring-boot/3.5/reference/features/aop.html))에서 **클래스를 상속한** 프록시(CGLIB, [트랜잭션 8-1 진짜 객체 대신 "대리인"이 주입된다](../transactions/concept.md#8-1-진짜-객체-대신-대리인이-주입된다))를 만들지만 "바깥 호출만 가로챈다"는 같다. 같은 클래스 안의 `this.` 호출에 `@Transactional`이 안 걸리는 것([트랜잭션 8-2 자기 호출](../transactions/concept.md#8-2-자기-호출--프록시를-안-거치면-transactional은-없는-것) · [캐시 3절 `@Cacheable`이 안 걸리는 호출](../cache/concept.md#3-cacheable이-안-걸리는-호출))을 "가로챔 1번"이 Spring 없이 재현했다. 조건 ①이 깨진 모양이다.
 
 MyBatis 매퍼는 JDK 동적 프록시를 그대로 쓴다(검토 중 따로 확인했다. [MyBatis 3.5.19 `MapperProxyFactory`](https://github.com/mybatis/mybatis-3/blob/mybatis-3.5.19/src/main/java/org/apache/ibatis/binding/MapperProxyFactory.java#L48)). `getMapper`가 돌려준 객체는 `jdk.proxy…`이고, 처리기 `MapperProxy`가 인터페이스 메서드의 `@Select`를 읽어 SQL을 돌린다. 구현 클래스 없이 매퍼가 도는 이유다.
 
@@ -726,6 +758,7 @@ MyBatis 매퍼는 JDK 동적 프록시를 그대로 쓴다(검토 중 따로 확
 `@Inherited`를 어노테이션 선언에 붙이면, 부모 클래스에 붙인 그 어노테이션을 자식 클래스에서도 찾을 수 있다([JDK 21 `Inherited` 문서](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/annotation/Inherited.html)). 하나는 `@Inherited`를 붙이고, 하나는 안 붙였다.
 
 ```java
+// AnnotationDemo.java · Audited · Plain · Base · Child · Marker · Impl
 @Inherited @Retention(RUNTIME) @Target({TYPE, METHOD}) @interface Audited {}
            @Retention(RUNTIME) @Target(TYPE)           @interface Plain {}
 
@@ -756,6 +789,7 @@ static class Impl implements Marker { public void run() {} }
 - (사) `Impl.class.getMethod("run")`(인터페이스 메서드에 붙임)에 `getAnnotation(Audited.class)`
 
 ```bash
+# AnnotationDemo.java · main() → section6()
 ./gradlew -q runMain -Pmain=com.example.demo.notes.basics.AnnotationDemo \
   -Pargs=6
 ```
@@ -800,6 +834,7 @@ static class Impl implements Marker { public void run() {} }
 같은 어노테이션을 한 자리에 두 번 붙이려면 `@Repeatable`이 필요하다. 여러 개를 담을 **컨테이너 어노테이션**도 같이 만든다.
 
 ```java
+// AnnotationDemo.java · Schedule · Schedules · Job
 @Retention(RUNTIME) @Target(METHOD)
 @Repeatable(Schedules.class)
 @interface Schedule { String at(); }
@@ -847,7 +882,7 @@ static class Job {
 
 ### 6-3. 어노테이션 위의 어노테이션
 
-[Spring 기초 6절](../spring-fundamentals/concept.md#스테레오타입-계층)에서 `@Service`의 정의에는 `@Component`가 붙어 있다고 했다. 어노테이션 선언에 붙은 어노테이션이니 이것도 메타 어노테이션이다. `@Service`만 붙인 `PayService`에 JDK로 `@Component`를 물었다(같은 실행의 (5)).
+[Spring 기초 6절 어노테이션 지도의 스테레오타입 계층](../spring-fundamentals/concept.md#스테레오타입-계층)에서 `@Service`의 정의에는 `@Component`가 붙어 있다고 했다. 어노테이션 선언에 붙은 어노테이션이니 이것도 메타 어노테이션이다. `@Service`만 붙인 `PayService`에 JDK로 `@Component`를 물었다(같은 실행의 (5)).
 
 ```text
 ## (5) 어노테이션 위의 어노테이션 — @Service 정의에는 @Component가 있다
@@ -860,8 +895,8 @@ static class Job {
 ```
 
 - **마지막 줄이 `null`이다.** `@Component`는 `@Service`의 선언에 붙어 있고(첫 줄), `PayService`에 붙은 것은 `@Service`뿐이다(둘째 줄). **JDK의 `getAnnotation`은 메타 어노테이션을 따라 올라가지 않는다.**
-- 그런데도 `@Service` 클래스가 빈이 되는 것은 Spring이 어노테이션의 어노테이션까지 **따로 찾아보기** 때문이다([Spring 6.2.19 문서 원본 "Using Meta-annotations and Composed Annotations"](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/core/beans/classpath-scanning.adoc)). 읽는 쪽이 JDK와 다른 자기 규칙으로 찾는다. 6-1의 인터페이스 메서드와 같은 이야기다.
-- `toString`의 `("")`는 요소가 `value` 하나뿐일 때 2-2의 축약 모양으로 찍힌 것이다.
+- 그런데도 `@Service` 클래스가 빈이 되는 것은 Spring이 어노테이션의 어노테이션까지 **따로 찾아보기** 때문이다([Spring 6.2.19 문서 원본 "Using Meta-annotations and Composed Annotations"](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/core/beans/classpath-scanning.adoc)). 읽는 쪽이 JDK와 다른 자기 규칙으로 찾는다. 6-1의 인터페이스 메서드(JDK는 안 찾고 프레임워크가 따로 찾는다)와 같은 이야기다.
+- `toString`의 `("")`는 요소가 `value` 하나뿐일 때 2-2에서 본 `value` 이름 빼기 축약 모양으로 찍힌 것이다.
 
 ---
 
@@ -904,9 +939,9 @@ static class Job {
 - ㄴ. 필드 앞에 붙여도 실제로는 타입에 붙는다. `field.getAnnotation`은 `null`이고 `field.getAnnotatedType()`에서 읽힌다([JLS 9.7.4](https://docs.oracle.com/javase/specs/jls/se21/html/jls-9.html#jls-9.7.4)).
 - ㄷ. 컨테이너의 `@Target`은 원래 것의 자리 안쪽으로, `@Retention`은 같거나 길게. 어기면 컴파일 에러다([JLS 9.6.3](https://docs.oracle.com/javase/specs/jls/se21/html/jls-9.html#jls-9.6.3)). 가장 쉬운 건 원래 것과 똑같이 쓰기다.
 - ㄹ. 실행 중 클래스패스에 그 어노테이션 클래스가 없으면 오류 없이 빠진다(검토 중 따로 확인했다. [JDK 21 `AnnotationParser`](https://github.com/openjdk/jdk/blob/jdk-21-ga/src/java.base/share/classes/sun/reflect/annotation/AnnotationParser.java#L242)).
-- ㅁ. Spring에서 내 어노테이션이 안 먹을 때(AOP와 보존 정책)와 Spring의 메타 어노테이션 합성(`@AliasFor`)은 실무 노트 [내 어노테이션이 안 먹을 때](../annotation-aop/concept.md)의 4 · 6절에 있다. 직접 만든 검증 제약(`@Constraint`)이 조용히 빠지는 곳은 [검증 규칙을 직접 만들 때](../validation-custom/concept.md)에 있다. Lombok이 남기는 것(`@EqualsAndHashCode`는 `SOURCE`라 사라지고 생성된 메서드와 `CLASS`인 `@lombok.Generated`만 남는다)은 실무 노트 [같은 객체란 2-1](../same-object/concept.md#2-1-class에는-무엇이-남나)에 있다.
+- ㅁ. Spring에서 내 어노테이션이 안 먹을 때(AOP와 보존 정책)와 Spring의 메타 어노테이션 합성(`@AliasFor`)은 실무 노트 [내 어노테이션이 안 먹을 때](../annotation-aop/concept.md)의 4절(`@Retention`을 깜빡하면) · 6절(합성 어노테이션)에 있다. 직접 만든 검증 제약(`@Constraint`)이 조용히 빠지는 곳은 [검증 규칙을 직접 만들 때](../validation-custom/concept.md)에 있다. Lombok이 남기는 것(`@EqualsAndHashCode`는 `SOURCE`라 사라지고 생성된 메서드와 `CLASS`인 `@lombok.Generated`만 남는다)은 실무 노트 [같은 객체란 2-1 `.class`에는 무엇이 남나](../same-object/concept.md#2-1-class에는-무엇이-남나)에 있다.
 
-다음: [Spring 기초](../spring-fundamentals/concept.md)의 3절(⑧ 프록시)과 6절(어노테이션 지도)을 이 장의 5 · 6절을 옆에 두고 다시 읽는다. "`@Service`가 곧 `@Component`"가 자바가 아니라 Spring의 규칙이라는 것이 보인다. 기초의 다음 장은 [13. 서버가 한 대가 아닐 때](13-scale.md)이다.
+다음: [Spring 기초](../spring-fundamentals/concept.md)의 3절(⑧ 프록시)과 6절(어노테이션 지도)을 이 장의 5절(동적 프록시) · 6절(물려받기와 반복)을 옆에 두고 다시 읽는다. "`@Service`가 곧 `@Component`"가 자바가 아니라 Spring의 규칙이라는 것이 보인다. 기초의 다음 장은 [13. 서버가 한 대가 아닐 때](13-scale.md)이다.
 
 검토 기록: [review-12.md](review-12.md)
 
