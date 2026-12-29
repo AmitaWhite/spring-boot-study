@@ -33,12 +33,12 @@
 
 ### 1-1. 정상일 때 한 줄
 
-먼저 말 넷을 정한다. Spring AOP(관점 지향 프로그래밍)에서 쓰는 말이다.
+먼저 말 넷을 정한다. Spring AOP(관점 지향 프로그래밍)에서 쓰는 말이다([Spring Framework 6.2.19 레퍼런스 원본 "AOP Concepts"](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/core/aop/introduction-defn.adoc)).
 
 - **애스펙트**(aspect): 어노테이션을 **읽고 일하는 쪽**을 담은 클래스다. `@Aspect`를 붙인다.
 - **포인트컷**(pointcut): "어느 메서드에 끼울까"를 고르는 식이다. `@annotation(…Timed)`는 "`@Timed`가 붙은 메서드"라는 뜻이다.
 - **어드바이스**(advice): 고른 메서드에 끼워 넣는 코드다. `@Around`는 앞뒤를 감싼다. 안에서 `pjp.proceed()`를 부르면 진짜 메서드가 돈다.
-- **묶기**(binding): 포인트컷에 이름을 쓰고 같은 이름의 매개변수를 어드바이스에 두면, 붙은 어노테이션 객체가 그 매개변수로 들어온다. 값(`value()`)을 쓸 때의 모양이다.
+- **묶기**(binding): 포인트컷에 이름을 쓰고 같은 이름의 매개변수를 어드바이스에 두면, 붙은 어노테이션 객체가 그 매개변수로 들어온다([Spring Framework 6.2.19 레퍼런스 원본 "Passing Parameters to Advice"](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/core/aop/ataspectj/advice.adoc)). 값(`value()`)을 쓸 때의 모양이다.
 
 이 노트의 주인공이다(줄였다. 전체는 `Timed.java` · `Aspects.java` · `Services.java`).
 
@@ -94,9 +94,9 @@ public static class OrderService {
     com.example.demo.notes.aop.Services$OrderService$$SpringCGLIB$$0
 ```
 
-(마지막 줄은 접었다.) `orders`는 `$$SpringCGLIB$$0`이 붙은 **프록시**다. CGLIB 프록시는 클래스를 상속한 자식 클래스를 실행 중에 만든 것이다(기초 12의 JDK 동적 프록시와 다른 종류, 5절). 프록시가 `place()`를 가로채 어드바이스를 돌리고, 그 안에서 진짜 `place()`를 부른다.
+(마지막 줄은 접었다.) `orders`는 `$$SpringCGLIB$$0`이 붙은 **프록시**다. CGLIB 프록시는 클래스를 상속한 자식 클래스를 실행 중에 만든 것이다([Spring Framework 6.2.19 레퍼런스 원본 "Proxying Mechanisms"](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/core/aop/proxying.adoc). 기초 12의 JDK 동적 프록시와 다른 종류, 5절). 프록시가 `place()`를 가로채 어드바이스를 돌리고, 그 안에서 진짜 `place()`를 부른다.
 
-Micrometer(Boot의 지표 라이브러리)에도 `@Timed`와 `TimedAspect`가 있다. 패키지가 다른 **다른 타입**이라, 섞어 쓰면 0줄이다. `import` 줄을 본다.
+Micrometer(Boot의 지표 라이브러리)에도 `@Timed`와 `TimedAspect`가 있다([Micrometer 1.15.12 `Timed`](https://github.com/micrometer-metrics/micrometer/blob/v1.15.12/micrometer-core/src/main/java/io/micrometer/core/annotation/Timed.java) · [`TimedAspect`](https://github.com/micrometer-metrics/micrometer/blob/v1.15.12/micrometer-core/src/main/java/io/micrometer/core/aop/TimedAspect.java) 소스, Boot 3.5.15가 정하는 판). 패키지가 다른 **다른 타입**이라, 섞어 쓰면 0줄이다. `import` 줄을 본다.
 
 ### 1-2. 어디서 줄이 안 찍힐까
 
@@ -158,8 +158,8 @@ Spring AOP는 **빈인 애스펙트**만 읽는다. (2) 스캔하는 `reader` �
 
 </details>
 
-- **`@Aspect`만으로는 빈이 안 된다.** 스캔은 `@Component`(와 그것을 메타로 단 `@Service` 등)만 빈으로 만든다. 둘을 같이 붙인다(이 실험의 다른 애스펙트에 없는 것은 일부러다).
-- **다 붙여도 스캔 밖이면 빈이 아니다.** 스캔은 `@SpringBootApplication`이 있는 패키지와 그 아래만 본다. 공통 jar의 애스펙트는 대개 패키지가 달라 (2-b)가 된다. 라이브러리가 자동 설정(`…AutoConfiguration.imports`)으로 등록하거나 앱이 `@Import`한다. 빈이 되는지는 **스캔 정의**에서 나온다.
+- **`@Aspect`만으로는 빈이 안 된다**([Spring Framework 6.2.19 레퍼런스 원본 "Declaring an Aspect"](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/core/aop/ataspectj/at-aspectj.adoc)). 스캔은 `@Component`(와 그것을 메타로 단 `@Service` 등)만 빈으로 만든다. 둘을 같이 붙인다(이 실험의 다른 애스펙트에 없는 것은 일부러다).
+- **다 붙여도 스캔 밖이면 빈이 아니다.** 스캔은 `@SpringBootApplication`이 있는 패키지와 그 아래만 본다([Spring Boot 3.5 레퍼런스 "Locating the Main Application Class"](https://docs.spring.io/spring-boot/3.5/reference/using/structuring-your-code.html)). 공통 jar의 애스펙트는 대개 패키지가 달라 (2-b)가 된다. 라이브러리가 자동 설정(`…AutoConfiguration.imports`, [Spring Boot 3.5 레퍼런스 "Locating Auto-configuration Candidates"](https://docs.spring.io/spring-boot/3.5/reference/features/developing-auto-configuration.html))으로 등록하거나 앱이 `@Import`한다. 빈이 되는지는 **스캔 정의**에서 나온다.
 
 ### 2-2. 포인트컷을 잘못 적으면 — 조용하다
 
@@ -204,13 +204,13 @@ Spring AOP는 **빈인 애스펙트**만 읽는다. (2) 스캔하는 `reader` �
     an annotation type: com$example$demo$notes$aop$Timd
   ```
 
-  (한 줄인데 접었다.) `AspectJExpressionPointcut.matches`가 포인트컷을 읽다 난 예외를 잡아 DEBUG로만 남기고 "안 맞음"으로 친다. 실행해서 본 것은 Spring 6.2.19뿐이고, 검토 중에 5.3.39 · 6.2.5(바이트코드)와 7.1.0(소스)에도 같은 `catch`가 있는 것을 확인했다.
+  (한 줄인데 접었다.) [`AspectJExpressionPointcut.matches`](https://github.com/spring-projects/spring-framework/blob/v6.2.19/spring-aop/src/main/java/org/springframework/aop/aspectj/AspectJExpressionPointcut.java#L301-L305)가 포인트컷을 읽다 난 예외를 잡아 DEBUG로만 남기고 "안 맞음"으로 친다. 실행해서 본 것은 Spring 6.2.19뿐이고, 검토 중에 5.3.39 · 6.2.5(바이트코드)와 7.1.0(소스)에도 같은 `catch`가 있는 것을 확인했다.
 - **(3-b)만 된다.** 짧은 이름은 같은 패키지면 찾고, 다른 패키지면 `import`가 있어도 못 찾았다. 포인트컷에는 패키지까지 다 쓴다.
 - **(3-d)는 묶기 규칙에서 나온다.** 괄호 안의 이름은 **어드바이스 메서드에 같은 이름의 매개변수가 있을 때만** 묶을 이름이 되고, 그때 그 매개변수의 **타입**(`Timed`)이 찾을 어노테이션이다. `time`이라는 매개변수가 없으니 "`time`이라는 어노테이션 타입"으로 읽혔고, 그런 타입은 없다(로그 `not an annotation type: time`).
 
 ### 2-3. `@EnableAspectJAutoProxy`가 필요한가
 
-같은 실행의 (1)은 `@EnableAspectJAutoProxy` 없이도 1줄이었다. **Boot에서는 안 붙여도 된다.** `AopAutoConfiguration`이 aspectjweaver가 있고 `spring.aop.auto`가 `false`가 아니면 켜고, CGLIB 프록시(`proxyTargetClass=true`)를 기본으로 정한다(소스 확인). `spring.aop.auto=false`면 조용히 0줄이다(runbook ② (4)).
+같은 실행의 (1)은 `@EnableAspectJAutoProxy` 없이도 1줄이었다. **Boot에서는 안 붙여도 된다**([Spring Boot 3.5 레퍼런스 "Aspect-Oriented Programming"](https://docs.spring.io/spring-boot/3.5/reference/features/aop.html)). `AopAutoConfiguration`이 aspectjweaver가 있고 `spring.aop.auto`가 `false`가 아니면 켜고, CGLIB 프록시(`proxyTargetClass=true`)를 기본으로 정한다([spring-boot 3.5.15 `AopAutoConfiguration` 소스](https://github.com/spring-projects/spring-boot/blob/v3.5.15/spring-boot-project/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/aop/AopAutoConfiguration.java#L47-L66)). `spring.aop.auto=false`면 조용히 0줄이다(runbook ② (4)).
 
 ### 2-4. 직접 해 보기 — 누가 읽는지 찾기
 
@@ -252,7 +252,7 @@ grep -rn --include='*.java' 'Timed.class' src/aop/java | sort
 
 ### 3-1. 열 가지 부르기
 
-프록시는 **바깥에서 프록시로 들어온 호출**만 가로챈다([기초 12 5-2](../basics/12-annotations.md#5-2-프록시를-직접-만든다--호출-가로채기)). [캐시 3절](../cache/concept.md#3-cacheable이-안-걸리는-호출)이 `@Cacheable`로 잰 표를 내 `@Timed`로 다시 재도 **겹치는 줄의 판정이 같았다**(바깥 1 · `this.` 0 · `self` 주입 2 · `protected` · package-private 1 · `private` 0). 여기서는 캐시 노트에 없던 것만 본다.
+프록시는 **바깥에서 프록시로 들어온 호출**만 가로챈다([기초 12 5-2](../basics/12-annotations.md#5-2-프록시를-직접-만든다--호출-가로채기), [Spring Framework 6.2.19 레퍼런스 원본 "Understanding AOP Proxies"](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/core/aop/proxying.adoc)). [캐시 3절](../cache/concept.md#3-cacheable이-안-걸리는-호출)이 `@Cacheable`로 잰 표를 내 `@Timed`로 다시 재도 **겹치는 줄의 판정이 같았다**(바깥 1 · `this.` 0 · `self` 주입 2 · `protected` · package-private 1 · `private` 0). 여기서는 캐시 노트에 없던 것만 본다.
 
 ```java
 public static class CallService {
@@ -273,7 +273,7 @@ public static class Warmup {                     // 다른 빈
 }
 ```
 
-`self`에 붙인 `@Lazy`는 "진짜 빈 대신 **지연 프록시**(처음 쓸 때 진짜 빈을 찾아 넘겨주는 대리 객체)를 넣어라"는 뜻이다. 자기 자신을 주입받으려니 만드는 중인 빈이 자기를 기다리는 순환이 생기고, 지연 프록시가 그 고리를 끊는다. **직접 지워 보기**: `Services.java`에서 `@Lazy` 한 줄을 지우고 `call`을 돌리면 앱이 뜨지 않는다(`앱 시작 실패: BeanCurrentlyInCreationException`). 다시 넣어 둔다.
+`self`에 붙인 `@Lazy`는 "진짜 빈 대신 **지연 프록시**(처음 쓸 때 진짜 빈을 찾아 넘겨주는 대리 객체)를 넣어라"는 뜻이다([Spring 6.2 `@Lazy` 문서](https://docs.spring.io/spring-framework/docs/6.2.x/javadoc-api/org/springframework/context/annotation/Lazy.html)). 자기 자신을 주입받으려니 만드는 중인 빈이 자기를 기다리는 순환이 생기고, 지연 프록시가 그 고리를 끊는다. **직접 지워 보기**: `Services.java`에서 `@Lazy` 한 줄을 지우고 `call`을 돌리면 앱이 뜨지 않는다(`앱 시작 실패: BeanCurrentlyInCreationException`). 다시 넣어 둔다.
 
 **예측**: `fin()`(필드 씀) · `finNoField()` · `new CallService(new Repo()).place()` · `stat()`은 각각 몇 줄일까? 시작할 때 도는 `@PostConstruct` 둘(`CallService` 자신, `Warmup`)은? 1-2 질문 4 ~ 7이다.
 
@@ -319,7 +319,7 @@ public static class Warmup {                     // 다른 빈
 | 자기 `@PostConstruct`에서      | 0           | `this.` 호출이다. 게다가 그 시점에는 프록시가 아직 없다                                              |
 | 다른 빈의 `@PostConstruct`에서 | 1           | 주입받은 것은 이미 완성된 프록시다. "`@PostConstruct`라서"가 아니라 "자기 호출이라서" 안 된다       |
 
-**`final`이 제일 위험하다.** Boot 기본 로그 레벨(INFO)에서는 시작할 때 아무것도 안 남는다. CGLIB의 검사 결과는 DEBUG에만 "might lead to NPEs against uninitialized fields"로 남는다(runbook ③-2). 프록시 객체는 생성자를 거치지 않고 만들어져 필드가 비어 있다. 캐시 노트의 NPE도 원인이 같고, `@Transactional`을 단 `final` 메서드도 같은 원리로 NPE다([트랜잭션 8-2](../transactions/concept.md#8-2-자기-호출--프록시를-안-거치면-transactional은-없는-것)에서 따로 확인했다).
+**`final`이 제일 위험하다.** Boot 기본 로그 레벨(INFO, [Spring Boot 3.5 레퍼런스 "Console Output"](https://docs.spring.io/spring-boot/3.5/reference/features/logging.html))에서는 시작할 때 아무것도 안 남는다. CGLIB의 검사 결과는 DEBUG에만 "might lead to NPEs against uninitialized fields"로 남는다(runbook ③-2). 프록시 객체는 생성자를 거치지 않고 만들어져 필드가 비어 있다([Spring Framework 6.2.19 레퍼런스 원본 "Proxying Mechanisms"](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/core/aop/proxying.adoc): `final` 메서드는 어드바이스할 수 없고, CGLIB 프록시 객체는 Objenesis로 만든다). 캐시 노트의 NPE도 원인이 같고, `@Transactional`을 단 `final` 메서드도 같은 원리로 NPE다([트랜잭션 8-2](../transactions/concept.md#8-2-자기-호출--프록시를-안-거치면-transactional은-없는-것)에서 따로 확인했다).
 
 **고치는 법.** 어노테이션 메서드를 **다른 빈으로 빼서** 주입받아 부르는 것이 가장 읽기 쉽다. `self` 주입은 읽는 사람이 "왜 자기를 받지?"에서 멈춘다.
 
@@ -379,7 +379,7 @@ public static class Writer {
 
 - **(1) 커밋됐다.** 애스펙트가 트랜잭션 **안쪽**에서 예외를 삼키고 `null`을 돌려주니, 트랜잭션은 정상 반환으로 보고 커밋했다. 저장은 실패했는데 커밋이다.
 - **(2) `@Order`로 바깥에 세우면 롤백이다.** 호출자는 여전히 `null`을 받는다.
-- order가 같을 때 누가 바깥인지는 **이 구성에서 본 것**이고 일반 규칙이 아니다. 순서가 결과를 바꾸는 애스펙트는 `@Order`를 적는다.
+- order가 같을 때 누가 바깥인지는 **이 구성에서 본 것**이고 일반 규칙이 아니다(레퍼런스도 "정하지 않았다"고 적는다. [Spring Framework 6.2.19 레퍼런스 원본 "Advice Ordering"](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/core/aop/ataspectj/advice.adoc)). 순서가 결과를 바꾸는 애스펙트는 `@Order`를 적는다.
 
 같은 실행의 (3): `int` 메서드에 어드바이스가 `null`을 주면 `AopInvocationException`, `throws` 없는 메서드에서 검사 예외(`IOException`)를 던지면 호출자는 `UndeclaredThrowableException`으로 싸인 것을 받는다(runbook ③-3).
 
@@ -444,13 +444,13 @@ public Object around(ProceedingJoinPoint pjp, TimedNoRet t)
 
 </details>
 
-- **(2) 어드바이스는 돈다.** 그런데 꺼낸 어노테이션은 `null`이고, `ann.value()`의 NPE로 **업무 호출 `noRet.a()` 자체가 실패했다.** AspectJ는 이름으로 고를 때 클래스 파일의 `RuntimeInvisibleAnnotations` 칸(`javap`, runbook ④-2)까지 읽고, 리플렉션은 그 칸을 안 본다.
+- **(2) 어드바이스는 돈다.** 그런데 꺼낸 어노테이션은 `null`이고, `ann.value()`의 NPE로 **업무 호출 `noRet.a()` 자체가 실패했다.** AspectJ는 이름으로 고를 때 클래스 파일의 `RuntimeInvisibleAnnotations` 칸([JVMS 21 4.7.17절](https://docs.oracle.com/javase/specs/jvms/se21/html/jvms-4.html#jvms-4.7.17), `javap`, runbook ④-2)까지 읽고, 리플렉션은 그 칸을 안 본다.
 - **(3) 묶으면 돌지 않는다.** 묶으려면 실행 중 어노테이션 객체가 있어야 한다. 이유는 DEBUG 로그에만 있다(`does not have runtime retention`, runbook ④-3).
 - **(4) 내 스테레오타입은 오류 없이 빈 0개다.** 쓰는 쪽에서야 드러난다.
 
 세 증상이 다 다르다. 돌다가 NPE, 조용히 0줄, 빈 0개. [8-1의 순서](#8-1-안-먹을-때-보는-순서)로는 3단계지만, 어노테이션 파일 하나만 열면 끝나는 확인이니 **먼저 눈으로 봐도 된다.**
 
-(NPE 메시지가 변수 이름까지 알려 주는 것은 JDK 14에 들어와 15부터 기본인 "helpful NPE" 덕이다.)
+(NPE 메시지가 변수 이름까지 알려 주는 것은 JDK 14에 들어와([JEP 358](https://openjdk.org/jeps/358)) 15부터 기본인([JDK 15 릴리스 노트](https://www.oracle.com/java/technologies/javase/15-relnote-issues.html#JDK-8233014)) "helpful NPE" 덕이다.)
 
 ---
 
@@ -476,7 +476,7 @@ public interface OrderMapper {           // 구현 클래스가 없다 (5-1)
 }
 ```
 
-`OrderMapper`는 `FactoryBean`이 `Proxy.newProxyInstance`로 만든 JDK 프록시를 빈으로 내놓는다. MyBatis 매퍼 · Spring Data 리포지토리처럼 **인터페이스만 있는 빈**의 모양이다(진짜 mybatis-spring은 띄우지 않았다).
+`OrderMapper`는 `FactoryBean`이 `Proxy.newProxyInstance`로 만든 JDK 프록시를 빈으로 내놓는다. MyBatis 매퍼([MyBatis-Spring "Getting Started"](https://mybatis.org/spring/getting-started.html): 매퍼는 구현 클래스가 아니라 인터페이스여야 한다) · Spring Data 리포지토리처럼 **인터페이스만 있는 빈**의 모양이다(진짜 mybatis-spring은 띄우지 않았다).
 
 `where`는 `PayService` 묶음을 (1) Boot 기본값(CGLIB), (2) `spring.aop.proxy-target-class=false`(JDK 동적 프록시), (3) (2)에서 애스펙트만 묶는 모양으로 띄우고, (4) 매퍼 모양, (5) `@Transactional` · `@Cacheable`의 읽는 쪽을 본다. 이 절의 예측(5-1 ~ 5-3)을 **먼저 다 적고** 한 번 돌린다.
 
@@ -529,7 +529,7 @@ public interface OrderMapper {           // 구현 클래스가 없다 (5-1)
     → [CacheableOperation caches=[pay]]
 ```
 
-**찾는다.** 트랜잭션 · 캐시의 속성 소스는 인터페이스 메서드까지 찾아 올라간다. **어느 자리까지 찾는지는 읽는 쪽마다 다르다**는 것의 가장 친숙한 예다. 내 애스펙트에 기대려면 **구현 클래스의 메서드에** 붙인다.
+**찾는다.** 트랜잭션 · 캐시의 속성 소스는 인터페이스 메서드까지 찾아 올라간다(트랜잭션은 [Spring Framework 6.2.19 레퍼런스 원본 "Using `@Transactional`"](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/data-access/transaction/declarative/annotations.adoc)도 5.0부터 된다고 적고, 구체 클래스에 붙이기를 권한다). **어느 자리까지 찾는지는 읽는 쪽마다 다르다**는 것의 가장 친숙한 예다. 내 애스펙트에 기대려면 **구현 클래스의 메서드에** 붙인다.
 
 ### 5-2. 값을 꺼낼 때 — 어느 `Method`를 받았나
 
@@ -564,7 +564,7 @@ sig.getAnnotation(Timed.class);                                  // ①
 
 - **인터페이스를 구현한 빈이 JDK 프록시일 때 ①은 `null`이다.** 포인트컷은 구현 메서드를 보고 골랐는데, 어드바이스가 받은 `Method`는 인터페이스의 `PayApi.charge()`다. `.value()`를 부르면 NPE다.
 - **CGLIB인 (1)에서는 ①도 `"구현"`이다.** 그래서 Boot 기본값에서 잘 돌던 애스펙트가, 누가 `proxy-target-class=false`로 바꾸면 NPE가 난다.
-- **값을 꺼내는 해결책은 둘이다.** (3)처럼 **묶는다**(`@annotation(timed)` + `Timed timed`). 프록시 종류와 상관없이 값이 들어왔다. 또는 `AopUtils.getMostSpecificMethod(sig, pjp.getTarget().getClass())`로 구현 메서드를 다시 찾는다(②). 값을 쓰는 애스펙트는 묶는 모양을 기본으로 한다.
+- **값을 꺼내는 해결책은 둘이다.** (3)처럼 **묶는다**(`@annotation(timed)` + `Timed timed`). 프록시 종류와 상관없이 값이 들어왔다. 또는 [`AopUtils.getMostSpecificMethod`](https://docs.spring.io/spring-framework/docs/6.2.x/javadoc-api/org/springframework/aop/support/AopUtils.html)`(sig, pjp.getTarget().getClass())`로 구현 메서드를 다시 찾는다(②). 값을 쓰는 애스펙트는 묶는 모양을 기본으로 한다.
 
 ### 5-3. 클래스에 붙이면 — `@annotation`과 `@within`
 
@@ -583,7 +583,7 @@ sig.getAnnotation(Timed.class);                                  // ①
 
 </details>
 
-`@annotation`은 **메서드에 붙은 것**만, `@within`은 **선언한 클래스에 붙은 것**을 본다. 둘 다 원하면 `@annotation(…) || @within(…)`으로 쓰고, `@Target`에 `TYPE`도 넣는다.
+`@annotation`은 **메서드에 붙은 것**만, `@within`은 **선언한 클래스에 붙은 것**을 본다([Spring Framework 6.2.19 레퍼런스 원본 "Supported Pointcut Designators"](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/core/aop/ataspectj/pointcuts.adoc)). 둘 다 원하면 `@annotation(…) || @within(…)`으로 쓰고, `@Target`에 `TYPE`도 넣는다.
 
 ---
 
@@ -591,7 +591,7 @@ sig.getAnnotation(Timed.class);                                  // ①
 
 > 조건 ③의 다른 모양 — 어노테이션을 **직접** 붙이지 않고, 다른 어노테이션 **위에** 붙였다(메타 어노테이션). JDK의 `getAnnotation`이 메타 어노테이션을 따라 올라가지 않는다는 것은 [기초 12 6-3](../basics/12-annotations.md#6-3-어노테이션-위의-어노테이션)에서 봤다.
 
-[Spring 기초 6절 조합 공식](../spring-fundamentals/concept.md#조합-공식)의 `@GetMapping` = `@RequestMapping(method = GET)`이 이 모양이다. `@GetMapping`의 `value` · `path`는 `@AliasFor`로 `@RequestMapping`의 같은 요소에 이어져 있다(spring-web 6.2.19 소스). `@AliasFor`는 "이 값을 저 어노테이션의 저 요소로 넘긴다"는 Spring의 표시이고, JDK는 모른다.
+[Spring 기초 6절 조합 공식](../spring-fundamentals/concept.md#조합-공식)의 `@GetMapping` = `@RequestMapping(method = GET)`이 이 모양이다. `@GetMapping`의 `value` · `path`는 `@AliasFor`로 `@RequestMapping`의 같은 요소에 이어져 있다([spring-web 6.2.19 `GetMapping` 소스](https://github.com/spring-projects/spring-framework/blob/v6.2.19/spring-web/src/main/java/org/springframework/web/bind/annotation/GetMapping.java#L62-L71)). `@AliasFor`는 "이 값을 저 어노테이션의 저 요소로 넘긴다"는 Spring의 표시이고, JDK는 모른다([Spring 6.2 `AnnotatedElementUtils` 문서](https://docs.spring.io/spring-framework/docs/6.2.x/javadoc-api/org/springframework/core/annotation/AnnotatedElementUtils.html): JDK 리플렉션이 주지 않는 기능이라고 적는다).
 
 이것을 흉내 낸 내 합성 어노테이션이다.
 
@@ -724,8 +724,8 @@ ERROR [[dispatcherServlet]] Servlet.service() for servlet [dispatcherServlet] �
 </details>
 
 - **`getMethodAnnotation`은 합성(`/b`)과 인터페이스 메서드(`/spec`)까지 찾는다.** JDK `getAnnotation`은 둘 다 `null`이다.
-- **클래스에 붙인 것(`/admin/x`)은 `getMethodAnnotation`이 못 찾는다.** `hm.getBeanType()`에서 따로 찾고, 메서드 쪽을 먼저 본다(메서드 것이 클래스 것을 이기게). `getBeanType()`은 `ClassUtils.getUserClass`를 거친 값이라(spring-web 6.2.19 소스) 컨트롤러가 CGLIB 프록시여도 원래 클래스다.
-- **`handler`가 늘 `HandlerMethod`는 아니다.** Boot 기본 설정(정적 리소스 매핑)에서는 없는 주소를 `ResourceHttpRequestHandler`가 받는다. 확인 없이 바꾸는 `/naive/nope`은 404여야 할 요청이 **500**이 됐다. `instanceof`로 먼저 거른다.
+- **클래스에 붙인 것(`/admin/x`)은 `getMethodAnnotation`이 못 찾는다.** `hm.getBeanType()`에서 따로 찾고, 메서드 쪽을 먼저 본다(메서드 것이 클래스 것을 이기게). `getBeanType()`은 `ClassUtils.getUserClass`를 거친 값이라([spring-web 6.2.19 `HandlerMethod` 소스](https://github.com/spring-projects/spring-framework/blob/v6.2.19/spring-web/src/main/java/org/springframework/web/method/HandlerMethod.java#L121)) 컨트롤러가 CGLIB 프록시여도 원래 클래스다.
+- **`handler`가 늘 `HandlerMethod`는 아니다.** Boot 기본 설정(정적 리소스 매핑 `/**`)에서는 없는 주소를 `ResourceHttpRequestHandler`가 받는다([Spring Boot 3.5 레퍼런스 "Static Content" · "Path Matching"](https://docs.spring.io/spring-boot/3.5/reference/web/servlet.html)). 확인 없이 바꾸는 `/naive/nope`은 404여야 할 요청이 **500**이 됐다. `instanceof`로 먼저 거른다.
 - **한 요청에 `preHandle`이 두 번 돌 수 있다.** 404 뒤 Tomcat이 `/error`로 한 번 더 보냈고(`ERROR` 디스패치, [예외가 HTTP 응답이 될 때 2절](../error-response/concept.md#2-아무것도-안-했을-때--boot의-기본-응답)), 인터셉터가 그것도 받았다. 횟수 · 감사 로그라면 `DispatcherType`을 본다.
 
 ---
@@ -759,7 +759,7 @@ ERROR [[dispatcherServlet]] Servlet.service() for servlet [dispatcherServlet] �
 
 프록시는 맞는데 목록에 `@annotation(…Timed)` 식이 없다. 그래서 1단계는 `isAopProxy`가 아니라 어드바이저 목록을 본다(맞을 때의 목록은 runbook ②의 (비교)).
 
-0단계를 테스트로 할 때: `@WebMvcTest`는 일반 `@Component`(애스펙트 포함)를 올리지 않고, Mockito 단위 테스트에는 프록시가 없다. `@SpringBootTest`나, 작은 컨텍스트 + `@EnableAspectJAutoProxy` + `@Import(애스펙트, 대상)`으로 확인한다(문서 근거, 실행하지 않았다).
+0단계를 테스트로 할 때: `@WebMvcTest`는 일반 `@Component`(애스펙트 포함)를 올리지 않고([Spring Boot 3.5 레퍼런스 "Auto-configured Spring MVC Tests"](https://docs.spring.io/spring-boot/3.5/reference/testing/spring-boot-applications.html)), Mockito 단위 테스트에는 프록시가 없다. `@SpringBootTest`나, 작은 컨텍스트 + `@EnableAspectJAutoProxy` + `@Import(애스펙트, 대상)`으로 확인한다(문서 근거, 실행하지 않았다).
 
 ### 8-2. 할 수 있다
 
@@ -798,7 +798,7 @@ ERROR [[dispatcherServlet]] Servlet.service() for servlet [dispatcherServlet] �
 2. **③ WARN도 없이 0줄.** 이유는 DEBUG 로그(`rejected`)에만 있다.
 3. 찍힌다. `AopAutoConfiguration`이 켠다. `spring.aop.auto=false`면 0줄.
 4. 0줄. `this`는 프록시가 아니다. 다른 빈으로 뺀다.
-5. 1줄. CGLIB는 `protected` · package-private도 덮어쓴다.
+5. 1줄. CGLIB는 `protected` · package-private도 덮어쓴다([Spring Framework 6.2.19 레퍼런스 원본 "Supported Pointcut Designators"의 NOTE](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/core/aop/ataspectj/pointcuts.adoc)).
 6. **0줄, 필드를 쓰면 NPE.** 프록시 객체 자신의 메서드로 가고, 그 필드는 비어 있다.
 7. 1줄. 자기 `@PostConstruct`의 `this.` 호출만 0줄.
 8. **이 구성에서는 커밋.** 애스펙트가 트랜잭션 안쪽에서 예외를 삼켰다. `@Order`로 바깥에 세우면 롤백.
@@ -817,12 +817,12 @@ ERROR [[dispatcherServlet]] Servlet.service() for servlet [dispatcherServlet] �
 
 | 지금은 건너뛰어도 되는 것                                                  | 언제 볼까                                                                                                                                  |
 | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| "스타터가 없는데 왜 애스펙트가 되지?"                                      | 이 레포 앱은 data-jpa 스타터 → `spring-aspects`가 aspectjweaver를 끌어온다(runbook ②-3). MyBatis 스타터는 안 끌어온다(mybatis-spring pom에서 optional). Boot 4의 스타터는 `spring-boot-starter-aspectj`다(4.0.5 pom, `starter-aop` 제거 여부는 미확인). aspectj가 없으면 애스펙트는 컴파일부터 안 된다(runbook ② (5)) |
+| "스타터가 없는데 왜 애스펙트가 되지?"                                      | 이 레포 앱은 data-jpa 스타터 → `spring-aspects`가 aspectjweaver를 끌어온다(runbook ②-3). MyBatis 스타터는 안 끌어온다([mybatis-spring 3.0.5 pom](https://github.com/mybatis/spring/blob/mybatis-spring-3.0.5/pom.xml#L160-L166)에서 optional). Boot 4에서는 `spring-boot-starter-aop`가 `spring-boot-starter-aspectj`로 이름이 바뀌었다([Spring Boot 4.0 Migration Guide "AOP Starter POM"](https://github.com/spring-projects/spring-boot/wiki/Spring-Boot-4.0-Migration-Guide)). aspectj가 없으면 애스펙트는 컴파일부터 안 된다(runbook ② (5)) |
 | 빈 목록을 돌며 클래스 어노테이션 찾기(감사 · 권한 유틸)                    | 받은 빈은 프록시다. CGLIB 프록시의 `getClass()`에서는 `@Inherited`인 것만, JDK 프록시에서는 아무것도 안 보였다. `AopUtils.getTargetClass(빈)`부터 부른다(runbook ⑤) |
-| 프록시 클래스 이름(`$$SpringCGLIB$$0` · `jdk.proxy2.$Proxy54`)             | `$$EnhancerBySpringCGLIB$$`는 Spring 5 시절 이름, `jdk.proxyN` 패키지는 JDK 16+. 번호는 만든 순서라 바뀐다. 판정은 `AopUtils.isAopProxy`로 |
+| 프록시 클래스 이름(`$$SpringCGLIB$$0` · `jdk.proxy2.$Proxy54`)             | `$$EnhancerBySpringCGLIB$$`는 Spring 5 시절 이름([5.3.39](https://github.com/spring-projects/spring-framework/blob/v5.3.39/spring-core/src/main/java/org/springframework/cglib/core/SpringNamingPolicy.java#L36) · [6.2.19](https://github.com/spring-projects/spring-framework/blob/v6.2.19/spring-core/src/main/java/org/springframework/cglib/core/SpringNamingPolicy.java#L35) `SpringNamingPolicy` 소스), `jdk.proxyN` 패키지는 JDK 16+([JDK 16 릴리스 노트](https://www.oracle.com/java/technologies/javase/16-relnote-issues.html) "Proxy Classes Are Not Open for Reflective Access". 이름 자체는 [`Proxy` 문서](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/reflect/Proxy.html)상 정해지지 않았다). 번호는 만든 순서라 바뀐다. 판정은 `AopUtils.isAopProxy`로 |
 | AspectJ 메타 문법 `execution(@(@…Timed *) * *(..))`                         | "`@Timed`가 붙은 어노테이션이 붙은 메서드"를 한 식으로 고른다(6절의 `[meta-pattern]`). 읽는 사람이 드물어 `\|\|`로 잇는 쪽을 권한다 |
 | AspectJ 위빙(ajc · `-javaagent`) · `AopContext.currentProxy()`             | 자기 호출 · `private` · `final`에도 꼭 걸어야 하거나, 다른 빈으로 못 뺄 때. 재지 않았다                                                    |
-| `final class`인 빈                                                          | CGLIB는 자식 클래스를 만들어야 하니 막힌다. Kotlin은 기본이 `final`이다([캐시 3-2](../cache/concept.md#3-2-읽는-법)). 재지 않았다         |
+| `final class`인 빈                                                          | CGLIB는 자식 클래스를 만들어야 하니 막힌다([Spring Framework 6.2.19 레퍼런스 원본 "Proxying Mechanisms"](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/core/aop/proxying.adoc)). Kotlin은 기본이 `final`이다([캐시 3-2](../cache/concept.md#3-2-읽는-법), [Kotlin 문서 "Inheritance"](https://kotlinlang.org/docs/inheritance.html)). 재지 않았다         |
 | 메서드 매개변수에 붙인 어노테이션(`@args` · `getParameterAnnotations`)     | `@Masked String password` 같은 매개변수 꼬리표를 만들 때                                                                                   |
 
 **이 노트가 확인하지 못한 것**
