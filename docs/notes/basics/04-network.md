@@ -2,6 +2,7 @@
 
 웹 서버는 하루 종일 네트워크로 말을 주고받는다. 브라우저와, DB와, Redis와, 다른 회사 API와.
 이 문서는 "연결이 거부됐다", "타임아웃", "502", "백로그" 같은 말을 이해하는 데 필요한 만큼만 다룬다.
+직접 해 보는 실험은 모두 3절에서 띄우는 파이썬 내장 웹 서버(`127.0.0.1:8099`) 하나에 `lsof` · `netstat` · `curl`을 대 보는 식이고, 5절만 아무도 없는 8098번을 쓴다. 1절 그림의 `shop.example.com` · `GET /orders/1`은 흐름을 보이려는 예시 이름이다.
 
 > 이 문서가 받쳐 주는 노트: [스레드 모델](../thread-model/concept.md) (백로그 · nginx · 느린 클라이언트), [트랜잭션](../transactions/concept.md) (DB 커넥션 · 타임아웃), [배포 생명주기](../deploy/concept.md) (소켓 · 연결 끊기 · 백로그).
 
@@ -33,7 +34,7 @@
  │ ⑧ 200 OK + JSON ◀──────
 ```
 
-웹 요청 하나 안에 **네트워크 왕복이 여러 번** 있다. [01. 컴퓨터 구조 4-4](01-computer.md#4-4-시간-감각--1ns를-1초로-늘리면)에서 본 것처럼 왕복 한 번이 CPU 계산 수백만 번에 해당하니, 서버 성능은 대부분 여기서 결정된다.
+웹 요청 하나 안에 **네트워크 왕복이 여러 번** 있다. [01. 컴퓨터 구조 4-4 시간 감각](01-computer.md#4-4-시간-감각--1ns를-1초로-늘리면)에서 본 것처럼 왕복 한 번이 CPU 계산 수백만 번에 해당하니, 서버 성능은 대부분 여기서 결정된다.
 
 → ①의 DNS 조회가 어디서 답을 얻고(JVM 캐시 · 리졸버 · 권한 서버), 레코드를 바꾼 뒤에도 왜 한동안 옛 주소로 가는지는 실무 [DNS 노트](../dns/concept.md)에서 직접 잰다.
 
@@ -65,7 +66,7 @@
 
 ## 3. 소켓 — 연결의 양 끝
 
-**소켓**은 프로그램이 네트워크 연결을 다루는 손잡이다. OS 입장에서는 파일 디스크립터 하나다([man 2 socket](https://man7.org/linux/man-pages/man2/socket.2.html) · [02. 운영체제 8절](02-os.md#8-파일-디스크립터--열린-것마다-붙는-번호)).
+**소켓**은 프로그램이 네트워크 연결을 다루는 손잡이다. OS 입장에서는 파일 디스크립터 하나다([man 2 socket](https://man7.org/linux/man-pages/man2/socket.2.html) · [02. 운영체제 8절 파일 디스크립터](02-os.md#8-파일-디스크립터--열린-것마다-붙는-번호)).
 
 서버에는 소켓이 두 종류 있다.
 
@@ -77,9 +78,11 @@
   └─ ...
 ```
 
-연결 하나는 **(내 IP, 내 포트, 상대 IP, 상대 포트)** 네 값으로 구분된다([RFC 9293 3.4.1절](https://www.rfc-editor.org/rfc/rfc9293#section-3.4.1)). 클라이언트 쪽 포트는 OS가 아무 빈 번호나 골라 준다(임시 포트, 아래 실측의 63374. `connect` 때 빈 포트에 자동으로 묶인다 — [man 7 ip](https://man7.org/linux/man-pages/man7/ip.7.html)).
+연결 하나는 **(내 IP, 내 포트, 상대 IP, 상대 포트)** 네 값으로 구분된다([RFC 9293 3.4.1절](https://www.rfc-editor.org/rfc/rfc9293#section-3.4.1)). 클라이언트 쪽 포트는 OS가 아무 빈 번호나 골라 준다(임시 포트. [4-3 TIME_WAIT 실측](#4-3-연결-끊기와-time_wait)에서는 63374였다. `connect` 때 빈 포트에 자동으로 묶인다 — [man 7 ip](https://man7.org/linux/man-pages/man7/ip.7.html)).
 
 **직접 해 보기** — 파이썬 내장 웹 서버를 8099번에 띄우고 본다(아무 빈 포트나 된다).
+
+실험 준비: 빈 폴더를 하나 만들어 그 안에서 `echo hello > index.html`로 파일 하나를 만들고, 같은 폴더에서 아래 명령으로 서버를 띄운다. 이 서버는 띄운 폴더의 파일을 그대로 내준다. 4-3 · 6-1 · 8절의 실험도 이 서버와 `index.html`을 그대로 쓰니 8절까지 띄워 둔다.
 
 ```bash
 python3 -m http.server 8099 --bind 127.0.0.1
@@ -96,7 +99,7 @@ COMMAND     PID USER FD   TYPE  ... NODE NAME
 python3.1 71673 <me> 3u   IPv4  ... TCP  127.0.0.1:8099 (LISTEN)
 ```
 
-(가운데 열 몇 개를 `...`로 줄이고 사용자 이름을 가렸다.)
+(가운데 열 몇 개를 `...`로 줄이고 사용자 이름을 가렸다.) COMMAND는 프로그램 이름인데 9글자에서 잘려 `python3.1`로 보인다. FD의 `3u`는 fd 3번을 읽기 · 쓰기(`u`)로 열었다는 뜻이다.
 
 PID 71673인 파이썬이 fd 3번으로 8099번을 `LISTEN`(연결 대기) 중이다. "이 포트를 누가 쓰고 있지?"를 알아낼 때 쓰는 명령이다.
 
@@ -125,17 +128,21 @@ TCP는 데이터를 보내기 전에 먼저 **연결**을 맺는다([RFC 9293 3.
     │ ── 데이터 ─────────────────────▶  │
 ```
 
+그림의 백로그는 맺어진 연결이 애플리케이션에게 꺼내지기를 기다리는 커널의 대기열이다([5절 백로그](#5-백로그--서버가-아직-못-받은-연결)).
+
 **왕복 한 번(1 RTT)이 그냥 사라진다.** HTTPS면 암호화 협상(TLS)으로 왕복이 한두 번 더 든다.
 그래서 매번 새로 연결하지 않고 **연결을 재사용**한다.
 
 - HTTP keep-alive([RFC 9112 9.3절](https://www.rfc-editor.org/rfc/rfc9112#section-9.3)): 한 연결로 요청 여러 개 (차례로. 동시에 싣는 HTTP/2, UDP 위의 HTTP/3 → [HTTP/2 · HTTP/3 노트](../http2/concept.md))
-- DB **커넥션 풀**(HikariCP): DB 연결을 미리 열어 두고 빌려 쓴다 → [05. 데이터베이스 7절](05-database.md#7-커넥션과-커넥션-풀)
+- DB **커넥션 풀**(HikariCP): DB 연결을 미리 열어 두고 빌려 쓴다 → [05. 데이터베이스 7절 커넥션과 커넥션 풀](05-database.md#7-커넥션과-커넥션-풀)
 
 → HTTPS의 왕복(TLS 1.2는 2번, 1.3은 1번)을 직접 세고, 인증서가 거절되는 장면을 보는 곳: [TLS 노트](../tls/concept.md)
 
 ### 4-3. 연결 끊기와 TIME_WAIT
 
 끊을 때는 양쪽이 각각 "나 그만 보낼게(FIN)"를 주고받는다. **먼저 끊은 쪽**은 잠깐(macOS 기본 약 30초 = [MSL 15초](https://github.com/apple-oss-distributions/xnu/blob/xnu-11215.81.4/bsd/netinet/tcp_timer.h#L175)의 두 배, Linux 60초 — [`TCP_TIMEWAIT_LEN`](https://github.com/torvalds/linux/blob/v6.12/include/net/tcp.h#L126)) `TIME_WAIT` 상태로 남는다([RFC 9293 3.6.1절](https://www.rfc-editor.org/rfc/rfc9293#section-3.6.1)). 늦게 도착한 패킷이 새 연결에 섞이지 않게 하려는 것이다.
+
+실험 준비: [3절](#3-소켓--연결의-양-끝)에서 띄운 8099번 서버에 `curl`로 요청을 한 번 보내고, macOS의 `TIME_WAIT`는 약 30초라 그 안에 바로 `netstat`을 본다. 맞는 결과는 8099번 쪽 연결 하나가 `TIME_WAIT`로 남는 것이다.
 
 ```bash
 curl -s -o /dev/null http://127.0.0.1:8099/index.html
@@ -151,10 +158,11 @@ tcp4       0      0  127.0.0.1.8099         *.*                    LISTEN
 tcp4       0      0  127.0.0.1.8099         127.0.0.1.63374        TIME_WAIT
 ```
 
+macOS `netstat`은 주소와 포트를 `.`으로 잇는다(`127.0.0.1.8099` = 127.0.0.1의 8099번). 첫 줄은 리슨 소켓이라 상대 주소가 `*.*`(아직 없음)이고, 둘째 줄이 방금 끝난 연결이다.
 파이썬 서버(HTTP/1.0)가 응답 후 먼저 끊었으니 서버 쪽 연결이 `TIME_WAIT`로 남았다. 상대(curl)의 임시 포트가 63374였다.
 요청마다 연결을 새로 맺고 끊으면 `TIME_WAIT`가 수만 개 쌓여 포트가 바닥나는 일도 생긴다(Linux 기본 임시 포트는 32768 ~ 60999 — [커널 문서 `ip_local_port_range`](https://docs.kernel.org/networking/ip-sysctl.html)). 이것도 연결을 재사용하는 이유다.
 
-더 깊이: [패킷 직접 보기 1 · 3절](../packets/concept.md#1-먼저-찍어-보기--요청-하나는-패킷-몇-개인가) — 맺기 세 줄과 끊기(FIN · RST)를 `tcpdump`로 직접 찍고, 예외 글자와 짝짓는다.
+더 깊이: [패킷 직접 보기 1절 먼저 찍어 보기](../packets/concept.md#1-먼저-찍어-보기--요청-하나는-패킷-몇-개인가) · [3절 끊기는 장면](../packets/concept.md#3-끊기는-장면--예외-글자와-패킷-짝짓기) — 맺기 세 줄과 끊기(FIN · RST)를 `tcpdump`로 직접 찍고, 예외 글자와 짝짓는다.
 
 ---
 
@@ -179,6 +187,8 @@ tcp4       0      0  127.0.0.1.8099         127.0.0.1.63374        TIME_WAIT
 | `Connection refused` (즉시)   | 그 포트에 **아무도 LISTEN 하지 않는다**. 서버가 죽었거나 포트가 틀림 |
 | `connect timed out` (한참 뒤) | SYN에 대답이 없다. 백로그가 꽉 찼거나, 방화벽이 막거나, 주소가 틀림  |
 
+실험 준비: 8098번에는 아무것도 띄우지 않는다(`lsof -nP -iTCP:8098 -sTCP:LISTEN`이 아무것도 찍지 않으면 된다). 맞는 결과는 기다리지 않고 바로 연결에 실패하는 것이다.
+
 ```bash
 curl -sS http://127.0.0.1:8098/
 ```
@@ -188,9 +198,9 @@ curl: (7) Failed to connect to 127.0.0.1 port 8098 after 0 ms:
 Couldn't connect to server
 ```
 
-(한 줄로 나오는 메시지를 두 줄로 끊었다.)
+(한 줄로 나오는 메시지를 두 줄로 끊었다.) `(7)`은 curl의 종료 코드로 "서버에 연결하지 못했다"는 뜻이다.
 
-8098번엔 아무도 없으니 **0ms 만에** 거부됐다. 백로그가 찼을 때의 모습은 [스레드 모델 5절](../thread-model/concept.md#5-acceptcount까지-차면--os-커널이-하는-일)에서 실측했다.
+8098번엔 아무도 없으니 **0ms 만에** 거부됐다. 백로그가 찼을 때의 모습은 [스레드 모델 5절 — acceptCount까지 차면](../thread-model/concept.md#5-acceptcount까지-차면--os-커널이-하는-일)에서 실측했다.
 
 ---
 
@@ -198,7 +208,7 @@ Couldn't connect to server
 
 ### 6-1. 그냥 텍스트다
 
-HTTP/1.1은 사람이 읽을 수 있는 텍스트 형식이다([RFC 9112 2.1절](https://www.rfc-editor.org/rfc/rfc9112#section-2.1)). `curl -v`로 실제로 오가는 내용을 본다.
+HTTP/1.1은 사람이 읽을 수 있는 텍스트 형식이다([RFC 9112 2.1절](https://www.rfc-editor.org/rfc/rfc9112#section-2.1)). `curl -v`로 실제로 오가는 내용을 본다. [3절](#3-소켓--연결의-양-끝)에서 띄운 8099번 서버에 그대로 보낸다.
 
 ```bash
 curl -v http://127.0.0.1:8099/index.html
@@ -224,7 +234,7 @@ curl -v http://127.0.0.1:8099/index.html
 hello
 ```
 
-(진행률 표시 줄은 지웠다.) `*`는 curl의 설명, `>`는 보낸 것, `<`는 받은 것이다.
+(진행률 표시 줄은 지웠다.) `*`는 curl의 설명, `>`는 보낸 것, `<`는 받은 것이다. 마지막 `hello`는 3절에서 만든 `index.html`의 내용이다(줄바꿈까지 6바이트라 `Content-Length: 6`).
 
 ```text
 요청                                   응답
@@ -281,7 +291,7 @@ Spring의 `@GetMapping`, `@RequestHeader`, `@RequestBody`, `ResponseEntity`는 �
 - **느린 클라이언트 막아 주기**: 느린 휴대폰이 요청을 천천히 보내도 nginx가 다 받아 둔 뒤 Tomcat에 한 번에 넘긴다([`proxy_request_buffering`](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_request_buffering), 기본 on). Tomcat 워커가 느린 클라이언트를 기다리느라 묶이지 않는다.
 - 정적 파일, 압축, 접속 제한
 
-실측은 [스레드 모델 6절](../thread-model/concept.md#6-nginx--tomcat-앞에-세우는-이유).
+실측은 [스레드 모델 6절 — nginx를 Tomcat 앞에 세우는 이유](../thread-model/concept.md#6-nginx--tomcat-앞에-세우는-이유).
 
 ---
 
@@ -297,7 +307,7 @@ Spring의 `@GetMapping`, `@RequestHeader`, `@RequestBody`, `ResponseEntity`는 �
 | DB 락 대기 timeout      | 다른 트랜잭션이 잡은 행 락이 풀리기까지 | MySQL `innodb_lock_wait_timeout` ([기본 50초](https://dev.mysql.com/doc/refman/8.0/en/innodb-parameters.html#sysvar_innodb_lock_wait_timeout)) |
 | 트랜잭션 · 쿼리 timeout | 쿼리 · 트랜잭션 전체                    | `@Transactional(timeout = 5)`, JDBC `setQueryTimeout`                                                                                          |
 
-**직접 해 보기** — curl로 단계별 시간을 잰다.
+**직접 해 보기** — curl로 단계별 시간을 잰다. 이번에도 3절의 8099번 서버에 보낸다.
 
 ```bash
 curl -s -o /dev/null http://127.0.0.1:8099/index.html \
@@ -309,6 +319,7 @@ curl -s -o /dev/null http://127.0.0.1:8099/index.html \
 dns=0.000178 connect=0.000420 first-byte=0.001087 total=0.001188
 ```
 
+네 숫자는 초 단위이고, 요청을 시작한 때부터 그 단계가 끝날 때까지 쌓인 시간이다([curl `-w`](https://curl.se/docs/manpage.html#-w)). 실험이 끝났으면 3절의 서버는 Ctrl+C로 끈다.
 같은 기계라 연결 0.4ms, 첫 바이트 1.1ms다. 다른 대륙의 서버라면 `connect`만 150ms 안팎이다(미국 ↔ 유럽 왕복 150ms — [Norvig의 시간표](https://norvig.com/21-days.html#answers)).
 "API가 느리다"고 할 때 이렇게 나눠 보면 연결이 느린지(네트워크) 첫 바이트가 느린지(상대 서버의 처리) 구분된다.
 
