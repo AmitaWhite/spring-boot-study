@@ -25,7 +25,7 @@
 >
 > JUnit 5의 `@Test`와 `@SpringBootTest`로 테스트를 하나라도 써 봤으면 충분하다.
 
-환경: MacBook Pro 2018(Intel i5-8259U, 4코어 8스레드, RAM 8GB) · macOS 15.8.3 · JDK 21.0.10(Corretto) · Spring Boot 3.5.15 · Spring Framework 6.2.19 · JUnit 5.12.2 · Mockito 5.17.0 · Hibernate 6.6.53 · H2 2.3.232(인메모리). 2026-12-25에 쟀다. 시나리오마다 JVM을 새로 띄워 3회 돌렸다. 컨텍스트 수 · 통과 수 · 닫힘은 3회 모두 같았고, 시간은 범위로 적는다. JVM은 `-Xshare:off`(JDK 클래스 공유 아카이브를 끔)로 띄웠다. 그래서 기본 설정의 `./gradlew test`보다 첫 컨텍스트가 길 수 있다(재지 않았다). 테스트 대상 앱은 작다. 엔티티 2개, 빈 정의 247개(대부분 자동 설정)다. 큰 앱에서 컨텍스트 하나의 값은 더 크다(9절 "확인하지 못한 것").
+환경: MacBook Pro 2018(Intel i5-8259U, 4코어 8스레드, RAM 8GB) · macOS 15.8.3 · JDK 21.0.10(Corretto) · Spring Boot 3.5.15 · Spring Framework 6.2.19 · JUnit 5.12.2 · Mockito 5.17.0 · Hibernate 6.6.53 · H2 2.3.232(인메모리). 2026-12-25에 쟀다. 시나리오마다 JVM을 새로 띄워 3회 돌렸다. 컨텍스트 수 · 통과 수 · 닫힘은 3회 모두 같았고, 시간은 범위로 적는다. JVM은 `-Xshare:off`(JDK 클래스 공유 아카이브를 끔, [JDK 21 `java` 명령 문서 "Application Class Data Sharing"](https://docs.oracle.com/en/java/javase/21/docs/specs/man/java.html#application-class-data-sharing))로 띄웠다. 그래서 기본 설정의 `./gradlew test`보다 첫 컨텍스트가 길 수 있다(재지 않았다). 테스트 대상 앱은 작다. 엔티티 2개, 빈 정의 247개(대부분 자동 설정)다. 큰 앱에서 컨텍스트 하나의 값은 더 크다(9절 "확인하지 못한 것").
 
 ## 목차
 
@@ -58,7 +58,7 @@
 
 ## 2. 컨텍스트 캐시 — 몇 번 뜨나
 
-시나리오 하나가 테스트 패키지 하나다. `tspeedLab`은 그 패키지의 테스트 클래스를 JUnit Platform 런처로 **JVM 하나에서** 이름순으로 돌린다. Gradle의 `test` 태스크도 기본으로 JVM 하나에서 클래스를 차례로 돌린다(Gradle 문서 기준, 이 노트에서 따로 재지 않았다).
+시나리오 하나가 테스트 패키지 하나다. `tspeedLab`은 그 패키지의 테스트 클래스를 JUnit Platform 런처로 **JVM 하나에서** 이름순으로 돌린다. Gradle의 `test` 태스크도 기본으로 JVM 하나에서 클래스를 차례로 돌린다([Gradle 8.14 문서 "Test execution"](https://docs.gradle.org/8.14.5/userguide/java_testing.html#sec:test_execution) 기준, 이 노트에서 따로 재지 않았다).
 
 컨텍스트 수는 두 곳에서 센다.
 
@@ -148,7 +148,7 @@ Spring 캐시 통계: size=7 · maxSize=32 · hit=316 · miss=7
 열려 있는 컨텍스트 7개 · 그 DB 연결 합계 70개 · JVM 스레드 20개
 ```
 
-- Spring 테스트는 한 번 띄운 컨텍스트를 **캐시**에 넣어 두고, 설정이 같은 다음 테스트 클래스에 다시 준다. `same`이 1번인 이유다.
+- Spring 테스트는 한 번 띄운 컨텍스트를 **캐시**에 넣어 두고, 설정이 같은 다음 테스트 클래스에 다시 준다([Spring 6.2 레퍼런스 "Context Caching"](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/testing/testcontext-framework/ctx-management/caching.adoc)). `same`이 1번인 이유다.
 - **7번 떴다.** 같은 한 줄을 붙인 B03 · B04는 하나를 같이 썼고, 아무것도 안 붙인 B10은 B01의 #1을 다시 받았다. 순서가 떨어져 있어도 캐시에 남아 있으면 받는다.
 - **B07은 B05와 값이 같은데도 새로 떴다.** 2-3절에서 이유를 본다.
 - **두 번째부터는 0.26 ~ 0.44초였다**(3회 범위). 첫 컨텍스트가 뜨는 동안 이 JVM은 클래스 약 9,000개를 처음 읽었고, 뒤의 새 컨텍스트 6개는 합쳐 72개였다(`-Xlog:class+load`, 검토 실측). 첫째가 2.6 ~ 3.8초인 것은 클래스 읽기와 덜 데워진 코드가 첫째에 몰려서다(둘의 몫은 나누지 않았다). 5절에서 순서를 뒤집어 확인한다.
@@ -157,11 +157,11 @@ Spring 캐시 통계: size=7 · maxSize=32 · hit=316 · miss=7
 
 </details>
 
-이 앱에서는 컨텍스트 하나가 0.3초 안팎이라 7번 떠도 2초쯤 늘었다. 값은 앱 크기에 따라 커진다. 엔티티가 많아 Hibernate가 오래 걸리거나, DB 마이그레이션이 매번 돌거나, 외부 연결을 맺는 앱이면 컨텍스트 하나가 몇 초씩이다(추론, 레포 앱의 시작 내역은 [배포 노트 7절](../deploy/concept.md#7-시작은-어디서-어디까지--5초의-내역)). 연결 수도 문제다. 테스트가 실제 MySQL에 붙는다면 컨텍스트 16개 × 10개면 기본 최대 연결 수(151)를 넘는다(추론, 재지 않았다).
+이 앱에서는 컨텍스트 하나가 0.3초 안팎이라 7번 떠도 2초쯤 늘었다. 값은 앱 크기에 따라 커진다. 엔티티가 많아 Hibernate가 오래 걸리거나, DB 마이그레이션이 매번 돌거나, 외부 연결을 맺는 앱이면 컨텍스트 하나가 몇 초씩이다(추론, 레포 앱의 시작 내역은 [배포 노트 7절](../deploy/concept.md#7-시작은-어디서-어디까지--5초의-내역)). 연결 수도 문제다. 테스트가 실제 MySQL에 붙는다면 컨텍스트 16개 × 10개면 기본 최대 연결 수(151, [MySQL 8.0 `max_connections`](https://dev.mysql.com/doc/refman/8.0/en/server-system-variables.html#sysvar_max_connections))를 넘는다(추론, 재지 않았다).
 
 ### 2-3. 캐시 키는 무엇으로 만드나
 
-캐시는 `Map<캐시 키, 컨텍스트>`다. **캐시 키**는 Spring이 테스트 클래스마다 만드는 `MergedContextConfiguration`(합쳐진 컨텍스트 설정) 객체이고, 두 키가 `equals`면 같은 컨텍스트를 준다. `equals`가 비교하는 칸은 이렇다(소스, spring-test 6.2.19).
+캐시는 `Map<캐시 키, 컨텍스트>`다. **캐시 키**는 Spring이 테스트 클래스마다 만드는 `MergedContextConfiguration`(합쳐진 컨텍스트 설정) 객체이고, 두 키가 `equals`면 같은 컨텍스트를 준다. `equals`가 비교하는 칸은 이렇다([`MergedContextConfiguration.equals` 소스, spring-test 6.2.19](https://github.com/spring-projects/spring-framework/blob/v6.2.19/spring-test/src/main/java/org/springframework/test/context/MergedContextConfiguration.java#L484-L529)).
 
 | 칸                                        | 무엇이 들어가나                                                               |
 | ----------------------------------------- | ----------------------------------------------------------------------------- |
@@ -185,13 +185,13 @@ B07Test
   propertySourceProperties = ["tspeed.greeting=hi", "…Bootstrapper=true"]
 ```
 
-값 칸(`propertySourceProperties`)은 같았다. Spring Boot가 `@SpringBootTest(properties)`의 값을 `@TestPropertySource` 값과 같은 칸에 넣기 때문이다(`SpringBootTestContextBootstrapper.processPropertySourceProperties`, 소스). 그런데 `@TestPropertySource`를 쓰면 파일 목록 칸에 빈 항목 하나가 생겨 키가 달라졌다. 값이 같아 보여도 **적는 자리가 다르면 다른 키**다. B08의 `@Import`는 `ImportsContextCustomizer`로, B09의 안쪽 설정 클래스는 `classes` 칸에 `B09Test.ClockConfig`로 들어갔다. 안쪽 설정 클래스는 그 테스트 클래스만의 것이라, 같은 내용을 다른 클래스에 또 써도 키가 다르다.
+값 칸(`propertySourceProperties`)은 같았다. Spring Boot가 `@SpringBootTest(properties)`의 값을 `@TestPropertySource` 값과 같은 칸에 넣기 때문이다([`SpringBootTestContextBootstrapper.processPropertySourceProperties` 소스](https://github.com/spring-projects/spring-boot/blob/v3.5.15/spring-boot-project/spring-boot-test/src/main/java/org/springframework/boot/test/context/SpringBootTestContextBootstrapper.java#L300-L308)). 그런데 `@TestPropertySource`를 쓰면 파일 목록 칸에 빈 항목 하나가 생겨 키가 달라졌다. 값이 같아 보여도 **적는 자리가 다르면 다른 키**다. B08의 `@Import`는 `ImportsContextCustomizer`로, B09의 안쪽 설정 클래스는 `classes` 칸에 `B09Test.ClockConfig`로 들어갔다. 안쪽 설정 클래스는 그 테스트 클래스만의 것이라, 같은 내용을 다른 클래스에 또 써도 키가 다르다.
 
 ---
 
 ## 3. `@MockitoBean` — 빈 하나를 목으로 바꾸면
 
-**목(mock)** 은 진짜 객체 대신 넣는 가짜다. 무엇을 돌려줄지 테스트가 정하고(스텁), 불렸는지 확인한다. `@MockitoBean`은 컨텍스트 안의 빈 하나를 Mockito 목으로 바꿔 넣는다. Spring Framework 6.2(Boot 3.4)부터 쓰는 이름이다. 예전 이름은 Spring Boot의 `@MockBean`이다.
+**목(mock)** 은 진짜 객체 대신 넣는 가짜다. 무엇을 돌려줄지 테스트가 정하고(스텁), 불렸는지 확인한다. `@MockitoBean`은 컨텍스트 안의 빈 하나를 Mockito 목으로 바꿔 넣는다. Spring Framework 6.2(Boot 3.4)부터 쓰는 이름이다([`MockitoBean` 소스의 `@since 6.2`](https://github.com/spring-projects/spring-framework/blob/v6.2.19/spring-test/src/main/java/org/springframework/test/context/bean/override/mockito/MockitoBean.java#L112)). 예전 이름은 Spring Boot의 `@MockBean`이다.
 
 빈을 바꿔 넣으면 그 컨텍스트는 원래 앱과 다른 앱이다. 그래서 어떤 빈을 어떻게 바꿨는지가 캐시 키(`contextCustomizers`)에 들어간다.
 
@@ -236,8 +236,8 @@ Spring 캐시 통계: size=6 · maxSize=32 · hit=171 · miss=6
 ```
 
 - 8개 중 **6번** 떴다. 목 조합이 다른 클래스마다 새로 떴다.
-- **C04는 필드 이름만 다른데 새로 떴다.** 타입으로 찾는 `@MockitoBean`은 키를 비교할 때 필드 이름까지 본다(`BeanOverrideHandler.equals`의 `this.field.getName().equals(that.field.getName())`, 소스). 같은 빈을 바꾸더라도 클래스마다 필드 이름을 제멋대로 지으면 그만큼 뜬다.
-- C06은 C05와 순서만 달라 재사용했다. 목 목록은 집합(`Set`)으로 비교한다(소스).
+- **C04는 필드 이름만 다른데 새로 떴다.** 타입으로 찾는 `@MockitoBean`은 키를 비교할 때 필드 이름까지 본다([`BeanOverrideHandler.equals`](https://github.com/spring-projects/spring-framework/blob/v6.2.19/spring-test/src/main/java/org/springframework/test/context/bean/override/BeanOverrideHandler.java#L379-L384)의 `this.field.getName().equals(that.field.getName())`, 소스). 같은 빈을 바꾸더라도 클래스마다 필드 이름을 제멋대로 지으면 그만큼 뜬다.
+- C06은 C05와 순서만 달라 재사용했다. 목 목록은 집합(`Set`)으로 비교한다([`BeanOverrideContextCustomizer` 소스](https://github.com/spring-projects/spring-framework/blob/v6.2.19/spring-test/src/main/java/org/springframework/test/context/bean/override/BeanOverrideContextCustomizer.java#L72-L80)).
 - C08(옛 `@MockBean`)은 C01과 타입 · 이름이 같은데 새로 떴다. 옛 것은 Spring Boot의 `MockitoContextCustomizer`, 새것은 Spring의 `BeanOverrideContextCustomizer`로 키에 들어가 서로 같을 수 없다. 둘을 섞어 쓰는 코드베이스는 그만큼 더 뜬다.
 - C07(목 없음)도 새로 떴다. 이 묶음에 목 없는 다른 클래스가 없어서다.
 
@@ -272,9 +272,9 @@ C08Test             #1 재사용                       7ms  1/1
 
 6번이 2번이 됐다. 목 묶음 하나와 목 없는 C07 하나다. C07까지 부모를 상속시키면 `miss`는 1이 되지만 C07이 목의 기본값 0을 받아 깨진다(`expected: 4500 but was: 0`, 검토 실측). 진짜 빈이 필요한 테스트는 목 없는 묶음으로 따로 모은다.
 
-같은 컨텍스트를 여러 클래스가 같이 써도 목의 스텁은 다음 클래스로 새지 않는다. `@MockitoBean`은 기본으로 테스트가 끝날 때마다 목을 초기화한다(`reset = MockReset.AFTER`, 소스). 새지 않는 건 `@MockitoBean`으로 만든 목만이다. 공통 `@TestConfiguration`에서 `@Bean`으로 `Mockito.mock(...)`을 돌려주면 리셋 표시가 없어 Spring이 초기화하지 않고(`MockReset.get`이 `NONE`, 소스) 스텁이 다음 클래스로 샌다. 상속이 불편하면 클래스에 `@MockitoBean(types = {PriceClient.class, MailSender.class})`를 단 조합 애너테이션을 만들어 붙여도 같은 키가 된다(Spring 6.2.2부터, 소스. 재지 않았다).
+같은 컨텍스트를 여러 클래스가 같이 써도 목의 스텁은 다음 클래스로 새지 않는다. `@MockitoBean`은 기본으로 테스트가 끝날 때마다 목을 초기화한다(`reset = MockReset.AFTER`, [`MockitoBean` 소스](https://github.com/spring-projects/spring-framework/blob/v6.2.19/spring-test/src/main/java/org/springframework/test/context/bean/override/mockito/MockitoBean.java#L193-L199)). 새지 않는 건 `@MockitoBean`으로 만든 목만이다. 공통 `@TestConfiguration`에서 `@Bean`으로 `Mockito.mock(...)`을 돌려주면 리셋 표시가 없어 Spring이 초기화하지 않고([`MockReset.get`](https://github.com/spring-projects/spring-framework/blob/v6.2.19/spring-test/src/main/java/org/springframework/test/context/bean/override/mockito/MockReset.java#L101-L118)이 `NONE`, 소스) 스텁이 다음 클래스로 샌다. 상속이 불편하면 클래스에 `@MockitoBean(types = {PriceClient.class, MailSender.class})`를 단 조합 애너테이션을 만들어 붙여도 같은 키가 된다(Spring 6.2.2부터, [`MockitoBean.types` 소스](https://github.com/spring-projects/spring-framework/blob/v6.2.19/spring-test/src/main/java/org/springframework/test/context/bean/override/mockito/MockitoBean.java#L148-L155). 재지 않았다).
 
-`@MockBean`은 Spring Boot 3.4.0부터 deprecated다. 소스의 주석은 "4.0.0에서 지운다"이고(`@Deprecated(since = "3.4.0", forRemoval = true)`), 받아 둔 spring-boot-test 4.2.0 jar에는 그 패키지가 없었다. 새로 쓰는 테스트는 `@MockitoBean`으로 쓰고, 옛 것과 섞지 않는다.
+`@MockBean`은 Spring Boot 3.4.0부터 deprecated다. [소스의 주석](https://github.com/spring-projects/spring-boot/blob/v3.5.15/spring-boot-project/spring-boot-test/src/main/java/org/springframework/boot/test/mock/mockito/MockBean.java#L94-L98)은 "4.0.0에서 지운다"이고(`@Deprecated(since = "3.4.0", forRemoval = true)`), 받아 둔 spring-boot-test 4.2.0 jar에는 그 패키지가 없었다. 새로 쓰는 테스트는 `@MockitoBean`으로 쓰고, 옛 것과 섞지 않는다.
 
 ---
 
@@ -313,7 +313,7 @@ D06Test             #2 재사용                       6ms  1/1
 
 </details>
 
-Spring은 표시된 컨텍스트를 **닫고 캐시에서 지운다.** 붙인 곳에 따라 닫는 때가 다르다(`DirtiesContext`, 소스).
+Spring은 표시된 컨텍스트를 **닫고 캐시에서 지운다.** 붙인 곳에 따라 닫는 때가 다르다([`DirtiesContext` 소스](https://github.com/spring-projects/spring-framework/blob/v6.2.19/spring-test/src/main/java/org/springframework/test/annotation/DirtiesContext.java#L55-L114)).
 
 | 붙인 곳 · 속성                                          | 닫는 때                          |
 | ------------------------------------------------------- | -------------------------------- |
@@ -341,13 +341,13 @@ M05Test             #6 새로       247    257ms    283ms  1/1
 합계: 클래스 5개 · 테스트 9개(통과 9) · 컨텍스트 새로 뜸 6번 · 닫힘 5번
 ```
 
-M02는 테스트 4개가 컨텍스트 4개(#1은 받은 것, #2 ~ #4는 새로)를 썼고 넷 다 닫았다. 테스트 수만큼 뜬다. 뒤의 M03도 새로 띄워야 했다. M04는 테스트 하나 뒤에 #5를 닫아 M05가 다시 띄웠다. 붙인 메서드가 3회 모두 나중에 돌아 M04 안에서는 새로 뜨지 않았다. JUnit의 메서드 기본 순서는 늘 같지만 일부러 뻔하지 않게 정한 순서다(`MethodOrderer` 문서 주석, 소스). 순서가 중요하면 `@TestMethodOrder`로 정한다.
+M02는 테스트 4개가 컨텍스트 4개(#1은 받은 것, #2 ~ #4는 새로)를 썼고 넷 다 닫았다. 테스트 수만큼 뜬다. 뒤의 M03도 새로 띄워야 했다. M04는 테스트 하나 뒤에 #5를 닫아 M05가 다시 띄웠다. 붙인 메서드가 3회 모두 나중에 돌아 M04 안에서는 새로 뜨지 않았다. JUnit의 메서드 기본 순서는 늘 같지만 일부러 뻔하지 않게 정한 순서다([`MethodOrderer` 문서 주석](https://github.com/junit-team/junit5/blob/r5.12.2/junit-jupiter-api/src/main/java/org/junit/jupiter/api/MethodOrderer.java#L60-L70), 소스). 순서가 중요하면 `@TestMethodOrder`로 정한다.
 
 `@DirtiesContext`가 필요한 경우는 테스트가 **빈 안의 상태**(싱글톤 빈의 필드, 캐시, 스케줄러)를 바꾸고 되돌릴 수 없을 때다. 먼저 그 상태를 테스트 끝에 되돌릴 수 있는지 본다. DB 데이터는 컨텍스트를 닫아도 지워지지 않을 수 있다. 실제 DB를 쓰면 컨텍스트 밖에 있기 때문이다.
 
 ### 4-3. 캐시 최대 크기
 
-캐시에는 상한이 있다. `spring.test.context.cache.maxSize`이고 기본 32다(소스, `ContextCache.DEFAULT_MAX_CONTEXT_CACHE_SIZE`). 넘치면 가장 오래 안 쓴 것부터 닫는다(LRU, `DefaultContextCache.LruCache`). `maxsize`는 상한을 2로 줄이고 설정 셋(a · b · c)을 a b c a b c 순서로 돌린다.
+캐시에는 상한이 있다. `spring.test.context.cache.maxSize`이고 기본 32다([Spring 6.2 레퍼런스 "Context Caching"](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/testing/testcontext-framework/ctx-management/caching.adoc), 소스 [`ContextCache.DEFAULT_MAX_CONTEXT_CACHE_SIZE`](https://github.com/spring-projects/spring-framework/blob/v6.2.19/spring-test/src/main/java/org/springframework/test/context/cache/ContextCache.java#L66)). 넘치면 가장 오래 안 쓴 것부터 닫는다(LRU, [`DefaultContextCache.LruCache`](https://github.com/spring-projects/spring-framework/blob/v6.2.19/spring-test/src/main/java/org/springframework/test/context/cache/DefaultContextCache.java#L307-L330)). `maxsize`는 상한을 2로 줄이고 설정 셋(a · b · c)을 a b c a b c 순서로 돌린다.
 
 ```bash
 ./gradlew -q tspeedLab -Pscenario=maxsize
@@ -374,13 +374,13 @@ E04Test             #1 재사용                       8ms  1/1
 
 (E01 · E04는 a, E02 · E05는 b, E03 · E06은 c다. 원본은 [런북](runbook.md#-캐시-최대-크기--maxsize).) 상한을 넘기자 a를 닫았고, 다시 a가 필요할 때 또 띄웠다. 컨텍스트 종류가 상한보다 많은 묶음이 섞여 돌면 이런 일이 되풀이된다. 상한을 올리면 덜 뜨지만, 2-2절처럼 열린 컨텍스트마다 연결 · 메모리를 쥔다. 상한을 만지기 전에 **종류 수를 줄인다**.
 
-종류 수를 바로 줄이기 어려우면 테스트 설정에서 연결 풀부터 줄인다. Hikari는 기본으로 최대 크기(10)만큼 연결을 미리 채운다. `spring.datasource.hikari.maximum-pool-size=2`로 `diff`를 다시 돌리자 컨텍스트 7개가 쥔 연결이 70개에서 14개가 됐다(컨텍스트 수 · 통과 수는 같았다, [런북 ②](runbook.md#-조금씩-다른-10개--diff)).
+종류 수를 바로 줄이기 어려우면 테스트 설정에서 연결 풀부터 줄인다. Hikari는 기본으로 최대 크기(10)만큼 연결을 미리 채운다([HikariCP 6.3.3 README](https://github.com/brettwooldridge/HikariCP/blob/HikariCP-6.3.3/README.md)의 `maximumPoolSize` · `minimumIdle` 기본값). `spring.datasource.hikari.maximum-pool-size=2`로 `diff`를 다시 돌리자 컨텍스트 7개가 쥔 연결이 70개에서 14개가 됐다(컨텍스트 수 · 통과 수는 같았다, [런북 ②](runbook.md#-조금씩-다른-10개--diff)).
 
 ---
 
 ## 5. 슬라이스 — `@WebMvcTest` · `@DataJpaTest`
 
-**슬라이스 테스트**는 앱 전체가 아니라 한 층(slice)만 띄우는 테스트다. `@WebMvcTest(MemberController.class)`는 그 컨트롤러와 MVC에 딸린 빈(어드바이스 · 필터 · 컨버터 등)만 띄운다. 서비스 · 리포지토리는 없어서 목으로 넣는다. `@DataJpaTest`는 JPA · DataSource · 리포지토리만 띄운다.
+**슬라이스 테스트**는 앱 전체가 아니라 한 층(slice)만 띄우는 테스트다. `@WebMvcTest(MemberController.class)`는 그 컨트롤러와 MVC에 딸린 빈(어드바이스 · 필터 · 컨버터 등)만 띄운다([Spring Boot 3.5 레퍼런스 "Auto-configured Spring MVC Tests"](https://docs.spring.io/spring-boot/3.5/reference/testing/spring-boot-applications.html#testing.spring-boot-applications.spring-mvc-tests)). 서비스 · 리포지토리는 없어서 목으로 넣는다. `@DataJpaTest`는 JPA · DataSource · 리포지토리만 띄운다([같은 문서 "Auto-configured Data JPA Tests"](https://docs.spring.io/spring-boot/3.5/reference/testing/spring-boot-applications.html#testing.spring-boot-applications.autoconfigured-spring-data-jpa)).
 
 `slice`는 같은 일을 세 꼴로 한다. S1은 앱 전체 + MockMvc(가짜 HTTP 요청을 디스패처 서블릿에 바로 넣는 도구)로 `GET /members/count`를, S2는 `@WebMvcTest`로 같은 요청을, S3는 `@DataJpaTest`로 리포지토리 저장 · 세기를 한다. 각 테스트는 컨텍스트에 무엇이 있는지 메모를 남긴다.
 
@@ -418,7 +418,7 @@ S3DataJpaTest       #1 새로        87   1968ms   3146ms  1/1
 
 - **S2(웹 슬라이스)는 절반으로 줄었다.** S3(JPA 슬라이스)는 빈이 가장 적은데 S1의 5분의 4쯤이었다. 시간은 빈 수가 아니라 **무엇을 띄우느냐**를 따랐다. 뜨는 데 걸린 시간으로 보면 JPA를 뺀 S2가 1.6초, 웹을 뺀 S3가 0.7초 줄었다. 이 앱에서 무거운 쪽은 JPA(Hibernate의 엔티티 분석 · 스키마 생성)이고, S3는 그것을 그대로 띄운다.
 - S2의 "서비스"는 진짜가 아니라 `@MockitoBean`으로 넣은 목이다. 리포지토리 · DB는 없다.
-- S3의 DB 주소가 바뀌었다. 앱 설정은 `jdbc:h2:mem:app-…`인데 `@DataJpaTest`에서는 `jdbc:h2:mem:<uuid>`다. `@DataJpaTest`에 붙은 `@AutoConfigureTestDatabase`가 기본으로 DataSource를 내장 DB로 바꾼다(`replace = NON_TEST`, 소스). 앱 설정(`application.properties`)이 MySQL이어도 H2로 바뀐다. Testcontainers로 띄운 DB는 3.4부터 그대로 둔다(`Replace.NON_TEST` 문서 주석). 그리고 `@DataJpaTest`에는 `@Transactional`이 붙어 있어(소스) 테스트마다 트랜잭션 안에서 돌고 롤백된다(`테스트 안 트랜잭션: true`). 6절의 함정을 그대로 갖는다.
+- S3의 DB 주소가 바뀌었다. 앱 설정은 `jdbc:h2:mem:app-…`인데 `@DataJpaTest`에서는 `jdbc:h2:mem:<uuid>`다. `@DataJpaTest`에 붙은 `@AutoConfigureTestDatabase`가 기본으로 DataSource를 내장 DB로 바꾼다([`replace = NON_TEST`](https://github.com/spring-projects/spring-boot/blob/v3.5.15/spring-boot-project/spring-boot-test-autoconfigure/src/main/java/org/springframework/boot/test/autoconfigure/jdbc/AutoConfigureTestDatabase.java#L59), 소스). 앱 설정(`application.properties`)이 MySQL이어도 H2로 바뀐다. Testcontainers로 띄운 DB는 3.4부터 그대로 둔다([`Replace.NON_TEST` 문서 주석](https://github.com/spring-projects/spring-boot/blob/v3.5.15/spring-boot-project/spring-boot-test-autoconfigure/src/main/java/org/springframework/boot/test/autoconfigure/jdbc/AutoConfigureTestDatabase.java#L74-L89)). 그리고 `@DataJpaTest`에는 `@Transactional`이 붙어 있어([`DataJpaTest` 소스](https://github.com/spring-projects/spring-boot/blob/v3.5.15/spring-boot-project/spring-boot-test-autoconfigure/src/main/java/org/springframework/boot/test/autoconfigure/orm/jpa/DataJpaTest.java#L51-L52)) 테스트마다 트랜잭션 안에서 돌고 롤백된다(`테스트 안 트랜잭션: true`). 6절의 함정을 그대로 갖는다.
 
 전체 묶음에서는 이야기가 달라진다. 세 클래스를 이름순으로, 역순으로 한 JVM에서 돌리면 이렇다.
 
@@ -437,7 +437,7 @@ S3DataJpaTest       #1 새로        87   1968ms   3146ms  1/1
 
 ## 6. 테스트의 `@Transactional`이 숨기는 것
 
-테스트 클래스에 `@Transactional`을 붙이면 Spring은 테스트 메서드마다 트랜잭션을 열고, 끝나면 **롤백**한다(`TransactionalTestExecutionListener`, 소스). 데이터가 남지 않아 편하다. 서비스의 `@Transactional`은 이미 열린 테스트 트랜잭션에 **참여**한다(전파 `REQUIRED`). 그래서 서비스 메서드가 끝나도 커밋되지 않고, 테스트가 끝날 때 통째로 롤백된다.
+테스트 클래스에 `@Transactional`을 붙이면 Spring은 테스트 메서드마다 트랜잭션을 열고, 끝나면 **롤백**한다(`TransactionalTestExecutionListener`, [Spring 6.2 테스트 레퍼런스 "Transaction Management"](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/testing/testcontext-framework/tx.adoc)). 데이터가 남지 않아 편하다. 서비스의 `@Transactional`은 이미 열린 테스트 트랜잭션에 **참여**한다(전파 `REQUIRED`). 그래서 서비스 메서드가 끝나도 커밋되지 않고, 테스트가 끝날 때 통째로 롤백된다.
 
 이 차이가 운영과 다른 결과를 낸다. 세 장면을 같은 서비스 코드로 잰다. 테스트에 트랜잭션이 없는 판(`NoTx`)이 운영에서 서비스를 부르는 것과 같은 길이다.
 
@@ -501,15 +501,15 @@ F5TxQueryTest       #1 재사용                      87ms  1/2
 | `joinSameEmailTwice`    | 빨강                | 빨강           | 빨강                   | 빨강           |
 
 - F1의 두 변경(UPDATE)은 **DB에 가지도 않았다.** 변경 감지는 flush 때 SQL을 만들고, flush는 커밋 직전에 일어난다. 테스트 트랜잭션은 커밋하지 않고 롤백하니 UPDATE가 없다. 테스트는 메모리의 엔티티만 보고 초록이 됐다. 같은 메서드가 운영(F3)에서는 커밋할 때 터졌다.
-- **INSERT는 F1에서도 터졌다.** id를 `IDENTITY`(DB가 번호를 매기는 방식)로 만들면 Hibernate는 번호를 받으려고 `save()` 때 INSERT를 바로 보낸다. 그래서 "테스트의 `@Transactional`은 제약 위반을 다 숨긴다"는 틀리다. 숨는 것은 flush 때 나가는 SQL이다. 변경 감지 UPDATE가 그렇고(실측), 삭제와 `IDENTITY`가 아닌 id의 INSERT도 flush 때 나간다([JPA 4-4절](../jpa/concept.md#4-4-쓰기-지연--insert는-모아-뒀다가-나간다), 여기서는 재지 않았다).
+- **INSERT는 F1에서도 터졌다.** id를 `IDENTITY`(DB가 번호를 매기는 방식)로 만들면 Hibernate는 번호를 받으려고 `save()` 때 INSERT를 바로 보낸다([Hibernate 6.6 사용자 가이드 3.7.10 "Using IDENTITY columns"](https://docs.hibernate.org/orm/6.6/userguide/html_single/Hibernate_User_Guide.html#identifiers-generators-identity)). 그래서 "테스트의 `@Transactional`은 제약 위반을 다 숨긴다"는 틀리다. 숨는 것은 flush 때 나가는 SQL이다. 변경 감지 UPDATE가 그렇고(실측), 삭제와 `IDENTITY`가 아닌 id의 INSERT도 flush 때 나간다([JPA 4-4절](../jpa/concept.md#4-4-쓰기-지연--insert는-모아-뒀다가-나간다), 여기서는 재지 않았다).
 - `renameToNull`의 원인은 DB가 아니라 Hibernate의 검사다(`PropertyValueException`, flush 때 not null 칸을 본다). 이것도 flush가 있어야 돈다.
-- F2처럼 `flush()` 한 줄이면 테스트에서 드러난다. 리포지토리의 `flush()`라 예외도 운영과 같은 `DataIntegrityViolationException`으로 바뀌었다.
+- F2처럼 `flush()` 한 줄이면 테스트에서 드러난다([Spring 6.2 테스트 레퍼런스 "Avoid false positives when testing ORM code"](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/testing/testcontext-framework/tx.adoc)). 리포지토리의 `flush()`라 예외도 운영과 같은 `DataIntegrityViolationException`으로 바뀌었다.
 - F4의 `clear()`는 쌓인 변경을 **보내지 않고 버린다.** 그래서 F1처럼 초록이다. "영속성 컨텍스트를 비웠으니 DB를 거쳤겠지"는 틀린 확인이다.
-- F5는 `findById`로 확인한 쪽이 초록, `findAll`로 확인한 쪽이 유니크 위반으로 빨강이었다(3회 모두). `findAll` 같은 JPQL 조회는 그 직전에 flush한다(Hibernate의 기본 FlushMode AUTO). `findById`는 1차 캐시에서 꺼내 SQL이 없다. 숨느냐는 **확인을 무엇으로 하느냐**에 달렸다. F1이 초록인 것은 서비스가 돌려준 객체로만 확인해서다.
+- F5는 `findById`로 확인한 쪽이 초록, `findAll`로 확인한 쪽이 유니크 위반으로 빨강이었다(3회 모두). `findAll` 같은 JPQL 조회는 조회하는 테이블에 쌓인 변경이 있으면 그 직전에 flush한다(Hibernate의 기본 FlushMode AUTO, [Hibernate 6.6 사용자 가이드 7.1 "AUTO flush"](https://docs.hibernate.org/orm/6.6/userguide/html_single/Hibernate_User_Guide.html#flushing-auto)). `findById`는 1차 캐시에서 꺼내 SQL이 없다. 숨느냐는 **확인을 무엇으로 하느냐**에 달렸다. F1이 초록인 것은 서비스가 돌려준 객체로만 확인해서다.
 
 </details>
 
-`flush()`가 드러내는 것은 "SQL을 DB가 받아들이나"까지다. 커밋 뒤에 도는 것(`@TransactionalEventListener` 기본 `AFTER_COMMIT`, `afterCommit` 콜백)은 롤백되는 테스트에서 아예 불리지 않는다. `REQUIRES_NEW`로 연 트랜잭션은 다른 연결이라 테스트가 넣은 행을 못 본다. 커밋 때 검사하는 제약이나 H2와 운영 DB의 차이(MySQL 기본 콜레이션은 대소문자를 가리지 않는다)도 `flush()`로는 안 보인다. 이런 코드는 `@Transactional` 없는 테스트로 확인한다(소스 · 추론, 이 노트에서 재지 않았다).
+`flush()`가 드러내는 것은 "SQL을 DB가 받아들이나"까지다. 커밋 뒤에 도는 것([`@TransactionalEventListener`](https://github.com/spring-projects/spring-framework/blob/v6.2.19/spring-tx/src/main/java/org/springframework/transaction/event/TransactionalEventListener.java#L78) 기본 `AFTER_COMMIT`, `afterCommit` 콜백)은 롤백되는 테스트에서 아예 불리지 않는다. `REQUIRES_NEW`로 연 트랜잭션은 다른 연결이라 테스트가 넣은 행을 못 본다. 커밋 때 검사하는 제약이나 H2와 운영 DB의 차이(MySQL 기본 콜레이션은 대소문자를 가리지 않는다, [MySQL 8.0 "Case Sensitivity in String Searches"](https://dev.mysql.com/doc/refman/8.0/en/case-sensitivity.html))도 `flush()`로는 안 보인다. 이런 코드는 `@Transactional` 없는 테스트로 확인한다(소스 · 추론, 이 노트에서 재지 않았다).
 
 ### 6-2. 테스트 트랜잭션과 지연 로딩
 
@@ -540,7 +540,7 @@ L1은 사실 DB에서 읽지도 않았다. 같은 트랜잭션에서 방금 저�
 
 ### 6-3. `RANDOM_PORT`와 테스트 트랜잭션
 
-`@SpringBootTest`의 기본(`MOCK`)은 진짜 서버를 띄우지 않는다. MockMvc 요청은 **테스트와 같은 스레드**에서 컨트롤러까지 간다. `webEnvironment = RANDOM_PORT`는 진짜 Tomcat을 빈 포트에 띄운다. 테스트는 HTTP로 요청하고, 요청은 **Tomcat의 스레드**가 처리한다.
+`@SpringBootTest`의 기본(`MOCK`)은 진짜 서버를 띄우지 않는다([Spring Boot 3.5 레퍼런스 "Testing Spring Boot Applications"](https://docs.spring.io/spring-boot/3.5/reference/testing/spring-boot-applications.html#testing.spring-boot-applications)). MockMvc 요청은 **테스트와 같은 스레드**에서 컨트롤러까지 간다. `webEnvironment = RANDOM_PORT`는 진짜 Tomcat을 빈 포트에 띄운다. 테스트는 HTTP로 요청하고, 요청은 **Tomcat의 스레드**가 처리한다.
 
 H1은 MockMvc, H2 · H3는 `RANDOM_PORT`로 같은 가입 요청(`alice@x`)을 보낸다. H4는 거꾸로 테스트가 트랜잭션 안에서 회원을 넣고, 넣기 전후에 서버에 `GET /members/count`를 묻는다. 넷 다 `@Transactional`이다. 서비스는 가입을 처리한 스레드와 트랜잭션 이름을 적어 둔다. 클래스가 끝나면(테스트 롤백 뒤) 그 컨텍스트의 DB에 회원이 몇 행 남았는지 센다.
 
@@ -578,11 +578,11 @@ H4FixtureTxTest     #2 재사용                      21ms  0/1
 - H1에서 가입은 테스트 트랜잭션(`H1MockMvcTxTest.signup`) 안에서 일어났고 롤백되어 0행이 남았다.
 - H2에서 가입은 Tomcat 스레드에서 서비스 자신의 트랜잭션(`MemberService.join`)으로 **커밋됐다.** 테스트의 `@Transactional`은 main 스레드의 트랜잭션만 연다. 다른 스레드에는 닿지 않는다. 롤백 뒤에도 1행이 남았다.
 - 같은 컨텍스트(#2)를 받은 H3가 같은 가입을 다시 보내 409(이메일 중복)를 받았다. **H3 혼자 돌리면 통과하는 테스트다.** H2가 남긴 데이터가 깼다.
-- H4는 반대 방향이다. 테스트 안에서는 2행(H2가 남긴 1행 + 넣은 1행)이 보이는데, 서버는 넣기 전후 모두 1이라고 답했다. 테스트가 넣은 행은 커밋되지 않아 Tomcat 스레드의 다른 연결에서 안 보인다. 기본 설정의 `@Sql`도 테스트 트랜잭션 안에서 돌아 같은 일이 난다(소스).
+- H4는 반대 방향이다. 테스트 안에서는 2행(H2가 남긴 1행 + 넣은 1행)이 보이는데, 서버는 넣기 전후 모두 1이라고 답했다. 테스트가 넣은 행은 커밋되지 않아 Tomcat 스레드의 다른 연결에서 안 보인다. 기본 설정의 `@Sql`도 테스트 트랜잭션 안에서 돌아 같은 일이 난다([`SqlConfig.TransactionMode.INFERRED` 소스](https://github.com/spring-projects/spring-framework/blob/v6.2.19/spring-test/src/main/java/org/springframework/test/context/jdbc/SqlConfig.java#L246-L251)).
 
 </details>
 
-**`RANDOM_PORT` 테스트에는 `@Transactional`을 붙이지 않는다.** 붙이면 서버가 넣은 것은 남고(H2), 테스트가 넣은 준비 데이터는 서버가 못 본다(H4). 그런데 테스트 안에서는 행이 보이고 H2는 초록이라 "롤백되겠지"라고 믿게 된다. `@Async` · 메시지 소비자처럼 다른 스레드에서 도는 코드도 같다(추론, 같은 이유).
+**`RANDOM_PORT` 테스트에는 `@Transactional`을 붙이지 않는다.** 붙이면 서버가 넣은 것은 남고(H2, [Spring Boot 3.5 레퍼런스의 `RANDOM_PORT` · `@Transactional` 주의](https://docs.spring.io/spring-boot/3.5/reference/testing/spring-boot-applications.html#testing.spring-boot-applications)), 테스트가 넣은 준비 데이터는 서버가 못 본다(H4). 그런데 테스트 안에서는 행이 보이고 H2는 초록이라 "롤백되겠지"라고 믿게 된다. `@Async` · 메시지 소비자처럼 다른 스레드에서 도는 코드도 같다(추론, 같은 이유).
 
 그렇다고 테스트의 `@Transactional`을 다 빼라는 것은 아니다. 같은 스레드에서 도는 테스트(기본 `@SpringBootTest` · MockMvc · `@DataJpaTest`)에서는 롤백이 가장 싼 뒷정리다. 그때는 확인 전에 `flush()`를 넣는다(6-1). 빼야 하는 것은 셋이다. 요청을 다른 스레드가 처리할 때(6-3), 트랜잭션 밖의 동작을 볼 때(6-2), 커밋 뒤에 일어나는 일을 볼 때(6-1 끝).
 
@@ -590,7 +590,7 @@ H4FixtureTxTest     #2 재사용                      21ms  0/1
 
 ## 7. 순서에 따라 깨지는 테스트
 
-6-3의 H3는 H2 **뒤에** 돌 때만 깨진다. 이렇게 앞 테스트가 남긴 것(DB 데이터, static 필드, 바꾼 시스템 속성)에 기대는 테스트는 순서가 바뀌면 깨진다. JUnit은 따로 정하지 않으면 테스트 클래스를 **정렬하지 않는다**(`ClassOrderer`의 문서 주석, 소스). 빌드 도구가 찾아 넘긴 순서대로 돈다. 그 순서는 도구 · 파일 시스템 · 병렬 설정에 따라 달라질 수 있다(추론). 로컬은 통과하는데 CI가 깨지는 흔한 이유다.
+6-3의 H3는 H2 **뒤에** 돌 때만 깨진다. 이렇게 앞 테스트가 남긴 것(DB 데이터, static 필드, 바꾼 시스템 속성)에 기대는 테스트는 순서가 바뀌면 깨진다. JUnit은 따로 정하지 않으면 테스트 클래스를 **정렬하지 않는다**([`ClassOrderer`의 문서 주석](https://github.com/junit-team/junit5/blob/r5.12.2/junit-jupiter-api/src/main/java/org/junit/jupiter/api/ClassOrderer.java#L64-L77), 소스). 빌드 도구가 찾아 넘긴 순서대로 돈다. 그 순서는 도구 · 파일 시스템 · 병렬 설정에 따라 달라질 수 있다(추론). 로컬은 통과하는데 CI가 깨지는 흔한 이유다.
 
 `order`의 네 클래스다.
 
@@ -628,7 +628,7 @@ O1EmptyListTest     #1 재사용                      11ms  0/1
 
 이름순에서는 넷 다 초록이다. 읽는 쪽(O1 · O3)이 쓰는 쪽보다 먼저 돌아서다. 역순에서는 둘이 깨졌다. 원인은 앞에서 돈 O2 · O4가 남긴 것이다. 다만 O1도 깨끗하지는 않다. "공유 DB의 전체 회원 수가 0"은 컨텍스트와 DB를 같이 쓰는 한 다른 테스트에 기대는 단언이다.
 
-**미리 드러내는 법.** 순서를 일부러 섞는다. JUnit은 클래스 순서를 `junit.jupiter.testclass.order.default`로 정한다. `ClassOrderer$Random`을 주면 매번 섞고, `junit.jupiter.execution.order.random.seed`로 seed를 고정하면 같은 순서를 다시 낼 수 있다. 이 레포의 `-Porder=random:N`이 그 둘을 준다. seed 1 ~ 8로 돌린 결과다.
+**미리 드러내는 법.** 순서를 일부러 섞는다. JUnit은 클래스 순서를 `junit.jupiter.testclass.order.default`로 정한다([JUnit 5.12.2 사용자 가이드 2.11.2 "Class Order"](https://docs.junit.org/5.12.2/user-guide/#writing-tests-test-execution-order-classes)). `ClassOrderer$Random`을 주면 매번 섞고, `junit.jupiter.execution.order.random.seed`로 seed를 고정하면 같은 순서를 다시 낼 수 있다. 이 레포의 `-Porder=random:N`이 그 둘을 준다. seed 1 ~ 8로 돌린 결과다.
 
 ```text
 seed 1: O4 O3✗ O1 O2      seed 5: O4 O3✗ O1 O2
@@ -637,15 +637,15 @@ seed 3: O1 O3 O4 O2       seed 7: O3 O1 O4 O2
 seed 4: O3 O4 O1 O2       seed 8: O3 O4 O1 O2
 ```
 
-8번 중 4번 O3가 깨졌다. **O1은 한 번도 안 깨졌다.** 여덟 번 모두 O2가 맨 뒤였기 때문이다. JUnit은 `Collections.shuffle(목록, new java.util.Random(seed))`로 섞는다(`ClassOrderer.Random`, 소스). 섞기 전 순서는 `[O3, O1, O2, O4]`로 이름순이 아니었다(검토 실측). 그런데 `new java.util.Random(seed).nextInt(4)`가 seed 1 ~ 8에서 모두 2였다(실측, 1 ~ 100과 20261225 ~ 20261325도 모두 2). `nextInt`는 범위가 2의 거듭제곱(4 · 8 · 16 …)이면 난수의 윗비트를 쓰는데, 붙어 있는 seed의 첫 난수는 윗비트가 거의 같다. 그래서 맨 뒤 자리가 늘 같았다(범위 5면 seed 1 ~ 8에서도 0 ~ 4로 퍼졌다, 실측). 섞기는 **찾는 도구**일 뿐이고, 돌린 횟수만큼만 찾는다. seed는 1, 2, 3이나 빌드 번호처럼 붙은 수를 쓰지 않는다.
+8번 중 4번 O3가 깨졌다. **O1은 한 번도 안 깨졌다.** 여덟 번 모두 O2가 맨 뒤였기 때문이다. JUnit은 `Collections.shuffle(목록, new java.util.Random(seed))`로 섞는다([`ClassOrderer.Random` 소스](https://github.com/junit-team/junit5/blob/r5.12.2/junit-jupiter-api/src/main/java/org/junit/jupiter/api/ClassOrderer.java#L230-L238)). 섞기 전 순서는 `[O3, O1, O2, O4]`로 이름순이 아니었다(검토 실측). 그런데 `new java.util.Random(seed).nextInt(4)`가 seed 1 ~ 8에서 모두 2였다(실측, 1 ~ 100과 20261225 ~ 20261325도 모두 2). `nextInt`는 범위가 2의 거듭제곱(4 · 8 · 16 …)이면 난수의 윗비트를 쓰는데([JDK 21 `Random.nextInt(int)` 문서](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/Random.html#nextInt(int))), 붙어 있는 seed의 첫 난수는 윗비트가 거의 같다. 그래서 맨 뒤 자리가 늘 같았다(범위 5면 seed 1 ~ 8에서도 0 ~ 4로 퍼졌다, 실측). 섞기는 **찾는 도구**일 뿐이고, 돌린 횟수만큼만 찾는다. seed는 1, 2, 3이나 빌드 번호처럼 붙은 수를 쓰지 않는다.
 
-내 프로젝트에서는 `src/test/resources/junit-platform.properties`에 한 줄을 적으면 `./gradlew test`가 섞어 돈다.
+내 프로젝트에서는 `src/test/resources/junit-platform.properties`에 한 줄을 적으면 `./gradlew test`가 섞어 돈다([JUnit 5.12.2 사용자 가이드 "Configuration Parameters"](https://docs.junit.org/5.12.2/user-guide/#running-tests-config-params)).
 
 ```properties
 junit.jupiter.testclass.order.default=org.junit.jupiter.api.ClassOrderer$Random
 ```
 
-seed를 적지 않으면 JUnit이 `System.nanoTime()`으로 정한다(`RandomOrdererUtils.DEFAULT_SEED`, 소스). 깨진 순서를 다시 내려면 그 seed가 필요한데, JUnit은 그것을 java.util.logging의 CONFIG 수준으로만 남긴다(소스). 보통 설정에서는 안 보인다. CI에서는 seed를 매번 다르게 두되 쓴 값을 남긴다. 예를 들어 CI가 임의 수를 만들어 `junit.jupiter.execution.order.random.seed`로 넘기고 로그에 찍는다. 빌드 번호를 그대로 쓰면 위처럼 붙은 seed가 된다. 고친 뒤에는 무작위 몇 번보다 역순과 깨지던 seed로 다시 돌리는 쪽이 확실하다.
+seed를 적지 않으면 JUnit이 `System.nanoTime()`으로 정한다([`RandomOrdererUtils.DEFAULT_SEED`](https://github.com/junit-team/junit5/blob/r5.12.2/junit-jupiter-api/src/main/java/org/junit/jupiter/api/RandomOrdererUtils.java#L29), [`ClassOrderer.Random` 문서 주석](https://github.com/junit-team/junit5/blob/r5.12.2/junit-jupiter-api/src/main/java/org/junit/jupiter/api/ClassOrderer.java#L185-L188)). 깨진 순서를 다시 내려면 그 seed가 필요한데, JUnit은 그것을 java.util.logging의 CONFIG 수준으로만 남긴다(소스). 보통 설정에서는 안 보인다. CI에서는 seed를 매번 다르게 두되 쓴 값을 남긴다. 예를 들어 CI가 임의 수를 만들어 `junit.jupiter.execution.order.random.seed`로 넘기고 로그에 찍는다. 빌드 번호를 그대로 쓰면 위처럼 붙은 seed가 된다. 고친 뒤에는 무작위 몇 번보다 역순과 깨지던 seed로 다시 돌리는 쪽이 확실하다.
 
 **고치는 법 — 남긴 쪽이 치운다.** O4는 바꾼 static을 `@AfterEach`에서 되돌린다. O2는 가입시킨 행을 지운다. O2를 고친 판을 둘 만들었다. `fixtx`는 `@Transactional`을 둔 채 `@AfterEach`에 `members.deleteAll()`을 넣었고, `fix`는 `@Transactional`을 빼고 같은 `@AfterEach`를 넣었다.
 
@@ -676,13 +676,13 @@ O1EmptyListTest     #1 재사용                      10ms  1/1
 ```
 
 - static은 `@AfterEach`로 되돌리자 O3가 초록이 됐다(두 판 모두).
-- **`fixtx`의 `deleteAll()`은 아무것도 지우지 않았다.** `@BeforeEach` · `@AfterEach`도 테스트 트랜잭션 **안에서** 돈다. 지운 것까지 함께 롤백됐다. 서버가 커밋한 행은 그대로 1행이다.
+- **`fixtx`의 `deleteAll()`은 아무것도 지우지 않았다.** `@BeforeEach` · `@AfterEach`도 테스트 트랜잭션 **안에서** 돈다([Spring 6.2 테스트 레퍼런스 "Transaction Management"](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/testing/testcontext-framework/tx.adoc)). 지운 것까지 함께 롤백됐다. 서버가 커밋한 행은 그대로 1행이다.
 - `@Transactional`을 빼자 `deleteAll()`이 커밋되어 0행이 됐다. `RANDOM_PORT` 테스트에서 `@Transactional`은 서버 쪽을 지우지 못하고(6-3), 뒷정리까지 무르게 만든다.
-- 트랜잭션을 꼭 둬야 하면 뒷정리를 `@AfterTransaction` 메서드에 둔다. 테스트 트랜잭션이 끝난 뒤, 밖에서 돈다(`TransactionalTestExecutionListener`의 문서 주석, 이 노트에서 재지 않았다).
+- 트랜잭션을 꼭 둬야 하면 뒷정리를 `@AfterTransaction` 메서드에 둔다. 테스트 트랜잭션이 끝난 뒤, 밖에서 돈다([`TransactionalTestExecutionListener`의 문서 주석](https://github.com/spring-projects/spring-framework/blob/v6.2.19/spring-test/src/main/java/org/springframework/test/context/transaction/TransactionalTestExecutionListener.java#L98-L105), 이 노트에서 재지 않았다).
 
 </details>
 
-실무에서는 뒷정리를 `@BeforeEach`(앞)에 두는 편이 많다. 앞 테스트가 중간에 죽어도 다음 테스트가 깨끗하게 시작하고, 실패한 뒤 DB를 들여다볼 수 있다. 지우는 방법은 테이블 전체를 `TRUNCATE`하는 헬퍼나 `@Sql` 스크립트가 흔하다. `deleteAll()`은 전부 읽은 뒤 한 행씩 지워(`SimpleJpaRepository`, 소스) 테이블이 크면 느리고, 외래 키가 있으면 지우는 순서를 맞춰야 한다. 아예 테스트마다 고유한 값(이메일에 UUID)을 쓰고 단언을 자기가 넣은 행에만 걸면, 정리 없이도 순서 · 병렬에 강하다. O1의 "전체 회원 수 0"도 그렇게 바꾸면 O2와 상관없어진다.
+실무에서는 뒷정리를 `@BeforeEach`(앞)에 두는 편이 많다. 앞 테스트가 중간에 죽어도 다음 테스트가 깨끗하게 시작하고, 실패한 뒤 DB를 들여다볼 수 있다. 지우는 방법은 테이블 전체를 `TRUNCATE`하는 헬퍼나 `@Sql` 스크립트가 흔하다. `deleteAll()`은 전부 읽은 뒤 한 행씩 지워([`SimpleJpaRepository.deleteAll` 소스](https://github.com/spring-projects/spring-data-jpa/blob/3.5.12/spring-data-jpa/src/main/java/org/springframework/data/jpa/repository/support/SimpleJpaRepository.java#L301-L307)) 테이블이 크면 느리고, 외래 키가 있으면 지우는 순서를 맞춰야 한다. 아예 테스트마다 고유한 값(이메일에 UUID)을 쓰고 단언을 자기가 넣은 행에만 걸면, 정리 없이도 순서 · 병렬에 강하다. O1의 "전체 회원 수 0"도 그렇게 바꾸면 O2와 상관없어진다.
 
 ---
 
@@ -690,7 +690,7 @@ O1EmptyListTest     #1 재사용                      10ms  1/1
 
 이 노트를 끝내면 손으로 할 수 있는 것. 명령과 출력은 [runbook.md](runbook.md)에 있다. ③ · ⑤는 `s2mock` · `s6order`를 직접 고쳐 `mock` · `order` 시나리오로 돌리고, 끝나면 `git restore src/tspeed`로 되돌린다. `s2base` · `s6fixed`가 정답 판이니 다 할 때까지 열지 않는다.
 
-- [ ] **노트를 닫고** 내 프로젝트의 `src/test/resources/application.properties`에 `logging.level.org.springframework.test.context.cache=DEBUG`를 넣고 `./gradlew test`를 돌린다. 이 로그는 콘솔에 나오지 않는다. `build/test-results/test/` 아래 XML이나 `build/reports/tests/test/index.html`의 Standard output 탭에 있다(이 레포의 `DemoApplicationTests`로 확인했다, [런북](runbook.md#내-프로젝트에서-세기)). 마지막 `cache statistics` 줄에서 컨텍스트가 몇 번 떴는지를 `missCount`로 읽는다. `hitCount`나 테스트 클래스 수로 읽으면 틀린다(2-2: `hit=328`인데 1번 떴다).
+- [ ] **노트를 닫고** 내 프로젝트의 `src/test/resources/application.properties`에 `logging.level.org.springframework.test.context.cache=DEBUG`([Spring 6.2 레퍼런스 "Context Caching"](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/testing/testcontext-framework/ctx-management/caching.adoc))를 넣고 `./gradlew test`를 돌린다. 이 로그는 콘솔에 나오지 않는다. `build/test-results/test/` 아래 XML이나 `build/reports/tests/test/index.html`의 Standard output 탭에 있다(이 레포의 `DemoApplicationTests`로 확인했다, [런북](runbook.md#내-프로젝트에서-세기)). 마지막 `cache statistics` 줄에서 컨텍스트가 몇 번 떴는지를 `missCount`로 읽는다. `hitCount`나 테스트 클래스 수로 읽으면 틀린다(2-2: `hit=328`인데 1번 떴다).
 - [ ] 두 테스트 클래스가 왜 컨텍스트를 같이 못 쓰는지, `--cachelog=trace`의 두 키에서 **다른 칸 하나**를 짚어 말한다. B05와 B07(2-3)로 먼저 해 본다. 값 칸만 보면 같아서 못 찾는다.
 - [ ] **노트를 닫고** `mock`에서 목을 쓰는 클래스를 공통 부모 하나로 모아 `miss`가 6에서 2(목 묶음 하나 · 목 없는 C07 하나)가 되는 것을 보인다. C07은 진짜 가격 4500을 확인하는 그대로 둔다. 테스트가 초록인 것만으로는 부족하다. 자식 하나(C04)에 `@MockitoBean PriceClient client`를 남겨 두어도 전부 초록이었고, `miss`는 3였다([런북 ③](runbook.md#-mockitobean--mock--mockbase)).
 - [ ] 6-1의 F1처럼 초록인 `@Transactional` 테스트에 `flush()` 한 줄을 넣어 빨강이 되는지로 "운영에서도 될까"를 확인한다. `em.clear()`만 넣으면 SQL이 나가지 않아 여전히 초록이다(6-1 F4). flush를 넣어야 한다.
@@ -739,12 +739,12 @@ PR에서 이런 코드를 보면 물어볼 것.
 | 지금은 건너뛰어도 되는 것                                   | 언제 볼까                                                                                                                                                                    |
 | ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Testcontainers · `@ServiceConnection`                       | H2와 운영 DB(MySQL)의 차이로 테스트가 거짓 초록일 때. 클래스마다 `@Container static` + `@DynamicPropertySource`면 클래스마다 키가 달라지고, 멈춘 컨테이너를 캐시된 컨텍스트가 가리킬 수 있다(추론). 그래서 한 번 띄워 같이 쓰는 싱글턴 컨테이너를 함께 본다. Docker가 필요하다                         |
-| 테스트 병렬 실행(JUnit `parallel` · Gradle `maxParallelForks`) | 컨텍스트를 다 줄였는데도 느릴 때. Gradle 포크(JVM)마다 캐시가 따로다(캐시는 JVM의 static 필드, 소스). 포크 수만큼 컨텍스트와 그 연결 풀이 곱해지고, 같은 외부 DB를 쓰면 포크끼리 데이터가 부딪힌다. `forkEvery`도 같은 이유로 캐시를 비운다. 7절의 공유 상태는 병렬에서 더 잘 깨진다([테스트 없는 코드 바꾸기 3-3](../legacy-seams/concept.md#3-3-static-이음매의-대가--병렬-테스트)) |
+| 테스트 병렬 실행(JUnit `parallel` · Gradle `maxParallelForks`) | 컨텍스트를 다 줄였는데도 느릴 때. Gradle 포크(JVM)마다 캐시가 따로다(캐시는 JVM의 static 필드, [Spring 6.2 레퍼런스 "Context Caching"](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/testing/testcontext-framework/ctx-management/caching.adoc)). 포크 수만큼 컨텍스트와 그 연결 풀이 곱해지고, 같은 외부 DB를 쓰면 포크끼리 데이터가 부딪힌다. `forkEvery`도 같은 이유로 캐시를 비운다([Gradle 8.14 문서 "Test execution"](https://docs.gradle.org/8.14.5/userguide/java_testing.html#sec:test_execution)). 7절의 공유 상태는 병렬에서 더 잘 깨진다([테스트 없는 코드 바꾸기 3-3](../legacy-seams/concept.md#3-3-static-이음매의-대가--병렬-테스트)) |
 | Gradle 빌드 캐시 · 테스트 건너뛰기(up-to-date)              | 바뀐 것이 없는데 CI가 테스트를 다시 돌릴 때                                                                                                                                  |
 | CI 테스트 분할(샤딩)                                        | 묶음 하나가 10분을 넘을 때. 분할마다 JVM이 따로라 컨텍스트도 따로 뜬다                                                                                                       |
 | `@ContextHierarchy` · `@Nested`와 캐시                      | 부모 · 자식 컨텍스트를 나눈 테스트를 만났을 때                                                                                                                               |
-| `@DynamicPropertySource`                                    | Testcontainers의 포트 같은 값을 넣을 때. 값을 만드는 메서드가 키에 들어간다                                                                                                  |
-| `spring.test.context.failure.threshold`                     | 컨텍스트가 뜨다 실패한 뒤 같은 키의 테스트가 "failure threshold exceeded"로 줄줄이 실패할 때. 첫 실패의 원인부터 본다                                                         |
+| `@DynamicPropertySource`                                    | Testcontainers의 포트 같은 값을 넣을 때. 값을 만드는 메서드가 키에 들어간다([Spring 6.2 레퍼런스 "Context Caching"](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/testing/testcontext-framework/ctx-management/caching.adoc))                                                                                                  |
+| `spring.test.context.failure.threshold`                     | 컨텍스트가 뜨다 실패한 뒤 같은 키의 테스트가 "failure threshold exceeded"로 줄줄이 실패할 때([`DefaultCacheAwareContextLoaderDelegate` 소스](https://github.com/spring-projects/spring-framework/blob/v6.2.19/spring-test/src/main/java/org/springframework/test/context/cache/DefaultCacheAwareContextLoaderDelegate.java#L138-L146)). 첫 실패의 원인부터 본다                                                         |
 | `@MockitoSpyBean` · `@TestBean`                             | 진짜 빈을 감싸 일부만 바꾸거나, 메서드로 대체 빈을 줄 때. 이것도 캐시 키에 들어간다                                                                                          |
 | `spring.main.lazy-initialization` · AOT 테스트              | 컨텍스트 하나의 시작 시간을 줄이고 싶을 때([배포 노트 8-3](../deploy/concept.md#8-3-lazy-초기화--줄어든-만큼-무엇이-사라지나))                                                |
 | `@Sql` · `@Commit` · `TestTransaction`                      | 테스트 데이터를 스크립트로 넣거나, 테스트 트랜잭션을 직접 끝낼 때. `@Sql`도 기본으로 테스트 트랜잭션 안에서 돈다                                                             |
