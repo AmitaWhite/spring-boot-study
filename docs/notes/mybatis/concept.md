@@ -62,7 +62,7 @@ MyBatis 매퍼에서 값을 넣는 방법은 둘이다.
 같은 검색을 두 방식으로 쓴 매퍼다. 회원 표 `member`(id · name · age)에서 이름으로 찾는다(`MemberMapper.xml`, 줄였다).
 
 ```xml
-<!-- MemberMapper.xml · findByNameSafe · findByNameUnsafe -->
+<!-- MemberMapper.xml · findByNameSafe · findByNameUnsafe (resultType 줄임) -->
 <select id="findByNameSafe" resultType="Member">
   SELECT id, name, age FROM member WHERE name = #{name}
 </select>
@@ -234,7 +234,7 @@ mapper.sortedUnsafe(MemberSort.from(input).sql());   // ORDER BY ${column}
 `${}`가 끼어드는 또 하나의 흔한 자리가 `IN`이다. `IN (#{ids})`에 `"1,2,3"`을 넘겨 보고 안 되니 `${}`로 바꾸는 흐름이다. 매퍼 둘을 비교한다(`MemberMapper.xml`, 줄였다).
 
 ```xml
-<!-- MemberMapper.xml · findByIdsCsv · findByIds -->
+<!-- MemberMapper.xml · findByIdsCsv · findByIds (resultType 줄임) -->
 <select id="findByIdsCsv" resultType="Member">
   SELECT id, name, age FROM member WHERE id IN (#{csv}) ORDER BY id
 </select>

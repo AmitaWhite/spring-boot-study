@@ -758,7 +758,7 @@ MyBatis 매퍼는 JDK 동적 프록시를 그대로 쓴다(검토 중 따로 확
 `@Inherited`를 어노테이션 선언에 붙이면, 부모 클래스에 붙인 그 어노테이션을 자식 클래스에서도 찾을 수 있다([JDK 21 `Inherited` 문서](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/annotation/Inherited.html)). 하나는 `@Inherited`를 붙이고, 하나는 안 붙였다.
 
 ```java
-// AnnotationDemo.java · Audited · Plain · Base · Child · Marker · Impl
+// AnnotationDemo.java · Audited · Plain · Base · Child · Marker · Impl(줄임)
 @Inherited @Retention(RUNTIME) @Target({TYPE, METHOD}) @interface Audited {}
            @Retention(RUNTIME) @Target(TYPE)           @interface Plain {}
 

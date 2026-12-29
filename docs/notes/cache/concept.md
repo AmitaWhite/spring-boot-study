@@ -488,7 +488,7 @@ T5 상품 7을 고치고 상품 캐시만 지움
 - **⑦ `transactionAware()`와 ⑧ `AFTER_COMMIT` 이벤트로 지우기를 커밋 뒤로 미루면 "실제 DEL"이 모두 커밋 뒤다.** ⑥과 서비스 코드는 같고 설정만 다르다. 실험 코드에서 옮긴 두 가지다.
 
 ```java
-// InvalidLab.java · TxAware.txAware() · AfterCommitListener.on()
+// InvalidLab.java · TxAware.txAware() · AfterCommitListener.on() (이름 바꿈)
 // ⑦ RedisCacheManager 를 트랜잭션 인지로: evict · put 이 커밋 뒤에 나간다
 @Bean
 RedisCacheManagerBuilderCustomizer txAware() {
@@ -682,7 +682,7 @@ LettuceClientConfigurationBuilderCustomizer reject() {
 정리하면, 캐시는 "없어도 되는 것"이어야 하고 그러려면 **짧은 타임아웃 + 오류 처리기**가 둘 다 있어야 한다. 오류 처리기는 이렇게 단다(실험 코드).
 
 ```java
-// OutageLab.java · Fallback.errorHandler() — 클래스 이름은 Fallback
+// OutageLab.java · Fallback.errorHandler() — 클래스 이름 바꿈(실제는 Fallback)
 @EnableCaching
 public class CacheConfig implements CachingConfigurer {
     @Override

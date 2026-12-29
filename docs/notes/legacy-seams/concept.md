@@ -80,7 +80,7 @@ public static long calculate(Order order) {
 일반 회원(고객 1)이 2만 원짜리 하나를 산다. 3만 원 미만이니 배송비가 붙어 23,000원이어야 한다.
 
 ```java
-// before/NaiveTest.java · 일반_회원_2만원()
+// before/NaiveTest.java · 일반_회원_2만원() (Order.Line을 Line으로 줄임)
 @Test
 void 일반_회원_2만원() {
     Order order = new Order(1, List.of(new Line("A", 20_000, 1)), null);
