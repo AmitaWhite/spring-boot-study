@@ -8,18 +8,18 @@ Redis는 빠르다는데, 명령 하나 때문에 다른 서버의 요청까지 
 마스터에 쓰고 레플리카에서 바로 읽으면 보일까?
 `SET`이 OK를 돌려줬는데, 장애 조치(마스터가 죽어 레플리카가 마스터 자리를 넘겨받는 일) 뒤에 그 값이 없을 수 있을까? `WAIT`을 쓰면 막을 수 있을까?
 
-모두 **"Redis는 명령을 한 줄로 하나씩 처리하고, 레플리카에는 나중에 보낸다"** 는 두 성질에서 나온다. 이 노트는 Docker로 Redis 넷(혼자 도는 것 하나, 마스터 하나, 레플리카 둘)을 띄워 일부러 붙잡고, 죽이고, 끊어 본다.
+모두 **"Redis는 명령을 한 줄로 하나씩 처리하고, 레플리카에는 나중에 보낸다"** 는 두 성질에서 나온다. 이 노트는 Docker로 Redis 넷(혼자 도는 것 하나, 마스터 하나, 레플리카 둘)을 띄워 일부러 붙잡고, 죽이고, 끊어 본다. 2 ~ 4절은 혼자 도는 Redis(`redis-lab-solo`)에 키를 채워 쓰고, 5 ~ 7절은 마스터(`redis-lab-master`)와 그것을 베끼는 레플리카 둘(`redis-lab-replica1` · `redis-lab-replica2`)로 바꾼다. 4절만 Spring Boot 앱(웹 서버 없이 띄운 컨텍스트)에서 잰다.
 
-실무와의 거리: 2 · 3절은 Redis 지연 알람을 받았을 때, 4절은 Spring Boot 기본값을 쓰는 모든 코드에, 5 ~ 7절은 Redis에 캐시가 아닌 것(세션, 락, 재고)을 넣을 때 쓴다.
+실무와의 거리: 2 · 3절(느린 명령 · 큰 키)은 Redis 지연 알람을 받았을 때, 4절(타임아웃과 커넥션)은 Spring Boot 기본값을 쓰는 모든 코드에, 5 ~ 7절(복제 · 장애 조치 · WAIT)은 Redis에 캐시가 아닌 것(세션, 락, 재고)을 넣을 때 쓴다.
 
 절차와 원본 출력은 [runbook.md](runbook.md), 실험 코드는 [`src/redis`](../../../src/redis/java/com/example/demo/notes/redis/README.md).
 
 > **먼저 읽으면 좋은 것**
 >
-> - [캐시 노트 11절](../cache/concept.md#11-redis-명령의-값--redis는-빠르다의-범위) **(가장 중요)** — `KEYS` · `SCAN` · 큰 키 `DEL` · `UNLINK`를 옆 `PING`으로 잰 표. 2 · 3절은 그 표를 다시 재지 않고, 찾는 법과 앱 쪽에서 보이는 모습만 더한다
-> - [캐시 노트 9절](../cache/concept.md#9-redis가-죽으면-서비스도-죽나) — Lettuce 기본 타임아웃 60초 때문에 Redis가 멈추면 서비스가 멈추던 장면. 4절이 그 타임아웃의 출처와 그 뒤를 본다
-> - [기초 13. 늘리기 5절](../basics/13-scale.md#5-복제--같은-데이터를-여러-곳에) — 복제 · 장애 조치와 잃는 쓰기의 기본 그림. 5 ~ 7절이 그것을 Redis에서 잰다
-> - [복제 지연 노트 2-3절](../replication/concept.md#2-3-그래서-생기는-약속의-빈칸--read-your-writes) — MySQL 복제의 read-your-writes. 5절이 Redis에서 같은 모양을 만난다
+> - [캐시 노트 11절](../cache/concept.md#11-redis-명령의-값--redis는-빠르다의-범위) **(가장 중요)** — `KEYS` · `SCAN` · 큰 키 `DEL` · `UNLINK`를 옆 `PING`으로 잰 표. 이 노트의 2 · 3절(느린 명령 · 큰 키)은 그 표를 다시 재지 않고, 찾는 법과 앱 쪽에서 보이는 모습만 더한다
+> - [캐시 노트 9절](../cache/concept.md#9-redis가-죽으면-서비스도-죽나) — Lettuce 기본 타임아웃 60초 때문에 Redis가 멈추면 서비스가 멈추던 장면. 이 노트 4절(타임아웃과 커넥션)이 그 타임아웃의 출처와 그 뒤를 본다
+> - [기초 13. 늘리기 5절](../basics/13-scale.md#5-복제--같은-데이터를-여러-곳에) — 복제 · 장애 조치와 잃는 쓰기의 기본 그림. 이 노트 5 ~ 7절(복제 · 장애 조치 · WAIT)이 그것을 Redis에서 잰다
+> - [복제 지연 노트 2-3절](../replication/concept.md#2-3-그래서-생기는-약속의-빈칸--read-your-writes) — MySQL 복제의 read-your-writes. 이 노트 5절(레플리카는 나중에 받는다)이 Redis에서 같은 모양을 만난다
 > - 용어가 막히면 [용어집](../basics/glossary.md)
 
 환경: MacBook Pro 2018 · macOS 15.8.3 · Redis 7.4.9(`redis:7-alpine`) · Spring Boot 3.5.15 · Lettuce 6.6.0, 2026-12-26에 쟀다. 시나리오마다 **2번** 돌렸고 다르면 범위로 적었다. **같은 맥에서 다른 실험이 돌고 있어(맥 부하 5.2 ~ 15.9) ms 값은 흔들린다.** 이 노트는 차이가 크게 나는 비교와 있다 · 없다로 갈리는 결과에만 기댄다. 버전 · 부하 · 원본 출력은 [runbook](runbook.md)에 있다.
@@ -42,7 +42,7 @@ Redis는 빠르다는데, 명령 하나 때문에 다른 서버의 요청까지 
 
 ## 1. 먼저 적어 보기
 
-읽기 전에 아래 질문에 답을 적는다. 단어 하나여도 된다. 답은 각 절의 결과에 있고, [11절](#11-핵심-정리--지금은-건너뛰어도-되는-것)에서 한 번에 맞춰 본다.
+읽기 전에 아래 질문에 답을 적는다. 단어 하나여도 된다. 답은 각 절의 결과에 있고, [11절 핵심 정리](#11-핵심-정리--지금은-건너뛰어도-되는-것)에서 한 번에 맞춰 본다.
 
 1. 키 50만 개인 Redis에 `KEYS *`를 보내는 동안, **다른 연결**이 1ms마다 보내는 `GET`은 최대 몇 ms를 기다릴까? `SCAN`으로 바꾸면? (2절)
 2. 필드 100만 개 해시를 `DEL`하면 몇 ms가 걸릴까? 원소 100만 개 **리스트**는? (3절)
@@ -51,9 +51,10 @@ Redis는 빠르다는데, 명령 하나 때문에 다른 서버의 요청까지 
 5. 마스터가 OK를 돌려준 쓰기가, 레플리카를 승격한 뒤 사라지는 일이 있을까? 있다면 어떤 조건에서? (6절)
 6. `WAIT 1 1000`이 0을 돌려주면 그 쓰기는 마스터에서 되돌려질까? (7절)
 
-**실험 준비.** 레포 루트에서 컨테이너 넷을 띄우고, Gradle은 JDK 17로 돌린다. 다 끝나면 내린다(자세히는 [runbook 준비](runbook.md#준비)).
+**실험 준비.** 레포 루트에서 컨테이너 넷을 띄우고, Gradle은 JDK 17로 돌린다. 다 끝나면 내린다(자세히는 [runbook 준비](runbook.md#준비)). `lab.sh up`은 컨테이너 넷을 `127.0.0.1`에만 연다. `redis-lab-solo`(18390)는 2 ~ 4절, `redis-lab-master`(18391) · `redis-lab-replica1`(18392) · `redis-lab-replica2`(18393)는 5 ~ 7절이 쓴다. 넷 모두 영속화를 끄고, 실험용 `DEBUG` 명령(`SLEEP` · `POPULATE` · `SEGFAULT`)을 켰다(운영 Redis에서는 켜지 않는다). 시나리오(`-Pscenario=`) 하나가 절 하나를 맡는다.
 
 ```bash
+# lab.sh · up/down, 가운데 줄은 notes/redis/RedisLab.java · main()
 sh docs/notes/redis/lab.sh up        # 127.0.0.1:18390 ~ 18393
 env JAVA_HOME=<JDK 17 경로> ./gradlew -q redisLab -Pscenario=slow
 sh docs/notes/redis/lab.sh down
@@ -65,15 +66,18 @@ sh docs/notes/redis/lab.sh down
 
 Redis는 명령을 실행하는 스레드가 하나다(메모리 해제처럼 뒤에서 돕는 스레드는 따로 있다). 명령 하나가 300ms 걸리면 그동안 들어온 **모든 연결의** 명령이 줄을 선다. 다른 서버, 다른 API, 다른 서비스의 요청도 마찬가지다.
 
-캐시 노트 11절이 이것을 옆 `PING`으로 쟀다(키 100만 개 `KEYS`에서 367ms, `SCAN`은 2.81ms). 이 절은 **앱이 보는 지연**과 **Redis가 남기는 기록**을 본다.
+[캐시 노트 11절 Redis 명령의 값](../cache/concept.md#11-redis-명령의-값--redis는-빠르다의-범위)이 이것을 옆 `PING`으로 쟀다(키 100만 개 `KEYS`에서 367ms, `SCAN`은 2.81ms). 이 절은 **앱이 보는 지연**과 **Redis가 남기는 기록**을 본다.
 
-실험은 키 50만 개(`DEBUG POPULATE 500000`, 시험용 키를 한 번에 채우는 명령)를 넣는다. 한 연결로 일을 시키고, 다른 연결로는 1ms마다 `GET`을 보낸다. 앞 `GET`이 늦어져도 다음 `GET`을 미루지 않고(열린 루프), 지연은 "보냈어야 할 시각"부터 잰다([지연 측정 노트](../latency/concept.md#5-조정된-누락--측정기가-서버를-봐주면)의 방법).
+**실험 준비.** `-Pscenario=slow`는 `redis-lab-solo`를 비우고(`FLUSHALL`) 키 50만 개(`DEBUG POPULATE 500000`, 시험용 키를 한 번에 채우는 명령)를 넣는다. 연결을 둘 연다. 한 연결로 일을 시키고(아무것도 안 함 1초 → `KEYS *` → `DEBUG SLEEP 0.3` → `SCAN … COUNT 1000` 끝까지, 이 순서), 다른 연결로는 1ms마다 `GET probe`를 보낸다. 앞 `GET`이 늦어져도 다음 `GET`을 미루지 않고(열린 루프), 지연은 "보냈어야 할 시각"부터 잰다([지연 측정 노트](../latency/concept.md#5-조정된-누락--측정기가-서버를-봐주면)의 방법). 재기 전에 `SLOWLOG`를 비우고 `latency-monitor-threshold`를 50ms로 켠다(2-1에서 읽는다).
 
 > **예측.** 일하는 동안 보낸 옆 `GET`의 **최대** 지연을 적는다. `KEYS *` · `DEBUG SLEEP 0.3`(Redis를 0.3초 재우는 시험용 명령) · `SCAN … COUNT 1000`을 끝까지. 셋 중 가장 오래 걸리는 것은 무엇이고, 옆을 가장 오래 붙잡는 것은 무엇일까?
 
 ```bash
+# notes/redis/RedisLab.java · slow()
 ./gradlew -q redisLab -Pscenario=slow
 ```
+
+**출력 읽는 법.** 아래 표는 원본 출력의 `## (2)`를 열 이름을 붙여 정리한 것이다(원본은 [runbook ① 한 스레드 — slow](runbook.md#-한-스레드--slow)). 원본은 `## (1)`처럼 프로그램이 매긴 장면 번호로 나뉘고, 이 노트도 그 번호를 그대로 쓴다. 한 줄이 일 하나다. `걸린 시간`은 일을 시작한 때부터 끝난 때까지(명령이면 답을 다 받을 때까지), `옆 GET`은 그동안 보내기로 한 `GET` 수(1ms마다라 걸린 ms와 거의 같다), `p50` · `max`는 그 `GET`들이 보냈어야 할 시각부터 답을 받기까지의 중앙값과 최댓값이다. 들여 쓴 줄은 `SCAN`이 일하며 찍은 호출 수 · 한 번의 최대다.
 
 <details>
 <summary>답 펼치기</summary>
@@ -89,7 +93,7 @@ SCAN COUNT 1000 끝까지    866.08ms     866개    0.90ms    39.97ms
 
 (1번째 출력. 2번째는 `KEYS` 옆 max 230.55ms, `SCAN` 옆 max 31.40ms · 한 번의 최대 81.32ms였다.)
 
-- **`KEYS`가 옆을 230 ~ 236ms 붙잡았다.** 그런데 `KEYS`가 끝나기까지는 854 ~ 953ms가 걸렸다. 나머지 시간이 무엇인지는 2-1에서 본다.
+- **`KEYS`가 옆을 230 ~ 236ms 붙잡았다.** 그런데 `KEYS`가 끝나기까지는 854 ~ 953ms가 걸렸다. 나머지 시간이 무엇인지는 [2-1 SLOWLOG와 LATENCY](#2-1-어디서-찾나--slowlog와-latency)에서 Redis의 기록과 맞춰 본다.
 - **`SCAN`은 `KEYS`와 비슷하게(또는 더) 오래 걸리지만 옆을 붙잡는 시간은 31 ~ 40ms였다.** 500번에 나눠 묻기 때문이다. 캐시 노트(2.81ms)보다 큰 것은 이번 측정 때 맥이 바빠서 한 번의 호출이 40 · 81ms까지 늘어났기 때문이다.
 - **`DEBUG SLEEP 0.3`은 옆 `GET`의 p50이 150ms였다.** 멈춘 0.3초 동안 보낸 `GET`이 모두 남은 시간만큼 기다려서, p50이 멈춘 시간의 절반이 된다.
 
@@ -102,9 +106,12 @@ SCAN COUNT 1000 끝까지    866.08ms     866개    0.90ms    39.97ms
 - **`SLOWLOG`**: 실행에 `slowlog-log-slower-than`(기본 10,000µs = 10ms)보다 오래 걸린 명령을 최근 `slowlog-max-len`(기본 128)개 남긴다.
 - **`LATENCY`**: 지연 모니터. `latency-monitor-threshold`가 기본 0(꺼짐)이다. 켜면 그보다 긴 사건을 종류별로 기록한다.
 
+**실험 준비.** 2절의 `-Pscenario=slow`가 끝에 아래 명령을 컨테이너 안 `redis-cli`로 불러 `## (3)` ~ `## (5)`로 찍는다. 재기 전에 `SLOWLOG`를 비우고 `latency-monitor-threshold`를 50ms로 켰으니, 남은 것은 2절의 일들이 남긴 기록이다. 컨테이너가 떠 있으면 아래처럼 손으로 쳐도 된다.
+
 > **예측.** 같은 실험 뒤 `SLOWLOG GET`에 몇 개가 남았을까? `SCAN` 500번은 남을까? 기록된 `KEYS`의 시간은 앱이 잰 854ms일까, 옆 `GET`의 최대 236ms일까?
 
 ```bash
+# notes/redis/RedisLab.java · slow()의 (3) · (5)와 같은 명령
 docker exec redis-lab-solo redis-cli SLOWLOG GET 3
 docker exec redis-lab-solo redis-cli LATENCY LATEST
 ```
@@ -134,7 +141,7 @@ docker exec redis-lab-solo redis-cli LATENCY LATEST
 
 </details>
 
-**읽을 것.** Redis 지연 알람을 받으면 `SLOWLOG GET 10`을 먼저 본다. 128개만 남으므로 늦게 보면 지워진다. 운영에서 `KEYS`를 쓰는 코드 · 스크립트는 `SCAN`으로 바꾼다. `@CacheEvict(allEntries = true)`도 기본 설정에서는 안에서 `KEYS`를 쓴다([캐시 노트 11절](../cache/concept.md#11-redis-명령의-값--redis는-빠르다의-범위)). `SCAN`으로 바꿀 때 알아 둘 것 셋(**문서** — Redis 문서 SCAN, Spring Data Redis `Cursor`. 재지 않았다).
+**읽을 것.** Redis 지연 알람을 받으면 `SLOWLOG GET 10`을 먼저 본다. 128개만 남으므로 늦게 보면 지워진다. 운영에서 `KEYS`를 쓰는 코드 · 스크립트는 `SCAN`으로 바꾼다. `@CacheEvict(allEntries = true)`도 기본 설정에서는 안에서 `KEYS`를 쓴다([캐시 노트 11절 Redis 명령의 값](../cache/concept.md#11-redis-명령의-값--redis는-빠르다의-범위)). `SCAN`으로 바꿀 때 알아 둘 것 셋(**문서** — Redis 문서 SCAN, Spring Data Redis `Cursor`. 재지 않았다).
 
 - 같은 키가 두 번 나올 수 있다. 중복을 견디게 짠다.
 - `MATCH`는 훑은 **뒤에** 거른다. 맞는 키가 드물면 빈 응답이 여러 번 이어지다 끝난다. 빈 응답은 끝이 아니다. 커서가 0이 돼야 끝이다.
@@ -146,9 +153,9 @@ docker exec redis-lab-solo redis-cli LATENCY LATEST
 
 ## 3. 큰 키 — 재기 · 읽기 · 지우기
 
-**큰 키**는 값 하나가 큰 키다. 원소가 수백만 개인 해시 · 리스트 · 셋, 수 MB짜리 문자열. 2절의 한 스레드 성질 때문에, 그 키를 통째로 다루는 명령 하나가 2절의 `KEYS`처럼 옆을 붙잡는다.
+**큰 키**는 값 하나가 큰 키다. 원소가 수백만 개인 해시 · 리스트 · 셋, 수 MB짜리 문자열. 2절에서 본 한 스레드 성질(명령은 한 번에 하나) 때문에, 그 키를 통째로 다루는 명령 하나가 2절의 `KEYS *`처럼 옆을 붙잡는다.
 
-실험은 작은 키 1만 개 옆에 해시 `big:hash`(필드 100만 개, 필드 · 값 모두 9바이트)와 리스트 `big:list`(원소 100만 개)를 만든다.
+**실험 준비.** `-Pscenario=bigkey`도 `redis-lab-solo`를 쓴다. 처음에 비우고(`FLUSHALL`) 작은 키 1만 개(`DEBUG POPULATE 10000 small`) 옆에 해시 `big:hash`(필드 100만 개, 필드 `f:0000000` · 값 `v:0000000` 꼴로 모두 9바이트)와 리스트 `big:list`(원소 100만 개)를 1,000개씩 나눠 넣어 만든다. 순서는 (1) 크기 재기 → (2) `--bigkeys` → (3) 통째로 읽기 → (4) 지우기 → (5) (3)부터 남은 `SLOWLOG`다. 3-1은 (1) · (2)를, 3-2는 (3) ~ (5)를 본다. (4)는 지우는 방법마다 키를 다시 만들어 같은 크기에서 잰다. 옆 연결이 1ms마다 보내는 `GET probe`와 출력 줄의 `걸린` · `옆 GET` · `p50` · `max`는 2절 표와 같은 뜻이다.
 
 ### 3-1. 크기 재기
 
@@ -167,7 +174,7 @@ Biggest   hash found "big:hash" has 1000000 fields
 …
 ```
 
-같은 100만 개인데 해시는 64MB, 리스트는 11MB다. 담는 방식(인코딩)이 다르다. 이 크기의 해시는 필드마다 항목을 따로 두고(`hashtable`), 리스트는 원소 수백 개를 작은 덩어리 하나에 묶는다(`quicklist`, 덩어리 1,346개 — runbook 단서).
+같은 100만 개인데 해시는 64MB, 리스트는 11MB다. 담는 방식(인코딩)이 다르다. 이 크기의 해시는 필드마다 항목을 따로 두고(`hashtable`), 리스트는 원소 수백 개를 작은 덩어리 하나에 묶는다(`quicklist`, 덩어리 1,346개 — [runbook 단서](runbook.md#단서--확인한-것과-소스--문서--추론)).
 
 **함정: `MEMORY USAGE … SAMPLES 0`도 큰 명령이다.** 해시에서 315 · 415ms가 걸렸다. 그동안 Redis는 다른 일을 못 한다. 크기를 재려다 장애를 낼 수 있다. 운영에서는 기본(표본)을 쓴다. 이 실험은 필드 크기가 모두 같아서 표본 값이 정확히 맞았다. 크기가 들쭉날쭉한 실제 데이터에서는 어림이 빗나갈 수 있다(재지 않음).
 
@@ -177,8 +184,11 @@ Biggest   hash found "big:hash" has 1000000 fields
 > `HGETALL big:hash` · `HSCAN … COUNT 1000` 끝까지 · `DEL big:hash` · `UNLINK big:hash` · `DEL big:list`
 
 ```bash
+# notes/redis/RedisLab.java · bigkey()
 ./gradlew -q redisLab -Pscenario=bigkey
 ```
+
+(5)는 큰 키를 만들 때 남은 `HSET` · `RPUSH` 줄을 빼고 옮겼다(전체는 [runbook ② 큰 키 — bigkey](runbook.md#-큰-키--bigkey)).
 
 <details>
 <summary>답 펼치기</summary>
@@ -189,6 +199,7 @@ Biggest   hash found "big:hash" has 1000000 fields
 HGETALL big:hash         걸린   2604.67ms · 옆 GET 2,604개  p50    39.20ms  max  1076.72ms
 HSCAN COUNT 1000 끝까지  걸린   2586.67ms · 옆 GET 2,587개  p50     1.19ms  max    35.00ms
 ## (4) 지우기
+lazyfree-lazy-user-del = no
 DEL big:hash             걸린   1233.71ms · 옆 GET 1,234개  p50   615.49ms  max  1231.53ms
 UNLINK big:hash          걸린     28.80ms · 옆 GET    29개  p50     1.83ms  max    13.68ms
 DEL(lazyfree) big:hash   걸린      3.83ms · 옆 GET     4개  p50     0.73ms  max     2.32ms
@@ -218,9 +229,11 @@ UNLINK big:list          걸린      4.06ms · 옆 GET     4개  p50     0.61ms 
 
 ## 4. 앱 쪽 — 타임아웃과 커넥션 하나
 
-[캐시 노트 9절](../cache/concept.md#9-redis가-죽으면-서비스도-죽나)에서 Redis가 20초 멈추자 상관없는 `/ping`까지 15.8초를 기다렸다. 원인은 Lettuce의 기본 명령 타임아웃 60초였다. 그 60초가 어디서 오는지, 타임아웃을 짧게 하면 무엇이 남는지 본다.
+[캐시 노트 9절 Redis가 죽으면 서비스도 죽나](../cache/concept.md#9-redis가-죽으면-서비스도-죽나)에서 Redis가 20초 멈추자 상관없는 `/ping`까지 15.8초를 기다렸다. 원인은 Lettuce의 기본 명령 타임아웃 60초였다. 그 60초가 어디서 오는지, 타임아웃을 짧게 하면 무엇이 남는지 본다.
 
 **Lettuce**는 Spring Boot가 기본으로 쓰는 Redis 클라이언트다. Spring Data Redis의 `LettuceConnectionFactory`는 기본으로 **커넥션 하나를 앱 전체가 함께 쓴다**(`shareNativeConnection = true`). 명령을 보내고 답을 기다리지 않은 채 다음 명령을 같은 TCP 연결에 이어 보낸다. 답은 보낸 순서대로 돌아온다.
+
+**실험 준비.** `-Pscenario=timeout`은 `redis-lab-solo`를 비우고 `k`에 `old`를 넣어 둔 뒤, 웹 서버 없는 Spring Boot 컨텍스트를 띄워 Boot가 만든 `StringRedisTemplate`으로 잰다(접속 설정은 호스트 · 포트뿐). (1)은 `timeout`을 적지 않은 컨텍스트에서 값만 읽는다. (2) · (3)은 `timeout=500ms` 컨텍스트에서, 다른 연결이 `DEBUG SLEEP 2`를 보내고 50ms 뒤에 `GET k` · `SET k new`를 한다. 출력의 `513ms 뒤 예외`는 명령을 보낸 때부터 예외까지이고, 예외는 바깥 것부터 한 줄씩, 원인(cause)은 두 칸 더 들여 찍는다. (4) · (5)는 4-1에서 본다.
 
 > **예측.**
 > (1) `spring.data.redis.timeout`을 적지 않으면 명령 타임아웃은? `RedisProperties.getTimeout()`은 무엇을 돌려줄까?
@@ -228,6 +241,7 @@ UNLINK big:list          걸린      4.06ms · 옆 GET     4개  p50     0.61ms 
 > (3) 같은 장면에서 `SET k new`가 타임아웃 예외로 끝났다. Redis가 깨어난 뒤 `GET k`는 `old`일까 `new`일까?
 
 ```bash
+# notes/redis/TimeoutLab.java · run()
 ./gradlew -q redisLab -Pscenario=timeout
 ```
 
@@ -248,7 +262,7 @@ SET: 521ms 뒤 QueryTimeoutException
 Redis 가 깨어난 뒤 GET k = new
 ```
 
-(2번째도 같은 예외 · 같은 `new`였다. 처음 측정 두 번도 같았다 — runbook ③.)
+(2번째도 같은 예외 · 같은 `new`였다. 처음 측정 두 번도 같았다 — [runbook ③ 타임아웃과 커넥션 — timeout](runbook.md#-타임아웃과-커넥션--timeout).)
 
 - **기본값은 Boot가 아니라 Lettuce에서 온다.** `PT1M`은 Java `Duration`의 표기로 1분이다. Boot의 `RedisProperties.timeout`은 기본값이 없다(`null`). Boot는 값이 있을 때만 명령 타임아웃을 넣고(`LettuceConnectionConfiguration`), 없으면 Spring Data Redis의 `LettuceClientConfiguration`이 Lettuce의 `RedisURI.DEFAULT_TIMEOUT`(60초)을 쓴다. IDE에서 이 세 클래스를 열어 `timeout`을 찾으면 보인다.
 - **예외는 Spring의 `QueryTimeoutException`이고, 원인으로 Lettuce의 `RedisCommandTimeoutException`이 붙는다**(`LettuceExceptionConverter`가 바꾼다). 로그에서 찾을 이름은 둘이다.
@@ -256,11 +270,13 @@ Redis 가 깨어난 뒤 GET k = new
 
 </details>
 
-**타임아웃은 이렇게 정한다.** 평소 Redis 지연(p99)보다 넉넉히 크게, 그리고 그 Redis를 부르는 요청의 타임아웃보다 훨씬 작게 둔다. 캐시라면 타임아웃만으로는 요청이 실패하므로 오류 처리기(폴백)와 짝으로 둔다([캐시 노트 9절](../cache/concept.md#9-redis가-죽으면-서비스도-죽나)). 연결을 맺는 시간은 따로 `spring.data.redis.connect-timeout`이다. 이것도 Boot 기본값이 없고, 비어 있으면 Lettuce의 `SocketOptions.DEFAULT_CONNECT_TIMEOUT`(10초)이 쓰인다(소스로 확인, 재지 않았다).
+**타임아웃은 이렇게 정한다.** 평소 Redis 지연(p99)보다 넉넉히 크게, 그리고 그 Redis를 부르는 요청의 타임아웃보다 훨씬 작게 둔다. 캐시라면 타임아웃만으로는 요청이 실패하므로 오류 처리기(폴백)와 짝으로 둔다([캐시 노트 9절 Redis가 죽으면 서비스도 죽나](../cache/concept.md#9-redis가-죽으면-서비스도-죽나)). 연결을 맺는 시간은 따로 `spring.data.redis.connect-timeout`이다. 이것도 Boot 기본값이 없고, 비어 있으면 Lettuce의 `SocketOptions.DEFAULT_CONNECT_TIMEOUT`(10초)이 쓰인다(소스로 확인, 재지 않았다).
 
 ### 4-1. 커넥션 하나를 같이 쓰면
 
-같은 `timeout` 시나리오 출력의 (4)(5)다.
+**실험 준비.** 4절에서 돌린 `-Pscenario=timeout` 출력의 (4)(5)다. (3)이 끝나면 `big:hash`(필드 100만 개, 3절의 큰 해시와 같은 모양)와 작은 키 `probe`를 넣고, 같은 설정의 Spring 컨텍스트를 둘 띄운다. 큰 쪽(`HGETALL big:hash`)은 늘 첫 컨텍스트의 템플릿(공유 커넥션)으로 보낸다. 작은 `GET probe`는 옆 스레드가 첫 컨텍스트(같은 커넥션)나 둘째 컨텍스트(다른 커넥션)로 보낸다. 2절의 탐침과 달리 하나씩, 앞 `GET`이 끝나고 2ms 쉰 뒤 다음을 보낸다. (4)는 `timeout=10s`, (5)는 `timeout=500ms`다.
+
+**출력 읽는 법.** `큰 쪽 n ms`는 큰 명령이 끝나거나 예외가 나기까지다. `작은 GET n번`은 큰 쪽을 보낸 뒤부터 큰 쪽이 끝나고 조금 더((4)는 0.3초, (5)는 8초) 보는 동안 끝난 작은 `GET` 수이고, `max`는 그중 가장 오래 걸린 하나, `실패`는 예외로 끝난 수다. `+a ~ +b ms`는 큰 쪽을 보낸 때부터 첫 실패와 마지막 실패가 끝난 시각이다.
 
 > **예측.** 한 스레드가 `HGETALL big:hash`(필드 100만 개, 3절)를 하는 동안, 다른 스레드가 작은 `GET`을 계속한다. 작은 `GET`이 (a) **같은 커넥션**(같은 앱의 템플릿)을 쓸 때와 (b) **다른 커넥션**(다른 앱 컨텍스트)을 쓸 때, 최대 지연은 어느 쪽이 길까? 큰 명령 대신 Redis가 0.3초 멈추면(`DEBUG SLEEP 0.3`, 또 다른 연결에서) 차이가 있을까? 타임아웃을 500ms로 줄여 큰 쪽이 타임아웃 나면, 작은 `GET`은 같은 커넥션에서만 실패할까?
 
@@ -281,7 +297,7 @@ Redis 가 깨어난 뒤 GET k = new
    실패는 +511ms ~ +511ms 에 끝났다 (큰 쪽을 보낸 때부터)
 ```
 
-(2번째: (4) 1,069ms 대 576ms, (5) 둘 다 실패 1번. 처음 측정 두 번의 (4)는 1,648 · 1,485ms 대 706 · 608ms — runbook ③.)
+(2번째: (4) 1,069ms 대 576ms, (5) 둘 다 실패 1번. 처음 측정 두 번의 (4)는 1,648 · 1,485ms 대 706 · 608ms — [runbook ③ 타임아웃과 커넥션 — timeout](runbook.md#-타임아웃과-커넥션--timeout).)
 
 - **큰 응답에서는 같은 커넥션이 약 2배 더 오래 붙잡혔다**(네 번 모두, 1,069 ~ 1,648ms 대 544 ~ 706ms). 다른 커넥션의 작은 `GET`은 Redis가 응답을 만드는 동안만 기다리면 된다. 같은 커넥션의 작은 `GET`은 **30MB 응답이 그 연결로 다 넘어온 뒤에야** 자기 답을 받는다. 답이 보낸 순서대로 오기 때문이다.
 - **Redis가 멈춘 것이라면 둘 다 같다**(약 300ms). 서버가 멈추면 커넥션 수는 소용없다.
@@ -294,6 +310,8 @@ Redis 가 깨어난 뒤 GET k = new
 ---
 
 ## 5. 레플리카는 나중에 받는다
+
+여기서부터 7절까지는 혼자 도는 Redis 대신 **마스터 하나와 레플리카 둘**을 쓴다. 복제는 Redis가 둘 이상이어야 생기는 일이기 때문이다. `redis-lab-master`(18391)가 쓰기를 받고, `redis-lab-replica1` · `redis-lab-replica2`가 같은 Docker 네트워크(`redis-lab-net`)로 그것을 베낀다. 이 노트는 둘을 replica1 · replica2로 부른다.
 
 **레플리카(replica)**는 마스터(쓰기를 받는 Redis)의 쓰기를 받아 똑같이 따라 하는 Redis다. 읽기를 나누거나, 마스터가 죽었을 때 대신 서려고 둔다. Redis의 복제는 기본이 **비동기**다. 마스터는 쓰기를 실행하고 클라이언트에 OK를 돌려준 뒤, 그 명령을 레플리카에게 흘려보낸다. OK는 레플리카를 기다리지 않는다(**문서**: Redis 문서 Replication).
 
@@ -308,11 +326,14 @@ replica1  master_link_status:up
           slave_repl_offset:796
 ```
 
-`slaveN`의 `offset`은 그 레플리카가 마지막으로 알린 위치, `lag`은 그 알림 뒤 지난 **초**다(번호 · 주소는 다시 붙을 때마다 바뀐다). `master_repl_offset`과의 차이가 "아직 못 받았다고 알려진 바이트"다. 레플리카의 `master_link_status:up`은 연결돼 있다고 **레플리카가 믿는다**는 뜻이다. 6절에서 이 말을 다시 본다.
+`slaveN`의 `offset`은 그 레플리카가 마지막으로 알린 위치, `lag`은 그 알림 뒤 지난 **초**다(번호 · 주소는 다시 붙을 때마다 바뀐다). `master_repl_offset`과의 차이가 "아직 못 받았다고 알려진 바이트"다. 레플리카의 `master_link_status:up`은 연결돼 있다고 **레플리카가 믿는다**는 뜻이다. 그렇게 믿는 동안에도 실제로는 쓰기를 못 받고 있을 수 있다는 것을 [6절 장애 조치](#6-장애-조치에서-사라지는-쓰기)의 (2) 네트워크를 뗀 장면에서 본다.
+
+**실험 준비.** `-Pscenario=lag`는 먼저 처음 모양(마스터에 레플리카 둘이 붙어 있고 데이터는 빈 상태)으로 되돌린다. 위의 `INFO replication`이 그 직후의 (1)이고, `←` 뒤는 이 노트가 붙인 표시다. 아래 예측의 (a)는 키 `lag:0` ~ `lag:999`, (b)는 `race:0` ~ `race:999`에 쓰고 replica1에서 읽는다. (c)는 replica1에 `DEBUG SLEEP 3`을 보내고 0.1초 뒤 마스터에 `slow:0` ~ `slow:99`를 쓴다. 1.5초 더 기다려 마스터의 `INFO replication`을 본 뒤 replica2와 replica1에 `slow:99`를 묻는다. replica1에 묻는 `GET`은 `DEBUG SLEEP`을 보낸 그 연결로 보낸다. 출력 (3)의 `+n.nns`는 replica1에 `DEBUG SLEEP`을 보내기 직전부터 지난 초다.
 
 > **예측.** (a) 마스터에 `SET`하고 **OK를 받은 뒤** 바로 replica1에서 `GET`한다. 1,000번 중 몇 번 옛 값(없음)일까? (b) OK를 기다리지 않고 바로 `GET`하면(다른 서버가 거의 같은 순간에 읽는 셈)? (c) replica1을 3초 멈춘(`DEBUG SLEEP 3`) 동안 마스터에 100번 쓰고, 멈춘 replica1에 `GET`을 보내 둔다. replica1이 깨어나서 돌려주는 값은 새 값일까?
 
 ```bash
+# ReplicaLab.java · lag()
 ./gradlew -q redisLab -Pscenario=lag
 ```
 
@@ -340,7 +361,7 @@ OK 를 기다리지 않고 바로 replica1 에서 GET: 옛 값 911 / 1000       
 
 </details>
 
-**MySQL 복제와 같은 빈칸이다.** "방금 쓴 것을 레플리카에서 읽으면 보인다"(read-your-writes)는 약속이 없다([복제 지연 노트 2-3절](../replication/concept.md#2-3-그래서-생기는-약속의-빈칸--read-your-writes)). Redis는 대개 빨리 따라오지만, 레플리카가 큰 명령(3절)이나 메모리 부족으로 멈추면 그만큼 늦는다. 쓰고 바로 읽어야 하는 값(세션, 락, 방금 바꾼 설정)은 마스터에서 읽는다.
+**MySQL 복제와 같은 빈칸이다.** "방금 쓴 것을 레플리카에서 읽으면 보인다"(read-your-writes)는 약속이 없다([복제 지연 노트 2-3절](../replication/concept.md#2-3-그래서-생기는-약속의-빈칸--read-your-writes)). Redis는 대개 빨리 따라오지만, 레플리카가 큰 명령(3절 큰 키)이나 메모리 부족으로 멈추면 그만큼 늦는다. 쓰고 바로 읽어야 하는 값(세션, 락, 방금 바꾼 설정)은 마스터에서 읽는다.
 
 > **해 볼 것.** 컨테이너를 띄운 채 터미널 둘을 연다. 하나에서 `docker exec redis-lab-replica1 redis-cli DEBUG SLEEP 5`, 다른 하나에서 바로 `docker exec redis-lab-master redis-cli INFO replication`을 1초 간격으로 몇 번 친다. 어느 `slaveN` 줄의 `lag`가 늘어나는지, `offset`이 언제 따라잡는지 먼저 적고 본다.
 
@@ -352,12 +373,17 @@ OK 를 기다리지 않고 바로 replica1 에서 GET: 옛 값 911 / 1000       
 
 이 실험의 Redis는 **영속화(RDB · AOF — 메모리의 데이터를 디스크 파일로 남기는 두 방식)를 껐다.** 꺼진 Redis가 다시 뜨면 빈 채로 뜬다.
 
+**실험 준비.** `-Pscenario=failover`는 장면 (1) · (1b) · (2) · (3)마다 5절과 같은 처음 모양(마스터 + 레플리카 둘, 빈 데이터)으로 되돌리고 시작한다. 마스터에 쓰는 것은 Lettuce 연결이고, 레플리카를 들여다보고 승격하는 것은 컨테이너 안 `redis-cli`(`docker exec`)다. (1) · (1b)는 키 `fo:0` ~ `fo:9999`를 답을 기다리지 않고 이어 보낸 뒤 OK를 모은다. (2)는 레플리카 둘을 떼고 0.2초 뒤에 쓰고, 마스터를 죽인 다음 네트워크를 다시 붙이고 0.5초 뒤 replica1을 본다. (3)은 레플리카 둘에 `DEBUG SLEEP 3`을 보내고 0.1초 뒤에 쓴다. `order:1` · `order:2`는 결제처럼 잃으면 안 되는 쓰기로 보이게 붙인 키 이름일 뿐이다.
+
+**출력 읽는 법.** `master>` · `replica1>`로 시작하는 줄은 그 Redis에 친 명령과 `→` 뒤의 답이다. 들여 쓴 `master` · `replica1` 줄은 그 Redis의 `INFO replication`에서 고른 줄이다.
+
 > **예측.** 셋 중 승격한 replica1에 쓰기가 **남아 있는** 것을 고른다.
 > (1) 마스터에 `SET` 10,000번(OK를 다 받음) → `docker kill` → replica1 승격. (1b)는 쓰기 10,000번을 보내고 같은 연결로 곧바로 `DEBUG SEGFAULT`(마스터가 스스로 죽는 명령)를 이어 보냈다.
 > (2) 레플리카 둘의 **네트워크를 뗀 뒤**(`docker network disconnect`) `SET order:1 paid` → OK → 마스터를 죽이고 네트워크를 다시 붙여 replica1 승격
 > (3) 레플리카 둘을 **3초 멈춘 동안**(`DEBUG SLEEP 3`) `SET order:2 paid` → OK → 마스터를 죽이고, 깨어난 replica1 승격
 
 ```bash
+# ReplicaLab.java · failover()
 ./gradlew -q redisLab -Pscenario=failover
 ```
 
@@ -397,7 +423,9 @@ replica1> GET order:2 → "paid"
 
 ### 6-1. 옛 마스터가 다시 뜨면
 
-> **예측.** (1)에서 replica1을 승격한 뒤, replica2는 그대로 옛 마스터를 따르게 두었다. 그리고 영속화를 끈 옛 마스터를 다시 띄웠다. 옛 마스터의 `DBSIZE`는? 몇 초 뒤 replica2의 `DBSIZE`는 10,000일까?
+**실험 준비.** 6절 장면 (1)의 뒷부분이다. replica1을 승격한 뒤 옛 마스터를 `docker start`로 다시 띄우고, replica2의 `DBSIZE`를 0.5초마다(최대 30초) 묻는다. 출력의 `+ 0.2s`는 옛 마스터를 다시 띄운 때부터 지난 초다.
+
+> **예측.** 6절 (1)에서 replica1을 승격한 뒤, replica2는 그대로 옛 마스터를 따르게 두었다. 그리고 영속화를 끈 옛 마스터를 다시 띄웠다. 옛 마스터의 `DBSIZE`는? 몇 초 뒤 replica2의 `DBSIZE`는 10,000일까?
 
 <details>
 <summary>답 펼치기</summary>
@@ -418,7 +446,7 @@ replica2  master_host:redis-lab-master
 
 Redis 문서(Replication의 "Safety of replication when master has persistence turned off")가 바로 이 장면을 경고한다. **영속화를 끈 마스터는 자동으로 다시 뜨게 두지 않는다.** Docker의 `restart: always`, 쿠버네티스의 파드 재시작이 그런 자동 재시작이다. Sentinel이 있어도 마찬가지다. 마스터가 Sentinel이 알아채기 전에 빈 채로 다시 뜨면, 레플리카는 장애 조치 없이 그 빈 마스터를 베낀다(**문서**, Sentinel로는 재지 않았다).
 
-Sentinel이 하는 일은 [건너뛰어도 되는 것](#11-핵심-정리--지금은-건너뛰어도-되는-것)에 두었다. 기억할 것은 하나다. Redis 문서는 **비동기 복제와 Sentinel이 OK를 받은 쓰기가 살아남는다고 보장하지 않는다**고 적는다. (2)가 그 경우다.
+Sentinel이 하는 일은 [건너뛰어도 되는 것](#11-핵심-정리--지금은-건너뛰어도-되는-것)에 두었다. 기억할 것은 하나다. Redis 문서는 **비동기 복제와 Sentinel이 OK를 받은 쓰기가 살아남는다고 보장하지 않는다**고 적는다. 6절 (2) 네트워크를 뗀 장면이 그 경우다.
 
 ---
 
@@ -426,9 +454,12 @@ Sentinel이 하는 일은 [건너뛰어도 되는 것](#11-핵심-정리--지금
 
 `WAIT numreplicas timeout`은 **이 연결이 앞서 한 쓰기를** 레플리카 몇 대가 받았다고 알릴 때까지 기다린다. `numreplicas`대가 알리거나 `timeout`(ms)이 지나면, 그때까지 알린 **수**를 돌려준다. 쓰기의 OK는 이미 나간 뒤에 따로 묻는 명령이다.
 
+**실험 준비.** `-Pscenario=wait`도 처음 모양에서 시작하고, 마스터에 연결을 둘(쓰고 `WAIT`하는 연결, (3)에서 끼어드는 "다른 클라이언트") 연다. 출력의 장면 (1)은 `w:0` ~ `w:99`를 쓸 때마다 `WAIT 2 1000`을 한다. (2)는 replica1에 `DEBUG SLEEP 3`을 보내고 0.1초 뒤 `w:a`를 쓴 다음 `WAIT 2 1000` · `WAIT 1 1000`을 차례로 한다. (3)은 둘 다 재우고 `w:b`를 쓴 뒤 `WAIT 1 1000`을 하고, 다른 클라이언트가 그 0.2초쯤 뒤 `GET w:b`를 한다. (4)는 처음 모양으로 되돌린 뒤 replica2만 네트워크에서 떼고 `w:c`를 쓴다. 출력의 `(1060ms)`는 그 `WAIT`이 걸린 시간, `{2=100}`은 돌려받은 값별 횟수(2가 100번)다.
+
 > **예측.** (1) 평소에 `SET` 뒤 `WAIT 2 1000`은 몇 ms 걸리고 무엇을 돌려줄까? (2) replica1만 멈춘 동안 `WAIT 2 1000`과 `WAIT 1 1000`은? (3) 둘 다 멈춘 동안 `SET w:b paid` 뒤 `WAIT 1 1000`이 0을 돌려줬다. 그 사이 **다른 클라이언트**가 마스터에서 `GET w:b`를 하면 보일까? WAIT가 끝난 뒤 `w:b`는 마스터에 남아 있을까? (4) **replica2를 네트워크에서 뗀 상태**에서 `SET w:c paid` 뒤 `WAIT 1 1000`이 1을 돌려줬다(replica1이 받았다). 마스터를 죽이고 replica2를 승격하면 `w:c`는?
 
 ```bash
+# ReplicaLab.java · waitScenario()
 ./gradlew -q redisLab -Pscenario=wait
 ```
 
@@ -470,7 +501,9 @@ replica1> GET w:c → "paid"
 
 ### 7-1. 끊긴 마스터가 쓰기를 거절하게 — `min-replicas-to-write`
 
-6절 (2)에서 마스터는 레플리카가 끊긴 줄 모르고 계속 OK를 줬다. `min-replicas-to-write N` · `min-replicas-max-lag M`을 걸면, 마지막 알림이 M초 안인 레플리카가 N대보다 적을 때 마스터가 쓰기를 거절한다.
+[6절 장애 조치](#6-장애-조치에서-사라지는-쓰기)의 (2) 네트워크를 뗀 장면에서 마스터는 레플리카가 끊긴 줄 모르고 계속 OK를 줬다. `min-replicas-to-write N` · `min-replicas-max-lag M`을 걸면, 마지막 알림이 M초 안인 레플리카가 N대보다 적을 때 마스터가 쓰기를 거절한다.
+
+**실험 준비.** 7절 `-Pscenario=wait`의 마지막 장면 (5)다. 처음 모양으로 되돌린 마스터에 `CONFIG SET`으로 두 값을 걸고, 레플리카 둘을 네트워크에서 뗀 뒤 `mr:0`부터 1초마다 쓴다. 출력은 첫 쓰기와 5번째마다, 그리고 처음 거절된 쓰기만 찍는다. `+ n.ns`는 네트워크를 뗀 때부터 지난 초다.
 
 > **예측.** `min-replicas-to-write 1` · `min-replicas-max-lag 10`. 레플리카 둘의 네트워크를 떼고 1초마다 `SET`한다. 몇 번째 쓰기부터 거절될까? 바로 거절될까?
 
@@ -490,17 +523,17 @@ master    connected_slaves:2
 
 (2번째는 +11.2초에 거절, OK 11개.)
 
-**끊기고 11 ~ 12초 동안은 OK를 줬다.** `lag`이 10초를 넘은 뒤에야 거절했다. 잃을 수 있는 창을 "끝없이"에서 "약 10초"로 줄일 뿐 없애지는 않는다. 대신 레플리카가 다 죽으면 마스터가 쓰기를 못 받는다. 잃는 쪽과 멈추는 쪽 중 하나를 고르는 설정이다. (`offset=0`은 6절 (2)와 같은 이유다. 마스터를 새로 띄우고 레플리카가 붙자마자 뗐다.)
+**끊기고 11 ~ 12초 동안은 OK를 줬다.** `lag`이 10초를 넘은 뒤에야 거절했다. 잃을 수 있는 창을 "끝없이"에서 "약 10초"로 줄일 뿐 없애지는 않는다. 대신 레플리카가 다 죽으면 마스터가 쓰기를 못 받는다. 잃는 쪽과 멈추는 쪽 중 하나를 고르는 설정이다. (`offset=0`은 6절 (2) 네트워크를 뗀 장면의 `slave_repl_offset:0`과 같은 이유다. 마스터를 새로 띄우고 레플리카가 붙자마자 뗐다.)
 
 </details>
 
-> **해 볼 것.** `min-replicas-max-lag`을 5로 바꾸면 몇 초쯤, 몇 번째 쓰기에서 거절될지 적는다. `ReplicaLab.waitScenario`의 (5)에서 `"10"`을 `"5"`로 바꿔 돌려 맞춰 보고, 끝나면 `git restore`로 되돌린다.
+> **해 볼 것.** `min-replicas-max-lag`을 5로 바꾸면 몇 초쯤, 몇 번째 쓰기에서 거절될지 적는다. `src/redis`의 `ReplicaLab.java` · `waitScenario()` 장면 (5)에서 `min-replicas-max-lag`의 `"10"`을 `"5"`로 바꿔 돌려 맞춰 보고, 끝나면 `git restore`로 되돌린다.
 
 ---
 
 ## 8. 메모리가 차면
 
-`maxmemory`에 닿았을 때의 동작은 [캐시 노트 10-2절](../cache/concept.md#10-2-진짜-redis--maxmemory와-정책)이 쟀다. 기본 정책 `noeviction`에서는 쓰기가 `OOM command not allowed when used memory > 'maxmemory'.`로 실패하고, `@Cacheable`이면 그 요청이 실패한다. 이 노트는 다시 재지 않았다.
+`maxmemory`에 닿았을 때의 동작은 [캐시 노트 10-2절 진짜 Redis — maxmemory와 정책](../cache/concept.md#10-2-진짜-redis--maxmemory와-정책)이 쟀다. 기본 정책 `noeviction`에서는 쓰기가 `OOM command not allowed when used memory > 'maxmemory'.`로 실패하고, `@Cacheable`이면 그 요청이 실패한다. 이 노트는 다시 재지 않았다.
 
 - **정책은 먼저 확인한다.** 관리형 Redis는 기본 정책이 `noeviction`이 아닐 수 있다. `CONFIG GET maxmemory-policy`(관리형이면 파라미터 그룹)로 본다.
 - **캐시가 아닌 것(세션, 락)을 같은 Redis에 두면 이 선택이 어려워진다.** `allkeys-` 정책은 세션도 지운다. `volatile-` 정책도 TTL이 있는 세션 · 락 키는 지운다. 캐시와 잃으면 안 되는 것은 Redis를 나누는 편이 낫다(**추론**).
@@ -531,9 +564,9 @@ master    connected_slaves:2
 
 - [ ] **노트를 닫고** 개발 Redis에서 `SLOWLOG GET`을 읽고, 세 번째 칸이 무엇의 시간인지(실행 시간, 전송 · 대기 제외) 말한다. 2절에서 앱이 잰 854ms와 `SLOWLOG`의 232ms가 왜 다른지 설명한다.
 - [ ] `-Pscenario=bigkey` 출력에서 `HGETALL` · `DEL big:hash` · `UNLINK` · `DEL big:list`의 옆 `GET` max를 짚고, 해시와 리스트의 `DEL`이 왜 크게 다른지 말한다.
-- [ ] Spring Boot 앱의 `spring.data.redis.timeout`이 비어 있을 때 실제 타임아웃이 60초인 것을 IDE에서 `RedisProperties` · `LettuceClientConfiguration` · `RedisURI`를 열어 짚는다. 타임아웃 난 `SET`이 들어갔는지 묻는 질문에 4절 (3)으로 답한다.
+- [ ] Spring Boot 앱의 `spring.data.redis.timeout`이 비어 있을 때 실제 타임아웃이 60초인 것을 IDE에서 `RedisProperties` · `LettuceClientConfiguration` · `RedisURI`를 열어 짚는다. 타임아웃 난 `SET`이 들어갔는지 묻는 질문에 4절 (3) 타임아웃 난 `SET`의 결과로 답한다.
 - [ ] **노트를 닫고** `INFO replication` 출력 하나를 받아, 어느 레플리카가 얼마나(바이트 · 초) 뒤처졌는지 읽는다.
-- [ ] "OK를 받은 쓰기가 장애 조치 뒤 사라질 수 있나?"에 6절 (1) · (2) · (3)으로 답하고 잃는 조건을 한 줄로 말한다. `WAIT`가 0이면 값이 어디 있고 코드가 무엇을 해야 하는지도 말한다.
+- [ ] "OK를 받은 쓰기가 장애 조치 뒤 사라질 수 있나?"에 6절의 (1) 그냥 죽이기 · (2) 네트워크 떼기 · (3) 멈추기로 답하고 잃는 조건을 한 줄로 말한다. `WAIT`가 0이면 값이 어디 있고 코드가 무엇을 해야 하는지도 말한다.
 
 PR에서 이런 코드를 보면 물어볼 것.
 
@@ -580,7 +613,7 @@ PR에서 이런 코드를 보면 물어볼 것.
 
 **이 노트가 확인하지 못한 것**
 
-- **진짜 네트워크 · 머신 장애.** 마스터 · 레플리카 · 앱이 한 맥의 VM 안이다. 서버 사이 왕복이 있으면 5절 (a)의 "0번"과 7절의 1ms가 달라진다. 전원이 나가거나 가용 영역(AZ)이 통째로 끊기는 장애는 6절 (2)의 네트워크 떼기로만 흉내 냈다.
+- **진짜 네트워크 · 머신 장애.** 마스터 · 레플리카 · 앱이 한 맥의 VM 안이다. 서버 사이 왕복이 있으면 5절 (a) OK 뒤 읽기의 "0번"과 7절 WAIT의 1ms가 달라진다. 전원이 나가거나 가용 영역(AZ)이 통째로 끊기는 장애는 6절 (2)의 네트워크 떼기로만 흉내 냈다.
 - **Sentinel · 관리형 Redis.** 장애 조치는 손으로 승격했다.
 - **레플리카가 깨어난 뒤의 처리 순서.** 5절 (c)의 "GET 먼저, 복제 나중"은 출력으로만 봤다. 6절 (1)(3)의 운영체제 버퍼 이야기도 추론이다.
 
