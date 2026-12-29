@@ -92,7 +92,7 @@ SQLD([국내 SQL 자격시험](https://www.dataq.or.kr/www/sub/a_04.do))에서 �
 └────────────────────────────────────────────────────────────┘
 ```
 
-- MySQL 특유의 구조다([MySQL 8.0 레퍼런스 18.11 플러그형 스토리지 엔진 구조](https://dev.mysql.com/doc/refman/8.0/en/pluggable-storage-overview.html)). Oracle · PostgreSQL은 엔진을 골라 쓰는 구조가 아니다(PostgreSQL에도 [테이블 접근 방법](https://www.postgresql.org/docs/16/tableam.html) 인터페이스가 있지만 기본은 heap 하나다).
+- MySQL 특유의 구조다([MySQL 8.0 레퍼런스 18.11 플러그형 스토리지 엔진 구조](https://dev.mysql.com/doc/refman/8.0/en/pluggable-storage-overview.html)). Oracle · PostgreSQL은 한 덩어리다.
 - **[`Handler_read_*` 카운터](https://dev.mysql.com/doc/refman/8.0/en/server-status-variables.html#statvar_Handler_read_next)**는 이 경계에서 서버가 엔진에 "읽어 줘"라고 부른 횟수다. 그래서 일한 양의 정직한 지표가 된다.
 - `Using where`(서버에서 거름)와 `Using index condition`(엔진에 조건을 내려보내 거름, [ICP](https://dev.mysql.com/doc/refman/8.0/en/index-condition-pushdown-optimization.html))의 차이도 이 경계 이야기다.
   ICP는 엔진이 인덱스만 보고 미리 걸러서 **테이블(PK)까지 가는 횟수**를 줄인다.
@@ -145,7 +145,7 @@ SELECT ... (텍스트)
   페이지 = 16KB, 읽기·쓰기의 최소 단위
 ```
 
-- InnoDB는 행 하나만 필요해도 **그 행이 든 16KB 페이지 전체**를 읽는다(페이지 기본 크기 16KB, [MySQL 8.0 레퍼런스 17.6.2.2 인덱스의 물리 구조](https://dev.mysql.com/doc/refman/8.0/en/innodb-physical-structure.html)).
+- InnoDB는 행 하나만 필요해도 **그 행이 든 16KB 페이지 전체**를 읽는다([MySQL 8.0 레퍼런스 17.6.2.2 인덱스의 물리 구조](https://dev.mysql.com/doc/refman/8.0/en/innodb-physical-structure.html)).
 - 한 번 읽은 페이지는 [버퍼 풀](https://dev.mysql.com/doc/refman/8.0/en/innodb-buffer-pool.html)에 남는다. 그래서 **같은 쿼리도 두 번째가 빠르다**(콜드 vs 웜).
   02 실습에서 FORCE INDEX 첫 실행은 0.49초, 그다음부터는 0.17~0.20초였다. **시간은 두세 번 재서 본다.**
 - 이 실습 orders는 테이블 36.6MB + 인덱스 78MB다. 버퍼 풀(256MB)에 다 들어간다. 그래서 대부분 웜 상태의 숫자다.
@@ -322,7 +322,7 @@ B+Tree 인덱스로 몇 건 콕 찍기            인덱스 없음. 덜 읽기�
 └───────────────────────────────────────────────────────────────┘
 ```
 
-**Impala 테이블 = HDFS 폴더 + Parquet 파일 + Metastore의 설명서**다. "테이블에 인덱스를 건다"는 개념이 없다([Impala와 Hadoop 생태계](https://impala.apache.org/docs/build/html/topics/impala_hadoop.html)).
+**Impala 테이블 = HDFS 폴더 + Parquet 파일 + Metastore의 설명서**다([Impala와 Hadoop 생태계](https://impala.apache.org/docs/build/html/topics/impala_hadoop.html)). "테이블에 인덱스를 건다"는 개념이 없다.
 
 ### 같은 원리, 다른 도구
 
