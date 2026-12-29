@@ -241,7 +241,7 @@ ERROR [[dispatcherServlet]] … UnexpectedTypeException: HV000030: …
 
 </details>
 
-- **값의 모양을 보는 내장 제약(잰 셋 `@Size` · `@Pattern` · `@Email`)은 `null`을 통과시켰다.** 이 관례([명세 3.4절](https://jakarta.ee/specifications/bean-validation/3.0/jakarta-bean-validation-spec-3.0.html#constraintsdefinitionimplementation-validationimplementation) 끝의 권장)를 따르면 `@Phone` 하나를 선택 입력(`@Phone`만)과 필수 입력(`@NotBlank @Phone`)에 같이 쓴다. `null`에서 `false`면 선택 입력에 못 쓴다.
+- **값의 모양을 보는 내장 제약(잰 셋 `@Size` · `@Pattern` · `@Email`)은 `null`을 통과시켰다.** 이 관례([명세 3.4절](https://jakarta.ee/specifications/bean-validation/3.0/jakarta-bean-validation-spec-3.0.html#constraintsdefinitionimplementation-validationimplementation)의 권장)를 따르면 `@Phone` 하나를 선택 입력(`@Phone`만)과 필수 입력(`@NotBlank @Phone`)에 같이 쓴다. `null`에서 `false`면 선택 입력에 못 쓴다.
 - **`""`은 제약마다 다르다.** `@Email`은 통과, `@Size(min=2)` · `@Pattern` · `@Phone`은 위반이었다. 그래서 `@NotBlank @Phone`에 `""`이면 두 건이다. 한 건만 원하면 검사기가 `""`도 `true`로 넘긴다.
 
 ---
@@ -672,7 +672,7 @@ HV를 직접 부른 (1)도 같았다. 인터페이스에만 `@Valid` → 위반 
 
 </details>
 
-- **구현에만 제약을 더하면 선언 오류다.** HV000151도 `ValidationException`의 자식이라 웹이면 500이다(2-1). 매개변수 제약은 **인터페이스에** 단다([명세 5.6.5절](https://jakarta.ee/specifications/bean-validation/3.0/jakarta-bean-validation-spec-3.0.html#constraintdeclarationvalidationprocess-methodlevelconstraints-inheritance)). 구현에 같은 것을 다시 적는 것은 괜찮았다.
+- **구현에만 제약을 더하면 선언 오류다.** HV000151도 `ValidationException`의 자식이라 웹이면 500이다(2-1). 매개변수 제약은 **인터페이스에** 단다([명세 5.6.5절](https://jakarta.ee/specifications/bean-validation/3.0/jakarta-bean-validation-spec-3.0.html#constraintdeclarationvalidationprocess-methodlevelconstraints-inheritance)). 구현에 같은 것을 다시 적는 것은 괜찮았다. 명세는 이것도 금지하지만 구현체가 더 느슨하게 받는 것은 허용한다(그 동작에 기대는 코드는 이식성이 없다). HV 8.0.3은 제약 구성이 같으면 HV000151을 내지 않는다([HV 8.0.3 `OverridingMethodMustNotAlterParameterConstraints`](https://github.com/hibernate/hibernate-validator/blob/8.0.3.Final/engine/src/main/java/org/hibernate/validator/internal/metadata/aggregated/rule/OverridingMethodMustNotAlterParameterConstraints.java#L19-L22)).
 - **`this.join`은 검사가 없다.** 프록시를 안 거치는 자기 호출이다([내 어노테이션이 안 먹을 때 3절](../annotation-aop/concept.md#3-호출이-프록시를-거치나--this--new--private--final--static)).
 
 ### 10-2. 위반 경로 — `join.req.phone`
@@ -825,7 +825,7 @@ Boot 2 시절 코드를 옮기다 `import javax.validation.constraints.NotBlank`
 **이 노트가 확인하지 못한 것**
 
 - **동시 요청**: DB 조회 검사기를 둘이 같이 통과하는 장면(7절), 검사기 필드의 상태가 섞이는 장면(8절).
-- **다른 버전**: Hibernate Validator 8.0.3 · Spring 6.2.19 하나. 옛 Boot 2(HV 6.2 미만. [HV 6.2.0 변경 기록](https://github.com/hibernate/hibernate-validator/blob/6.2.0.Final/changelog.txt)의 HV-1816이 이 기본을 껐다)에서 검사기가 만든 위반의 EL이 기본으로 계산되는지는 확인하지 못했다.
+- **다른 버전**: Hibernate Validator 8.0.3 · Spring 6.2.19 하나. 옛 Boot 2.4 이하(HV 6.2 미만. Boot 2.5.0부터 HV 6.2.0. [HV 6.2.0 변경 기록](https://github.com/hibernate/hibernate-validator/blob/6.2.0.Final/changelog.txt)의 HV-1816이 이 기본을 껐다)에서 검사기가 만든 위반의 EL이 기본으로 계산되는지는 확인하지 못했다.
 - `-parameters` 없이 컴파일한 경로(`arg0`), Spring `messages.properties`와 섞인 메시지, Hibernate가 Spring의 Validator를 쓰게 하는 설정, MySQL 등 다른 DB에서의 JPA 검증, `@WebMvcTest` · `@MockitoBean`.
 
 **더 보기**
