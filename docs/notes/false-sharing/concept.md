@@ -12,6 +12,8 @@
 
 절차와 출력은 [runbook.md](runbook.md), 그림은 [visual.html](visual.html).
 
+실험은 절마다 작은 자바 클래스 하나다(모두 `src/fs/java/com/example/demo/notes/fs/` 아래). 1절은 `Math.sqrt` 한 번(`Naive` · `Sqrt`), 2절은 스레드마다 자기 칸 하나를 올리는 `long` 배열(`Pad` · `PadAtomic` · `PadAlign`), 3절은 모든 스레드가 함께 올리는 카운터 하나(`Counter`), 4절은 필드 둘짜리 통계 객체(`Fields`), 5절은 3절 카운터 사이에 다른 일을 끼운 것(`CounterWork`)이다.
+
 > 초안을 수준이 다른 검토자 셋(초보 독자 · 사실과 실험 · 실무)이 따로 읽었다. 검토에서 2-3(실행마다 다른 숫자의 원인 — 배열이 놓인 위치), 4절(객체 크기 288 → 416바이트), 5절(어림 계산을 실측으로)이 바뀌었다. 무엇을 받고 무엇을 받지 않았는지는 [review.md](review.md)에 있다.
 
 > **먼저 읽으면 좋은 것**
@@ -39,6 +41,7 @@
 먼저 도구부터 본다. `Math.sqrt` 한 번이 몇 ns인지 재고 싶다. 반복문을 1,000만 번 돌리고 걸린 시간을 1,000만으로 나눈다. 같은 일을 두 번 한다. 한 번은 결과를 버리고, 한 번은 결과를 더해서 쓴다. 이것을 다섯 라운드 되풀이한다.
 
 ```java
+// Naive.java · main() · 일부
 for (int i = 0; i < n; i++) {
     Math.sqrt(i + 1.0);              // 결과를 버린다
 }
@@ -51,8 +54,17 @@ for (int i = 0; i < n; i++) {
 **예측해 보기.** 계산은 똑같이 `sqrt` 한 번이다. 두 숫자는 비슷할까? 라운드가 지나면 달라질까?
 
 ```bash
+# Naive.java · main() — 태스크 정의는 build.gradle · fsLab
 ./gradlew -q fsLab -Pmain=Naive
 ```
+
+출력은 라운드마다 한 줄이다. 첫 실행의 1라운드는 이렇게 찍혔다(runbook ① 1절 — `nanoTime` 반복문).
+
+```text
+라운드 1: 결과를 버리면 0.28 ns · 결과를 쓰면 3.40 ns (sqrt 한 번)
+```
+
+아래 표는 두 번 돌린 다섯 줄을 라운드별 범위로 모았다.
 
 | 라운드 | 결과를 버리면  | 결과를 쓰면    |
 | ------ | -------------- | -------------- |
@@ -76,6 +88,7 @@ for (int i = 0; i < n; i++) {
 **JMH**(Java Microbenchmark Harness)는 OpenJDK가 만든 측정 도구로, 이 함정들을 대신 막아 준다. 예열 라운드를 따로 돌리고, 실험마다 새 JVM을 띄우고(포크), 메서드가 **돌려준 값을 받아서** JIT가 지우지 못하게 한다(Blackhole, [`JMHSample_08_DeadCode`](https://github.com/openjdk/jmh/blob/1.37/jmh-samples/src/main/java/org/openjdk/jmh/samples/JMHSample_08_DeadCode.java#L46-L56)). 쓰는 법은 메서드에 `@Benchmark`를 붙이는 것뿐이다.
 
 ```java
+// Sqrt.java · dropped() · returned()
 @Benchmark
 public void dropped() { Math.sqrt(x); }          // 결과를 버린다
 
@@ -83,7 +96,10 @@ public void dropped() { Math.sqrt(x); }          // 결과를 버린다
 public double returned() { return Math.sqrt(x); } // 돌려준다
 ```
 
+**실험 준비** — `x`는 상수를 직접 넣지 않고 상태 객체의 필드(`double x = 12345.678`)로 둔다. 스레드 1개, 포크 1번 · 예열 3번 · 측정 5번(위 환경 줄의 기본값)이다. 지금 소스에는 상수를 넣은 셋째 벤치마크 `constant()`도 있어서 `Sqrt.constant` 줄이 하나 더 나온다. 아래 출력은 그것을 더하기 전의 실행이고, `constant()`는 [6절 할 수 있다](#6-할-수-있다--pr에서-물어볼-것)에서 예측해 본다.
+
 ```bash
+# Sqrt.java · @Benchmark 셋(dropped · returned · constant)
 ./gradlew -q fsLab -Pbench=Sqrt
 ```
 
@@ -95,7 +111,12 @@ Sqrt.returned  avgt    5  1.662 ± 0.037  ns/op
 
 (실행 2번: dropped 0.411 ~ 0.418ns, returned 1.654 ~ 1.662ns)
 
-`Mode`가 `avgt`이면 한 번에 걸린 평균 시간이라 **작을수록** 빠르다([JMH 1.37 `Mode`](https://github.com/openjdk/jmh/blob/1.37/jmh-core/src/main/java/org/openjdk/jmh/annotations/Mode.java#L44-L52)). `Score`가 그 값이다(읽는 법은 runbook ②).
+**출력 읽는 법** — JMH 출력 위쪽에는 경고 한 덩어리(`REMEMBER: The numbers below are just data …`, Blackhole 모드 안내)가 늘 나온다. 결과는 맨 아래 표다. 한 줄이 벤치마크 하나이고, 이 노트의 다른 JMH 실험도 모두 같은 모양이다(runbook ② 1절 — JMH).
+
+- `Mode`가 `avgt`이면 한 번에 걸린 평균 시간이라 **작을수록** 빠르다([JMH 1.37 `Mode`](https://github.com/openjdk/jmh/blob/1.37/jmh-core/src/main/java/org/openjdk/jmh/annotations/Mode.java#L44-L52)). 2절부터 나오는 `thrpt`는 단위 시간당 횟수라 클수록 빠르다.
+- `Cnt`는 측정 라운드 수(5), `Score`가 그 값이다.
+- `Error`는 99.9% 신뢰 구간의 절반 폭이다. 값은 Score ± Error 사이이고, Score에 비해 크면 흔들린 측정이다.
+- `Units`의 `ns/op`는 한 번에 몇 ns, 2절부터 나오는 `ops/us`는 1µs당 몇 번이다.
 
 JMH 안에서도 결과를 버리면 숫자가 1/4로 준다. 남은 0.4ns는 JMH 측정 반복문 자체(횟수 세기 · 끝났나 확인)의 비용이다. **값을 돌려주는 것**이 JMH를 쓸 때 첫 번째 규칙이다.
 
@@ -110,6 +131,7 @@ JMH 안에서도 결과를 버리면 숫자가 1/4로 준다. 남은 0.4ns는 JM
 `long` 배열을 하나 만들고, 스레드마다 **자기 칸 하나**만 `++` 한다. 바꾸는 건 칸 사이 거리(`stride`)뿐이다.
 
 ```java
+// Pad.java · stride · inc() — Me.setup()은 주석으로 줄였다
 @Param({"1", "8", "16"})   // JMH가 값마다 따로 돌린다
 public int stride;
 
@@ -128,15 +150,27 @@ stride 8  (64바이트 간격)  [k0|  ...  ] [k1|  ...  ] [k2|  ...  ]
 stride 16 (128바이트 간격) [k0| ... ] [   ...   ] [k1| ... ] ...
 ```
 
-`long`은 8바이트([JLS 4.2절](https://docs.oracle.com/javase/specs/jls/se21/html/jls-4.html#jls-4.2))라서 stride 1이면 스레드 8개의 칸이 모두 64바이트 안에 모인다. 한 캐시 라인이거나, 배열이 놓인 위치에 따라 두 줄에 걸친다(2-3). stride 8이면 칸마다 다른 캐시 라인이다. 스레드끼리 같은 칸을 쓰는 일은 어느 쪽에서도 없다. 결과는 맞다.
+`long`은 8바이트([JLS 4.2절](https://docs.oracle.com/javase/specs/jls/se21/html/jls-4.html#jls-4.2))라서 stride 1이면 스레드 8개의 칸이 모두 64바이트 안에 모인다. 한 캐시 라인이거나, 배열이 놓인 위치에 따라 두 줄에 걸친다(그 차이는 [2-3 배열이 놓인 위치](#2-3-294가-한-번-나온-이유--배열이-놓인-위치)에서 잰다). stride 8이면 칸마다 다른 캐시 라인이다. 스레드끼리 같은 칸을 쓰는 일은 어느 쪽에서도 없다. 결과는 맞다.
+
+**실험 준비** — `cells`는 `long` 1,056칸(64 × 16 + 32) 배열 하나이고, 모든 스레드가 같은 배열을 쓴다. 칸은 모두 0에서 시작한다. 스레드는 들어온 순서대로 k = 0, 1, 2 …를 받는다. stride 1 · 8 · 16을 차례로 돌리고, 이것을 스레드 1 · 2 · 4 · 8개로 따로 돌렸다. 볼 것은 같은 스레드 수 줄에서 stride끼리의 차이다.
 
 **예측해 보기.** 스레드 1개일 때 stride 1 · 8 · 16은 다를까? 스레드 4개일 때는? 스레드 수는 JMH 옵션 `-t`로 바꾼다.
 
 ```bash
+# Pad.java · inc() — 'Pad\.'는 PadAtomic · PadAlign을 빼려고
 ./gradlew -q fsLab -Pbench='Pad\.' -Pargs='-t 4'
 ```
 
-숫자는 **모든 스레드를 합친** 1µs당 증가 횟수다. 출력의 `ops/us`가 이것이고, `Mode`가 `thrpt`이면 **클수록** 빠르다([JMH 1.37 `Mode`](https://github.com/openjdk/jmh/blob/1.37/jmh-core/src/main/java/org/openjdk/jmh/annotations/Mode.java#L35-L42): "total throughput over all worker threads"). 684면 1초에 약 6억 8천만 번이다. 스레드 4개 줄의 숫자를 4로 나누면 한 스레드 몫이다.
+숫자는 **모든 스레드를 합친** 1µs당 증가 횟수다. 출력의 `ops/us`가 이것이고, `Mode`가 `thrpt`이면 **클수록** 빠르다([JMH 1.37 `Mode`](https://github.com/openjdk/jmh/blob/1.37/jmh-core/src/main/java/org/openjdk/jmh/annotations/Mode.java#L35-L42): "total throughput over all worker threads"). 684면 1초에 약 6억 8천만 번이다. 스레드 4개 줄의 숫자를 4로 나누면 한 스레드 몫이다. 출력에는 `(stride)` 열이 붙어 stride마다 한 줄씩 나온다. 스레드 4개로 돌린 첫 실행의 결과다(runbook ③ 2절 — 자기 칸만).
+
+```text
+Benchmark  (stride)   Mode  Cnt     Score     Error   Units
+Pad.inc           1  thrpt    5  1988.304 ± 136.171  ops/us
+Pad.inc           8  thrpt    5  2681.986 ±  43.944  ops/us
+Pad.inc          16  thrpt    5  2674.594 ±  68.750  ops/us
+```
+
+아래 표는 이런 `Score`를 스레드 수마다 두 번씩 모은 범위다.
 
 | 스레드 | stride 1 (64바이트 안) | stride 8 (줄마다 따로) | stride 16     |
 | ------ | ---------------------- | ---------------------- | ------------- |
@@ -150,7 +184,7 @@ stride 16 (128바이트 간격) [k0| ... ] [   ...   ] [k1| ... ] ...
 - 스레드 1개일 때는 세 칸이 똑같다. 칸이 어디 있든 혼자 쓰면 상관없다.
 - stride 8 · 16은 스레드 수만큼 거의 그대로 늘어난다(4개에서 약 3.9배).
 - stride 1도 늘기는 하지만 덜 는다. 4개에서 약 30%, 8개에서 약 45% 적다.
-- stride 8과 16은 스레드 4개까지 같다. 거짓 공유는 **64바이트만 떨어져도 거의 사라진다.** 스레드 8개에서는 16이 조금 높다(옆 줄까지 미리 가져오는 CPU 동작 때문일 수 있다 — 4절. 확인은 안 했다).
+- stride 8과 16은 스레드 4개까지 같다. 거짓 공유는 **64바이트만 떨어져도 거의 사라진다.** 스레드 8개에서는 16이 조금 높다(옆 줄까지 미리 가져오는 CPU 동작 때문일 수 있다 — 이 동작은 [4절 `@Contended`](#4-한-객체의-필드-둘--contended)의 128바이트 빈칸에서 다시 나온다. 확인은 안 했다).
 
 stride 1이 덜 느는 것이 **거짓 공유**(false sharing)다. 데이터는 공유하지 않는데, 데이터가 들어 있는 **캐시 라인을 공유**해서 생긴다([Drepper, Memory part 6](https://lwn.net/Articles/256433/) 6.4.1절). 일반 `long`에서는 손해가 30 ~ 45%다. 이 정도면 대부분 그냥 지나친다.
 
@@ -158,11 +192,12 @@ stride 1이 덜 느는 것이 **거짓 공유**(false sharing)다. 데이터는 
 
 ### 2-1. 원자적으로 올리면
 
-실무 코드의 카운터는 보통 `long[]`이 아니라 `AtomicLongArray`나 `AtomicLong`이다. 같은 실험을 `cells.incrementAndGet(idx)`로 바꿨다(`PadAtomic`). 칸이 다르니 서로 값을 덮을 일도, 재시도할 일도 없다.
+실무 코드의 카운터는 보통 `long[]`이 아니라 `AtomicLongArray`나 `AtomicLong`이다. 같은 실험을 `cells.incrementAndGet(idx)`로 바꿨다(`PadAtomic`). 칸이 다르니 서로 값을 덮을 일도, 재시도할 일도 없다. 배열 크기 · 칸 번호 규칙 · stride · 스레드 수는 2절 `Pad`와 같고, `cells`가 `AtomicLongArray`라는 것 하나만 다르다. 출력도 `Pad`와 같은 모양(`PadAtomic.inc` 줄이 stride마다 하나)이다.
 
 **예측해 보기.** 스레드 4개 · stride 1일 때, 합친 처리량이 스레드 1개일 때보다 클까?
 
 ```bash
+# PadAtomic.java · inc()
 ./gradlew -q fsLab -Pbench=PadAtomic -Pargs='-t 4'
 ```
 
@@ -173,7 +208,7 @@ stride 1이 덜 느는 것이 **거짓 공유**(false sharing)다. 데이터는 
 | 4      | **47 ~ 68**            | 566 ~ 567              | 565 ~ 567 |
 | 8      | **87 ~ 96**            | 573 ~ 596              | 632 ~ 643 |
 
-(실행 2번. 스레드 2개 · stride 1은 따로 6번 더 돌려 모두 8번, 그중 1번은 294 — 2-3)
+(실행 2번. 스레드 2개 · stride 1은 따로 6번 더 돌려 모두 8번, 그중 1번은 294 — 배열이 놓인 위치 때문이다. [2-3](#2-3-294가-한-번-나온-이유--배열이-놓인-위치)에서 잰다)
 
 스레드를 4개로 늘렸더니 합친 처리량이 **스레드 1개(146)의 3분의 1 ~ 절반**이다. 각자 자기 칸만 쓰는데도 그렇다. 칸을 64바이트 떨어뜨리면 스레드 수만큼 그대로 늘어난다(146 → 292 → 566). 스레드 4개에서 차이는 **8 ~ 12배**다.
 
@@ -181,7 +216,7 @@ stride 1이 덜 느는 것이 **거짓 공유**(false sharing)다. 데이터는 
 
 ### 2-2. 캐시 라인에는 주인이 하나다
 
-[기초 01의 6절](../basics/01-computer.md#6-코어가-여러-개일-때-생기는-문제)에서 본 것처럼 L1 캐시는 **코어마다 따로** 있다. 같은 주소가 두 코어의 캐시에 동시에 있으면 값이 어긋날 수 있다. 그래서 하드웨어는 규칙을 하나 지킨다(캐시 일관성 프로토콜, [Drepper 메모리 글](https://lwn.net/Articles/252125/) 3.3.4절).
+[기초 01의 6절 코어가 여러 개일 때](../basics/01-computer.md#6-코어가-여러-개일-때-생기는-문제)에서 본 것처럼 L1 캐시는 **코어마다 따로** 있다. 같은 주소가 두 코어의 캐시에 동시에 있으면 값이 어긋날 수 있다. 그래서 하드웨어는 규칙을 하나 지킨다(캐시 일관성 프로토콜, [Drepper 메모리 글](https://lwn.net/Articles/252125/) 3.3.4절).
 
 > **어떤 캐시 라인에 쓰려면, 그 순간 그 줄을 가진 코어는 나 하나여야 한다.**
 
@@ -203,7 +238,7 @@ stride 1이 덜 느는 것이 **거짓 공유**(false sharing)다. 데이터는 
 
 `lock`이 붙은 명령은 쓰기 대기열을 비우고, 앞선 읽기 · 쓰기가 끝나기를 기다린다(같은 문서 12.10 · 9.1.2.2절). HotSpot은 x86에서 `volatile` 쓰기 뒤에 `lock addl`을 넣는다([JDK 21 `x86_64.ad`](https://github.com/openjdk/jdk/blob/jdk-21-ga/src/hotspot/cpu/x86/x86_64.ad#L6878-L6891)). 그래서 핑퐁의 비용이 원자 연산에서 훨씬 크게 드러난다. 대기열을 비우는 비용은 혼자일 때도 든다. 스레드 1개에서도 원자 연산(146)이 일반 `++`(684 ~ 693)보다 느린 이유다.
 
-> [기초 06의 5절](../basics/06-concurrency.md#5-cas와-atomic--잠그지-않고-맞추기)은 `incrementAndGet`을 "실패하면 다시" 반복문으로 보여 줬다. 자바 코드는 그렇게 생겼지만, x86에서 JIT는 이것을 **재시도 없는 CPU 명령 하나**(`lock`이 붙은 더하기)로 바꾼다([JDK 21 `x86_64.ad`](https://github.com/openjdk/jdk/blob/jdk-21-ga/src/hotspot/cpu/x86/x86_64.ad#L8384-L8405)). 이 `lock`은 CPU 명령 앞에 붙는 표시로, 자바의 락(`synchronized`)과는 다르다. `PadAtomic`은 칸이 달라 재시도가 0번인데도 느렸다. 원인은 재시도가 아니라 **줄 넘겨받기**다.
+> [기초 06의 5절 CAS와 Atomic](../basics/06-concurrency.md#5-cas와-atomic--잠그지-않고-맞추기)은 `incrementAndGet`을 "실패하면 다시" 반복문으로 보여 줬다. 자바 코드는 그렇게 생겼지만, x86에서 JIT는 이것을 **재시도 없는 CPU 명령 하나**(`lock`이 붙은 더하기)로 바꾼다([JDK 21 `x86_64.ad`](https://github.com/openjdk/jdk/blob/jdk-21-ga/src/hotspot/cpu/x86/x86_64.ad#L8384-L8405)). 이 `lock`은 CPU 명령 앞에 붙는 표시로, 자바의 락(`synchronized`)과는 다르다. `PadAtomic`은 칸이 달라 재시도가 0번인데도 느렸다. 원인은 재시도가 아니라 **줄 넘겨받기**다.
 
 ### 2-3. 294가 한 번 나온 이유 — 배열이 놓인 위치
 
@@ -211,10 +246,20 @@ stride 1이 덜 느는 것이 **거짓 공유**(false sharing)다. 데이터는 
 
 배열이 메모리의 어디에 놓이는지는 JVM을 띄울 때마다 다르다. 8바이트 단위로만 맞춰지고 64바이트 경계에는 맞춰지지 않는다(`-XX:ObjectAlignmentInBytes` 기본값 8, [JDK 21 `java` 명령 문서](https://docs.oracle.com/en/java/javase/21/docs/specs/man/java.html#advanced-runtime-options-for-java)). 그래서 stride 1의 붙은 두 칸도, 약 8번에 1번은 **두 칸 사이로 줄 경계가 지나가** 서로 다른 줄에 놓인다. 그러면 거짓 공유가 없다.
 
-정말 그런지, 칸이 줄의 어디에 놓일지 정해 놓고 다시 쟀다(`PadAlign`, 배열 주소는 JOL로 읽는다).
+정말 그런지, 칸이 줄의 어디에 놓일지 정해 놓고 다시 쟀다(`PadAlign`, 배열 주소는 JOL로 읽는다. JOL은 객체가 메모리 어디에 어떻게 놓이는지 보여 주는 OpenJDK 도구로, [4절](#4-한-객체의-필드-둘--contended)에서 다시 쓴다).
+
+**실험 준비** — 2-1 `PadAtomic`의 stride 1처럼 바로 붙은 두 칸을 스레드 2개가 원자적으로 하나씩 올린다(`incrementAndGet`과 같은 원자 더하기). 다른 점은 시작 칸이다. 측정 전에 0번 칸의 주소를 64로 나눈 나머지가 `same`이면 0(줄 맨 앞), `split`이면 56(줄 맨 끝)이 될 때까지 시작 칸을 한 칸씩 민다. 출력에는 측정 전에 `[칸 위치]`, 측정 뒤에 `[끝난 뒤]` 줄이 찍힌다. 두 값이 같으면 측정 중에 GC가 배열을 옮기지 않은 것이다(runbook ⑤ 2-3 — 줄 경계 앞 · 뒤).
 
 ```bash
+# PadAlign.java · setup() · inc()
 ./gradlew -q fsLab -Pbench=PadAlign -Pargs='-t 2'
+```
+
+```text
+[칸 위치] same: 0번 칸 % 64 = 0, 1번 칸 % 64 = 8
+[끝난 뒤] 0번 칸 % 64 = 0
+[칸 위치] split: 0번 칸 % 64 = 56, 1번 칸 % 64 = 0
+[끝난 뒤] 0번 칸 % 64 = 56
 ```
 
 | 칸 위치                                       | 스레드 2개 합 |
@@ -224,7 +269,7 @@ stride 1이 덜 느는 것이 **거짓 공유**(false sharing)다. 데이터는 
 
 (실행 2번)
 
-칸 사이 거리는 똑같이 8바이트인데, 줄 경계 하나로 4 ~ 5배 차이가 난다. 2-1 표에서 스레드 8개 · stride 1(87 ~ 96)이 4개(47 ~ 68)보다 높은 것도 같은 이유다. 8칸이 대개 두 줄로 나뉘어 핑퐁이 두 무리로 갈린다.
+칸 사이 거리는 똑같이 8바이트인데, 줄 경계 하나로 4 ~ 5배 차이가 난다. 2-1 원자 연산 실험의 표에서 스레드 8개 · stride 1(87 ~ 96)이 4개(47 ~ 68)보다 높은 것도 같은 이유다. 8칸이 대개 두 줄로 나뉘어 핑퐁이 두 무리로 갈린다.
 
 교훈은 **같은 측정이 실행마다 크게 다를 수 있다**는 것이다. 한 번 잰 숫자로 결론을 내지 않는다. 그리고 거짓 공유는 "가까우면 생긴다"가 아니라 **"같은 줄이면 생긴다"** 다.
 
@@ -235,21 +280,26 @@ stride 1이 덜 느는 것이 **거짓 공유**(false sharing)다. 데이터는 
 이번에는 정말로 **같은 값 하나**를 모든 스레드가 올린다. 요청 수 세기, 처리 건수 세기 같은 일이다. 거짓 공유가 아니라 진짜 공유다.
 
 ```java
+// Counter.java · atomicLong() · synchronizedLong()
 @Benchmark public long atomicLong() { return atomic.incrementAndGet(); }
 @Benchmark public synchronized void synchronizedLong() { locked++; }
 ```
 
-**예측해 보기.** `AtomicLong`을 스레드 2개가 올리면, 1개일 때보다 합친 처리량이 늘까 줄까? 2-1의 stride 1과 비교하면?
+**예측해 보기.** `AtomicLong`을 스레드 2개가 올리면, 1개일 때보다 합친 처리량이 늘까 줄까? 2-1 원자 연산 실험의 stride 1과 비교하면?
 
 ```bash
+# Counter.java · @Benchmark 셋(atomicLong · longAdder · synchronizedLong)
 ./gradlew -q fsLab -Pbench=Counter -Pargs='-t 2'
 ```
 
-비교 대상으로 하나를 더 넣었다. `LongAdder`는 JDK가 주는 카운터로, 경합이 생기면 **값을 여러 칸에 나눠 더한다**(3-1).
+비교 대상으로 하나를 더 넣었다. `LongAdder`는 JDK가 주는 카운터로, 경합이 생기면 **값을 여러 칸에 나눠 더한다**(어떻게 나누는지는 바로 아래 [3-1](#3-1-longadder는-칸을-나눈다)).
 
 ```java
+// Counter.java · longAdder()
 @Benchmark public void longAdder() { adder.increment(); }
 ```
+
+**실험 준비** — `atomic`(`AtomicLong`) · `adder`(`LongAdder`) · `locked`(일반 `long`, 메서드에 `synchronized`)는 모두 0에서 시작하고, 모든 스레드가 같은 `Counter` 객체 하나를 쓴다. 세 벤치마크는 차례로 하나씩 돈다. 스레드 1 · 2 · 4 · 8개로 따로 돌렸다. 출력은 벤치마크마다 한 줄(`Counter.atomicLong` · `Counter.longAdder` · `Counter.synchronizedLong`)이다.
 
 1µs당 증가 횟수, 모든 스레드 합.
 
@@ -262,17 +312,17 @@ stride 1이 덜 느는 것이 **거짓 공유**(false sharing)다. 데이터는 
 
 (실행 2번)
 
-- `AtomicLong`은 스레드 2개부터 **3분의 1**로 떨어지고, 더 늘려도 그대로다. 2-1의 stride 1과 같은 숫자대다. 같은 줄을 뺏고 뺏기는 일이 같아서다.
+- `AtomicLong`은 스레드 2개부터 **3분의 1**로 떨어지고, 더 늘려도 그대로다. 2-1 원자 연산 실험의 stride 1과 같은 숫자대다. 같은 줄을 뺏고 뺏기는 일이 같아서다.
 - `synchronized`는 스레드가 늘수록 계속 준다. 락을 넘겨주는 비용이 더해진다.
 - `LongAdder`는 혼자일 땐 `AtomicLong`보다 조금 느리지만(116 대 140 ~ 146), 스레드 수만큼 **늘어난다.** 8개에서 `AtomicLong`의 12배다.
 
-[기초 06의 1-1절](../basics/06-concurrency.md#1-1-스레드를-늘려도-안-빨라지는-이유)에서 "공유 `AtomicLong`은 스레드를 늘려도 안 빨라진다"를 봤다. 그 이유가 2-2의 줄 핑퐁이다.
+[기초 06의 1-1절](../basics/06-concurrency.md#1-1-스레드를-늘려도-안-빨라지는-이유)에서 "공유 `AtomicLong`은 스레드를 늘려도 안 빨라진다"를 봤다. 그 이유가 2-2에서 본 줄 핑퐁(한 줄이 코어 사이를 계속 오가는 것)이다.
 
-단, 이 실험은 스레드가 **쉬지 않고 올리기만** 한다. 경합이 100%인 최악의 경우다. 실제 코드는 올리는 사이에 일이 있다. 그때 이 차이가 얼마나 남는지는 5절에서 잰다.
+단, 이 실험은 스레드가 **쉬지 않고 올리기만** 한다. 경합이 100%인 최악의 경우다. 실제 코드는 올리는 사이에 일이 있다. 결론만 먼저 말하면, 사이에 0.2µs 남짓한 일만 있어도 이 차이는 사라진다. [5절 이 숫자는 언제 보이나](#5-이-숫자는-언제-보이나)에서 잰다.
 
 ### 3-1. `LongAdder`는 칸을 나눈다
 
-`LongAdder`는 값을 하나에 모으지 않는다. 경합이 생기면 **칸(Cell)을 여러 개 만들어**([JDK 21 `LongAdder` 문서](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/atomic/LongAdder.html)) 스레드마다 다른 칸에 더하고, 값을 읽을 때(`sum()`) 칸들을 모두 더한다. 2절의 stride 8과 같은 생각이다. 칸끼리 거짓 공유가 생기면 소용없으니, JDK는 칸 클래스에 4절의 `@Contended`를 붙여 두었다([JDK 21 `Striped64`](https://github.com/openjdk/jdk/blob/jdk-21-ga/src/java.base/share/classes/java/util/concurrent/atomic/Striped64.java#L59-L66), `javap`로 확인하는 명령은 runbook ⑤).
+`LongAdder`는 값을 하나에 모으지 않는다. 경합이 생기면 **칸(Cell)을 여러 개 만들어**([JDK 21 `LongAdder` 문서](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/atomic/LongAdder.html)) 스레드마다 다른 칸에 더하고, 값을 읽을 때(`sum()`) 칸들을 모두 더한다. 2절 거짓 공유 실험의 stride 8(칸을 줄마다 따로)과 같은 생각이다. 칸끼리 거짓 공유가 생기면 소용없으니, JDK는 칸 클래스에 `@Contended`(필드 앞뒤에 빈칸을 넣으라는 JVM용 표시, [4절](#4-한-객체의-필드-둘--contended))를 붙여 두었다([JDK 21 `Striped64`](https://github.com/openjdk/jdk/blob/jdk-21-ga/src/java.base/share/classes/java/util/concurrent/atomic/Striped64.java#L59-L66), `javap`로 확인하는 명령은 runbook ⑥ 3절 — 카운터 하나).
 
 대신 대가가 있다.
 
@@ -291,19 +341,23 @@ stride 1이 덜 느는 것이 **거짓 공유**(false sharing)다. 데이터는 
 거짓 공유는 배열에서만 생기지 않는다. 한 객체 안의 필드 둘을 스레드 둘이 나눠 쓰는 경우를 본다.
 
 ```java
+// Fields.java · Stats · 일부
 class Stats {
     volatile long hits;     // 스레드 A만 올린다
     volatile long misses;   // 스레드 B만 올린다
 }
 ```
 
-> 실험을 위해 **한 필드를 한 스레드만** 쓴다고 정했다. 실제 통계 객체처럼 여러 스레드가 같은 `hits`를 올리면, `volatile`의 `++`는 원자적이지 않아서 **값부터 샌다**([기초 06의 8절](../basics/06-concurrency.md)). 그때는 거짓 공유보다 먼저 필드마다 `LongAdder`를 쓴다.
+> 실험을 위해 **한 필드를 한 스레드만** 쓴다고 정했다. 실제 통계 객체처럼 여러 스레드가 같은 `hits`를 올리면, `volatile`의 `++`는 원자적이지 않아서 **값부터 샌다**([기초 06의 8절 가시성](../basics/06-concurrency.md)). 그때는 거짓 공유보다 먼저 필드마다 `LongAdder`를 쓴다.
 
 두 필드는 객체 안에서 바로 붙어 있다. **JOL**(Java Object Layout, [OpenJDK의 객체 배치 도구](https://openjdk.org/projects/code-tools/jol/))로 몇 바이트째(`OFF`)에 놓이는지 본다.
 
 ```bash
+# Layout.java · main()
 ./gradlew -q fsLab -Pmain=Layout
 ```
+
+`Layout`은 `Stats`와 `PaddedStats`(아래에서 본다)의 표를 차례로 찍는다. 맨 앞에 JOL 경고 두 줄(`Unable to get Instrumentation`, `Unable to attach Serviceability Agent`)이 나오는데, 필드 위치를 읽는 데는 상관없다(runbook ⑦ 4절 — 필드 위치 · 크기). 표에서 `OFF`는 객체 맨 앞에서 몇 바이트째인지, `SZ`는 몇 바이트를 차지하는지다. 아래는 첫째 표다.
 
 ```text
 Fields$Stats object internals:
@@ -316,11 +370,11 @@ OFF  SZ   TYPE DESCRIPTION               VALUE
 Instance size: 32 bytes
 ```
 
-`hits`는 16바이트째, `misses`는 24바이트째다. 객체 전체가 32바이트라 대개 한 캐시 라인에 들어간다. 2절의 stride 1과 같은 상황이다.
+`hits`는 16바이트째, `misses`는 24바이트째다. 객체 전체가 32바이트라 대개 한 캐시 라인에 들어간다. 2절 거짓 공유 실험의 stride 1(붙은 칸이 한 줄에)과 같은 상황이다.
 
-**예측해 보기.** 필드 쓰기가 `volatile`이다. 2절의 일반 `long`(손해 30% 안팎)과 2-1의 원자 연산(손해 5 ~ 12배) 중 어느 쪽에 가까울까? 2-2의 표를 다시 보고 고른다.
+**예측해 보기.** 필드 쓰기가 `volatile`이다. 2절의 일반 `long`(손해 30% 안팎)과 2-1의 원자 연산(손해 5 ~ 12배) 중 어느 쪽에 가까울까? 2-2의 일반 쓰기 · 원자 연산 표를 다시 보고 고른다.
 
-JDK에는 필드 앞뒤에 빈칸을 넣으라고 JVM에게 알려 주는 표시 `@Contended`가 있다([JEP 142](https://openjdk.org/jeps/142)). 두 필드에 붙인 `PaddedStats`의 배치는 이렇다.
+JDK에는 필드 앞뒤에 빈칸을 넣으라고 JVM에게 알려 주는 표시 `@Contended`가 있다([JEP 142](https://openjdk.org/jeps/142)). 두 필드에 붙인 `PaddedStats`의 배치는 이렇다(같은 실행이 찍는 둘째 표).
 
 ```text
 Fields$PaddedStats object internals:
@@ -339,6 +393,7 @@ Instance size: 288 bytes
 JOL 표는 288바이트라고 하지만, 실제로는 더 크다. JVM은 마지막 `@Contended` 필드 **뒤에도** 128바이트를 덧붙여 다음 객체와 떨어뜨린다([JDK 21 `fieldLayoutBuilder.cpp`](https://github.com/openjdk/jdk/blob/jdk-21-ga/src/hotspot/share/classfile/fieldLayoutBuilder.cpp#L640-L642)의 tail padding). 이 꼬리 빈칸은 JOL 표에 안 보여서, 10만 개를 만들고 늘어난 할당 바이트로 쟀다.
 
 ```bash
+# Size.java · main()
 ./gradlew -q fsLab -Pmain=Size
 ```
 
@@ -346,11 +401,14 @@ JOL 표는 288바이트라고 하지만, 실제로는 더 크다. JVM은 마지�
 라운드 1: Stats 32.0 바이트, PaddedStats 416.0 바이트
 ```
 
-(실행 2번, 라운드 3번 모두 같다)
+(실행 2번, 라운드 3번 모두 같다. 라운드마다 두 클래스를 10만 개씩 만들고, 이 스레드의 할당 바이트가 늘어난 만큼을 10만으로 나눠 한 줄씩 찍는다)
 
 객체 하나가 32바이트에서 **416바이트**로 13배 커졌다. 이제 둘을 스레드 둘로 돌린다.
 
+**실험 준비** — JMH의 `@Group`으로 스레드 둘을 한 묶음으로 돌린다. 한 스레드는 `hits`만, 다른 스레드는 `misses`만 올린다(`Stats`는 `hit()` · `miss()`, `PaddedStats`는 `hitPadded()` · `missPadded()`). 두 필드는 0에서 시작하고, 두 묶음 `adjacent`(`Stats`) · `contended`(`PaddedStats`)는 차례로 따로 돈다. `@Fork`에 `-XX:-RestrictContended`를 적어 두었다(일반 코드에서 `@Contended`가 무시되지 않게 하는 옵션, [4-1 붙였는데 효과가 없다](#4-1-붙였는데-효과가-없다)에서 본다). 출력에는 묶음 합(`Fields.adjacent`)과 스레드 하나씩(`Fields.adjacent:hit` · `:miss`) 줄이 같이 나온다. 아래 표는 합 줄이다(runbook ⑧ 4절 — 필드 둘).
+
 ```bash
+# Fields.java · adjacent · contended 묶음
 ./gradlew -q fsLab -Pbench=Fields
 ```
 
@@ -361,7 +419,7 @@ JOL 표는 288바이트라고 하지만, 실제로는 더 크다. JVM은 마지�
 
 (실행 2번)
 
-약 6배다. 2-1의 스레드 2개(47 대 292)와 거의 같은 숫자다. 2-2의 표대로 `volatile` 쓰기는 원자 연산처럼 쓰기 대기열을 비우고 기다리기 때문에, 일반 `long`이 아니라 원자 연산 쪽 숫자가 나왔다.
+약 6배다. 2-1 원자 연산 실험의 스레드 2개(47 대 292)와 거의 같은 숫자다. 2-2의 일반 쓰기 · 원자 연산 표대로 `volatile` 쓰기는 원자 연산처럼 쓰기 대기열을 비우고 기다리기 때문에, 일반 `long`이 아니라 원자 연산 쪽 숫자가 나왔다.
 
 ### 4-1. 붙였는데 효과가 없다
 
@@ -370,6 +428,7 @@ JOL 표는 288바이트라고 하지만, 실제로는 더 크다. JVM은 마지�
 옵션을 빼고 돌리면 어떻게 될까. JMH 명령줄에 JVM 옵션을 주면 코드에 적어 둔 옵션을 **대신하므로**, 기본값만 주면 옵션이 빠진다.
 
 ```bash
+# Fields.java · contended 묶음 — @Fork의 옵션을 명령줄로 대신
 ./gradlew -q fsLab -Pbench=Fields.contended \
   -Pargs='-jvmArgsAppend -XX:+RestrictContended'
 ```
@@ -381,9 +440,10 @@ Fields.contended            thrpt    5  47.263 ± 0.907  ops/us
 
 (실행 2번: 47.0 ~ 47.3)
 
-`@Contended`를 붙인 클래스인데 붙이지 않은 `Stats`(47.7)와 같다. 경고도 오류도 없다. 배치를 보면 이유가 보인다(`-Prestrict`는 옵션을 빼고 띄운다).
+`@Contended`를 붙인 클래스인데 붙이지 않은 `Stats`(47.7)와 같다. 경고도 오류도 없다. 배치를 보면 이유가 보인다(`-Prestrict`는 옵션을 빼고 띄운다. 아래는 `PaddedStats` 표의 필드 두 줄과 크기 줄이다).
 
 ```bash
+# Layout.java · main() — -XX:-RestrictContended 없이 띄운다
 ./gradlew -q fsLab -Pmain=Layout -Prestrict
 ```
 
@@ -401,9 +461,12 @@ Instance size: 32 bytes
 
 지금까지는 스레드가 카운터를 **쉬지 않고** 올렸다. 실제 코드는 요청 하나를 처리하고, 행 하나를 읽고, 그다음에 카운터를 올린다. 그 "사이의 일"을 넣고 다시 잰다(`CounterWork`). 사이의 일은 JMH가 주는 계산만 하는 빈 일([`Blackhole.consumeCPU`](https://github.com/openjdk/jmh/blob/1.37/jmh-core/src/main/java/org/openjdk/jmh/infra/Blackhole.java#L531-L545))이고, 크기를 0 · 100 · 1000으로 바꾼다.
 
-**예측해 보기.** 사이의 일이 100(스레드 1개로 한 번에 약 0.19µs)일 때, 스레드 4개에서 `AtomicLong`과 `LongAdder`의 차이는 3절의 8 ~ 10배(47 ~ 57 대 457)에 비해 어떻게 될까?
+**실험 준비** — 세 벤치마크가 모두 먼저 `Blackhole.consumeCPU(work)`를 부른다. `workOnly`는 그것만 하고, `atomicLong` · `longAdder`는 그다음 카운터를 올린다. 카운터는 3절처럼 모든 스레드가 함께 쓰는 하나이고 0에서 시작한다. `work`가 0이면 3절 `Counter`와 같다. 출력에는 `(work)` 열이 붙어 벤치마크 셋 × `work` 셋, 아홉 줄이 나온다(runbook ⑨ 5절 — 사이에 일을 끼우면).
+
+**예측해 보기.** 사이의 일이 100(스레드 1개로 한 번에 약 0.19µs)일 때, 스레드 4개에서 `AtomicLong`과 `LongAdder`의 차이는 3절 카운터 실험의 8 ~ 10배(47 ~ 57 대 457)에 비해 어떻게 될까?
 
 ```bash
+# CounterWork.java · workOnly() · atomicLong() · longAdder()
 ./gradlew -q fsLab -Pbench=CounterWork -Pargs='-t 4'
 ```
 
@@ -428,7 +491,7 @@ Instance size: 32 bytes
 그래서 순서는 이렇다.
 
 0. **먼저 [배치가 느릴 때](../profiling/concept.md)의 순서로 본다.** 스레드를 늘렸는데 안 빨라지는 원인은 대부분 DB · I/O · 커넥션 풀 크기 · 락 · GC다. CPU를 쓰고 있고, 프로파일러에서 카운터나 공유 객체 줄이 뜨거울 때만 1단계로 간다.
-1. 여러 스레드가 **같이 쓰는 값**이 있는지 본다. 같은 값이면 진짜 공유(3절), 다른 값인데 가까이 있으면 거짓 공유(2 · 4절)다.
+1. 여러 스레드가 **같이 쓰는 값**이 있는지 본다. 같은 값이면 진짜 공유(3절 카운터), 다른 값인데 가까이 있으면 거짓 공유(2절 배열 칸 · 4절 객체 필드)다.
 2. 고칠 때는 **나눠서 쓰고 나중에 합친다.** 스레드마다 지역 변수에 모았다가 끝에 한 번 더하기, `LongAdder`, 스트림의 `count()` · `reduce` · `collect`.
 3. 패딩(`@Contended`, 빈 필드)은 마지막이다. 메모리를 13배까지 늘리고, 옵션 없이는 조용히 무시된다.
 4. 고친 뒤에는 **실제 작업**(배치 전체 시간, 처리량)으로 전후를 잰다. JMH는 고친 조각 하나만 따로 볼 때 쓴다. JMH에서 10배가 나와도 앱에서는 0%일 수 있다(위 표).
@@ -437,13 +500,13 @@ Instance size: 32 bytes
 
 ## 6. 할 수 있다 · PR에서 물어볼 것
 
-이 노트를 끝내면 손으로 할 수 있는 것. 명령과 출력은 [runbook.md](runbook.md)에 있다. 3번은 runbook 맨 끝(⑪)에 답이 있으니, 예측을 적은 뒤에 연다.
+이 노트를 끝내면 손으로 할 수 있는 것. 명령과 출력은 [runbook.md](runbook.md)에 있다. 3번은 runbook 맨 끝(⑪ 할 수 있다 — stride 4의 답)에 답이 있으니, 예측을 적은 뒤에 연다.
 
-- [ ] `./gradlew -q fsLab -Pmain=Naive`를 돌려 "결과를 버리면"이 몇 라운드부터 0.00ns가 되는지 보고, **노트를 닫고** 왜 그런지 한 문장으로 말한다(1).
-- [ ] `Sqrt.java`의 `constant()`(상수를 넣은 벤치마크)가 `dropped`와 `returned` 중 어느 쪽 숫자일지 **먼저** 예측하고, `-Pbench=Sqrt`로 맞춰 본다(1).
-- [ ] `-Pbench=PadAtomic -Pargs='-t 4 -p stride=4'`(칸 사이 32바이트)를 돌리기 **전에** 결과가 stride 1과 8 중 어느 쪽에 가까울지 예측하고, 맞춰 본다(2).
-- [ ] `-Pbench=Counter`의 `-t 1`과 `-t 4` 결과를 보고, "요청 수 지표"와 "요청마다 새 값을 받아 쓰는 일"에 각각 `LongAdder` · `AtomicLong` 중 무엇을 쓸지 이유와 함께 고른다(3).
-- [ ] `-Pmain=Layout`과 `-Pmain=Layout -Prestrict`의 `OFF` 열을 비교해, `@Contended`가 무시될 때 두 필드가 어디에 놓이는지, 그래서 `Fields.contended`가 왜 47 근처인지 설명한다(4).
+- [ ] `./gradlew -q fsLab -Pmain=Naive`를 돌려 "결과를 버리면"이 몇 라운드부터 0.00ns가 되는지 보고, **노트를 닫고** 왜 그런지 한 문장으로 말한다(1절).
+- [ ] `Sqrt.java`의 `constant()`(상수를 넣은 벤치마크)가 `dropped`와 `returned` 중 어느 쪽 숫자일지 **먼저** 예측하고, `-Pbench=Sqrt`로 맞춰 본다(1절).
+- [ ] `-Pbench=PadAtomic -Pargs='-t 4 -p stride=4'`(칸 사이 32바이트)를 돌리기 **전에** 결과가 stride 1과 8 중 어느 쪽에 가까울지 예측하고, 맞춰 본다(2-1절 원자 연산).
+- [ ] `-Pbench=Counter`의 `-t 1`과 `-t 4` 결과를 보고, "요청 수 지표"와 "요청마다 새 값을 받아 쓰는 일"에 각각 `LongAdder` · `AtomicLong` 중 무엇을 쓸지 이유와 함께 고른다(3절 카운터).
+- [ ] `-Pmain=Layout`과 `-Pmain=Layout -Prestrict`의 `OFF` 열을 비교해, `@Contended`가 무시될 때 두 필드가 어디에 놓이는지, 그래서 `Fields.contended`가 왜 47 근처인지 설명한다(4-1절 `@Contended` 무시).
 
 PR에서 이런 코드를 보면 물어볼 것.
 
@@ -452,7 +515,7 @@ PR에서 이런 코드를 보면 물어볼 것.
 | `parallelStream().forEach(...)` 안에서 공유 카운터 · 맵 · 리스트에 쌓음 | `count()` · `collect(groupingBy(…, counting()))` · `reduce`로 스레드마다 모았다 합치면? 맵이면 `computeIfAbsent(k, x -> new LongAdder()).increment()` |
 | 여러 스레드가 `long[] stats`의 `stats[threadId]++`                      | 칸이 붙어 있다. 스레드마다 지역 변수에 모았다가 끝에 합치면?                                                                                          |
 | 여러 스레드가 같은 `volatile long` 필드에 `++`                          | 값이 샌다(원자적이지 않다). 필드마다 `LongAdder`로. 거짓 공유는 그다음 문제                                                                           |
-| 직접 만든 `AtomicLong` 요청 카운터                                      | 지표라면 Micrometer `Counter`로. **성능 때문에 바꿀 필요는 없다**(5절). 초당 수백만 번 도는 반복문 안일 때만 따진다                                   |
+| 직접 만든 `AtomicLong` 요청 카운터                                      | 지표라면 Micrometer `Counter`로. **성능 때문에 바꿀 필요는 없다**(5절 사이에 일이 있을 때). 초당 수백만 번 도는 반복문 안일 때만 따진다               |
 | `adder.increment(); long no = adder.sum();`으로 "내 번호"를 얻음        | `sum()`은 그 순간의 정확한 값이 아니다. 번호가 필요하면 `AtomicLong.incrementAndGet()`                                                                |
 | `@Contended`를 붙였다                                                   | `-XX:-RestrictContended`가 켜져 있나? 실제 작업의 전후 숫자는?                                                                                        |
 | `System.nanoTime()` 반복문으로 "이게 2배 빠르다"                        | 결과를 쓰나? 예열했나? 한 번만 쟀나? JMH로 다시 재 보면?                                                                                              |
