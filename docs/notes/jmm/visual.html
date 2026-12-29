@@ -296,11 +296,11 @@ x++;
 <pre>Config cache;
 
 Config get() {
-  if (cache == null) // ①
-    cache = new Config(); // ②
+  if (cache == null) // 확인
+    cache = new Config(); // 행동
   return cache;
 }</pre>
-<p>①에서 확인하고 ②에서 행동해요. 만든 스레드가 자기 필드에 표시만 하게 해서(<code>PlainFlag</code>) 두 스레드로 돌렸어요. 두 요청이 동시에 처음 <code>get()</code>을 부르면, 두 번 만드는 일은 얼마나 자주 있을까요? <code>++</code>의 1.2%와 견줘 봐요.</p>
+<p><code>if</code> 줄에서 확인하고 그 아래 줄에서 행동해요. 만든 스레드가 자기 필드에 표시만 하게 해서(<code>PlainFlag</code>) 두 스레드로 돌렸어요. 두 요청이 동시에 처음 <code>get()</code>을 부르면, 두 번 만드는 일은 얼마나 자주 있을까요? <code>++</code>의 1.2%와 견줘 봐요.</p>
 <p><button class="primary" id="lazyShow">두 번 돌려 보기</button></p>
 <figure>
   <div id="lazyBars"></div>
