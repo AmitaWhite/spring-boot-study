@@ -7,7 +7,7 @@
 주문 100개를 주문상품과 함께 읽는다. select는 몇 번 나갈까? `fetchType="lazy"`로 바꾸면 언제 나갈까?
 트랜잭션 안에서 같은 select를 두 번 하는 사이에 다른 커넥션이 그 행을 바꾸고 커밋한다. 두 번째 select는 무엇을 볼까?
 
-모두 MyBatis가 **SQL을 어떻게 만들고, 언제 · 몇 번 보내는지**의 문제다. 매퍼 XML만 봐서는 답이 안 나온다. 이 노트는 MySQL 서버 쪽에서 센다. 서버가 받은 문장을 그대로 남기는 general log와, 서버가 실행한 문장 수를 세는 상태 변수(`Com_select` · `Com_insert` · `Questions`)를 쓴다.
+모두 MyBatis가 **SQL을 어떻게 만들고, 언제 · 몇 번 보내는지**의 문제다. 매퍼 XML만 봐서는 답이 안 나온다. 이 노트는 MySQL 서버 쪽에서 센다. 서버가 받은 문장을 그대로 남기는 [general log](https://dev.mysql.com/doc/refman/8.0/en/query-log.html)와, 서버가 실행한 문장 수를 세는 상태 변수(`Com_select` · `Com_insert` · `Questions`, [MySQL 8.0 상태 변수 문서](https://dev.mysql.com/doc/refman/8.0/en/server-status-variables.html#statvar_Com_xxx))를 쓴다.
 
 실무와의 거리: 네 장면 모두 MyBatis 코드 리뷰에서 바로 만난다. 가져갈 것은 넷이다. `${}`를 보면 무엇을 물을지(2절). 대량 insert의 방식과 드라이버 설정이 서버 문장 수를 어떻게 바꾸는지(3절). N+1을 select 수로 확인하는 법(4절). 트랜잭션 안에서 옛 값이 보일 때 원인을 가르는 법(5절).
 
@@ -55,7 +55,7 @@
 MyBatis 매퍼에서 값을 넣는 방법은 둘이다.
 
 - **`#{}`**(자리표시자, PreparedStatement 파라미터): MyBatis가 SQL의 그 자리를 `?`로 바꾸고, 값은 JDBC `setString` 같은 메서드로 따로 넘긴다.
-- **`${}`**(문자열 치환): MyBatis가 값을 SQL 문자열에 **그대로 이어 붙인다.** 따옴표도 이스케이프도 없다.
+- **`${}`**(문자열 치환): MyBatis가 값을 SQL 문자열에 **그대로 이어 붙인다.** 따옴표도 이스케이프도 없다([MyBatis 문서 String Substitution](https://mybatis.org/mybatis-3/sqlmap-xml.html#String_Substitution)).
 
 같은 검색을 두 방식으로 쓴 매퍼다(`MemberMapper.xml`, 줄였다).
 
@@ -109,7 +109,7 @@ Docker(이 맥은 OrbStack)를 켜 둔다. 첫 실행은 MySQL 컨테이너를 �
 - `${}`는 입력이 SQL의 일부가 되어 `name = '' OR '1'='1'`이 됐다. 조건이 항상 참이라 **전체 5행**이 왔다. 이것이 SQL 인젝션이다.
 - `#{}`는 입력 전체가 문자열 값 하나로 남았다. 작은따옴표가 `''`로 바뀌어(이스케이프) 이름이 `' OR '1'='1`인 회원을 찾았고, 그런 회원은 없어서 0행이다.
 
-**서버는 `?`를 받지 않았다.** 받은 것은 값이 이미 들어간 완성된 SQL이다(`Query`). MySQL 드라이버(Connector/J)는 기본 설정에서 `?`에 값을 **드라이버 안에서** 이스케이프해 끼워 넣고 문장 하나로 보낸다. 이것을 클라이언트 쪽 준비문(client-side prepared statement)이라 한다. 준비문은 `PreparedStatement`를 말한다. 안전한 이유는 "서버가 값을 따로 받아서"가 아니라 "드라이버가 값을 문자열 리터럴 하나로 감싸서"다. 서버의 준비문 카운터(`Com_stmt_prepare`)도 이 검색에서 0이었다(검토자 실험, [review.md](review.md)).
+**서버는 `?`를 받지 않았다.** 받은 것은 값이 이미 들어간 완성된 SQL이다(`Query`). MySQL 드라이버(Connector/J)는 기본 설정에서 `?`에 값을 **드라이버 안에서** 이스케이프해 끼워 넣고 문장 하나로 보낸다. 이것을 클라이언트 쪽 준비문(client-side prepared statement)이라 한다([Connector/J 문서 `useServerPrepStmts`](https://dev.mysql.com/doc/connector-j/en/connector-j-connp-props-prepared-statements.html), 기본값 false). 준비문은 `PreparedStatement`를 말한다. 안전한 이유는 "서버가 값을 따로 받아서"가 아니라 "드라이버가 값을 문자열 리터럴 하나로 감싸서"다. 서버의 준비문 카운터(`Com_stmt_prepare`)도 이 검색에서 0이었다(검토자 실험, [review.md](review.md)).
 
 [기초 05 8-1절](../basics/05-database.md#8-1-jdbc--맨-아래-표준)의 "값을 '값으로만' 보낸다"는 값이 **SQL 문법으로 해석되지 않는다**는 뜻이다. 서버가 `?`를 받는다는 뜻은 아니다. MyBatis 로그의 `Preparing: … ?`도 같은 오해를 부른다. 출력의 (8)은 매퍼 로그를 켜고 같은 검색을 했다.
 
@@ -174,7 +174,7 @@ WHERE name LIKE CONCAT('%', #{q}, '%')
 ```
 
 - `#{}`는 **오류 없이** 정렬만 안 됐다. 서버가 받은 것은 `ORDER BY 'age'`다. 열 이름이 아니라 **문자열 상수** `'age'`로 정렬했다. 모든 행의 정렬 값이 같으니 순서가 그대로다. 예외가 없어서 테스트 데이터가 우연히 정렬돼 있으면 놓친다.
-- `#{}`는 **값** 자리에만 쓸 수 있다. 열 이름 · 정렬 방향 · 테이블 이름은 값이 아니라 **SQL 조각**이다. 그래서 이 자리는 `${}`밖에 없다.
+- `#{}`는 **값** 자리에만 쓸 수 있다. 열 이름 · 정렬 방향 · 테이블 이름은 값이 아니라 **SQL 조각**이다. 그래서 이 자리는 `${}`밖에 없다([MyBatis 문서 String Substitution](https://mybatis.org/mybatis-3/sqlmap-xml.html#String_Substitution)).
 - `${}`에 `SLEEP(0.2)`를 넣으니 행마다 0.2초씩, 5행이라 세 번 모두 **1.01 ~ 1.02초**가 걸렸다. 정렬 칸에 넣은 함수가 서버에서 실행됐다는 뜻이다. `;`로 문장을 하나 더 붙이지 못해도 이 자리로 서버에서 식을 돌릴 수 있다. 정렬 순서가 바뀌는지를 보고 다른 테이블의 값을 알아내는 데도 이 자리가 쓰인다(재지 않았다).
 
 </details>
@@ -234,7 +234,7 @@ IN (#{csv}), csv = "1,2,3"
       version for the right syntax to use near 'ORDER BY id' at line 3
 ```
 
-- `IN (#{csv})`는 **오류 없이 1행**이다. 서버는 `IN ('1,2,3')`, 곧 문자열 값 하나를 받았다. MySQL은 숫자 열 `id`와 비교하려고 이 문자열을 숫자로 바꾸면서 앞의 `1`만 읽었다. 같은 SQL을 MySQL 클라이언트에서 치고 `SHOW WARNINGS`를 보면 `1292 Truncated incorrect DOUBLE value: '1,2,3'`이 있다(runbook ①). 2-2의 `ORDER BY 'age'`와 같은 모양의 함정이다. 오류 없이 **틀린 결과**를 준다.
+- `IN (#{csv})`는 **오류 없이 1행**이다. 서버는 `IN ('1,2,3')`, 곧 문자열 값 하나를 받았다. MySQL은 숫자 열 `id`와 비교하려고 이 문자열을 숫자로 바꾸면서([MySQL 8.0 형 변환](https://dev.mysql.com/doc/refman/8.0/en/type-conversion.html)) 앞의 `1`만 읽었다. 같은 SQL을 MySQL 클라이언트에서 치고 `SHOW WARNINGS`를 보면 `1292 Truncated incorrect DOUBLE value: '1,2,3'`이 있다(runbook ①). 2-2의 `ORDER BY 'age'`와 같은 모양의 함정이다. 오류 없이 **틀린 결과**를 준다.
 - 목록은 `<foreach>`로 펼친다. 값마다 `?`가 하나씩 생긴다.
 - **빈 목록이면 문법 오류다.** `IN` 뒤가 비어 `IN ORDER BY id`가 된다. 같은 이유로 빈 목록을 `<foreach>` INSERT(3절 (b))에 넘기면 `VALUES` 뒤가 빈다(검토자 실험). 매퍼를 부르기 전에 서비스에서 빈 목록을 거른다.
 
@@ -274,16 +274,16 @@ public void batch(List<Item> items) {         // (c) BATCH 실행기
 spring.datasource.url=jdbc:mysql://…/db?rewriteBatchedStatements=true
 ```
 
-`ExecutorType.BATCH` 매퍼를 SIMPLE 매퍼와 같은 트랜잭션 안에서 섞어 부르면 `Cannot change the ExecutorType when there is an existing transaction` 예외가 난다(mybatis-spring `SqlSessionUtils` 소스). 앱 전체를 BATCH로 바꾸는 설정 `mybatis.executor-type=batch`도 있다. 이것은 모든 매퍼의 반환값과 보내는 시점을 바꾼다(3-4).
+`ExecutorType.BATCH` 매퍼를 SIMPLE 매퍼와 같은 트랜잭션 안에서 섞어 부르면 `Cannot change the ExecutorType when there is an existing transaction` 예외가 난다([mybatis-spring 3.0.5 `SqlSessionUtils` 소스](https://github.com/mybatis/spring/blob/mybatis-spring-3.0.5/src/main/java/org/mybatis/spring/SqlSessionUtils.java#L165)). 앱 전체를 BATCH로 바꾸는 설정 `mybatis.executor-type=batch`도 있다([mybatis-spring-boot 3.0.5 문서 원본](https://github.com/mybatis/spring-boot-starter/blob/mybatis-spring-boot-3.0.5/mybatis-spring-boot-autoconfigure/src/site/markdown/index.md)). 이것은 모든 매퍼의 반환값과 보내는 시점을 바꾼다(3-4).
 
-| 방식                | 하는 일                                                                                                                                              |
-| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| (a) 반복문          | 매퍼 `insert`를 1만 번. MyBatis 기본 실행기(`SIMPLE`)는 부를 때마다 SQL을 바로 보낸다                                                                |
-| (b) foreach         | `<foreach>`로 `VALUES (...), (...), ...` 한 문장. (b')는 1,000행씩 10문장                                                                            |
-| (c) BATCH           | `ExecutorType.BATCH`(BATCH 실행기)로 만든 `SqlSessionTemplate`의 매퍼. SQL을 모았다가 flush 때 한꺼번에 보낸다(3-4). 트랜잭션 밖이면 호출마다 보낸다 |
-| (d) BATCH + rewrite | (c)와 같은 코드. 접속 문자열에 `rewriteBatchedStatements=true`만 더한다                                                                              |
+| 방식                | 하는 일                                                                                                                                                                        |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| (a) 반복문          | 매퍼 `insert`를 1만 번. MyBatis 기본 실행기(`SIMPLE`, [설정 `defaultExecutorType`](https://mybatis.org/mybatis-3/configuration.html#settings))는 부를 때마다 SQL을 바로 보낸다 |
+| (b) foreach         | `<foreach>`로 `VALUES (...), (...), ...` 한 문장. (b')는 1,000행씩 10문장                                                                                                      |
+| (c) BATCH           | `ExecutorType.BATCH`(BATCH 실행기)로 만든 `SqlSessionTemplate`의 매퍼. SQL을 모았다가 flush 때 한꺼번에 보낸다(3-4). 트랜잭션 밖이면 호출마다 보낸다                           |
+| (d) BATCH + rewrite | (c)와 같은 코드. 접속 문자열에 `rewriteBatchedStatements=true`만 더한다                                                                                                        |
 
-세 매퍼 모두 `useGeneratedKeys="true" keyProperty="id"`다. DB가 정한 id를 객체에 다시 채워 달라는 설정이다.
+세 매퍼 모두 `useGeneratedKeys="true" keyProperty="id"`다. DB가 정한 id를 객체에 다시 채워 달라는 설정이다([MyBatis 문서 insert](https://mybatis.org/mybatis-3/sqlmap-xml.html#insert.2C_update_and_delete)).
 
 > **예측.** 세 가지를 적는다. ① (a)에서 서버가 받는 문장은 1만 개쯤일까, 2만 개쯤일까? ② (c) BATCH에서 서버가 실행하는 INSERT 문은 몇 개일까? ③ 가장 빠른 방식과 (a)는 몇 배 차이일까(2배 · 10배 · 50배 넘게)?
 
@@ -346,11 +346,11 @@ spring.datasource.url=jdbc:mysql://…/db?rewriteBatchedStatements=true
 1026 Query | SET autocommit=1
 ```
 
-INSERT마다 앞에 `SELECT @@session.transaction_read_only`가 하나씩 있다. 드라이버가 "이 세션이 읽기 전용인가"를 서버에 묻는 문장이다. 그래서 왕복이 행마다 **두 번**이다.
+INSERT마다 앞에 `SELECT @@session.transaction_read_only`가 하나씩 있다. 드라이버가 "이 세션이 읽기 전용인가"를 서버에 묻는 문장이다([Connector/J 9.7.0 `ConnectionImpl.isReadOnly`](https://github.com/mysql/mysql-connector-j/blob/9.7.0/src/main/user-impl/java/com/mysql/cj/jdbc/ConnectionImpl.java#L1397) 소스). 그래서 왕복이 행마다 **두 번**이다.
 
-[쓰기 경로 노트 6-3절](../write-path/concept.md#6-3-배치마다-끼는-select-하나)은 이 질문이 `executeBatch()` 앞에만 붙고 한 문장짜리 `executeUpdate()`에는 붙지 않았다고 적었다. MyBatis의 SIMPLE 실행기는 `executeUpdate()`가 아니라 `PreparedStatement.execute()`를 부른다(`PreparedStatementHandler.update`를 `javap`로 확인했다). 그 `execute()`에는 매번 붙었다.
+[쓰기 경로 노트 6-3절](../write-path/concept.md#6-3-배치마다-끼는-select-하나)은 이 질문이 `executeBatch()` 앞에만 붙고 한 문장짜리 `executeUpdate()`에는 붙지 않았다고 적었다. MyBatis의 SIMPLE 실행기는 `executeUpdate()`가 아니라 `PreparedStatement.execute()`를 부른다([`PreparedStatementHandler.update`](https://github.com/mybatis/mybatis-3/blob/mybatis-3.5.19/src/main/java/org/apache/ibatis/executor/statement/PreparedStatementHandler.java#L48)를 `javap`로 확인했다). 그 `execute()`에는 매번 붙었다.
 
-갈리는 이유는 드라이버 소스(Connector/J 9.7.0 `ClientPreparedStatement`)에 있다. 세 메서드가 읽기 전용을 확인하는 방법이 다르다.
+갈리는 이유는 드라이버 소스([Connector/J 9.7.0 `ClientPreparedStatement`](https://github.com/mysql/mysql-connector-j/blob/9.7.0/src/main/user-impl/java/com/mysql/cj/jdbc/ClientPreparedStatement.java#L301))에 있다. 세 메서드가 읽기 전용을 확인하는 방법이 다르다.
 
 | 메서드            | 읽기 전용 확인                                                                  |
 | ----------------- | ------------------------------------------------------------------------------- |
@@ -360,7 +360,7 @@ INSERT마다 앞에 `SELECT @@session.transaction_read_only`가 하나씩 있다
 
 SELECT는 읽기만 하는 문장이라 `execute()`로 보내도 묻지 않는다. 그래서 4절의 select 수에는 이 확인이 끼지 않는다.
 
-드라이버 설정 `useLocalSessionState=true`면 드라이버가 기억한 값을 쓰고 묻지 않는다. 같은 반복문을 이 설정으로 돌렸다(예열 1회 뒤 3회).
+드라이버 설정 `useLocalSessionState=true`([Connector/J 문서](https://dev.mysql.com/doc/connector-j/en/connector-j-connp-props-performance-extensions.html))면 드라이버가 기억한 값을 쓰고 묻지 않는다. 같은 반복문을 이 설정으로 돌렸다(예열 1회 뒤 3회).
 
 ```text
 (e) 반복문+localState   1    3669   10000  10003  1/10000, 0, 연속
@@ -376,13 +376,13 @@ SELECT는 읽기만 하는 문장이라 `execute()`로 보내도 묻지 않는�
 
 MyBatis는 `addBatch()`로 모아서 `executeBatch()` 한 번을 불렀다. 하지만 Connector/J는 기본 설정에서 배치를 받아도 **안에서 한 문장씩** 서버에 보낸다. [JPA 노트 8-4절](../jpa/concept.md#8-4-rewritebatchedstatements--드라이버가-문장을-합친다)이 JPA에서 본 것과 같다.
 
-`rewriteBatchedStatements=true`를 켜면 드라이버가 모인 INSERT를 `VALUES (...), (...), ...` 여러 행 한 문장으로 **다시 쓴다.** (d)의 INSERT 1, 시간 0.09 ~ 0.12초가 그것이다. 이 실험에서는 1만 행이 문장 **하나**로 합쳐졌다. 한 문장의 크기는 서버의 `max_allowed_packet`(기본 64MB) 안에서 드라이버가 정한다(3-3). 이 설정은 접속 문자열에 걸리므로 같은 접속을 쓰는 **모든** 배치에 적용된다. 켜기 전에 볼 것은 3-4 끝에 있다.
+`rewriteBatchedStatements=true`를 켜면 드라이버가 모인 INSERT를 `VALUES (...), (...), ...` 여러 행 한 문장으로 **다시 쓴다**([Connector/J 문서 `rewriteBatchedStatements`](https://dev.mysql.com/doc/connector-j/en/connector-j-connp-props-performance-extensions.html)). (d)의 INSERT 1, 시간 0.09 ~ 0.12초가 그것이다. 이 실험에서는 1만 행이 문장 **하나**로 합쳐졌다. 한 문장의 크기는 서버의 `max_allowed_packet`([MySQL 8.0 기본 64MB](https://dev.mysql.com/doc/refman/8.0/en/packet-too-large.html)) 안에서 드라이버가 정한다(3-3). 이 설정은 접속 문자열에 걸리므로 같은 접속을 쓰는 **모든** 배치에 적용된다. 켜기 전에 볼 것은 3-4 끝에 있다.
 
 같은 설정이 반복문 (a)에는 아무 효과가 없었다(6.8 ~ 8.5초, 문장 20,003, runbook ②). 다시 쓸 배치가 없기 때문이다. **BATCH 실행기와 rewrite는 둘이 함께일 때** 효과가 난다.
 
 ### 3-3. foreach 한 문장의 한도
 
-(b)는 1만 행 × 열 4개라 자리표시자가 4만 개다. MySQL의 준비문에는 자리표시자 **65,535개** 한도가 있고, 한 문장은 `max_allowed_packet`보다 클 수 없다.
+(b)는 1만 행 × 열 4개라 자리표시자가 4만 개다. MySQL의 준비문에는 자리표시자 **65,535개** 한도가 있고([MySQL 8.0.46 `sql_prepare.cc`](https://github.com/mysql/mysql-server/blob/mysql-8.0.46/sql/sql_prepare.cc#L1493)), 한 문장은 `max_allowed_packet`보다 클 수 없다.
 
 > **예측.** 2만 행(자리표시자 8만 개)을 foreach 한 문장으로 넣으면 실패할까? `useServerPrepStmts=true`(서버 쪽 준비문)라면? `max_allowed_packet`을 256KB로 줄이면 1만 행은 어떻게 될까?
 
@@ -406,7 +406,7 @@ MyBatis는 `addBatch()`로 모아서 `executeBatch()` 한 번을 불렀다. 하�
 | 256KB, BATCH + rewrite                | 10,000 | -          | 성공 (INSERT **2**)           |
 
 - **기본 설정에서는 65,535개 한도에 안 걸렸다.** 2절에서 본 대로 드라이버가 값을 끼워 넣은 SQL 문자열 하나를 보내기 때문이다. 서버 입장에서 자리표시자가 없다.
-- **서버 쪽 준비문인데도 성공했다.** general log를 보니 1만 행은 `Prepare` · `Execute`로 갔지만, 2만 행은 `Prepare` 없이 `Query` 하나로 갔다(runbook ③ 아래). 서버가 준비를 거절하자 드라이버가 **조용히 클라이언트 쪽으로 바꿨다.** 이것을 막는 `emulateUnsupportedPstmts=false`를 주자 그제야 `Prepared statement contains too many placeholders`로 실패했다. 서버는 준비 요청을 받고 거절했다. 서버의 `Com_stmt_prepare`는 1 올랐고, 실패의 오류 번호는 서버 오류 1390이었다(검토자 실험).
+- **서버 쪽 준비문인데도 성공했다.** general log를 보니 1만 행은 `Prepare` · `Execute`로 갔지만, 2만 행은 `Prepare` 없이 `Query` 하나로 갔다(runbook ③ 아래). 서버가 준비를 거절하자 드라이버가 **조용히 클라이언트 쪽으로 바꿨다.** 이것을 막는 `emulateUnsupportedPstmts=false`([Connector/J 문서](https://dev.mysql.com/doc/connector-j/en/connector-j-connp-props-prepared-statements.html))를 주자 그제야 `Prepared statement contains too many placeholders`로 실패했다. 서버는 준비 요청을 받고 거절했다. 서버의 `Com_stmt_prepare`는 1 올랐고, 실패의 오류 번호는 서버 오류 1390이었다(검토자 실험).
 - **패킷 한도는 기본 설정에서도 걸린다.** 256KB로 줄이자 1만 행 한 문장(428,949바이트)은 드라이버가 보내기 전에 `Packet for query is too large`로 거절했다. 테이블에는 0행이 남았다. 1,000행씩 나누면 됐다.
 - BATCH + rewrite는 패킷 한도에 맞춰 **드라이버가 알아서** 두 문장으로 나눴다. foreach는 크기를 직접 나눠야 하고, rewrite는 드라이버가 나눈다. 드라이버가 나누는 기준은 패킷 크기다. 자리표시자 수로는 나누지 않는다. 서버 쪽 준비문 + rewrite로 2만 행을 넣었을 때도 위 foreach처럼 몰래 클라이언트 쪽으로 바뀌어 성공했다(검토자 실험).
 
@@ -418,7 +418,7 @@ MyBatis는 `addBatch()`로 모아서 `executeBatch()` 한 번을 불렀다. 하�
 
 3절 표의 "키" 열이 모두 `1/10000, 0, 연속`이었다. 반복문 · foreach · BATCH · BATCH + rewrite 모두, 넣은 뒤 1만 개 객체의 id가 1 ~ 10000으로 순서대로 채워졌다.
 
-이 id는 서버가 행마다 알려 준 값이 아니다. 드라이버가 첫 id(`LAST_INSERT_ID()`)에서 시작해 **영향받은 행 수만큼** 더해 **계산**한다(Connector/J `StatementImpl.getGeneratedKeysInternal` 소스). 그래서 여러 행을 한 문장으로 보낸 (b) · (d)의 "연속"은 구조상 늘 참이다. 이 열은 "id가 채워졌다"까지만 보여 주고, "DB의 id와 같다"는 보여 주지 않는다. 평범한 INSERT는 8스레드가 동시에 8만 행을 넣어도 드라이버 키와 DB id가 모두 맞았다(검토자 실험).
+이 id는 서버가 행마다 알려 준 값이 아니다. 드라이버가 첫 id([`LAST_INSERT_ID()`](https://dev.mysql.com/doc/refman/8.0/en/information-functions.html#function_last-insert-id))에서 시작해 **영향받은 행 수만큼** 더해 **계산**한다([Connector/J 9.7.0 `StatementImpl.getGeneratedKeysInternal`](https://github.com/mysql/mysql-connector-j/blob/9.7.0/src/main/user-impl/java/com/mysql/cj/jdbc/StatementImpl.java#L1572) 소스). 그래서 여러 행을 한 문장으로 보낸 (b) · (d)의 "연속"은 구조상 늘 참이다. 이 열은 "id가 채워졌다"까지만 보여 주고, "DB의 id와 같다"는 보여 주지 않는다. 평범한 INSERT는 8스레드가 동시에 8만 행을 넣어도 드라이버 키와 DB id가 모두 맞았다(검토자 실험).
 
 영향받은 행 수가 넣은 행 수와 다르면 계산이 틀린다. 아래는 이미 있는 `b`와 함께 `a, b, c` 3행을 넣은 결과다(검토자 · 팀장 실험, 1회).
 
@@ -430,7 +430,7 @@ MyBatis는 `addBatch()`로 모아서 `executeBatch()` 한 번을 불렀다. 하�
 
 두 번째 줄은 flush 때 예외로 터진다. 이미 돌고 있던 upsert BATCH가, 접속 문자열에 rewrite를 더한 날부터 실패할 수 있다는 뜻이다.
 
-**BATCH의 id는 flush 때 채워진다.** BATCH 실행기는 SQL을 모았다가 flush 때 보낸다. flush는 커밋 직전, 같은 세션에서 select를 하기 직전, `flushStatements()`를 부를 때다(`BatchExecutor`의 `doQuery`가 맨 앞에서 `flushStatements()`를 부른다). id는 `doFlushStatements`가 `executeBatch()` 뒤에 채운다(소스). 3행으로 보면 flush 전에는 `null` 셋, 뒤에는 1 · 2 · 3이었다(검토자 실험). 트랜잭션 밖에서 BATCH 매퍼를 부르면 mybatis-spring이 호출마다 커밋한다. 모으지 않는다. 그래도 반환값은 행 수가 아니라 `-2147482646`이다(검토자 실험, [실패 신호 7-1](../failure-signals/concept.md#7-1-batch-실행기--숫자도-실패-위치도-달라진다)). "BATCH로 바꿨는데 안 빨라진다"면 `@Transactional`이 걸렸는지부터 본다.
+**BATCH의 id는 flush 때 채워진다.** BATCH 실행기는 SQL을 모았다가 flush 때 보낸다. flush는 커밋 직전, 같은 세션에서 select를 하기 직전, `flushStatements()`를 부를 때다([`BatchExecutor`](https://github.com/mybatis/mybatis-3/blob/mybatis-3.5.19/src/main/java/org/apache/ibatis/executor/BatchExecutor.java#L87)의 `doQuery`가 맨 앞에서 `flushStatements()`를 부른다). id는 `doFlushStatements`가 `executeBatch()` 뒤에 채운다([소스](https://github.com/mybatis/mybatis-3/blob/mybatis-3.5.19/src/main/java/org/apache/ibatis/executor/BatchExecutor.java#L126)). 3행으로 보면 flush 전에는 `null` 셋, 뒤에는 1 · 2 · 3이었다(검토자 실험). 트랜잭션 밖에서 BATCH 매퍼를 부르면 mybatis-spring이 호출마다 커밋한다([mybatis-spring 3.0.5 문서 원본](https://github.com/mybatis/spring/blob/mybatis-spring-3.0.5/src/site/markdown/transactions.md)). 모으지 않는다. 그래도 반환값은 행 수가 아니라 `-2147482646`이다(검토자 실험, [실패 신호 7-1](../failure-signals/concept.md#7-1-batch-실행기--숫자도-실패-위치도-달라진다)). "BATCH로 바꿨는데 안 빨라진다"면 `@Transactional`이 걸렸는지부터 본다.
 
 **배치 중 한 행이 실패하면** 기본과 rewrite가 다르다. `a, b, a(중복), c`를 자동 커밋 BATCH로 넣었다(검토자 실험).
 
@@ -439,7 +439,7 @@ MyBatis는 `addBatch()`로 모아서 `executeBatch()` 한 번을 불렀다. 하�
 | 기본    | [1, 1, -3, 1]           | a · b · c    |
 | rewrite | [-3, -3, -3, -3]        | 없음         |
 
-기본은 실패한 행 **뒤의 행도** 실행한다. rewrite는 합친 문장 하나가 통째로 실패한다. 성공했을 때의 행별 결과도 rewrite면 1이 아니라 전부 -2(`SUCCESS_NO_INFO`, "성공, 행 수 모름")다. `@Transactional` 안이면 어느 쪽이든 롤백이라 차이가 안 보인다. 차이가 나는 것은 트랜잭션 밖의 BATCH, 예외를 잡고 커밋하는 코드, `flushStatements()` 결과로 들어간 행 수를 세는 코드다.
+기본은 실패한 행 **뒤의 행도** 실행한다. rewrite는 합친 문장 하나가 통째로 실패한다. 성공했을 때의 행별 결과도 rewrite면 1이 아니라 전부 -2([`SUCCESS_NO_INFO`](https://docs.oracle.com/en/java/javase/21/docs/api/java.sql/java/sql/Statement.html#SUCCESS_NO_INFO), "성공, 행 수 모름")다. `@Transactional` 안이면 어느 쪽이든 롤백이라 차이가 안 보인다. 차이가 나는 것은 트랜잭션 밖의 BATCH, 예외를 잡고 커밋하는 코드, `flushStatements()` 결과로 들어간 행 수를 세는 코드다.
 
 ---
 
@@ -501,7 +501,7 @@ MyBatis는 `addBatch()`로 모아서 `executeBatch()` 한 번을 불렀다. 하�
 
 (6)이 101번인 것이 함정이다. `Order.toString()`은 `"Order#" + id`만 돌려주고 상품에 손대지 않는다. 그런데도 주문마다 상품 select가 나갔다. 주문 하나에 `toString` 한 번이면 그 주문의 상품 select가 한 번 나간다. 100개를 찍으니 100번이었다.
 
-MyBatis의 lazy 객체는 특정 메서드가 불리면 **아직 안 읽은 lazy 속성을 전부** 읽는다. 그 메서드 목록이 설정 `lazyLoadTriggerMethods`이고, 기본값은 `equals` · `clone` · `hashCode` · `toString`이다(MyBatis 3.5.19의 `Configuration`을 `javap`로 확인). 메서드 몸통이 무엇을 쓰는지와 상관없다. 그래서 다음 코드도 N+1이 된다. 첫째만 (6)으로 쟀다. 나머지는 같은 트리거 목록에서 나온 추론이다(재지 않았다).
+MyBatis의 lazy 객체는 특정 메서드가 불리면 **아직 안 읽은 lazy 속성을 전부** 읽는다. 그 메서드 목록이 설정 `lazyLoadTriggerMethods`이고, 기본값은 `equals` · `clone` · `hashCode` · `toString`이다(MyBatis 3.5.19의 `Configuration`을 `javap`로 확인, [MyBatis 설정 문서](https://mybatis.org/mybatis-3/configuration.html#settings)). 메서드 몸통이 무엇을 쓰는지와 상관없다. 그래서 다음 코드도 N+1이 된다. 첫째만 (6)으로 쟀다. 나머지는 같은 트리거 목록에서 나온 추론이다(재지 않았다).
 
 - 로그에 객체를 찍는다: `log.info("주문 {}", order)`
 - `Set`에 담거나 `Map`의 키로 쓴다(`hashCode` · `equals`)
@@ -513,8 +513,8 @@ MyBatis의 lazy 객체는 특정 메서드가 불리면 **아직 안 읽은 lazy
 
 JPA에서는 같은 상황이 `LazyInitializationException`이다([JPA 노트 10-1절](../jpa/concept.md#10-1-메모장이-닫힌-뒤-프록시를-건드리면)). MyBatis는 세션이 닫혀 있으면 **실행기를 새로 만들어** 읽는다. 소스로 보면 이렇다.
 
-1. `ResultLoader`가 원래 실행기가 닫힌 것을 보고 `newExecutor()`를 부른다. 처음 만든 스레드와 **다른 스레드**에서 손대도 마찬가지다.
-2. 새 실행기의 트랜잭션은 mybatis-spring의 `SpringManagedTransaction`이다. 커넥션은 `DataSourceUtils.getConnection`으로 얻는다. 트랜잭션 밖이니 풀에서 빌린다.
+1. [`ResultLoader`](https://github.com/mybatis/mybatis-3/blob/mybatis-3.5.19/src/main/java/org/apache/ibatis/executor/loader/ResultLoader.java#L78)가 원래 실행기가 닫힌 것을 보고 `newExecutor()`를 부른다. 처음 만든 스레드와 **다른 스레드**에서 손대도 마찬가지다.
+2. 새 실행기의 트랜잭션은 mybatis-spring의 [`SpringManagedTransaction`](https://github.com/mybatis/spring/blob/mybatis-spring-3.0.5/src/main/java/org/mybatis/spring/transaction/SpringManagedTransaction.java#L77)이다. 커넥션은 `DataSourceUtils.getConnection`으로 얻는다. 트랜잭션 밖이니 풀에서 빌린다.
 3. select 하나를 읽고 나면 실행기를 닫아 커넥션을 풀에 돌려준다.
 
 general log로도 그렇게 보였다(runbook ⑤). 트랜잭션이 `COMMIT` · `SET autocommit=1`로 끝난 뒤, 상품 select 100개가 **자동 커밋으로 하나씩** 나갔다. 커넥션 번호는 트랜잭션 때와 같았다. 풀이 방금 돌려받은 커넥션을 다시 내준 것이다.
@@ -527,7 +527,7 @@ general log로도 그렇게 보였다(runbook ⑤). 트랜잭션이 `COMMIT` · 
 
 조인 + `resultMap`은 N+1을 1로 줄이지만, 페이지를 자를 때는 "주문 id만 먼저 `LIMIT`으로 고르고, 그 id들로 상품을 읽는" 두 단계로 나눈다(재지 않았다). JPA의 같은 함정은 [JPA 노트 7-1절](../jpa/concept.md#7-1-컬렉션-fetch-join--페이징--메모리에서-페이징)이다. JPA는 경고를 찍고 메모리에서 잘랐고, MyBatis는 SQL을 그대로 보내 **틀린 결과**를 준다.
 
-MyBatis의 `RowBounds`로 페이지를 자르면 SQL에 `LIMIT`이 붙지 않는다. 결과를 받으면서 앞의 offset만큼 `rs.next()`로 건너뛴다. 메모리 페이징이다(`DefaultResultSetHandler.skipRows` 소스).
+MyBatis의 `RowBounds`로 페이지를 자르면 SQL에 `LIMIT`이 붙지 않는다. 결과를 받으면서 앞의 offset만큼 `rs.next()`로 건너뛴다. 메모리 페이징이다([`DefaultResultSetHandler.skipRows`](https://github.com/mybatis/mybatis-3/blob/mybatis-3.5.19/src/main/java/org/apache/ibatis/executor/resultset/DefaultResultSetHandler.java#L391) 소스).
 
 ### 4-4. 내 DB에서 select 세기
 
@@ -549,13 +549,13 @@ SELECT thread_id, command_type, LEFT(argument, 70)
 
 `Com_select`의 두 값을 빼면 그동안 서버가 실행한 select 수다. general log는 문장을 하나하나 보여 준다.
 
-**이 카운터와 로그는 서버 전체의 것이다.** 다른 연결이 있으면 그 문장도 섞인다. 이 노트를 검토하는 동안 여럿이 같은 컨테이너를 쓰자, 한 회만 INSERT가 10,019개로 찍힌 일이 있었다. 숫자가 혼자 튀면 `SHOW PROCESSLIST;`로 다른 연결이 있는지 본다. 혼자 쓰는 로컬 DB에서 센다. general log는 모든 연결의 모든 문장을 기록하니 운영 DB에서는 켜지 않는다.
+**이 카운터와 로그는 서버 전체의 것이다.** 다른 연결이 있으면 그 문장도 섞인다. 이 노트를 검토하는 동안 여럿이 같은 컨테이너를 쓰자, 한 회만 INSERT가 10,019개로 찍힌 일이 있었다. 숫자가 혼자 튀면 `SHOW PROCESSLIST;`로 다른 연결이 있는지 본다. 혼자 쓰는 로컬 DB에서 센다. general log는 모든 연결의 모든 문장을 기록하니([MySQL 8.0 general log](https://dev.mysql.com/doc/refman/8.0/en/query-log.html)) 운영 DB에서는 켜지 않는다.
 
 ---
 
 ## 5. 1차 캐시 — 다른 커넥션이 바꾸면
 
-MyBatis는 `SqlSession` 하나 안에서 같은 select를 같은 인자로 다시 부르면 DB에 가지 않고 앞의 결과를 돌려준다. **1차 캐시**(로컬 캐시, SqlSession local cache)다. Spring에서 `SqlSession`은 트랜잭션 하나와 수명이 같다([캐시 노트 2-4절](../cache/concept.md#2-4-mybatis에도-캐시가-있다--1차-캐시)).
+MyBatis는 `SqlSession` 하나 안에서 같은 select를 같은 인자로 다시 부르면 DB에 가지 않고 앞의 결과를 돌려준다. **1차 캐시**(로컬 캐시, SqlSession local cache)다([MyBatis 문서 Local Cache](https://mybatis.org/mybatis-3/java-api.html#Local_Cache)). Spring에서 `SqlSession`은 트랜잭션 하나와 수명이 같다([캐시 노트 2-4절](../cache/concept.md#2-4-mybatis에도-캐시가-있다--1차-캐시) · [mybatis-spring 3.0.5 문서 원본](https://github.com/mybatis/spring/blob/mybatis-spring-3.0.5/src/site/markdown/transactions.md)).
 
 `member` id=1의 이름은 `kim`이다. 같은 `findById(1)`을 두 번 부르고, **그 사이에 다른 커넥션**(자동 커밋)이 이름을 `kim-2`로 바꾼다(`CacheService.java`, 줄였다).
 
@@ -571,7 +571,7 @@ public Object[] inTx(Runnable between) {
 ```
 
 > **예측.** 두 번째 select가 본 이름(`kim` · `kim-2`)과, 서버로 간 `findById` select 수(1 · 2)를 적는다.
-> ① 트랜잭션 안(MySQL 기본 격리 수준 REPEATABLE READ) ② 트랜잭션 안, READ COMMITTED ③ 트랜잭션 없음 ④ READ COMMITTED, 두 select 사이에 같은 트랜잭션에서 매퍼로 **다른 행**(id=2)을 update ④' ④를 기본 격리 수준(REPEATABLE READ)으로 ⑤ 설정 `localCacheScope=STATEMENT`로 ①과 ②를 다시.
+> ① 트랜잭션 안([MySQL 기본 격리 수준](https://dev.mysql.com/doc/refman/8.0/en/innodb-transaction-isolation-levels.html#isolevel_repeatable-read) REPEATABLE READ) ② 트랜잭션 안, READ COMMITTED ③ 트랜잭션 없음 ④ READ COMMITTED, 두 select 사이에 같은 트랜잭션에서 매퍼로 **다른 행**(id=2)을 update ④' ④를 기본 격리 수준(REPEATABLE READ)으로 ⑤ 설정 `localCacheScope=STATEMENT`로 ①과 ②를 다시.
 
 ```bash
 ./gradlew -q mbLab -Pscenario=cache
@@ -605,7 +605,7 @@ RR + 사이에 같은 세션 update  kim    kim    false     2    3
 ```
 
 - 같음 = 두 select가 돌려준 `Member`가 같은 인스턴스(`==`)인가.
-- 조회 = 서버가 받은 `SELECT ... FROM member WHERE id` 수(general log). 전체 = 서버가 실행한 SELECT 전부(`Com_select`). 전체가 더 큰 만큼은 드라이버가 보낸 select다("+ 드라이버" 줄). 격리 수준을 바꾸는 트랜잭션에는 `SELECT @@session.transaction_isolation`이 붙었다. Spring이 원래 격리 수준을 읽어 두었다가 끝나면 되돌리려고 묻는다(spring-jdbc `DataSourceUtils` 소스). 매퍼 update 앞에는 3-1의 읽기 전용 확인이 붙었다.
+- 조회 = 서버가 받은 `SELECT ... FROM member WHERE id` 수(general log). 전체 = 서버가 실행한 SELECT 전부(`Com_select`). 전체가 더 큰 만큼은 드라이버가 보낸 select다("+ 드라이버" 줄). 격리 수준을 바꾸는 트랜잭션에는 `SELECT @@session.transaction_isolation`이 붙었다. Spring이 원래 격리 수준을 읽어 두었다가 끝나면 되돌리려고 묻는다([spring-jdbc 6.2.19 `DataSourceUtils`](https://github.com/spring-projects/spring-framework/blob/v6.2.19/spring-jdbc/src/main/java/org/springframework/jdbc/datasource/DataSourceUtils.java#L217) 소스). 매퍼 update 앞에는 3-1의 읽기 전용 확인이 붙었다.
 
 | 경우                     | 둘째    | 조회 | 왜                                                     |
 | ------------------------ | ------- | ---- | ------------------------------------------------------ |
@@ -624,17 +624,17 @@ RR + 사이에 같은 세션 update  kim    kim    false     2    3
 ①과 ⑤ RR은 둘 다 `kim`(옛 값)이다. 그런데 이유가 다르다. ①은 select가 **1번**, ⑤ RR은 **2번**이다.
 
 - ①: MyBatis 1차 캐시. 두 번째 select가 서버에 가지 않았다.
-- ⑤ RR: MySQL의 REPEATABLE READ. 서버에 갔지만, 트랜잭션의 첫 읽기 때 찍힌 스냅숏을 다시 보여 줬다([트랜잭션 노트 6-3절](../transactions/concept.md#6-3-반복-불가능한-읽기--rc와-rr의-차이)).
+- ⑤ RR: MySQL의 REPEATABLE READ. 서버에 갔지만, 트랜잭션의 첫 읽기 때 찍힌 스냅숏을 다시 보여 줬다([트랜잭션 노트 6-3절](../transactions/concept.md#6-3-반복-불가능한-읽기--rc와-rr의-차이) · [MySQL 8.0 일관된 읽기](https://dev.mysql.com/doc/refman/8.0/en/innodb-consistent-read.html)).
 
 그래서 "트랜잭션 안에서 다른 곳이 바꾼 값을 다시 읽고 싶다"면 `localCacheScope=STATEMENT`만으로는 안 된다. MySQL 기본 격리 수준에서는 캐시를 꺼도 옛 값이다. 다시 읽기가 정말 필요하면 그 읽기를 새 트랜잭션에서 하거나, `SELECT ... FOR UPDATE`(현재 읽기, [트랜잭션 노트 5-4절](../transactions/concept.md#5-4-스냅숏-읽기-vs-현재-읽기--mysql을-이해하는-열쇠))를 쓴다(이 노트에서는 재지 않았다). 원인을 가르는 법은 서버가 받은 select 수다. 1번이면 캐시, 2번이면 격리 수준이다.
 
-④는 반대 방향의 사실이다. 같은 트랜잭션에서 **MyBatis로** INSERT · UPDATE · DELETE를 하면 1차 캐시가 비워진다. 바꾼 행이 달라도 비워진다(`BaseExecutor.update`가 `clearLocalCache()`를 부른다, 소스). 그래서 흔한 "조회 → 매퍼로 수정 → 다시 조회"는 같은 트랜잭션이 고친 값을 읽는다. 캐시에 옛 값이 남는 것은 **MyBatis를 거치지 않은 변경**뿐이다. 다른 커넥션은 쟀고, 같은 트랜잭션의 `JdbcTemplate`은 재지 않았다(MyBatis의 update만 캐시를 비우므로 같은 결과일 것이다).
+④는 반대 방향의 사실이다. 같은 트랜잭션에서 **MyBatis로** INSERT · UPDATE · DELETE를 하면 1차 캐시가 비워진다. 바꾼 행이 달라도 비워진다([`BaseExecutor.update`](https://github.com/mybatis/mybatis-3/blob/mybatis-3.5.19/src/main/java/org/apache/ibatis/executor/BaseExecutor.java#L116)가 `clearLocalCache()`를 부른다, 소스). 그래서 흔한 "조회 → 매퍼로 수정 → 다시 조회"는 같은 트랜잭션이 고친 값을 읽는다. 캐시에 옛 값이 남는 것은 **MyBatis를 거치지 않은 변경**뿐이다. 다른 커넥션은 쟀고, 같은 트랜잭션의 `JdbcTemplate`은 재지 않았다(MyBatis의 update만 캐시를 비우므로 같은 결과일 것이다).
 
 ④를 READ COMMITTED로 잰 것은 캐시가 비워졌는지를 **이름으로** 보려고다. 다른 커넥션이 바꾼 `kim-2`는 RC에서만 보인다. 기본값 RR로 잰 ④'는 캐시가 비워졌는데도(조회 2) `kim`이었다. 다시 간 DB가 첫 읽기의 스냅숏을 줬다. 그러니 "같은 트랜잭션에서 아무 update나 하면 다른 커넥션의 변경이 보인다"는 RC에서만 맞다. 캐시가 비워졌는지는 이름이 아니라 select 수로 안다.
 
 ### 5-2. 받은 객체를 고치면 캐시도 바뀐다
 
-"첫 결과의 이름을 바꾸고 다시"에서 기본값(`SESSION`)은 두 번째 select가 `바꿈`을 돌려줬다. 1차 캐시는 결과를 복사하지 않고 **같은 객체**를 준다(같음 `true`). 첫 결과를 화면용으로 고치면(마스킹 등), 같은 트랜잭션의 다음 조회도 고친 값을 받는다. DB에는 아무것도 쓰지 않았는데도 그렇다. `STATEMENT`에서는 새 객체라 `kim`이었다.
+"첫 결과의 이름을 바꾸고 다시"에서 기본값(`SESSION`)은 두 번째 select가 `바꿈`을 돌려줬다. 1차 캐시는 결과를 복사하지 않고 **같은 객체**를 준다(같음 `true`, [MyBatis 문서 Local Cache](https://mybatis.org/mybatis-3/java-api.html#Local_Cache)). 첫 결과를 화면용으로 고치면(마스킹 등), 같은 트랜잭션의 다음 조회도 고친 값을 받는다. DB에는 아무것도 쓰지 않았는데도 그렇다. `STATEMENT`에서는 새 객체라 `kim`이었다.
 
 ---
 
@@ -693,21 +693,21 @@ PR에서 이런 코드를 보면 물어볼 것.
 
 **지금은 건너뛰어도 되는 것**
 
-| 지금은 건너뛰어도 되는 것                          | 언제 볼까                                                                                                                                                                                              |
-| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 2차 캐시(`<cache/>`, 매퍼 단위로 세션을 넘어 공유) | 매퍼 XML에서 `<cache/>`를 볼 때. 다른 곳의 변경을 모르는 캐시라 켜기 전에 이 노트 5절을 본다. 서버(인스턴스)마다 따로이고, 다른 매퍼 XML이 같은 테이블을 바꿔도 모른다(MyBatis 문서 기준, 재지 않았다) |
-| `flushCache="true"` · `useCache` 속성              | 특정 select만 1차 캐시를 건너뛰게 하고 싶을 때                                                                                                                                                         |
-| `aggressiveLazyLoading`                            | lazy 속성 아무거나 하나에 손대면 전부 읽히는 설정. 이 버전(3.5.19) 기본값은 꺼짐                                                                                                                       |
-| `<association>`(1:1)과 `columnPrefix`              | 조인 결과에 같은 열 이름이 겹칠 때                                                                                                                                                                     |
-| `<resultMap>`에서 `<id>`를 빼면                    | 조인 결과가 이상하게 묶이거나 느릴 때. `<id>`가 묶는 기준이다                                                                                                                                          |
-| `allowMultiQueries`                                | `;`로 문장 여러 개를 한 번에 보내고 싶을 때. 기본값은 꺼짐이고, 켜면 `${}` 자리에 문장을 하나 더 붙일 수 있다(둘 다 재지 않았다)                                                                       |
-| `#{x}`가 `null`일 때 · `jdbcType`                  | 선택 조건을 받는 매퍼를 쓸 때. `name = NULL`은 0행이다(검토자 실험). `<if>`나 `IS NULL`로 쓴다                                                                                                         |
-| PageHelper · `RowBounds`와 `<collection>`의 조합   | 조인 + 페이징 도구를 쓸 때. 4-3과 같은 함정으로 보이지만 확인하지 않았다                                                                                                                               |
-| `BatchExecutorException`과 BATCH의 반환값          | BATCH에서 몇 행이 들어갔는지 알아야 할 때 → [실패 신호 7-1](../failure-signals/concept.md#7-1-batch-실행기--숫자도-실패-위치도-달라진다)                                                               |
-| PostgreSQL 드라이버의 `reWriteBatchedInserts`      | PostgreSQL에서 BATCH를 빠르게 할 때                                                                                                                                                                    |
-| `cachePrepStmts` · `prepStmtCacheSize`             | `useServerPrepStmts=true`를 운영에 켤지 정할 때                                                                                                                                                        |
-| MyBatis 인터셉터(플러그인)로 SQL · 횟수 세기       | 서버 general log를 켤 수 없는 환경에서 select 수를 셀 때                                                                                                                                               |
-| 동적 SQL(`<if>` · `<where>` · `<choose>`)          | 조건이 빠졌을 때 `WHERE`가 사라져 전체 행을 지우거나 읽는 사고를 리뷰할 때                                                                                                                             |
+| 지금은 건너뛰어도 되는 것                          | 언제 볼까                                                                                                                                                                                                                                                           |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2차 캐시(`<cache/>`, 매퍼 단위로 세션을 넘어 공유) | 매퍼 XML에서 `<cache/>`를 볼 때. 다른 곳의 변경을 모르는 캐시라 켜기 전에 이 노트 5절을 본다. 서버(인스턴스)마다 따로이고, 다른 매퍼 XML이 같은 테이블을 바꿔도 모른다([MyBatis 문서 cache](https://mybatis.org/mybatis-3/sqlmap-xml.html#cache) 기준, 재지 않았다) |
+| `flushCache="true"` · `useCache` 속성              | 특정 select만 캐시를 건너뛰게 하고 싶을 때. `flushCache`는 부를 때마다 1차 · 2차 캐시를 비우고, `useCache`는 2차 캐시에만 걸린다([MyBatis 문서 select](https://mybatis.org/mybatis-3/sqlmap-xml.html#select))                                                       |
+| `aggressiveLazyLoading`                            | lazy 속성 아무거나 하나에 손대면 전부 읽히는 설정. 이 버전(3.5.19) 기본값은 꺼짐([MyBatis 설정 문서](https://mybatis.org/mybatis-3/configuration.html#settings))                                                                                                    |
+| `<association>`(1:1)과 `columnPrefix`              | 조인 결과에 같은 열 이름이 겹칠 때                                                                                                                                                                                                                                  |
+| `<resultMap>`에서 `<id>`를 빼면                    | 조인 결과가 이상하게 묶이거나 느릴 때. `<id>`가 묶는 기준이다                                                                                                                                                                                                       |
+| `allowMultiQueries`                                | `;`로 문장 여러 개를 한 번에 보내고 싶을 때. 기본값은 꺼짐([Connector/J 문서](https://dev.mysql.com/doc/connector-j/en/connector-j-connp-props-security.html))이고, 켜면 `${}` 자리에 문장을 하나 더 붙일 수 있다(둘 다 재지 않았다)                                |
+| `#{x}`가 `null`일 때 · `jdbcType`                  | 선택 조건을 받는 매퍼를 쓸 때. `name = NULL`은 0행이다(검토자 실험). `<if>`나 `IS NULL`로 쓴다                                                                                                                                                                      |
+| PageHelper · `RowBounds`와 `<collection>`의 조합   | 조인 + 페이징 도구를 쓸 때. 4-3과 같은 함정으로 보이지만 확인하지 않았다                                                                                                                                                                                            |
+| `BatchExecutorException`과 BATCH의 반환값          | BATCH에서 몇 행이 들어갔는지 알아야 할 때 → [실패 신호 7-1](../failure-signals/concept.md#7-1-batch-실행기--숫자도-실패-위치도-달라진다)                                                                                                                            |
+| PostgreSQL 드라이버의 `reWriteBatchedInserts`      | PostgreSQL에서 BATCH를 빠르게 할 때([pgjdbc 문서](https://jdbc.postgresql.org/documentation/use/))                                                                                                                                                                  |
+| `cachePrepStmts` · `prepStmtCacheSize`             | `useServerPrepStmts=true`를 운영에 켤지 정할 때([Connector/J 문서](https://dev.mysql.com/doc/connector-j/en/connector-j-connp-props-performance-extensions.html))                                                                                                   |
+| MyBatis 인터셉터(플러그인)로 SQL · 횟수 세기       | 서버 general log를 켤 수 없는 환경에서 select 수를 셀 때([MyBatis 문서 plugins](https://mybatis.org/mybatis-3/configuration.html#plugins))                                                                                                                          |
+| 동적 SQL(`<if>` · `<where>` · `<choose>`)          | 조건이 빠졌을 때 `WHERE`가 사라져 전체 행을 지우거나 읽는 사고를 리뷰할 때                                                                                                                                                                                          |
 
 **이 노트가 확인하지 못한 것**
 
