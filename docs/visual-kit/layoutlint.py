@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# 사용법: python3 docs/visual-kit/layoutlint.py docs/notes/<주제>/visual.html — SPEC 8-1절 레이아웃 검사
+# 사용법: python3 docs/visual-kit/layoutlint.py docs/notes/<주제>/visual.html — SPEC 8-1절 레이아웃 검사 (0건이 아니면 종료 코드 1)
 import re,sys,collections
 from html.parser import HTMLParser
 VOID={'br','img','input','meta','link','hr','wbr','source','col','area','embed','param','track'}
@@ -32,6 +32,7 @@ class Warn(HTMLParser):
             if n['tag']==tag: break
 KIT=r'(main|figure|figcaption|\.multiples|\.reveal|details|summary|pre|\.wide|\.controls|\.result|\.cost|button|\.chip|table|th|td|h1|h2|h3|\.legend|\.choices|\.big|\.step|\.stepper|\.hbars|ol\.log|\.seg|canvas|\.cover|\.lede)\b'
 PROPS=r'(margin|padding|width|max-width|min-width|font-size|border-radius|line-height|font-family)\s*:'
+total=0
 for f in sys.argv[1:]:
     s=open(f).read(); out=[]
     styles=re.findall(r'<style>(.*?)</style>',s,re.S)
@@ -53,4 +54,7 @@ for f in sys.argv[1:]:
     hexjs=set(re.findall(r"['\"]#[0-9a-fA-F]{3,8}['\"]",''.join(js)))
     if hexjs: out.append(f'HEX-IN-JS {sorted(hexjs)[:8]}')
     w=Warn(); w.feed(s); warns=w.out
+    total+=len(out)
     print(f'## {f}  ({len(out)})' + (f'  경고 {len(warns)}' if warns else '')); print('\n'.join('  '+o for o in out[:40]+warns[:20]))
+# 0건 기준에 드는 것(경고 말고)이 하나라도 있으면 종료 코드 1 — docs/tools/notecheck.py · CI가 이걸 본다
+sys.exit(1 if total else 0)

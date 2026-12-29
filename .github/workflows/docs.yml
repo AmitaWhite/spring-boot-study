@@ -1,0 +1,26 @@
+# 노트 검사 — 규칙과 검사 목록은 docs/tools/notecheck.py 머리 주석
+# 로컬에서 같은 것: python3 docs/tools/notecheck.py --base origin/main
+# Java 파일 이름이 바뀌어도 노트 링크가 깨지므로 경로를 거르지 않고 늘 돌린다(몇 초 걸린다).
+name: docs
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  notecheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0   # 추가된 줄 검사가 base 브랜치와 갈라진 지점을 찾는다
+      - name: 전체 검사 (links · wording · visual)
+        if: github.event_name == 'push'
+        run: python3 docs/tools/notecheck.py
+      - name: 전체 검사 + 추가된 줄 검사 (잠금 · 80칸)
+        if: github.event_name == 'pull_request'
+        run: python3 docs/tools/notecheck.py --base "origin/${{ github.base_ref }}"
