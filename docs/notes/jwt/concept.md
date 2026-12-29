@@ -8,7 +8,7 @@
 사용자가 로그아웃 버튼을 눌렀다. 그 토큰을 누가 복사해 두었다면, 로그아웃 뒤에도 쓸 수 있을까?
 토큰은 브라우저 어디에 두어야 하나? `localStorage`와 쿠키 중 무엇이 더 안전할까?
 
-모두 **"서버는 토큰만 보고 믿는다"** 는 한 가지 성질에서 나온다. 이 노트는 Spring Security의 리소스 서버(토큰을 받아 검증하는 쪽) 설정으로 토큰을 직접 만들고, 고치고, 묵혀서 보내 본다.
+모두 **"서버는 토큰만 보고 믿는다"** 는 한 가지 성질에서 나온다. 이 노트는 Spring Security의 리소스 서버(토큰을 받아 검증하는 쪽, [RFC 6749 1.1절](https://www.rfc-editor.org/rfc/rfc6749#section-1.1)) 설정으로 토큰을 직접 만들고, 고치고, 묵혀서 보내 본다.
 
 실무와의 거리: 셋은 JWT를 쓰는 API에서 1년 차가 바로 만난다. 토큰에 무엇을 넣으면 안 되는지(2절), 만료가 정확히 언제 걸리는지(4절), 로그아웃 · 권한 회수가 언제 반영되는지(5절). 6절의 "어디에 두나"는 프런트엔드와 정할 때 물을 것을 준다.
 
@@ -52,10 +52,10 @@
 
 낱말 넷을 먼저 정한다.
 
-- **JWT(JSON Web Token)**: 점(`.`) 둘로 나뉜 문자열 한 줄이다. `헤더.페이로드.서명`. 표준은 RFC 7519다.
-- **클레임(claim)**: 페이로드에 든 "이 토큰이 주장하는 것" 하나하나다. `sub`(누구), `exp`(만료 시각), `iat`(발급 시각), `jti`(토큰 고유 번호)는 표준 이름이고, `role` 같은 것은 앱이 정한다. 시각은 1970-01-01 UTC부터 흐른 **초**로 적는다.
-- **Base64URL**: 바이트를 URL에 넣어도 안전한 글자로 바꾸는 인코딩이다. **인코딩은 암호화가 아니다.** 키 없이 누구나 되돌린다.
-- **HS256**: 비밀 키 하나로 HMAC-SHA256 서명을 만드는 알고리즘이다. 같은 키로 만들고 같은 키로 검증한다. 서명은 "이 내용을 키를 가진 쪽이 만들었다"는 표시이지, 내용을 가리지 않는다.
+- **JWT(JSON Web Token)**: 점(`.`) 둘로 나뉜 문자열 한 줄이다. `헤더.페이로드.서명`. 표준은 [RFC 7519](https://www.rfc-editor.org/rfc/rfc7519#section-3)다.
+- **클레임(claim)**: 페이로드에 든 "이 토큰이 주장하는 것" 하나하나다. `sub`(누구), `exp`(만료 시각), `iat`(발급 시각), `jti`(토큰 고유 번호)는 표준 이름이고([RFC 7519 4.1절](https://www.rfc-editor.org/rfc/rfc7519#section-4.1)), `role` 같은 것은 앱이 정한다. 시각은 1970-01-01 UTC부터 흐른 **초**로 적는다.
+- **Base64URL**: 바이트를 URL에 넣어도 안전한 글자로 바꾸는 인코딩이다([RFC 7515 2절](https://www.rfc-editor.org/rfc/rfc7515#section-2) "Base64url Encoding"). **인코딩은 암호화가 아니다.** 키 없이 누구나 되돌린다.
+- **HS256**: 비밀 키 하나로 HMAC-SHA256 서명을 만드는 알고리즘이다([RFC 7518 3.2절](https://www.rfc-editor.org/rfc/rfc7518#section-3.2)). 같은 키로 만들고 같은 키로 검증한다. 서명은 "이 내용을 키를 가진 쪽이 만들었다"는 표시이지, 내용을 가리지 않는다.
 
 실험은 34바이트 비밀 키로 HS256 토큰을 하나 만든다. 클레임에는 `sub=kim`, `role=USER`, 그리고 일부러 `email`을 넣었다. 출력이 매번 같도록 발급 시각은 2026-12-25 00:00 UTC로 고정했다. 그다음 세 조각을 **키 없이** Base64URL로만 풀어 본다.
 
@@ -81,7 +81,7 @@ payload: {"sub":"kim","role":"USER","exp":1798157700,"iat":1798156800
 
 </details>
 
-**토큰은 봉투가 아니라 엽서다.** 누가 썼는지는 서명으로 증명하지만, 내용은 오가는 길의 누구나 읽는다. 브라우저 개발자 도구, 프록시 로그, 에러 리포트에 붙은 요청 헤더, 사용자가 복사해 붙인 jwt.io. 그러니 페이로드에는 **읽혀도 괜찮은 것만** 넣는다.
+**토큰은 봉투가 아니라 엽서다.** 누가 썼는지는 서명으로 증명하지만, 내용은 오가는 길의 누구나 읽는다([OWASP JSON Web Token Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/JSON_Web_Token_Cheat_Sheet.html#signed-jwts-are-not-confidential)). 브라우저 개발자 도구, 프록시 로그, 에러 리포트에 붙은 요청 헤더, 사용자가 복사해 붙인 jwt.io. 그러니 페이로드에는 **읽혀도 괜찮은 것만** 넣는다.
 
 | 넣어도 되는 것                     | 넣지 않는 것                                               |
 | ---------------------------------- | ---------------------------------------------------------- |
@@ -89,7 +89,7 @@ payload: {"sub":"kim","role":"USER","exp":1798157700,"iat":1798156800
 | 만료 · 발급 시각, 토큰 번호(`jti`) | 주민번호 · 전화번호 · 주소 같은 개인정보                   |
 | 화면에 이미 보이는 닉네임 정도     | 내부 시스템 주소, DB 키 구조를 드러내는 값, 다른 서비스 키 |
 
-내용까지 가려야 한다면 서명 대신 암호화하는 형식(JWE, RFC 7516)이 따로 있다. 이 노트는 재지 않았다. 대부분은 "가릴 것을 넣지 않는다"로 푼다.
+내용까지 가려야 한다면 서명 대신 암호화하는 형식(JWE, [RFC 7516](https://www.rfc-editor.org/rfc/rfc7516))이 따로 있다. 이 노트는 재지 않았다. 대부분은 "가릴 것을 넣지 않는다"로 푼다.
 
 > **해 볼 것.** 브라우저에서 쓰고 있는 아무 서비스의 개발자 도구 → 네트워크 탭에서 `Authorization: Bearer ey…` 헤더를 찾는다. 없으면(세션 쿠키를 쓰는 서비스가 많다) runbook ①의 토큰을 쓴다. 76자마다 줄이 끊겨 있으니 이어 붙인다. 가운데 조각을 `echo '<조각>' | base64 -d`로 푼다. 조각 길이가 4의 배수가 아니면 macOS의 `base64 -d`는 **경고 없이** 끝 몇 글자를 버린다(초보 검토자가 확인). 출력이 `}`로 끝나지 않으면 뒤에 `=`를 한두 개 붙여 다시 푼다. 무엇이 들어 있는지 본다.
 
@@ -102,7 +102,7 @@ payload: {"sub":"kim","role":"USER","exp":1798157700,"iat":1798156800
 실험은 정상 토큰(`role=USER`) 하나에서 세 가지 가짜를 만든다.
 
 - **role 고침**: 페이로드의 `"USER"`를 `"ADMIN"`으로 바꿔 다시 Base64URL로 싸고, 서명은 원래 것을 그대로 붙인다
-- **alg none**: 헤더를 `{"alg":"none"}`으로 바꾸고 서명 칸을 비운다. RFC 7518 3.6절의 "서명 없는 JWS"다. 예전 라이브러리 일부가 이것을 받아 줘서 유명해진 공격이다
+- **alg none**: 헤더를 `{"alg":"none"}`으로 바꾸고 서명 칸을 비운다. [RFC 7518 3.6절](https://www.rfc-editor.org/rfc/rfc7518#section-3.6)의 "서명 없는 JWS"다. 예전 라이브러리 일부가 이것을 받아 줘서 유명해진 공격이다([RFC 8725 2.1절](https://www.rfc-editor.org/rfc/rfc8725#section-2.1))
 - **다른 키**: 공격자가 자기 키로 `role=ADMIN` 토큰을 정식으로 서명한다
 
 원래 토큰과 세 가짜, 넷을 디코더(`NimbusJwtDecoder`)에 직접 넣어 예외를 보고, 서버의 `GET /api/me`에 `Authorization: Bearer`로 보내 상태 코드를 본다.
@@ -135,9 +135,9 @@ alg none -> 401
 
 읽을 것 셋.
 
-- **403이 아니라 401이다.** 가짜 토큰은 "권한이 모자란 사람"이 아니라 "누군지 증명 못 한 사람"이다([부모 3절](../security-chain/concept.md#3-401과-403--누구냐-들어가도-되냐)). 응답의 `WWW-Authenticate` 헤더에 이유가 실려 온다. 클라이언트가 왜 거절됐는지 볼 곳이 여기다.
-- **이유가 응답에 그대로 나간다.** `Invalid signature`라는 글자를 공격자도 본다. 기본 동작이고, 이 노트는 바꾸지 않았다. 숨기려면 진입점(`AuthenticationEntryPoint`)을 바꾼다.
-- **`alg none`은 Spring의 디코더가 설정과 상관없이 거절한다.** `NimbusJwtDecoder.decode`가 서명 없는 토큰(`PlainJWT`)을 보면 알고리즘 설정을 보기도 전에 `Unsupported algorithm of none`을 던진다(6.5.11 바이트코드 137 ~ 140행). HS512만 받는 디코더에 넣어도 같은 메시지였다. `macAlgorithm(HS256)` 한 줄이 막는 것은 **다른 알고리즘으로 서명한 토큰**이다. HS384로 서명한 토큰은 `Another algorithm expected, or no matching key(s) found`로 거절됐다(runbook ② (1) 끝 두 줄). 헤더의 `alg`를 믿고 알고리즘을 고르는 코드를 직접 짜면 두 보호가 다 없다(추론 — 직접 짠 검증기는 재지 않았다). 토큰 검증은 라이브러리에 맡기고, 받을 알고리즘을 정해 둔다.
+- **403이 아니라 401이다.** 가짜 토큰은 "권한이 모자란 사람"이 아니라 "누군지 증명 못 한 사람"이다([부모 3절](../security-chain/concept.md#3-401과-403--누구냐-들어가도-되냐)). 응답의 `WWW-Authenticate` 헤더에 이유가 실려 온다(`invalid_token`이면 401, 권한 부족 `insufficient_scope`면 403 — [RFC 6750 3.1절](https://www.rfc-editor.org/rfc/rfc6750#section-3.1)). 클라이언트가 왜 거절됐는지 볼 곳이 여기다.
+- **이유가 응답에 그대로 나간다.** `Invalid signature`라는 글자를 공격자도 본다. 기본 동작이고, 이 노트는 바꾸지 않았다. 숨기려면 진입점(`AuthenticationEntryPoint`, 리소스 서버의 기본은 `BearerTokenAuthenticationEntryPoint` — [Spring Security 6.5 "OAuth 2.0 Resource Server"](https://docs.spring.io/spring-security/reference/6.5/servlet/oauth2/resource-server/index.html))을 바꾼다.
+- **`alg none`은 Spring의 디코더가 설정과 상관없이 거절한다.** `NimbusJwtDecoder.decode`가 서명 없는 토큰(`PlainJWT`)을 보면 알고리즘 설정을 보기도 전에 `Unsupported algorithm of none`을 던진다(6.5.11 바이트코드 137 ~ 140행). HS512만 받는 디코더에 넣어도 같은 메시지였다. `macAlgorithm(HS256)` 한 줄이 막는 것은 **다른 알고리즘으로 서명한 토큰**이다. HS384로 서명한 토큰은 `Another algorithm expected, or no matching key(s) found`로 거절됐다(runbook ② (1) 끝 두 줄). 헤더의 `alg`를 믿고 알고리즘을 고르는 코드를 직접 짜면 두 보호가 다 없다(추론 — 직접 짠 검증기는 재지 않았다). 토큰 검증은 라이브러리에 맡기고, 받을 알고리즘을 정해 둔다([RFC 8725 3.1절](https://www.rfc-editor.org/rfc/rfc8725#section-3.1)).
 
 ### 3-1. 키가 짧으면
 
@@ -161,7 +161,7 @@ alg none -> 401
 32바이트 키로 검증 -> 통과
 ```
 
-31바이트까지 발급도 검증도 예외였고, 32바이트부터 됐다. HS256은 키가 256비트(32바이트) 이상이어야 한다는 규칙이 있다(RFC 7518 3.2절). 디코더는 **만들 때는 조용했고**, 첫 토큰을 받을 때 실패했다(runbook ② (3)).
+31바이트까지 발급도 검증도 예외였고, 32바이트부터 됐다. HS256은 키가 256비트(32바이트) 이상이어야 한다는 규칙이 있다([RFC 7518 3.2절](https://www.rfc-editor.org/rfc/rfc7518#section-3.2)). 디코더는 **만들 때는 조용했고**, 첫 토큰을 받을 때 실패했다(runbook ② (3)).
 
 </details>
 
@@ -177,7 +177,7 @@ alg none -> 401
 
 클라이언트에게는 **토큰을 안 보낸 것과 똑같은 401**이다. 틀린 토큰이면 `error="invalid_token"`이 붙었는데(3절), 여기는 `error` 없는 맨 `Bearer`다. 6절에서 토큰을 못 찾았을 때와 같은 모양이다. 서버 로그에는 요청마다 ERROR 스택이 찍힌다. 배포 뒤 확인을 "서버가 떴다"로 끝내면 놓치고, "로그인이 안 돼요" 문의가 와도 클라이언트 쪽 응답만 보면 원인이 안 보인다. 로그의 `The secret length must be at least 256 bits`가 단서다.
 
-32바이트를 넘긴다고 안전한 건 아니다. `"jwt-lab-secret-0123456789abcdefghij"` 같은 사람이 지은 문장은 길이만 길다. 무작위 바이트로 만들고(`openssl rand -base64 32` — 32바이트를 Base64로 적은 44자가 나온다. 읽는 코드가 이 글자를 그대로 쓰는지, Base64를 풀어 32바이트로 쓰는지 맞춘다), 코드 · 레포가 아니라 환경 변수나 비밀 저장소에서 읽는다. 이 실험의 키는 일부러 코드에 박았다. 비밀 키를 코드 · 설정 파일에 두는 문제는 [기초 11 4절](../basics/11-security.md#4-비밀값이-새는-길--tostring--예외-메시지--깃)이 다룬다(깃 히스토리에 남는 것까지 실측).
+32바이트를 넘긴다고 안전한 건 아니다. `"jwt-lab-secret-0123456789abcdefghij"` 같은 사람이 지은 문장은 길이만 길다(사람이 외울 만한 암호를 HS256 키로 바로 쓰지 말라 — [RFC 8725 3.5절](https://www.rfc-editor.org/rfc/rfc8725#section-3.5)). 무작위 바이트로 만들고(`openssl rand -base64 32` — 32바이트를 Base64로 적은 44자가 나온다. 읽는 코드가 이 글자를 그대로 쓰는지, Base64를 풀어 32바이트로 쓰는지 맞춘다), 코드 · 레포가 아니라 환경 변수나 비밀 저장소에서 읽는다. 이 실험의 키는 일부러 코드에 박았다. 비밀 키를 코드 · 설정 파일에 두는 문제는 [기초 11 4절](../basics/11-security.md#4-비밀값이-새는-길--tostring--예외-메시지--깃)이 다룬다(깃 히스토리에 남는 것까지 실측).
 
 ---
 
@@ -212,7 +212,7 @@ exp -3600s -> JwtValidationException  (같은 모양)
 
 </details>
 
-경계가 60초 근처인 이유는 소스에 있다. `JwtTimestampValidator`의 기본 허용 시간(clock skew)이 60초다.
+경계가 60초 근처인 이유는 소스에 있다. `JwtTimestampValidator`의 기본 허용 시간(clock skew)이 60초다([Spring Security 6.5 "Customizing Timestamp Validation"](https://docs.spring.io/spring-security/reference/6.5/servlet/oauth2/resource-server/jwt.html#oauth2resourceserver-jwt-validation-clockskew)).
 
 - 6.5.11 `JwtTimestampValidator` 53행: `DEFAULT_MAX_CLOCK_SKEW = Duration.of(60, ChronoUnit.SECONDS)`
 - 같은 클래스 `validate`(73 ~ 78행): `Instant.now(clock).minus(clockSkew).isAfter(expiresAt)`이면 만료. 곧 "지금 - 60초"가 `exp`보다 뒤일 때만 거절한다
@@ -223,7 +223,7 @@ exp -3600s -> JwtValidationException  (같은 모양)
 
 ### 4-1. 서버 둘의 시계가 어긋나면
 
-토큰을 만드는 서버(로그인 서버)와 검증하는 서버(API 서버)가 다르면, 두 서버의 시계는 조금씩 다르다. 로그인 서버 시계가 30초 빠르면, 발급하자마자 API 서버가 보기에 "아직 시작 전"인 토큰이 된다. `nbf`(not before, 이 시각 전에는 쓰지 마라) 클레임이 그 검사다.
+토큰을 만드는 서버(로그인 서버)와 검증하는 서버(API 서버)가 다르면, 두 서버의 시계는 조금씩 다르다. 로그인 서버 시계가 30초 빠르면, 발급하자마자 API 서버가 보기에 "아직 시작 전"인 토큰이 된다. `nbf`(not before, 이 시각 전에는 쓰지 마라) 클레임이 그 검사다. RFC는 시계 차이를 위해 "보통 몇 분 이하"의 여유를 둘 수 있다고 적는다([RFC 7519 4.1.5절](https://www.rfc-editor.org/rfc/rfc7519#section-4.1.5)).
 
 실험은 `nbf`를 "지금 + d초"로 둔다. 로그인 서버의 시계가 d초 앞선 상황이다.
 
@@ -255,7 +255,7 @@ iat +3600s -> 통과 role=USER
 | 발급 서버가 느리다 (`exp`가 이미 가까움) | 토큰이 예정보다 일찍 만료된 것처럼 보인다                             | 통과             |
 | 검증 서버가 느리다                       | 만료된 토큰을 더 오래 받는다 (위 6분과 같은 방향, 더 길어진다 — 추론) | 해당 없음        |
 
-서버 시계는 보통 NTP(시간 동기화)로 1초 안쪽으로 맞춘다. 60초는 그보다 넉넉한 여유다. 허용 시간을 0으로 줄이면 시계가 1초만 어긋나도 갓 받은 토큰이 실패할 수 있다(추론 — 두 서버 실험은 하지 않았다). 줄일 이유가 없으면 기본값을 둔다. 대신 **수명을 정할 때 +1분을 계산에 넣는다.**
+서버 시계는 보통 NTP(시간 동기화)로 1초 안쪽으로 맞춘다([RFC 5905 1절](https://www.rfc-editor.org/rfc/rfc5905#section-1) — 수십 밀리초 정도). 60초는 그보다 넉넉한 여유다. 허용 시간을 0으로 줄이면 시계가 1초만 어긋나도 갓 받은 토큰이 실패할 수 있다(추론 — 두 서버 실험은 하지 않았다). 줄일 이유가 없으면 기본값을 둔다. 대신 **수명을 정할 때 +1분을 계산에 넣는다.**
 
 ---
 
@@ -263,7 +263,7 @@ iat +3600s -> 통과 role=USER
 
 세션 로그인이면 로그아웃은 서버의 세션을 지우는 것이다. 다음 요청의 쿠키는 가리킬 세션이 없으니 실패한다. JWT는 다르다. 서버는 **토큰만 보고** 믿는다(이것을 "상태 없음(stateless)"이라 부른다). 그러면 "로그아웃"은 서버에서 무엇을 지우는 걸까?
 
-실험 앱의 `POST /api/logout`은 아무것도 지우지 않는다. 흔한 구현이 그렇다 — 클라이언트가 토큰을 버리는 것으로 끝낸다. 누군가 그 토큰을 복사해 두었다고 하고, 로그아웃 뒤에 같은 토큰을 다시 보낸다. 이어서 관리자 `lee`의 권한을 저장소에서 `USER`로 내린 뒤, 옛 토큰으로 관리자 API를 부른다.
+실험 앱의 `POST /api/logout`은 아무것도 지우지 않는다. 흔한 구현이 그렇다 — 클라이언트가 토큰을 버리는 것으로 끝낸다([OWASP JSON Web Token Cheat Sheet for Java, 2026-06 판](https://github.com/OWASP/CheatSheetSeries/blob/fd8d87b8cde1a15148512ced24348c7e525a1b47/cheatsheets/JSON_Web_Token_for_Java_Cheat_Sheet.md#no-built-in-token-revocation-by-the-user)의 "No Built-In Token Revocation by the User"). 누군가 그 토큰을 복사해 두었다고 하고, 로그아웃 뒤에 같은 토큰을 다시 보낸다. 이어서 관리자 `lee`의 권한을 저장소에서 `USER`로 내린 뒤, 옛 토큰으로 관리자 API를 부른다.
 
 > **예측.** 로그아웃 뒤 `GET /api/me`는 몇 번일까? 권한을 내린 뒤 옛 토큰의 `GET /api/admin`은?
 
@@ -303,7 +303,7 @@ GET  /api/admin   -> 200 admin page for lee
 | **짧은 access token + refresh token** (예: access 5 ~ 15분)             | 훔친 토큰 · 회수한 권한이 살아 있는 시간을 줄인다                                                                                                                                                            | 그래도 수명(+1분, 4절)만큼은 산다. refresh token을 저장 · 회전 · 폐기하는 서버 상태가 생긴다 |
 | **막을 목록(denylist)** — 로그아웃한 토큰의 `jti`를 저장, 요청마다 확인 | 로그아웃한 **그 토큰 하나**를 바로 막는다. 권한 회수 · 계정 정지 · "모든 기기에서 로그아웃"은 사용자별 기준 시각(이 시각 전에 발급된 토큰 거절, `sub` + `iat` 비교)이나 토큰 버전 값으로 막는다(재지 않았다) | 요청마다 저장소를 본다. 서버가 여럿이면 목록을 공유해야 한다(Redis 등). "상태 없음"이 깨진다 |
 
-refresh token은 수명이 긴 두 번째 토큰이다. access token이 만료되면 이것으로 새 access token을 받는다. 권한을 내리면 다음 재발급부터 반영된다. 단, 재발급 API가 **저장소에서 사용자와 권한을 다시 읽어야** 반영된다. 옛 토큰의 클레임을 복사해 새 토큰을 찍으면 끝내 안 바뀐다. 그리고 로그아웃은 적어도 **refresh token을 서버에서 폐기**해야 한다. 그러지 않으면 훔친 refresh token으로 그 수명(보통 며칠 ~ 몇 주) 동안 계속 새 access token을 받는다. 이 노트는 refresh 흐름은 재지 않았다.
+refresh token은 수명이 긴 두 번째 토큰이다. access token이 만료되면 이것으로 새 access token을 받는다([RFC 6749 1.5절](https://www.rfc-editor.org/rfc/rfc6749#section-1.5)). 권한을 내리면 다음 재발급부터 반영된다. 단, 재발급 API가 **저장소에서 사용자와 권한을 다시 읽어야** 반영된다. 옛 토큰의 클레임을 복사해 새 토큰을 찍으면 끝내 안 바뀐다. 그리고 로그아웃은 적어도 **refresh token을 서버에서 폐기**해야 한다. 그러지 않으면 훔친 refresh token으로 그 수명(보통 며칠 ~ 몇 주) 동안 계속 새 access token을 받는다. 이 노트는 refresh 흐름은 재지 않았다.
 
 막을 목록만 간단히 재 본다. 실험 앱은 `jwt.deny=true`이면 디코더에 검증기 하나를 더 붙인다. 토큰의 `jti`가 서버 메모리의 집합에 있으면 실패를 돌려준다. 로그아웃 API는 그 집합에 `jti`를 넣는다.
 
@@ -331,7 +331,7 @@ GET  /api/me      -> 401
 
 - 서버가 둘이면 A에서 로그아웃한 토큰이 B에서는 통과한다. 공유 저장소가 필요하다.
 - 요청마다 저장소를 한 번 본다. 그 저장소가 느리거나 죽으면 모든 인증이 같이 느려지거나 멈춘다.
-- 목록은 **`exp` + 허용 시간(기본 60초)이 지난** `jti`부터 지워도 된다. 그 전에는 4절에서 봤듯 아직 통과한다. `exp`에 바로 지우면 로그아웃한 토큰이 1분 동안 되살아난다. 공유 저장소로 Redis를 쓰면 키의 TTL을 `exp - 지금 + 60초`로 둔다. 그래서 목록 크기는 "수명 + 1분 안에 로그아웃한 토큰 수"로 묶인다. 수명이 짧을수록 목록도 작다.
+- 목록은 **`exp` + 허용 시간(기본 60초)이 지난** `jti`부터 지워도 된다([OWASP "JWT denylist"](https://cheatsheetseries.owasp.org/cheatsheets/JSON_Web_Token_Cheat_Sheet.html#jwt-denylist)도 `jti`를 `exp`와 함께 넣는다). 그 전에는 4절에서 봤듯 아직 통과한다. `exp`에 바로 지우면 로그아웃한 토큰이 1분 동안 되살아난다. 공유 저장소로 Redis를 쓰면 키의 TTL([`EXPIRE`](https://redis.io/docs/latest/commands/expire/))을 `exp - 지금 + 60초`로 둔다. 그래서 목록 크기는 "수명 + 1분 안에 로그아웃한 토큰 수"로 묶인다. 수명이 짧을수록 목록도 작다.
 
 그러면 "세션 서버를 두지 않으려고 JWT를 골랐는데, 결국 서버가 저장소를 본다." 즉시 로그아웃이 꼭 필요한 서비스라면 세션이 더 단순할 수 있다. JWT를 고르기 전에 "로그아웃 · 권한 회수가 몇 분 늦어도 되나?"를 먼저 묻는다. 서버 하나 · 브라우저 프런트 하나라면 세션 쿠키가 기본값이다. 6절처럼 JWT를 `HttpOnly` 쿠키에 담으면 세션과 같은 CSRF 문제를 안으면서 로그아웃은 더 어려워진다.
 
@@ -349,7 +349,7 @@ GET  /api/me      -> 401
 | `localStorage` + 헤더 | XSS(남의 스크립트가 내 페이지에서 돈다) 한 번이면 토큰을 읽어 밖으로 보낸다 | 브라우저가 알아서 안 붙이니 CSRF는 없다 | XSS 방어가 전부다. 훔친 토큰은 `exp`까지 산다                                                            |
 | `HttpOnly` 쿠키       | XSS로 토큰 **값**은 못 읽는다. 대신 그 페이지 안에서 요청을 보낼 수는 있다  | 스크립트가 값을 빼 가는 것              | CSRF 보호([부모 4-3](../security-chain/concept.md#4-3-csrf는-언제-필요한가)), `SameSite` · `Secure` 속성 |
 
-근거(브라우저 실험은 하지 않았다): MDN의 Web Storage 문서와 `Set-Cookie` 문서는 `localStorage`가 같은 출처의 스크립트로 읽히고, `HttpOnly` 쿠키는 `document.cookie`로 읽을 수 없다고 적는다. OWASP의 HTML5 Security Cheat Sheet는 세션 식별자를 `localStorage`에 두지 말라고 권하고, JSON Web Token Cheat Sheet for Java는 토큰 탈취(sidejacking)와 저장 위치를 따로 다룬다. 어느 쪽도 "이것만 하면 안전"이라고 하지 않는다. XSS가 있으면 둘 다 진다 — 쿠키는 값을 덜 잃을 뿐이다.
+근거(브라우저 실험은 하지 않았다): MDN의 [`localStorage` 문서](https://developer.mozilla.org/en-US/docs/Web/API/Window/localStorage)와 [`Set-Cookie` 문서](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Set-Cookie#httponly)는 `localStorage`가 같은 출처의 스크립트로 읽히고, `HttpOnly` 쿠키는 `document.cookie`로 읽을 수 없다고 적는다. OWASP의 [HTML5 Security Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/HTML5_Security_Cheat_Sheet.html#local-storage)는 세션 식별자를 `localStorage`에 두지 말라고 권하고, JSON Web Token Cheat Sheet for Java([2026-06 판](https://github.com/OWASP/CheatSheetSeries/blob/fd8d87b8cde1a15148512ced24348c7e525a1b47/cheatsheets/JSON_Web_Token_for_Java_Cheat_Sheet.md#token-storage-on-client-side))는 토큰 탈취(sidejacking)와 저장 위치를 따로 다뤘다. 이 문서는 그 뒤 이름에서 Java를 빼고 다시 쓰여, 지금 판에는 두 절이 없다. 어느 쪽도 "이것만 하면 안전"이라고 하지 않는다. XSS가 있으면 둘 다 진다 — 쿠키는 값을 덜 잃을 뿐이다.
 
 서버 쪽에서 잴 수 있는 것은 하나 있다. 토큰을 쿠키로 옮기면 Spring Security가 그 요청을 어떻게 다루는가. 실험 앱은 기본 설정(헤더에서 읽기)과, `bearerTokenResolver`(요청의 어디서 토큰을 찾아 꺼낼지 정하는 부품)를 바꿔 쿠키 `AT`에서 토큰을 읽는 설정(`jwt.cookie=true`) 두 가지로 뜬다. 두 설정 모두 CSRF 보호는 **켜 둔** 채다(로그인 주소만 뺐다).
 
@@ -385,7 +385,7 @@ CSRF를 켰는데 왜 통과했나. 소스에 답이 있다(6.5.11, 바이트코
 - `OAuth2ResourceServerConfigurer.init` → `registerDefaultCsrfOverride`(350 ~ 354행): CSRF 설정에 `ignoringRequestMatchers(this.requestMatcher)`를 더한다. 곧 "Bearer 토큰이 있는 요청은 CSRF 검사에서 뺀다"
 - 같은 클래스 `configure`(281 ~ 283행): 그 `requestMatcher`(`BearerTokenRequestMatcher`)에 **내가 넣은 `bearerTokenResolver`를 그대로** 넣는다
 
-헤더 토큰이면 이 면제가 맞다. 브라우저는 헤더를 알아서 붙이지 않으니 다른 사이트가 위조할 수 없다(부모 4-3 표의 셋째 줄). 그런데 resolver를 쿠키용으로 바꾸면 **"쿠키가 있는 요청"이 CSRF 면제가 된다.** 쿠키는 브라우저가 알아서 붙이는 인증 정보다. 부모 4-3 표의 첫 줄 "쿠키에 담은 토큰 → 켠다"가 설정 한 줄로 조용히 꺼진 셈이다. 다른 사이트의 폼이 내 사이트로 POST를 보내면 쿠키가 따라와 200이 될 수 있다(추론 — 다른 출처 페이지에서 보내는 브라우저 실험은 하지 않았다). `SameSite`가 갈림길이다. 문서에 따르면 Chrome은 `SameSite`가 없는 쿠키를 `Lax`로 다뤄 다른 사이트의 폼 POST에 붙이지 않는 경우가 많다. 프런트와 API의 사이트가 달라 `SameSite=None`을 쓰면 그대로 열린다. `Lax` · `Strict`여도 같은 사이트(형제 서브도메인)에서 오는 요청은 막지 못한다(모두 추론, 브라우저로 재지 않았다). 그러니 `SameSite`만 믿지 않는다.
+헤더 토큰이면 이 면제가 맞다. 브라우저는 헤더를 알아서 붙이지 않으니 다른 사이트가 위조할 수 없다(부모 4-3 표의 셋째 줄). 그런데 resolver를 쿠키용으로 바꾸면 **"쿠키가 있는 요청"이 CSRF 면제가 된다.** 쿠키는 브라우저가 알아서 붙이는 인증 정보다. 부모 4-3 표의 첫 줄 "쿠키에 담은 토큰 → 켠다"가 설정 한 줄로 조용히 꺼진 셈이다. 다른 사이트의 폼이 내 사이트로 POST를 보내면 쿠키가 따라와 200이 될 수 있다(추론 — 다른 출처 페이지에서 보내는 브라우저 실험은 하지 않았다). `SameSite`가 갈림길이다. 문서에 따르면 Chrome은 `SameSite`가 없는 쿠키를 `Lax`로 다뤄([Chromium "SameSite Updates"](https://www.chromium.org/updates/same-site/)) 다른 사이트의 폼 POST에 붙이지 않는 경우가 많다. 프런트와 API의 사이트가 달라 `SameSite=None`을 쓰면 그대로 열린다. `Lax` · `Strict`여도 같은 사이트(형제 서브도메인)에서 오는 요청은 막지 못한다(모두 추론, 브라우저로 재지 않았다). 그러니 `SameSite`만 믿지 않는다.
 
 그러니 토큰을 쿠키로 옮기는 PR이면 **CSRF 토큰 없는 POST를 하나 보내 거절되는지** 직접 확인한다. curl 한 줄이면 된다. 실험 서버를 쿠키 모드로 띄워 둔 채 보낸 결과다(runbook ⑥).
 
@@ -455,15 +455,15 @@ PR에서 이런 코드를 보면 물어볼 것.
 
 **지금은 건너뛰어도 되는 것**
 
-| 지금은 건너뛰어도 되는 것                                      | 언제 볼까 (계기)                                                                                                                                                                                                                 |
-| -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| RS256 · ES256 같은 공개 키 서명과 JWKS(공개 키 목록 주소)      | 토큰을 만드는 서버(인증 서버)와 검증하는 서버가 다른 팀 · 다른 서비스일 때. 검증 쪽은 비밀 키 없이 공개 키만 갖는다. HS256은 검증하는 서버가 모두 비밀 키를 가지므로 **검증하는 모든 서버가 토큰을 발급할 수도 있다**            |
-| refresh token 회전과 재사용 탐지                               | 5-1의 짧은 수명을 실제로 도입할 때. 재발급할 때마다 refresh token도 새로 주고 옛것은 폐기한다(회전). 이미 쓴 refresh token이 다시 오면 탈취로 보고 그 사용자의 refresh token을 모두 폐기한다(재사용 탐지). 이 노트는 재지 않았다 |
-| JWE(내용까지 암호화한 토큰)                                    | 토큰에 가려야 할 값을 꼭 넣어야 할 때. 대부분은 넣지 않는 쪽이 낫다                                                                                                                                                              |
-| `iss` · `aud` 검증(`JwtValidators.createDefaultWithIssuer` 등) | 토큰을 만드는 곳이 여럿이거나, 한 인증 서버의 토큰을 여러 서비스가 받을 때                                                                                                                                                       |
-| OAuth2 로그인(소셜 로그인)과 리소스 서버의 차이                | "구글로 로그인"을 붙일 때. 이 노트는 토큰을 받는 쪽만 봤다                                                                                                                                                                       |
-| 401 응답의 `WWW-Authenticate`에서 이유를 숨기기                | 보안 점검에서 오류 메시지 노출을 지적받을 때(3절)                                                                                                                                                                                |
-| 키 교체와 `kid` 헤더                                           | 키가 새거나 정기 교체할 때. 키가 하나뿐이면 바꾸는 순간 나간 토큰이 모두 401(전원 재로그인)이다. 겹쳐 받으려면 `kid`로 옛 키 · 새 키를 함께 받는 기간을 둔다                                                                     |
+| 지금은 건너뛰어도 되는 것                                                                                                   | 언제 볼까 (계기)                                                                                                                                                                                                                                                                                                                                                            |
+| --------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| RS256 · ES256 같은 공개 키 서명과 JWKS(공개 키 목록 주소, [RFC 7517 5절](https://www.rfc-editor.org/rfc/rfc7517#section-5)) | 토큰을 만드는 서버(인증 서버)와 검증하는 서버가 다른 팀 · 다른 서비스일 때. 검증 쪽은 비밀 키 없이 공개 키만 갖는다. HS256은 검증하는 서버가 모두 비밀 키를 가지므로 **검증하는 모든 서버가 토큰을 발급할 수도 있다**([OWASP "Public-key Signatures vs. MAC"](https://cheatsheetseries.owasp.org/cheatsheets/JSON_Web_Token_Cheat_Sheet.html#public-key-signatures-vs-mac)) |
+| refresh token 회전과 재사용 탐지                                                                                            | 5-1의 짧은 수명을 실제로 도입할 때. 재발급할 때마다 refresh token도 새로 주고 옛것은 폐기한다(회전). 이미 쓴 refresh token이 다시 오면 탈취로 보고 그 토큰이 이어져 온 로그인(grant)의 refresh token을 모두 폐기한다(재사용 탐지, [RFC 9700 4.14.2절](https://www.rfc-editor.org/rfc/rfc9700#section-4.14.2)). 이 노트는 재지 않았다                                        |
+| JWE(내용까지 암호화한 토큰)                                                                                                 | 토큰에 가려야 할 값을 꼭 넣어야 할 때. 대부분은 넣지 않는 쪽이 낫다                                                                                                                                                                                                                                                                                                         |
+| `iss` · `aud` 검증(`JwtValidators.createDefaultWithIssuer` 등)                                                              | 토큰을 만드는 곳이 여럿이거나, 한 인증 서버의 토큰을 여러 서비스가 받을 때([RFC 8725 3.8 · 3.9절](https://www.rfc-editor.org/rfc/rfc8725#section-3.8))                                                                                                                                                                                                                      |
+| OAuth2 로그인(소셜 로그인)과 리소스 서버의 차이                                                                             | "구글로 로그인"을 붙일 때. 이 노트는 토큰을 받는 쪽만 봤다                                                                                                                                                                                                                                                                                                                  |
+| 401 응답의 `WWW-Authenticate`에서 이유를 숨기기                                                                             | 보안 점검에서 오류 메시지 노출을 지적받을 때(3절)                                                                                                                                                                                                                                                                                                                           |
+| 키 교체와 `kid` 헤더                                                                                                        | 키가 새거나 정기 교체할 때. 키가 하나뿐이면 바꾸는 순간 나간 토큰이 모두 401(전원 재로그인)이다. 겹쳐 받으려면 `kid`([RFC 7515 4.1.4절](https://www.rfc-editor.org/rfc/rfc7515#section-4.1.4))로 옛 키 · 새 키를 함께 받는 기간을 둔다                                                                                                                                      |
 
 **이 노트가 확인하지 못한 것**
 
