@@ -5,7 +5,7 @@
 
 > 이 문서가 받쳐 주는 노트: [Security 필터 체인](../security-chain/concept.md) (인증 · 인가 · 401/403 · bcrypt), [MyBatis](../mybatis/concept.md#2-와---서버는-무엇을-받나) (`#{}`와 `${}`), [예외가 HTTP 응답이 될 때](../error-response/concept.md), [관측 비용](../observability/concept.md) (로그).
 >
-> 먼저 보면 좋은 것: [05. 데이터베이스](05-database.md)(SQL을 한 번 쳐 본 정도면 된다), [08. 예외](08-exceptions.md) 1절, [04. 네트워크](04-network.md) 6절(HTTP 요청의 모양).
+> 먼저 보면 좋은 것: [05. 데이터베이스](05-database.md)(SQL을 한 번 쳐 본 정도면 된다), [08. 예외](08-exceptions.md) 1절(예외는 흐름을 끊고 위로 올라간다), [04. 네트워크](04-network.md) 6절(HTTP 요청의 모양).
 >
 > 읽는 데 40분쯤 걸린다(2절의 "직접 해 보기"까지 하면 +15분). **예측 질문이 나오면 답을 펼치기 전에 먼저 적는다.**
 
@@ -18,9 +18,10 @@
 5. [남이 만든 코드와 설정의 구멍 — 의존성 · 설정](#5-남이-만든-코드와-설정의-구멍--의존성--설정)
 6. [다 했다면](#6-다-했다면)
 
-1절은 실험이 없다. 2 ~ 4절의 실험은 `src/main/java/com/example/demo/notes/basics/SecurityDemo.java` 하나이고, 인자가 절 번호다. 서버도 Docker도 띄우지 않는다. DB는 프로세스 안에서만 사는 H2 메모리 DB라 끝나면 사라진다. 레포 루트(클론한 폴더, `build.gradle`이 있는 곳)에서 돌린다.
+1절은 실험이 없다. 2 ~ 4절의 실험은 `src/main/java/com/example/demo/notes/basics/SecurityDemo.java` 하나이고, 인자가 절 번호다. 서버도 Docker도 띄우지 않는다. DB는 프로세스 안에서만 사는 H2 메모리 DB라 끝나면 사라진다. 레포 루트(클론한 폴더, `build.gradle`이 있는 곳)에서 돌린다. 예제는 절마다 다르다. 2절은 사용자 세 명이 든 `users` 테이블, 3절은 두 사람이 같이 쓰는 비밀번호 `apple`, 4절은 가입 요청 record `User` 하나다.
 
 ```bash
+# SecurityDemo.java · main() — 태스크 정의는 build.gradle · runMain
 ./gradlew -q runMain -Pmain=com.example.demo.notes.basics.SecurityDemo -Pargs=2
 ```
 
@@ -30,7 +31,7 @@
 
 ## 1. 보안이란 무엇인가 — 무엇을, 누구로부터, 어디까지
 
-1절의 지도: 1-1은 **무엇을** 지키나, 1-2는 "지켰다"의 **판정 기준**(조건 ① ~ ⑥), 1-3은 요청 하나가 지나는 **길**(관문 ① ~ ⑦), 1-4는 만드는 **시간 순서**(단계 넷), 1-5는 원칙 둘이다. 동그라미 번호가 두 벌이라, 이 장에서는 늘 "조건 ④"· "관문 ④"처럼 이름을 붙여 부른다.
+1절의 지도: 1-1은 **무엇을** 지키나, 1-2는 "지켰다"의 **판정 기준**(조건 1 ~ 6), 1-3은 요청 하나가 지나는 **길**(관문 ① ~ ⑦), 1-4는 만드는 **시간 순서**(단계 넷), 1-5는 원칙 둘이다. 동그라미 번호는 관문에만 쓰고, 조건은 "조건 4"처럼 숫자로 부른다.
 
 ### 1-1. 지킬 것 셋, 그리고 그것을 받치는 셋
 
@@ -63,7 +64,7 @@
 <details>
 <summary>답 펼치기</summary>
 
-- (가) **기밀성**. 받치는 셋으로는 설명이 안 된다. 모자란 것은 저장 보호다. SHA-256만으로는 부족하다(3절).
+- (가) **기밀성**. 받치는 셋으로는 설명이 안 된다. 모자란 것은 저장 보호다. SHA-256만으로는 부족하다([3절 솔트와 느린 해시](#3-비밀번호는-암호화가-아니라-해시--솔트와-느린-해시)).
 - (나) **무결성**. 이것도 셋 밖이다. 서버가 가격을 DB에서 다시 정하지 않고 클라이언트가 보낸 값을 믿었다.
 - (다) **가용성**. 셋 밖이다. 시도 횟수 제한이 없었다. 비밀번호 해시가 느릴수록 로그인 폭주는 더 아프다([Security 노트 7절](../security-chain/concept.md#7-비밀번호-해시는-일부러-느리다)).
 - (라) **기밀성**. 모자란 것은 **인가**(소유 확인)다. 로그인(인증)은 했지만 "이 주문이 네 것이냐"를 묻지 않았다.
@@ -71,33 +72,33 @@
 
 </details>
 
-(가) · (나) · (다)처럼 받치는 셋으로 설명이 안 되는 사고가 절반이 넘는다. 인증 · 인가 · 추적은 출발점이고, 저장 · 입력 · 양에 대한 대책이 따로 필요하다. 1-3의 관문이 그 목록이다.
+(가) · (나) · (다)처럼 받치는 셋으로 설명이 안 되는 사고가 절반이 넘는다. 인증 · 인가 · 추적은 출발점이고, 저장 · 입력 · 양에 대한 대책이 따로 필요하다. [1-3 요청 하나가 지나는 관문](#1-3-요청-하나가-지나는-관문)이 그 목록이다.
 
-(라)가 가장 흔하다. 로그인을 붙이면 "누구냐"는 풀리지만 "이 데이터를 봐도 되냐"는 코드가 따로 물어야 한다. OWASP Top 10(웹 앱의 흔한 취약점 순위. 출처: [OWASP Top 10:2025](https://top10.owasp.org/2025/))에서 1위가 바로 이 **접근 통제 실패**(Broken Access Control)다. 이 장의 2절(주입)은 5위, 3절(암호 실패)은 4위, 4절의 "새는 로그 · 기록 없음"은 9위(로깅 · 경보 실패), 4절의 예외 메시지는 10위(예외 상황 처리 실수)와 닿는다. **2위는 설정 실수, 3위는 의존성(소프트웨어 공급망)** 이다. 코드 밖의 구멍이 위쪽에 있다는 뜻이고, 5절에서 짧게 본다.
+(라)가 가장 흔하다. 로그인을 붙이면 "누구냐"는 풀리지만 "이 데이터를 봐도 되냐"는 코드가 따로 물어야 한다. OWASP Top 10(웹 앱의 흔한 취약점 순위. 출처: [OWASP Top 10:2025](https://top10.owasp.org/2025/))에서 1위가 바로 이 **접근 통제 실패**(Broken Access Control)다. 이 장의 2절(주입)은 5위, 3절(암호 실패)은 4위, 4절의 "새는 로그 · 기록 없음"은 9위(로깅 · 경보 실패), 4절의 예외 메시지는 10위(예외 상황 처리 실수)와 닿는다. **2위는 설정 실수, 3위는 의존성(소프트웨어 공급망)** 이다. 코드 밖의 구멍이 위쪽에 있다는 뜻이고, [5절 의존성 · 설정](#5-남이-만든-코드와-설정의-구멍--의존성--설정)에서 짧게 본다.
 
 ### 1-2. "보안을 지켰다"고 말할 수 있을 때
 
-**완벽한 보안은 없다.** 그래서 "보안을 지켰다"는 말은 "아무도 못 뚫는다"가 아니라, 아래 여섯 줄에 답할 수 있다는 뜻이다. 로그인만 붙인 앱은 조건 ④의 한 칸을 채운 것이다.
+**완벽한 보안은 없다.** 그래서 "보안을 지켰다"는 말은 "아무도 못 뚫는다"가 아니라, 아래 여섯 줄에 답할 수 있다는 뜻이다. 로그인만 붙인 앱은 조건 4(대책)의 한 칸을 채운 것이다.
 
-| 조건                                | 묻는 것                                                            | 예                                                                          | 이 장         |
-| ----------------------------------- | ------------------------------------------------------------------ | --------------------------------------------------------------------------- | ------------- |
-| ① 무엇을 지키나(자산)               | 새면 · 바뀌면 · 멈추면 곤란한 것이 무엇인가                        | 비밀번호, 개인정보, 결제, 서비스 자체                                       | 1-1           |
-| ② 누구로부터(위협)                  | 누가 해를 끼칠 수 있나                                             | 밖의 공격자, 권한이 있는 내부 사용자, **실수**(잘못 올린 커밋 하나)         | 4절           |
-| ③ 어디로 들어오나(공격 면)          | 공격자가 손댈 수 있는 입구는 어디인가                              | 요청 파라미터 · 헤더, 로그, 저장소, 설정(Actuator 노출 · 오류 응답), 의존성 | 2 · 4 · 5절   |
-| ④ 대책이 있다                       | 입구마다 무엇으로 막나                                             | `PreparedStatement`, 느린 해시, 비밀값을 코드 밖으로                        | 2 ~ 5절       |
-| ⑤ 실제로 막히는지 확인했다          | 공격 입력을 넣어 봤나                                              | 공격 입력을 테스트에 넣어 결과를 본다                                       | 2 · 3절       |
-| ⑥ 뚫렸을 때 알아채고 대응할 수 있다 | 기록과 탐지가 있나, 그 기록은 믿을 만한가, 누가 무엇을 바꾸고 끊나 | 감사 로그, 로그인 실패 급증 알림, 비밀값 교체 · 토큰 무효화 · 패치          | 2-3 · 4 · 5절 |
+| 조건                                 | 묻는 것                                                            | 예                                                                          | 이 장         |
+| ------------------------------------ | ------------------------------------------------------------------ | --------------------------------------------------------------------------- | ------------- |
+| 1. 무엇을 지키나(자산)               | 새면 · 바뀌면 · 멈추면 곤란한 것이 무엇인가                        | 비밀번호, 개인정보, 결제, 서비스 자체                                       | 1-1           |
+| 2. 누구로부터(위협)                  | 누가 해를 끼칠 수 있나                                             | 밖의 공격자, 권한이 있는 내부 사용자, **실수**(잘못 올린 커밋 하나)         | 4절           |
+| 3. 어디로 들어오나(공격 면)          | 공격자가 손댈 수 있는 입구는 어디인가                              | 요청 파라미터 · 헤더, 로그, 저장소, 설정(Actuator 노출 · 오류 응답), 의존성 | 2 · 4 · 5절   |
+| 4. 대책이 있다                       | 입구마다 무엇으로 막나                                             | `PreparedStatement`, 느린 해시, 비밀값을 코드 밖으로                        | 2 ~ 5절       |
+| 5. 실제로 막히는지 확인했다          | 공격 입력을 넣어 봤나                                              | 공격 입력을 테스트에 넣어 결과를 본다                                       | 2 · 3절       |
+| 6. 뚫렸을 때 알아채고 대응할 수 있다 | 기록과 탐지가 있나, 그 기록은 믿을 만한가, 누가 무엇을 바꾸고 끊나 | 감사 로그, 로그인 실패 급증 알림, 비밀값 교체 · 토큰 무효화 · 패치          | 2-3 · 4 · 5절 |
 
-조건 ⑤가 자주 빠진다. 대책을 "넣었다"와 "막힌다"는 다르다. 2절에서 평범한 입력과 공격 입력을 같은 코드에 넣어 직접 확인한다.
+조건 5가 자주 빠진다. 대책을 "넣었다"와 "막힌다"는 다르다. [2절 SQL 주입](#2-입력이-코드가-될-때--sql-주입과-로그-주입)에서 평범한 입력과 공격 입력을 같은 코드에 넣어 직접 확인한다.
 
-**예측**: 로그인한 사용자가 자기 주문 하나를 보는 `GET /orders/{id}`가 있다. 조건 ① ~ ③을 한 줄씩 적어 본다.
+**예측**: 로그인한 사용자가 자기 주문 하나를 보는 `GET /orders/{id}`가 있다. 조건 1 ~ 3을 한 줄씩 적어 본다.
 
 <details>
 <summary>답 펼치기(예시)</summary>
 
-- ① 자산: 주문 내역(받는 사람 이름 · 주소 · 전화번호, 결제 금액). 개인정보다.
-- ② 위협: 로그인한 **다른 사용자**(가장 흔하다), 로그인 안 한 사람, 주소를 로그에 남기는 내 코드(실수).
-- ③ 공격 면: 경로의 `{id}`(숫자를 바꿔 본다, 1-1의 (라)), 인증 토큰, 응답(필요 없는 칸까지 내보내나), 이 요청을 찍는 로그.
+- 조건 1 자산: 주문 내역(받는 사람 이름 · 주소 · 전화번호, 결제 금액). 개인정보다.
+- 조건 2 위협: 로그인한 **다른 사용자**(가장 흔하다), 로그인 안 한 사람, 주소를 로그에 남기는 내 코드(실수).
+- 조건 3 공격 면: 경로의 `{id}`(숫자를 바꿔 본다, 1-1의 (라)), 인증 토큰, 응답(필요 없는 칸까지 내보내나), 이 요청을 찍는 로그.
 
 여기서 바로 대책이 나온다. 주문을 꺼낸 뒤 주인이 요청한 사용자인지 확인하고, 응답에는 필요한 칸만 담고, 로그에는 id만 찍는다.
 
@@ -126,12 +127,12 @@
 [ ⑦ 기록 ] 누가 무엇을 했나 ─ 단, 기록에 비밀값은 남기지 않는다
 ```
 
-- 관문 ① 전송 보호: 4-2절의 "HTTPS가 지켜 주는 것" 표
+- 관문 ① 전송 보호: [4-2절](#4-2-https가-지켜-주는-것--못-지켜-주는-것)의 "HTTPS가 지켜 주는 것" 표
 - 관문 ② 인증 · ③ 인가: [Security 필터 체인](../security-chain/concept.md) 3절(401 · 403), 4절(CSRF)
 - 관문 ④ 입력 검증: [예외가 HTTP 응답이 될 때](../error-response/concept.md) 3절(`@Valid`), 이 장 2-1절(허용 목록)
-- 관문 ⑤ 처리 · 저장 보호: 이 장 2절(자리표시자) · 3절(해시), [MyBatis 2절](../mybatis/concept.md#2-와---서버는-무엇을-받나), [Security 노트 7절](../security-chain/concept.md#7-비밀번호-해시는-일부러-느리다)(bcrypt)
-- 관문 ⑥ 응답: [예외가 HTTP 응답이 될 때](../error-response/concept.md) 2절(Boot의 기본 오류 응답) · 4절(한 형식 만들기), 이 장 5-2절
-- 관문 ⑦ 기록: 이 장 2-3 · 4절, [관측 비용](../observability/concept.md) 3절(로그 한 줄)
+- 관문 ⑤ 처리 · 저장 보호: 이 장 2절(자리표시자) · 3절(해시), [MyBatis 2절 `#{}`와 `${}`](../mybatis/concept.md#2-와---서버는-무엇을-받나), [Security 노트 7절](../security-chain/concept.md#7-비밀번호-해시는-일부러-느리다)(bcrypt)
+- 관문 ⑥ 응답: [예외가 HTTP 응답이 될 때](../error-response/concept.md) 2절(Boot의 기본 오류 응답) · 4절(한 형식 만들기), 이 장 [5-2절 설정](#5-2-설정--기본값을-내가-여는-곳)
+- 관문 ⑦ 기록: 이 장 [2-3절 로그 주입](#2-3-로그-주입--입력의-줄바꿈이-가짜-줄을-만든다) · [4절 비밀값이 새는 길](#4-비밀값이-새는-길--tostring--예외-메시지--깃), [관측 비용](../observability/concept.md) 3절(로그 한 줄)
 
 관문은 순서가 있다. 누구인지 모르면 권한을 물을 수 없다. 두 가지는 따로 기억한다.
 
@@ -144,7 +145,7 @@
 
 | 단계 | 하는 일                                                      | 1년 차가 할 수 있는 것                                                                                                        |
 | ---- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
-| 설계 | 기능을 만들기 전에 1-2의 조건 ① ~ ③을 적어 본다(위협 모델링) | "이 API는 남의 데이터를 볼 수 있나?"를 설계 리뷰에서 묻는다                                                                   |
+| 설계 | 기능을 만들기 전에 1-2의 조건 1 ~ 3을 적어 본다(위협 모델링) | "이 API는 남의 데이터를 볼 수 있나?"를 설계 리뷰에서 묻는다                                                                   |
 | 구현 | 입구마다 대책을 넣는다                                       | 이 장 2 ~ 4절. 자리표시자, 해시, 비밀값을 코드 밖으로                                                                         |
 | 점검 | 코드 리뷰, 의존성 취약점 점검, 비밀값 검사                   | PR에서 `+ "'"` · `${}` · `toString` · 커밋된 비밀번호를 지적한다. 취약점 알림이 오면 어디서 들어온 라이브러리인지 찾는다(5절) |
 | 운영 | 보안 패치 적용, 비밀값 교체, 사고 대응                       | 새어 나간 비밀값은 지우는 게 아니라 **바꾼다**(4절). Spring Boot 패치 버전을 올린다(5절)                                      |
@@ -160,11 +161,11 @@
 
 ## 2. 입력이 코드가 될 때 — SQL 주입과 로그 주입
 
-> 1-2의 조건 ③ 공격 면(요청 파라미터) · 조건 ④ 대책 · 조건 ⑤ 확인. 1-3의 관문 ⑤ 처리(SQL은 자리표시자로). 입구의 관문 ④ 입력 검증과는 다른 겹이다.
+> 1-2의 조건 3 공격 면(요청 파라미터) · 조건 4 대책 · 조건 5 확인. 1-3의 관문 ⑤ 처리(SQL은 자리표시자로). 입구의 관문 ④ 입력 검증과는 다른 겹이다.
 
 SQL은 데이터(`'alice'`)와 코드(`WHERE`, `OR`, `--`)가 한 문자열에 섞인다. 사용자 입력을 문자열로 이어 붙이면, 입력 안의 따옴표가 데이터를 끝내고 그 뒤가 **코드로** 읽힌다. 이것이 SQL 주입(SQL injection)이다.
 
-실험의 테이블은 세 명이다.
+실험은 H2 메모리 DB에 `users` 테이블을 만들고 세 명을 넣는다.
 
 ```text
 id | name  | pw
@@ -173,11 +174,12 @@ id | name  | pw
  3 | carol | cherry
 ```
 
-(실제로는 비밀번호를 이렇게 두지 않는다. 3절의 주제다. 여기서는 주입만 본다.)
+(실제로는 비밀번호를 이렇게 두지 않는다. [3절 해시 · 솔트](#3-비밀번호는-암호화가-아니라-해시--솔트와-느린-해시)의 주제다. 여기서는 주입만 본다.)
 
 로그인 조회를 두 가지로 쓴다.
 
 ```java
+// 설명용 예시 (레포에 없음) — 실제 코드는 SecurityDemo.java · section2()
 // (1) 문자열 이어 붙이기
 String sql = "SELECT name FROM users WHERE name = '" + name
            + "' AND pw = '" + pw + "'";
@@ -203,7 +205,10 @@ p.setString(2, pw);
 
 **예측**: 네 입력에 대해 (1)과 (2)는 각각 몇 명을 돌려줄까? 셋째 · 넷째 입력이 특히 궁금하다. (1)에서 셋째는 0명 · 1명 · 3명 중 어느 것일까?
 
+**실험 준비** — 위 표의 세 명을 H2 메모리 DB(`jdbc:h2:mem:sec11`)의 `users` 테이블에 넣고, 네 입력을 (1) · (2) 두 방식에 차례로 넣는다. 같은 실행이 2-1절의 (3) · (4)와 2-3절의 (5) 단락까지 찍는다.
+
 ```bash
+# SecurityDemo.java · main() → section2()
 ./gradlew -q runMain -Pmain=com.example.demo.notes.basics.SecurityDemo -Pargs=2
 ```
 
@@ -232,18 +237,20 @@ name=' OR '1'='1 | pw=' OR '1'='1 → []
 name=alice' -- | pw=x → []
 ```
 
+출력 읽는 법: `##`로 시작하는 줄이 단락 머리다. (1)은 입력 하나에 세 줄이다. 넣은 입력, 그 입력으로 만들어진 SQL(앞의 `SELECT name FROM users`는 빼고 `WHERE`부터 찍는다), `→` 뒤의 돌려받은 이름 목록이다. (2)는 SQL 모양이 늘 같아서 입력과 결과만 한 줄에 찍는다. `[]`는 0명이다.
+
 </details>
 
-- **평범한 입력에서는 둘이 똑같다.** 정상 · 틀린 비밀번호 테스트만 하면 (1)의 문제가 안 보인다. 1-2의 ⑤ "공격 입력을 넣어 봤나"가 여기서 갈린다.
+- **평범한 입력에서는 둘이 똑같다.** 정상 · 틀린 비밀번호 테스트만 하면 (1)의 문제가 안 보인다. 1-2의 조건 5 "공격 입력을 넣어 봤나"가 여기서 갈린다.
 - **셋째 입력은 세 명 전부.** 만들어진 SQL을 보면 입력의 `'`가 문자열을 닫고 `OR '1'='1'`이 조건이 됐다. `AND`가 `OR`보다 먼저 묶이므로([MySQL 8.4 연산자 우선순위](https://dev.mysql.com/doc/refman/8.4/en/operator-precedence.html)) `name = '' OR ('1'='1' AND pw = '') OR '1'='1'`이고, 마지막 `'1'='1'`이 늘 참이다. 로그인 코드가 "1명 이상이면 첫 사람으로 로그인"이라면 alice로 들어간다.
 - **넷째 입력은 비밀번호 없이 alice.** `--`가 뒤의 비밀번호 조건을 주석으로 지웠다. 이름 하나만 알면 된다.
-- **(2)는 넷 다 문자 그대로 비교했다.** `?` 자리에 들어간 값은 SQL의 모양을 바꾸지 못하고 값 하나로만 쓰인다. 이름이 정말로 `' OR '1'='1`인 사람을 찾았고, 없으니 0명이다. 어떻게 값으로 만드는지는 드라이버마다 다르다. H2는 값을 따로 받고, MySQL 드라이버는 기본 설정([Connector/J `useServerPrepStmts`](https://dev.mysql.com/doc/connector-j/en/connector-j-connp-props-prepared-statements.html) 기본값 `false`)에서 값을 문자열 리터럴 하나로 감싸 끼워 한 문장으로 보낸다([MyBatis 노트 2절](../mybatis/concept.md#2-와---서버는-무엇을-받나)). 어느 쪽이든 따옴표 처리(이스케이프)를 내가 손으로 하지 않고 드라이버 · DB가 맡으니 빠뜨릴 일이 없다.
+- **(2)는 넷 다 문자 그대로 비교했다.** `?` 자리에 들어간 값은 SQL의 모양을 바꾸지 못하고 값 하나로만 쓰인다. 이름이 정말로 `' OR '1'='1`인 사람을 찾았고, 없으니 0명이다. 어떻게 값으로 만드는지는 드라이버마다 다르다. H2는 값을 따로 받고, MySQL 드라이버는 기본 설정([Connector/J `useServerPrepStmts`](https://dev.mysql.com/doc/connector-j/en/connector-j-connp-props-prepared-statements.html) 기본값 `false`)에서 값을 문자열 리터럴 하나로 감싸 끼워 한 문장으로 보낸다([MyBatis 노트 2절 서버는 무엇을 받나](../mybatis/concept.md#2-와---서버는-무엇을-받나)). 어느 쪽이든 따옴표 처리(이스케이프)를 내가 손으로 하지 않고 드라이버 · DB가 맡으니 빠뜨릴 일이 없다.
 
 JPA의 `@Query`와 Spring Data 메서드 이름 쿼리, MyBatis의 `#{}`는 모두 (2)로 간다. **(1)이 생기는 곳은 문자열을 직접 만드는 곳이다.** JPQL을 `+`로 잇거나, MyBatis에서 `${}`를 쓰거나([MyBatis 문서 "String Substitution"](https://mybatis.org/mybatis-3/sqlmap-xml.html)), `JdbcTemplate`에 이어 붙인 SQL을 넘길 때. MyBatis의 `#{}` · `${}`가 서버에 무엇을 보내는지는 [MyBatis 노트 2절](../mybatis/concept.md#2-와---서버는-무엇을-받나)이 MySQL 일반 로그로 보여 준다. 실무에서 `${}`가 가장 많이 끼어드는 곳은 검색의 `LIKE '%${q}%'`와 `IN (${ids})`다. 둘 다 `#{}`로 쓰는 법이 그 노트 [2-1절](../mybatis/concept.md#2-1-like도-로-쓸-수-있다) · [2-4절](../mybatis/concept.md#2-4-in-목록--쉼표-문자열-하나를-넘기면)에 있다.
 
 ### 2-1. `?`로 못 넣는 곳 — 정렬 칸은 허용 목록으로
 
-자리표시자는 **값** 자리에만 쓴다. 테이블 이름 · 열 이름 · `ASC`/`DESC` 같은 SQL의 모양은 `?`로 못 넣는다. 화면의 "이름순 · 최신순" 정렬이 대표적이다. 시험 삼아 열 이름을 `?`에 넣어 봤다.
+자리표시자는 **값** 자리에만 쓴다. 테이블 이름 · 열 이름 · `ASC`/`DESC` 같은 SQL의 모양은 `?`로 못 넣는다. 화면의 "이름순 · 최신순" 정렬이 대표적이다. 시험 삼아 열 이름을 `?`에 넣어 봤다. 같은 실행(`-Pargs=2`)의 (3) 단락이다. `SELECT name FROM users ORDER BY ? DESC`의 `?`에 `name`과 `pw`를 차례로 넣고, 실패하면 예외 이름과 메시지 첫 줄을 찍는다.
 
 ```text
 ## (3) ORDER BY ? — 열 이름을 값으로 넣으면
@@ -258,6 +265,7 @@ H2는 `ORDER BY ?`의 값을 "몇 번째 열"이라는 숫자로 읽으려다 �
 그래서 **들어온 값을 SQL에 넣지 않고, 열쇠로만 쓴다.** SQL 조각은 코드 안에만 있다.
 
 ```java
+// SecurityDemo.java · SORTS — 아래 세 줄은 section2()를 줄인 설명용
 static final Map<String, String> SORTS = Map.of(
         "name", "name",
         "newest", "id DESC");
@@ -266,6 +274,8 @@ String orderBy = SORTS.get(sort);          // 화면이 보낸 값은 찾기에�
 if (orderBy == null) → 400으로 거절
 "SELECT name FROM users ORDER BY " + orderBy
 ```
+
+같은 실행의 (4) 단락은 `sort` 값 셋을 차례로 넣은 결과다.
 
 ```text
 ## (4) 허용 목록 — 들어온 값은 열쇠로만 쓴다
@@ -278,7 +288,7 @@ sort=pw; DROP TABLE users → 거절(400)
 
 ### 2-2. 직접 해 보기
 
-`SecurityDemo`의 `SORTS`에 `"oldest"` → `"id"`를 더하고, 2절 실험의 `List.of("name", "newest", …)`에 `"oldest"`와 `"name DESC"`를 넣어 돌린다. 돌리기 전에 두 줄의 결과를 먼저 적는다.
+`SecurityDemo`의 `SORTS`에 `"oldest"` → `"id"`를 더하고, `section2()`의 (4) 단락 `List.of("name", "newest", …)`에 `"oldest"`와 `"name DESC"`를 넣어 돌린다. 돌리기 전에 두 줄의 결과를 먼저 적는다.
 
 <details>
 <summary>답 펼치기</summary>
@@ -292,10 +302,11 @@ sort=pw; DROP TABLE users → 거절(400)
 입력이 코드가 되는 곳은 SQL만이 아니다. 로그도 "한 줄 = 한 사건"이라는 문법이 있다. 로그인 실패를 이렇게 찍는다고 하자.
 
 ```java
+// 설명용 예시 (레포에 없음) — 실제 코드는 SecurityDemo.java · logFail()
 log.warn("로그인 실패 user=" + user);
 ```
 
-공격자가 아이디 칸에 줄바꿈이 든 값을 보낸다(HTTP 본문 · JSON에는 `\n`을 넣을 수 있다). 실험은 `mallory` + 줄바꿈 + `INFO  로그인 성공 user=admin`을 넣었다.
+공격자가 아이디 칸에 줄바꿈이 든 값을 보낸다(HTTP 본문 · JSON에는 `\n`을 넣을 수 있다). 실험은 `mallory` + 줄바꿈 + `INFO  로그인 성공 user=admin`을 넣었다. 같은 실행의 (5) 단락이고, 로거 대신 `logFail()`이 `System.out`에 `WARN  로그인 실패 user=` 뒤에 입력을 붙여 찍는다. `--`로 시작하는 줄은 어느 방식인지 알리는 머리다.
 
 ```text
 ## (5) 로그 주입 — 입력의 줄바꿈
@@ -306,7 +317,7 @@ INFO  로그인 성공 user=admin
 WARN  로그인 실패 user=mallory\nINFO  로그인 성공 user=admin
 ```
 
-로그를 보는 사람에게는 admin이 로그인에 성공한 것처럼 보인다. 1-2의 ⑥ "그 기록은 믿을 만한가"가 깨졌다. 사고 뒤 로그로 원인을 찾으려 할 때 가짜 줄이 섞여 있으면 추적이 흔들린다.
+로그를 보는 사람에게는 admin이 로그인에 성공한 것처럼 보인다. 1-2의 조건 6 "그 기록은 믿을 만한가"가 깨졌다. 사고 뒤 로그로 원인을 찾으려 할 때 가짜 줄이 섞여 있으면 추적이 흔들린다.
 
 막는 법은 둘이다([OWASP Logging Cheat Sheet "Log Injection"](https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html#log-injection)). 로그에 넣기 전에 `\r` · `\n`을 보이는 글자로 바꾸거나(위 둘째 줄), 로그를 JSON 형식으로 내서 값 안의 줄바꿈이 `\n`으로 이스케이프되게 한다. 로그를 JSON으로 내는 법은 [관측 비용 노트](../observability/concept.md)와 [Spring Boot 3.5 "Structured Logging"](https://docs.spring.io/spring-boot/3.5/reference/features/logging.html#features.logging.structured)에 있다.
 
@@ -314,7 +325,7 @@ WARN  로그인 실패 user=mallory\nINFO  로그인 성공 user=admin
 
 ## 3. 비밀번호는 암호화가 아니라 해시 — 솔트와 느린 해시
 
-> 1-2의 조건 ④ 대책 · 조건 ⑤ 확인. 1-3의 관문 ⑤ 저장 보호. 1-5의 심층 방어(DB가 털린 뒤의 겹).
+> 1-2의 조건 4 대책 · 조건 5 확인. 1-3의 관문 ⑤ 저장 보호. 1-5의 심층 방어(DB가 털린 뒤의 겹).
 
 DB는 언젠가 털릴 수 있다고 보고 설계한다. 그때 비밀번호 칸이 평문이면 모든 사용자의 비밀번호가 그대로 나간다. 사람들은 같은 비밀번호를 여러 사이트에 쓰니 피해가 그 서비스에서 끝나지 않는다.
 
@@ -347,9 +358,12 @@ SHA-256 → 3a7bd3e2360a3d29eea436fc… → 되돌리는 함수가 없다
 **예측**:
 
 1. alice와 bob이 둘 다 비밀번호 `apple`을 쓴다. SHA-256 해시값은 같을까, 다를까?
-2. SHA-256 한 번은 이 맥에서 1µs쯤 걸린다. 비밀번호 전용 느린 해시 PBKDF2를 60만 번 반복([OWASP가 PBKDF2-HMAC-SHA256에 권하는 값](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html#pbkdf2))으로 돌리면 한 번에 얼마나 걸릴까? ① 1ms 안팎 ② 50ms 안팎 ③ 0.5초 안팎
+2. SHA-256 한 번은 이 맥에서 1µs쯤 걸린다. 비밀번호 전용 느린 해시 PBKDF2를 60만 번 반복([OWASP가 PBKDF2-HMAC-SHA256에 권하는 값](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html#pbkdf2))으로 돌리면 한 번에 얼마나 걸릴까? (가) 1ms 안팎 (나) 50ms 안팎 (다) 0.5초 안팎
+
+**실험 준비** — (1)은 두 사람의 `apple`을 SHA-256으로 해시한다. (2)는 사람마다 16바이트 무작위 솔트를 앞에 붙인다. (3)은 솔트 없는 `apple`의 해시값을 후보 여섯 개(`123456` · `password` · `qwerty` · `iloveyou` · `apple` · `dragon`)와 차례로 맞혀 본다. (4)는 솔트를 붙인 `apple`을 SHA-256 한 번과 PBKDF2(HMAC-SHA256) 반복 1,000 · 1만 · 10만 · 60만 번으로 해시하는 시간을 잰다. 예열한 뒤 21번 재서 중앙값을 쓰고, SHA-256은 1,000번을 묶어 1회 평균을 낸다.
 
 ```bash
+# SecurityDemo.java · main() → section3()
 ./gradlew -q runMain -Pmain=com.example.demo.notes.basics.SecurityDemo -Pargs=3
 ```
 
@@ -377,6 +391,8 @@ PBKDF2 x100,000        93.5ms           10
 PBKDF2 x600,000       521.8ms            1
 ```
 
+출력 읽는 법: 해시값은 16진수 앞 32글자, 솔트는 앞 12글자만 찍고 `…`로 줄였다. (4) 표의 `1회`는 한 번 해시하는 시간의 중앙값, `1초에 몇 번`은 1초를 그 시간으로 나눈 값이다.
+
 세 번 돌린 범위: SHA-256 1.1 ~ 1.4µs, PBKDF2 1,000번 1.2 ~ 1.7ms, 1만 번 9.1 ~ 11.6ms, 10만 번 93 ~ 95ms, 60만 번 **522 ~ 580ms**. 솔트 · 해시값은 돌릴 때마다 다르다.
 
 </details>
@@ -387,7 +403,7 @@ PBKDF2 x600,000       521.8ms            1
 
 **솔트**(salt)는 사용자마다 다른 무작위 값이다. 비밀번호 앞에 붙여 해시하고, 해시값 옆에 그대로 저장한다(비밀이 아니다). (2)처럼 같은 `apple`이 서로 다른 값이 된다. 미리 계산한 표가 쓸모없어지고([OWASP "Salting"](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html#salting)), 공격자는 사용자마다 따로 맞혀 봐야 한다.
 
-**2. ③, 0.5초 남짓.** 솔트가 있어도 SHA-256은 너무 빠르다. 이 맥의 코어 하나로 1초에 수십만 ~ 100만 번 남짓 맞혀 본다(매번 해시 객체를 만드는 시간까지 넣은 값이라, 해시만 재면 더 빠르다). 비밀번호 전용 해시(PBKDF2 · bcrypt · Argon2)는 **반복 횟수로 일부러 느리게** 만든다. 반복이 10배면 시간도 대략 10배다(1만 → 10만 → 60만 번이 10ms → 93ms → 0.5초대).
+**2. (다), 0.5초 남짓.** 솔트가 있어도 SHA-256은 너무 빠르다. 이 맥의 코어 하나로 1초에 수십만 ~ 100만 번 남짓 맞혀 본다(매번 해시 객체를 만드는 시간까지 넣은 값이라, 해시만 재면 더 빠르다). 비밀번호 전용 해시(PBKDF2 · bcrypt · Argon2)는 **반복 횟수로 일부러 느리게** 만든다. 반복이 10배면 시간도 대략 10배다(1만 → 10만 → 60만 번이 10ms → 93ms → 0.5초대).
 
 얼마나 차이 나는지 위 숫자로 계산해 보면(실측이 아니라 계산이다), 후보 1억 개를 맞혀 보는 데 코어 하나로
 
@@ -411,21 +427,25 @@ bcrypt의 비용 숫자와 그것이 API 처리량의 천장이 되는 장면은
 
 ## 4. 비밀값이 새는 길 — toString · 예외 메시지 · 깃
 
-> 1-2의 조건 ② 위협 중 **실수** · 조건 ③ 공격 면(로그 · 저장소) · 조건 ⑥ 기록. 1-3의 관문 ⑥ 응답 · 관문 ⑦ 기록.
+> 1-2의 조건 2 위협 중 **실수** · 조건 3 공격 면(로그 · 저장소) · 조건 6 기록. 1-3의 관문 ⑥ 응답 · 관문 ⑦ 기록.
 
 3절에서 저장을 잘 해도, 비밀번호 원문은 요청이 들어와서 해시되기 전까지 메모리에 있다. 그 사이에 로그 한 줄이 그것을 밖으로 옮긴다. 로그는 보통 DB보다 접근하는 사람이 많고, 오래 남고, 다른 시스템(로그 수집기)으로 복사된다.
 
 가입 요청을 record로 받는다.
 
 ```java
+// SecurityDemo.java · User — log 줄은 설명용(실제는 section4())
 record User(String name, String password) {}
 
 log.info("가입 {}", user);
 ```
 
-**예측**: 이 로그 한 줄에는 무엇이 찍힐까? ① `User@1b6d3586` 같은 주소 ② `User[name=alice]` ③ 비밀번호까지 전부
+**예측**: 이 로그 한 줄에는 무엇이 찍힐까? (가) `User@1b6d3586` 같은 주소 (나) `User[name=alice]` (다) 비밀번호까지 전부
+
+**실험 준비** — (1)은 `User("alice", "apple123")`를 찍고, 비교용 `SafeUser`(아래 고치는 법에서 본다)도 같이 찍는다. (2)는 `Authorization` 헤더 값 `Bearer hunter2-token`에서 토큰을 `Integer.parseInt`로 숫자로 바꾸려 하고, PIN 검사 `checkPin()`에 `4321-secret`을 넣는다.
 
 ```bash
+# SecurityDemo.java · main() → section4()
 ./gradlew -q runMain -Pmain=com.example.demo.notes.basics.SecurityDemo -Pargs=4
 ```
 
@@ -442,16 +462,18 @@ java.lang.NumberFormatException: For input string: "hunter2-token"
 java.lang.IllegalArgumentException: PIN 형식이 아님: 4321-secret
 ```
 
+출력 읽는 법: 실험은 로거 대신 `System.out`에 찍는다. (1)의 `→` 왼쪽은 흉내 낸 로그 호출, 오른쪽은 그 호출이 남길 메시지다. (2)의 줄은 잡은 예외를 그대로 찍은 것으로, `예외 클래스: 메시지` 모양이다.
+
 </details>
 
-**③ 전부.** record는 `toString`을 자동으로 만들고, 거기에 모든 필드를 넣는다([JDK 21 `Record.toString`](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Record.html#toString())). Lombok의 `@Data` · `@ToString`도 같다([Lombok `@ToString`](https://projectlombok.org/features/ToString), [`@Data`](https://projectlombok.org/features/Data)). "객체를 통째로 찍는" 디버그 로그 한 줄이 비밀번호 로그가 된다.
+**(다) 전부.** record는 `toString`을 자동으로 만들고, 거기에 모든 필드를 넣는다([JDK 21 `Record.toString`](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Record.html#toString())). Lombok의 `@Data` · `@ToString`도 같다([Lombok `@ToString`](https://projectlombok.org/features/ToString), [`@Data`](https://projectlombok.org/features/Data)). "객체를 통째로 찍는" 디버그 로그 한 줄이 비밀번호 로그가 된다.
 
 고치는 법은 둘이다.
 
-- 비밀값이 든 타입은 `toString`을 재정의해 가린다(위 `SafeUser`, Lombok이면 그 필드에 `@ToString.Exclude`).
+- 비밀값이 든 타입은 `toString`을 재정의해 가린다(위 출력의 `SafeUser`는 같은 두 필드에 `toString`만 재정의해 password를 `***`로 찍는 record다. Lombok이면 그 필드에 `@ToString.Exclude`).
 - 더 좋은 것은 **찍을 값을 고르는 것**이다. `log.info("가입 name={}", user.name())`. 객체를 통째로 찍지 않으면 나중에 필드가 늘어도 새지 않는다.
 
-(2)는 예외 메시지다. 첫 줄은 JDK의 `Integer.parseInt`가 만든 메시지인데, **입력값을 그대로 담았다.** `Authorization` 헤더의 토큰을 숫자로 잘못 바꾸려다 실패하면 토큰이 예외 메시지에 들어가고, 그 예외가 로그에 스택 트레이스와 함께 찍힌다. 둘째 줄처럼 내가 만든 예외에 입력값을 넣는 것도 흔하다. 예외 메시지에는 "형식이 아님"까지만 쓰고 값은 빼거나 가린다. 그리고 그 메시지를 **응답**으로 그대로 내보내지 않는다(1-3의 관문 ⑥, 5-2절).
+(2)는 예외 메시지다. 첫 줄은 JDK의 `Integer.parseInt`가 만든 메시지인데, **입력값을 그대로 담았다.** `Authorization` 헤더의 토큰을 숫자로 잘못 바꾸려다 실패하면 토큰이 예외 메시지에 들어가고, 그 예외가 로그에 스택 트레이스와 함께 찍힌다. 둘째 줄처럼 내가 만든 예외에 입력값을 넣는 것도 흔하다. 예외 메시지에는 "형식이 아님"까지만 쓰고 값은 빼거나 가린다. 그리고 그 메시지를 **응답**으로 그대로 내보내지 않는다(1-3의 관문 ⑥, [5-2절 설정](#5-2-설정--기본값을-내가-여는-곳)).
 
 `toString`과 예외 메시지보다 실제로 더 많이 새는 곳은 **디버그용으로 켠 로그**다. 개발 중에 켜기 쉽고, 운영에 그대로 따라간다. (실측 없음. 정리 목록이다.)
 
@@ -465,6 +487,7 @@ java.lang.IllegalArgumentException: PIN 형식이 아님: 4321-secret
 `application.properties`에 DB 비밀번호를 넣고 커밋했다가, 실수를 알아채고 환경 변수로 바꿔 다시 커밋했다. 빈 저장소에서 그대로 해 봤다. 따라 칠 명령은 이렇다(아무 빈 폴더에서).
 
 ```bash
+# 따라 치는 명령 (레포에 없음) — 아무 빈 폴더에서
 git init -q .
 echo 'spring.datasource.url=jdbc:mysql://db:3306/shop' > application.properties
 echo 'spring.datasource.password=hunter2' >> application.properties
@@ -492,6 +515,8 @@ spring.datasource.url=jdbc:mysql://db:3306/shop
 spring.datasource.password=hunter2
 ```
 
+`$` 줄이 친 명령이고 그 아래가 출력이다. `<해시>`는 커밋 해시 자리다.
+
 지금 파일에는 없지만 **히스토리에는 그대로 있다.** `git log -S`(그 글자가 나오는 횟수가 바뀐 커밋, 곧 생기거나 없어진 커밋 찾기. [git-log 문서](https://git-scm.com/docs/git-log#Documentation/git-log.txt--Sstring))가 두 커밋을 바로 짚고, `git show`가 옛 파일을 통째로 보여 준다. `git log -p`는 최신 커밋부터 보여 줘서 지운 줄(`-`)이 먼저 나왔다. 저장소를 클론한 모든 사람, 포크, CI 캐시가 이 히스토리를 갖고 있다. 공개 저장소라면 올린 순간 자동 수집기가 긁어 간다고 보는 게 맞다.
 
 그래서 순서가 정해져 있다.
@@ -500,7 +525,7 @@ spring.datasource.password=hunter2
 2. 그다음 필요하면 히스토리에서 지운다(`git filter-repo` 등, 모두가 다시 클론해야 하는 큰 작업이다).
 3. 처음부터 비밀값은 코드 밖에 둔다. 위처럼 `${DB_PASSWORD}`라고 쓰면 Spring이 실행할 때 환경 변수에서 채운다([Spring Boot 3.5 "Property Placeholders"](https://docs.spring.io/spring-boot/3.5/reference/features/external-config.html#features.external-config.files.property-placeholders)). 운영에서는 [쿠버네티스 Secret](https://kubernetes.io/docs/concepts/configuration/secret/)이나 비밀값 관리 서비스가 그 환경 변수를 넣어 준다.
 
-로컬용 값은 `.env` · `application-local.yml` 같은 파일에 두고 `.gitignore`에 넣는다. 다만 **처음 만들 때** 넣어야 한다. 이미 커밋한 `.env`를 나중에 `.gitignore`에 넣고 비밀번호를 바꿔 봤다.
+로컬용 값은 `.env` · `application-local.yml` 같은 파일에 두고 `.gitignore`에 넣는다. 다만 **처음 만들 때** 넣어야 한다. 이미 커밋한 `.env`를 나중에 `.gitignore`에 넣고 비밀번호를 바꿔 봤다. 빈 저장소에서 `.env`를 커밋한 뒤 `.gitignore`에 `.env`를 넣고 값을 `DB_PASSWORD=newpw`로 바꿨다. 그다음 `git add -A` · commit, `git rm --cached .env` · commit 순서로 쳤다. `←` 뒤는 그 시점을 적은 설명이다.
 
 ```text
 $ git status --short          ← .env를 커밋한 뒤 .gitignore에 넣고 값을 바꿈
@@ -517,7 +542,7 @@ $ git ls-files
 .gitignore
 ```
 
-`.gitignore`는 아직 추적하지 않는 파일에만 듣는다([gitignore 문서](https://git-scm.com/docs/gitignore)). 이미 추적 중인 `.env`는 계속 ` M`으로 잡혔고, 습관대로 `git add -A`로 커밋하자 **새 비밀번호까지** 올라갔다. `git rm --cached <파일>`로 추적을 끊어야 한다(내 폴더의 파일은 남는다). 그리고 이미 올라간 값은 위의 1번대로 바꾼다.
+`.gitignore`는 아직 추적하지 않는 파일에만 듣는다([gitignore 문서](https://git-scm.com/docs/gitignore)). 이미 추적 중인 `.env`는 계속 ` M`으로 잡혔고, 습관대로 `git add -A`로 커밋하자 **새 비밀번호까지** 올라갔다. `git rm --cached <파일>`로 추적을 끊어야 한다(내 폴더의 파일은 남는다). 그리고 이미 올라간 값은 위 순서의 1번(먼저 비밀번호를 바꾼다)대로 바꾼다.
 
 ### 4-2. HTTPS가 지켜 주는 것 · 못 지켜 주는 것
 
@@ -536,7 +561,7 @@ HTTPS는 관문 ① 하나다. 나머지 여섯 관문은 앱 코드가 지킨�
 
 ## 5. 남이 만든 코드와 설정의 구멍 — 의존성 · 설정
 
-> 1-2의 조건 ③ 공격 면(의존성 · 설정) · 조건 ⑥ 대응. 1-4의 점검 · 운영 단계. OWASP Top 10:2025의 2위(설정 실수) · 3위(소프트웨어 공급망).
+> 1-2의 조건 3 공격 면(의존성 · 설정) · 조건 6 대응. 1-4의 점검 · 운영 단계. OWASP Top 10:2025의 2위(설정 실수) · 3위(소프트웨어 공급망).
 
 2 ~ 4절은 내가 짠 코드의 구멍이었다. 그런데 앱 jar 안의 코드는 대부분 내가 짜지 않았다. 뉴스에 나오는 큰 보안 사고는 라이브러리의 취약점(2021년 Log4j의 Log4Shell, [CVE-2021-44228](https://logging.apache.org/log4j/2.x/security.html) 같은)이나, 기본값을 누군가 열어 둔 설정에서 시작하는 일이 많다.
 
@@ -544,9 +569,10 @@ HTTPS는 관문 ① 하나다. 나머지 여섯 관문은 앱 코드가 지킨�
 
 라이브러리 취약점에는 **CVE**(공개된 취약점 번호, 예: `CVE-2021-44228`)가 붙고, 저장소에 [Dependabot](https://docs.github.com/en/code-security/dependabot/dependabot-alerts/about-dependabot-alerts) 같은 알림이 켜져 있으면 "tomcat-embed-core 10.1.x에 취약점"처럼 온다. 그런데 이 레포의 `build.gradle`에는 tomcat이 한 줄도 없다.
 
-**예측**: `tomcat-embed-core`는 누가 끌고 왔고, 버전은 누가 정했을까? ① 내가 어딘가 적었다 ② `spring-boot-starter-web`이 끌고 왔고 버전은 Spring Boot가 정했다 ③ Gradle이 그날의 최신 버전을 골랐다
+**예측**: `tomcat-embed-core`는 누가 끌고 왔고, 버전은 누가 정했을까? (가) 내가 어딘가 적었다 (나) `spring-boot-starter-web`이 끌고 왔고 버전은 Spring Boot가 정했다 (다) Gradle이 그날의 최신 버전을 골랐다
 
 ```bash
+# 레포 루트에서 — Gradle 내장 태스크, 대상은 build.gradle의 의존성
 ./gradlew -q dependencyInsight --dependency tomcat-embed-core \
   --configuration runtimeClasspath
 ```
@@ -570,7 +596,7 @@ org.apache.tomcat.embed:tomcat-embed-core:10.1.55
 
 </details>
 
-**②.** 아래에서 위로 읽는다. 내가 적은 `spring-boot-starter-web`이 `spring-boot-starter-tomcat`을, 그것이 `tomcat-embed-core`를 끌고 왔다. 첫 줄의 `selected by rule`은 버전을 **규칙**이 정했다는 뜻이다. 이 레포는 Spring Boot의 의존성 관리 플러그인(`io.spring.dependency-management`)을 쓰고([Spring Boot Gradle 플러그인 "Managing Dependencies"](https://docs.spring.io/spring-boot/3.5/gradle-plugin/managing-dependencies.html)), 그 규칙이 "Boot 3.5.15에는 tomcat 10.1.55"처럼 서로 맞춰 둔 버전 목록(BOM)을 적용한다.
+**(나).** 아래에서 위로 읽는다. 내가 적은 `spring-boot-starter-web`이 `spring-boot-starter-tomcat`을, 그것이 `tomcat-embed-core`를 끌고 왔다. 첫 줄의 `selected by rule`은 버전을 **규칙**이 정했다는 뜻이다. 이 레포는 Spring Boot의 의존성 관리 플러그인(`io.spring.dependency-management`)을 쓰고([Spring Boot Gradle 플러그인 "Managing Dependencies"](https://docs.spring.io/spring-boot/3.5/gradle-plugin/managing-dependencies.html)), 그 규칙이 "Boot 3.5.15에는 tomcat 10.1.55"처럼 서로 맞춰 둔 버전 목록(BOM)을 적용한다.
 
 그래서 알림이 왔을 때 1년 차가 할 일은 이 순서다.
 
@@ -599,7 +625,7 @@ Spring Boot의 기본값은 대체로 닫혀 있다. 구멍은 개발 중에 편
 ### 할 수 있다
 
 - [ ] 사고 사례를 듣고 CIA 중 무엇이 깨졌는지, 인증 · 인가 · 추적 중 무엇이 모자랐는지 말할 수 있다. 특히 "로그인했는데 남의 데이터가 보인다"가 인가 실패임을 안다
-- [ ] 1-2의 여섯 조건을 **문서를 닫고** 적고, 내가 만든 API 하나에 대해 ① ~ ③을 채울 수 있다
+- [ ] 1-2의 여섯 조건을 **문서를 닫고** 적고, 내가 만든 API 하나에 대해 조건 1 ~ 3을 채울 수 있다
 - [ ] 문자열을 이어 붙인 SQL에 `' OR '1'='1`과 `alice' --`를 넣으면 어떻게 되는지 만들어진 SQL로 설명하고, PR에서 `+`로 잇는 SQL · `${}`를 지적할 수 있다
 - [ ] `?`로 못 넣는 정렬 칸을 허용 목록으로 짤 수 있다(2-2절 "직접 해 보기"를 답 없이)
 - [ ] 인코딩 · 암호화 · 해시를 "되돌릴 수 있나"로 가르고, 비밀번호가 왜 해시 · 솔트 · 느린 해시여야 하는지 3절 숫자(1µs 대 0.5초)로 말할 수 있다
@@ -624,7 +650,7 @@ Spring Boot의 기본값은 대체로 닫혀 있다. 구멍은 개발 중에 편
 | 비밀값 검사 · 비밀값 관리 서비스      | 저장소에 비밀값이 올라가는 것을 자동으로 막고 싶을 때                | [GitHub "Secret scanning"](https://docs.github.com/en/code-security/secret-scanning/introduction/about-secret-scanning), 쿠버네티스 Secret 문서                                                |
 | 암호화 알고리즘 고르기 · 열쇠 관리    | 개인정보 칸을 암호화해 저장해야 할 때                                | 직접 만들지 말고 클라우드 KMS · 검증된 라이브러리 문서부터                                                                                                                                     |
 | 시도 횟수 제한 · 봇 차단              | 로그인 · 인증번호 API에 반복 요청이 몰릴 때                          | [외부 호출 · 장애 전파 노트](../resilience/concept.md), 게이트웨이 문서                                                                                                                        |
-| 위협 모델링 방법(STRIDE 등)           | 새 서비스 설계 리뷰에서 1-2의 ① ~ ③을 체계적으로 적어야 할 때        | [OWASP "Threat Modeling"](https://owasp.org/www-community/Threat_Modeling) 문서                                                                                                                |
+| 위협 모델링 방법(STRIDE 등)           | 새 서비스 설계 리뷰에서 1-2의 조건 1 ~ 3을 체계적으로 적어야 할 때   | [OWASP "Threat Modeling"](https://owasp.org/www-community/Threat_Modeling) 문서                                                                                                                |
 
 다음: [Security 필터 체인 노트](../security-chain/concept.md)를 읽을 때 1-3의 그림을 옆에 둔다. 그 노트는 관문 ② · ③을 Spring이 어떻게 맡는지를 401 · 403 · CSRF 실험으로 보여 준다. 기초의 다음 장은 [12. 어노테이션](12-annotations.md)이다.
 
