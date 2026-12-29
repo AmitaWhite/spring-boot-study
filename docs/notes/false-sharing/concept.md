@@ -8,7 +8,7 @@
 `@Contended`를 붙이면 빨라진다고 해서 붙였다. 아무 차이가 없다. 왜일까?
 `System.nanoTime()`으로 계산 한 번의 시간을 쟀더니 0.00ns가 나왔다. 정말 그만큼 빠를까?
 
-모두 CPU가 메모리를 **64바이트 덩어리(캐시 라인)** 로 다룬다는 사실, 그리고 **짧은 시간을 재는 일 자체가 어렵다**는 사실에서 나온다. 이 노트는 OpenJDK의 측정 도구 JMH로 작은 실험을 돌려, 숫자로 하나씩 확인한다. 마지막 5절에서는 이 숫자가 실제 애플리케이션에서 **언제 보이고 언제 안 보이는지**를 잰다.
+모두 CPU가 메모리를 **64바이트 덩어리(캐시 라인)** 로 다룬다는 사실([Drepper 메모리 글](https://lwn.net/Articles/252125/) 3.2절), 그리고 **짧은 시간을 재는 일 자체가 어렵다**는 사실에서 나온다. 이 노트는 OpenJDK의 측정 도구 [JMH](https://openjdk.org/projects/code-tools/jmh/)로 작은 실험을 돌려, 숫자로 하나씩 확인한다. 마지막 5절에서는 이 숫자가 실제 애플리케이션에서 **언제 보이고 언제 안 보이는지**를 잰다.
 
 절차와 출력은 [runbook.md](runbook.md), 그림은 [visual.html](visual.html).
 
@@ -68,12 +68,12 @@ for (int i = 0; i < n; i++) {
 
 | 함정                    | 무슨 일                                             |
 | ----------------------- | --------------------------------------------------- |
-| 예열 전 측정            | 처음엔 인터프리터로 돈다. JIT가 끝나면 몇 배 빨라짐 |
+| 예열 전 측정            | 처음엔 인터프리터로 돈다. JIT가 끝나면 몇 배 빨라짐([JDK 21 HotSpot 가이드 "Tiered Compilation"](https://docs.oracle.com/en/java/javase/21/vm/java-hotspot-virtual-machine-performance-enhancements.html#GUID-85BA7DE7-4AF9-47D9-BFCF-379230C66412)) |
 | 결과를 버림             | JIT가 계산을 지운다(위 실험)                        |
-| 상수를 넣음             | JIT가 미리 계산해 둔다(상수 접기)                   |
-| 한 JVM에서 여러 개를 잼 | 앞 실험의 JIT 결정이 뒤 실험에 남는다               |
+| 상수를 넣음             | JIT가 미리 계산해 둔다(상수 접기, [JMH 예제 `JMHSample_10_ConstantFold`](https://github.com/openjdk/jmh/blob/1.37/jmh-samples/src/main/java/org/openjdk/jmh/samples/JMHSample_10_ConstantFold.java#L46-L56)) |
+| 한 JVM에서 여러 개를 잼 | 앞 실험의 JIT 결정이 뒤 실험에 남는다([`JMHSample_12_Forking`](https://github.com/openjdk/jmh/blob/1.37/jmh-samples/src/main/java/org/openjdk/jmh/samples/JMHSample_12_Forking.java#L46-L53)) |
 
-**JMH**(Java Microbenchmark Harness)는 OpenJDK가 만든 측정 도구로, 이 함정들을 대신 막아 준다. 예열 라운드를 따로 돌리고, 실험마다 새 JVM을 띄우고(포크), 메서드가 **돌려준 값을 받아서** JIT가 지우지 못하게 한다(Blackhole). 쓰는 법은 메서드에 `@Benchmark`를 붙이는 것뿐이다.
+**JMH**(Java Microbenchmark Harness)는 OpenJDK가 만든 측정 도구로, 이 함정들을 대신 막아 준다. 예열 라운드를 따로 돌리고, 실험마다 새 JVM을 띄우고(포크), 메서드가 **돌려준 값을 받아서** JIT가 지우지 못하게 한다(Blackhole, [`JMHSample_08_DeadCode`](https://github.com/openjdk/jmh/blob/1.37/jmh-samples/src/main/java/org/openjdk/jmh/samples/JMHSample_08_DeadCode.java#L46-L56)). 쓰는 법은 메서드에 `@Benchmark`를 붙이는 것뿐이다.
 
 ```java
 @Benchmark
@@ -95,7 +95,7 @@ Sqrt.returned  avgt    5  1.662 ± 0.037  ns/op
 
 (실행 2번: dropped 0.411 ~ 0.418ns, returned 1.654 ~ 1.662ns)
 
-`Mode`가 `avgt`이면 한 번에 걸린 평균 시간이라 **작을수록** 빠르다. `Score`가 그 값이다(읽는 법은 runbook ②).
+`Mode`가 `avgt`이면 한 번에 걸린 평균 시간이라 **작을수록** 빠르다([JMH 1.37 `Mode`](https://github.com/openjdk/jmh/blob/1.37/jmh-core/src/main/java/org/openjdk/jmh/annotations/Mode.java#L44-L52)). `Score`가 그 값이다(읽는 법은 runbook ②).
 
 JMH 안에서도 결과를 버리면 숫자가 1/4로 준다. 남은 0.4ns는 JMH 측정 반복문 자체(횟수 세기 · 끝났나 확인)의 비용이다. **값을 돌려주는 것**이 JMH를 쓸 때 첫 번째 규칙이다.
 
@@ -128,7 +128,7 @@ stride 8  (64바이트 간격)  [k0|  ...  ] [k1|  ...  ] [k2|  ...  ]
 stride 16 (128바이트 간격) [k0| ... ] [   ...   ] [k1| ... ] ...
 ```
 
-`long`은 8바이트라서 stride 1이면 스레드 8개의 칸이 모두 64바이트 안에 모인다. 한 캐시 라인이거나, 배열이 놓인 위치에 따라 두 줄에 걸친다(2-3). stride 8이면 칸마다 다른 캐시 라인이다. 스레드끼리 같은 칸을 쓰는 일은 어느 쪽에서도 없다. 결과는 맞다.
+`long`은 8바이트([JLS 4.2절](https://docs.oracle.com/javase/specs/jls/se21/html/jls-4.html#jls-4.2))라서 stride 1이면 스레드 8개의 칸이 모두 64바이트 안에 모인다. 한 캐시 라인이거나, 배열이 놓인 위치에 따라 두 줄에 걸친다(2-3). stride 8이면 칸마다 다른 캐시 라인이다. 스레드끼리 같은 칸을 쓰는 일은 어느 쪽에서도 없다. 결과는 맞다.
 
 **예측해 보기.** 스레드 1개일 때 stride 1 · 8 · 16은 다를까? 스레드 4개일 때는? 스레드 수는 JMH 옵션 `-t`로 바꾼다.
 
@@ -136,7 +136,7 @@ stride 16 (128바이트 간격) [k0| ... ] [   ...   ] [k1| ... ] ...
 ./gradlew -q fsLab -Pbench='Pad\.' -Pargs='-t 4'
 ```
 
-숫자는 **모든 스레드를 합친** 1µs당 증가 횟수다. 출력의 `ops/us`가 이것이고, `Mode`가 `thrpt`이면 **클수록** 빠르다. 684면 1초에 약 6억 8천만 번이다. 스레드 4개 줄의 숫자를 4로 나누면 한 스레드 몫이다.
+숫자는 **모든 스레드를 합친** 1µs당 증가 횟수다. 출력의 `ops/us`가 이것이고, `Mode`가 `thrpt`이면 **클수록** 빠르다([JMH 1.37 `Mode`](https://github.com/openjdk/jmh/blob/1.37/jmh-core/src/main/java/org/openjdk/jmh/annotations/Mode.java#L35-L42): "total throughput over all worker threads"). 684면 1초에 약 6억 8천만 번이다. 스레드 4개 줄의 숫자를 4로 나누면 한 스레드 몫이다.
 
 | 스레드 | stride 1 (64바이트 안) | stride 8 (줄마다 따로) | stride 16     |
 | ------ | ---------------------- | ---------------------- | ------------- |
@@ -152,7 +152,7 @@ stride 16 (128바이트 간격) [k0| ... ] [   ...   ] [k1| ... ] ...
 - stride 1도 늘기는 하지만 덜 는다. 4개에서 약 30%, 8개에서 약 45% 적다.
 - stride 8과 16은 스레드 4개까지 같다. 거짓 공유는 **64바이트만 떨어져도 거의 사라진다.** 스레드 8개에서는 16이 조금 높다(옆 줄까지 미리 가져오는 CPU 동작 때문일 수 있다 — 4절. 확인은 안 했다).
 
-stride 1이 덜 느는 것이 **거짓 공유**(false sharing)다. 데이터는 공유하지 않는데, 데이터가 들어 있는 **캐시 라인을 공유**해서 생긴다. 일반 `long`에서는 손해가 30 ~ 45%다. 이 정도면 대부분 그냥 지나친다.
+stride 1이 덜 느는 것이 **거짓 공유**(false sharing)다. 데이터는 공유하지 않는데, 데이터가 들어 있는 **캐시 라인을 공유**해서 생긴다([Drepper, Memory part 6](https://lwn.net/Articles/256433/) 6.4.1절). 일반 `long`에서는 손해가 30 ~ 45%다. 이 정도면 대부분 그냥 지나친다.
 
 > JIT가 `cells[idx]++`를 레지스터에만 두고 메모리에 안 쓰면 이 실험은 의미가 없다. stride에 따라 숫자가 달라진다는 것 자체가, 쓰기가 매번 캐시까지 간다는 증거다.
 
@@ -181,7 +181,7 @@ stride 1이 덜 느는 것이 **거짓 공유**(false sharing)다. 데이터는 
 
 ### 2-2. 캐시 라인에는 주인이 하나다
 
-[기초 01의 6절](../basics/01-computer.md#6-코어가-여러-개일-때-생기는-문제)에서 본 것처럼 L1 캐시는 **코어마다 따로** 있다. 같은 주소가 두 코어의 캐시에 동시에 있으면 값이 어긋날 수 있다. 그래서 하드웨어는 규칙을 하나 지킨다(캐시 일관성 프로토콜).
+[기초 01의 6절](../basics/01-computer.md#6-코어가-여러-개일-때-생기는-문제)에서 본 것처럼 L1 캐시는 **코어마다 따로** 있다. 같은 주소가 두 코어의 캐시에 동시에 있으면 값이 어긋날 수 있다. 그래서 하드웨어는 규칙을 하나 지킨다(캐시 일관성 프로토콜, [Drepper 메모리 글](https://lwn.net/Articles/252125/) 3.3.4절).
 
 > **어떤 캐시 라인에 쓰려면, 그 순간 그 줄을 가진 코어는 나 하나여야 한다.**
 
@@ -194,22 +194,22 @@ stride 1이 덜 느는 것이 **거짓 공유**(false sharing)다. 데이터는 
 → 한 줄이 코어 사이를 계속 오간다(핑퐁)
 ```
 
-일반 쓰기와 원자 연산이 다른 건 **줄을 넘겨받는 동안 기다리느냐**다. 코어에는 쓸 값을 잠깐 모아 두는 작은 줄, **쓰기 대기열**(store buffer)이 있다.
+일반 쓰기와 원자 연산이 다른 건 **줄을 넘겨받는 동안 기다리느냐**다. 코어에는 쓸 값을 잠깐 모아 두는 작은 줄, **쓰기 대기열**(store buffer)이 있다([Intel SDM 3A권](https://cdrdv2-public.intel.com/782154/253668-sdm-vol-3a.pdf) 12.10절).
 
 | 쓰기                                                | 줄을 넘겨받는 동안                                                         |
 | --------------------------------------------------- | -------------------------------------------------------------------------- |
 | 일반 `long`의 `++`                                  | 쓸 값을 쓰기 대기열에 넣고 **다음 일을 한다.** 대기열이 차면 그때는 멈춘다 |
 | 원자 연산(`incrementAndGet`) · `volatile` 쓰기(x86) | 쓰기 대기열을 **먼저 비우고**, 줄을 가질 때까지 **멈춘다**                 |
 
-그래서 핑퐁의 비용이 원자 연산에서 훨씬 크게 드러난다. 대기열을 비우는 비용은 혼자일 때도 든다. 스레드 1개에서도 원자 연산(146)이 일반 `++`(684 ~ 693)보다 느린 이유다.
+`lock`이 붙은 명령은 쓰기 대기열을 비우고, 앞선 읽기 · 쓰기가 끝나기를 기다린다(같은 문서 12.10 · 9.1.2.2절). HotSpot은 x86에서 `volatile` 쓰기 뒤에 `lock addl`을 넣는다([JDK 21 `x86_64.ad`](https://github.com/openjdk/jdk/blob/jdk-21-ga/src/hotspot/cpu/x86/x86_64.ad#L6878-L6891)). 그래서 핑퐁의 비용이 원자 연산에서 훨씬 크게 드러난다. 대기열을 비우는 비용은 혼자일 때도 든다. 스레드 1개에서도 원자 연산(146)이 일반 `++`(684 ~ 693)보다 느린 이유다.
 
-> [기초 06의 5절](../basics/06-concurrency.md#5-cas와-atomic--잠그지-않고-맞추기)은 `incrementAndGet`을 "실패하면 다시" 반복문으로 보여 줬다. 자바 코드는 그렇게 생겼지만, x86에서 JIT는 이것을 **재시도 없는 CPU 명령 하나**(`lock`이 붙은 더하기)로 바꾼다. 이 `lock`은 CPU 명령 앞에 붙는 표시로, 자바의 락(`synchronized`)과는 다르다. `PadAtomic`은 칸이 달라 재시도가 0번인데도 느렸다. 원인은 재시도가 아니라 **줄 넘겨받기**다.
+> [기초 06의 5절](../basics/06-concurrency.md#5-cas와-atomic--잠그지-않고-맞추기)은 `incrementAndGet`을 "실패하면 다시" 반복문으로 보여 줬다. 자바 코드는 그렇게 생겼지만, x86에서 JIT는 이것을 **재시도 없는 CPU 명령 하나**(`lock`이 붙은 더하기)로 바꾼다([JDK 21 `x86_64.ad`](https://github.com/openjdk/jdk/blob/jdk-21-ga/src/hotspot/cpu/x86/x86_64.ad#L8384-L8405)). 이 `lock`은 CPU 명령 앞에 붙는 표시로, 자바의 락(`synchronized`)과는 다르다. `PadAtomic`은 칸이 달라 재시도가 0번인데도 느렸다. 원인은 재시도가 아니라 **줄 넘겨받기**다.
 
 ### 2-3. 294가 한 번 나온 이유 — 배열이 놓인 위치
 
 스레드 2개 · stride 1을 8번 돌렸을 때 7번은 47 ~ 59였고, 1번은 294였다. 거짓 공유가 없을 때(stride 8의 292)와 같은 숫자다.
 
-배열이 메모리의 어디에 놓이는지는 JVM을 띄울 때마다 다르다. 8바이트 단위로만 맞춰지고 64바이트 경계에는 맞춰지지 않는다. 그래서 stride 1의 붙은 두 칸도, 약 8번에 1번은 **두 칸 사이로 줄 경계가 지나가** 서로 다른 줄에 놓인다. 그러면 거짓 공유가 없다.
+배열이 메모리의 어디에 놓이는지는 JVM을 띄울 때마다 다르다. 8바이트 단위로만 맞춰지고 64바이트 경계에는 맞춰지지 않는다(`-XX:ObjectAlignmentInBytes` 기본값 8, [JDK 21 `java` 명령 문서](https://docs.oracle.com/en/java/javase/21/docs/specs/man/java.html#advanced-runtime-options-for-java)). 그래서 stride 1의 붙은 두 칸도, 약 8번에 1번은 **두 칸 사이로 줄 경계가 지나가** 서로 다른 줄에 놓인다. 그러면 거짓 공유가 없다.
 
 정말 그런지, 칸이 줄의 어디에 놓일지 정해 놓고 다시 쟀다(`PadAlign`, 배열 주소는 JOL로 읽는다).
 
@@ -272,17 +272,17 @@ stride 1이 덜 느는 것이 **거짓 공유**(false sharing)다. 데이터는 
 
 ### 3-1. `LongAdder`는 칸을 나눈다
 
-`LongAdder`는 값을 하나에 모으지 않는다. 경합이 생기면 **칸(Cell)을 여러 개 만들어** 스레드마다 다른 칸에 더하고, 값을 읽을 때(`sum()`) 칸들을 모두 더한다. 2절의 stride 8과 같은 생각이다. 칸끼리 거짓 공유가 생기면 소용없으니, JDK는 칸 클래스에 4절의 `@Contended`를 붙여 두었다(`javap`로 확인하는 명령은 runbook ⑤).
+`LongAdder`는 값을 하나에 모으지 않는다. 경합이 생기면 **칸(Cell)을 여러 개 만들어**([JDK 21 `LongAdder` 문서](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/atomic/LongAdder.html)) 스레드마다 다른 칸에 더하고, 값을 읽을 때(`sum()`) 칸들을 모두 더한다. 2절의 stride 8과 같은 생각이다. 칸끼리 거짓 공유가 생기면 소용없으니, JDK는 칸 클래스에 4절의 `@Contended`를 붙여 두었다([JDK 21 `Striped64`](https://github.com/openjdk/jdk/blob/jdk-21-ga/src/java.base/share/classes/java/util/concurrent/atomic/Striped64.java#L59-L66), `javap`로 확인하는 명령은 runbook ⑤).
 
 대신 대가가 있다.
 
 | `LongAdder`가 잘하는 것   | 못하는 것                                                                   |
 | ------------------------- | --------------------------------------------------------------------------- |
 | 여러 스레드가 자주 더한다 | `increment()`가 새 값을 돌려주지 않는다 → "내 번호"를 받는 데는 못 쓴다     |
-| 가끔 읽는다(지표 · 통계)  | `sum()`은 칸을 다 돈다. 더하는 중에 읽으면 **그 순간의 정확한 값이 아니다** |
+| 가끔 읽는다(지표 · 통계)  | `sum()`은 칸을 다 돈다. 더하는 중에 읽으면 **그 순간의 정확한 값이 아니다**([`sum()` 문서](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/atomic/LongAdder.html#sum()): "NOT an atomic snapshot") |
 |                           | 칸마다 빈칸이 붙어 메모리를 더 쓴다(키마다 하나씩 수십만 개 두면 커진다)    |
 
-그래서 **"세기만 하고 가끔 읽는다"** 면 `LongAdder`, **"새 값을 받아서 써야 한다"** 면 `AtomicLong`이다. Spring Boot가 쓰는 지표 라이브러리 Micrometer의 `CumulativeCounter`도 안에 `DoubleAdder`(`LongAdder`의 `double`판)를 쓴다(micrometer-core 1.15.12를 `javap`로 확인). 직접 카운터를 만들 일이 있으면 먼저 Micrometer 카운터를 쓴다.
+그래서 **"세기만 하고 가끔 읽는다"** 면 `LongAdder`, **"새 값을 받아서 써야 한다"** 면 `AtomicLong`이다. Spring Boot가 쓰는 지표 라이브러리 Micrometer([Spring Boot 3.5 레퍼런스 "Metrics"](https://docs.spring.io/spring-boot/3.5/reference/actuator/metrics.html))의 `CumulativeCounter`도 안에 `DoubleAdder`(`LongAdder`의 `double`판)를 쓴다(micrometer-core 1.15.12를 `javap`로 확인, [v1.15.12 소스](https://github.com/micrometer-metrics/micrometer/blob/v1.15.12/micrometer-core/src/main/java/io/micrometer/core/instrument/cumulative/CumulativeCounter.java#L23-L30)). 직접 카운터를 만들 일이 있으면 먼저 Micrometer 카운터를 쓴다.
 
 ---
 
@@ -299,7 +299,7 @@ class Stats {
 
 > 실험을 위해 **한 필드를 한 스레드만** 쓴다고 정했다. 실제 통계 객체처럼 여러 스레드가 같은 `hits`를 올리면, `volatile`의 `++`는 원자적이지 않아서 **값부터 샌다**([기초 06의 8절](../basics/06-concurrency.md)). 그때는 거짓 공유보다 먼저 필드마다 `LongAdder`를 쓴다.
 
-두 필드는 객체 안에서 바로 붙어 있다. **JOL**(Java Object Layout, OpenJDK의 객체 배치 도구)로 몇 바이트째(`OFF`)에 놓이는지 본다.
+두 필드는 객체 안에서 바로 붙어 있다. **JOL**(Java Object Layout, [OpenJDK의 객체 배치 도구](https://openjdk.org/projects/code-tools/jol/))로 몇 바이트째(`OFF`)에 놓이는지 본다.
 
 ```bash
 ./gradlew -q fsLab -Pmain=Layout
@@ -320,7 +320,7 @@ Instance size: 32 bytes
 
 **예측해 보기.** 필드 쓰기가 `volatile`이다. 2절의 일반 `long`(손해 30% 안팎)과 2-1의 원자 연산(손해 5 ~ 12배) 중 어느 쪽에 가까울까? 2-2의 표를 다시 보고 고른다.
 
-JDK에는 필드 앞뒤에 빈칸을 넣으라고 JVM에게 알려 주는 표시 `@Contended`가 있다. 두 필드에 붙인 `PaddedStats`의 배치는 이렇다.
+JDK에는 필드 앞뒤에 빈칸을 넣으라고 JVM에게 알려 주는 표시 `@Contended`가 있다([JEP 142](https://openjdk.org/jeps/142)). 두 필드에 붙인 `PaddedStats`의 배치는 이렇다.
 
 ```text
 Fields$PaddedStats object internals:
@@ -334,9 +334,9 @@ OFF  SZ   TYPE DESCRIPTION               VALUE
 Instance size: 288 bytes
 ```
 
-두 필드 사이에 128바이트가 들어갔다. 캐시 라인 두 줄이다. 옆 줄까지 짝지어 미리 가져오는 CPU가 있어서 넉넉히 띄운다.
+두 필드 사이에 128바이트가 들어갔다(HotSpot `ContendedPaddingWidth` 기본값 128, [JDK 21 `globals.hpp`](https://github.com/openjdk/jdk/blob/jdk-21-ga/src/hotspot/share/runtime/globals.hpp#L805-L806)). 캐시 라인 두 줄이다. 옆 줄까지 짝지어 미리 가져오는 CPU가 있어서 넉넉히 띄운다(Intel의 adjacent cache line prefetcher는 "cache line pair (128 bytes)"를 가져온다, [Intel SDM 4권](https://cdrdv2-public.intel.com/671098/335592-sdm-vol-4.pdf) 2.8절 `MSR_MISC_FEATURE_CONTROL` 비트 1).
 
-JOL 표는 288바이트라고 하지만, 실제로는 더 크다. JVM은 마지막 `@Contended` 필드 **뒤에도** 128바이트를 덧붙여 다음 객체와 떨어뜨린다. 이 꼬리 빈칸은 JOL 표에 안 보여서, 10만 개를 만들고 늘어난 할당 바이트로 쟀다.
+JOL 표는 288바이트라고 하지만, 실제로는 더 크다. JVM은 마지막 `@Contended` 필드 **뒤에도** 128바이트를 덧붙여 다음 객체와 떨어뜨린다([JDK 21 `fieldLayoutBuilder.cpp`](https://github.com/openjdk/jdk/blob/jdk-21-ga/src/hotspot/share/classfile/fieldLayoutBuilder.cpp#L640-L642)의 tail padding). 이 꼬리 빈칸은 JOL 표에 안 보여서, 10만 개를 만들고 늘어난 할당 바이트로 쟀다.
 
 ```bash
 ./gradlew -q fsLab -Pmain=Size
@@ -365,7 +365,7 @@ JOL 표는 288바이트라고 하지만, 실제로는 더 크다. JVM은 마지�
 
 ### 4-1. 붙였는데 효과가 없다
 
-`@Contended`는 `jdk.internal.vm.annotation` 패키지에 있다. 이름 그대로 **JDK 내부용**이다. 일반 코드에 붙이면 JVM은 **아무 말 없이 무시한다.** 일반 코드에서도 쓰게 하려면 JVM 옵션 `-XX:-RestrictContended`가 필요하다. 지금까지의 실험은 그 옵션을 켜고 돌렸다.
+`@Contended`는 `jdk.internal.vm.annotation` 패키지에 있다([JDK 21 소스](https://github.com/openjdk/jdk/blob/jdk-21-ga/src/java.base/share/classes/jdk/internal/vm/annotation/Contended.java)). 이름 그대로 **JDK 내부용**이다. 일반 코드에 붙이면 JVM은 **아무 말 없이 무시한다**([JDK 21 `classFileParser.cpp`](https://github.com/openjdk/jdk/blob/jdk-21-ga/src/hotspot/share/classfile/classFileParser.cpp#L1879-L1882): "Other code silently drops some"). 일반 코드에서도 쓰게 하려면 JVM 옵션 `-XX:-RestrictContended`가 필요하다([`globals.hpp`](https://github.com/openjdk/jdk/blob/jdk-21-ga/src/hotspot/share/runtime/globals.hpp#L813-L814), 기본값 true). 지금까지의 실험은 그 옵션을 켜고 돌렸다.
 
 옵션을 빼고 돌리면 어떻게 될까. JMH 명령줄에 JVM 옵션을 주면 코드에 적어 둔 옵션을 **대신하므로**, 기본값만 주면 옵션이 빠진다.
 
@@ -399,7 +399,7 @@ Instance size: 32 bytes
 
 ## 5. 이 숫자는 언제 보이나
 
-지금까지는 스레드가 카운터를 **쉬지 않고** 올렸다. 실제 코드는 요청 하나를 처리하고, 행 하나를 읽고, 그다음에 카운터를 올린다. 그 "사이의 일"을 넣고 다시 잰다(`CounterWork`). 사이의 일은 JMH가 주는 계산만 하는 빈 일(`Blackhole.consumeCPU`)이고, 크기를 0 · 100 · 1000으로 바꾼다.
+지금까지는 스레드가 카운터를 **쉬지 않고** 올렸다. 실제 코드는 요청 하나를 처리하고, 행 하나를 읽고, 그다음에 카운터를 올린다. 그 "사이의 일"을 넣고 다시 잰다(`CounterWork`). 사이의 일은 JMH가 주는 계산만 하는 빈 일([`Blackhole.consumeCPU`](https://github.com/openjdk/jmh/blob/1.37/jmh-core/src/main/java/org/openjdk/jmh/infra/Blackhole.java#L531-L545))이고, 크기를 0 · 100 · 1000으로 바꾼다.
 
 **예측해 보기.** 사이의 일이 100(스레드 1개로 한 번에 약 0.19µs)일 때, 스레드 4개에서 `AtomicLong`과 `LongAdder`의 차이는 3절의 8 ~ 10배(47 ~ 57 대 457)에 비해 어떻게 될까?
 
@@ -423,7 +423,7 @@ Instance size: 32 bytes
 
 웹 요청 하나는 보통 수 ms다. 이 실험의 사이의 일(0.2µs)보다 1만 배쯤 길다. 요청마다 카운터 하나를 올리는 정도로는 거짓 공유도, 진짜 공유도 **보이지 않는다.** 문제가 되는 건 [1BRC 노트](../one-billion-rows/concept.md)처럼 여러 스레드가 아주 짧은 반복문을 돌며 매 바퀴 같은 줄을 쓸 때다.
 
-> 이 숫자는 물리 코어 4개짜리 노트북 값이다. 코어가 수십 개이거나 CPU 소켓이 둘 이상인 서버는 줄이 오가는 거리가 멀어서, 같은 실험에서 손해가 더 커진다.
+> 이 숫자는 물리 코어 4개짜리 노트북 값이다. 코어가 수십 개이거나 CPU 소켓이 둘 이상인 서버는 줄이 오가는 거리가 멀어서, 같은 실험에서 손해가 더 커진다([Drepper, Memory part 6](https://lwn.net/Articles/256433/) 6.4.1절: 프로세서 4개짜리 기계에서 390 ~ 1,147%, 4코어 한 개에서는 늘지 않음).
 
 그래서 순서는 이렇다.
 
@@ -475,18 +475,18 @@ PR에서 이런 코드를 보면 물어볼 것.
 
 | 지금은 건너뛰어도 되는 것                                       | 언제 볼까                                                                     |
 | --------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| MESI 같은 캐시 일관성 프로토콜의 상태 이름                      | Linux 서버에서 `perf c2c`로 거짓 공유를 직접 찾을 때                          |
-| 빈 필드(`long p1 … p7`)나 상속 계층으로 손수 패딩하기           | `@Contended`를 쓸 수 없는 라이브러리 코드를 고칠 때(JCTools · Disruptor 방식) |
+| MESI 같은 캐시 일관성 프로토콜의 상태 이름                      | Linux 서버에서 `perf c2c`([man 1 perf-c2c](https://man7.org/linux/man-pages/man1/perf-c2c.1.html))로 거짓 공유를 직접 찾을 때 |
+| 빈 필드(`long p1 … p7`)나 상속 계층으로 손수 패딩하기           | `@Contended`를 쓸 수 없는 라이브러리 코드를 고칠 때(JCTools · Disruptor 방식, [Disruptor 4.0.0 `Sequence`](https://github.com/LMAX-Exchange/disruptor/blob/4.0.0/src/main/java/com/lmax/disruptor/Sequence.java#L7-L44)) |
 | 하이퍼스레드 · 스레드를 코어에 묶기(affinity)                   | 같은 측정이 실행마다 크게 다르고, 배열 위치로도 설명이 안 될 때               |
 | JMH의 `@State` 범위 · `@Group` · 프로파일러(`-prof`)            | 이 노트의 코드를 고쳐 자기 실험을 만들 때                                     |
 | [Java 메모리 모델](../jmm/concept.md) · `volatile`의 순서 보장  | 락 없이 여러 스레드가 값을 주고받는 코드를 짤 때                              |
 | NUMA(소켓이 여럿인 서버)에서 메모리 위치                        | 코어 수십 개짜리 서버에서 스레드를 늘려도 안 빨라질 때                        |
-| `ConcurrentHashMap.size()`의 `CounterCell`, `ThreadLocalRandom` | JDK가 같은 "칸 나누기"를 어디에 쓰는지 궁금할 때                              |
+| `ConcurrentHashMap.size()`의 [`CounterCell`](https://github.com/openjdk/jdk/blob/jdk-21-ga/src/java.base/share/classes/java/util/concurrent/ConcurrentHashMap.java#L2560-L2566), [`ThreadLocalRandom`](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/ThreadLocalRandom.html) | JDK가 같은 "칸 나누기"를 어디에 쓰는지 궁금할 때 |
 
 **더 읽기**
 
-- JMH 예제 모음: OpenJDK `jmh` 저장소의 `jmh-samples` (특히 `JMHSample_08_DeadCode`, `JMHSample_22_FalseSharing`)
-- `java.util.concurrent.atomic.LongAdder` · `Striped64` 소스의 주석
+- JMH 예제 모음: OpenJDK `jmh` 저장소의 [`jmh-samples`](https://github.com/openjdk/jmh/tree/1.37/jmh-samples/src/main/java/org/openjdk/jmh/samples) (특히 [`JMHSample_08_DeadCode`](https://github.com/openjdk/jmh/blob/1.37/jmh-samples/src/main/java/org/openjdk/jmh/samples/JMHSample_08_DeadCode.java), [`JMHSample_22_FalseSharing`](https://github.com/openjdk/jmh/blob/1.37/jmh-samples/src/main/java/org/openjdk/jmh/samples/JMHSample_22_FalseSharing.java))
+- `java.util.concurrent.atomic.LongAdder` · `Striped64` 소스의 주석([`LongAdder.java`](https://github.com/openjdk/jdk/blob/jdk-21-ga/src/java.base/share/classes/java/util/concurrent/atomic/LongAdder.java) · [`Striped64.java`](https://github.com/openjdk/jdk/blob/jdk-21-ga/src/java.base/share/classes/java/util/concurrent/atomic/Striped64.java), JDK 21)
 
 **이전 / 다음** (줄기 순서)
 
