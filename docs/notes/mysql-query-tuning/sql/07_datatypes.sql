@@ -147,7 +147,7 @@ SELECT JSON_EXTRACT(trace, '$**.filesort_summary') AS fs
 FROM information_schema.optimizer_trace\G
 SET optimizer_trace = 'enabled=off';
 -- 읽는 법: key_size·max_rows_per_buffer 는 "선언 최대치"로 잡은 계획 값.
---   그런데 sort_mode 가 varlen_sort_key(가변 길이 정렬 키, 8.0.20+) 라서
+--   그런데 sort_mode 가 varlen_sort_key(가변 길이 정렬 키, 8.0.2+) 라서
 --   실제 버퍼에는 실제 길이만큼 들어간다 → spilled 청크 수가 거의 같다
 
 -- 시간 비교 (두 번씩)
