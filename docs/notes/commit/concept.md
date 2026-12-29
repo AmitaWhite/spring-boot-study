@@ -73,16 +73,16 @@
 
 ### 2-1. `COMMIT`이 돌아오기 전에 디스크가 한 번(이상) 확인된다
 
-트랜잭션 안의 `INSERT` · `UPDATE`는 메모리(버퍼 풀)의 페이지를 바꾸고, 그 변경을 **로그**에 적는다. 데이터 페이지 자체는 나중에 천천히 디스크에 쓴다. 대신 `COMMIT`이 "끝났다"고 답하기 전에 **로그가 디스크에 닿았는지 확인**한다. 그래야 그 직후 서버가 꺼져도 다시 켤 때 로그로 되살릴 수 있다. 이 확인이 `fsync`(운영체제에게 "캐시에 있는 이 파일을 디스크에 확실히 써 달라"고 하고 끝날 때까지 기다리는 호출)다([기초 02 7-2절](../basics/02-os.md#7-2-쓰기도-일단-캐시에--그래서-db는-fsync를-한다)).
+트랜잭션 안의 `INSERT` · `UPDATE`는 메모리(버퍼 풀)의 페이지를 바꾸고, 그 변경을 **로그**에 적는다. 데이터 페이지 자체는 나중에 천천히 디스크에 쓴다. 대신 `COMMIT`이 "끝났다"고 답하기 전에 **로그가 디스크에 닿았는지 확인**한다. 그래야 그 직후 서버가 꺼져도 다시 켤 때 로그로 되살릴 수 있다([MySQL 8.0 "Redo Log"](https://dev.mysql.com/doc/refman/8.0/en/innodb-redo-log.html)). 이 확인이 `fsync`(운영체제에게 "캐시에 있는 이 파일을 디스크에 확실히 써 달라"고 하고 끝날 때까지 기다리는 호출)다([기초 02 7-2절](../basics/02-os.md#7-2-쓰기도-일단-캐시에--그래서-db는-fsync를-한다)).
 
-MySQL 8.0의 기본 설정에서는 로그가 둘이다.
+MySQL 8.0의 기본 설정에서는 로그가 둘이다([8.0부터 binlog가 기본으로 켜진다](https://dev.mysql.com/doc/refman/8.0/en/replication-options-binary-log.html#option_mysqld_log-bin)).
 
 | 로그                       | 무엇을 위해                           | 커밋 때                                      |
 | -------------------------- | ------------------------------------- | -------------------------------------------- |
 | InnoDB **redo 로그**       | 서버가 죽은 뒤 커밋된 변경을 되살리기 | `innodb_flush_log_at_trx_commit=1`이면 fsync |
 | **binlog** (바이너리 로그) | 레플리카로 복제, 시점 복구(PITR)      | `sync_binlog=1`이면 fsync                    |
 
-그래서 기본 설정의 `COMMIT` 한 번은 **fsync 두 종류**를 기다린다. 순서는 이렇다.
+그래서 기본 설정의 `COMMIT` 한 번은 **fsync 두 종류**를 기다린다([`innodb_flush_log_at_trx_commit`](https://dev.mysql.com/doc/refman/8.0/en/innodb-parameters.html#sysvar_innodb_flush_log_at_trx_commit) · [`sync_binlog`](https://dev.mysql.com/doc/refman/8.0/en/replication-options-binary-log.html#sysvar_sync_binlog) 모두 기본값 1). 순서는 이렇다([MySQL 8.0 "The Binary Log"](https://dev.mysql.com/doc/refman/8.0/en/binary-log.html)).
 
 ```text
 redo에 "준비됨" 적고 fsync → binlog에 쓰고 fsync → redo에 "커밋됨" 표시 → OK
@@ -92,22 +92,22 @@ binlog 쪽 차례는 커밋들이 줄을 서서 한 묶음씩 지나간다(5절�
 
 ### 2-2. Spring에서 커밋은 어디서 나가나
 
-| 코드                                                               | 커밋이 나가는 때                                                                                              |
-| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
-| `@Transactional`이 없는 메서드에서 `jdbc.update` · `mapper.insert` | **문장마다**. 커넥션이 autocommit 모드라 문장 하나가 트랜잭션 하나다                                          |
-| `@Transactional` 메서드 안                                         | 메서드가 **정상으로 끝난 뒤**, 프록시가 한 번. 이미 바깥 `@Transactional` 안에서 불렸다면 가장 바깥이 끝날 때 |
-| `TransactionTemplate.execute(…)`                                   | 콜백이 끝난 뒤 한 번                                                                                          |
+| 코드                                                               | 커밋이 나가는 때                                                                                                                                                                                                                                                                                                                   |
+| ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@Transactional`이 없는 메서드에서 `jdbc.update` · `mapper.insert` | **문장마다**. 커넥션이 [autocommit 모드](https://docs.oracle.com/en/java/javase/21/docs/api/java.sql/java/sql/Connection.html#setAutoCommit(boolean))라 문장 하나가 트랜잭션 하나다                                                                                                                                                |
+| `@Transactional` 메서드 안                                         | 메서드가 **정상으로 끝난 뒤**, 프록시가 한 번. 이미 바깥 `@Transactional` 안에서 불렸다면 가장 바깥이 끝날 때([Spring 6.2.19 레퍼런스 원본 "Transaction Propagation"](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/data-access/transaction/declarative/tx-propagation.adoc)) |
+| `TransactionTemplate.execute(…)`                                   | 콜백이 끝난 뒤 한 번                                                                                                                                                                                                                                                                                                               |
 
 언체크 예외(`RuntimeException`)로 끝나면 커밋 대신 롤백한다. 체크 예외로 끝나면 기본은 **커밋**이다([기초 08](../basics/08-exceptions.md)). 6절의 "포인트 적립 실패"는 언체크 예외라서 롤백됐다.
 
-JPA든 MyBatis든 JdbcTemplate든 같다. 셋 다 Spring의 트랜잭션 관리자를 거친다. 이 노트는 SQL이 눈에 보이게 JdbcTemplate을 쓴다. MyBatis의 `for` 문 안 `mapper.insert`는 아래 3절의 ① · ②와 같은 모양이다.
+JPA든 MyBatis든 JdbcTemplate든 같다. 셋 다 Spring의 트랜잭션 관리자를 거친다(MyBatis는 [MyBatis-Spring "Transactions"](https://mybatis.org/spring/transactions.html)). 이 노트는 SQL이 눈에 보이게 JdbcTemplate을 쓴다. MyBatis의 `for` 문 안 `mapper.insert`는 아래 3절의 ① · ②와 같은 모양이다.
 
 ### 2-3. 실험 장치
 
 - MySQL 8.0 컨테이너 하나(`commit-lab-mysql`, 127.0.0.1:3311). 설정은 손대지 않은 8.0 기본값이다. 실험 시작 때 한 줄로 찍는다.
 - 표 `orders(id, item, qty, note VARCHAR(100), created_at)`. 행 하나가 약 130바이트다.
 - 앱은 Spring Boot + JdbcTemplate(`src/commit`). `./gradlew -q commitLab -Pscenario=loop`처럼 시나리오를 고른다.
-- 서버가 센 숫자를 함께 본다. `Com_insert`(서버가 받은 INSERT 문 수 = 왕복 수), binlog sync 횟수(`performance_schema`. `sync_binlog=1`이면 커밋 묶음마다 한 번이라, 혼자 커밋할 때는 커밋 수와 같다), binlog에 쓴 바이트.
+- 서버가 센 숫자를 함께 본다. [`Com_insert`](https://dev.mysql.com/doc/refman/8.0/en/server-status-variables.html#statvar_Com_xxx)(서버가 받은 INSERT 문 수 = 왕복 수), binlog sync 횟수(`performance_schema`. `sync_binlog=1`이면 커밋 묶음마다 한 번이라, 혼자 커밋할 때는 커밋 수와 같다), binlog에 쓴 바이트.
 - 시간을 재는 시나리오는 먼저 한두 번 돌려 버린다(JIT · 커넥션 풀 예열).
 
 ---
@@ -128,7 +128,7 @@ for (10번) tx.executeWithoutResult(s -> { 100행 insert });
 tx.executeWithoutResult(s -> jdbc.batchUpdate(sql, 1000행));
 ```
 
-④의 "INSERT 문도 1번"은 접속 문자열의 `rewriteBatchedStatements=true` 덕분이다. Connector/J가 배치 1,000개를 `INSERT … VALUES (…),(…),…` 한 문장으로 바꿔 보낸다.
+④의 "INSERT 문도 1번"은 접속 문자열의 `rewriteBatchedStatements=true` 덕분이다. Connector/J가 배치 1,000개를 `INSERT … VALUES (…),(…),…` 한 문장으로 바꿔 보낸다([Connector/J 9.7.0 속성 설명](https://github.com/mysql/mysql-connector-j/blob/9.7.0/src/main/resources/com/mysql/cj/LocalizedErrorMessages.properties#L1202)).
 
 **예측**: ①이 5초쯤 걸린다면 ② · ③ · ④는 각각 얼마쯤일까? ①과 ②의 차이는 무엇에서 올까?
 
@@ -149,7 +149,7 @@ tx.executeWithoutResult(s -> jdbc.batchUpdate(sql, 1000행));
 
 ①의 2회(6.9초)가 튀었다. 커밋 대기가 디스크 상태에 따라 흔들리는 값이라서다. 그래도 세 번 모두 ①이 ②의 5배 이상이었다.
 
-> **"커밋 대기"의 값은 환경마다 다르다.** 이 맥의 컨테이너에서 4ms였다. NVMe SSD를 단 리눅스 서버라면 1ms 아래, 원격 디스크(클라우드 블록 스토리지)라면 수 ms다([내구성 노트 11절](../durability/concept.md#11-컨테이너--vm-위의-fsync--flush는-어디서-멈추나)). 하지만 **① 대 ②의 모양**, 곧 "행마다 디스크를 기다린다"는 어디서나 같다.
+> **"커밋 대기"의 값은 환경마다 다르다.** 이 맥의 컨테이너에서 4ms였다. NVMe SSD를 단 리눅스 서버라면 1ms 아래, 원격 디스크(클라우드 블록 스토리지)라면 수 ms다([AWS EBS gp3 "single-digit millisecond latency"](https://docs.aws.amazon.com/ebs/latest/userguide/general-purpose.html#gp3-ebs-volume-type), [내구성 노트 11절](../durability/concept.md#11-컨테이너--vm-위의-fsync--flush는-어디서-멈추나)). 하지만 **① 대 ②의 모양**, 곧 "행마다 디스크를 기다린다"는 어디서나 같다.
 
 ---
 
@@ -177,7 +177,7 @@ tx.executeWithoutResult(s -> jdbc.batchUpdate(sql, 1000행));
 
 `COMMIT` 한 번이 행 수를 따라 길어졌다. 1만 행까지는 커밋 한 번(약 4ms)과 크게 다르지 않다(2회의 88ms 같은 튐은 있다). 100만 행에서는 0.5 ~ 1.3초였고, 한 번은 6초까지 튀었다. 같은 크기를 먼저 돌린 3회(runbook ②)에서는 0.3 ~ 0.7초였다. **크게, 그리고 크게 흔들린다**가 이 표의 요점이다.
 
-왜 커밋 순간에 시간이 몰릴까. InnoDB redo 로그는 트랜잭션이 도는 동안 계속 써 둔다. 반면 binlog는 트랜잭션의 변경을 따로 모아 뒀다가(binlog 캐시, 기본 32KB를 넘으면 임시 파일. 위 네 크기 모두 넘쳤다) **커밋하는 순간 한꺼번에** binlog 파일에 쓰고 fsync한다. 100만 행이면 136MB를 그때 쓴다.
+왜 커밋 순간에 시간이 몰릴까. InnoDB redo 로그는 트랜잭션이 도는 동안 계속 써 둔다(큰 트랜잭션은 로그 버퍼가 차면 커밋 전에도 쓴다. [`innodb_log_buffer_size`](https://dev.mysql.com/doc/refman/8.0/en/innodb-parameters.html#sysvar_innodb_log_buffer_size)). 반면 binlog는 트랜잭션의 변경을 따로 모아 뒀다가([binlog 캐시](https://dev.mysql.com/doc/refman/8.0/en/replication-options-binary-log.html#sysvar_binlog_cache_size), 기본 32KB를 넘으면 임시 파일. 위 네 크기 모두 넘쳤다) **커밋하는 순간 한꺼번에** binlog 파일에 쓰고 fsync한다([MySQL 8.0 "The Binary Log"](https://dev.mysql.com/doc/refman/8.0/en/binary-log.html)). 100만 행이면 136MB를 그때 쓴다.
 
 이제 (나) 옆에서 다른 스레드가 한 행짜리 커밋을 계속하는 동안 같은 일을 했다. 옆 커밋 한 번이 걸린 시간을 세 구간으로 나눠 셌다.
 
@@ -193,22 +193,22 @@ p99는 "100번 중 가장 느린 1번쯤"의 값이다([용어집](../basics/glo
 |    2 |             519 ms |             3.5 · 14.0 ms |       44.5 ms |              **509.8 ms** (4) |
 |    3 |             434 ms |              3.7 · 8.6 ms |       32.0 ms |              **431.6 ms** (3) |
 
-**옆 커밋이 큰 커밋이 끝날 때까지 기다렸다.** 평소 4ms쯤이던 한 행짜리 커밋 하나가, 큰 `COMMIT`과 겹치자 그 `COMMIT` 시간과 거의 같은 시간을 기다렸다. 세 번 모두 그랬고, 먼저 돌린 3회(runbook ②)도 그랬다(692 · 536 · 524ms, 그 회차의 `COMMIT` 706 · 538 · 525ms). 10만 행도 같은 모양이었다(옆 최대 69 · 165 · 62ms, `COMMIT` 74 · 126 · 66ms). 서로 다른 행을 쓰는데도 그렇다. AUTO_INCREMENT 락 때문도 아니다. 8.0 기본(`innodb_autoinc_lock_mode=2`)은 INSERT끼리 그 락으로 줄을 세우지 않는다.
+**옆 커밋이 큰 커밋이 끝날 때까지 기다렸다.** 평소 4ms쯤이던 한 행짜리 커밋 하나가, 큰 `COMMIT`과 겹치자 그 `COMMIT` 시간과 거의 같은 시간을 기다렸다. 세 번 모두 그랬고, 먼저 돌린 3회(runbook ②)도 그랬다(692 · 536 · 524ms, 그 회차의 `COMMIT` 706 · 538 · 525ms). 10만 행도 같은 모양이었다(옆 최대 69 · 165 · 62ms, `COMMIT` 74 · 126 · 66ms). 서로 다른 행을 쓰는데도 그렇다. AUTO_INCREMENT 락 때문도 아니다. 8.0 기본(`innodb_autoinc_lock_mode=2`)은 INSERT끼리 그 락으로 줄을 세우지 않는다([MySQL 8.0 "AUTO_INCREMENT Handling in InnoDB"](https://dev.mysql.com/doc/refman/8.0/en/innodb-auto-increment-handling.html#innodb-auto-increment-lock-modes)).
 
-**binlog 때문인가 — 끄고 다시 쟀다.** 원인 후보는 둘이었다. binlog에 커밋이 순서대로 들어가서 줄을 서는 것, 아니면 큰 쓰기가 디스크를 붙잡아 옆의 redo fsync도 밀리는 것. 그래서 binlog만 끈 MySQL(`--disable-log-bin`, 나머지 같음)로 같은 실험을 세 번 했다.
+**binlog 때문인가 — 끄고 다시 쟀다.** 원인 후보는 둘이었다. binlog에 커밋이 순서대로 들어가서 줄을 서는 것, 아니면 큰 쓰기가 디스크를 붙잡아 옆의 redo fsync도 밀리는 것. 그래서 binlog만 끈 MySQL([`--disable-log-bin`](https://dev.mysql.com/doc/refman/8.0/en/replication-options-binary-log.html#option_mysqld_log-bin), 나머지 같음)로 같은 실험을 세 번 했다.
 
 | binlog | 100만 행 `COMMIT` (혼자, 세 번) | 옆과 함께: `COMMIT` → 겹친 옆 커밋 최대 (n)       | 조용할 때 옆 커밋 가운데 값 |
 | ------ | ------------------------------- | ------------------------------------------------- | --------------------------- |
 | 켬     | 519 · 1,281 · 6,074 ms          | 1,816 → 1,814 (2) · 519 → 510 (4) · 434 → 432 (3) | 3.4 ~ 3.7 ms                |
 | 끔     | 9 · 6 · 15 ms                   | 6 → 4.2 (2) · 41 → 62.5 (3) · 5 → 6.5 (2)         | 2.0 ~ 2.3 ms                |
 
-binlog를 끄자 100만 행 `COMMIT`이 **한 행짜리 커밋과 같은 크기**(몇 ms)가 됐고, 옆도 기다리지 않았다. redo는 INSERT하는 동안 이미 써 뒀으니 커밋 때 할 일이 적다. 그러니 큰 커밋이 길고 옆이 줄을 선 것은 **binlog 쪽 일**이다. MySQL은 binlog 파일 하나에 커밋을 차례로 쓰고 fsync한다(2-1절의 순서). 136MB를 쓰는 커밋 뒤에 선 작은 커밋은, 그 쓰기와 fsync가 끝나야 자기 차례가 온다. 이 차례의 안쪽(어느 락에서 기다렸는지)까지는 찍지 않았다.
+binlog를 끄자 100만 행 `COMMIT`이 **한 행짜리 커밋과 같은 크기**(몇 ms)가 됐고, 옆도 기다리지 않았다. redo는 INSERT하는 동안 이미 써 뒀으니 커밋 때 할 일이 적다. 그러니 큰 커밋이 길고 옆이 줄을 선 것은 **binlog 쪽 일**이다. MySQL은 binlog 파일 하나에 커밋을 차례로 쓰고 fsync한다(2-1절의 순서, [`binlog_order_commits`](https://dev.mysql.com/doc/refman/8.0/en/replication-options-binary-log.html#sysvar_binlog_order_commits)). 136MB를 쓰는 커밋 뒤에 선 작은 커밋은, 그 쓰기와 fsync가 끝나야 자기 차례가 온다. 이 차례의 안쪽(어느 락에서 기다렸는지)까지는 찍지 않았다.
 
 > 1천 · 1만 행에서는 큰 커밋이 짧아서(10ms 안팎) 옆 커밋의 평소 흔들림(p99 10 ~ 30ms)에 묻혔다. 이 영향은 십여 MB(10만 행)부터 보였다.
 
 **INSERT 중에도 옆이 느려졌다.** 100만 행을 넣는 13 ~ 15초 동안 옆 커밋의 p99는 32 ~ 45ms로, 조용할 때(9 ~ 14ms)의 3 ~ 4배였다. 이것은 binlog를 꺼도 비슷했다(p99 21 ~ 28ms, 조용할 때 6 ~ 23ms). binlog가 아닌 다른 것, 곧 같은 redo 로그와 디스크를 나눠 쓰는 것(옆의 redo fsync가 큰 트랜잭션이 쌓아 둔 redo까지 함께 내려야 한다)과 데이터 페이지 쓰기로 보인다. 원인을 더 가르지는 않았다(쓰기가 디스크에 닿는 길은 [쓰기 경로 노트](../write-path/concept.md)).
 
-실무에서 이 모양은 이렇게 보인다. 밤 배치가 `DELETE FROM 로그 WHERE 날짜 < …` 하나로 수백만 행을 지우거나, 관리 화면이 대량 `UPDATE`를 한 트랜잭션으로 한다. 그 커밋 순간 주문 저장 API의 응답 시간이 수백 ms로 튄다. 그 API의 코드에는 아무 문제가 없다. 이 실험은 INSERT였다. DELETE · UPDATE는 binlog에 행 전체(UPDATE는 바뀌기 전 · 후 두 벌)를 적어서 행당 binlog가 더 크고, 도중에 롤백하면 되돌리는 데도 오래 걸린다(MySQL 문서 `binlog_row_image`, 재지 않음).
+실무에서 이 모양은 이렇게 보인다. 밤 배치가 `DELETE FROM 로그 WHERE 날짜 < …` 하나로 수백만 행을 지우거나, 관리 화면이 대량 `UPDATE`를 한 트랜잭션으로 한다. 그 커밋 순간 주문 저장 API의 응답 시간이 수백 ms로 튄다. 그 API의 코드에는 아무 문제가 없다. 이 실험은 INSERT였다. UPDATE는 binlog에 행 전체를 바뀌기 전 · 후 두 벌 적어서 행당 binlog가 더 크고(DELETE는 지운 행 한 벌로 INSERT와 비슷하다. [`binlog_row_image`](https://dev.mysql.com/doc/refman/8.0/en/replication-options-binary-log.html#sysvar_binlog_row_image)), 큰 트랜잭션은 도중에 롤백하면 되돌리는 데도 오래 걸린다([MySQL 8.0 "Optimizing InnoDB Transaction Management"](https://dev.mysql.com/doc/refman/8.0/en/optimizing-innodb-transaction-management.html), 둘 다 재지 않음).
 
 ---
 
@@ -301,7 +301,7 @@ public void on(OrderPlaced e) { mail.send(e.item() + " 주문 완료"); }
 
 **성공한 경우에도 (가)는 위험하다.** (가) 성공의 순서를 보면 메일 → 메서드 끝 → 커밋 시작 → 커밋 끝이다. 메일과 커밋 사이에서 커밋 자체가 실패할 수 있다(커넥션 끊김 · 소켓 타임아웃. JPA라면 커밋 직전 flush에서 제약 위반). 그래도 메일은 나가 있다.
 
-(나)의 `@TransactionalEventListener`는 커밋이 **끝난 뒤에만** 리스너를 부른다. 롤백되면 부르지 않는다. 다만 이것으로 끝은 아니다.
+(나)의 `@TransactionalEventListener`는 커밋이 **끝난 뒤에만** 리스너를 부른다. 롤백되면 부르지 않는다([Spring 6.2 Javadoc `TransactionPhase.AFTER_COMMIT`](https://docs.spring.io/spring-framework/docs/6.2.x/javadoc-api/org/springframework/transaction/event/TransactionPhase.html#AFTER_COMMIT)). 다만 이것으로 끝은 아니다.
 
 - 커밋이 끝나고 메일을 보내기 전에 프로세스가 죽으면, 그 메일은 영영 안 나간다. 보낼 일이 메모리에만 있었다. [두 번 쓰기 노트 3절](../dual-write/concept.md#3-실험--저장과-발송-사이에서-죽이기)은 이 틈을 `kill -9`로 60번 찔러 12번 잃었다. 잃으면 안 되는 일은 같은 트랜잭션에 "보낼 일"을 적어 두는 **아웃박스**를 쓴다([같은 노트 4절](../dual-write/concept.md#4-트랜잭셔널-아웃박스--사라지지-않게)).
 - 리스너는 같은 스레드에서 돈다. 메일 서버가 3초 걸리면 요청도 3초 늦게 끝난다(커밋은 이미 됐다). 그 시간이 문제면 리스너에 `@Async`를 붙이거나 아웃박스로 간다.
@@ -331,7 +331,7 @@ public void on(MailLogged e) { jdbc.update("INSERT INTO mail_log ..."); }
 | (마) 리스너에서 `REQUIRES_NEW`로 INSERT | mail_log 1건                                                 | mail_log 1건                  |
 | (바) 리스너(메일)가 예외를 던짐         | 주문 1건 · 메일 0통. **호출한 쪽은 정상 반환**, 로그만 남음  | 같음                          |
 
-**(다)** `@TransactionalEventListener`는 진행 중인 트랜잭션에 붙어서 "커밋되면 불러 줘"를 예약한다. 트랜잭션이 없으면 예약할 곳이 없어서 **조용히 건너뛴다**(오류도 경고도 없었다). `fallbackExecution = true`를 주면 트랜잭션이 없을 때 바로 부른다. "메일이 안 나간다"는 문의가 오면 먼저 볼 곳이다. 같은 클래스 안에서 `this.place()`로 불러 `@Transactional`이 빠진 경우도 여기에 해당한다.
+**(다)** `@TransactionalEventListener`는 진행 중인 트랜잭션에 붙어서 "커밋되면 불러 줘"를 예약한다. 트랜잭션이 없으면 예약할 곳이 없어서 **조용히 건너뛴다**(오류도 경고도 없었다). [`fallbackExecution = true`](https://docs.spring.io/spring-framework/docs/6.2.x/javadoc-api/org/springframework/transaction/event/TransactionalEventListener.html#fallbackExecution())를 주면 트랜잭션이 없을 때 바로 부른다. "메일이 안 나간다"는 문의가 오면 먼저 볼 곳이다. 같은 클래스 안에서 `this.place()`로 불러 `@Transactional`이 빠진 경우도 여기에 해당한다.
 
 **(라)는 남았지만 믿으면 안 된다.** 리스너 안에서 찍어 보면 이렇다.
 
@@ -342,11 +342,11 @@ public void on(MailLogged e) { jdbc.update("INSERT INTO mail_log ..."); }
     리스너: 다른 커넥션에서 본 mail_log = 0건
 ```
 
-원래 트랜잭션은 이미 커밋됐는데, 커넥션은 아직 스레드에 묶여 있고 autocommit도 꺼진 채다. 리스너의 INSERT는 그 커넥션에 **합류하지만, 커밋은 다시 오지 않는다**(Spring Javadoc `TransactionSynchronization.afterCommit`이 이렇게 경고한다). 다른 커넥션에서는 0건이었다. 그 뒤 Spring이 커넥션을 정리하며 autocommit을 원래대로(켬) 되돌리는데, JDBC 규칙상 autocommit을 켜는 순간 진행 중이던 것이 커밋된다. 기본 설정에서 1건이 남은 것은 이 **부수 효과** 덕분이다.
+원래 트랜잭션은 이미 커밋됐는데, 커넥션은 아직 스레드에 묶여 있고 autocommit도 꺼진 채다. 리스너의 INSERT는 그 커넥션에 **합류하지만, 커밋은 다시 오지 않는다**(AFTER_COMMIT 리스너가 도는 [Spring 6.2 Javadoc `TransactionSynchronization.afterCompletion`](https://docs.spring.io/spring-framework/docs/6.2.x/javadoc-api/org/springframework/transaction/support/TransactionSynchronization.html#afterCompletion(int))이 이렇게 경고한다). 다른 커넥션에서는 0건이었다. 그 뒤 Spring이 커넥션을 정리하며 autocommit을 원래대로(켬) 되돌리는데([`DataSourceTransactionManager` v6.2.19 소스](https://github.com/spring-projects/spring-framework/blob/v6.2.19/spring-jdbc/src/main/java/org/springframework/jdbc/datasource/DataSourceTransactionManager.java#L388-L390)), JDBC 규칙상 autocommit을 켜는 순간 진행 중이던 것이 커밋된다([JDK 21 `Connection.setAutoCommit`](https://docs.oracle.com/en/java/javase/21/docs/api/java.sql/java/sql/Connection.html#setAutoCommit(boolean))). 기본 설정에서 1건이 남은 것은 이 **부수 효과** 덕분이다.
 
-그래서 커넥션 풀을 `spring.datasource.hikari.auto-commit=false`로 두면(성능 때문에 이렇게 두는 설정이 있다) 되돌릴 autocommit이 없다. 커넥션은 커밋되지 않은 INSERT를 안고 풀로 돌아가고, mail_log는 **오류 하나 없이 0건**이었다. (풀이 커넥션을 돌려받으면서 롤백한 것으로 보인다. 그 순간을 따로 찍지는 않았다.) (다)의 주문까지 0건이 된 것도 같은 이유다. 트랜잭션 없이 autocommit도 꺼져 있으니 아무도 커밋하지 않았다.
+그래서 커넥션 풀을 `spring.datasource.hikari.auto-commit=false`로 두면(성능 때문에 이렇게 두는 설정이 있다. [같은 소스 290 ~ 292줄 주석](https://github.com/spring-projects/spring-framework/blob/v6.2.19/spring-jdbc/src/main/java/org/springframework/jdbc/datasource/DataSourceTransactionManager.java#L290-L292)) 되돌릴 autocommit이 없다. 커넥션은 커밋되지 않은 INSERT를 안고 풀로 돌아가고, mail_log는 **오류 하나 없이 0건**이었다. (풀이 커넥션을 돌려받으면서 롤백한 것으로 보인다. [HikariCP 6.3.3 `ProxyConnection.close`](https://github.com/brettwooldridge/HikariCP/blob/HikariCP-6.3.3/src/main/java/com/zaxxer/hikari/pool/ProxyConnection.java#L249-L251)가 autocommit이 꺼진 커넥션을 돌려받을 때 롤백한다. 그 순간을 따로 찍지는 않았다.) (다)의 주문까지 0건이 된 것도 같은 이유다. 트랜잭션 없이 autocommit도 꺼져 있으니 아무도 커밋하지 않았다.
 
-**(바)** 메일 서버가 죽어서 리스너가 예외를 던져도, 호출한 쪽(컨트롤러)은 **정상 반환**을 받았다. 커밋은 이미 끝났고, Spring은 커밋 뒤 단계의 예외를 로그로만 남긴다.
+**(바)** 메일 서버가 죽어서 리스너가 예외를 던져도, 호출한 쪽(컨트롤러)은 **정상 반환**을 받았다. 커밋은 이미 끝났고, Spring은 커밋 뒤 단계의 예외를 로그로만 남긴다(위 `afterCompletion` Javadoc: "logged but not propagated").
 
 ```text
       [log] TransactionSynchronizationUtils:
@@ -370,13 +370,13 @@ NOT_SUPPORTED
 
 3 ~ 5절을 합치면 커밋에는 두 방향의 비용이 있다.
 
-| 커밋을 자주 하면 (작게)                                       | 커밋을 드물게 하면 (크게)                                                          |
-| ------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| 커밋마다 fsync를 기다린다(3절 ①: 행마다 약 4ms)               | `COMMIT` 한 번이 길어지고, 그동안 옆 커밋이 줄을 선다(4절)                         |
-| 다른 요청과 묶이면 덜 아프다(5절 그룹 커밋)                   | 트랜잭션이 잡은 행 락을 오래 쥔다(같은 행을 쓰려는 요청이 기다림)                  |
-| 중간에 실패해도 앞부분은 남는다 — 어디까지 했는지 적어야 한다 | 실패하면 전부 롤백되고 처음부터 다시 한다                                          |
-|                                                               | 레플리카는 원본이 커밋한 뒤에야 그 트랜잭션을 받아 한 덩어리로 적용한다(복제 지연) |
-|                                                               | DBA가 `max_binlog_cache_size`를 낮춰 뒀다면 한도를 넘는 트랜잭션은 오류로 실패한다 |
+| 커밋을 자주 하면 (작게)                                       | 커밋을 드물게 하면 (크게)                                                                                                                                                                      |
+| ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 커밋마다 fsync를 기다린다(3절 ①: 행마다 약 4ms)               | `COMMIT` 한 번이 길어지고, 그동안 옆 커밋이 줄을 선다(4절)                                                                                                                                     |
+| 다른 요청과 묶이면 덜 아프다(5절 그룹 커밋)                   | 트랜잭션이 잡은 행 락을 오래 쥔다(같은 행을 쓰려는 요청이 기다림)                                                                                                                              |
+| 중간에 실패해도 앞부분은 남는다 — 어디까지 했는지 적어야 한다 | 실패하면 전부 롤백되고 처음부터 다시 한다                                                                                                                                                      |
+|                                                               | 레플리카는 원본이 커밋한 뒤에야 그 트랜잭션을 받아 한 덩어리로 적용한다(복제 지연. [MySQL 8.0 "The Binary Log"](https://dev.mysql.com/doc/refman/8.0/en/binary-log.html))                      |
+|                                                               | DBA가 [`max_binlog_cache_size`](https://dev.mysql.com/doc/refman/8.0/en/replication-options-binary-log.html#sysvar_max_binlog_cache_size)를 낮춰 뒀다면 한도를 넘는 트랜잭션은 오류로 실패한다 |
 
 오른쪽 아래 네 줄(락 · 다시 하기 · 복제 · 캐시 한도)은 이 노트에서 재지 않았다. 락은 [트랜잭션 노트](../transactions/concept.md), 복제는 [복제 지연 노트](../replication/concept.md)가 다룬다.
 
@@ -414,10 +414,10 @@ public void importAll(List<Row> rows) {          // @Transactional 없음
 `tx`는 `TransactionTemplate`이다(3절 ③이 이 모양이다). 별도 빈에 `@Transactional` 메서드를 두고 불러도 된다. `progress.markDone`은 "마지막으로 끝낸 id"를 표 한 줄에 적는 것이다. 청크와 같은 트랜잭션이니, 중간에 죽으면 둘 다 남거나 둘 다 없다. 다시 시작할 때 그 id 다음부터 읽으면 된다.
 
 - 청크 크기는 **행 수보다 트랜잭션 크기(binlog 바이트)** 로 생각한다. 4절에서 `COMMIT` 시간은 binlog 쪽 일이었다(끄면 사라졌다). 행이 크면 같은 1,000행이라도 binlog가 커진다. 다만 이 실험은 행 크기가 고정이라 "행 수"와 "바이트"를 따로 가르지는 못했다.
-- 청크마다 "어디까지 했는지"를 같은 트랜잭션에 함께 적어 두면, 중간에 죽어도 거기서부터 다시 할 수 있다. Spring Batch의 청크 처리(`chunk(1000)`)가 정확히 이 모양이다.
+- 청크마다 "어디까지 했는지"를 같은 트랜잭션에 함께 적어 두면, 중간에 죽어도 거기서부터 다시 할 수 있다. Spring Batch의 청크 처리(`chunk(1000)`)가 정확히 이 모양이다(커밋 지점마다 진행 상태를 저장한다. [Spring Batch 5.2 "ExecutionContext"](https://docs.spring.io/spring-batch/reference/5.2/domain.html#executioncontext)).
 - 왕복도 줄이려면 JDBC 배치(3절 ④)를 같이 쓴다. MySQL은 접속 문자열에 `rewriteBatchedStatements=true`가 있어야 배치가 한 문장으로 묶인다. MyBatis는 `ExecutorType.BATCH`로 배치를 쓰는데, 오류가 `flush` 때로 미뤄지는 점을 조심한다([실패 신호 노트 7-1절](../failure-signals/concept.md#7-1-batch-실행기--숫자도-실패-위치도-달라진다)).
 
-**설정으로 줄이는 길도 있다.** `innodb_flush_log_at_trx_commit=2` · `sync_binlog=0`이면 커밋이 fsync를 기다리지 않아 몇 배에서 수십 배 빨라진다. 대신 OS가 죽거나 전원이 나가면 redo 쪽은 최근 약 1초의 커밋을 잃고, binlog에서는 커밋된 트랜잭션이 빠질 수 있다(레플리카 · 시점 복구와 어긋남). 앱 개발자가 혼자 정할 일이 아니고, 무엇을 잃는지는 [내구성 노트 10절](../durability/concept.md#10-손실을-허용하는-설정--정확히-무엇을-잃나)에 정리돼 있다.
+**설정으로 줄이는 길도 있다.** `innodb_flush_log_at_trx_commit=2` · `sync_binlog=0`이면 커밋이 fsync를 기다리지 않아 몇 배에서 수십 배 빨라진다. 대신 OS가 죽거나 전원이 나가면 redo 쪽은 최근 약 1초의 커밋을 잃고([`innodb_flush_log_at_trx_commit`](https://dev.mysql.com/doc/refman/8.0/en/innodb-parameters.html#sysvar_innodb_flush_log_at_trx_commit)), binlog에서는 커밋된 트랜잭션이 빠질 수 있다(레플리카 · 시점 복구와 어긋남. [`sync_binlog`](https://dev.mysql.com/doc/refman/8.0/en/replication-options-binary-log.html#sysvar_sync_binlog)). 앱 개발자가 혼자 정할 일이 아니고, 무엇을 잃는지는 [내구성 노트 10절](../durability/concept.md#10-손실을-허용하는-설정--정확히-무엇을-잃나)에 정리돼 있다.
 
 ---
 
@@ -443,7 +443,7 @@ public void importAll(List<Row> rows) {          // @Transactional 없음
 **느린 쓰기를 조사할 때**
 
 - [ ] 서버가 센 커밋 수와 문장 수를 본다. 쿼리는 [runbook 0절](runbook.md#0-준비)에 있다(`SHOW GLOBAL STATUS`의 `Com_insert`, `performance_schema`의 binlog sync). 작업 전후 차이를 본다. 같은 일을 하는데 커밋 수가 행 수만큼이면 3절 ①이다.
-- [ ] 쓰기 응답 시간이 가끔 수백 ms로 튀면, 그 시각에 큰 트랜잭션(배치 · 대량 UPDATE · `DELETE … WHERE 날짜 <`)이 커밋하지 않았는지 본다(4절). 지금 도는 트랜잭션이 행을 얼마나 바꿨는지는 `SELECT trx_started, trx_rows_modified FROM information_schema.innodb_trx`로 보인다. 배치 시각과 응답 시간이 튄 시각을 나란히 놓아 보는 것부터 시작한다.
+- [ ] 쓰기 응답 시간이 가끔 수백 ms로 튀면, 그 시각에 큰 트랜잭션(배치 · 대량 UPDATE · `DELETE … WHERE 날짜 <`)이 커밋하지 않았는지 본다(4절). 지금 도는 트랜잭션이 행을 얼마나 바꿨는지는 `SELECT trx_started, trx_rows_modified FROM information_schema.innodb_trx`로 보인다([MySQL 8.0 `INNODB_TRX`](https://dev.mysql.com/doc/refman/8.0/en/information-schema-innodb-trx-table.html)). 배치 시각과 응답 시간이 튄 시각을 나란히 놓아 보는 것부터 시작한다.
 - [ ] 동시 요청이 늘면 커밋 한 번은 느려지는데 처리량은 늘어난다(5절). 한 요청의 응답 시간만 보고 "DB가 느려졌다"고 단정하지 않는다.
 
 ---
@@ -487,14 +487,14 @@ public void importAll(List<Row> rows) {          // @Transactional 없음
 
 ## 지금은 건너뛰어도 되는 것
 
-| 지금은 건너뛰어도 되는 것                              | 언제 볼까                                                                                                                                                        |
-| ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| fsync 자체 — 왜 그만큼 걸리나, 컨테이너 · 맥의 차이    | 커밋 1번의 절대값이 환경마다 다를 때 → [내구성 노트 5 · 9 · 11절](../durability/concept.md)                                                                      |
-| 그룹 커밋 튜닝(`binlog_group_commit_sync_delay`)       | 동시 커밋이 많은데 fsync를 더 묶고 싶을 때 → [내구성 노트 9절](../durability/concept.md#9-db가-fsync를-쓰는-법---그룹-커밋), MySQL 문서 "Binary Logging Options" |
-| 반동기 복제 — 커밋이 레플리카의 응답까지 기다리는 설정 | 커밋 시간이 레플리카와의 거리만큼 늘 때 → [복제 지연 노트](../replication/concept.md), MySQL 문서 "Semisynchronous Replication"                                  |
-| PostgreSQL `synchronous_commit`                        | PostgreSQL에서 같은 질문을 할 때 → [내구성 노트 9-2 · 10절](../durability/concept.md)                                                                            |
-| 아웃박스 · 멱등성                                      | 커밋 뒤에 할 일을 잃으면 안 되거나, 두 번 일어나면 안 될 때 → [두 번 쓰기 노트](../dual-write/concept.md)                                                        |
-| Spring Batch 청크 · 재시작                             | 대량 처리를 청크로 끊고 실패한 곳부터 다시 하고 싶을 때 → Spring Batch 문서 "Chunk-oriented Processing"                                                          |
+| 지금은 건너뛰어도 되는 것                              | 언제 볼까                                                                                                                                                                                                                                                                                     |
+| ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| fsync 자체 — 왜 그만큼 걸리나, 컨테이너 · 맥의 차이    | 커밋 1번의 절대값이 환경마다 다를 때 → [내구성 노트 5 · 9 · 11절](../durability/concept.md)                                                                                                                                                                                                   |
+| 그룹 커밋 튜닝(`binlog_group_commit_sync_delay`)       | 동시 커밋이 많은데 fsync를 더 묶고 싶을 때 → [내구성 노트 9절](../durability/concept.md#9-db가-fsync를-쓰는-법---그룹-커밋), MySQL 문서 [`binlog_group_commit_sync_delay`](https://dev.mysql.com/doc/refman/8.0/en/replication-options-binary-log.html#sysvar_binlog_group_commit_sync_delay) |
+| 반동기 복제 — 커밋이 레플리카의 응답까지 기다리는 설정 | 커밋 시간이 레플리카와의 거리만큼 늘 때 → [복제 지연 노트](../replication/concept.md), MySQL 문서 ["Semisynchronous Replication"](https://dev.mysql.com/doc/refman/8.0/en/replication-semisync.html)                                                                                          |
+| PostgreSQL `synchronous_commit`                        | PostgreSQL에서 같은 질문을 할 때 → [내구성 노트 9-2 · 10절](../durability/concept.md)                                                                                                                                                                                                         |
+| 아웃박스 · 멱등성                                      | 커밋 뒤에 할 일을 잃으면 안 되거나, 두 번 일어나면 안 될 때 → [두 번 쓰기 노트](../dual-write/concept.md)                                                                                                                                                                                     |
+| Spring Batch 청크 · 재시작                             | 대량 처리를 청크로 끊고 실패한 곳부터 다시 하고 싶을 때 → Spring Batch 문서 ["Chunk-oriented Processing"](https://docs.spring.io/spring-batch/reference/5.2/step/chunk-oriented-processing.html)                                                                                              |
 
 ## 더 보기
 
