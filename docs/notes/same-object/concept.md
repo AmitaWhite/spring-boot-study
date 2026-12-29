@@ -46,7 +46,7 @@
 
 ## 1. 약속 두 줄 — 어기면 무엇이 못 찾나
 
-`Object`에서 물려받은 `equals`는 `==`와 같다. "같은 객체인가"만 본다([기초 03 5절](../basics/03-jvm.md#5-객체와-참조---와-equals)). 값으로 비교하고 싶으면 `equals`를 재정의하는데, 그때 지켜야 하는 약속이 있다(`Object.equals` javadoc).
+`Object`에서 물려받은 `equals`는 `==`와 같다. "같은 객체인가"만 본다([기초 03 5절](../basics/03-jvm.md#5-객체와-참조---와-equals)). 값으로 비교하고 싶으면 `equals`를 재정의하는데, 그때 지켜야 하는 약속이 있다([JDK 21 `Object` 문서](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Object.html)의 `equals` · `hashCode`).
 
 1. **`a.equals(b)`면 `a.hashCode() == b.hashCode()`다.** 거꾸로는 아니다. 해시가 같아도 다를 수 있다.
 2. **대칭 · 일관.** `a.equals(b)`면 `b.equals(a)`다. 비교에 쓰는 값이 안 바뀌면 몇 번을 물어도 결과가 같다.
@@ -92,7 +92,7 @@ EqOnly a = new EqOnly("kim"), b = new EqOnly("kim");
   assertEquals(a, b)       → 통과
 ```
 
-**①④는 같다, ②③은 못 찾는다.** `List.contains`와 `assertEquals`는 `equals`만 부른다. `HashSet`과 `HashMap`은 `hashCode`가 다르니 다른 칸을 보거나, 같은 칸이어도 저장해 둔 해시부터 달라 `equals`를 부르지 않는다(JDK `HashMap.getNode`). 테스트(`assertEquals`)는 초록인데 운영 코드의 `Set`에서는 중복이 쌓이는 모양이다. **`stream().distinct()` · `groupingBy`도 해시로 모은다**(위 두 줄). `Collectors.toSet()`도 `HashSet`에 모은다(JDK 바이트코드).
+**①④는 같다, ②③은 못 찾는다.** `List.contains`와 `assertEquals`는 `equals`만 부른다. `HashSet`과 `HashMap`은 `hashCode`가 다르니 다른 칸을 보거나, 같은 칸이어도 저장해 둔 해시부터 달라 `equals`를 부르지 않는다([JDK 21 `HashMap.getNode`](https://github.com/openjdk/jdk/blob/jdk-21-ga/src/java.base/share/classes/java/util/HashMap.java#L573)). 테스트(`assertEquals`)는 초록인데 운영 코드의 `Set`에서는 중복이 쌓이는 모양이다. **`stream().distinct()` · `groupingBy`도 해시로 모은다**(위 두 줄). `Collectors.toSet()`도 `HashSet`에 모은다(JDK 바이트코드, [JDK 21 `Collectors.toSet` 소스](https://github.com/openjdk/jdk/blob/jdk-21-ga/src/java.base/share/classes/java/util/stream/Collectors.java#L289)).
 
 같은 시나리오의 (3)은 둘 다 Lombok이 만든 `Both`다. 넷 다 `true`, `HashSet`에 둘을 넣으면 size 1이다. 둘 다 안 쓴 (2)는 넷 다 "다르다"인데, JUnit 메시지가 이렇게 나온다.
 
@@ -144,7 +144,7 @@ m.setName("lee");                           // 넣은 뒤에 바꾼다
 
 ## 2. Lombok이 심는 코드 — delombok으로 연다
 
-**Lombok**은 컴파일 중에 끼어드는 **어노테이션 프로세서**다([기초 12 1-2](../basics/12-annotations.md#1-2-읽는-쪽-셋)). 보통의 프로세서는 새 파일을 만드는데, Lombok은 javac가 만든 코드 나무(AST)에 메서드를 **직접 끼워 넣는다.** 그래서 소스에는 없는 `equals`가 `.class`에는 있다. 무엇이 들어갔는지는 **delombok**(Lombok을 걷어 낸 자바 소스를 보여 주는 명령, lombok.jar 안에 있다)으로 본다.
+**Lombok**은 컴파일 중에 끼어드는 **어노테이션 프로세서**다([기초 12 1-2](../basics/12-annotations.md#1-2-읽는-쪽-셋)). 보통의 프로세서는 새 파일을 만드는데, Lombok은 javac가 만든 코드 나무(AST)에 메서드를 **직접 끼워 넣는다**([Lombok 1.18.46 `HandleEqualsAndHashCode` 소스](https://github.com/projectlombok/lombok/blob/v1.18.46/src/core/lombok/javac/handlers/HandleEqualsAndHashCode.java#L190)의 `injectMethod`). 그래서 소스에는 없는 `equals`가 `.class`에는 있다. 무엇이 들어갔는지는 **delombok**(Lombok을 걷어 낸 자바 소스를 보여 주는 명령, lombok.jar 안에 있다, [Lombok delombok 문서](https://projectlombok.org/features/delombok))으로 본다.
 
 ```java
 @EqualsAndHashCode
@@ -195,7 +195,7 @@ public int hashCode() {
 ```
 
 - **`transient` · `static` 필드는 빠졌다.**
-- 기본형 `age`를 먼저 비교한다. 소스에는 `name`을 먼저 적었다. 싸게 갈리는 것부터 본다.
+- 기본형 `age`를 먼저 비교한다. 소스에는 `name`을 먼저 적었다. 싸게 갈리는 것부터 본다(기본 순위가 기본형 1000 · 래퍼 800, [Lombok 1.18.46 `@EqualsAndHashCode.Include` 소스](https://github.com/projectlombok/lombok/blob/v1.18.46/src/core/lombok/EqualsAndHashCode.java#L135)).
 - 참조형은 `null`끼리 같다고 본다(`null` 안전). `hashCode`에서 `null`은 **43**, 곱하는 수는 **59**다. 5-3절이 이 두 숫자를 쓴다.
 
 </details>
@@ -212,7 +212,7 @@ public int hashCode() {
 
 ### 2-1. `.class`에는 무엇이 남나
 
-`.class`에는 생성된 메서드만 있고 `@EqualsAndHashCode` · `@Getter` · `@Data` · `@ToString`은 남지 않는다. 보존 정책이 `SOURCE`라서다([기초 12 3절](../basics/12-annotations.md#3-보존-정책--어디까지-살아남나), runbook ② (5) ~ (7)). 그래서 Lombok은 `compileOnly` + `annotationProcessor`로만 넣어도 되고, 실행 클래스패스에 lombok이 없어도 생성된 `equals`가 돈다.
+`.class`에는 생성된 메서드만 있고 `@EqualsAndHashCode` · `@Getter` · `@Data` · `@ToString`은 남지 않는다. 보존 정책이 `SOURCE`라서다([Lombok 1.18.46 `@EqualsAndHashCode` 소스](https://github.com/projectlombok/lombok/blob/v1.18.46/src/core/lombok/EqualsAndHashCode.java#L35), [기초 12 3절](../basics/12-annotations.md#3-보존-정책--어디까지-살아남나), runbook ② (5) ~ (7)). 그래서 Lombok은 `compileOnly` + `annotationProcessor`로만 넣어도 되고([Lombok Gradle 설정 안내](https://projectlombok.org/setup/gradle)), 실행 클래스패스에 lombok이 없어도 생성된 `equals`가 돈다.
 
 ---
 
@@ -255,7 +255,7 @@ this is intentional, add '@EqualsAndHashCode(callSuper=false)' to your type.
   HashSet 에 a, b → size 1 · 남은 createdBy [kim]
 ```
 
-`callSuper`의 기본값은 `false`다. 생성 코드는 **자기 클래스의 필드(`orderId`)만** 비교한다. 작성자가 다른 두 주문이 같다고 나와서 `lee`의 주문이 `Set`에서 조용히 버려졌다.
+`callSuper`의 기본값은 `false`다([Lombok 1.18.46 소스](https://github.com/projectlombok/lombok/blob/v1.18.46/src/core/lombok/EqualsAndHashCode.java#L65), [Lombok `@EqualsAndHashCode` 문서](https://projectlombok.org/features/EqualsAndHashCode)). 생성 코드는 **자기 클래스의 필드(`orderId`)만** 비교한다. 작성자가 다른 두 주문이 같다고 나와서 `lee`의 주문이 `Set`에서 조용히 버려졌다.
 
 `@EqualsAndHashCode(callSuper = true)`로 고치면 생성 코드에 두 줄이 생긴다(delombok, runbook ② (8)).
 
@@ -321,7 +321,7 @@ public class NoEqChild extends NoEqBase { private final Long orderId; }
 
 손으로 쓴 쪽은 **대칭이 깨졌다.** `p.equals(cp)`는 "`cp`도 `HandPoint`이고 x, y가 같다"로 `true`인데, 거꾸로는 "`p`는 `Color`가 아니다"로 `false`다. 그러면 어느 쪽 목록에서 어느 쪽을 찾느냐에 따라 `List.contains`의 답이 갈린다(runbook ④ (5)).
 
-Lombok의 `p.equals(cp)`는 `cp.canEqual(p)`를 묻는다. `ColorPoint`의 `canEqual`은 `other instanceof ColorPoint`라서 `p`를 거절한다. 그래서 양쪽 다 `false`로 대칭이 지켜진다. 2절 표의 "`final`이고 부모가 `Object`면 `canEqual`이 없다"는 하위 클래스가 생길 수 없으니 물을 필요가 없어서다. 부모가 있으면 `final`이어도 부모 쪽 대칭 때문에 만든다(runbook ② (9)).
+Lombok의 `p.equals(cp)`는 `cp.canEqual(p)`를 묻는다. `ColorPoint`의 `canEqual`은 `other instanceof ColorPoint`라서 `p`를 거절한다. 그래서 양쪽 다 `false`로 대칭이 지켜진다(Lombok 문서가 가리키는 Odersky · Spoon · Venners의 [How to Write an Equality Method in Java](https://www.artima.com/articles/how-to-write-an-equality-method-in-java)). 2절 표의 "`final`이고 부모가 `Object`면 `canEqual`이 없다"는 하위 클래스가 생길 수 없으니 물을 필요가 없어서다. 부모가 있으면 `final`이어도 부모 쪽 대칭 때문에 만든다(runbook ② (9)).
 
 </details>
 
@@ -441,7 +441,7 @@ Team t = new Team("A");  new Member("kim", t);  new Member("lee", t);   // Membe
     SQL 1번
 ```
 
-저장 전은 둘 다 넘친다. 다시 읽은 뒤에는 **`hashCode`가 정수(SQL 0번)**, `toString`은 SQL 1번으로 채운 뒤 넘친다. 다시 읽은 `members`는 `PersistentBag`(bag: 순서가 없고 중복을 허용하는 `List`, `@OrderColumn`이 없으면 이것이 된다)이다. 이 클래스의 `hashCode()`는 **원소를 보지 않고** `Object.hashCode()`를 돌려준다(hibernate-core 6.6.53 바이트코드). 그래서 고리가 끊긴다. `equals`도 객체 정체성 비교라서(소스), **따로 읽은 같은 행의 `Team`끼리는 Lombok `equals`가 늘 `false`**다(runbook ⑥ (7)). `toString`은 컬렉션을 채우고 원소를 돌아서 넘친다. 로그 한 줄(`log.info("{}", team)`)이 SELECT를 보내고 스레드를 넘치게 한다.
+저장 전은 둘 다 넘친다. 다시 읽은 뒤에는 **`hashCode`가 정수(SQL 0번)**, `toString`은 SQL 1번으로 채운 뒤 넘친다. 다시 읽은 `members`는 `PersistentBag`(bag: 순서가 없고 중복을 허용하는 `List`, `@OrderColumn`이 없으면 이것이 된다, [Hibernate 6.6 사용자 안내서 원본 Mapping Lists](https://github.com/hibernate/hibernate-orm/blob/6.6.53/documentation/src/main/asciidoc/userguide/chapters/domain/collections.adoc?plain=1#L85))이다. 이 클래스의 `hashCode()`는 **원소를 보지 않고** `Object.hashCode()`를 돌려준다(hibernate-core 6.6.53 바이트코드, [`PersistentBag` 소스](https://github.com/hibernate/hibernate-orm/blob/6.6.53/hibernate-core/src/main/java/org/hibernate/collection/spi/PersistentBag.java#L592)). 그래서 고리가 끊긴다. `equals`도 객체 정체성 비교라서(소스), **따로 읽은 같은 행의 `Team`끼리는 Lombok `equals`가 늘 `false`**다(runbook ⑥ (7)). `toString`은 컬렉션을 채우고 원소를 돌아서 넘친다. 로그 한 줄(`log.info("{}", team)`)이 SELECT를 보내고 스레드를 넘치게 한다.
 
 </details>
 
@@ -468,14 +468,14 @@ Team t = new Team("A");  new Member("kim", t);  new Member("lee", t);   // Membe
 
 ### 5-2. 프록시가 `equals`에 오면
 
-[JPA 5-1](../jpa/concept.md#5-1-지연-로딩은-가짜-객체로-한다)의 가짜 객체(프록시)는 엔티티 클래스를 상속한 클래스다. id만 알고 나머지는 비어 있다가, id 말고 다른 것을 처음 물으면 SELECT를 보낸다.
+[JPA 5-1](../jpa/concept.md#5-1-지연-로딩은-가짜-객체로-한다)의 가짜 객체(프록시)는 엔티티 클래스를 상속한 클래스다(그래서 엔티티가 `final`이면 못 만든다, [Hibernate 6.6 사용자 안내서 원본 Prefer non-final classes](https://github.com/hibernate/hibernate-orm/blob/6.6.53/documentation/src/main/asciidoc/userguide/chapters/domain/entity.adoc?plain=1#L48)). id만 알고 나머지는 비어 있다가, id 말고 다른 것을 처음 물으면 SELECT를 보낸다.
 
 ```java
 @Entity @Getter @EqualsAndHashCode      // 생성 코드는 getter 로 읽는다(2절 표)
 public class Item { @Id @GeneratedValue private Long id; private String name; }
 ```
 
-`real`은 다른 `EntityManager`에서 `find`로 읽은 `Item(1, kim)`, `px`는 `getReference(Item.class, 1L)`로 받은 프록시다. `getReference`는 SELECT 없이 id만 든 프록시를 주는 메서드다(Spring Data의 `getReferenceById`). `canEqual`은 `protected`라 같은 패키지의 도우미 `Probe`로 불렀다.
+`real`은 다른 `EntityManager`에서 `find`로 읽은 `Item(1, kim)`, `px`는 `getReference(Item.class, 1L)`로 받은 프록시다. `getReference`는 SELECT 없이 id만 든 프록시를 주는 메서드다([Jakarta Persistence 3.1 `EntityManager.getReference`](https://jakarta.ee/specifications/persistence/3.1/apidocs/jakarta.persistence/jakarta/persistence/EntityManager.html), Spring Data의 [`getReferenceById`](https://docs.spring.io/spring-data/jpa/docs/3.5.x/api/org/springframework/data/jpa/repository/JpaRepository.html)). `canEqual`은 `protected`라 같은 패키지의 도우미 `Probe`로 불렀다.
 
 **예측**: 줄마다 새 프록시로 하나씩 한다. 어느 줄에서 SQL이 처음 나갈까?
 ① `px instanceof Item` ② `px.canEqual(real)` ③ `real.equals(px)` ④ `px.equals(real)`
@@ -603,9 +603,9 @@ static Class<?> realClass(Object o) {        // 초기화하지 않는다
 }
 ```
 
-`getHibernateLazyInitializer().getPersistentClass()`는 Hibernate 6.6에 있다(hibernate-core 6.6.53 javap). 연관 필드(`@ManyToOne Shelf shelf`)는 어디에도 안 들어가고, `@ToString(onlyExplicitlyIncluded = true)`로 id · 제목만 찍는다.
+`getHibernateLazyInitializer().getPersistentClass()`는 Hibernate 6.6에 있다(hibernate-core 6.6.53 javap, [`LazyInitializer` 소스](https://github.com/hibernate/hibernate-orm/blob/6.6.53/hibernate-core/src/main/java/org/hibernate/proxy/LazyInitializer.java#L66)). 연관 필드(`@ManyToOne Shelf shelf`)는 어디에도 안 들어가고, `@ToString(onlyExplicitlyIncluded = true)`로 id · 제목만 찍는다.
 
-**B. 비즈니스 키** — 바뀌지 않고 겹치지 않는 값(`@NaturalId email`)에만 `@EqualsAndHashCode.Include`(Lombok, `onlyExplicitlyIncluded = true`).
+**B. 비즈니스 키** — 바뀌지 않고 겹치지 않는 값(`@NaturalId email`, [Hibernate 6.6 사용자 안내서 원본 Natural Ids](https://github.com/hibernate/hibernate-orm/blob/6.6.53/documentation/src/main/asciidoc/userguide/chapters/domain/natural_id.adoc))에만 `@EqualsAndHashCode.Include`(Lombok, `onlyExplicitlyIncluded = true`).
 
 **C. 재정의 안 함** — `Object`의 `equals` · `hashCode` 그대로.
 
@@ -631,7 +631,7 @@ static Class<?> realClass(Object o) {        // 초기화하지 않는다
 | ⑤ 다른 EM에서 읽은 같은 행 | `true` | `true` | **`false`** |
 | ⑥ 같은 EM에서 두 번 `find` | `true` (`==`도 `true`) | `true` (`==`도 `true`) | `true` (`==`도 `true`) |
 
-- **A는 ① ~ ⑥을 다 푼다.** 프록시는 초기화 전에 id getter가 오면 SELECT 없이 `getIdentifier()`로 답한다(hibernate-core 소스 `BasicLazyInitializer.invoke`). `equals` · `hashCode`는 `final`이라 프록시가 덮어쓰지 못해 프록시 객체에서 그대로 돌고, 그 안의 `getId()`만 프록시가 받는다. 그래서 `프록시.equals(real)`도 SQL 0번이다. 그러니 A도 `getId()`로 읽어야 한다(필드로 읽으면 5-2처럼 `false` — 추론). `final`인데도 시작 로그에 경고가 없었고, `org.hibernate`를 DEBUG로 열어도 없었다. 대가는 **같은 클래스의 엔티티가 전부 한 칸**에 모인다는 것이다(서로 다른 `Book` 둘의 `hashCode`가 같았다). 수만 개면 느려질 수 있다(재지 않음).
+- **A는 ① ~ ⑥을 다 푼다.** 프록시는 초기화 전에 id getter가 오면 SELECT 없이 `getIdentifier()`로 답한다([hibernate-core 6.6.53 소스 `BasicLazyInitializer.invoke`](https://github.com/hibernate/hibernate-orm/blob/6.6.53/hibernate-core/src/main/java/org/hibernate/proxy/pojo/BasicLazyInitializer.java#L55)). `equals` · `hashCode`는 `final`이라 프록시가 덮어쓰지 못해([JLS 8.4.3.3](https://docs.oracle.com/javase/specs/jls/se21/html/jls-8.html#jls-8.4.3.3)) 프록시 객체에서 그대로 돌고, 그 안의 `getId()`만 프록시가 받는다. 그래서 `프록시.equals(real)`도 SQL 0번이다. 그러니 A도 `getId()`로 읽어야 한다(필드로 읽으면 5-2처럼 `false` — 추론). `final`인데도 시작 로그에 경고가 없었고, `org.hibernate`를 DEBUG로 열어도 없었다. 다만 [Jakarta Persistence 3.1 명세 2.1절](https://jakarta.ee/specifications/persistence/3.1/jakarta-persistence-spec-3.1.html#a18)은 엔티티의 메서드를 `final`로 두지 말라고 적는다. Hibernate는 지연 로딩 프록시를 만들 때 접근자(getter · setter)의 `final`만 막고 `equals` · `hashCode`는 보지 않아서 돈다([hibernate-core 6.6.53 소스 `ProxyFactoryHelper`](https://github.com/hibernate/hibernate-orm/blob/6.6.53/hibernate-core/src/main/java/org/hibernate/proxy/pojo/ProxyFactoryHelper.java#L69-L88)). 대가는 **같은 클래스의 엔티티가 전부 한 칸**에 모인다는 것이다(서로 다른 `Book` 둘의 `hashCode`가 같았다). 수만 개면 느려질 수 있다(재지 않음).
 - **B는 ②에서 SELECT를 보내고 세션 밖에서 터진다.** Lombok이 `canEqual` · `getEmail()`로 프록시를 연다(5-2). 키가 정말 안 바뀌고 겹치지 않을 때만 쓴다.
 - **C는 ⑤에서 `false`다.** 같은 EM 안이라면 ⑥처럼 [JPA 4-2](../jpa/concept.md#4-2-1차-캐시--같은-걸-두-번-읽으면)의 1차 캐시가 같은 행을 같은 객체로 주니 `==`로 충분하다. 트랜잭션을 넘겨 들고 다닌 엔티티끼리 비교하거나, 프록시와 비교하면 "다르다"가 나온다. ②의 SQL 0번 · `false`도 같은 `invoke`다. 재정의 안 한 엔티티면 프록시가 `equals`를 직접 받아 `==`로 답한다. MyBatis도 한 트랜잭션 안에서 같은 조회를 다시 하면 같은 객체를 준다([캐시 3-3](../cache/concept.md#3-3-덤--mybatis-1차-캐시)).
 
@@ -639,7 +639,7 @@ static Class<?> realClass(Object o) {        // 초기화하지 않는다
 
 **1년 차 결론: 엔티티의 `equals`는 Lombok에 맡기지 않는다. 재정의하지 않는 것(C)에서 시작하고, 서로 다른 트랜잭션(EM)에서 온 엔티티끼리 비교하거나 그런 엔티티를 한 `Set` · `Map`에 모을 때만 A를 쓴다(⑤ · ②).**
 
-C로 시작하는 이유는 같은 트랜잭션 안에서는 C가 이미 맞기 때문이다(⑥). ③ · ④의 `Set`도 C로 된다. 비교가 필요한 곳이 생기면 그때 A로 바꾼다. 어느 쪽이든 Lombok `@EqualsAndHashCode` · `@Data`는 엔티티에 붙이지 않는다.
+C로 시작하는 이유는 같은 트랜잭션 안에서는 C가 이미 맞기 때문이다(⑥). Hibernate 안내서도 같은 세션 안에서는 같은 행이 같은 객체임을 보장한다며 재정의하지 않는 것을 먼저 권한다([Hibernate 6.6 사용자 안내서 원본 Implementing equals() and hashCode()](https://github.com/hibernate/hibernate-orm/blob/6.6.53/documentation/src/main/asciidoc/userguide/chapters/domain/entity.adoc?plain=1#L236)). ③ · ④의 `Set`도 C로 된다. 비교가 필요한 곳이 생기면 그때 A로 바꾼다. 어느 쪽이든 Lombok `@EqualsAndHashCode` · `@Data`는 엔티티에 붙이지 않는다.
 
 ---
 
@@ -647,7 +647,7 @@ C로 시작하는 이유는 같은 트랜잭션 안에서는 C가 이미 맞기 
 
 ### 7-1. `@Data`가 심는 것
 
-`@Data`는 `@Getter` + `@Setter` + `@RequiredArgsConstructor` + `@ToString` + `@EqualsAndHashCode`다. `@Entity @Data`인 `Coupon`(`final Long id`, `final String code`, `String owner`)을 javap로 열면 생성자는 `Coupon(Long, String)` 하나뿐이고, getter 셋 · `setOwner` · `equals` · `canEqual` · `hashCode` · `toString`이 있다(runbook ⑩ (1)). 하나씩 엔티티와 부딪힌다.
+`@Data`는 `@Getter` + `@Setter` + `@RequiredArgsConstructor` + `@ToString` + `@EqualsAndHashCode`다([Lombok `@Data` 문서](https://projectlombok.org/features/Data)). `@Entity @Data`인 `Coupon`(`final Long id`, `final String code`, `String owner`)을 javap로 열면 생성자는 `Coupon(Long, String)` 하나뿐이고, getter 셋 · `setOwner` · `equals` · `canEqual` · `hashCode` · `toString`이 있다(runbook ⑩ (1)). 하나씩 엔티티와 부딪힌다.
 
 | 구성 | 엔티티에서 | 어디서 봤나 |
 | --- | --- | --- |
@@ -676,24 +676,24 @@ INFO  EntityInstantiatorPojoStandard - HHH000182: No default (no-argument) const
   → org.hibernate.InstantiationException: No default constructor for entity 'data.Coupon'
 ```
 
-**시작도 저장도 되고, 읽을 때 터진다.** 저장은 이미 만든 객체를 쓰니 생성자가 필요 없고, 읽을 때 Hibernate가 빈 객체를 만들 생성자가 없다. 저장만 하는 테스트는 통과한다. 미리 아는 신호는 시작 로그의 `HHH000182` 한 줄이다. INFO라서 Boot 기본 레벨에서는 찍히지만, WARN 이상만 보면 없다. 프록시(`getReference`)는 다른 오류 `HHH000143`(기본 생성자가 없어 프록시를 못 만든다)를 낸다(runbook ⑩ (5)).
+**시작도 저장도 되고, 읽을 때 터진다.** 저장은 이미 만든 객체를 쓰니 생성자가 필요 없고, 읽을 때 Hibernate가 빈 객체를 만들 생성자가 없다(엔티티에는 인자 없는 생성자가 있어야 한다, [Jakarta Persistence 3.1 명세 2.1절](https://jakarta.ee/specifications/persistence/3.1/jakarta-persistence-spec-3.1.html#a18) · [Hibernate 6.6 사용자 안내서 원본](https://github.com/hibernate/hibernate-orm/blob/6.6.53/documentation/src/main/asciidoc/userguide/chapters/domain/entity.adoc?plain=1#L64)). 저장만 하는 테스트는 통과한다. 미리 아는 신호는 시작 로그의 `HHH000182` 한 줄이다. INFO라서 Boot 기본 레벨에서는 찍히지만, WARN 이상만 보면 없다. 프록시(`getReference`)는 다른 오류 `HHH000143`(기본 생성자가 없어 프록시를 못 만든다)를 낸다(runbook ⑩ (5)).
 
 </details>
 
-엔티티에는 `@Getter` + `@NoArgsConstructor(access = AccessLevel.PROTECTED)` + 필요한 것만 `@ToString(onlyExplicitlyIncluded = true)`를 쓰고, `equals`는 6절대로 한다. `@Builder`만 붙여도 기본 생성자가 없다(javap: `Built(Long, String)` 하나, runbook ② (11)). `@NoArgsConstructor(access = PROTECTED)` + `@AllArgsConstructor`를 같이 둔다.
+엔티티에는 `@Getter` + `@NoArgsConstructor(access = AccessLevel.PROTECTED)` + 필요한 것만 `@ToString(onlyExplicitlyIncluded = true)`를 쓰고, `equals`는 6절대로 한다. `@Builder`만 붙여도 기본 생성자가 없다(javap: `Built(Long, String)` 하나, runbook ② (11), [Lombok `@Builder` 문서](https://projectlombok.org/features/Builder)). `@NoArgsConstructor(access = PROTECTED)` + `@AllArgsConstructor`를 같이 둔다.
 
-DTO는 `@Data` 대신 **record**나 **`@Value`**를 쓴다. 둘 다 모든 필드로 `equals` · `hashCode` · `toString`을 만들고 값을 못 바꾼다. `@Value`는 `final` 클래스 · `final` 필드에 `canEqual`이 없다(javap, runbook ② (10) · ① (5)). `@Data` DTO를 이미 `Set` · `Map` 키로 쓰고 있다면 넣은 뒤 setter를 부르지 않는다(1-2). `toString`에 모든 필드가 들어가는 것은 같다(기초 11 4절).
+DTO는 `@Data` 대신 **record**([JDK 21 `Record` 문서](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Record.html))나 **`@Value`**([Lombok `@Value` 문서](https://projectlombok.org/features/Value))를 쓴다. 둘 다 모든 필드로 `equals` · `hashCode` · `toString`을 만들고 값을 못 바꾼다. `@Value`는 `final` 클래스 · `final` 필드에 `canEqual`이 없다(javap, runbook ② (10) · ① (5)). `@Data` DTO를 이미 `Set` · `Map` 키로 쓰고 있다면 넣은 뒤 setter를 부르지 않는다(1-2). `toString`에 모든 필드가 들어가는 것은 같다(기초 11 4절).
 
 ### 7-2. `lombok.config` — 팀 규칙으로 막기
 
-프로젝트 루트(또는 패키지 폴더)에 `lombok.config`를 두면 그 아래 소스에 적용된다(runbook ③ (5) ~ (7)).
+프로젝트 루트(또는 패키지 폴더)에 `lombok.config`를 두면 그 아래 소스에 적용된다(runbook ③ (5) ~ (7), [Lombok configuration system](https://projectlombok.org/features/configuration)).
 
 ```properties
 lombok.equalsAndHashCode.callSuper = call
 lombok.data.flagUsage = error
 ```
 
-- `callSuper = call`: 경고 없이 부모의 `equals` · `hashCode`를 부른다. 3-2의 반대 함정(부모에 `equals`가 없으면 늘 `false`)은 그대로 남는다. 기본값은 `warn`(3-1의 경고)이다.
+- `callSuper = call`: 경고 없이 부모의 `equals` · `hashCode`를 부른다. 3-2의 반대 함정(부모에 `equals`가 없으면 늘 `false`)은 그대로 남는다. 기본값은 `warn`(3-1의 경고)이다([Lombok `@EqualsAndHashCode` 문서](https://projectlombok.org/features/EqualsAndHashCode)의 설정 키).
 - `data.flagUsage = error`: `@Data`를 쓴 곳이 컴파일 에러 `Use of @Data is flagged according to lombok configuration.`가 된다. 엔티티 패키지 폴더에 두면 7-1의 사고를 컴파일에서 막는다.
 
 ---
@@ -741,7 +741,7 @@ lombok.data.flagUsage = error
 | 엔티티 `equals`의 `getClass() != o.getClass()` · 필드 직접 비교 | 프록시가 오면 "다르다"가 되지 않나?(5-2) |
 | 엔티티를 담는 `HashSet`에 넣고 나서 `save` · `persist` | `hashCode`가 id에 기대지 않나?(5-4) |
 | 엔티티의 `final` 필드 · `@RequiredArgsConstructor` · `@Builder`만 | 기본 생성자(`protected`)가 있나? 조회 테스트가 있나?(7-1) |
-| 테스트 때문에 엔티티 · DTO에 `equals`를 더함 | AssertJ `usingRecursiveComparison()`으로 비교하면 되지 않나?(재지 않음) |
+| 테스트 때문에 엔티티 · DTO에 `equals`를 더함 | AssertJ `usingRecursiveComparison()`으로 비교하면 되지 않나?([AssertJ 3.27 recursive comparison](https://docs.assertj.dev/assertj-core/3.27/assertions-guide/recursive-comparison/), 재지 않음) |
 | `lombok.config` | 엔티티 패키지에 `lombok.data.flagUsage = error`가 있나? `callSuper = call`이 3-2를 숨기지 않나?(7-2) |
 
 ---
@@ -766,14 +766,14 @@ lombok.data.flagUsage = error
 
 | 지금은 건너뛰어도 되는 것 | 언제 볼까 |
 | --- | --- |
-| `of` · `exclude` 속성 | 옛 코드에서 `@EqualsAndHashCode(of = "id")`를 만날 때. 4절의 `@Include` · `@Exclude`와 같은 일을 문자열로 한다 |
-| `@Include(rank = …)` · `@Include(replaces = …)` · 메서드에 `@Include` | 비교 순서를 바꾸거나 필드 대신 계산값으로 비교해야 할 때 |
-| `cacheStrategy = LAZY` | 불변 객체의 `hashCode`가 프로파일에 보일 때. 처음 한 번만 계산해 둔다 |
-| `BigDecimal`의 `equals`는 자릿수(scale)까지 본다 | 금액을 `Set` · `Map` 키로 쓰거나 Lombok `equals`에 금액 필드가 있을 때. `1.0`과 `1.00`이 다르다(재지 않았다). `compareTo`로 비교하거나 정규화한다 |
-| `lombok.config`의 나머지 키(`config.stopBubbling` · `doNotUseGetters` · `flagUsage`) | 팀 설정 파일을 만들 때. Lombok 문서 "Configuration system" |
-| `@lombok.Generated`와 커버리지 제외 | 커버리지 도구(JaCoCo 등) 설정을 맡을 때. 이 버전은 설정 없이도 메서드마다 붙는다(runbook ③ (7)) |
-| `Hibernate.getClass` · `getClassLazy` | A 패턴의 `realClass`를 다른 API로 쓰고 싶을 때. `getClass`는 프록시를 **초기화한다**(6.6.53 javadoc · 바이트코드 `getImplementation()` → `initialize()`)라 A에는 쓰지 않는다. `getClassLazy`(6.3+)는 초기화를 피하지만 하위 클래스가 있는 엔티티면 초기화한다(javadoc) |
-| MyBatis `lazyLoadingEnabled` | 지연 로딩을 켠 결과 객체를 `Set`에 담거나 로그로 찍을 때. `equals` · `hashCode` · `toString` · `clone` 호출이 지연 속성을 전부 읽는다(3.5.19 `lazyLoadTriggerMethods` 기본값 · 소스, 재지 않음) |
+| `of` · `exclude` 속성 | 옛 코드에서 `@EqualsAndHashCode(of = "id")`를 만날 때. 4절의 `@Include` · `@Exclude`와 같은 일을 문자열로 한다([Lombok 문서](https://projectlombok.org/features/EqualsAndHashCode): 1.16.22 전 방식) |
+| `@Include(rank = …)` · `@Include(replaces = …)` · 메서드에 `@Include` | 비교 순서를 바꾸거나 필드 대신 계산값으로 비교해야 할 때([Lombok 1.18.46 소스](https://github.com/projectlombok/lombok/blob/v1.18.46/src/core/lombok/EqualsAndHashCode.java#L120)) |
+| `cacheStrategy = LAZY` | 불변 객체의 `hashCode`가 프로파일에 보일 때. 처음 한 번만 계산해 둔다([Lombok 1.18.46 소스](https://github.com/projectlombok/lombok/blob/v1.18.46/src/core/lombok/EqualsAndHashCode.java#L143)) |
+| `BigDecimal`의 `equals`는 자릿수(scale)까지 본다 | 금액을 `Set` · `Map` 키로 쓰거나 Lombok `equals`에 금액 필드가 있을 때. `1.0`과 `1.00`이 다르다(재지 않았다, [JDK 21 `BigDecimal` 문서](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/math/BigDecimal.html)). `compareTo`로 비교하거나 정규화한다 |
+| `lombok.config`의 나머지 키(`config.stopBubbling` · `doNotUseGetters` · `flagUsage`) | 팀 설정 파일을 만들 때. [Lombok 문서 "Configuration system"](https://projectlombok.org/features/configuration) |
+| `@lombok.Generated`와 커버리지 제외 | 커버리지 도구(JaCoCo 등) 설정을 맡을 때. 이 버전은 설정 없이도 메서드마다 붙는다(runbook ③ (7), 1.18.34부터 기본, [Lombok 변경 기록](https://github.com/projectlombok/lombok/blob/v1.18.46/doc/changelog.markdown?plain=1#L40)) |
+| `Hibernate.getClass` · `getClassLazy` | A 패턴의 `realClass`를 다른 API로 쓰고 싶을 때. `getClass`는 프록시를 **초기화한다**(6.6.53 javadoc · 바이트코드 `getImplementation()` → `initialize()`, [`Hibernate` 소스](https://github.com/hibernate/hibernate-orm/blob/6.6.53/hibernate-core/src/main/java/org/hibernate/Hibernate.java#L240))라 A에는 쓰지 않는다. `getClassLazy`(6.3+)는 초기화를 피하지만 하위 클래스가 있는 엔티티면 초기화한다(javadoc) |
+| MyBatis `lazyLoadingEnabled` | 지연 로딩을 켠 결과 객체를 `Set`에 담거나 로그로 찍을 때. `equals` · `hashCode` · `toString` · `clone` 호출이 지연 속성을 전부 읽는다(3.5.19 `lazyLoadTriggerMethods` 기본값 · 소스, [MyBatis 설정 문서](https://mybatis.org/mybatis-3/configuration.html), 재지 않음) |
 
 **이 노트가 확인하지 못한 것**
 
