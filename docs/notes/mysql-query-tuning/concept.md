@@ -1,7 +1,7 @@
 # MySQL 쿼리 튜닝 — 배경 개념
 
 실습(`labs/`)을 하다가 "이게 왜 이렇게 되지?" 싶을 때 펴 보는 문서다.
-SQLD(국내 SQL 자격시험)에서 다루는 **SQL의 의미**(무엇을 구하나)를 넘어서, **엔진이 그걸 어떻게 구하나**를 다룬다.
+SQLD([국내 SQL 자격시험](https://www.dataq.or.kr/www/sub/a_04.do))에서 다루는 **SQL의 의미**(무엇을 구하나)를 넘어서, **엔진이 그걸 어떻게 구하나**를 다룬다.
 9절에서는 Oracle · PostgreSQL · Impala/하둡 계열과 무엇이 같고 다른지 지도를 그린다.
 
 처음이라면 [README의 보는 순서](README.md#보는-순서)를 따른다. 이 문서 1절의 질문에 답을 먼저 적고, 실습을 돌린 뒤, [12절 할 수 있다](#12-할-수-있다--pr에서-물어볼-것)와 [13절 핵심 정리](#13-핵심-정리-복습용)로 끝낸다.
@@ -92,9 +92,9 @@ SQLD(국내 SQL 자격시험)에서 다루는 **SQL의 의미**(무엇을 구하
 └────────────────────────────────────────────────────────────┘
 ```
 
-- MySQL 특유의 구조다. Oracle · PostgreSQL은 한 덩어리다.
-- **`Handler_read_*` 카운터**는 이 경계에서 서버가 엔진에 "읽어 줘"라고 부른 횟수다. 그래서 일한 양의 정직한 지표가 된다.
-- `Using where`(서버에서 거름)와 `Using index condition`(엔진에 조건을 내려보내 거름, ICP)의 차이도 이 경계 이야기다.
+- MySQL 특유의 구조다([MySQL 8.0 레퍼런스 18.11 플러그형 스토리지 엔진 구조](https://dev.mysql.com/doc/refman/8.0/en/pluggable-storage-overview.html)). Oracle · PostgreSQL은 한 덩어리다.
+- **[`Handler_read_*` 카운터](https://dev.mysql.com/doc/refman/8.0/en/server-status-variables.html#statvar_Handler_read_next)**는 이 경계에서 서버가 엔진에 "읽어 줘"라고 부른 횟수다. 그래서 일한 양의 정직한 지표가 된다.
+- `Using where`(서버에서 거름)와 `Using index condition`(엔진에 조건을 내려보내 거름, [ICP](https://dev.mysql.com/doc/refman/8.0/en/index-condition-pushdown-optimization.html))의 차이도 이 경계 이야기다.
   ICP는 엔진이 인덱스만 보고 미리 걸러서 **테이블(PK)까지 가는 횟수**를 줄인다.
 
 ## 4. 쿼리 한 줄이 실행되는 길
@@ -118,9 +118,9 @@ SELECT ... (텍스트)
 ```
 
 - **EXPLAIN = 옵티마이저 단계까지만**. 실행하지 않는다.
-  (단, 01 실습에서 봤듯이 PK 상수 조건 같은 `const` 테이블은 계획 단계에서 실제로 1행 읽는다.)
-- **EXPLAIN ANALYZE = 끝까지 실행**하고 반복자마다 시간 · 행 수를 잰다.
-- `SHOW WARNINGS`의 Note 1003은 **옵티마이저가 고쳐 쓴 쿼리**다. 서브쿼리가 조인으로 바뀌었는지, 상수가 어떻게 접혔는지 볼 수 있다.
+  (단, 01 실습에서 봤듯이 PK 상수 조건 같은 [`const` 테이블](https://dev.mysql.com/doc/refman/8.0/en/explain-output.html#jointype_const)은 계획 단계에서 실제로 1행 읽는다.)
+- **EXPLAIN ANALYZE = 끝까지 실행**하고 반복자마다 시간 · 행 수를 잰다([MySQL 8.0 레퍼런스 15.8.2 EXPLAIN 문 · EXPLAIN ANALYZE](https://dev.mysql.com/doc/refman/8.0/en/explain.html#explain-analyze)).
+- `SHOW WARNINGS`의 Note 1003은 **옵티마이저가 고쳐 쓴 쿼리**다([MySQL 8.0 레퍼런스 10.8.3 확장 EXPLAIN 출력](https://dev.mysql.com/doc/refman/8.0/en/explain-extended.html)). 서브쿼리가 조인으로 바뀌었는지, 상수가 어떻게 접혔는지 볼 수 있다.
 
 ### 반복자(iterator) 트리 읽는 법
 
@@ -145,8 +145,8 @@ SELECT ... (텍스트)
   페이지 = 16KB, 읽기·쓰기의 최소 단위
 ```
 
-- InnoDB는 행 하나만 필요해도 **그 행이 든 16KB 페이지 전체**를 읽는다.
-- 한 번 읽은 페이지는 버퍼 풀에 남는다. 그래서 **같은 쿼리도 두 번째가 빠르다**(콜드 vs 웜).
+- InnoDB는 행 하나만 필요해도 **그 행이 든 16KB 페이지 전체**를 읽는다([MySQL 8.0 레퍼런스 17.6.2.2 인덱스의 물리 구조](https://dev.mysql.com/doc/refman/8.0/en/innodb-physical-structure.html)).
+- 한 번 읽은 페이지는 [버퍼 풀](https://dev.mysql.com/doc/refman/8.0/en/innodb-buffer-pool.html)에 남는다. 그래서 **같은 쿼리도 두 번째가 빠르다**(콜드 vs 웜).
   02 실습에서 FORCE INDEX 첫 실행은 0.49초, 그다음부터는 0.17~0.20초였다. **시간은 두세 번 재서 본다.**
 - 이 실습 orders는 테이블 36.6MB + 인덱스 78MB다. 버퍼 풀(256MB)에 다 들어간다. 그래서 대부분 웜 상태의 숫자다.
   운영 DB에서 테이블이 버퍼 풀보다 크면, 랜덤 I/O(②)의 비용이 이 실습보다 **훨씬** 커진다.
@@ -194,9 +194,9 @@ PK 인덱스(= 테이블)     잎에 행 전체          PK 순으로 정렬돼 
 | 클러스터드 (테이블 = PK 트리) | MySQL InnoDB, Oracle IOT, SQL Server(클러스터드 인덱스) | PK 값                     |
 | 힙 (행은 순서 없이 쌓임)      | Oracle 기본, PostgreSQL                                 | 물리 주소 (ROWID, ctid)   |
 
-- 힙은 인덱스 → 주소로 **한 번에** 간다. 클러스터드는 PK 트리를 **한 번 더** 내려간다.
+- 힙은 인덱스 → 주소([Oracle 19c 개념 3장](https://docs.oracle.com/en/database/oracle/oracle-database/19/cncpt/indexes-and-index-organized-tables.html#GUID-89A9F85F-BE0E-4596-AEC3-CAF0D821B1CA) rowid, [PostgreSQL 16 `ctid`](https://www.postgresql.org/docs/16/ddl-system-columns.html#DDL-SYSTEM-COLUMNS-CTID))로 **한 번에** 간다. 클러스터드는 PK 트리를 **한 번 더** 내려간다.
 - 대신 클러스터드는 PK 범위 조회가 빠르고(행이 PK 순으로 붙어 있음), 행이 옮겨져도 보조 인덱스를 고칠 필요가 없다.
-- **PK가 모든 보조 인덱스에 복사된다.** 그래서 InnoDB에서는 짧은 PK(INT/BIGINT AUTO_INCREMENT)가 유리하다. PK 길이와 순서가 쓰기에 주는 영향은 심화 노트 [쓰기 경로 10절](../write-path/concept.md#10-그래서-무엇을-고르나)에서 쟀다. UUID PK를 쓰자는 논의가 나오거나, 표가 커지면서 INSERT가 이유 없이 느려지면 펼친다.
+- **PK가 모든 보조 인덱스에 복사된다.** 그래서 InnoDB에서는 짧은 PK(INT/BIGINT AUTO_INCREMENT)가 유리하다([MySQL 8.0 레퍼런스 17.6.2.1 클러스터드 · 보조 인덱스](https://dev.mysql.com/doc/refman/8.0/en/innodb-index-types.html)). PK 길이와 순서가 쓰기에 주는 영향은 심화 노트 [쓰기 경로 10절](../write-path/concept.md#10-그래서-무엇을-고르나)에서 쟀다. UUID PK를 쓰자는 논의가 나오거나, 표가 커지면서 INSERT가 이유 없이 느려지면 펼친다.
 - 커버링 인덱스(`Using index`)의 가치가 Oracle · PG보다 더 크다. 아끼는 왕복이 "트리 한 번 더 내려가기"이기 때문이다.
 
 ### 복합 인덱스 = 사전식 정렬
@@ -209,7 +209,7 @@ DONE   2023-01-01             박 철수
 ```
 
 "성이 김인 사람 중 이름이 ㅁ~ㅇ" → 빠르다. "이름이 영희인 사람" → 전화번호부 전체를 봐야 한다.
-**앞 컬럼에 = 조건이 있어야 뒤 컬럼이 "찾기"에 쓰인다**(선두 컬럼 규칙, 02 실습).
+**앞 컬럼에 = 조건이 있어야 뒤 컬럼이 "찾기"에 쓰인다**([선두 컬럼 규칙](https://dev.mysql.com/doc/refman/8.0/en/multiple-column-indexes.html), 02 실습).
 
 ## 7. 조인은 어떻게 실행되나
 
@@ -221,7 +221,7 @@ for 바깥 행 in 드라이빙 테이블:           ← 먼저 읽는 쪽
         내보내기
 ```
 
-- 비용 ≈ **바깥 행 수 × 안쪽 1회 비용**. LATERAL(04)도, 상관 서브쿼리도 같은 모양이다.
+- 비용 ≈ **바깥 행 수 × 안쪽 1회 비용**([MySQL 8.0 레퍼런스 10.2.1.7 중첩 루프 조인](https://dev.mysql.com/doc/refman/8.0/en/nested-loop-joins.html)). LATERAL(04)도, 상관 서브쿼리도 같은 모양이다.
 - **안쪽 조인 키에 인덱스가 있어야** 1회 비용이 작다(`ref`, `eq_ref`).
 - **드라이빙 테이블 선택이 핵심**이다. 바깥이 작을수록 좋다. 그 "작다"를 판단하는 것이 통계다(08 실습에서 순서가 뒤집혀 7배 차이).
 
@@ -232,13 +232,13 @@ for 바깥 행 in 드라이빙 테이블:           ← 먼저 읽는 쪽
 2. 큰 쪽을 한 번 훑으며 해시 표에서 짝을 찾는다 (probe)
 ```
 
-- **안쪽에 쓸 인덱스가 없을 때** MySQL이 쓴다. 03 실습의 utf8mb3 조인에서 PK를 못 쓰게 되자 `Inner hash join`이 나왔다.
-- 양쪽을 한 번씩만 읽는다. 대용량 등가 조인에 강하다. 분석 엔진(Impala, Spark)의 기본 조인이다.
+- **안쪽에 쓸 인덱스가 없을 때** MySQL이 쓴다([MySQL 8.0 레퍼런스 10.2.1.4 해시 조인](https://dev.mysql.com/doc/refman/8.0/en/hash-joins.html)). 03 실습의 utf8mb3 조인에서 PK를 못 쓰게 되자 `Inner hash join`이 나왔다.
+- 양쪽을 한 번씩만 읽는다. 대용량 등가 조인에 강하다. 분석 엔진 Impala의 기본 조인이다([Impala 조인 성능](https://impala.apache.org/docs/build/html/topics/impala_perf_joins.html)). Spark는 작은 쪽(기본 10MB 이하)을 브로드캐스트할 때 해시 조인을 쓰고([`autoBroadcastJoinThreshold`](https://github.com/apache/spark/blob/v4.0.0/sql/catalyst/src/main/scala/org/apache/spark/sql/internal/SQLConf.scala#L685-L690)), 큰 테이블끼리는 정렬 병합 조인이 기본이다([Spark 4.0.0 `SQLConf` `preferSortMergeJoin`](https://github.com/apache/spark/blob/v4.0.0/sql/catalyst/src/main/scala/org/apache/spark/sql/internal/SQLConf.scala#L636-L644)).
 - 8.0.18 이전의 "Block Nested Loop(BNL)"은 해시 조인으로 대체됐다.
 
 ### 정렬 병합 조인 (Sort Merge Join)
 
-양쪽을 조인 키로 정렬한 뒤 지퍼처럼 맞물린다. Oracle · PostgreSQL에는 있지만 **MySQL에는 없다.**
+양쪽을 조인 키로 정렬한 뒤 지퍼처럼 맞물린다. [Oracle](https://docs.oracle.com/en/database/oracle/oracle-database/19/tgsql/joins.html#GUID-54F957FB-3568-499A-BCD2-B242BFFF913D) · [PostgreSQL](https://www.postgresql.org/docs/16/planner-optimizer.html)에는 있지만 **MySQL에는 없다.**
 
 | 조인 | MySQL 8.0 | Oracle | PostgreSQL | Impala      |
 | ---- | --------- | ------ | ---------- | ----------- |
@@ -252,7 +252,7 @@ for 바깥 행 in 드라이빙 테이블:           ← 먼저 읽는 쪽
 
 ### 비용 기반 (CBO)
 
-옵티마이저는 가능한 계획마다 **비용**을 계산하고 가장 싼 것을 고른다(CBO, Cost-Based Optimizer).
+옵티마이저는 가능한 계획마다 **비용**을 계산하고 가장 싼 것을 고른다(CBO, Cost-Based Optimizer, [MySQL 8.0 레퍼런스 10.9.5 옵티마이저 비용 모델](https://dev.mysql.com/doc/refman/8.0/en/cost-model.html)).
 비용은 대략 "읽을 페이지 수 × 페이지 비용 + 다룰 행 수 × 행 비용"이다. 그 계산의 입력이 **추정 행 수**다.
 
 ```text
@@ -267,20 +267,20 @@ for 바깥 행 in 드라이빙 테이블:           ← 먼저 읽는 쪽
 
 ### 인덱스가 있는 컬럼 vs 없는 컬럼
 
-| 조건 컬럼                | 추정 방법                       | 정확도        |
-| ------------------------ | ------------------------------- | ------------- |
-| 인덱스 있음              | 인덱스 다이브 (실제로 찍어 봄)  | 꽤 정확       |
-| 인덱스 없음 + 히스토그램 | 분포표                          | 정확          |
-| 인덱스 없음              | 기본 비율 (`filtered 10.00` 등) | **근거 없음** |
+| 조건 컬럼                | 추정 방법                                                                                                                     | 정확도        |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------- | ------------- |
+| 인덱스 있음              | [인덱스 다이브](https://dev.mysql.com/doc/refman/8.0/en/range-optimization.html#equality-range-optimization) (실제로 찍어 봄) | 꽤 정확       |
+| 인덱스 없음 + 히스토그램 | 분포표                                                                                                                        | 정확          |
+| 인덱스 없음              | 기본 비율 (`filtered 10.00` 등, [= 조건은 0.1](https://github.com/mysql/mysql-server/blob/mysql-8.0.46/sql/item.h#L92-L104))  | **근거 없음** |
 
 01 실습의 `status = 'REFUND'`가 `filtered 10.00`이었다. 추정 49,800건 vs 실제 4,969건이다.
-MySQL은 Oracle · PG와 달리 **히스토그램을 자동으로 만들지 않는다.** 그래서 이 추정이 기본값으로 남는 경우가 많다.
+MySQL은 Oracle · PG와 달리 **히스토그램을 자동으로 만들지 않는다**([MySQL](https://dev.mysql.com/doc/refman/8.0/en/optimizer-statistics.html) · [Oracle 19c](https://docs.oracle.com/en/database/oracle/oracle-database/19/tgsql/histograms.html) · [PostgreSQL 16](https://www.postgresql.org/docs/16/planner-stats.html#PLANNER-STATS-SINGLE-COLUMN)). 그래서 이 추정이 기본값으로 남는 경우가 많다.
 
 ### 통계가 갱신되는 때
 
-- InnoDB는 테이블의 약 10%가 바뀌면 **자동으로** 인덱스 통계를 다시 샘플링한다(`innodb_stats_auto_recalc`).
+- InnoDB는 테이블의 약 10%가 바뀌면 **자동으로** 인덱스 통계를 다시 샘플링한다([`innodb_stats_auto_recalc`](https://dev.mysql.com/doc/refman/8.0/en/innodb-persistent-stats.html)).
 - 샘플링이라서 조금씩 다르다(06 실습: `table_rows` 498,023 vs 실제 500,000).
-- `ANALYZE TABLE`로 수동 갱신한다. 가볍지만 **실행 계획이 일제히 바뀔 수 있어서** 운영에서는 DBA(데이터베이스 관리자) 영역이다.
+- [`ANALYZE TABLE`](https://dev.mysql.com/doc/refman/8.0/en/analyze-table.html)로 수동 갱신한다. 가볍지만 **실행 계획이 일제히 바뀔 수 있어서** 운영에서는 DBA(데이터베이스 관리자) 영역이다.
 
 ## 9. 엔진 지도 — OLTP DBMS와 하둡 계열은 무엇이 다른가
 
@@ -322,21 +322,21 @@ B+Tree 인덱스로 몇 건 콕 찍기            인덱스 없음. 덜 읽기�
 └───────────────────────────────────────────────────────────────┘
 ```
 
-**Impala 테이블 = HDFS 폴더 + Parquet 파일 + Metastore의 설명서**다. "테이블에 인덱스를 건다"는 개념이 없다.
+**Impala 테이블 = HDFS 폴더 + Parquet 파일 + Metastore의 설명서**다([Impala와 Hadoop 생태계](https://impala.apache.org/docs/build/html/topics/impala_hadoop.html)). "테이블에 인덱스를 건다"는 개념이 없다.
 
 ### 같은 원리, 다른 도구
 
-| 원리                     | MySQL (이 실습)                  | Impala                                                                       |
-| ------------------------ | -------------------------------- | ---------------------------------------------------------------------------- |
-| 덜 읽기 (①)              | B+Tree 인덱스로 범위만           | **파티션 프루닝**: `WHERE dt='2025-12-01'` → 그 폴더만                       |
-|                          |                                  | Parquet min/max로 블록 건너뛰기                                              |
-| 컬럼 가공하면 못 씀 (03) | 함수 씌우면 인덱스 못 탐         | 파티션 컬럼을 가공하면 프루닝이 안 될 수 있음                                |
-| 필요한 컬럼만            | 커버링 인덱스 (테이블 왕복 제거) | **`SELECT *` 금지**: 열 저장이라 안 쓴 컬럼은 아예 안 읽음                   |
-| 반복 줄이기 (③)          | LATERAL loops                    | 행 단위 반복 구조 자체를 안 씀. 윈도 함수 · 조인으로                         |
-| 통계 (08)                | 히스토그램 수동                  | **`COMPUTE STATS` 필수**. 없으면 조인 분배를 잘못 고름                       |
-| 조인 순서 · 방식         | 드라이빙 테이블, NLJ vs 해시     | **브로드캐스트**(작은 쪽을 모든 노드에 복사) vs **셔플**(양쪽을 키로 재분배) |
-| 계획 보기                | `EXPLAIN`, `EXPLAIN ANALYZE`     | `EXPLAIN`, 실행 후 `SUMMARY` / `PROFILE`                                     |
-| 흔한 병목                | 랜덤 I/O, 반복                   | 네트워크 교환(exchange), **작은 파일 수만 개**, 데이터 쏠림(skew)            |
+| 원리                     | MySQL (이 실습)                  | Impala                                                                                                                                                |
+| ------------------------ | -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 덜 읽기 (①)              | B+Tree 인덱스로 범위만           | **[파티션 프루닝](https://impala.apache.org/docs/build/html/topics/impala_partitioning.html#partition_pruning)**: `WHERE dt='2025-12-01'` → 그 폴더만 |
+|                          |                                  | [Parquet](https://impala.apache.org/docs/build/html/topics/impala_parquet.html) min/max로 블록 건너뛰기                                               |
+| 컬럼 가공하면 못 씀 (03) | 함수 씌우면 인덱스 못 탐         | 파티션 컬럼을 가공하면 프루닝이 안 될 수 있음                                                                                                         |
+| 필요한 컬럼만            | 커버링 인덱스 (테이블 왕복 제거) | **`SELECT *` 금지**: 열 저장이라 안 쓴 컬럼은 아예 안 읽음                                                                                            |
+| 반복 줄이기 (③)          | LATERAL loops                    | 행 단위 반복 구조 자체를 안 씀. 윈도 함수 · 조인으로                                                                                                  |
+| 통계 (08)                | 히스토그램 수동                  | **`COMPUTE STATS` 필수**. 없으면 조인 분배를 잘못 고름                                                                                                |
+| 조인 순서 · 방식         | 드라이빙 테이블, NLJ vs 해시     | **브로드캐스트**(작은 쪽을 모든 노드에 복사) vs **셔플**(양쪽을 키로 재분배)                                                                          |
+| 계획 보기                | `EXPLAIN`, `EXPLAIN ANALYZE`     | `EXPLAIN`, 실행 후 `SUMMARY` / `PROFILE`                                                                                                              |
+| 흔한 병목                | 랜덤 I/O, 반복                   | 네트워크 교환(exchange), **작은 파일 수만 개**, 데이터 쏠림(skew)                                                                                     |
 
 ### 분산 조인 한 장
 
@@ -351,33 +351,33 @@ B+Tree 인덱스로 몇 건 콕 찍기            인덱스 없음. 덜 읽기�
    네트워크로 양쪽 전부가 움직인다 (비싸다)
 ```
 
-"작은 쪽"을 판단하는 근거가 통계다. 통계가 없어서 큰 테이블을 브로드캐스트하면 모든 노드에 수 GB를 복사하다가 메모리가 터진다.
+"작은 쪽"을 판단하는 근거가 통계다. 통계가 없어서 큰 테이블을 브로드캐스트하면 모든 노드에 수 GB를 복사하다가 메모리가 터진다([Impala 조인 성능](https://impala.apache.org/docs/build/html/topics/impala_perf_joins.html)).
 MySQL에서 드라이빙 테이블을 잘못 고르면 느려지는 것(08)과 같은 원리이고, 대가는 훨씬 크다.
 
 ### 그래서 무엇을 가져가나
 
 - **"몇 행을 몇 번 읽나"** 를 보는 눈은 엔진과 상관없이 통한다. 엔진마다 단위만 다르다(행 · 페이지 / 파티션 · 파일 · 블록).
-- MySQL에서 익힌 **"추정 vs 실제를 비교하는 습관"** 은 Impala의 `SUMMARY`(노드별 예상 vs 실제 행 수)에도 그대로 쓰인다.
+- MySQL에서 익힌 **"추정 vs 실제를 비교하는 습관"** 은 Impala의 [`SUMMARY`](https://impala.apache.org/docs/build/html/topics/impala_explain_plan.html)(노드별 예상 vs 실제 행 수)에도 그대로 쓰인다.
 - 1:N 조인 뻥튀기(06)와 형 변환 함정(03)은 **SQL 의미의 문제**라서 모든 엔진에서 똑같이 난다.
 
 ## 10. MySQL 버전별 기능
 
-| 기능                               | 버전   | 실습   |
-| ---------------------------------- | ------ | ------ |
-| CTE (`WITH`), 윈도 함수            | 8.0.1  | 04, 05 |
-| 히스토그램                         | 8.0.3  | 08     |
-| 내림차순 인덱스 (`DESC`가 진짜로)  | 8.0.1  | -      |
-| 함수 인덱스, skip scan             | 8.0.13 | 02, 03 |
-| LATERAL 파생 테이블                | 8.0.14 | 04     |
-| `EXPLAIN FORMAT=TREE`              | 8.0.16 | 01~    |
-| `EXPLAIN ANALYZE`, 해시 조인       | 8.0.18 | 01~    |
-| 가변 길이 정렬 키                  | 8.0.20 | 07     |
-| `INDEX`/`NO_INDEX` 옵티마이저 힌트 | 8.0.20 | 08     |
-| 파생 테이블 조건 밀어 넣기         | 8.0.22 | 05     |
+| 기능                               | 버전                                                                                                                                               | 실습   |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
+| CTE (`WITH`), 윈도 함수            | [8.0.1](https://dev.mysql.com/doc/relnotes/mysql/8.0/en/news-8-0-1.html), [8.0.2](https://dev.mysql.com/doc/relnotes/mysql/8.0/en/news-8-0-2.html) | 04, 05 |
+| 히스토그램                         | [8.0.3](https://dev.mysql.com/doc/relnotes/mysql/8.0/en/news-8-0-3.html)                                                                           | 08     |
+| 내림차순 인덱스 (`DESC`가 진짜로)  | [8.0.1](https://dev.mysql.com/doc/relnotes/mysql/8.0/en/news-8-0-1.html)                                                                           | -      |
+| 함수 인덱스, skip scan             | [8.0.13](https://dev.mysql.com/doc/relnotes/mysql/8.0/en/news-8-0-13.html)                                                                         | 02, 03 |
+| LATERAL 파생 테이블                | [8.0.14](https://dev.mysql.com/doc/relnotes/mysql/8.0/en/news-8-0-14.html)                                                                         | 04     |
+| `EXPLAIN FORMAT=TREE`              | [8.0.16](https://dev.mysql.com/doc/refman/8.0/en/explain.html)                                                                                     | 01~    |
+| `EXPLAIN ANALYZE`, 해시 조인       | [8.0.18](https://dev.mysql.com/doc/refman/8.0/en/explain.html#explain-analyze)                                                                     | 01~    |
+| 가변 길이 정렬 키                  | [8.0.2](https://dev.mysql.com/doc/relnotes/mysql/8.0/en/news-8-0-2.html)                                                                           | 07     |
+| `INDEX`/`NO_INDEX` 옵티마이저 힌트 | [8.0.20](https://dev.mysql.com/doc/relnotes/mysql/8.0/en/news-8-0-20.html)                                                                         | 08     |
+| 파생 테이블 조건 밀어 넣기         | [8.0.22](https://dev.mysql.com/doc/relnotes/mysql/8.0/en/news-8-0-22.html)                                                                         | 05     |
 
-> **8.0 지원 종료.** MySQL 8.0은 2026년 4월에 지원(EOL)이 끝났다. 다음 장기 지원판은 **8.4 LTS**다.
+> **8.0 지원 종료.** MySQL 8.0은 2026년 4월에 지원(EOL)이 끝났다. 다음 장기 지원판은 **8.4 LTS**다([MySQL 8.0 릴리스 노트](https://dev.mysql.com/doc/relnotes/mysql/8.0/en/)).
 > 이 실습 내용은 8.4에서도 대부분 같다. 쓰는 서버 버전은 `SELECT VERSION();`으로 먼저 확인하자. **5.7 이하라면** `EXPLAIN ANALYZE`, LATERAL, CTE, 해시 조인, 히스토그램이 전부 없다.
-> MariaDB는 MySQL에서 갈라져 나왔지만 옵티마이저가 다르다. 이 실습의 계획 모양이 그대로 나오지 않는다.
+> [MariaDB](https://mariadb.org/about/)는 MySQL에서 갈라져 나왔지만 옵티마이저가 다르다. 이 실습의 계획 모양이 그대로 나오지 않는다.
 
 ## 11. 용어집
 
