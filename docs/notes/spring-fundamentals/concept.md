@@ -84,7 +84,7 @@ public DataLoader() { }   // coffeeRepository에 값을 넣을 방법이 없음
 error: variable coffeeRepository might not have been initialized
 ```
 
-`final` 필드는 **생성자가 끝나는 시점까지 반드시 값이 할당돼야 한다**는 Java 언어 규칙이 있다. Spring과 무관하게 컴파일러가 먼저 막는다.
+`final` 필드는 **생성자가 끝나는 시점까지 반드시 값이 할당돼야 한다**는 Java 언어 규칙이 있다([JLS 21 8.3.1.2절](https://docs.oracle.com/javase/specs/jls/se21/html/jls-8.html#jls-8.3.1.2)). Spring과 무관하게 컴파일러가 먼저 막는다.
 
 **(2) `final`을 떼고 인자를 없앤 경우 → 런타임 NPE(`NullPointerException`)**
 
@@ -116,7 +116,7 @@ public interface CoffeeRepository extends CrudRepository<Coffee, String> {
 }
 ```
 
-메서드 본문이 한 줄도 없는데 `findAll()`, `saveAll()`이 동작한다. Spring Data JPA가 **런타임에 구현체를 생성해서** 컨테이너에 등록해두기 때문이다. 내가 `new`로 만들 수 있는 클래스가 애초에 존재하지 않는다.
+메서드 본문이 한 줄도 없는데 `findAll()`, `saveAll()`이 동작한다. Spring Data JPA가 **런타임에 구현체를 생성해서** 컨테이너에 등록해두기 때문이다(인터페이스를 구현하는 프록시를 만든다 — [Spring Data Commons 3.5 `RepositoryFactorySupport` 문서](https://docs.spring.io/spring-data/commons/reference/3.5/api/java/org/springframework/data/repository/core/support/RepositoryFactorySupport.html)). 내가 `new`로 만들 수 있는 클래스가 애초에 존재하지 않는다.
 
 > 실제 주입된 객체의 타입은 실습으로 확인할 수 있다 → `GET /lifecycle/bean-info`
 
@@ -128,7 +128,7 @@ public interface CoffeeRepository extends CrudRepository<Coffee, String> {
 | 의존 객체를 넣는 주체 | 내가 인자로 전달 | 컨테이너가 주입(DI) |
 | 생명주기 관리         | 내가 (또는 GC)   | 컨테이너            |
 
-**제어의 역전**은 "객체를 만들고 연결하는 제어권이 나 → 프레임워크로 넘어갔다"는 뜻이고, **의존성 주입(DI)**은 그 제어권을 행사하는 구체적 방법이다.
+**제어의 역전**은 "객체를 만들고 연결하는 제어권이 나 → 프레임워크로 넘어갔다"는 뜻이고, **의존성 주입(DI)**은 그 제어권을 행사하는 구체적 방법이다([Spring 레퍼런스 "Introduction to the Spring IoC Container and Beans"](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/core/beans/introduction.adoc)는 DI를 IoC의 특수한 형태라고 부른다).
 
 그래서 `DataLoader`의 생성자 인자는 **"나는 `CoffeeRepository`가 필요하다"는 컨테이너를 향한 선언**이다. 인자를 지우면 그 선언이 사라지고, 컨테이너는 넣어줄 근거를 잃는다.
 
@@ -161,12 +161,16 @@ public class DemoApplication {
 | 9    | **Runner 실행**                    | `ApplicationRunner` / `CommandLineRunner` 호출                                                                                 |
 | 10   | **`ApplicationReadyEvent` 발행**   | 완전히 준비됨                                                                                                                  |
 
-이 단계들이 실제로 몇 초씩 걸리는지는 [배포 생명주기 노트 7절](../deploy/concept.md#7-시작은-어디서-어디까지--5초의-내역)에서 쟀다. 이 앱은 ready까지 약 5초이고, 그중 7번 `refresh()`가 4.4초다(4회 기록).
+1 · 3단계는 Boot 문서 ["Web Environment"](https://docs.spring.io/spring-boot/3.5/reference/features/spring-application.html#features.spring-application.web-environment)(Spring MVC가 있으면 `AnnotationConfigServletWebServerApplicationContext`), 2단계 우선순위는 ["Externalized Configuration"](https://docs.spring.io/spring-boot/3.5/reference/features/external-config.html#features.external-config.order), 9 · 10단계 순서는 ["Application Events and Listeners"](https://docs.spring.io/spring-boot/3.5/reference/features/spring-application.html#features.spring-application.application-events-and-listeners)(`ApplicationReadyEvent`는 러너를 부른 뒤)에 있다.
+
+표는 단계를 펼쳐 놓은 것이고, 4 ~ 8단계는 실제로 모두 `refresh()` 한 번 안에서 일어난다. [Spring 6.2.19 `AbstractApplicationContext.refresh()`](https://github.com/spring-projects/spring-framework/blob/v6.2.19/spring-context/src/main/java/org/springframework/context/support/AbstractApplicationContext.java#L588-L631)는 먼저 설정 클래스를 처리해 빈 정의를 등록하고(스캔 · 자동 설정이 여기서 읽힌다 — [`ConfigurationClassPostProcessor`](https://github.com/spring-projects/spring-framework/blob/v6.2.19/spring-context/src/main/java/org/springframework/context/annotation/ConfigurationClassPostProcessor.java#L111-L122)), 그다음 싱글톤을 만들고(`finishBeanFactoryInitialization`), 마지막 `finishRefresh()`에서 내장 Tomcat을 시작한다(Boot 3.5.15 [`ServletWebServerApplicationContext`](https://github.com/spring-projects/spring-boot/blob/v3.5.15/spring-boot-project/spring-boot/src/main/java/org/springframework/boot/web/servlet/context/ServletWebServerApplicationContext.java#L163-L198)가 `onRefresh()`에서 서버를 만들고, 시작은 `SmartLifecycle`에 맡긴다).
+
+이 단계들이 실제로 몇 초씩 걸리는지는 [배포 생명주기 노트 7절](../deploy/concept.md#7-시작은-어디서-어디까지--5초의-내역)에서 쟀다. 이 앱은 ready까지 약 5초이고, 그중 `refresh()`(4 ~ 8단계)가 4.4초다(4회 기록).
 
 ### 컴포넌트 스캔 범위가 중요한 이유
 
 `@SpringBootApplication`이 붙은 `DemoApplication`은 `com.example.demo` 패키지에 있다.
-스캔 범위는 **이 클래스가 위치한 패키지와 그 하위 전체**다.
+스캔 범위는 **이 클래스가 위치한 패키지와 그 하위 전체**다([Boot 3.5 문서 "Using the @SpringBootApplication Annotation"](https://docs.spring.io/spring-boot/3.5/reference/using/using-the-springbootapplication-annotation.html): 애플리케이션이 있는 패키지에서 `@Component`를 스캔).
 
 ```text
 com.example.demo          ← DemoApplication (스캔 시작점)
@@ -185,7 +189,7 @@ com.example.demo          ← DemoApplication (스캔 시작점)
 
 ## 3. Bean 생명주기 전 단계
 
-부팅 7단계(`refresh()`) 안에서 **빈 하나하나마다** 아래 순서가 반복된다.
+부팅 7단계(`refresh()`) 안에서 **빈 하나하나마다** 아래 순서가 반복된다. 전체 순서는 [Spring 6.2 `BeanFactory` javadoc](https://docs.spring.io/spring-framework/docs/6.2.x/javadoc-api/org/springframework/beans/factory/BeanFactory.html)의 초기화 메서드 목록, ⑤ → ⑥ → ⑦과 ⑨ → ⑩은 [Spring 레퍼런스 "Customizing the Nature of a Bean"](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/core/beans/factory-nature.adoc)의 "Combining Lifecycle Mechanisms"에 있다.
 
 ```text
 ① 인스턴스화             생성자 호출
@@ -214,11 +218,13 @@ com.example.demo          ← DemoApplication (스캔 시작점)
 | ⑦ `initMethod`         | ⑥ 다음             | `@Bean(initMethod=...)`            | **소스를 수정할 수 없는 외부 라이브러리용**        |
 | ⑨ `@PreDestroy`        | 종료 시작          | 표준                               | prototype 스코프는 **호출되지 않음**               |
 
+⑤를 권장하고 ⑥은 코드를 Spring에 묶는다는 말은 위 "Customizing the Nature of a Bean"의 Lifecycle Callbacks 절에 있다. ⑨가 prototype에서 불리지 않는 근거는 [7절](#7-스코프)에 단다.
+
 ### ⑧이 왜 중요한가 — 프록시
 
 프록시는 진짜 객체 앞에 서서 호출을 가로채는 대리 객체다. `@Transactional` · `@Async`는 프록시가 메서드 호출 앞뒤에 공통 기능을 끼워 넣는 방식(AOP, 관점 지향 프로그래밍)으로 동작한다.
 `@PostConstruct`(⑤)는 **프록시가 씌워지기 전(⑧ 이전)**에 실행된다.
-그래서 `@PostConstruct` 안에서 자기 자신의 `@Transactional` 메서드를 호출해도 **트랜잭션이 걸리지 않는다.**
+그래서 `@PostConstruct` 안에서 자기 자신의 `@Transactional` 메서드를 호출해도 **트랜잭션이 걸리지 않는다.** [Spring 레퍼런스 "Using `@Transactional`"](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/data-access/transaction/declarative/annotations.adoc)도 초기화 코드(`@PostConstruct`)에서는 이 기능에 기대지 말라고 적는다.
 
 ```java
 @Component
@@ -233,7 +239,7 @@ public class Foo {
 }
 ```
 
-같은 이유로 **같은 클래스 내부에서 `this.someTransactionalMethod()`를 호출하면 트랜잭션이 안 걸린다**(자기호출 문제). 프록시를 거치지 않고 원본 객체 메서드를 직접 부르기 때문이다.
+같은 이유로 **같은 클래스 내부에서 `this.someTransactionalMethod()`를 호출하면 트랜잭션이 안 걸린다**(자기호출 문제). 프록시를 거치지 않고 원본 객체 메서드를 직접 부르기 때문이다(같은 문서: 프록시 모드에서는 프록시로 들어오는 바깥 호출만 가로챈다).
 
 > 실습으로 확인 → `runbook.md` 실습 2
 >
@@ -289,7 +295,7 @@ public void loadData() {
 }
 ```
 
-연습용으로는 문제없이 동작한다. 다만 **초기 데이터 적재는 "이 빈 자신의 초기화"가 아니라 "애플리케이션 차원의 시작 작업"**이므로 성격상 `ApplicationRunner` 쪽이다.
+연습용으로는 문제없이 동작한다. 다만 **초기 데이터 적재는 "이 빈 자신의 초기화"가 아니라 "애플리케이션 차원의 시작 작업"**이므로 성격상 `ApplicationRunner` 쪽이다. [Boot 3.5 문서 "Readiness State"](https://docs.spring.io/spring-boot/3.5/reference/features/spring-application.html#features.spring-application.application-availability.readiness)도 시작 때 돌 작업은 `@PostConstruct` 같은 생명주기 콜백 대신 러너로 하라고 적는다.
 
 `@PostConstruct`를 쓸 때의 실제 위험:
 
@@ -324,7 +330,7 @@ public class DataLoader implements ApplicationRunner {
 
 ## 5. 요청 처리 흐름 — DispatcherServlet
 
-Spring MVC의 **프런트 컨트롤러**로, 모든 HTTP 요청이 여기를 거친다.
+Spring MVC의 **프런트 컨트롤러**로, 모든 HTTP 요청이 여기를 거친다([Spring 레퍼런스 "DispatcherServlet"](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/web/webmvc/mvc-servlet.adoc)).
 
 > 아래 흐름도의 ① · ②(Tomcat · 필터)를 Spring 없이 직접 띄워 보는 실험은 [기초 07. 웹](../basics/07-web.md)에 있다. 세션 · `RequestContextHolder`도 거기서 다룬다.
 > ②에 Spring Security가 끼면 무엇이 몇 개 도는지, 401 · 403이 어디서 나오는지는 실무 노트 [Spring Security 필터 체인](../security-chain/concept.md)에서 잰다.
@@ -370,7 +376,9 @@ Spring MVC의 **프런트 컨트롤러**로, 모든 HTTP 요청이 여기를 거
 | 소속    | 서블릿 표준              | Spring MVC                                    |
 | 위치    | DispatcherServlet **밖** | DispatcherServlet **안**                      |
 | 아는 것 | Request/Response만       | **어떤 컨트롤러 메서드가 처리할지** 알고 있음 |
-| 용도    | 인코딩, CORS, 보안       | 인증/인가, 로깅, 공통 모델                    |
+| 용도    | 인코딩, CORS, 보안       | 로깅, 공통 모델                               |
+
+보안(인증 · 인가)은 인터셉터가 아니라 필터 쪽에 둔다. [Spring 레퍼런스 "Interception"](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/web/webmvc/mvc-servlet/handlermapping-interceptor.adoc)은 인터셉터가 컨트롤러 경로 매칭과 어긋날 수 있어 보안 층으로 알맞지 않다며, Spring Security나 서블릿 필터 체인에 붙는 방식을 권한다.
 
 ### 이 프로젝트의 매핑 표
 
@@ -399,7 +407,7 @@ Spring MVC의 **프런트 컨트롤러**로, 모든 HTTP 요청이 여기를 거
              └─ @Configuration  + @Bean 메서드 프록시
 ```
 
-Java 어노테이션은 **다른 어노테이션 위에 겹쳐 붙일 수 있고(메타 어노테이션)**, Spring은 이를 재귀적으로 인식한다. `@Service` 정의를 열어보면 실제로 이렇게 생겼다:
+Java 어노테이션은 **다른 어노테이션 위에 겹쳐 붙일 수 있고(메타 어노테이션)**, Spring은 이를 재귀적으로 인식한다. `@Service` 정의를 열어보면 실제로 이렇게 생겼다([Spring 레퍼런스 "Classpath Scanning and Managed Components"](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/core/beans/classpath-scanning.adoc)의 "Using Meta-annotations and Composed Annotations"):
 
 ```java
 @Component                      // ← 여기
@@ -410,14 +418,14 @@ public @interface Service { }
 
 ### 조합 공식
 
-| 조합 결과                | 구성                                                             |
-| ------------------------ | ---------------------------------------------------------------- |
-| `@RestController`        | `@Controller` + `@ResponseBody`                                  |
-| `@SpringBootApplication` | `@Configuration` + `@EnableAutoConfiguration` + `@ComponentScan` |
-| `@GetMapping`            | `@RequestMapping(method = GET)`                                  |
-| `@PostMapping`           | `@RequestMapping(method = POST)`                                 |
-| `@RestControllerAdvice`  | `@ControllerAdvice` + `@ResponseBody`                            |
-| `@SpringBootTest`        | `@BootstrapWith` + `@ExtendWith(SpringExtension)`                |
+| 조합 결과                                                                                                                                                       | 구성                                                               |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| [`@RestController`](https://docs.spring.io/spring-framework/docs/6.2.x/javadoc-api/org/springframework/web/bind/annotation/RestController.html)             | `@Controller` + `@ResponseBody`                                  |
+| [`@SpringBootApplication`](https://docs.spring.io/spring-boot/3.5/reference/using/using-the-springbootapplication-annotation.html)                          | `@Configuration` + `@EnableAutoConfiguration` + `@ComponentScan` |
+| [`@GetMapping`](https://docs.spring.io/spring-framework/docs/6.2.x/javadoc-api/org/springframework/web/bind/annotation/GetMapping.html)                     | `@RequestMapping(method = GET)`                                  |
+| `@PostMapping`                                                                                                                                              | `@RequestMapping(method = POST)`                                 |
+| [`@RestControllerAdvice`](https://docs.spring.io/spring-framework/docs/6.2.x/javadoc-api/org/springframework/web/bind/annotation/RestControllerAdvice.html) | `@ControllerAdvice` + `@ResponseBody`                            |
+| [`@SpringBootTest`](https://docs.spring.io/spring-boot/3.5/api/java/org/springframework/boot/test/context/SpringBootTest.html)                              | `@BootstrapWith` + `@ExtendWith(SpringExtension)`                |
 
 `@RestController`가 왜 필요한지 풀어보면:
 
@@ -431,18 +439,18 @@ class A { }
 class B { }
 ```
 
-`@ResponseBody`가 없으면 반환한 `String`이 **뷰 이름**으로 해석되어 템플릿을 찾으러 간다. `@ResponseBody`가 있으면 `HttpMessageConverter`를 태워 **응답 본문 그 자체**로 쓴다.
+`@ResponseBody`가 없으면 반환한 `String`이 **뷰 이름**으로 해석되어 템플릿을 찾으러 간다([Spring 레퍼런스 "Return Values"](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/web/webmvc/mvc-controller/ann-methods/return-types.adoc)의 `String` 줄). `@ResponseBody`가 있으면 `HttpMessageConverter`를 태워 **응답 본문 그 자체**로 쓴다([Spring 레퍼런스 "`@ResponseBody`"](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/web/webmvc/mvc-controller/ann-methods/responsebody.adoc)).
 
 ### 스테레오타입 4형제 — 진짜 차이
 
-| 어노테이션    | 실제 기능 차이                                                     | 붙이는 곳           |
-| ------------- | ------------------------------------------------------------------ | ------------------- |
-| `@Component`  | 기준                                                               | 어디에도 안 맞을 때 |
-| `@Service`    | **없음** (순수 마커)                                               | 비즈니스 로직       |
-| `@Repository` | **있음** — JDBC/JPA 예외를 Spring의 `DataAccessException`으로 변환 | 데이터 접근         |
-| `@Controller` | **있음** — `HandlerMapping`의 스캔 대상이 됨                       | 웹 요청 처리        |
+| 어노테이션    | 실제 기능 차이                                                          | 붙이는 곳           |
+| ------------- | ----------------------------------------------------------------------- | ------------------- |
+| `@Component`  | 기준                                                                    | 어디에도 안 맞을 때 |
+| `@Service`    | **없음** (순수 마커)                                                    | 비즈니스 로직       |
+| `@Repository` | **있음** — JPA/Hibernate 예외를 Spring의 `DataAccessException`으로 변환 | 데이터 접근         |
+| `@Controller` | **있음** — `HandlerMapping`의 스캔 대상이 됨                            | 웹 요청 처리        |
 
-`ProductRepository`에 `// @Component`가 주석으로 남아 있는데, **둘 중 아무거나 써도 빈 등록은 된다.** 다만 `@Repository`를 써야 예외 변환이 붙고, 코드를 읽는 사람에게 계층이 드러난다.
+`ProductRepository`에 `// @Component`가 주석으로 남아 있는데, **둘 중 아무거나 써도 빈 등록은 된다.** 다만 `@Repository`를 써야 예외 변환이 붙고, 코드를 읽는 사람에게 계층이 드러난다. 예외 변환은 [Spring 레퍼런스 "Exception Translation"](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/data-access/orm/general.adoc)대로 `@Repository` 빈에 변환기(JPA · Hibernate 쪽 `PersistenceExceptionTranslator`)를 씌우는 방식이고, `@Service`가 아직 기능 없는 표시라는 것은 위 "Classpath Scanning" 문서의 스테레오타입 절에 있다.
 
 ### 파라미터 계열 — 값이 어디서 오는가
 
@@ -471,7 +479,9 @@ class B { }
 private String name;
 ```
 
-`greeting-name`이 없으면 `Mirage`, `application.properties`에 있으면 `amita`. 우선순위는 **CLI 인자 > 환경변수 > `application.properties` > 코드의 기본값**.
+`greeting-name`이 없으면 `Mirage`, `application.properties`에 있으면 `amita`. 우선순위는 **CLI 인자 > 환경변수 > `application.properties` > 코드의 기본값**([Boot 3.5 문서 "Externalized Configuration"](https://docs.spring.io/spring-boot/3.5/reference/features/external-config.html#features.external-config.order)의 순서 목록, 뒤에 적힌 것이 앞의 값을 덮는다).
+
+값이 여럿이면 `@ConfigurationProperties`를 권하는 이유는 같은 문서의 ["Type-safe Configuration Properties"](https://docs.spring.io/spring-boot/3.5/reference/features/external-config.html#features.external-config.typesafe-configuration-properties)(`@Value`는 값이 많거나 계층이 있으면 번거롭다), 자동 설정이 `@ConditionalOnMissingBean`으로 내 빈에 자리를 내주는 것은 ["Creating Your Own Auto-configuration"](https://docs.spring.io/spring-boot/3.5/reference/features/developing-auto-configuration.html#features.developing-auto-configuration.condition-annotations)에 있다.
 
 ### 주입 제어
 
@@ -482,6 +492,8 @@ private String name;
 | `@Primary`           | 같은 타입 빈이 여럿일 때 기본으로 선택될 것                |
 | `@Lazy`              | 실제로 쓰일 때까지 생성 미룸. 순환 참조 회피에도 사용      |
 | `@Bean`              | 메서드 반환값을 빈으로 등록 (외부 라이브러리용)            |
+
+생성자가 하나면 `@Autowired`를 생략해도 되는 것은 [Spring 레퍼런스 "Using `@Autowired`"](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/core/beans/annotation-config/autowired.adoc)에 "As of Spring Framework 4.3"으로 적혀 있다.
 
 ### 생명주기·기타
 
@@ -504,6 +516,8 @@ private String name;
 | `request`          | HTTP 요청당 1개    | ✅                | 요청 범위 데이터   |
 | `session`          | HTTP 세션당 1개    | ✅                | 로그인 정보 등     |
 
+스코프 정의와 "prototype은 소멸 콜백이 불리지 않는다"는 [Spring 레퍼런스 "Bean Scopes"](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/core/beans/factory-scopes.adoc)에 있다.
+
 ### 싱글톤에 상태를 두면 안 되는 이유
 
 `ProductRepository`를 보자.
@@ -518,7 +532,7 @@ public class ProductRepository {
 ```
 
 이 빈은 싱글톤이므로 `db`와 `idCounter`를 **모든 요청이 공유**한다.
-동시에 두 요청이 `saveProduct()`를 호출하면 `idCounter++`가 겹쳐 데이터가 덮어써질 수 있다 (`HashMap`도 스레드 안전하지 않다).
+동시에 두 요청이 `saveProduct()`를 호출하면 `idCounter++`가 겹쳐 데이터가 덮어써질 수 있다 (`HashMap`도 스레드 안전하지 않다 — [JDK 21 `HashMap` 문서](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/HashMap.html): "not synchronized").
 
 연습용 인메모리 저장소로는 의도된 동작이지만, 싱글톤 빈에 가변 상태를 두면 이런 일이 생긴다는 것은 알아둬야 한다. 실무의 `@Service`/`@Repository`가 **필드로 다른 빈만 갖고 데이터를 갖지 않는** 이유가 이것이다.
 
@@ -529,7 +543,7 @@ public class ProductRepository {
 private PrototypeCounter counter;   // ⚠️ 컨트롤러 생성 시 딱 한 번만 주입됨
 ```
 
-prototype 빈을 싱글톤 빈에 그냥 주입하면, **주입 시점에 한 번 만들어진 인스턴스가 계속 재사용**되어 사실상 싱글톤이 된다. 매번 새 객체가 필요하면 `ObjectProvider`로 꺼내 써야 한다.
+prototype 빈을 싱글톤 빈에 그냥 주입하면, **주입 시점에 한 번 만들어진 인스턴스가 계속 재사용**되어 사실상 싱글톤이 된다(위 "Bean Scopes"의 "Singleton Beans with Prototype-bean Dependencies": 주입은 싱글톤을 만들 때 한 번뿐이다). 매번 새 객체가 필요하면 `ObjectProvider`로 꺼내 써야 한다.
 
 ```java
 private final ObjectProvider<PrototypeCounter> provider;
@@ -574,7 +588,7 @@ public class A {
 | 의존성 과다 감지    | ✅ 생성자가 길어져 눈에 띔                      | ❌ 무한정 늘려도 티 안 남 | ❌          |
 | 코드 길이           | 길다 (Lombok `@RequiredArgsConstructor`로 해결) | 짧다                      | 중간        |
 
-**생성자 주입을 쓰는 이유는 `final`을 쓸 수 있어서**다. `final`이면 객체가 만들어진 순간 의존성이 확정되고 이후 바뀌지 않는다.
+**생성자 주입을 쓰는 이유는 `final`을 쓸 수 있어서**다. `final`이면 객체가 만들어진 순간 의존성이 확정되고 이후 바뀌지 않는다. [Spring 레퍼런스 "Dependency Injection"](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/core/beans/dependencies/factory-collaborators.adoc)의 "Constructor-based or setter-based DI?"도 불변 객체로 만들 수 있어서 생성자 주입을 권하고, 생성자 인자가 많으면 책임이 너무 많다는 신호라고 적는다.
 
 ### 순환 참조
 
@@ -583,7 +597,7 @@ public class A {
 @Component class B { B(A a) {...} }
 ```
 
-생성자 주입에서는 A를 만들려면 B가, B를 만들려면 A가 필요해 **기동 자체가 실패한다.**
+생성자 주입에서는 A를 만들려면 B가, B를 만들려면 A가 필요해 **기동 자체가 실패한다**(같은 문서의 "Circular dependencies": 생성자 주입끼리의 고리는 풀 수 없어 `BeanCurrentlyInCreationException`).
 
 ```text
 The dependencies of some of the beans in the application context form a cycle:
@@ -596,7 +610,7 @@ The dependencies of some of the beans in the application context form a cycle:
 
 기동 실패는 나쁜 게 아니라 **설계 문제를 배포 전에 알려주는 신호**다.
 
-**Spring Boot 2.6부터는 필드 주입이어도 기동이 실패한다.** `spring.main.allow-circular-references`의 기본값이 `false`라서 주입 방식과 상관없이 순환 참조가 기본 금지이기 때문이다. 필드 주입이면 에러 화면에 `alpha (field private ... Alpha.beta)`처럼 고리를 만드는 필드가 찍힌다.
+**Spring Boot 2.6부터는 필드 주입이어도 기동이 실패한다.** `spring.main.allow-circular-references`의 기본값이 `false`라서 주입 방식과 상관없이 순환 참조가 기본 금지이기 때문이다([Spring Boot 2.6 릴리스 노트 "Circular References Prohibited by Default"](https://github.com/spring-projects/spring-boot/wiki/Spring-Boot-2.6-Release-Notes#circular-references-prohibited-by-default)). 필드 주입이면 에러 화면에 `alpha (field private ... Alpha.beta)`처럼 고리를 만드는 필드가 찍힌다.
 
 차이는 이 설정을 `true`로 켰을 때 드러난다.
 
@@ -607,7 +621,7 @@ The dependencies of some of the beans in the application context form a cycle:
 
 필드·세터 주입은 빈 껍데기 객체를 먼저 만들어 서로에게 건네준 뒤 필드를 나중에 채울 수 있어서, 설정을 켜면 조용히 통과한다. 생성자 주입은 생성자가 끝나야 객체가 생기므로 건네줄 껍데기가 없어 설정을 켜도 실패한다(`Despite circular references being allowed, the dependency cycle between beans could not be broken.`). 누가 설정 한 줄로 안전장치를 꺼도 생성자 주입은 끝까지 고리를 잡아 준다.
 
-임시 회피는 `@Lazy`(진짜 객체 대신 프록시를 먼저 주입)지만, 근본 해결은 공통 로직을 제3의 빈으로 분리하는 것이다.
+임시 회피는 `@Lazy`(진짜 객체 대신 프록시를 먼저 주입 — [Spring 레퍼런스 "Classpath Scanning"](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/core/beans/classpath-scanning.adoc)의 주입 지점 `@Lazy` 설명)지만, 근본 해결은 공통 로직을 제3의 빈으로 분리하는 것이다.
 
 > 실습으로 재현 → 실습 9
 
@@ -672,7 +686,7 @@ public class ProductRepository { ... }
 
 ### 💡 4. `Coffee.java`에 두 클래스가 들어 있음
 
-`Coffee.java` 안에 `@Entity Coffee`와 `@RestController RestApiDemoController`가 같이 있다. 컴파일은 되지만(package-private) 엔티티와 컨트롤러는 역할이 완전히 달라 파일을 분리하는 편이 낫다.
+`Coffee.java` 안에 `@Entity Coffee`와 `@RestController RestApiDemoController`가 같이 있다. 컴파일은 되지만(package-private. 파일 이름과 같아야 하는 것은 `public`이거나 다른 파일에서 이름으로 쓰는 클래스뿐이다 — [JLS 21 7.6절](https://docs.oracle.com/javase/specs/jls/se21/html/jls-7.html#jls-7.6)) 엔티티와 컨트롤러는 역할이 완전히 달라 파일을 분리하는 편이 낫다.
 
 ### 💡 5. `Product`는 빈이 아니다
 
@@ -691,7 +705,7 @@ public class ProductRepository { ... }
 
 - [ ] `./gradlew bootRun | grep -E "LIFECYCLE|STARTUP"` 출력에서 빈 하나의 생명주기 순서(생성자 → Aware → `@PostConstruct` → `afterPropertiesSet`)를 짚고, 생성자 줄에 이미 `coffeeRepository` 값이 찍힌 이유를 설명한다(3 · runbook 실습 2).
 - [ ] `./gradlew bootRun | grep -E "STARTUP|Tomcat started|Started DemoApplication"` 출력에서 초기화 훅 세 개가 웹 서버 기동 앞뒤 어디에 찍히는지 짚는다(4 · runbook 실습 3).
-- [ ] `curl -s localhost:8080/actuator/beans`에서 `productRepository` · `productService`의 `type`을 뽑아, `@Repository` 쪽에만 `$$SpringCGLIB$$` 프록시(CGLIB — 클래스를 상속해 프록시를 만드는 도구)가 붙은 것을 확인한다(6 · runbook 실습 4).
+- [ ] `curl -s localhost:8080/actuator/beans`에서 `productRepository` · `productService`의 `type`을 뽑아, `@Repository` 쪽에만 `$$SpringCGLIB$$` 프록시(CGLIB — 클래스를 상속해 프록시를 만드는 도구, [Spring 레퍼런스 "Proxying Mechanisms"](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/core/aop/proxying.adoc))가 붙은 것을 확인한다(6 · runbook 실습 4).
 - [ ] `/actuator/mappings`로 우리 컨트롤러의 URL 표를 뽑고, DEBUG 로그에서 `/nope`이 컨트롤러가 아니라 정적 파일 처리기까지 가서 404가 되는 길을 짚는다(5 · runbook 실습 5 · 6).
 - [ ] `CycleDemo.java`로 생성자 주입끼리의 순환 참조를 만들어 기동 실패를 재현하고, `--args='--spring.main.allow-circular-references=true'`를 줘도 생성자 주입은 실패하는 것을 확인한다(8 · runbook 실습 9).
 - [ ] 노트를 닫고, `@Autowired` 필드와 생성자가 함께 있는 서비스(9절 "정리 전"의 `ProductService` 모양)를 생성자 주입 + `final`로 고쳐 쓴다. `@Autowired`를 지워도 주입되는 이유를 말한다(8 · 9절).
