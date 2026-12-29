@@ -3,7 +3,7 @@ package com.example.demo.practice.tx;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 재고 하나 팔기 — 같은 일을 잠금 전략만 바꿔 여러 가지로. 성공하면 true, 품절이면 false. */
+/** 재고 하나 팔기 — 같은 일을 잠금 전략만 바꿔 여러 가지로 만든다. 성공하면 true, 품절이면 false. */
 @Service
 public class StockService {
 
@@ -36,7 +36,7 @@ public class StockService {
 
     /**
      * 낙관적 잠금으로 한 번 시도. 충돌하면 커밋 때 ObjectOptimisticLockingFailureException.
-     * (주어진 것 — 코드는 naive 와 같다. 차이는 엔티티의 @Version 하나다. TODO 4-1)
+     * (주어진 것 — 코드는 naive 와 같다. 차이는 엔티티의 @Version 하나이고, 그 필드는 OptimisticStock 의 TODO 4-1 에서 더한다)
      */
     @Transactional
     public boolean optimistic(long id) {

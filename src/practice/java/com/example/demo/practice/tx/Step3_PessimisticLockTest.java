@@ -11,7 +11,7 @@ import org.springframework.boot.test.context.SpringBootTest;
  * 3단계 · 비관적 잠금 — SELECT ... FOR UPDATE.
  *   ./gradlew practiceTest --tests '*tx.Step3*'
  *
- * 할 일: StockRepository.findByIdForUpdate (TODO 3), StockService.pessimistic (TODO 3)
+ * 할 일: StockRepository.findByIdForUpdate 와 StockService.pessimistic 을 채운다(둘 다 TODO 3).
  * 이 테스트는 고치지 않는다.
  */
 @SpringBootTest

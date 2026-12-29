@@ -9,7 +9,7 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
  * 실행:      ./gradlew practiceTest --tests '*tx.Step1*'
  *
  * 파일마다 "주어진 것(고치지 않는다)"과 "TODO(직접 채운다)"가 나뉘어 있다.
- * 막히면 정답지: src/main/java/com/example/demo/notes/tx/ (노트 실험 코드)
+ * 막히면 같은 문제를 푼 노트 실험 코드 src/main/java/com/example/demo/notes/tx/ 를 정답지로 본다.
  */
 @SpringBootApplication
 public class PracticeTxApplication {}

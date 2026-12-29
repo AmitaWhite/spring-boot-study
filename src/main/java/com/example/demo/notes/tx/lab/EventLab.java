@@ -9,7 +9,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
-/** "주문 완료 메일"은 언제 보내야 하나 — 커밋이 확정된 뒤에. */
+/** "주문 완료 메일"을 언제 보내야 하는지 보는 실험. 답은 커밋이 확정된 뒤다. */
 @Service
 @Profile("tx")
 public class EventLab {

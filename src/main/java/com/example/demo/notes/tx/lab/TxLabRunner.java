@@ -81,7 +81,7 @@ public class TxLabRunner implements CommandLineRunner {
         this.dataSource = dataSource;
     }
 
-    /** H2(기본)가 아니면 어느 DB 에서 돌렸는지 맨 위에 찍는다. H2 출력은 runbook 과 같은 모양으로 둔다. */
+    /** H2(기본)가 아니면 어느 DB 에서 돌렸는지 맨 위에 찍는다. H2 면 아무것도 안 찍어 출력이 runbook.md 의 기록과 같은 모양이다. */
     private void printDatabase() throws Exception {
         try (Connection c = dataSource.getConnection()) {
             var meta = c.getMetaData();
@@ -404,7 +404,7 @@ public class TxLabRunner implements CommandLineRunner {
         }
     }
 
-    /** 한글은 터미널에서 두 칸을 차지하므로 printf("%-20s") 로는 줄이 안 맞는다. */
+    /** 한글은 터미널에서 두 칸을 차지하므로 printf("%-20s") 로는 줄이 안 맞는다. 그래서 화면 폭을 직접 센다. */
     static int width(String s) {
         int w = 0;
         for (char c : s.toCharArray()) {

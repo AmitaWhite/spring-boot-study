@@ -31,7 +31,7 @@ public class ReadOnlyLab {
     @Transactional(readOnly = true)
     public void modifyInReadOnly(long id) {
         Stock s = stocks.findById(id).orElseThrow();
-        s.decrease(); // 객체는 바뀐다. 커밋 때 UPDATE 가 나갈까?
+        s.decrease(); // 자바 객체는 바뀐다. 커밋 때 UPDATE 가 나가는지 본다
         print("readOnly=true ");
     }
 

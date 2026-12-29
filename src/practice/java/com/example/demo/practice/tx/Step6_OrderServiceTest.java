@@ -9,10 +9,10 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 
 /**
- * 6단계 · 코드 리뷰 연습의 OrderService 를 고친다.
+ * 6단계 · study.md 2절 "코드 리뷰 연습"에 나온 OrderService 를 고친다.
  *   ./gradlew practiceTest --tests '*tx.Step6*'
  *
- * 처음 상태에서 몇 개가 빨간지 먼저 보고, 실패 메시지를 읽고, 하나씩 초록으로.
+ * 처음 상태에서 몇 개가 빨간지 먼저 보고, 실패 메시지를 읽고, 하나씩 초록으로 만든다.
  * 이 테스트는 고치지 않는다. 고칠 곳은 OrderService (와 필요하면 새 클래스 · StockRepository 메서드).
  */
 @SpringBootTest
