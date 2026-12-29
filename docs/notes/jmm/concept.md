@@ -9,7 +9,9 @@
 
 모두 "한 스레드가 쓴 것이 다른 스레드에게 **언제, 어떤 순서로** 보이나"라는 질문이다. 기초 06의 8절은 JIT가 `stop`을 한 번만 읽어서 반복문이 안 멈추는 장면을 봤다. 이 노트는 OpenJDK의 동시성 테스트 도구 **JCStress**([OpenJDK jcstress 프로젝트](https://openjdk.org/projects/code-tools/jcstress/))로 두 스레드를 수억 번 겨루게 해서, 어떤 결과 조합이 **몇 번** 나오는지 센다.
 
-실무와의 거리: JCStress를 실무 코드에 쓸 일은 드물다. 가져갈 것은 공유 필드에 `volatile` · `final` · `Atomic` · 락 중 무엇을 붙일지 고르는 눈이다(6절 PR 목록). 그보다 먼저인 **0번은 공유하지 않는 것**이다. 싱글톤 빈에 요청마다 다른 값을 필드로 두지 말고, 지역 변수나 메서드 파라미터로 넘긴다([기초 07의 8절](../basics/07-web.md#8-직접-해-보기--세션-값-덮어쓰기)). 이 노트는 그래도 공유해야 하는 필드를 다룬다.
+실무와의 거리: JCStress를 실무 코드에 쓸 일은 드물다. 가져갈 것은 공유 필드에 `volatile` · `final` · `Atomic` · 락 중 무엇을 붙일지 고르는 눈이다([6절 PR에서 물어볼 것](#6-할-수-있다--pr에서-물어볼-것)). 그보다 먼저인 **0번은 공유하지 않는 것**이다. 싱글톤 빈에 요청마다 다른 값을 필드로 두지 말고, 지역 변수나 메서드 파라미터로 넘긴다([기초 07의 8절](../basics/07-web.md#8-직접-해-보기--세션-값-덮어쓰기)). 이 노트는 그래도 공유해야 하는 필드를 다룬다.
+
+예제는 절마다 JCStress 테스트 클래스 하나다. 1 · 2절은 `StoreBuffer`(각자 쓰고 상대 읽기), 3절은 `MessagePassing`(채우고 깃발), 4절은 `LostUpdate`(`++`)와 `LazyInit`(없으면 만든다), 5절은 `Publication`(객체 공개)이다. 클래스 안에는 장치만 바꾼 변형이 여럿 있다(`Plain` · `Volatile` 등). 3-2 · 4-1 · 4-2에서 실무 모양을 보여 주는 `Config` · `Rule` 코드는 레포에 없는 설명용 예시다.
 
 절차와 원본 출력은 [runbook.md](runbook.md).
 
@@ -38,6 +40,7 @@
 두 스레드가 각자 자기 변수에 1을 쓰고, **상대** 변수를 읽는다. 이것이 JCStress 테스트 하나다(`StoreBuffer.java`, 이 절에서는 `desc`와 `Expect.`를 줄였다. 실제 코드는 `Expect.ACCEPTABLE`처럼 쓴다).
 
 ```java
+// StoreBuffer.java · Plain — desc · Expect. 줄임
 @JCStressTest
 @Outcome(id = {"0, 1", "1, 0", "1, 1"}, expect = ACCEPTABLE)
 @Outcome(id = "0, 0", expect = ACCEPTABLE_INTERESTING)
@@ -50,23 +53,28 @@ public static class Plain {
 }
 ```
 
-| 표시        | 뜻                                                                              |
-| ----------- | ------------------------------------------------------------------------------- |
-| `@State`    | 두 스레드가 같이 만지는 객체. 한 판마다 새로 만든다                             |
-| `@Actor`    | 스레드 하나가 한 판에 한 번 돈다. JCStress가 actor들을 동시에 출발시키려 애쓴다 |
-| `II_Result` | 결과를 담는 칸. `II`는 int 두 칸(`r1`, `r2`)                                    |
-| `@Outcome`  | 결과 조합마다 붙이는 표                                                         |
-| `@Arbiter`  | 두 actor가 다 끝난 뒤 한 번 돈다(4절에서 쓴다)                                  |
+| 표시        | 뜻                                                                                                    |
+| ----------- | ----------------------------------------------------------------------------------------------------- |
+| `@State`    | 두 스레드가 같이 만지는 객체. 한 판마다 새로 만든다                                                   |
+| `@Actor`    | 스레드 하나가 한 판에 한 번 돈다. JCStress가 actor들을 동시에 출발시키려 애쓴다                       |
+| `II_Result` | 결과를 담는 칸. `II`는 int 두 칸(`r1`, `r2`)                                                          |
+| `@Outcome`  | 결과 조합마다 붙이는 표                                                                               |
+| `@Arbiter`  | 두 actor가 다 끝난 뒤 한 번 돈다([4절 `++` 실험](#4-순서가-아니라-덩어리--와-없으면-만든다)에서 쓴다) |
 
 `@Outcome`의 표는 셋이다. `ACCEPTABLE`(정상), `ACCEPTABLE_INTERESTING`(나와도 되지만 눈여겨볼 결과), `FORBIDDEN`(나오면 테스트 실패)([JCStress 0.16 `Expect.java`](https://github.com/openjdk/jcstress/blob/0.16/jcstress-core/src/main/java/org/openjdk/jcstress/annotations/Expect.java)). JCStress는 이 판을 수억 번 되풀이하고, 결과 조합마다 몇 번 나왔는지 센다.
 
 명령에는 `-Pargs='-v'`를 붙인다. 그래야 모든 테스트의 합계표가 찍힌다. 빼면 관심 결과가 안 나온 테스트는 표 없이 `Failed tests: No matches`(실패 없음 = 통과)만 남는다.
 
+**실험 준비** — `x` · `y`는 판마다 0에서 시작한다(`@State` 객체를 판마다 새로 만든다). 한 판에서 `a`와 `b`가 한 번씩 돌고, 둘이 읽은 값이 결과 조합 `r1, r2` 하나가 된다. quick 모드에서는 컴파일 설정마다 JVM을 하나 띄워 200ms씩 5번 되풀이한다([runbook "컴파일 설정 14가지"](runbook.md#컴파일-설정-14가지)). 볼 것은 `(0, 0)` 줄의 `SAMPLES`가 0인지다.
+
 > **예측.** 두 스레드가 코드에 적힌 순서대로만 돈다고 치자. 어느 쪽이 먼저든 한쪽은 이미 1을 썼으니, 나중에 읽는 쪽은 1을 본다. 그러면 `(0, 0)`은 나올 수 없다. 정말 한 번도 안 나올까?
 
 ```bash
+# StoreBuffer.java · Plain — 태스크는 build.gradle · jmmLab
 ./gradlew -q jmmLab -Ptest=StoreBuffer.Plain -Pargs='-v'
 ```
+
+**출력 읽는 법** — 맨 앞의 `[N/A]` 줄과 자바 예외 몇 개는 JCStress가 환경을 살피는 단계의 실패다. 바로 위에 `all failures are non-fatal`이라고 적혀 있는 대로 결과와 상관없다. 테스트 하나의 결과는 `[OK] 테스트 이름` 줄로 시작하고, 그 아래 `Results across all configurations` 표가 합계다. 맨 끝의 `RUN RESULTS:`는 `Interesting tests`(관심 결과가 나온 테스트) · `Failed tests`(`Forbidden`이 나온 테스트) · `All remaining tests`(나머지) 순서의 요약이다. 표의 열 뜻은 답 안에 있다.
 
 <details>
 <summary>답 펼치기</summary>
@@ -95,7 +103,7 @@ public static class Plain {
 | `EXPECT`      | `@Outcome`에 붙인 표. `Forbidden`이 0이 아니면 실패 |
 | `DESCRIPTION` | `@Outcome`의 `desc`                                 |
 
-`(1, 1)`이 아주 드문 것도 눈여겨 둔다. 이유는 2-2에서 다시 본다.
+`(1, 1)`이 아주 드문 것도 눈여겨 둔다. 결론만 먼저 말하면, 두 스레드가 겹쳐 돈 판이 여기서는 `(1, 1)` 대신 `(0, 0)`으로 나왔기 때문으로 본다. [2-2 volatile로 바꾸면](#2-2-volatile로-바꾸면)의 해 볼 거리에서 다시 본다.
 
 맨 위의 `Results across all configurations`는 **컴파일 설정 14가지를 합친** 값이다. JCStress는 actor 메서드마다 **인터프리터**(바이트코드를 한 줄씩 해석해 실행) · **C1**(빨리 번역하고 최적화는 적당히 하는 JIT) · **C2**(오래 걸려도 공격적으로 최적화하는 JIT) 중 무엇으로 돌릴지 정해서, 조합마다 따로 돌린다. `-v`를 붙이면 설정마다 결과가 찍힌다.
 
@@ -107,22 +115,51 @@ public static class Plain {
 
 ## 2. `(0, 0)`은 누가 만들었나 — 쓰고 나서 읽기
 
-1절의 `(0, 0)`은 누가 만들었을까. JIT가 `x = 1`과 `y 읽기`의 순서를 바꿨을 수도 있고, CPU가 바꿨을 수도 있다.
+1절 `StoreBuffer.Plain`의 `(0, 0)`은 누가 만들었을까. JIT가 `x = 1`과 `y 읽기`의 순서를 바꿨을 수도 있고, CPU가 바꿨을 수도 있다.
+
+**실험 준비** — 1절과 같은 명령이다. `-v`를 붙였으니 합계표 말고도 설정마다 덩어리가 하나씩 찍힌다. 덩어리의 `Compilation:` 아래 두 줄이 actor 이름(`a`, `b`)과 그 actor가 돈 방식이다. 이 노트는 설정을 `첫째 actor/둘째 actor`로 적는다(여기서는 `a/b`). 볼 것은 `a: Interpreter`, `b: Interpreter`인 덩어리의 `(0, 0)` 줄이다.
 
 > **예측.** 두 actor를 **모두 인터프리터**로 돌린 설정(Interpreter/Interpreter)이 있다. JIT가 손대지 않은 코드다. 여기서도 `(0, 0)`이 나올까?
 
 ```bash
+# StoreBuffer.java · Plain
 ./gradlew -q jmmLab -Ptest=StoreBuffer.Plain -Pargs='-v'
 ```
 
 <details>
 <summary>답 펼치기</summary>
 
+2회차의 그 덩어리다(`JVM args:` 줄은 80열을 넘어서 runbook에서도 뺐다).
+
+```text
+.......... [OK] com.example.demo.notes.jmm.StoreBuffer.Plain
+
+  Scheduling class:
+    a: package group free, core group free
+    b: package group free, core group free
+
+  CPU allocation: unspecified
+
+  Compilation: split
+    a: Interpreter
+    b: Interpreter
+
+  Fork: #1
+
+  RESULT    SAMPLES     FREQ       EXPECT  DESCRIPTION
+    0, 0    246,323    1.44%  Interesting  둘 다 상대의 쓰기를 못 봤다
+    0, 1  9,728,984   56.87%   Acceptable  순서대로 돈 결과
+    1, 0  7,124,559   41.65%   Acceptable  순서대로 돈 결과
+    1, 1      6,297    0.04%   Acceptable  순서대로 돈 결과
+```
+
+두 회차를 모으면 이렇다.
+
 | 설정                    | 1회차             | 2회차             |
 | ----------------------- | ----------------- | ----------------- |
 | Interpreter/Interpreter | 229,443건 (1.32%) | 246,323건 (1.44%) |
 
-나온다. 14가지 설정 **모두**에서 나왔다(runbook ②). JIT가 없어도 생기니, 순서를 바꾼 것은 **CPU**다.
+나온다. 14가지 설정 **모두**에서 나왔다(runbook ② 2절 — 설정별 `(0, 0)`). JIT가 없어도 생기니, 순서를 바꾼 것은 **CPU**다.
 
 </details>
 
@@ -151,7 +188,7 @@ ARM(애플 실리콘 맥, AWS Graviton 등)은 넷 다 바꿀 수 있다([JSR-13
 
 ### 2-1. release · acquire로 바꾸면
 
-실무 코드의 "깃발"은 대부분 `volatile`보다 약한 약속으로도 규칙상 충분하다(3절 모양, 이 노트에서 재지는 않았다). 그럼 "쓰고 나서 읽기"에도 충분할까?
+실무 코드의 "깃발"은 대부분 `volatile`보다 약한 약속으로도 규칙상 충분하다([3절 채우고 깃발](#3-채우고-깃발--순서가-뒤집혀-보일까) 모양, 이 노트에서 재지는 않았다). 그럼 "쓰고 나서 읽기"에도 충분할까?
 
 그 약한 약속이 `VarHandle`의 release · acquire다. **`VarHandle`**은 필드 하나를 가리키는 손잡이 객체로, 읽기 · 쓰기마다 약속의 세기를 골라 쓸 수 있다(JDK 9부터, [JDK 21 `VarHandle` 문서](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/invoke/VarHandle.html)). 아래 `X` · `Y`는 필드 `x` · `y`를 가리키는 `VarHandle`이다(만드는 코드는 `StoreBuffer.java`).
 
@@ -159,6 +196,7 @@ ARM(애플 실리콘 맥, AWS Graviton 등)은 넷 다 바꿀 수 있다([JSR-13
 - **acquire 읽기**(`getAcquire`): 이 읽기보다 **뒤에서** 할 일은 이 읽기 앞으로 못 온다.
 
 ```java
+// StoreBuffer.java · AcquireRelease · a() · b()
 @Actor public void a(II_Result r) {
     X.setRelease(this, 1); r.r1 = (int) Y.getAcquire(this);
 }
@@ -167,9 +205,12 @@ ARM(애플 실리콘 맥, AWS Graviton 등)은 넷 다 바꿀 수 있다([JSR-13
 }
 ```
 
+**실험 준비** — 필드 · 결과 조합은 `StoreBuffer.Plain`과 같고, 쓰기 · 읽기만 `VarHandle`로 바꿨다. 볼 것은 합계표의 `(0, 0)` 줄이다.
+
 > **예측.** 쓰기는 release, 읽기는 acquire로 바꿨다. `(0, 0)`은 어떻게 될까?
 
 ```bash
+# StoreBuffer.java · AcquireRelease
 ./gradlew -q jmmLab -Ptest=StoreBuffer.AcquireRelease -Pargs='-v'
 ```
 
@@ -208,6 +249,7 @@ C2끼리는 `Plain`과 비슷하다. C2가 아닌 칸에서 거의 0이다. JDK 
 > **예측.** 이번에는 `x`, `y`를 `volatile int`로 바꿨다(`StoreBuffer.Volatile`). `(0, 0)`은 몇 건일까?
 
 ```bash
+# StoreBuffer.java · Volatile
 ./gradlew -q jmmLab -Ptest=StoreBuffer.Volatile -Pargs='-v'
 ```
 
@@ -228,7 +270,7 @@ C2끼리는 `Plain`과 비슷하다. C2가 아닌 칸에서 거의 0이다. JDK 
 
 </details>
 
-> **해 볼 거리.** 위 표의 `(1, 1)`을 1절과 비교한다. `Plain`에서는 0.01%도 안 됐는데, `Volatile`에서는 1.16%다. 왜 늘었을까?
+> **해 볼 거리.** 위 표의 `(1, 1)`을 1절 `Plain` 결과표와 비교한다. `Plain`에서는 0.01%도 안 됐는데, `Volatile`에서는 1.16%다. 왜 늘었을까?
 
 <details>
 <summary>답 펼치기</summary>
@@ -246,6 +288,7 @@ C2끼리는 `Plain`과 비슷하다. C2가 아닌 칸에서 거의 0이다. JDK 
 실무에서 훨씬 자주 보는 모양이다. 한 스레드가 데이터를 채우고 깃발을 켠다. 다른 스레드는 깃발을 보고 데이터를 읽는다(`MessagePassing.java`).
 
 ```java
+// MessagePassing.java · Plain — 애너테이션은 줄였다
 int data;
 int ready;
 
@@ -255,9 +298,12 @@ int ready;
 
 `(1, 0)` — 깃발은 켜졌는데 데이터는 비어 있다 — 이면 순서가 뒤집혀 보인 것이다.
 
-> **예측.** 2절 표를 다시 본다. x86은 쓰기끼리(`data` → `ready`)도, 읽기끼리(`ready` → `data`)도 순서를 안 바꾼다. 그러면 이 맥에서 `(1, 0)`은 몇 건일까?
+**실험 준비** — `data` · `ready`는 판마다 0에서 시작한다. writer는 `data`를 채운 뒤 `ready`를 켜고, reader는 `ready` → `data` 순서로 읽어 `r1, r2`에 담는다. 결과 조합은 `(0, 0)` · `(0, 42)` · `(1, 42)` · `(1, 0)` 넷이고, 볼 것은 `(1, 0)` 줄이다. 설정별로 볼 때는 `Compilation:` 아래의 `writer` · `reader` 줄을 본다.
+
+> **예측.** 2절의 x86(TSO) 표를 다시 본다. x86은 쓰기끼리(`data` → `ready`)도, 읽기끼리(`ready` → `data`)도 순서를 안 바꾼다. 그러면 이 맥에서 `(1, 0)`은 몇 건일까?
 
 ```bash
+# MessagePassing.java · Plain
 ./gradlew -q jmmLab -Ptest=MessagePassing.Plain -Pargs='-v'
 ```
 
@@ -272,7 +318,7 @@ int ready;
 | C1              | 4       | 다섯 번 모두 0칸        |
 | C2              | 6       | 회차마다 6칸 중 4 ~ 6칸 |
 
-(1회차는 `-v` 없이 돌려 `(1, 0)`이 나온 설정만 찍혔다. 칸별 숫자는 runbook ③)
+(1회차는 `-v` 없이 돌려 `(1, 0)`이 나온 설정만 찍혔다. 칸별 숫자는 runbook ③ 3절 — 채우고 깃발)
 
 다섯 번 모두 **읽는 쪽이 C2로 컴파일된 설정에서만** 나왔다. reader가 C2인데 0인 칸은 모두 stress 칸이었다. stress는 C2가 명령을 놓는 순서를 일부러 무작위로 흔드는 설정이라, 칸마다 건수가 크게 흔들린다.
 
@@ -285,6 +331,7 @@ int ready;
 3. **확인 실험.** reader의 두 읽기 사이에 `VarHandle.loadLoadFence()`를 넣었다(`ReaderLoadLoadFence`). 이 펜스는 JIT(C1 · C2)가 컴파일한 x86 코드에서는 기계어를 하나도 내지 않고([JDK 21 `x86_64.ad`의 `membar_acquire`](https://github.com/openjdk/jdk/blob/jdk-21-ga/src/hotspot/cpu/x86/x86_64.ad#L6832-L6842)), **컴파일러만** 두 읽기의 순서를 못 바꾸게 묶는다.
 
 ```java
+// MessagePassing.java · ReaderLoadLoadFence · reader()
 @Actor public void reader(II_Result r) {
     int rd = ready;
     VarHandle.loadLoadFence();
@@ -292,19 +339,22 @@ int ready;
 }
 ```
 
+writer는 `Plain` 그대로다. 돌리는 명령은 `./gradlew -q jmmLab -Ptest='MessagePassing.(Reader|Both)' -Pargs='-v'`이고, 아래 `BothFences`까지 같이 돈다(runbook ④ 3절 — 확인 실험).
+
 네 번 돌려 `(1, 0)`이 11 · 13 · 2 · 0건이었다. **reader가 C2인 칸은 네 번 모두 0**이다. 컴파일러만 묶었는데 사라졌으니, 읽는 쪽 재배치의 원인은 **JIT(C2)** 다. `ready`와 `data`는 다른 변수라서, 혼자 도는 프로그램이라면 어느 쪽을 먼저 읽어도 결과가 같다. C2는 그 자유를 썼다([JLS 17.4](https://docs.oracle.com/javase/specs/jls/se21/html/jls-17.html#jls-17.4)는 혼자 도는 결과가 같으면 순서를 바꿔도 된다고 한다).
 
-남은 몇 건은 모두 writer가 C2인 stress 칸(C2/C1 · C2/C2 stress)이었다. 쓰는 쪽에서도 C2가 드물게 두 쓰기를 바꾼다는 뜻이다. 쓰는 쪽에 `storeStoreFence()`까지 넣은 `BothFences`는 두 번 모두 0이었다(원본은 runbook ④).
+남은 몇 건은 모두 writer가 C2인 stress 칸(C2/C1 · C2/C2 stress)이었다. 쓰는 쪽에서도 C2가 드물게 두 쓰기를 바꾼다는 뜻이다. 쓰는 쪽에 `storeStoreFence()`까지 넣은 `BothFences`는 두 번 모두 0이었다(원본은 runbook ④ 3절 — 확인 실험).
 
 [기초 06의 8-2절](../basics/06-concurrency.md#8-2-왜)에서 JIT가 `stop`을 한 번만 읽은 것과 뿌리가 같다. **한 스레드만 본다면 맞는 최적화**이고, 다른 스레드가 끼면 틀린다.
 
 ### 3-1. 깃발을 volatile로
 
-`ready` 하나만 `volatile int`로 바꾼다. `data`는 그대로 일반 필드다(`MessagePassing.VolatileReady`).
+`ready` 하나만 `volatile int`로 바꾼다. `data`는 그대로 일반 필드다(`MessagePassing.VolatileReady`). writer · reader 코드와 결과 조합은 3절 `Plain` 그대로다.
 
 > **예측.** `data`에는 아무것도 안 붙였다. `(1, 0)`은 몇 건일까?
 
 ```bash
+# MessagePassing.java · VolatileReady
 ./gradlew -q jmmLab -Ptest=MessagePassing.VolatileReady -Pargs='-v'
 ```
 
@@ -341,13 +391,14 @@ reader:  ready 읽기  (volatile 읽기) ◀┘ 이어진다
 
 - 깃발은 **`volatile`로, 마지막에 쓰고, 처음에 읽는다.**
 - 약속은 깃발을 **봤을 때만** 선다. 깃발이 0이면 데이터에 대해서는 아무 약속이 없다. 위 결과의 `(0, 42)`가 그 예다.
-- `synchronized`(락을 풀기 전 → 같은 락을 다음에 잡은 뒤)와 스레드 `start()` · `join()`도 같은 모양의 다리다(기초 06 8-3 표).
+- `synchronized`(락을 풀기 전 → 같은 락을 다음에 잡은 뒤)와 스레드 `start()` · `join()`도 같은 모양의 다리다(기초 06 8-3 보이게 하는 장치 표).
 
 첫 규칙을 손으로 확인한다.
 
 > **해 볼 거리 (a).** `ready`는 그대로 `volatile`인데, writer가 **깃발을 먼저** 쓴다(`FlagFirst`: `ready = 1; data = 42;`). `(1, 0)`은 어떻게 될까? 어느 설정에서 나올까?
 
 ```bash
+# MessagePassing.java · FlagFirst
 ./gradlew -q jmmLab -Ptest=MessagePassing.FlagFirst -Pargs='-v'
 ```
 
@@ -363,6 +414,7 @@ reader:  ready 읽기  (volatile 읽기) ◀┘ 이어진다
 > **해 볼 거리 (b).** 이번에는 `volatile`을 깃발이 아니라 **데이터에** 붙였다(`VolatileData`: `volatile int data; int ready;`). 순서는 원래대로 `data = 42; ready = 1;`이다. `(1, 0)`은?
 
 ```bash
+# MessagePassing.java · VolatileData
 ./gradlew -q jmmLab -Ptest=MessagePassing.VolatileData -Pargs='-v'
 ```
 
@@ -371,15 +423,16 @@ reader:  ready 읽기  (volatile 읽기) ◀┘ 이어진다
 
 두 번 돌려 `(1, 0)`이 6,821 · 6,674건이었다. `Plain`처럼 reader가 C2인 칸(6칸)에서만 나왔다.
 
-reader는 일반 `ready`를 읽고 나서 `volatile` `data`를 읽는다. `volatile` 읽기는 acquire처럼 **뒤의 일**만 묶는다(2-1, [JSR-133 Cookbook](https://gee.cs.oswego.edu/dl/jmm/cookbook.html)의 "Can Reorder" 표). 앞의 일반 읽기 `ready`는 그 뒤로 갈 수 있다. 다리는 "**깃발**을 `volatile`로 쓰고 읽을 때" 생긴다.
+reader는 일반 `ready`를 읽고 나서 `volatile` `data`를 읽는다. `volatile` 읽기는 acquire처럼 **뒤의 일**만 묶는다(2-1 release · acquire, [JSR-133 Cookbook](https://gee.cs.oswego.edu/dl/jmm/cookbook.html)의 "Can Reorder" 표). 앞의 일반 읽기 `ready`는 그 뒤로 갈 수 있다. 다리는 "**깃발**을 `volatile`로 쓰고 읽을 때" 생긴다.
 
 </details>
 
 ### 3-2. 실무에서 — "준비됐나" 깃발과 설정 새로고침
 
-설정을 주기적으로 다시 읽는 코드는 필드를 하나씩 고치지 말고, **새 객체를 다 만든 뒤 `volatile` 참조 하나로 바꿔 끼운다.** 3-1의 `data` · `ready`가 그대로 `Config` 안의 값 · 참조가 된다.
+설정을 주기적으로 다시 읽는 코드는 필드를 하나씩 고치지 말고, **새 객체를 다 만든 뒤 `volatile` 참조 하나로 바꿔 끼운다.** 3-1 깃발 실험의 `data` · `ready`가 그대로 `Config` 안의 값 · 참조가 된다.
 
 ```java
+// 설명용 예시 (레포에 없음)
 private volatile Config current = Config.load();
 
 void reload() {                    // 스케줄러 스레드
@@ -393,8 +446,8 @@ Duration timeout() {               // 요청 스레드
 ```
 
 - 요청 하나에서 여러 값을 쓴다면 `Config c = current;`로 한 번만 읽어 지역 변수로 쓴다. 두 번 읽으면 그사이에 바뀌어 옛 값과 새 값이 섞일 수 있다.
-- **공개한 뒤에는 고치지 않는다.** `current.setTimeout(...)`처럼 걸어 둔 객체를 고치면 다리가 없는 쓰기가 된다. `Config`는 `record`나 `final` 필드로 만든다(5절).
-- 바꿔 끼우기만 하면 `volatile`로 충분하다. **옛 값을 보고 새 값을 만든다면**(옛 설정에 항목 하나 더하기) 두 스레드가 동시에 하면 하나가 사라진다(4절). 그때는 `AtomicReference`의 `updateAndGet`을 쓴다([JDK 21 `AtomicReference.updateAndGet` 문서](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/atomic/AtomicReference.html#updateAndGet(java.util.function.UnaryOperator)): 경합하면 함수를 다시 부르니 부작용 없게 둔다).
+- **공개한 뒤에는 고치지 않는다.** `current.setTimeout(...)`처럼 걸어 둔 객체를 고치면 다리가 없는 쓰기가 된다. `Config`는 `record`나 `final` 필드로 만든다([5절 객체 공개](#5-만들어-건-객체가-비어-보일까--객체-공개)).
+- 바꿔 끼우기만 하면 `volatile`로 충분하다. **옛 값을 보고 새 값을 만든다면**(옛 설정에 항목 하나 더하기) 두 스레드가 동시에 하면 하나가 사라진다([4절 덩어리 문제](#4-순서가-아니라-덩어리--와-없으면-만든다)). 그때는 `AtomicReference`의 `updateAndGet`을 쓴다([JDK 21 `AtomicReference.updateAndGet` 문서](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/atomic/AtomicReference.html#updateAndGet(java.util.function.UnaryOperator)): 경합하면 함수를 다시 부르니 부작용 없게 둔다).
 - 직접 짜기 전에 `@RefreshScope`([Spring Cloud Commons 문서](https://docs.spring.io/spring-cloud-commons/reference/spring-cloud-commons/application-context-services.html#refresh-scope))처럼 설정 새로고침을 해 주는 라이브러리가 있는지 먼저 본다.
 
 "준비됐나" 깃발도 같다. 데이터를 다 채우고 **마지막에** `volatile boolean ready = true`. 다른 스레드가 깃발이 켜질 때까지 **기다려야** 한다면, 반복문으로 깃발을 들여다보지 말고 `CountDownLatch`([JDK 21 `CountDownLatch` 문서](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/CountDownLatch.html))나 `CompletableFuture`를 쓴다. 앱 전체가 요청을 받을 준비가 됐는지라면 깃발을 직접 만들지 말고 Spring Boot의 readiness를 쓴다([배포 노트 2-5절](../deploy/concept.md#2-5-올라오는-순서--포트-열림--started--ready)).
@@ -403,9 +456,10 @@ Duration timeout() {               // 요청 스레드
 
 ## 4. 순서가 아니라 덩어리 — `++`와 "없으면 만든다"
 
-`volatile`로 순서와 가시성은 해결했다. 그런데 기초 06의 8-3 표에는 "**원자성은 보장 안 함**"이라는 단서가 있었다. 직접 본다.
+`volatile`로 순서와 가시성은 해결했다. 그런데 기초 06의 8-3 장치 표에는 "**원자성은 보장 안 함**"이라는 단서가 있었다. 직접 본다.
 
 ```java
+// LostUpdate.java · Volatile — 애너테이션은 줄였다
 volatile int x;
 
 @Actor public void a() { x++; }
@@ -415,9 +469,12 @@ volatile int x;
 
 두 스레드가 `++`를 한 번씩 하고, 둘 다 끝난 뒤 `@Arbiter`가 값을 본다. 2가 정답, 1이면 하나를 잃었다(`LostUpdate.java`).
 
+**실험 준비** — `x`는 판마다 0에서 시작한다. 세 변형은 `x`의 선언만 다르다(`Atomic`은 `AtomicInteger`의 `incrementAndGet()`). 결과표는 `2` · `1` 두 줄이고, 볼 것은 `1` 줄의 `FREQ`다.
+
 > **예측.** 일반 `int`(`Plain`), `volatile int`(`Volatile`), `AtomicInteger`(`Atomic`). 1이 나오는 비율은 각각 어떨까? `volatile`은 일반 필드보다 크게 줄어들까?
 
 ```bash
+# LostUpdate.java · Plain · Volatile · Atomic
 ./gradlew -q jmmLab -Ptest=LostUpdate -Pargs='-v'
 ```
 
@@ -449,11 +506,12 @@ volatile int x;
 싱글톤 빈 안의 지연 초기화도 같은 덩어리 문제다. 실무 코드는 이런 모양이다.
 
 ```java
+// 설명용 예시 (레포에 없음) — 실제 코드는 LazyInit.java · Plain.get()
 Config cache;
 
 Config get() {
-    if (cache == null) {           // ① 확인
-        cache = new Config();      // ② 행동
+    if (cache == null) {           // 확인
+        cache = new Config();      // 행동
     }
     return cache;
 }
@@ -466,9 +524,12 @@ Config get() {
 
 `@Arbiter`가 `r1` = 만든 횟수, `r2` = 두 스레드가 **같은 객체**를 받았으면 1을 적는다.
 
+**실험 준비** — `cache`는 판마다 `null`에서 시작하고, actor 둘이 `get()`을 한 번씩 부른다(`PlainFlag`는 `getA()` · `getB()`). 결과 조합은 `1, 1`(한 번 만들고 같이 썼다) · `2, 0` · `2, 1`(두 번 만들었다) 셋이고, 볼 것은 `2, 0`과 `2, 1`을 더한 비율이다. `LazyInit.Synchronized`는 `get()`에 `synchronized`를 붙인 변형이다.
+
 > **예측.** 두 요청이 동시에 처음 `get()`을 부르면, 두 번 만드는 일은 얼마나 자주 있을까? 1% 안팎일까, 그보다 훨씬 많을까?
 
 ```bash
+# LazyInit.java · Plain · PlainFlag · Synchronized
 ./gradlew -q jmmLab -Ptest=LazyInit -Pargs='-v'
 ```
 
@@ -483,7 +544,7 @@ Config get() {
 
 </details>
 
-`LostUpdate`(1.2%)보다 훨씬 잦은 건, ①과 ② 사이에 `new Config()`가 있어 틈이 `++`보다 넓기 때문으로 보인다(따로 재지는 않았다). 설정별 편차도 크다(runbook ⑦).
+`LostUpdate`(1.2%)보다 훨씬 잦은 건, 확인과 행동 사이에 `new Config()`가 있어 틈이 `++`보다 넓기 때문으로 보인다(따로 재지는 않았다). 설정별 편차도 크다(runbook ⑦ 4-1 — 없으면 만든다).
 
 두 번 만들어도 값이 같고 싸면 넘어갈 수 있다. 만들기가 비싸거나(외부 API 토큰 받기, SDK 클라이언트 만들기), **하나여야만** 하는 것(커넥션 풀, 스케줄러)이면 버그다.
 
@@ -501,6 +562,7 @@ Config get() {
 키마다 만드는 캐시가 `HashMap`이면 두 번 만드는 것보다 큰 문제가 있다. 여러 스레드가 동시에 `put`하면 맵 자체가 깨질 수 있다(항목이 사라지는 등, [JDK 21 `HashMap` 문서](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/HashMap.html): 구조를 바꾸는 스레드가 있으면 밖에서 동기화해야 한다). `ConcurrentHashMap`부터 쓴다. `ConcurrentHashMap`이어도 `containsKey` → `put`은 덩어리가 아니다. `computeIfAbsent`는 같은 키에 대해 만드는 함수를 한 번만 부른다([JDK 21 `ConcurrentHashMap.computeIfAbsent` 문서](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/ConcurrentHashMap.html#computeIfAbsent(K,java.util.function.Function)), 아래 문단의 예외 · 기다림도 같은 곳).
 
 ```java
+// 설명용 예시 (레포에 없음)
 private final Map<String, Rule> rules = new ConcurrentHashMap<>();
 
 Rule rule(String key) {
@@ -513,6 +575,7 @@ Rule rule(String key) {
 `static` 싱글톤(스프링 빈이 아닌 정적 유틸)은 홀더 클래스 관용구를 쓴다. JVM은 클래스 초기화를 한 번만, 락을 잡고 한다([JLS 12.4.2](https://docs.oracle.com/javase/specs/jls/se21/html/jls-12.html#jls-12.4.2)). `Holder`는 `get()`이 처음 불릴 때 초기화된다([JLS 12.4.1](https://docs.oracle.com/javase/specs/jls/se21/html/jls-12.html#jls-12.4.1)). 스프링 빈이라면 위의 생성자나 `@Lazy`가 먼저다.
 
 ```java
+// 설명용 예시 (레포에 없음)
 class Configs {
     private static class Holder {
         static final Config INSTANCE = Config.load();
@@ -528,6 +591,7 @@ class Configs {
 마지막은 3-2의 "새 객체를 만들어 바꿔 끼우기"를 **`volatile` 없이** 했을 때다. 객체를 만들어 다른 스레드가 볼 수 있는 필드에 거는 일을 **공개**(publication)라고 부른다(`Publication.java`).
 
 ```java
+// Publication.java · PlainConfig · Plain — 애너테이션은 줄였다
 static final class PlainConfig {
     int timeout;
     PlainConfig() { timeout = 42; }
@@ -543,9 +607,12 @@ PlainConfig config;
 
 `-1`은 아직 안 걸림, `42`는 다 보임, **`0`은 객체는 보이는데 안의 값이 비어 보인** 경우다. `Final`은 `timeout`을 `final int`로 바꾼 판이다.
 
-> **예측.** 생성자 안의 `timeout = 42`와 `config = ...`는 둘 다 쓰기다. 2절 표에서 x86은 쓰기끼리 순서를 안 바꿨다. 이 맥에서 `Plain`의 `0`은 몇 건일까? 자바 메모리 모델은 `0`을 허락할까?
+**실험 준비** — `config`는 판마다 `null`에서 시작한다. `publish`가 객체를 만들어 걸고, `read`가 그 필드를 한 번 읽어 `r1`에 담는다. 볼 것은 `0` 줄이다.
+
+> **예측.** 생성자 안의 `timeout = 42`와 `config = ...`는 둘 다 쓰기다. 2절 TSO 표에서 x86은 쓰기끼리 순서를 안 바꿨다. 이 맥에서 `Plain`의 `0`은 몇 건일까? 자바 메모리 모델은 `0`을 허락할까?
 
 ```bash
+# Publication.java · Plain · Final
 ./gradlew -q jmmLab -Ptest=Publication -Pargs='-v'
 ```
 
@@ -575,12 +642,12 @@ PlainConfig config;
 
 그래서 테스트가 아니라 **규칙**으로 막는다. 기초 06의 [8-3절 장치 표](../basics/06-concurrency.md#8-3-보이게-하는-장치)가 그 규칙이다. 객체 공개에 쓰면 이렇다(컬렉션 줄은 [JDK 21 `java.util.concurrent` 문서 "Memory Consistency Properties"](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/package-summary.html#MemoryVisibility)).
 
-| 안전하게 공개하는 법              | 예                                           |
-| --------------------------------- | -------------------------------------------- |
-| 필드를 모두 `final`로 (불변 객체) | `final int timeout;`, `record`               |
-| 거는 참조를 `volatile`로          | `volatile Config current;` (3-2)             |
-| 같은 락 안에서 걸고, 읽는다       | `synchronized` 메서드                        |
-| 스레드 안전한 컬렉션에 넣는다     | `ConcurrentHashMap.put`, `BlockingQueue.put` |
+| 안전하게 공개하는 법              | 예                                             |
+| --------------------------------- | ---------------------------------------------- |
+| 필드를 모두 `final`로 (불변 객체) | `final int timeout;`, `record`                 |
+| 거는 참조를 `volatile`로          | `volatile Config current;` (3-2 설정 새로고침) |
+| 같은 락 안에서 걸고, 읽는다       | `synchronized` 메서드                          |
+| 스레드 안전한 컬렉션에 넣는다     | `ConcurrentHashMap.put`, `BlockingQueue.put`   |
 
 `final`과 `volatile` 중에서는 이렇게 고른다.
 
@@ -606,16 +673,16 @@ Spring 컨테이너가 시작할 때 주입한 의존성(생성자 주입의 `fi
 
 이 노트를 끝내면 손으로 할 수 있는 것. 명령과 출력은 [runbook.md](runbook.md)에 있다.
 
-- [ ] `-Ptest=StoreBuffer -Pargs='-v'`를 돌려 세 클래스의 `(0, 0)` 줄 `SAMPLES`를 읽고, 0인 것과 아닌 것을 가른 뒤, release · acquire가 왜 못 막는지 한 문장으로 말한다(1 · 2).
-- [ ] `-Ptest=MessagePassing.Plain -Pargs='-v'`를 돌려 `(1, 0)`이 나온 설정의 reader가 무엇인지 찾고, "CPU가 아니라 JIT"라고 보는 근거 셋(TSO, 인터프리터 writer, `loadLoadFence`)을 말한다(3).
-- [ ] `LostUpdate.java`의 `Atomic` 클래스를 가리고 **노트를 닫고** 직접 쓴다. `@JCStressTest` · `@State`, `@Actor` 둘 · `@Arbiter`, `@Outcome` 두 줄(`"2"`는 `Expect.ACCEPTABLE`, `"1"`은 `Expect.FORBIDDEN`, 이름을 줄이지 않는다). `-Ptest=LostUpdate -Pargs='-v'`로 돌려 출력에 그 클래스 이름과 표가 보이는지까지 확인한다(4).
-- [ ] 싱글톤 빈의 `if (cache == null) cache = load();`를 보고, 두 번 만들어지는 순서를 시간 줄로 그리고 고치는 법 둘을 고른다(4).
-- [ ] `Publication.Plain`이 이 맥에서 0건인데도 고쳐야 하는 이유를 말하고, 5절의 고르기 표로 `final`과 `volatile` 중 무엇을 쓸지 코드 모양에 따라 고른다(5).
+- [ ] `-Ptest=StoreBuffer -Pargs='-v'`를 돌려 세 클래스의 `(0, 0)` 줄 `SAMPLES`를 읽고, 0인 것과 아닌 것을 가른 뒤, release · acquire가 왜 못 막는지 한 문장으로 말한다(1절 · 2절 쓰고 나서 읽기).
+- [ ] `-Ptest=MessagePassing.Plain -Pargs='-v'`를 돌려 `(1, 0)`이 나온 설정의 reader가 무엇인지 찾고, "CPU가 아니라 JIT"라고 보는 근거 셋(TSO, 인터프리터 writer, `loadLoadFence`)을 말한다(3절 채우고 깃발).
+- [ ] `LostUpdate.java`의 `Atomic` 클래스를 가리고 **노트를 닫고** 직접 쓴다. `@JCStressTest` · `@State`, `@Actor` 둘 · `@Arbiter`, `@Outcome` 두 줄(`"2"`는 `Expect.ACCEPTABLE`, `"1"`은 `Expect.FORBIDDEN`, 이름을 줄이지 않는다). `-Ptest=LostUpdate -Pargs='-v'`로 돌려 출력에 그 클래스 이름과 표가 보이는지까지 확인한다(4절 `++`).
+- [ ] 싱글톤 빈의 `if (cache == null) cache = load();`를 보고, 두 번 만들어지는 순서를 시간 줄로 그리고 고치는 법 둘을 고른다(4-1 없으면 만든다 · 4-2 고치는 법).
+- [ ] `Publication.Plain`이 이 맥에서 0건인데도 고쳐야 하는 이유를 말하고, 5절의 고르기 표로 `final`과 `volatile` 중 무엇을 쓸지 코드 모양에 따라 고른다(5절 객체 공개).
 
 PR에서 이런 코드를 보면 물어볼 것.
 
 - **싱글톤 빈에 요청마다 다른 값을 담는 필드**
-  → 공유할 필요가 있나? 지역 변수 · 파라미터로 넘기면?(0번)
+  → 공유할 필요가 있나? 지역 변수 · 파라미터로 넘기면?(서문의 0번)
 - **`@Scheduled` · `@Async`에서 쓰고 컨트롤러에서 읽는 일반 필드**
   → 어떤 장치(`volatile` · `final` · 락)로 보이게 하나?
 - **`volatile int count; ... count++`**
@@ -633,7 +700,7 @@ PR에서 이런 코드를 보면 물어볼 것.
 - **설정 새로고침에서 필드를 하나씩 `set`**
   → 새 객체를 다 만들고 `volatile` 참조 하나로 바꿔 끼우면?
 - **"테스트 돌려 봤는데 문제없었다"**
-  → x86에서 안 보이는 재배치가 있다(5절). 장치 표대로 붙였나?
+  → x86에서 안 보이는 재배치가 있다(5절 객체 공개). 장치 표대로 붙였나?
 
 ---
 
@@ -652,7 +719,7 @@ PR에서 이런 코드를 보면 물어볼 것.
 
 | 지금은 건너뛰어도 되는 것                 | 언제 볼까                                                                                                                             |
 | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| Double-checked locking                    | 오래된 코드에서 만났을 때. 새 코드는 4-2의 표대로                                                                                     |
+| Double-checked locking                    | 오래된 코드에서 만났을 때. 새 코드는 4-2 고치는 법 표대로                                                                             |
 | `VarHandle`의 opaque · 모드 전부          | 락 없는 자료 구조를 직접 짤 때                                                                                                        |
 | JLS 17.4의 형식 정의                      | "이 결과가 허락되나"를 규격으로 따질 때                                                                                               |
 | `long` · `double`이 반쪽씩 쓰이는 일      | 규격은 허락한다([JLS 17.7](https://docs.oracle.com/javase/specs/jls/se21/html/jls-17.html#jls-17.7)). 64비트 JVM에서는 보통 안 보인다 |
