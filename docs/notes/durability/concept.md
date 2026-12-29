@@ -23,6 +23,7 @@
 - OrbStack 2.2.3 (Docker 29.4.0, 게스트 커널 7.0.14) · mysql:8.0.46 · postgres:16.14-alpine · redis:7-alpine · python:3-alpine
 - 표의 값은 **3회 반복의 중앙값**(괄호는 최소–최대). 숫자는 이 기계 한 대의 값이니 **절대값보다 비율과 모양**을 보자.
 - 실험 절차와 전체 출력은 [runbook.md](runbook.md)에 있다.
+- 예제는 세 가지 모양이다. 4KiB 쓰기 + "내려라" 한 번을 1,000번 되풀이하는 마이크로벤치(5-3 · 11절), 4KiB 설정 파일 하나를 200번 바꾸는 파일 교체(6-1 · 6-4절), DB에 커밋을 쉬지 않고 보내는 부하(9절 — PostgreSQL `pgbench`, MySQL 한 행 `UPDATE`, Redis `SET`)다. 표 · 파일 모양과 초기값은 각 실험 절의 "실험 준비"에 적었다.
 
 **보는 순서** — 바쁘면 [1절 먼저 찍어 보기](#1-먼저-찍어-보기)(답은 적기만) → [5-3절 맥 실측](#5-3-실측--이-맥에서-세-단계의-비용) → [11절 컨테이너](#11-컨테이너--vm-위의-fsync--flush는-어디서-멈추나) → [12절 할 수 있다 · PR에서 물어볼 것](#12-할-수-있다--pr에서-물어볼-것) → [13절 핵심 정리](#13-핵심-정리-복습용)(1절 답 맞춰 보기). 처음부터 읽으면 위에서 아래로 한 층씩 내려간다. 그림으로 먼저 보고 싶다면 [visual.html](visual.html).
 
@@ -74,7 +75,7 @@
 
 ## 1. 먼저 찍어 보기
 
-읽기 전에 아래 열한 질문에 답을 적는다. 숫자는 "몇 배쯤", "어느 쪽"으로 어림해도 된다. 맞혀야 하는 게 아니라, 틀린 곳이 이 노트에서 가장 오래 남는 곳이다. 답은 괄호 속 절에서 나오고, [13절](#13-핵심-정리-복습용)에서 한 번에 맞춰 본다. `fsync`(쓴 내용을 디스크에 확실히 내리라는 시스템 콜)와 페이지 캐시가 낯설면 위의 [02. 운영체제 7-2절](../basics/02-os.md#7-2-쓰기도-일단-캐시에--그래서-db는-fsync를-한다)부터 본다.
+읽기 전에 아래 열한 질문에 답을 적는다. 숫자는 "몇 배쯤", "어느 쪽"으로 어림해도 된다. 맞혀야 하는 게 아니라, 틀린 곳이 이 노트에서 가장 오래 남는 곳이다. 답은 괄호 속 절에서 나오고, [13절 핵심 정리](#13-핵심-정리-복습용)에서 한 번에 맞춰 본다. `fsync`(쓴 내용을 디스크에 확실히 내리라는 시스템 콜)와 페이지 캐시가 낯설면 위의 [02. 운영체제 7-2절](../basics/02-os.md#7-2-쓰기도-일단-캐시에--그래서-db는-fsync를-한다)부터 본다.
 
 1. 4KiB를 `write()`만 하고 돌아오는 데 얼마쯤 걸릴까 — 수 µs · 수백 µs · 수 ms? 그 직후 프로세스가 `kill -9`로 죽으면 그 4KiB는 결국 디스크에 남을까? (2-2 · 5-3절)
 2. 같은 JDK 21, 같은 맥에서 `FileDescriptor.sync()`와 `FileChannel.force(true)`를 한 번씩 부른다. 둘 다 "디스크에 내려라"라는 이름이다. 비용은 비슷할까, 10배 · 100배 · 그보다 더 차이 날까? (5-2 · 5-3절)
@@ -115,7 +116,7 @@ NAND 셀        여기까지 와야 전원이 끊겨도 남는다
 
 `write()`가 돌아왔다는 건 **커널의 메모리에 복사됐다**는 뜻일 뿐이다. 디스크까지 내려 보내라고 명령하는 것이 `fsync()`이고, 그 명령이 **어디까지** 내려가는지가 이 노트의 주제다.
 
-그림의 낱말은 뒤에서 하나씩 푼다. dirty page는 고쳤지만 아직 디스크에 안 쓴 페이지, writeback은 그걸 디스크로 내보내는 일이다. PREFLUSH · FUA는 4-1절, FTL은 4-2절에서 본다. NVMe는 SSD를 PCIe 버스에 바로 붙이는 규격이고, CoW(copy-on-write)는 고친 블록을 제자리 대신 새 자리에 쓰는 방식이다.
+그림의 낱말은 뒤에서 하나씩 푼다. dirty page는 고쳤지만 아직 디스크에 안 쓴 페이지, writeback은 그걸 디스크로 내보내는 일이다. PREFLUSH · FUA(블록 계층이 요청에 붙이는 flush 표시)는 [4-1절 PREFLUSH와 FUA](#4-1-preflush와-fua), FTL(SSD 안에서 논리 주소를 물리 자리로 바꾸는 층)은 [4-2절 SSD 안에서](#4-2-ssd-안에서--ftl과-flush의-비용)에서 본다. NVMe는 SSD를 PCIe 버스에 바로 붙이는 규격이고, CoW(copy-on-write)는 고친 블록을 제자리 대신 새 자리에 쓰는 방식이다.
 
 ### 2-2. 장애는 하나가 아니다
 
@@ -128,10 +129,10 @@ NAND 셀        여기까지 와야 전원이 끊겨도 남는다
 | W    | 전원 손실 (정직한 디바이스) | + 디바이스 쓰기 캐시 (단, flush된 건 남음) | 정전, 전원 버튼 길게 누르기                  |
 | W\*  | 전원 손실 + flush가 안 닿음 | + flush했다고 믿은 것까지                  | flush를 무시하는 SSD, 중간 층이 flush를 삼킴 |
 
-- P에서는 **`write()`만 해도 안전하다.** 데이터가 이미 커널 메모리에 있고, 커널은 살아 있으니 나중에 디스크에 쓴다. Redis의 `appendfsync no`, InnoDB의 `innodb_flush_log_at_trx_commit=2`(9-3 · 9-4절)가 P에는 안전한 이유다.
+- P에서는 **`write()`만 해도 안전하다.** 데이터가 이미 커널 메모리에 있고, 커널은 살아 있으니 나중에 디스크에 쓴다. Redis의 `appendfsync no`, InnoDB의 `innodb_flush_log_at_trx_commit=2`([9-3절 MySQL 실측](#9-3-실측--mysql) · [9-4절 Redis 실측](#9-4-실측--redis-그리고-세-db의-수렴))가 P에는 안전한 이유다.
 - O부터는 페이지 캐시가 증발하니 `fsync`가 필요하다.
 - W에서는 `fsync`가 디바이스 캐시까지 비워야(flush) 한다.
-- W\*는 소프트웨어가 할 수 있는 걸 다 했는데 **아래 층이 거짓말하는** 경우다. SSD 전원 장애 연구(FAST'13, 끝의 [지금은 건너뛰어도 되는 것](#지금은-건너뛰어도-되는-것) 표)가 이게 드물지 않다는 걸 보여 준다. 11절에서 보겠지만 VM 같은 **중간 층**이 flush를 약하게 바꾸는 것도 W\*에 들어간다.
+- W\*는 소프트웨어가 할 수 있는 걸 다 했는데 **아래 층이 거짓말하는** 경우다. SSD 전원 장애 연구(FAST'13, 끝의 [지금은 건너뛰어도 되는 것](#지금은-건너뛰어도-되는-것) 표)가 이게 드물지 않다는 걸 보여 준다. [11절 컨테이너 · VM 위의 fsync](#11-컨테이너--vm-위의-fsync--flush는-어디서-멈추나)에서 보겠지만 VM 같은 **중간 층**이 flush를 약하게 바꾸는 것도 W\*에 들어간다.
 
 > 이 구분이 왜 중요한가: 같은 설정이 "안전하다 / 위험하다"로 엇갈리는 논쟁은 대부분 서로 다른 장애를 상정해서 생긴다. 노트북은 배터리가 있어서 W가 드물고, 클라우드 VM은 O(호스트가 VM을 죽임)가 W보다 흔하다.
 
@@ -157,9 +158,9 @@ POSIX(유닉스 계열 OS가 따르는 공통 규격)는 `fsync`가 데이터를
 두 가지가 실무에서 자주 틀린다.
 
 1. **`O_DIRECT`는 내구성이 아니다.** 페이지 캐시만 건너뛸 뿐 디바이스의 쓰기 캐시에는 남을 수 있다. 그래서 InnoDB는 `innodb_flush_method=O_DIRECT`여도 여전히 `fsync`를 부른다.
-2. **`fsync`는 디렉터리 엔트리를 보장하지 않는다.** 새로 만든 파일을 `fsync` 해도 "그 이름이 디렉터리에 있다"는 사실은 디렉터리 자체를 `fsync` 해야 보장된다(6절).
+2. **`fsync`는 디렉터리 엔트리를 보장하지 않는다.** 새로 만든 파일을 `fsync` 해도 "그 이름이 디렉터리에 있다"는 사실은 디렉터리 자체를 `fsync` 해야 보장된다([6-1절 rename은 원자적이지만 내구적이지 않다](#6-1-rename은-원자적이지만-내구적이지-않다)).
 
-파일 크기가 안 바뀌면 메타데이터를 덜 내려도 된다. `fdatasync`가 `fsync`보다 쌀 수 있는 이유이고, 더 크게는 덮어쓰기가 append보다 싼 이유다. 그래서 PostgreSQL은 WAL(Write-Ahead Logging. 데이터보다 변경 기록을 먼저 쓰는 로그, 8-1절) 파일을 16MB로 **미리 0으로 채워 두고** 덮어쓴다. append(크기 증가)보다 덮어쓰기가 싸다는 걸 [5-3절](#5-3-실측--이-맥에서-세-단계의-비용)에서 잰다. 결과를 미리 말하면 "조금"이 아니라 **3.5배**다. 다만 이 맥(APFS)에서는 `fsync`와 `fdatasync`의 차이는 없었다.
+파일 크기가 안 바뀌면 메타데이터를 덜 내려도 된다. `fdatasync`가 `fsync`보다 쌀 수 있는 이유이고, 더 크게는 덮어쓰기가 append보다 싼 이유다. 그래서 PostgreSQL은 WAL(Write-Ahead Logging. 데이터보다 변경 기록을 먼저 쓰는 로그, [8-1절 WAL](#8-1-wal--커밋--로그-flush-한-번)) 파일을 16MB로 **미리 0으로 채워 두고** 덮어쓴다. append(크기 증가)보다 덮어쓰기가 싸다는 걸 [5-3절 맥 실측](#5-3-실측--이-맥에서-세-단계의-비용)에서 잰다. 결과를 미리 말하면 "조금"이 아니라 **3.5배**다. 다만 이 맥(APFS)에서는 `fsync`와 `fdatasync`의 차이는 없었다.
 
 ---
 
@@ -186,7 +187,7 @@ flush는 "캐시에 있는 사용자 데이터 + **그걸 찾는 데 필요한 �
 
 ### 4-4. 찢어진 쓰기 (torn write)
 
-디바이스가 원자적으로 쓰는 단위(섹터 512B 또는 4KiB. NVMe는 "전원이 끊겨도 원자적으로 쓰이는 최대 크기"를 AWUPF라는 필드로 광고한다)가 DB 페이지(PostgreSQL 8KiB, InnoDB 16KiB)보다 작으면, 쓰는 도중 전원이 끊길 때 **페이지의 앞 절반은 새 내용, 뒤 절반은 옛 내용**이 될 수 있다. 8절의 full page writes와 doublewrite buffer가 이걸 막는 장치다.
+디바이스가 원자적으로 쓰는 단위(섹터 512B 또는 4KiB. NVMe는 "전원이 끊겨도 원자적으로 쓰이는 최대 크기"를 AWUPF라는 필드로 광고한다)가 DB 페이지(PostgreSQL 8KiB, InnoDB 16KiB)보다 작으면, 쓰는 도중 전원이 끊길 때 **페이지의 앞 절반은 새 내용, 뒤 절반은 옛 내용**이 될 수 있다. [8-2절 찢어진 페이지를 막는 두 방법](#8-2-찢어진-페이지를-막는-두-방법)의 full page writes와 doublewrite buffer가 이걸 막는 장치다. 둘 다 페이지 사본을 따로 써 두었다가, 찢어지면 사본으로 덮는다.
 
 ---
 
@@ -231,11 +232,16 @@ macOS의 `fsync(2)` man page는 이렇게 적는다(요지). `fsync`는 데이�
 
 같은 일을 C와 Java로 각각 시킨다. 4KiB를 쓰고, 방식별로 "내려라"를 한 번 부르기를 1,000번 반복한다. 처음 50번은 워밍업이라 버린다. 덮어쓰기는 미리 써 둔 4KiB 파일의 같은 자리를 계속 덮고(크기 불변), append는 빈 파일 끝에 계속 붙인다(매번 크기 변화).
 
+**실험 준비** — 스크립트가 임시 디렉터리(`mktemp -d`)를 만들어 C 벤치를 컴파일하고, 방식마다 테스트 파일 하나를 만들어 잰 뒤 지운다. 순서는 C 덮어쓰기 3회 → C append 3회 → Java 덮어쓰기 3회 → Java append 3회다. [5-2절 표](#5-2-언어와-db는-무엇을-부르나)대로라면 Java `fd-sync`는 C `fsync`와, `force-false` · `force-true`는 C `fullfsync`와 같은 대역이어야 한다.
+
 ```bash
+# bench/e1_host.sh → fsync_bench.c · main(), FsyncBench.java · main()
 ./docs/notes/durability/bench/e1_host.sh 1000 3
 ```
 
 C 벤치(`bench/fsync_bench.c`)의 덮어쓰기 결과 한 회분이다. 단위는 µs이고, `ops/s`는 초당 횟수다. `odirect`는 macOS에 없어 `n/a`가 나온다.
+
+**출력 읽는 법** — 첫 줄 `#`은 실행 조건(디렉터리 · 모드 · 잰 횟수 N · 버린 워밍업 수 · 쓰기 크기)이다. 그 아래 한 줄이 방식 하나다. `p50us` · `p90us` · `p99us`는 "4KiB 쓰기 1회 + 내려라 1회" 한 묶음의 지연을 줄 세웠을 때 50 · 90 · 99% 자리, `maxus`는 최댓값, `avgus`는 평균이고, `ops/s`는 반복 수 ÷ 전체 시간이다. 방식 이름은 `none` = `write()`만, `fullfsync` · `barrier` = `write()` 뒤 `fcntl(F_FULLFSYNC)` · `fcntl(F_BARRIERFSYNC)`, `odsync` · `osync` = `O_DSYNC` · `O_SYNC`로 연 파일에 `write()`, `odirect` = `O_DIRECT`로 연 파일에 `write()`(리눅스 전용), `nocache` = `fcntl(F_NOCACHE)` 뒤 `write()`(맥 전용, 페이지 캐시 우회)다. 실린 출력은 3회 중 2회차다([runbook 1절 출력 읽는 법](runbook.md#1-출력-읽는-법)).
 
 ```text
 # fsync_bench  dir=<작업 디렉터리>  mode=overwrite  N=1000  warmup=50  4KiB
@@ -251,7 +257,7 @@ odirect    n/a
 nocache          2.2       2.2       2.2       5.6       2.2    457977
 ```
 
-Java(`notes/durability/FsyncBench.java`)는 같은 조건에서 이렇게 나온다.
+Java(`notes/durability/FsyncBench.java`)는 같은 조건에서 이렇게 나온다. 열은 C와 같고(`초당 횟수` = `ops/s`), 방식은 `fd-sync` = `FileDescriptor.sync()`, `force-false` · `force-true` = `FileChannel.force(false)` · `force(true)`, `rwd` · `rws` = `RandomAccessFile`을 `"rwd"` · `"rws"`로 연 파일에 쓰기다.
 
 ```text
 # FsyncBench  Mac OS X  overwrite  N=1000  워밍업 50  4KiB  java 21.0.10
@@ -281,7 +287,7 @@ rws              29.6      35.1     115.7     135.4        29691
 
 읽는 법은 이렇다.
 
-- **Java 두 API의 정체가 숫자로 드러난다.** `FileDescriptor.sync()`(32µs)는 C의 `fsync`(30µs)와, `FileChannel.force()`(20.9ms)는 C의 `F_FULLFSYNC`(20.9ms)와 겹친다. 5-2절에 적은 JDK 소스("sync는 fsync, force는 F_FULLFSYNC")를 실측으로 확인한 셈이다. `force(false)`와 `force(true)`는 구별되지 않는다. macOS 구현이 `metaData` 인자를 보지 않기 때문이다.
+- **Java 두 API의 정체가 숫자로 드러난다.** `FileDescriptor.sync()`(32µs)는 C의 `fsync`(30µs)와, `FileChannel.force()`(20.9ms)는 C의 `F_FULLFSYNC`(20.9ms)와 겹친다. 5-2절 표에 적은 JDK 소스("sync는 fsync, force는 F_FULLFSYNC")를 실측으로 확인한 셈이다. `force(false)`와 `force(true)`는 구별되지 않는다. macOS 구현이 `metaData` 인자를 보지 않기 때문이다.
 - **`F_FULLFSYNC`는 거의 고정 비용이다.** 세 번 모두, 덮어쓰기든 append든 p50이 20.8~20.9ms로 약 0.1ms 폭에 모인다. 쓴 양과 상관없는 "드라이브 캐시 비우기" 한 번의 값으로 보인다. 초당 47회라는 숫자는 2022년 Apple SSD flush 논쟁 무렵 2차 기사에 인용된(원 출처는 확인 못 함) "약 46 IOPS"와 거의 같다. 그 숫자는 M1 계열 기기로 보였는데, T2 Intel 맥도 같은 수준이다.
 - **`O_DSYNC` · `O_SYNC`(= Java `"rwd"` · `"rws"`)는 `fsync`와 비용이 같다.** 지연이 같다는 건 드라이브 flush를 하지 않는다는 강한 정황이다. PostgreSQL은 macOS에서 `wal_sync_method`의 기본값이 `open_datasync`(`O_DSYNC`)인데, 그렇다면 **기본 설정의 PostgreSQL은 맥에서 W(전원 손실)에 안전하지 않다**는 추론이 나온다. 시스템 콜을 직접 관찰한 건 아니고 지연이 같다는 데까지가 근거다.
 - **배리어는 `fsync`의 8배, `F_FULLFSYNC`의 1/87이다.** "순서만" 보장하는 데에도 드라이브와 한 번 주고받는 비용이 든다. 그래도 flush보다 두 자릿수 싸다.
@@ -300,24 +306,26 @@ rws              29.6      35.1     115.7     135.4        29691
 파일을 안전하게 바꾸는 교과서 패턴은 이렇다.
 
 ```c
+// 설명용 예시 (레포에 없음)
+// 실제 코드는 bench/replace_bench.py · main() 안의 via_rename()
 fd = open("config.tmp", O_WRONLY | O_CREAT | O_TRUNC, 0644);
 write(fd, buf, len);
-fsync(fd);                       // ① 새 내용을 디스크에
+fsync(fd);                       // 파일 fsync: 새 내용을 디스크에
 close(fd);
-rename("config.tmp", "config");  // ② 이름을 원자적으로 바꾼다
+rename("config.tmp", "config");  // rename: 이름을 원자적으로 바꾼다
 dfd = open(".", O_RDONLY | O_DIRECTORY);
-fsync(dfd);                      // ③ 바뀐 이름(디렉터리)을 디스크에
+fsync(dfd);                      // 디렉터리 fsync: 바뀐 이름을 디스크에
 close(dfd);
 ```
 
 POSIX가 `rename`에 약속하는 원자성은 **다른 프로세스가 보기에** "옛 파일 아니면 새 파일, 그 중간은 없다"는 것이다(가시성). 크래시 뒤에 무엇이 남는지는 **아무 말도 없다.**
 
-- ①이 없으면: 파일시스템이 이름 변경(메타데이터)을 데이터보다 먼저 디스크에 쓸 수 있다. 크래시 뒤 `config`가 **0바이트**가 된다.
-- ③이 없으면: rename 자체가 디스크에 안 닿았을 수 있다. 크래시 뒤 **옛 파일로 돌아간다.** 원자성은 지켰지만 내구성이 없다.
+- 파일 `fsync`가 없으면: 파일시스템이 이름 변경(메타데이터)을 데이터보다 먼저 디스크에 쓸 수 있다. 크래시 뒤 `config`가 **0바이트**가 된다.
+- 디렉터리 `fsync`가 없으면: rename 자체가 디스크에 안 닿았을 수 있다. 크래시 뒤 **옛 파일로 돌아간다.** 원자성은 지켰지만 내구성이 없다.
 
 ### 6-2. 2009년 ext4 사건
 
-①을 빼먹는 앱이 아주 많았다. ext3(ext4 이전의 리눅스 기본 파일시스템)의 기본 모드(`data=ordered`)가 우연히 "데이터를 메타데이터보다 먼저" 써 줘서 문제가 안 보였을 뿐이다. ext4는 **지연 할당**(데이터 블록 위치를 최대 수십 초 뒤에 정함)을 도입했고, 그 결과 Ubuntu 사용자들이 크래시 뒤 설정 파일들이 0바이트가 되는 일을 겪었다(LWN, 2009-03). ext4 관리자 Ted Ts'o는 "앱이 `fsync`를 불러야 한다"고 답하면서도, 결국 rename으로 덮어쓰는 패턴을 감지해 데이터를 먼저 쓰는 휴리스틱(`auto_da_alloc`)을 커널에 넣었다.
+6-1절의 파일 `fsync`(rename 전에 새 내용을 디스크에)를 빼먹는 앱이 아주 많았다. ext3(ext4 이전의 리눅스 기본 파일시스템)의 기본 모드(`data=ordered`)가 우연히 "데이터를 메타데이터보다 먼저" 써 줘서 문제가 안 보였을 뿐이다. ext4는 **지연 할당**(데이터 블록 위치를 최대 수십 초 뒤에 정함)을 도입했고, 그 결과 Ubuntu 사용자들이 크래시 뒤 설정 파일들이 0바이트가 되는 일을 겪었다(LWN, 2009-03). ext4 관리자 Ted Ts'o는 "앱이 `fsync`를 불러야 한다"고 답하면서도, 결국 rename으로 덮어쓰는 패턴을 감지해 데이터를 먼저 쓰는 휴리스틱(`auto_da_alloc`)을 커널에 넣었다.
 
 이 사건은 반복되는 패턴을 보여 준다. **규격이 보장하지 않는 동작에 앱이 기대고 → 파일시스템이 바뀌어 깨지고 → 파일시스템이 앱을 위해 휴리스틱을 넣는다.**
 
@@ -331,7 +339,11 @@ POSIX가 `rename`에 약속하는 원자성은 **다른 프로세스가 보기�
 
 ### 6-4. 실측 — 올바름의 가격
 
-크래시를 실제로 일으키지는 못한다. 대신 각 패턴이 **얼마나 비싼지**, 그리고 컨테이너의 블록 디바이스 카운터로 **디바이스 FLUSH가 몇 번 나갔는지**를 잰다. 4KiB 파일을 200번 교체한다(`bench/replace_bench.py`). 컨테이너 볼륨은 OrbStack VM 안의 리눅스 파일시스템 btrfs 위에 있다(11절).
+크래시를 실제로 일으키지는 못한다. 대신 각 패턴이 **얼마나 비싼지**, 그리고 컨테이너의 블록 디바이스 카운터로 **디바이스 FLUSH가 몇 번 나갔는지**를 잰다. 4KiB 파일을 200번 교체한다(`bench/replace_bench.py`). 컨테이너 볼륨은 OrbStack VM 안의 리눅스 파일시스템 btrfs 위에 있다(그 경로는 [11절 컨테이너 · VM 위의 fsync](#11-컨테이너--vm-위의-fsync--flush는-어디서-멈추나)).
+
+**실험 준비** — 돌리는 명령은 `./docs/notes/durability/bench/e7_replace.sh 200 3`이다. 6-1절 코드의 `config`에 해당하는 파일은 `config.dat`(4KiB를 `0`으로 채우고 `fsync` 해 둔 것), 임시 파일은 `config.dat.tmp`다. 패턴마다 이 파일을 200번 바꾸고(처음 20번은 워밍업으로 버린다), 한 회에 맥 `fsync` → 맥 `F_FULLFSYNC` → 컨테이너 named volume(`/vol`) → bind mount(`/bind`) 순으로 돈다. 이것을 3회 반복한다. 6-1절대로라면 (iii)에서 `fsync`가 하나, (iv)에서 하나 더 늘 때마다 지연과 FLUSH가 늘어야 한다.
+
+**출력 읽는 법** — 열은 5-3절 출력과 같다(µs, `ops/s`). 컨테이너에서는 `flush/op` · `wr/op` 두 열이 붙는다. 교체 1회당 게스트 디스크(`vdb`)가 처리한 FLUSH 요청 수와 쓰기 요청 수로, `/sys/block/vdb/stat` 카운터의 전후 차이를 횟수로 나눈 값이다(자세히는 [11절의 측정 방법](#11-컨테이너--vm-위의-fsync--flush는-어디서-멈추나)).
 
 | 패턴                                       | 맥 `fsync` | 맥 `F_FULLFSYNC` | 컨테이너 볼륨(btrfs) | 볼륨 FLUSH/회 | 볼륨 쓰기 요청/회 |
 | ------------------------------------------ | ---------- | ---------------- | -------------------- | ------------- | ----------------- |
@@ -353,7 +365,7 @@ iv +dir fsync        2971.1   3459.6   8675.9  32323.2     310     4.02   7.08
 
 세 가지가 보인다.
 
-- **올바름의 가격은 환경에 따라 3배에서 350배다.** 맥의 `fsync`로 재면 (i) → (iv)가 150 → 421µs, 2.8배라 별것 아니어 보인다. 하지만 드라이브 캐시까지 보장하는 `F_FULLFSYNC`로 하면 (iii) 22ms, (iv) 43ms다. **디렉터리 `F_FULLFSYNC`가 21ms를 통째로 한 번 더** 더한다. 설정 파일 하나 저장에 43ms면 사람은 못 느끼지만, 초당 수백 번 상태를 저장하는 프로그램에는 치명적이다. 그래서 많은 프로그램이 (ii)에서 멈추고, 6-2절 같은 일이 생긴다.
+- **올바름의 가격은 환경에 따라 3배에서 350배다.** 맥의 `fsync`로 재면 (i) → (iv)가 150 → 421µs, 2.8배라 별것 아니어 보인다. 하지만 드라이브 캐시까지 보장하는 `F_FULLFSYNC`로 하면 (iii) 22ms, (iv) 43ms다. **디렉터리 `F_FULLFSYNC`가 21ms를 통째로 한 번 더** 더한다. 설정 파일 하나 저장에 43ms면 사람은 못 느끼지만, 초당 수백 번 상태를 저장하는 프로그램에는 치명적이다. 그래서 많은 프로그램이 (ii)에서 멈추고, 6-2절 2009년 ext4 사건 같은 일이 생긴다.
 - **btrfs에서 디렉터리 fsync는 공짜가 아니다.** FLUSH가 정확히 2회 더 나가고(2.00 → 4.01) 지연도 정확히 2배가 된다(1.4 → 2.9ms). "같은 로그 커밋에 묻어가서 추가 비용이 적을 것"이라던 사전 예상과 반대였다.
 - **(i) · (ii)에서 `fsync`를 안 불렀는데도 쓰기 요청이 정확히 1회씩 디바이스로 나갔다.** FLUSH는 0이니 내구성 보장은 아니다. 그래도 "truncate하고 다시 쓰기"나 "기존 파일 위로 rename"을 파일시스템이 알아채고 데이터 writeback을 바로 시작한 것으로 보인다. 6-2절의 ext4 `auto_da_alloc`과 같은 발상의 btrfs판 휴리스틱으로 보인다. 관찰은 확실하지만, btrfs 소스에서 원인을 확인하지는 않았다. **2009년 ext4에서 시작된 "앱을 위한 땜질"이라는 발상이 다른 파일시스템에서 카운터 한 줄로 보이는 셈이다.**
 
@@ -390,7 +402,7 @@ PostgreSQL의 결론은 극단적이지만 옳다. **fsync가 실패하면 PANIC
 
 ### 8-2. 찢어진 페이지를 막는 두 방법
 
-로그는 보통 "페이지 X의 오프셋 Y를 이렇게 바꿔라" 같은 **변경분**이다. 그런데 4-4절처럼 페이지가 찢어지면 그 위에 변경분을 적용할 수 없다. 원본이 깨졌기 때문이다.
+로그는 보통 "페이지 X의 오프셋 Y를 이렇게 바꿔라" 같은 **변경분**이다. 그런데 4-4절 찢어진 쓰기처럼 페이지가 찢어지면 그 위에 변경분을 적용할 수 없다. 원본이 깨졌기 때문이다.
 
 - **PostgreSQL `full_page_writes`**: 체크포인트 뒤 어떤 페이지를 처음 고칠 때 **페이지 전체**를 WAL에 쓴다. 찢어지면 WAL의 사본으로 덮는다. 끄면 문서 표현으로 "복구 불가능하거나 조용한 손상"이 생길 수 있다.
 - **InnoDB doublewrite buffer**: 페이지를 제자리에 쓰기 **전에** doublewrite 영역에 먼저 쓰고 flush 한다. 제자리 쓰기 중 찢어지면 doublewrite 사본으로 교체한다.
@@ -423,6 +435,8 @@ fsync 한 번에 평균 `k`개의 커밋이 묻어가면 **TPS ≈ k / L**. 동�
 
 PostgreSQL 16을 컨테이너 볼륨 위에 띄우고 `pgbench -N`을 돌렸다. `-N`은 `UPDATE` 1개 · `SELECT` 1개 · `INSERT` 1개를 한 트랜잭션으로 커밋하는 가벼운 부하이고, 시간은 20초, scale은 10이다. `wal_sync_method`는 리눅스 기본값인 `fdatasync`다. 이 볼륨에서 `pg_test_fsync`가 잰 `fdatasync`는 1,176µs(초당 850회)다.
 
+**실험 준비** — 돌리는 명령은 `./docs/notes/durability/bench/e5_pgbench.sh matrix 20 3`이고, 아래 `commit_delay` 표는 `delay 20 3 0 600 2000`이다. 처음 한 번 `pgbench -i -s 10`이 pgbench 기본 표를 만든다(`pgbench_accounts` 100만 행 등, 약 150MB). `-N`의 한 트랜잭션은 `pgbench_accounts` 한 행을 고치고 읽은 뒤 `pgbench_history`에 한 행을 넣는다. 런마다 설정을 `ALTER SYSTEM` + `pg_reload_conf()`로 바꾸고(재시작 없음), `CHECKPOINT` 뒤 `pg_stat_wal`을 리셋하고 시작한다. 순서는 `synchronous_commit` on → off, 각각 클라이언트 1 → 4 → 16이고, 이것을 3회 반복한다. [9-1절 그룹 커밋](#9-1-왜-스레드를-늘리면-1l을-넘나)대로라면 클라이언트가 늘수록 k가 1보다 커져야 한다.
+
 핵심 지표는 **k = 커밋 수 ÷ WAL fsync 수**, 즉 fsync 한 번에 묻어간 커밋 수다. 둘 다 PostgreSQL 통계(`pg_stat_database.xact_commit`, `pg_stat_wal.wal_sync`)에서 읽는다.
 
 | `synchronous_commit` | 클라이언트 | TPS                    | 평균 지연 | **k**    |
@@ -434,7 +448,7 @@ PostgreSQL 16을 컨테이너 볼륨 위에 띄우고 `pgbench -N`을 돌렸다.
 | off                  | 4          | 5,612 (5,432–5,816)    | 0.71ms    | 549      |
 | off                  | 16         | 12,008 (11,010–12,156) | 1.33ms    | 1,054    |
 
-한 회분 출력의 끝부분이다(on, 클라이언트 4). `---` 줄은 실험 스크립트가 통계를 읽어 붙인 것이고, 긴 줄은 `↩`에서 나눠 적었다.
+한 회분 출력의 끝부분이다(on, 클라이언트 4). 앞 두 줄은 pgbench가 찍는 트랜잭션 1회의 평균 지연과 초당 트랜잭션 수다. `---` 줄은 실험 스크립트가 통계를 읽어 붙인 것이고, 긴 줄은 `↩`에서 나눠 적었다. `커밋/wal_sync`가 k이고, `vdb flush`는 같은 시간 동안 게스트 디스크가 처리한 FLUSH 수다.
 
 ```text
 latency average = 3.253 ms
@@ -445,11 +459,11 @@ tps = 1229.523240 (without initial connection time)
     vdb flush=24626  커밋/flush=1.00  flush 평균 0.65 ms
 ```
 
-- **클라이언트 1개면 k = 1.00, 그룹 커밋은 없다.** 539 TPS = 1 / 1.86ms. 그중 약 1.2ms가 `fdatasync`이고 나머지 약 0.7ms가 SQL 실행과 왕복이다. 8-1절의 "TPS ≤ 1/L"이 그대로 보인다.
+- **클라이언트 1개면 k = 1.00, 그룹 커밋은 없다.** 539 TPS = 1 / 1.86ms. 그중 약 1.2ms가 `fdatasync`이고 나머지 약 0.7ms가 SQL 실행과 왕복이다. 8-1절 WAL의 "TPS ≤ 1/L"이 그대로 보인다.
 - **클라이언트 4개에서 k가 정확히 2.00이다**(세 번 모두). 간단한 모형으로 설명된다. fsync(1.2ms)가 SQL 실행(0.7ms)보다 길면, 한 그룹이 fsync를 기다리는 동안 다른 그룹이 SQL을 끝내고 다음 fsync를 기다린다. 결국 **두 그룹이 번갈아** fsync를 하게 되고, 그룹 크기는 4 / 2 = 2가 된다. 16개에서는 7.3으로, 같은 모형의 8보다 조금 작다.
-- **TPS는 k와 거의 같은 비율로 는다.** 클라이언트 1개 대비 4개는 2.4배, 16개는 7.1배다. 9-1절의 TPS ≈ k / L이다.
-- **`off`는 fsync를 커밋 경로에서 뺀다.** WAL fsync가 20초에 150~220번, 즉 초당 7~11번으로 줄어든다. 백그라운드의 WAL writer가 주기적으로(기본 200ms) 하는 몫이다. 클라이언트 1개에서 4.5배 빨라지지만, 16개에서는 그룹 커밋이 이미 이득을 챙겨서 격차가 3.1배로 줄어든다. 무엇을 잃는지는 10절에서 본다.
-- 디바이스 FLUSH는 WAL fsync의 정확히 2배였다(커밋/flush = k의 절반). 컨테이너 볼륨의 fsync 한 번이 FLUSH 2회라는 11절의 관찰과 맞는다.
+- **TPS는 k와 거의 같은 비율로 는다.** 클라이언트 1개 대비 4개는 2.4배, 16개는 7.1배다. 9-1절 그룹 커밋 모형의 TPS ≈ k / L이다.
+- **`off`는 fsync를 커밋 경로에서 뺀다.** WAL fsync가 20초에 150~220번, 즉 초당 7~11번으로 줄어든다. 백그라운드의 WAL writer가 주기적으로(기본 200ms) 하는 몫이다. 클라이언트 1개에서 4.5배 빨라지지만, 16개에서는 그룹 커밋이 이미 이득을 챙겨서 격차가 3.1배로 줄어든다. 무엇을 잃는지는 [10절 손실을 허용하는 설정](#10-손실을-허용하는-설정--정확히-무엇을-잃나)에서 본다. 결론만 먼저 말하면 최근 커밋을 최대 600ms어치(`wal_writer_delay` × 3) 잃을 수 있지만 DB는 일관되게 복구된다.
+- 디바이스 FLUSH는 WAL fsync의 정확히 2배였다(커밋/flush = k의 절반). 컨테이너 볼륨의 fsync 한 번이 FLUSH 2회라는 [11절](#11-컨테이너--vm-위의-fsync--flush는-어디서-멈추나)의 관찰과 맞는다.
 
 **`commit_delay` — 일부러 기다리면 더 많이 묶일까?** 리더가 fsync 직전에 지정한 시간만큼 기다리게 하는 설정이다. 문서가 권하는 시작값인 `pg_test_fsync`의 절반(약 600µs)과, 더 큰 2,000µs를 시험했다.
 
@@ -471,6 +485,8 @@ MySQL 8.0에는 커밋 경로에 로그가 **두 개** 있다. InnoDB의 redo �
 
 부하는 클라이언트마다 자기 행 하나를 계속 `UPDATE`하는 것이다(autocommit, 행 경합 없음). fsync 횟수는 InnoDB 상태 변수와 `performance_schema`의 파일 I/O 통계로 셌다.
 
+**실험 준비** — 표는 `t(id INT PRIMARY KEY, v BIGINT NOT NULL)` 하나이고, 1 ~ 16번 행을 `v = 0`으로 넣어 둔다. 클라이언트 i는 `UPDATE t SET v=v+1 WHERE id=i;`를 15초 동안 쉬지 않고 보낸다. autocommit이라 `UPDATE` 1개가 커밋 1회다. binlog를 켠 컨테이너(`dur-mysql`, 8.0 기본)에서 tc {1, 2, 0} × sb {1, 0} × 클라이언트 {1, 4, 16}을, binlog를 끈 컨테이너(`dur-mysql-nobin`, `--skip-log-bin`)에서 tc {1, 2, 0} × 클라이언트 {1, 4, 16}을 돈다. 두 값은 `SET GLOBAL`로 바꾼다. 명령은 `./docs/notes/durability/bench/e6_mysql_commit.sh binlog 15 3`과 `nobin 15 3`이다. 위의 2단계 커밋 설명대로라면 기본값에서는 커밋당 redo fsync와 binlog sync가 하나씩 나와야 한다.
+
 | 설정                        | TPS (클라이언트 1) | **커밋 1회** | 커밋당 redo fsync | 커밋당 binlog sync |
 | --------------------------- | ------------------ | ------------ | ----------------- | ------------------ |
 | tc=1, sb=1 (**8.0 기본값**) | 281 (274–286)      | **3.55ms**   | 1.26              | 1.00               |
@@ -483,7 +499,7 @@ MySQL 8.0에는 커밋 경로에 로그가 **두 개** 있다. InnoDB의 redo �
 | tc=2, binlog 끔             | 7,831              | **0.13ms**   | 0                 | –                  |
 | tc=0, binlog 끔             | 10,551             | 0.10ms       | 0                 | –                  |
 
-한 회분 출력이다(기본값, 클라이언트 1). 둘째 줄은 `log_bin` · `tc` · `sb` · `innodb_flush_method` · 버전을 다시 읽은 것이고, 긴 줄은 `↩`에서 나눴다. 마지막 줄의 `전체 fsync`는 InnoDB 전체의 fsync 수(`Innodb_data_fsyncs`)로, binlog sync는 들어 있지 않다.
+한 회분 출력이다(기본값, 클라이언트 1). 둘째 줄은 `log_bin` · `tc` · `sb` · `innodb_flush_method` · 버전을 다시 읽은 것이고, 긴 줄은 `↩`에서 나눴다. 셋째 줄의 `커밋 1회 평균`은 클라이언트 하나가 본 커밋 1회 시간(15초 ÷ 클라이언트당 커밋 수)이다. 넷째 줄은 상태 변수의 전후 차이이고, `(pfs)`는 `performance_schema`에서 센 값이다. 마지막 줄은 그것을 커밋 수로 나눈 것이다. 마지막 줄의 `전체 fsync`는 InnoDB 전체의 fsync 수(`Innodb_data_fsyncs`)로, binlog sync는 들어 있지 않다.
 
 ```text
 --- 설정: innodb_flush_log_at_trx_commit=1 sync_binlog=1 clients=1 시간=15s
@@ -518,6 +534,8 @@ Innodb_os_log_fsyncs=5417  Innodb_data_fsyncs=6307  Innodb_log_writes=8622 ↩
 
 Redis AOF(append-only file)의 `appendfsync`도 같은 축 위에 있다. `always`는 명령마다, `everysec`는 1초마다, `no`는 OS에 맡긴다. `redis-benchmark`로 64바이트 `SET`을 2만 번 보냈다.
 
+**실험 준비** — `dur-redis`(AOF 켬, RDB 스냅숏 끔)에 `redis-benchmark -t set -n 20000 -r 100000 -d 64`를 보낸다. 키는 `key:000000000000` 꼴로, 10만 개 범위에서 무작위로 고른다. `appendfsync`를 `CONFIG SET`으로 always → everysec → no로 바꾸며 클라이언트 1 · 16에서 돌고, 이것을 3회 반복한다(`./docs/notes/durability/bench/e8_redis_aof.sh 20000 3`). FLUSH/SET은 전후 `/sys/block/vdb/stat`의 FLUSH 수 차이를 2만으로 나눈 값이다. `always` · 클라이언트 1이면 SET마다 fsync가 한 번이니, 컨테이너 볼륨의 "fsync 1회 = FLUSH 2회"([11절](#11-컨테이너--vm-위의-fsync--flush는-어디서-멈추나))대로 2가 나와야 한다.
+
 | `appendfsync` | 클라이언트 1           | 클라이언트 16 | 클라이언트 1일 때 FLUSH/SET |
 | ------------- | ---------------------- | ------------- | --------------------------- |
 | always        | **558/s** (p50 1.65ms) | 4,646/s       | **2.00**                    |
@@ -531,7 +549,7 @@ Redis AOF(append-only file)의 `appendfsync`도 같은 축 위에 있다. `alway
 
 ## 10. 손실을 허용하는 설정 — 정확히 무엇을 잃나
 
-9절에서 본 것처럼 fsync를 커밋 경로에서 빼면 수 배에서 수십 배 빨라진다. 그 대가로 **무엇을** 잃는지를 장애별로 정리한다. 열은 2-2절의 장애 기호다. 근거는 각 제품의 공식 문서이고, 문서가 직접 말하지 않아 추론한 칸은 `(추론)`으로 표시했다.
+9절 그룹 커밋 실측에서 본 것처럼 fsync를 커밋 경로에서 빼면 수 배에서 수십 배 빨라진다. 그 대가로 **무엇을** 잃는지를 장애별로 정리한다. 열은 [2-2절 장애는 하나가 아니다](#2-2-장애는-하나가-아니다)의 장애 기호다. 근거는 각 제품의 공식 문서이고, 문서가 직접 말하지 않아 추론한 칸은 `(추론)`으로 표시했다.
 
 | 설정                                               | P (프로세스)                           | O (OS)                                  | W (전원)  | W\* (flush가 안 닿음)       |
 | -------------------------------------------------- | -------------------------------------- | --------------------------------------- | --------- | --------------------------- |
@@ -552,7 +570,7 @@ Redis AOF(append-only file)의 `appendfsync`도 같은 축 위에 있다. `alway
 
 - **P 열은 거의 "없음"이다.** 프로세스가 죽어도 `write()`까지 한 데이터는 커널의 페이지 캐시에 있다. 커널이 살아 있으니 결국 디스크에 쓴다. 예외는 MySQL tc=0과 PostgreSQL `synchronous_commit=off`다. 커밋 기록이 아직 OS에 write조차 되지 않고 DB 프로세스의 메모리(로그 버퍼, WAL 버퍼)에 남아 있을 수 있기 때문이다. 그래서 **DB 프로세스(mysqld)만 죽는 경우가 걱정이라면 tc=2도 충분하다.** fsync는 OS 크래시와 정전을 위한 것이다.
 - **"잃는다"와 "깨진다"는 다르다.** `synchronous_commit=off`나 tc=2는 최근 커밋 몇 개를 잃지만 DB는 일관된 상태로 복구된다. `fsync=off`, `full_page_writes=off`, doublewrite 끔은 **DB 자체가 깨질 수 있다.** 앞의 것은 업무 판단으로 고를 수 있지만 뒤의 것은 거의 언제나 잘못이다. PostgreSQL 문서도 `synchronous_commit=off`를 `fsync=off`의 안전한 대안으로 소개한다.
-- **W\* 열은 설정으로 막을 수 없다.** 아래 층이 flush를 무시하거나 약하게 바꾸면, 소프트웨어가 할 수 있는 건 없다. 5-3절의 맥(기본 `fsync`만 쓰는 MySQL과 PostgreSQL 기본값)과 11절의 컨테이너가 이 열에 들어갈 수 있는 환경이다.
+- **W\* 열은 설정으로 막을 수 없다.** 아래 층이 flush를 무시하거나 약하게 바꾸면, 소프트웨어가 할 수 있는 건 없다. 5-3절 맥 실측의 맥(기본 `fsync`만 쓰는 MySQL과 PostgreSQL 기본값)과 [11절](#11-컨테이너--vm-위의-fsync--flush는-어디서-멈추나)의 컨테이너(게스트의 FLUSH가 맥 SSD 캐시까지 안 닿을 수 있다)가 이 열에 들어갈 수 있는 환경이다.
 
 > 노트북은 배터리가 있어 W가 드물고, 클라우드 VM은 호스트가 VM을 죽이는 O가 W보다 흔하다. 클라우드의 블록 스토리지는 보통 여러 대에 복제한 뒤 쓰기 완료를 알리므로, VM 입장의 "W"는 사실상 스토리지 서비스의 내구성 약속으로 바뀐다. **어떤 장애를 막고 싶은지 먼저 정하고**, 그다음에 설정을 고르자.
 
@@ -560,7 +578,7 @@ Redis AOF(append-only file)의 `appendfsync`도 같은 축 위에 있다. `alway
 
 ## 11. 컨테이너 · VM 위의 fsync — flush는 어디서 멈추나
 
-9절의 DB들은 모두 OrbStack 컨테이너 안에서 돌았다. 맥의 Docker는 사실 **리눅스 VM 안**에서 돈다. 그러니 컨테이너의 `fsync`는 층을 몇 개 더 지난다. 경로는 데이터를 어디에 두느냐에 따라 셋으로 갈린다.
+9절 그룹 커밋 실측의 DB들은 모두 OrbStack 컨테이너 안에서 돌았다. 맥의 Docker는 사실 **리눅스 VM 안**에서 돈다. 그러니 컨테이너의 `fsync`는 층을 몇 개 더 지난다. 경로는 데이터를 어디에 두느냐에 따라 셋으로 갈린다.
 
 ```text
 컨테이너 프로세스 fsync()
@@ -579,11 +597,14 @@ virtio-blk는 VM이 보는 가상 디스크, virtiofs는 맥 폴더를 VM 안에
 
 **측정 방법.** 같은 마이크로벤치(`bench/fsync_bench.py`)를 세 경로에서 돌리면서, 방식마다 전후로 게스트의 `/sys/block/vdb/stat`을 읽는다. 이 파일의 16번째 필드는 완료된 FLUSH 요청 수, 17번째는 FLUSH에 쓴 총 ms, 5번째는 완료된 쓰기 요청 수다. 차이를 횟수로 나누면 "fsync 한 번에 FLUSH 몇 번, 그 FLUSH 한 번에 몇 ms"가 나온다.
 
+**실험 준비** — 벤치는 일회용 `python:3-alpine` 컨테이너(`bench`)에서 돈다. 세 경로는 named volume `/vol`, 맥 폴더(기본 `/tmp/durability-bind`)를 붙인 bind mount `/bind`, 256MB tmpfs `/tmpfs`다. 경로마다 덮어쓰기 3회 → append 3회 순서이고, 방식마다 4KiB 파일 하나를 1,000번(워밍업 50번 버림) 쓴다. 카운터가 VM 전체 합계라서 다른 컨테이너가 쉬고 있어야 한다. 3-2절 표대로라면 `O_DIRECT`만 쓴 줄은 FLUSH가 0이고, `fsync` 계열은 0보다 커야 한다.
+
 ```bash
+# bench/e2_container_paths.sh → bench/fsync_bench.py · main()
 ./docs/notes/durability/bench/e2_container_paths.sh 1000 3
 ```
 
-named volume에서 덮어쓰기 한 회분이다. 지면 때문에 p90 · avg 열은 뺐고, 첫 줄은 `↩`에서 나눴다. `flush/op`는 쓰기 1회당 FLUSH 수, `wr/op`는 쓰기 요청 수, `ms/fl`은 FLUSH 1회의 시간이다.
+named volume에서 덮어쓰기 한 회분이다. 지면 때문에 p90 · avg 열은 뺐고, 첫 줄은 `↩`에서 나눴다. `flush/op`는 쓰기 1회당 FLUSH 수, `wr/op`는 쓰기 요청 수, `ms/fl`은 FLUSH 1회의 시간이다. 방식 이름은 5-3절 C 출력과 같고, `odirect_fsync`는 `O_DIRECT`로 쓴 뒤 `fsync`다.
 
 ```text
 # fsync_bench.py  dir=/vol/fb  mount=/dev/vdb1 (btrfs)  mode=overwrite ↩
@@ -612,7 +633,7 @@ odirect_fsync  1087.8  2495.0  25621.2     832     2.00   4.00  0.49
 
 읽어 보자.
 
-- **btrfs의 fsync 한 번 = FLUSH 정확히 2번 + 쓰기 요청 4번.** 세 번 반복, 여섯 방식 모두 2.00이었다. btrfs가 fsync 때 log tree(fsync 전용의 작은 저널)를 쓰고 FLUSH, 그다음 슈퍼블록을 쓰는데, 디스크가 FUA를 지원하지 않아 "쓰기 + FLUSH"로 흉내 낸다(4-1절)고 보면 FLUSH 두 번이 설명된다. `fsync` · `fdatasync` · `O_DSYNC` · `O_SYNC`가 모두 같았다.
+- **btrfs의 fsync 한 번 = FLUSH 정확히 2번 + 쓰기 요청 4번.** 세 번 반복, 여섯 방식 모두 2.00이었다. btrfs가 fsync 때 log tree(fsync 전용의 작은 저널)를 쓰고 FLUSH, 그다음 슈퍼블록을 쓰는데, 디스크가 FUA를 지원하지 않아 "쓰기 + FLUSH"로 흉내 낸다(4-1절 PREFLUSH와 FUA)고 보면 FLUSH 두 번이 설명된다. `fsync` · `fdatasync` · `O_DSYNC` · `O_SYNC`가 모두 같았다.
 - **`O_DIRECT`만으로는 FLUSH가 0번이다.** 쓰기 요청은 1번 나갔으니 페이지 캐시는 건너뛰었다. 하지만 디바이스 캐시를 비우라는 명령은 없었다. 3-2절의 "`O_DIRECT`는 내구성이 아니다"가 카운터로 보인다.
 - **그리고 반전.** 게스트가 본 FLUSH 한 번은 **0.5ms**다. 5-3절에서 잰 맥의 `F_FULLFSYNC`(20.9ms)보다 **40배 빠르고**, `F_BARRIERFSYNC`(0.24~0.49ms)와 같은 대역이다. bind mount의 fsync 312µs / append 503µs도 맥의 `fsync`(30 / 104µs)보다 한참 느리고 `F_FULLFSYNC`보다 한참 빨라, 배리어 계열로 보인다(확신도 하~중).
 
@@ -625,7 +646,7 @@ dtrace: failed to initialize dtrace: DTrace requires additional privileges
 
 대신 OrbStack Helper 바이너리를 **정적으로** 봤다. 역어셈블에서 `fcntl` 호출 132곳 가운데 두 번째 인자로 85(`F_BARRIERFSYNC`)를 넣는 곳이 11곳, 51(`F_FULLFSYNC`)을 넣는 곳이 2곳이었다. `vmgr.barrierFsyncPath`라는 이름의 Go 심볼도 있다. `F_FULLFSYNC` 2곳은 Go 표준 라이브러리의 `File.Sync()` 경로(5-2절 표)일 가능성이 있다. 한편 바이너리에는 Apple Virtualization.framework의 디스크 연결 생성자(`initWithURL:readOnly:cachingMode:synchronizationMode:error:`) 이름도 들어 있다. 즉 디스크 FLUSH를 OrbStack 코드가 아니라 **Apple 프레임워크가 처리하고, OrbStack은 동기화 모드만 고르는** 구조일 수도 있다(아래 "VM 일반으로 넓히면" 참고).
 
-지연이 배리어와 같은 대역이라는 측정, 그리고 배리어 호출이 여럿이라는 정적 근거를 합치면 이렇게 추정할 수 있다. **"OrbStack 환경에서 게스트의 FLUSH는 맥의 `F_FULLFSYNC`가 아니라 배리어(`F_BARRIERFSYNC`) 수준으로 처리된다." 확신도는 중간**이다. 그 일을 OrbStack 코드가 하는지 Apple 프레임워크가 하는지, 어느 호출이 하는지는 정적으로 확정하지 못했다. 다만 **어느 쪽이든 측정된 지연(0.5ms)은 드라이브 캐시 flush(20.9ms)가 아니다.** 이 부분은 확신도가 높다. OrbStack 블로그는 "데이터가 SSD로 보내질 때까지 기다린다"고 쓰는데, 이 추정과 모순되지는 않는다. **드라이브로 보내는 것과 매체에 쓰는 것은 다르기 때문이다**(5-1절).
+지연이 배리어와 같은 대역이라는 측정, 그리고 배리어 호출이 여럿이라는 정적 근거를 합치면 이렇게 추정할 수 있다. **"OrbStack 환경에서 게스트의 FLUSH는 맥의 `F_FULLFSYNC`가 아니라 배리어(`F_BARRIERFSYNC`) 수준으로 처리된다." 확신도는 중간**이다. 그 일을 OrbStack 코드가 하는지 Apple 프레임워크가 하는지, 어느 호출이 하는지는 정적으로 확정하지 못했다. 다만 **어느 쪽이든 측정된 지연(0.5ms)은 드라이브 캐시 flush(20.9ms)가 아니다.** 이 부분은 확신도가 높다. OrbStack 블로그는 "데이터가 SSD로 보내질 때까지 기다린다"고 쓰는데, 이 추정과 모순되지는 않는다. **드라이브로 보내는 것과 매체에 쓰는 것은 다르기 때문이다**(5-1절 man page).
 
 이 추정이 맞다면 컨테이너 안 DB의 보장은 이렇다.
 
@@ -644,14 +665,14 @@ dtrace: failed to initialize dtrace: DTrace requires additional privileges
 
 ## 12. 할 수 있다 · PR에서 물어볼 것
 
-**할 수 있다** — 이 노트를 끝내면 손으로 할 수 있는 것. 명령은 [runbook](runbook.md)에 있고 저장소 루트에서 돌린다. E2부터는 Docker가 필요하다([runbook 0절](runbook.md#0-준비)).
+**할 수 있다** — 이 노트를 끝내면 손으로 할 수 있는 것. 명령은 [runbook](runbook.md)에 있고 저장소 루트에서 돌린다. E2부터는 Docker가 필요하다([runbook 0절 준비](runbook.md#0-준비)).
 
-- [ ] `./docs/notes/durability/bench/e1_host.sh 1000 3`을 돌려 C 출력의 `fsync`(약 30µs) · `fullfsync`(약 20.9ms) 줄과 Java 출력의 `fd-sync` · `force-true` 줄을 짚는다. 어느 Java API가 어느 시스템 콜인지 숫자로 말한다(5-3절 · [runbook 2절](runbook.md#2-e1--맥에서-sync-방식별-비용)).
-- [ ] `./docs/notes/durability/bench/e2_container_paths.sh 1000 3`을 돌려 named volume의 `fsync` 줄 `flush/op` 2.00과 `odirect` 줄 0.00을 짚는다. "`O_DIRECT`는 내구성이 아니다"를 이 카운터로 설명한다(3-2 · 11절 · [runbook 3절](runbook.md#3-e2--컨테이너의-세-경로)).
+- [ ] `./docs/notes/durability/bench/e1_host.sh 1000 3`을 돌려 C 출력의 `fsync`(약 30µs) · `fullfsync`(약 20.9ms) 줄과 Java 출력의 `fd-sync` · `force-true` 줄을 짚는다. 어느 Java API가 어느 시스템 콜인지 숫자로 말한다(5-3절 · [runbook 2절 E1 · 맥에서 sync 방식별 비용](runbook.md#2-e1--맥에서-sync-방식별-비용)).
+- [ ] `./docs/notes/durability/bench/e2_container_paths.sh 1000 3`을 돌려 named volume의 `fsync` 줄 `flush/op` 2.00과 `odirect` 줄 0.00을 짚는다. "`O_DIRECT`는 내구성이 아니다"를 이 카운터로 설명한다(3-2 · 11절 · [runbook 3절 E2 · 컨테이너의 세 경로](runbook.md#3-e2--컨테이너의-세-경로)).
 - [ ] **노트를 닫고** 안전한 파일 교체 네 단계(임시 파일 write → `fsync` → rename → 디렉터리 `fsync`)를 쓴다. 첫 `fsync`를 빼면, 디렉터리 `fsync`를 빼면 크래시 뒤 각각 무엇이 남는지 말한다(6-1절).
-- [ ] `./docs/notes/durability/bench/e7_replace.sh 200 3`을 돌려 volume 출력의 iii · iv 줄에서 `flush/op` 2 · 4를 짚고, 맥 `F_FULLFSYNC`로 하면 iv가 약 43ms가 되는 이유를 말한다(6-4절 · [runbook 8절](runbook.md#8-e7--안전한-파일-교체-4패턴)).
-- [ ] `./docs/notes/durability/bench/e5_pgbench.sh matrix 20 3`을 돌려 `커밋/wal_sync`가 클라이언트 1 · 4 · 16에서 1.00 · 2.00 · 약 7.3이 되는 걸 짚는다. TPS가 왜 거의 같은 비율로 느는지 TPS ≈ k / L로 설명한다(9-1 · 9-2절 · [runbook 6절](runbook.md#6-e5--postgresql-커밋-tps)).
-- [ ] `./docs/notes/durability/bench/e6_mysql_commit.sh binlog 15 3` 출력의 `커밋당:` 줄에서 redo fsync와 binlog sync를 짚는다. `innodb_flush_log_at_trx_commit`만 2로 바꾸면 왜 1.6배에 그치는지 말한다(9-3절 · [runbook 7절](runbook.md#7-e6--mysql-커밋-tps)).
+- [ ] `./docs/notes/durability/bench/e7_replace.sh 200 3`을 돌려 volume 출력의 iii · iv 줄에서 `flush/op` 2 · 4를 짚고, 맥 `F_FULLFSYNC`로 하면 iv가 약 43ms가 되는 이유를 말한다(6-4절 · [runbook 8절 E7 · 안전한 파일 교체 4패턴](runbook.md#8-e7--안전한-파일-교체-4패턴)).
+- [ ] `./docs/notes/durability/bench/e5_pgbench.sh matrix 20 3`을 돌려 `커밋/wal_sync`가 클라이언트 1 · 4 · 16에서 1.00 · 2.00 · 약 7.3이 되는 걸 짚는다. TPS가 왜 거의 같은 비율로 느는지 TPS ≈ k / L로 설명한다(9-1 · 9-2절 · [runbook 6절 E5 · PostgreSQL 커밋 TPS](runbook.md#6-e5--postgresql-커밋-tps)).
+- [ ] `./docs/notes/durability/bench/e6_mysql_commit.sh binlog 15 3` 출력의 `커밋당:` 줄에서 redo fsync와 binlog sync를 짚는다. `innodb_flush_log_at_trx_commit`만 2로 바꾸면 왜 1.6배에 그치는지 말한다(9-3절 · [runbook 7절 E6 · MySQL 커밋 TPS](runbook.md#7-e6--mysql-커밋-tps)).
 
 **PR에서 물어볼 것** — 파일을 직접 쓰는 코드나 DB 설정을 바꾸는 PR을 쓰거나 리뷰할 때.
 
@@ -715,7 +736,7 @@ dtrace: failed to initialize dtrace: DTrace requires additional privileges
 
 ## 지금은 건너뛰어도 되는 것
 
-이 노트 전체가 심화(1년 차 범위 밖)다. 그 안에서 먼저 볼 것은 2-2 · 5-3 · 6-1 · 9 · 10절이다. 이 노트의 이야기는 대부분 아래 연구와 사건에서 왔다. 그 문제를 직접 맡았을 때 돌아와 읽는다. 순서를 권하면 Dan Luu의 요약 → ALICE와 fsyncgate → ARIES다.
+이 노트 전체가 심화(1년 차 범위 밖)다. 그 안에서 먼저 볼 것은 2-2절 장애 모델 · 5-3절 맥 실측 · 6-1절 rename · 9절 그룹 커밋 · 10절 손실 설정이다. 이 노트의 이야기는 대부분 아래 연구와 사건에서 왔다. 그 문제를 직접 맡았을 때 돌아와 읽는다. 순서를 권하면 Dan Luu의 요약 → ALICE와 fsyncgate → ARIES다.
 
 | 지금은 건너뛰어도 되는 것                                                                                                                                                                                                                                              | 언제 볼까                                                                                                                                  |
 | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
