@@ -4,21 +4,23 @@
 
 "외부 API가 느려요." 느린 게 네트워크일까, 상대 서버일까? 패킷 몇 줄로 가를 수 있을까?
 로그에 `Connection reset`이 찍혔다. 누가 먼저 끊었을까? 상대가 끊으면 늘 `reset`이 찍힐까?
-connect 타임아웃이 없으면 스레드가 오래 붙잡힌다([TCP 심화 4-2](../tcp/concept.md#4-2-타임아웃을-안-걸면)). 그동안 선 위에서는 무슨 일이 일어날까?
+connect 타임아웃이 없으면 스레드가 오래 붙잡힌다([TCP 심화 4-2 타임아웃을 안 걸면](../tcp/concept.md#4-2-타임아웃을-안-걸면)). 그동안 선 위에서는 무슨 일이 일어날까?
 패킷이 5%쯤 사라지는 길이면 읽기 타임아웃 1초가 터질까?
 
 답은 패킷에 있다. 패킷을 뜨는 `tcpdump`, 지금 연결을 보는 `ss`, 느리고 잃는 네트워크를 만드는 `tc netem`을 손에 익힌다.
 
-실무와의 거리: 운영에서 패킷을 뜨려면 권한이 필요해 1년 차가 혼자 뜰 일은 드물다(6절). 가져갈 것은 셋이다. 예외 글자에서 선 위의 일을 떠올리는 표(3절), 일정한 간격의 계단 같은 꼬리 지연을 보면 재전송을 의심하는 눈(5절), 남이 떠 준 출력을 읽는 법(2절).
+실무와의 거리: 운영에서 패킷을 뜨려면 권한이 필요해 1년 차가 혼자 뜰 일은 드물다([6절 운영에서 뜰 때](#6-운영에서-뜰-때)). 가져갈 것은 셋이다. 예외 글자에서 선 위의 일을 떠올리는 표([3절 끊기는 장면](#3-끊기는-장면--예외-글자와-패킷-짝짓기)), 일정한 간격의 계단 같은 꼬리 지연을 보면 재전송을 의심하는 눈([5절 tc netem](#5-tc-netem--느리고-잃는-네트워크-흉내)), 남이 떠 준 출력을 읽는 법([2절 tcpdump 한 줄 읽기](#2-tcpdump-한-줄-읽기)).
 
 절차와 회차별 원본 출력은 [runbook.md](runbook.md), 실험 파일은 [`lab/`](lab/)에 있다. 용어가 막히면 [용어집 패킷 보기](../basics/glossary.md#패킷-보기)를 본다.
 
 > **먼저 읽으면 좋은 것**
 >
 > - [기초 04 4-2 3-way handshake](../basics/04-network.md#4-2-연결-맺기--3-way-handshake) **(가장 중요)**
-> - [외부 호출 2절](../resilience/concept.md#2-외부-호출-한-번의-일생--어디서-멈출-수-있나) — 3절의 표가 이것을 패킷으로 옮긴다
+> - [외부 호출 2절](../resilience/concept.md#2-외부-호출-한-번의-일생--어디서-멈출-수-있나) — [3절 끊기는 장면](#3-끊기는-장면--예외-글자와-패킷-짝짓기)의 표가 이것을 패킷으로 옮긴다
 
-환경: 맥(Intel i5-8259U) 위의 OrbStack, Linux 커널 7.2.12, 이미지 `pkt-lab:local`(`eclipse-temurin:21-jdk` + tcpdump 4.99.6 · iproute2 6.19.0, runbook 0절), JDK 21.0.13. 컨테이너 둘을 Docker 네트워크 하나에 붙였다(왕복 1ms 안쪽). 2026-12-27에 쟀고 횟수는 표마다 적었다(대개 3회).
+환경: 맥(Intel i5-8259U) 위의 OrbStack, Linux 커널 7.2.12, 이미지 `pkt-lab:local`(`eclipse-temurin:21-jdk` + tcpdump 4.99.6 · iproute2 6.19.0, runbook 0절 "준비"), JDK 21.0.13. 컨테이너 둘을 Docker 네트워크 하나에 붙였다(왕복 1ms 안쪽). 2026-12-27에 쟀고 횟수는 표마다 적었다(대개 3회).
+
+예제는 끝까지 이 무대 하나다. 서버 컨테이너의 `Srv.java`가 포트마다 다른 장면을 맡고, 클라이언트 컨테이너에서 장면 이름(`ok` · `refused` …)으로 하나씩 부른다(1절 그림).
 
 ## 목차
 
@@ -34,7 +36,7 @@ connect 타임아웃이 없으면 스레드가 오래 붙잡힌다([TCP 심화 4
 
 ## 1. 먼저 찍어 보기 — 요청 하나는 패킷 몇 개인가
 
-서버 [`Srv.java`](lab/Srv.java)는 포트마다 다르게 군다(3절). 클라이언트 [`Call.java`](lab/Call.java)는 HTTP 요청을 소켓에 직접 쓴다. 라이브러리의 연결 풀 · 재시도를 빼고 패킷만 보려는 것이다.
+서버 [`Srv.java`](lab/Srv.java)는 포트마다 다르게 군다. 이 절이 쓰는 18410은 GET마다 `hello\n`(6바이트)을 답하고 연결을 이어 둔다. 요청에 `Connection: close`가 있으면 응답 뒤 서버가 닫고, 쉬는 연결은 30초 뒤 닫는다. 나머지 포트(18411 ~ 18415, 대조군 perl 서버 18416)는 끊기는 장면을 하나씩 맡는다([3절 끊기는 장면](#3-끊기는-장면--예외-글자와-패킷-짝짓기)의 표). 클라이언트 [`Call.java`](lab/Call.java)는 HTTP 요청을 소켓에 직접 쓴다. 라이브러리의 연결 풀 · 재시도를 빼고 패킷만 보려는 것이다. 그림의 [`Bench.java`](lab/Bench.java)는 요청을 여러 번 보내 걸린 시간의 분포를 찍는 클라이언트로, [5절 tc netem](#5-tc-netem--느리고-잃는-네트워크-흉내)에서 쓴다.
 
 ```text
 맥
@@ -44,26 +46,32 @@ connect 타임아웃이 없으면 스레드가 오래 붙잡힌다([TCP 심화 4
    └─ pkt-lab-cli   tcpdump + java Call.java · Bench.java
 ```
 
-레포 루트에서 띄운다. 처음 한 번은 이미지를 만든다. apt로 패키지 목록 약 29MB와 패키지 8.4MB를 받고, 기본 이미지 `eclipse-temurin:21-jdk`가 없으면 477MB를 더 받는다(runbook 0절).
+레포 루트에서 띄운다. 처음 한 번은 이미지를 만든다. apt로 패키지 목록 약 29MB와 패키지 8.4MB를 받고, 기본 이미지 `eclipse-temurin:21-jdk`가 없으면 477MB를 더 받는다(runbook 0절 "준비").
 
 ```bash
+# lab/pkt.sh · build · up
 bash docs/notes/packets/lab/pkt.sh build
 bash docs/notes/packets/lab/pkt.sh up
 ```
 
-[`cap.sh`](lab/cap.sh)는 클라이언트 컨테이너에서 `tcpdump`를 띄워 두고 명령 하나를 돌린 뒤, 뜬 것을 80칸 표로 줄여 보인다(원래 모양은 2절).
+[`cap.sh`](lab/cap.sh)는 클라이언트 컨테이너에서 `tcpdump`를 띄워 두고 명령 하나를 돌린 뒤, 뜬 것을 80칸 표로 줄여 보인다(줄이기 전 원래 모양은 [2절 tcpdump 한 줄 읽기](#2-tcpdump-한-줄-읽기)).
 
-> **예측.** `Connection: close`를 붙인 GET 하나를 보낸다. 응답 본문은 `hello\n` 6바이트다. 이 요청 하나에 선 위로 오가는 TCP 패킷은 몇 개일까? ① 2개(요청 · 응답) ② 6개 ③ 10개 ④ 14개. 연결 하나로 GET을 **두 번** 보내면, 둘째 요청은 몇 개를 더할까?
+> **예측.** `Connection: close`를 붙인 GET 하나를 보낸다. 응답 본문은 `hello\n` 6바이트다. 이 요청 하나에 선 위로 오가는 TCP 패킷은 몇 개일까? (1) 2개(요청 · 응답) (2) 6개 (3) 10개 (4) 14개. 연결 하나로 GET을 **두 번** 보내면, 둘째 요청은 몇 개를 더할까?
 
 ```bash
+# lab/cap.sh → lab/Call.java · main() 장면 ok · keep
 docker exec pkt-lab-cli bash /lab/cap.sh 'port 18410' java Call.java ok
 docker exec pkt-lab-cli bash /lab/cap.sh 'port 18410' java Call.java keep
 ```
 
+`ok`는 18410에 `Connection: close`를 붙인 GET 한 번, `keep`은 연결 하나로 GET 두 번을 보내고 클라이언트가 `close()`한다. `cap.sh`는 `tcpdump`를 먼저 띄우고 1초 뒤 명령을 돌리고, 명령이 끝나고 1초(`CAP_WAIT`) 더 뜬 뒤 멈춘다.
+
+**출력 읽는 법** — 출력은 빈 줄을 사이에 두고 둘이다. 위는 `Call.java`가 찍은 줄로, 왼쪽 숫자는 **프로그램이 시작한 때부터**의 ms다. 아래는 뜬 패킷 표로, 한 줄이 패킷 하나다. `시각(ms)`은 **첫 패킷부터**의 ms라 위의 ms와 기준이 다르다. `보낸 쪽 → 받는 쪽`은 IP를 컨테이너 이름(`cli` · `srv`)으로 바꾼 것이고, `플래그` · `seq` · `ack` · `win` · `길이`는 tcpdump가 찍은 값 그대로다(칸마다의 뜻은 [2절 tcpdump 한 줄 읽기](#2-tcpdump-한-줄-읽기)). 이후 절의 출력도 모두 이 모양이다.
+
 <details>
 <summary>답 펼치기</summary>
 
-`ok`의 2회차다. 세 번 모두 **10개**, 같은 순서였다(runbook ①).
+`ok`의 2회차다. 세 번 모두 **10개**, 같은 순서였다(runbook ① "요청 하나 — ok · keep").
 
 ```text
       16ms  connect pkt-lab-srv:18410
@@ -103,7 +111,7 @@ docker exec pkt-lab-cli bash /lab/cap.sh 'port 18410' java Call.java keep
     11.475  cli:58532 → srv:18410 [F.]   75          89             126     0
 ```
 
-ACK도 따로 오지 않았다. 서버는 응답에 "요청 받았다(ack 75)"를, 클라이언트는 FIN에 "응답 받았다(ack 89)"를 얹었다. 서버의 ACK만 담은 패킷은 첫 요청 뒤에만 있었다(3회 모두, 연결 초반의 quickack으로 **추정**, runbook ①).
+ACK도 따로 오지 않았다. 서버는 응답에 "요청 받았다(ack 75)"를, 클라이언트는 FIN에 "응답 받았다(ack 89)"를 얹었다. 서버의 ACK만 담은 패킷은 첫 요청 뒤에만 있었다(3회 모두, 연결 초반의 quickack으로 **추정**, runbook ① "요청 하나 — ok · keep").
 
 </details>
 
@@ -111,7 +119,7 @@ ACK도 따로 오지 않았다. 서버는 응답에 "요청 받았다(ack 75)"�
 
 ## 2. tcpdump 한 줄 읽기
 
-`cap.sh`의 표는 줄인 것이다. `tcpdump`가 실제로 찍는 한 줄은 이렇다. 1절 `ok`의 SYN-ACK 줄을 칸마다 끊어 보였다(runbook ①의 원본).
+`cap.sh`의 표는 줄인 것이다. `tcpdump`가 실제로 찍는 한 줄은 이렇다. 1절 `ok`의 SYN-ACK 줄을 칸마다 끊어 보였다(runbook ① "요청 하나 — ok · keep"의 원본).
 
 ```text
  00:00:00.000045                         ← 첫 패킷부터 지난 시간(-ttttt)
@@ -137,7 +145,7 @@ ACK도 따로 오지 않았다. 서버는 응답에 "요청 받았다(ack 75)"�
 | `F` | FIN | 나는 보낼 것을 다 보냈다(정상 종료) |
 | `R` | RST | 이 연결은 없던 것으로(거절 · 강제 종료) |
 
-붙어 나오면 둘 다 켜진 것이다(`[S.]` = SYN + ACK). 연결이 맺어진 뒤에는 거의 모든 패킷이 `.`를 단다. `[.]`에도 데이터가 실린다. 64KB 응답은 `[.]` 1,448바이트 셋 뒤에 `[P.]`가 왔다(runbook ⑪).
+붙어 나오면 둘 다 켜진 것이다(`[S.]` = SYN + ACK). 연결이 맺어진 뒤에는 거의 모든 패킷이 `.`를 단다. `[.]`에도 데이터가 실린다. 64KB 응답은 `[.]` 1,448바이트 셋 뒤에 `[P.]`가 왔다(runbook ⑪ "큰 응답과 SACK").
 
 RST는 둘로 나뉜다(RFC 9293 3.5.2). 연결이 없거나 닫힌 쪽이 패킷을 받으면, 받은 패킷에 ACK가 있었으면 그 ack 값을 자기 seq로 삼아 **ACK 없이** `[R]`, 없었으면(SYN) seq 0에 ack를 붙여 `[R.]`로 답한다. 살아 있는 연결을 앱이 끊을 때(`SO_LINGER 0` 등)는 `[R.]`다.
 
@@ -154,6 +162,7 @@ RST는 둘로 나뉜다(RFC 9293 3.5.2). 연결이 없거나 닫힌 쪽이 패�
 ### 자주 쓰는 옵션
 
 ```bash
+# 설명용 명령 (레포에 없음) — 실제로 뜨는 곳은 lab/cap.sh
 tcpdump -i eth0 -nn 'port 18410'           # 이 포트만, 이름 풀이 없이
 tcpdump -i eth0 -nn -A 'port 18410'        # 데이터를 글자로
 tcpdump -i eth0 -nn -w /tmp/x.pcap 'port 18410'   # 파일로 남기기
@@ -163,7 +172,7 @@ tcpdump -nn -ttt -r /tmp/x.pcap            # 바로 앞 줄부터의 시각
 
 `-i`는 장치(컨테이너는 `eth0`, 모두는 `any`), 따옴표 안이 **필터**(`port` · `host` · `and` · `or` · `not`)다. 시각 차이가 곧 기다린 시간이다.
 
-`-A`로 1절 `ok`의 요청 · 응답을 보면 HTTP가 그냥 글자로 지나간다(runbook ②, 머리 줄은 줄였다).
+`-A`로 1절 `ok`의 요청 · 응답을 보면 HTTP가 그냥 글자로 지나간다(runbook ② "내용 보기 — -A", 머리 줄은 줄였다).
 
 ```text
 ... Flags [P.], seq 2649394756:2649394812, ... length 56
@@ -180,13 +189,13 @@ Connection: close
 hello
 ```
 
-깨진 글자는 IP · TCP 머리고, 그 뒤가 [기초 04 6-1](../basics/04-network.md#6-1-그냥-텍스트다)의 HTTP 그대로다. 데이터 패킷만 거르느라 SYN을 뜨지 않아서, 처음 본 요청이 번호의 기준이 됐다. 그래서 1절의 `ack 57`이 여기서는 `ack 56`이다. 평문이면 토큰도 이렇게 보인다(6-2).
+깨진 글자는 IP · TCP 머리고, 그 뒤가 [기초 04 6-1 그냥 텍스트다](../basics/04-network.md#6-1-그냥-텍스트다)의 HTTP 그대로다. 데이터 패킷만 거르느라 SYN을 뜨지 않아서, 처음 본 요청이 번호의 기준이 됐다. 그래서 1절의 `ack 57`이 여기서는 `ack 56`이다. 평문이면 토큰도 이렇게 보인다([6-2 패킷에는 비밀이 담긴다](#6-2-패킷에는-비밀이-담긴다)).
 
 ---
 
 ## 3. 끊기는 장면 — 예외 글자와 패킷 짝짓기
 
-[외부 호출 4-1](../resilience/concept.md#4-1-연결-타임아웃과-읽기-타임아웃)의 예외 글자가 날 때 선 위에 무엇이 있었는지 본다.
+[외부 호출 4-1 연결 타임아웃과 읽기 타임아웃](../resilience/concept.md#4-1-연결-타임아웃과-읽기-타임아웃)의 예외 글자가 날 때 선 위에 무엇이 있었는지 본다.
 
 | 포트 | 서버가 하는 일 | `Call.java` 장면 |
 | --- | --- | --- |
@@ -198,6 +207,7 @@ hello
 | 18413 | 요청을 읽고 대답하지 않는다. 클라이언트 읽기 타임아웃 1초 | `silent` |
 
 ```bash
+# lab/cap.sh → lab/Call.java · main() 장면 여섯(위 표)
 docker exec pkt-lab-cli bash /lab/cap.sh 'port 18411' java Call.java refused
 docker exec pkt-lab-cli bash /lab/cap.sh 'port 18415' java Call.java abort
 docker exec pkt-lab-cli bash /lab/cap.sh 'port 18412' java Call.java unread
@@ -214,7 +224,7 @@ docker exec pkt-lab-cli bash /lab/cap.sh 'port 18413' java Call.java silent
 <details>
 <summary>답 펼치기</summary>
 
-장면마다 세 번 돌렸고, 플래그 순서와 자바가 본 것은 세 번 모두 같았다(runbook ③).
+장면마다 세 번 돌렸고, 플래그 순서와 자바가 본 것은 세 번 모두 같았다(runbook ③ "끊기는 장면").
 
 ```text
 refused  (1회차)
@@ -240,7 +250,7 @@ unread-perl  (1회차, 앞 다섯 줄은 뺐다)
 - `abort`와 `unread-perl`은 RST 하나로 끝났고, 자바는 `Connection reset`을 봤다.
 - `unread`(JDK 서버)만 달랐다. RST가 왔는데도 자바는 `read() = -1`을 봤다. RST 앞에 **FIN**이 먼저 왔다.
 
-읽지 않은 데이터를 남긴 채 닫으면 Linux는 RST를 보낸다. 그 앞의 FIN은 JDK가 보냈다. JDK의 `NioSocketImpl.close()`는 `SO_LINGER`가 0이 아니면 닫기 전에 `shutdown(SHUT_WR)`(보내는 쪽만 닫기)로 FIN을 먼저 보낸다(runbook ③에 소스). 0.5초 뒤에 읽어도(`-late`, 3회씩) JDK 서버는 -1, perl 서버는 reset이었다. Linux의 `tcp_recvmsg`는 "상대가 다 보냈다(FIN)"를 소켓 오류(RST)보다 먼저 보기 때문이다(`net/ipv4/tcp.c`).
+읽지 않은 데이터를 남긴 채 닫으면 Linux는 RST를 보낸다. 그 앞의 FIN은 JDK가 보냈다. JDK의 `NioSocketImpl.close()`는 `SO_LINGER`가 0이 아니면 닫기 전에 `shutdown(SHUT_WR)`(보내는 쪽만 닫기)로 FIN을 먼저 보낸다(runbook ③ "끊기는 장면"에 소스). 0.5초 뒤에 읽어도(`-late`, 3회씩) JDK 서버는 -1, perl 서버는 reset이었다. Linux의 `tcp_recvmsg`는 "상대가 다 보냈다(FIN)"를 소켓 오류(RST)보다 먼저 보기 때문이다(`net/ipv4/tcp.c`).
 
 </details>
 
@@ -250,12 +260,12 @@ unread-perl  (1회차, 앞 다섯 줄은 뺐다)
 
 연결 풀에서 꺼낸 연결이 사실은 서버가 이미 닫은 것일 때다.
 
-> **예측.** `stale`은 첫 요청 뒤 3초를 쉰다. 서버는 2초에 닫는다. 3초 뒤 클라이언트가 같은 연결로 요청을 `write`하면? ① `write`에서 바로 예외 ② `write`는 성공하고, 서버가 RST로 답한다 ③ 서버가 그 요청에도 응답한다
+> **예측.** `stale`은 첫 요청 뒤 3초를 쉰다. 서버는 2초에 닫는다. 3초 뒤 클라이언트가 같은 연결로 요청을 `write`하면? (1) `write`에서 바로 예외 (2) `write`는 성공하고, 서버가 RST로 답한다 (3) 서버가 그 요청에도 응답한다
 
 <details>
 <summary>답 펼치기</summary>
 
-**②**다. 세 번 모두 같았다(runbook ③, 1회차 뒷부분).
+**(2)**다. 세 번 모두 같았다(runbook ③ "끊기는 장면", 1회차 뒷부분).
 
 ```text
    3,048ms  요청 보냄 (37바이트)
@@ -267,7 +277,7 @@ unread-perl  (1회차, 앞 다섯 줄은 뺐다)
 ```
 
 - 2초에 서버 FIN이 왔고 클라이언트 커널은 ACK만 했다. 앱은 다시 쓸 때까지 모른다.
-- 3초의 요청은 커널 버퍼에 들어가 `write`는 성공했다. 이미 닫힌(FIN-WAIT-2) 서버 쪽이 받은 요청의 ack 값을 seq로 삼아 `[R]`로 답했다(2절의 규칙). 앱의 `read()`는 먼저 온 FIN 때문에 -1이었다.
+- 3초의 요청은 커널 버퍼에 들어가 `write`는 성공했다. 이미 닫힌(FIN-WAIT-2) 서버 쪽이 받은 요청의 ack 값을 seq로 삼아 `[R]`로 답했다(2절에서 본 RST 규칙). 앱의 `read()`는 먼저 온 FIN 때문에 -1이었다.
 
 </details>
 
@@ -288,13 +298,14 @@ HTTP 클라이언트가 저절로 피하지는 않는다. Reactor Netty 연결 �
 
 서버 **커널은** 요청에 ACK했다(5.179). 서버 **앱이** 답하지 않았을 뿐이다. 1초 뒤 클라이언트가 포기하고 FIN을 보냈다(세 번 1011 ~ 1013ms). 읽기 타임아웃 자체는 선 위에 패킷을 남기지 않는다.
 
-"느리다"를 가를 때 ACK 하나만 보면 틀리기 쉽다. 쓰던 연결의 ACK는 응답에 얹히거나 지연 ACK로 늦게 오고, LB · CDN이 TCP를 끊어 받으면 ACK는 앞단까지의 거리일 뿐이다. 대신 두 간격을 견준다. **왕복**은 `[S]` → `[S.]` 간격이나 `ss -tni`의 `rtt`(4-2)로, **상대가 일한 시간**은 "요청의 마지막 패킷 → 응답의 첫 데이터"로 잰다. 뒤가 앞보다 훨씬 길면 상대 쪽(앞단 뒤의 앱까지)이 느리다.
+"느리다"를 가를 때 ACK 하나만 보면 틀리기 쉽다. 쓰던 연결의 ACK는 응답에 얹히거나 지연 ACK로 늦게 오고, LB · CDN이 TCP를 끊어 받으면 ACK는 앞단까지의 거리일 뿐이다. 대신 두 간격을 견준다. **왕복**은 `[S]` → `[S.]` 간격이나 `ss -tni`의 `rtt`([4-2 연결 하나 들여다보기](#4-2-연결-하나-들여다보기))로, **상대가 일한 시간**은 "요청의 마지막 패킷 → 응답의 첫 데이터"로 잰다. 뒤가 앞보다 훨씬 길면 상대 쪽(앞단 뒤의 앱까지)이 느리다.
 
 ### 3-4. SYN에 대답이 없을 때
 
-서버가 18410에서 내보내는 패킷을 모두 버리게 한다(netem은 5절).
+서버가 18410에서 내보내는 패킷을 모두 버리게 한다(netem은 내보내는 패킷을 늦추거나 버리는 장치다, [5절 tc netem](#5-tc-netem--느리고-잃는-네트워크-흉내)).
 
 ```bash
+# lab/pkt.sh · netem, lab/cap.sh → lab/Call.java · main() ctimeout
 bash docs/notes/packets/lab/pkt.sh netem 'loss 100%'
 docker exec pkt-lab-cli bash /lab/cap.sh 'port 18410' java Call.java ctimeout
 ```
@@ -302,20 +313,21 @@ docker exec pkt-lab-cli bash /lab/cap.sh 'port 18410' java Call.java ctimeout
 `ctimeout`은 connect 타임아웃 3초, `cnotimeout`은 타임아웃 없이 연결한다. `cnotimeout`은 약 2분 15초 걸린다. 연결 셋을 0.3초 간격으로 함께 띄운다.
 
 ```bash
+# lab/cap.sh → lab/Call.java · main() cnotimeout, lab/pkt.sh · clear
 docker exec -e CAP_WAIT=2 pkt-lab-cli bash /lab/cap.sh 'port 18410' \
   bash -c 'java Call.java cnotimeout & sleep 0.3; java Call.java cnotimeout &
   sleep 0.3; java Call.java cnotimeout & wait'
 bash docs/notes/packets/lab/pkt.sh clear
 ```
 
-> **예측.** 타임아웃 3초 동안 SYN은 몇 번 나갈까? 타임아웃이 없으면 SYN은 모두 몇 개이고, 마지막 SYN은 첫 SYN 몇 초 뒤일까? [TCP 심화 4-3](../tcp/concept.md#4-3-자리가-나면-바로-들어갈까)은 재전송 1 ~ 7번째 시각까지 쟀다.
+> **예측.** 타임아웃 3초 동안 SYN은 몇 번 나갈까? 타임아웃이 없으면 SYN은 모두 몇 개이고, 마지막 SYN은 첫 SYN 몇 초 뒤일까? [TCP 심화 4-3 자리가 나면 바로 들어갈까](../tcp/concept.md#4-3-자리가-나면-바로-들어갈까)은 재전송 1 ~ 7번째 시각까지 쟀다.
 
 <details>
 <summary>답 펼치기</summary>
 
 `ctimeout`은 네 번 모두 SYN **3개**(0 · 1.02 ~ 1.06 · 2.04 ~ 2.08초)를 보내고 3.04 ~ 3.05초에 `SocketTimeoutException: Connect timed out`이었다. 넷째 SYN(3초 무렵)은 나가기 전에 자바가 포기했다.
 
-`cnotimeout`은 두 번 떴다(runbook ④ · 끝). 1회차 첫 연결의 SYN은 첫 SYN부터 이 시각(초)에 나갔다.
+`cnotimeout`은 두 번 떴다(runbook ④ "SYN에 대답이 없을 때" · "다시 돌려 대조"). 1회차 첫 연결의 SYN은 첫 SYN부터 이 시각(초)에 나갔다.
 
 ```text
 0 · 1.04 · 2.06 · 3.09 · 4.11 · 5.14   (1초 간격)
@@ -324,7 +336,7 @@ bash docs/notes/packets/lab/pkt.sh clear
 ```
 
 - 첫 SYN과 재전송 **10번**, 모두 11개다. 처음 다섯 번은 1초, 그 뒤 두 배씩. TCP 심화가 계산으로 남긴 19 · 35 · 67초가 패킷으로 맞았다.
-- 포기는 JVM 시작부터 132.5 ~ 136.5초(6개 연결), 커널 문서의 131초보다 약 1.5 ~ 5.5초 늦다. 먼 타이머는 거칠게 울린다(`kernel/time/timer.c`의 표: 4 ~ 32초 뒤는 512ms, 32초 ~ 4분은 4,096ms 단위, HZ 1000일 때). 그래서 다른 연결의 늦은 SYN이 1ms 안에 같이 나가기도 했다(runbook ④).
+- 포기는 JVM 시작부터 132.5 ~ 136.5초(6개 연결), 커널 문서의 131초보다 약 1.5 ~ 5.5초 늦다. 먼 타이머는 거칠게 울린다(`kernel/time/timer.c`의 표: 4 ~ 32초 뒤는 512ms, 32초 ~ 4분은 4,096ms 단위, HZ 1000일 때). 그래서 다른 연결의 늦은 SYN이 1ms 안에 같이 나가기도 했다(runbook ④ "SYN에 대답이 없을 때").
 - 끝에 RST · FIN은 없다. 커널은 조용히 포기한다.
 
 </details>
@@ -334,6 +346,7 @@ bash docs/notes/packets/lab/pkt.sh clear
 위 명령은 18410에서 나가는 패킷만 버린다. 처음에는 서버의 `eth0` 전체에 `netem loss 100%`를 걸었다. 그랬더니 다른 일이 생겼다.
 
 ```bash
+# tc 두 줄은 직접 친다 · 가운데는 lab/cap.sh → lab/Call.java cnotimeout
 docker exec pkt-lab-srv tc qdisc add dev eth0 root netem loss 100%
 docker exec pkt-lab-cli bash /lab/cap.sh 'port 18410 or arp' \
   java Call.java cnotimeout
@@ -348,9 +361,9 @@ docker exec pkt-lab-srv tc qdisc del dev eth0 root
  00:00:02.031139 ARP, Request who-has 192.168.155.2 tell 192.168.155.3, …
 ```
 
-**SYN이 한 번도 나가지 않았다.** 같은 서브넷(라우터 없이 바로 닿는 주소 범위)에서는 IP 패킷 전에 ARP로 "이 IP의 하드웨어 주소는?"을 방송(서브넷 전체에 보내기)으로 묻는다. 답까지 버려지니 세 번(`mcast_solicit` 3) 묻고 3.1초에 `No route to host`였다. 요청은 두 줄씩 찍혔는데 한 줄만 옮겼다. 내가 보낸 방송이 브리지에서 되돌아온 것이다(`-Q out` · `-Q in`으로 나눠 뜨면 같은 시각에 하나씩, 3회, runbook ④).
+**SYN이 한 번도 나가지 않았다.** 같은 서브넷(라우터 없이 바로 닿는 주소 범위)에서는 IP 패킷 전에 ARP로 "이 IP의 하드웨어 주소는?"을 방송(서브넷 전체에 보내기)으로 묻는다. 답까지 버려지니 세 번(`mcast_solicit` 3) 묻고 3.1초에 `No route to host`였다. 요청은 두 줄씩 찍혔는데 한 줄만 옮겼다. 내가 보낸 방송이 브리지에서 되돌아온 것이다(`-Q out` · `-Q in`으로 나눠 뜨면 같은 시각에 하나씩, 3회, runbook ④ "SYN에 대답이 없을 때").
 
-ARP 항목이 남아 있던 회차는 SYN이 7개 나가는 동안 상대에게 직접 세 번(`ucast_solicit` 3, 한 줄씩), 다시 방송 세 번(두 줄씩) 묻고 14.3초에 끝났다(runbook 끝). **같은 서브넷의 꺼진 기계**는 이렇게, 라우터 너머에서 버리는 방화벽은 3-4처럼 보인다.
+ARP 항목이 남아 있던 회차는 SYN이 7개 나가는 동안 상대에게 직접 세 번(`ucast_solicit` 3, 한 줄씩), 다시 방송 세 번(두 줄씩) 묻고 14.3초에 끝났다(runbook "다시 돌려 대조"). **같은 서브넷의 꺼진 기계**는 이렇게, 라우터 너머에서 버리는 방화벽은 3-4 SYN에 대답이 없을 때처럼(`[S]`만 되풀이) 보인다.
 
 ### 3-6. 한 표로
 
@@ -378,6 +391,7 @@ idle 한도 예: AWS NAT 게이트웨이는 350초 쉰 연결을 끊고, 그 뒤
 ### 4-1. 듣는 소켓
 
 ```bash
+# 설명용 명령 (레포에 없음) — 터미널에서 직접 친다
 docker exec pkt-lab-srv ss -lnt
 ```
 
@@ -389,13 +403,14 @@ LISTEN 0      128                *:18413            *:*
 ...
 ```
 
-LISTEN 줄의 `Send-Q`는 accept 대기열 한도(`new ServerSocket(port, 128)`의 128), `Recv-Q`는 지금 쌓인 연결 수다([TCP 심화 4절](../tcp/concept.md#4-서버가-accept를-미루면)). `Recv-Q`가 `Send-Q`에 붙어 있으면 앱이 accept를 못 따라간다. `127.0.0.11`은 Docker의 DNS다.
+LISTEN 줄의 `Send-Q`는 accept 대기열 한도(`new ServerSocket(port, 128)`의 128), `Recv-Q`는 지금 쌓인 연결 수다([TCP 심화 4절 서버가 accept를 미루면](../tcp/concept.md#4-서버가-accept를-미루면)). `Recv-Q`가 `Send-Q`에 붙어 있으면 앱이 accept를 못 따라간다. `127.0.0.11`은 Docker의 DNS다.
 
 ### 4-2. 연결 하나 들여다보기
 
 `hold`는 연결 하나로 0.2초마다 GET을 50번(10초) 보낸다. 띄워 두고 4초 뒤 양쪽에서 `ss -tni`의 긴 줄 가운데 칸 몇 개만 고른다.
 
 ```bash
+# lab/Call.java · main() 장면 hold, 뒤의 ss는 직접 치는 명령
 docker exec -d pkt-lab-cli bash -c 'cd /lab && java Call.java hold'
 sleep 4
 docker exec pkt-lab-cli ss -tni dst :18410 | tr ' ' '\n' \
@@ -413,12 +428,12 @@ docker exec pkt-lab-srv ss -tni sport :18410 | tr ' ' '\n' \
 | `cwnd` | 혼잡 창. ACK를 기다리며 내보내 둘 수 있는 양(패킷 수) |
 | `retrans:지금/누적` | 다시 보낸 패킷 수. 재전송이 없으면 칸 자체가 없다 |
 
-> **예측.** 지금 왕복은 1ms 안쪽이다. 그럼 `rto`는 얼마일까? ① 1ms 안쪽(왕복의 몇 배) ② 200ms 언저리 ③ 1초(RFC 6298이 권하는 최솟값). 서버가 18410에서 내보내는 패킷을 100ms씩 늦추면 `rtt`와 `rto`는?
+> **예측.** 지금 왕복은 1ms 안쪽이다. 그럼 `rto`는 얼마일까? (1) 1ms 안쪽(왕복의 몇 배) (2) 200ms 언저리 (3) 1초(RFC 6298이 권하는 최솟값). 서버가 18410에서 내보내는 패킷을 100ms씩 늦추면 `rtt`와 `rto`는?
 
 <details>
 <summary>답 펼치기</summary>
 
-그대로는 다섯 번, 지연은 네 번 쟀다(runbook ⑤ · 끝).
+그대로는 다섯 번, 지연은 네 번 쟀다(runbook ⑤ "ss — rtt · rto" · "다시 돌려 대조").
 
 | 조건 | 클라이언트 `rtt` · `rto` | 서버 `rtt` · `rto` |
 | --- | --- | --- |
@@ -432,13 +447,14 @@ docker exec pkt-lab-srv ss -tni sport :18410 | tr ' ' '\n' \
 
 </details>
 
-5절에서 이 `rto`가 앱의 응답 시간에 그대로 찍힌다.
+[5절 tc netem](#5-tc-netem--느리고-잃는-네트워크-흉내)에서 이 `rto`가 앱의 응답 시간에 그대로 찍힌다.
 
 ### 4-3. 끝난 연결이 남기는 것
 
 장면 하나를 돌리고, `Call.java`가 찍은 "내 포트"로 양쪽을 거른다. 앞 절의 장면이 남긴 연결이 있을 수 있어서다.
 
 ```bash
+# lab/Call.java · main() 장면 ok, 뒤의 ss는 직접 치는 명령
 docker exec pkt-lab-cli bash -c 'cd /lab && java Call.java ok'
 docker exec pkt-lab-cli ss -tan '( sport = :<내 포트> )'
 docker exec pkt-lab-srv ss -tan '( dport = :<내 포트> )'
@@ -449,23 +465,24 @@ docker exec pkt-lab-srv ss -tan '( dport = :<내 포트> )'
 <details>
 <summary>답 펼치기</summary>
 
-(세 번씩, runbook ⑥.) `ok` 뒤에는 **서버**에, `keep` 뒤에는 **클라이언트**에 TIME_WAIT가 남았다. "첫 FIN을 보낸 쪽"이다(Linux 60초, [TCP 심화 3-2](../tcp/concept.md#3-2-time_wait는-언제-사라지나)).
+(세 번씩, runbook ⑥ "ss — 끝난 연결의 상태".) `ok` 뒤에는 **서버**에, `keep` 뒤에는 **클라이언트**에 TIME_WAIT가 남았다. "첫 FIN을 보낸 쪽"이다(Linux 60초, [TCP 심화 3-2 TIME_WAIT는 언제 사라지나](../tcp/concept.md#3-2-time_wait는-언제-사라지나)).
 
-`silent` 뒤 서버에는 **CLOSE_WAIT**(상대 FIN은 받았는데 내 앱이 아직 `close()`하지 않음)가, 클라이언트에는 FIN_WAIT2(상대 FIN을 기다림, `tcp_fin_timeout` 60초)가 남았다. 서버 앱이 닫지 않으니 서버 FIN도 나가지 않았다(3-3의 캡처). CLOSE_WAIT는 앱이 닫을 때까지 남는다.
+`silent` 뒤 서버에는 **CLOSE_WAIT**(상대 FIN은 받았는데 내 앱이 아직 `close()`하지 않음)가, 클라이언트에는 FIN_WAIT2(상대 FIN을 기다림, `tcp_fin_timeout` 60초)가 남았다. 서버 앱이 닫지 않으니 서버 FIN도 나가지 않았다(3-3 대답이 없을 때의 캡처). CLOSE_WAIT는 앱이 닫을 때까지 남는다.
 
 </details>
 
-CLOSE_WAIT가 계속 느는 서버는 **내 코드가 연결을 닫지 않는** 버그(닫지 않은 응답 객체, 반납하지 않은 커넥션)를 의심한다. TIME_WAIT가 많은 것은 대개 정상이다. 다만 **내 쪽에** 같은 목적지로 수만 개면 임시 포트가 바닥난다([TCP 심화 3절](../tcp/concept.md#3-요청마다-새-연결을-열면)).
+CLOSE_WAIT가 계속 느는 서버는 **내 코드가 연결을 닫지 않는** 버그(닫지 않은 응답 객체, 반납하지 않은 커넥션)를 의심한다. TIME_WAIT가 많은 것은 대개 정상이다. 다만 **내 쪽에** 같은 목적지로 수만 개면 임시 포트가 바닥난다([TCP 심화 3절 요청마다 새 연결을 열면](../tcp/concept.md#3-요청마다-새-연결을-열면)).
 
 ---
 
 ## 5. tc netem — 느리고 잃는 네트워크 흉내
 
-`tc`는 Linux가 패킷을 내보내는 줄(queueing discipline, qdisc)을 바꾼다. 그중 `netem`(network emulator)은 내보내는 패킷을 늦추거나 버린다. 권한이 필요해 두 컨테이너는 `--cap-add NET_ADMIN`으로 띄웠다(6-1).
+`tc`는 Linux가 패킷을 내보내는 줄(queueing discipline, qdisc)을 바꾼다. 그중 `netem`(network emulator)은 내보내는 패킷을 늦추거나 버린다. 권한이 필요해 두 컨테이너는 `--cap-add NET_ADMIN`으로 띄웠다([6-1 권한](#6-1-권한)).
 
 **운영 장비에는 걸지 않는다.** 꼭 걸어야 하면 승인을 받고, `tc qdisc show`로 원래 상태를 적어 두고, 저절로 푸는 장치(예: 몇 분 뒤 `del`을 돌리는 예약)를 먼저 건다. `del … root`는 "원래대로"가 아니라 커널 기본값으로 돌린다.
 
 ```bash
+# 설명용 명령 (레포에 없음) — 이 노트에서 거는 곳은 lab/pkt.sh · netem
 tc qdisc add dev eth0 root netem delay 100ms     # 내보내는 것 모두 100ms 늦게
 tc qdisc change dev eth0 root netem loss 5%      # 바꾸기
 tc qdisc del dev eth0 root                       # 지우기 (꼭 한다)
@@ -474,43 +491,58 @@ tc -s qdisc show dev eth0                        # 지금 설정과 버린 개�
 
 이 노트의 `pkt.sh netem '<인자>'`는 3-5의 ARP 사고를 피하려고 서버가 **18410에서 내보내는 패킷에만** 건다(방법은 [`pkt.sh`](lab/pkt.sh) 주석). 알아 둘 것 둘.
 
-- **netem은 내보내는 길에 건다.** 서버에 걸면 서버 → 클라이언트 길만 바뀐다. 왕복에는 그래도 다 들어간다(4-2).
-- **netem은 tcpdump보다 앞에서 버린다.** 내보내는 패킷은 qdisc를 지난 뒤 잡힌다. 3-4 때 서버에서도 떴는데 SYN-ACK가 한 줄도 없었다(runbook ④). 실제로는 길 중간에서 사라지니 보낸 쪽 캡처에 남는다. 그래서 캡처는 받는 쪽(클라이언트)에서 읽는다. tc-netem 설명서도 TSQ(TCP Small Queues, 보내는 쪽 TCP가 자기 줄에 쌓인 양을 보고 덜 보내는 장치) 때문에 실제와 가까운 TCP 시험은 받는 쪽 들어오는 길에 걸라고 적는다.
+- **netem은 내보내는 길에 건다.** 서버에 걸면 서버 → 클라이언트 길만 바뀐다. 왕복에는 그래도 다 들어간다(4-2 연결 하나 들여다보기).
+- **netem은 tcpdump보다 앞에서 버린다.** 내보내는 패킷은 qdisc를 지난 뒤 잡힌다. 3-4 SYN에 대답이 없을 때 서버에서도 떴는데 SYN-ACK가 한 줄도 없었다(runbook ④ "SYN에 대답이 없을 때"). 실제로는 길 중간에서 사라지니 보낸 쪽 캡처에 남는다. 그래서 캡처는 받는 쪽(클라이언트)에서 읽는다. tc-netem 설명서도 TSQ(TCP Small Queues, 보내는 쪽 TCP가 자기 줄에 쌓인 양을 보고 덜 보내는 장치) 때문에 실제와 가까운 TCP 시험은 받는 쪽 들어오는 길에 걸라고 적는다.
 
 ### 5-1. 지연 100ms — 새 연결과 keep-alive는 얼마나 다를까
 
-> **예측.** 왕복을 100ms로 만들고 요청 20번을 보낸다. 요청마다 새 연결(`new`)과 연결 하나(`keep`)의 중앙값은? ① 둘 다 약 100ms ② `new` 약 200ms · `keep` 약 100ms ③ `new` 약 300ms · `keep` 약 100ms
+> **예측.** 왕복을 100ms로 만들고 요청 20번을 보낸다. 요청마다 새 연결(`new`)과 연결 하나(`keep`)의 중앙값은? (1) 둘 다 약 100ms (2) `new` 약 200ms · `keep` 약 100ms (3) `new` 약 300ms · `keep` 약 100ms
 
 ```bash
+# lab/pkt.sh · netem · clear, lab/Bench.java · main() new · keep
 bash docs/notes/packets/lab/pkt.sh netem 'delay 100ms'
 docker exec pkt-lab-cli bash -c \
   'cd /lab && java Bench.java 20 new && java Bench.java 20 keep'
 bash docs/notes/packets/lab/pkt.sh clear
 ```
 
+`java Bench.java <n> <new|keep> [읽기 타임아웃 ms]`는 18410에 요청 n번을 보낸다. `new`는 요청마다 연결을 새로 열고 닫고(`Connection: close`), `keep`은 연결 하나로 보낸다. 첫 요청 하나는 데우기라 세지 않는다.
+
+**출력 읽는 법** — 한 줄에 요청 수 · 방식, `p50` · `p90` · `p99` · `최대`(ms), `1초 넘음`(1초를 넘은 요청 수), `타임아웃`(읽기 타임아웃 난 수)을 찍는다. 50ms를 넘은 요청이 있으면 그 아래에 100ms 단위로 센 줄을 하나 더 찍는다.
+
 <details>
 <summary>답 펼치기</summary>
 
-**②**다. 네 번 돌렸다(runbook ⑦ · 끝).
+**(2)**다. 네 번 돌렸다(runbook ⑦ "지연 100ms" · "다시 돌려 대조").
 
 | 방식 | p50 | 최대 |
 | --- | --- | --- |
 | `new` | 203.1 ~ 204.0ms | 205.4 ~ 207.1ms |
 | `keep` | 101.7 ~ 102.4ms | 103.5 ~ 104.3ms |
 
-새 연결은 요청 전에 SYN → SYN-ACK 왕복을 한 번 더 한다. 캡처로는 `[S]` → `[S.]` 102ms, 요청 → 응답 101ms였다(runbook ⑦). **내가 보낸 것과 상대 답 사이**가 곧 왕복이다(1절에서는 0.05ms).
+1회차 출력이다(runbook ⑦ "지연 100ms", 이때의 `Bench`는 계단 줄을 찍기 전 판이다).
+
+```text
+20번 new  p50 203.6ms  p90 204.9ms  p99 206.2ms  최대 206.2ms  1초 넘음 0
+      타임아웃 0
+20번 keep  p50 101.7ms  p90 103.1ms  p99 104.0ms  최대 104.0ms  1초 넘음 0
+      타임아웃 0
+```
+
+새 연결은 요청 전에 SYN → SYN-ACK 왕복을 한 번 더 한다. 캡처로는 `[S]` → `[S.]` 102ms, 요청 → 응답 101ms였다(runbook ⑦ "지연 100ms"). **내가 보낸 것과 상대 답 사이**가 곧 왕복이다(1절에서는 0.05ms).
 
 </details>
 
 **해 볼 거리 — `curl -w`로 구간 나누기.** 패킷 없이도 구간을 가를 수 있다. 지연 전후로 세 번씩 친다.
 
 ```bash
+# 설명용 명령 (레포에 없음) — 터미널에서 직접 친다
 docker exec pkt-lab-cli curl -s -o /dev/null \
   -w 'connect %{time_connect}  ttfb %{time_starttransfer}\n' \
   http://pkt-lab-srv:18410/
 ```
 
-세 번 모두 같은 모양이었다(runbook ⑯, 초를 ms로 옮겼다).
+세 번 모두 같은 모양이었다(runbook ⑯ "curl -w로 구간 나누기", 초를 ms로 옮겼다).
 
 | 조건 | connect | ttfb(첫 바이트) |
 | --- | --- | --- |
@@ -519,15 +551,16 @@ docker exec pkt-lab-cli curl -s -o /dev/null \
 
 connect가 왕복 하나(SYN), ttfb가 왕복 하나(요청 → 응답)를 더 쌓았다. 패킷 없이도 "맺기가 느린가, 응답이 느린가"를 가른다.
 
-HTTPS면 TLS 핸드셰이크가 왕복을 더한다([외부 호출 5절](../resilience/concept.md#5-연결은-비싸다--keep-alive--tls--time_wait), 자세히는 [TLS/HTTPS 노트](../tls/concept.md)).
+HTTPS면 TLS 핸드셰이크가 왕복을 더한다([외부 호출 5절 연결은 비싸다](../resilience/concept.md#5-연결은-비싸다--keep-alive--tls--time_wait), 자세히는 [TLS/HTTPS 노트](../tls/concept.md)).
 
 ### 5-2. 손실 — 평균과 꼬리 중 어디가 변할까
 
 이번에는 서버가 18410에서 내보내는 패킷(응답 · ACK)을 무작위로 버린다. 연결 하나로 500번 보낸다. 왕복은 다시 1ms 안쪽이다.
 
-> **예측.** 손실 5%에서 p50 · p99는 어떻게 될까? ① 둘 다 5%쯤 느려진다 ② p50은 그대로, p99가 수 ms ③ p50은 그대로, p99가 수백 ms. 20%면 p90은?
+> **예측.** 손실 5%에서 p50 · p99는 어떻게 될까? (1) 둘 다 5%쯤 느려진다 (2) p50은 그대로, p99가 수 ms (3) p50은 그대로, p99가 수백 ms. 20%면 p90은?
 
 ```bash
+# lab/pkt.sh · netem · clear, lab/Bench.java · main() keep
 bash docs/notes/packets/lab/pkt.sh netem 'loss 5%'
 docker exec pkt-lab-cli bash -c 'cd /lab && java Bench.java 500 keep'
 bash docs/notes/packets/lab/pkt.sh clear
@@ -536,7 +569,7 @@ bash docs/notes/packets/lab/pkt.sh clear
 <details>
 <summary>답 펼치기</summary>
 
-`keep` 500번을 손실마다 여덟 번(타임아웃 없이 · 읽기 타임아웃 1초 넷씩) 돌렸다. 5%는 세 번 더 돌렸다(runbook ⑧ · 끝). 범위로 적는다.
+`keep` 500번을 손실마다 여덟 번(타임아웃 없이 · 읽기 타임아웃 1초 넷씩) 돌렸다. 5%는 세 번 더 돌렸다(runbook ⑧ "손실 0 · 1 · 5 · 20%" · "다시 돌려 대조"). 범위로 적는다.
 
 | 손실 | p50 | p90 | p99 | 최대 |
 | --- | --- | --- | --- | --- |
@@ -545,7 +578,7 @@ bash docs/notes/packets/lab/pkt.sh clear
 | 5% | 0.1 ~ 0.3ms | 0.4 ~ 0.9ms | **207.5 ~ 209.8ms** | 210.0 ~ 819.1ms |
 | 20% | 0.2 ~ 0.4ms | **206.8 ~ 208.3ms** | 414.4 ~ 823.6ms | 616.5 ~ 3,352.5ms |
 
-**③**이다. 중앙값은 20%에서도 그대로고, 꼬리가 **200 · 400 · 600ms …의 계단**에 섰다. `Bench`가 50ms 넘은 요청을 100ms 단위로 센 줄이다(손실 20%, runbook ⑨ 1회차).
+**(3)**이다. 중앙값은 20%에서도 그대로고, 꼬리가 **200 · 400 · 600ms …의 계단**에 섰다. `Bench`가 50ms 넘은 요청을 100ms 단위로 센 줄이다(손실 20%, runbook ⑨ "커널 카운터 — TLP와 RTO" 1회차).
 
 ```text
   50ms 넘은 요청(100ms 단위): 200ms×88 400ms×22 600ms×2 800ms×3
@@ -561,6 +594,7 @@ bash docs/notes/packets/lab/pkt.sh clear
 서버 카운터를 500번 앞뒤로 읽으면 보인다. `nstat -n`이 기준점을 잡고, 다음 `nstat`이 그 뒤로 늘어난 만큼을 찍는다.
 
 ```bash
+# lab/pkt.sh · netem · clear, lab/Bench.java · main(), nstat은 직접 친다
 bash docs/notes/packets/lab/pkt.sh netem 'loss 1%'
 docker exec pkt-lab-srv nstat -n
 docker exec pkt-lab-cli bash -c 'cd /lab && java Bench.java 500 keep'
@@ -569,9 +603,9 @@ docker exec pkt-lab-srv nstat TcpRetransSegs TcpExtTCPLossProbes \
 bash docs/notes/packets/lab/pkt.sh clear
 ```
 
-손실 1%로 세 번 돌렸다(runbook ⑨). 200ms 칸이 7 · 9 · 4개, 400ms 칸이 1 · 0 · 0개였고, `TCPLossProbes`(TLP)는 8 · 9 · 4, `TCPTimeouts`(RTO)는 1 · 0 · 0이었다. 200ms 칸은 TLP, 400ms 칸은 그 뒤의 RTO다. 평소 확인은 `TcpRetransSegs` 하나면 된다(9 · 9 · 4).
+손실 1%로 세 번 돌렸다(runbook ⑨ "커널 카운터 — TLP와 RTO"). 200ms 칸이 7 · 9 · 4개, 400ms 칸이 1 · 0 · 0개였고, `TCPLossProbes`(TLP)는 8 · 9 · 4, `TCPTimeouts`(RTO)는 1 · 0 · 0이었다. 200ms 칸은 TLP, 400ms 칸은 그 뒤의 RTO다. 평소 확인은 `TcpRetransSegs` 하나면 된다(9 · 9 · 4).
 
-패킷으로는 이렇다. 응답이 버려지자 **클라이언트도** 요청을 다시 보냈다(손실 20%, runbook ⑩).
+패킷으로는 이렇다. 응답이 버려지자 **클라이언트도** 요청을 다시 보냈다(손실 20%, runbook ⑩ "재전송을 패킷으로").
 
 ```text
     17.620  cli:44288 → srv:18410 [P.]   334:371     397            126    37
@@ -579,13 +613,14 @@ bash docs/notes/packets/lab/pkt.sh clear
    227.430  srv:18410 → cli:44288 [P.]   397:441     371            128    44
 ```
 
-같은 `seq 334:371`이 210ms 간격으로 두 번이다. **같은 seq 두 번 = 재전송**이다. 둘째 칸부터 400 · 600 · 800ms로 같은 폭인 까닭과 1,400 ~ 3,400ms로 튀는 까닭은 따라가지 않았다(**확인하지 못함**). 큰 응답의 SACK 재전송은 runbook ⑩ · ⑪에 있다.
+같은 `seq 334:371`이 210ms 간격으로 두 번이다. **같은 seq 두 번 = 재전송**이다. 둘째 칸부터 400 · 600 · 800ms로 같은 폭인 까닭과 1,400 ~ 3,400ms로 튀는 까닭은 따라가지 않았다(**확인하지 못함**). 큰 응답의 SACK 재전송은 runbook ⑩ "재전송을 패킷으로" · ⑪ "큰 응답과 SACK"에 있다.
 
 ### 5-4. 읽기 타임아웃 1초는 언제 터지나
 
-> **예측.** 손실 20%에 읽기 타임아웃 1초로 1,500번 보낸다. 타임아웃은 몇 번 날까? ① 0 ~ 몇 번 ② 수십 번 ③ 수백 번. 왕복 100ms에 같은 손실이면?
+> **예측.** 손실 20%에 읽기 타임아웃 1초로 1,500번 보낸다. 타임아웃은 몇 번 날까? (1) 0 ~ 몇 번 (2) 수십 번 (3) 수백 번. 왕복 100ms에 같은 손실이면?
 
 ```bash
+# lab/pkt.sh · netem · clear, lab/Bench.java · main() 읽기 타임아웃
 bash docs/notes/packets/lab/pkt.sh netem 'loss 20%'
 docker exec pkt-lab-cli bash -c 'cd /lab && java Bench.java 1500 keep 1000'
 bash docs/notes/packets/lab/pkt.sh netem 'delay 100ms loss 20%'
@@ -593,10 +628,12 @@ docker exec pkt-lab-cli bash -c 'cd /lab && java Bench.java 300 keep 1000'
 bash docs/notes/packets/lab/pkt.sh clear
 ```
 
+셋째 인자 `1000`이 읽기 타임아웃(ms)이다. `keep`은 타임아웃이 나면 그 연결을 버리고 새로 연다. 출력 줄 끝의 `타임아웃` 칸을 센다.
+
 <details>
 <summary>답 펼치기</summary>
 
-손실 20%는 일곱 번, 왕복 100ms + 손실 20%는 네 번 돌렸다(runbook ⑫ · 끝).
+손실 20%는 일곱 번, 왕복 100ms + 손실 20%는 네 번 돌렸다(runbook ⑫ "읽기 타임아웃 1초" · "다시 돌려 대조").
 
 | 조건 | 요청 | 타임아웃 난 수 |
 | --- | --- | --- |
@@ -607,13 +644,14 @@ bash docs/notes/packets/lab/pkt.sh clear
 
 </details>
 
-읽기 타임아웃은 **왕복과 rto를 보고** 정한다. "평소 50ms니 1초면 넉넉하다"는 왕복이 짧은 길에서만 맞다. 타임아웃 난 요청을 재시도할 때는 이미 도착했을 수 있다는 것도 잊지 않는다([외부 호출 8-4](../resilience/concept.md#8-4-중복--타임아웃은-실패가-아니라-모름이다)). 꼬리를 백분위로 읽는 법은 [지연 측정 2절](../latency/concept.md#2-지연은-숫자-하나가-아니라-분포다).
+읽기 타임아웃은 **왕복과 rto를 보고** 정한다. "평소 50ms니 1초면 넉넉하다"는 왕복이 짧은 길에서만 맞다. 타임아웃 난 요청을 재시도할 때는 이미 도착했을 수 있다는 것도 잊지 않는다([외부 호출 8-4 중복 — 타임아웃은 실패가 아니라 모름이다](../resilience/concept.md#8-4-중복--타임아웃은-실패가-아니라-모름이다)). 꼬리를 백분위로 읽는 법은 [지연 측정 2절 지연은 숫자 하나가 아니라 분포다](../latency/concept.md#2-지연은-숫자-하나가-아니라-분포다).
 
 ### 5-5. 손실이 있는 길의 새 연결은 어떤 계단에 설까
 
 > **예측.** 손실 5%에서 요청마다 새 연결을 열면(`new`) 300번 중 1초를 넘는 요청이 있을까? 연결 하나(`keep`)는?
 
 ```bash
+# lab/pkt.sh · netem · clear, lab/Bench.java · main() new · keep
 bash docs/notes/packets/lab/pkt.sh netem 'loss 5%'
 docker exec pkt-lab-cli bash -c \
   'cd /lab && java Bench.java 300 new && java Bench.java 300 keep'
@@ -623,7 +661,7 @@ bash docs/notes/packets/lab/pkt.sh clear
 <details>
 <summary>답 펼치기</summary>
 
-`new`는 일곱 번, `keep`은 네 번 돌렸다(runbook ⑬ · 끝).
+`new`는 일곱 번, `keep`은 네 번 돌렸다(runbook ⑬ "손실 5%의 새 연결" · "다시 돌려 대조").
 
 | 방식 | 1초 넘은 요청 수 |
 | --- | --- |
@@ -632,11 +670,11 @@ bash docs/notes/packets/lab/pkt.sh clear
 
 `new`가 1초를 넘은 요청은 모두 1,000 ~ 1,400ms 칸에 있었다.
 
-새 연결의 계단은 **1초**다. SYN-ACK가 버려지면 SYN은 1초 뒤에 다시 간다. 맺기 전에는 왕복을 잰 적이 없어 첫 타이머가 1초다(RFC 6298 2.1, 3-4와 같은 1초). 연결마다 SYN-ACK가 버려질 확률이 5%라 300번이면 기대값이 약 15개다. runbook ⑪ 1회차에 그 장면(연결 1,064ms)이 찍혀 있다.
+새 연결의 계단은 **1초**다. SYN-ACK가 버려지면 SYN은 1초 뒤에 다시 간다. 맺기 전에는 왕복을 잰 적이 없어 첫 타이머가 1초다(RFC 6298 2.1, 3-4 SYN 재전송의 첫 간격과 같은 1초). 연결마다 SYN-ACK가 버려질 확률이 5%라 300번이면 기대값이 약 15개다. runbook ⑪ "큰 응답과 SACK" 1회차에 그 장면(연결 1,064ms)이 찍혀 있다.
 
 </details>
 
-손실이 있는 길에서 keep-alive는 **1초 계단을 피한다.** connect 타임아웃을 딱 1초로 걸면 이런 연결은 재전송 직전에 잘린다([TCP 심화 4-3](../tcp/concept.md#4-3-자리가-나면-바로-들어갈까)).
+손실이 있는 길에서 keep-alive는 **1초 계단을 피한다.** connect 타임아웃을 딱 1초로 걸면 이런 연결은 재전송 직전에 잘린다([TCP 심화 4-3 자리가 나면 바로 들어갈까](../tcp/concept.md#4-3-자리가-나면-바로-들어갈까)).
 
 **끝나면 지운다.** `pkt.sh clear` 뒤 `noqueue`가 보이면 지워진 것이다. `pkt.sh down`이면 컨테이너와 함께 사라진다.
 
@@ -654,16 +692,16 @@ bash docs/notes/packets/lab/pkt.sh clear
 | `tc` | `CAP_NET_ADMIN` | Docker 기본 권한으로는 `Operation not permitted` |
 | `ss` | 내 소켓은 그냥, `-p`(프로세스)는 권한 따라 | 이 노트는 `-p`를 쓰지 않았다 |
 
-(runbook ⑭.) 권한을 막아 둔 운영 컨테이너가 많다. 길은 넷이다. 어느 길이든 그 환경의 승인 규칙을 먼저 따른다.
+(runbook ⑭ "권한".) 권한을 막아 둔 운영 컨테이너가 많다. 길은 넷이다. 어느 길이든 그 환경의 승인 규칙을 먼저 따른다.
 
 - **같은 Pod에 도구 컨테이너를 붙인다.** Pod 안 컨테이너는 네트워크 공간(netns)을 같이 쓰니 붙이기만 하면 트래픽이 보인다. `kubectl debug -it <파드> --image=<이미지> --target=<앱 컨테이너>`의 `--target`은 **프로세스** 공간을 붙인다(패킷과는 상관없다). 임시 컨테이너(ephemeral container)는 붙인 뒤 지울 수 없고, 권한은 `--profile`(예: `netadmin`)로 정한다. Docker는 `docker run --network container:<이름>`.
 - **노드에서 뜬다**(`kubectl debug node/<노드>`). 다른 서비스의 트래픽까지 보인다.
-- **`ss`와 카운터부터.** 패킷 없이도 rtt · 재전송(4절) · `nstat`(5-3)이 많은 것을 말한다.
+- **`ss`와 카운터부터.** 패킷 없이도 rtt · 재전송(4절 ss) · `nstat`(5-3 재전송 타이머)이 많은 것을 말한다.
 - **클라우드의 흐름 기록.** AWS VPC Flow Logs 같은 것은 연결마다 ACCEPT · REJECT를 남긴다(보안 그룹에 막힌 흔적). 몇 분 늦게 오고 내용은 없다([설명서](https://docs.aws.amazon.com/vpc/latest/userguide/flow-log-records.html)).
 
 ### 6-2. 패킷에는 비밀이 담긴다
 
-평문 HTTP라면 헤더가 그대로 보인다. `Authorization` 헤더를 단 curl을 18414로 보내고 `-A`로 떴다(3회, runbook ⑮).
+평문 HTTP라면 헤더가 그대로 보인다. `Authorization` 헤더를 단 curl을 18414로 보내고 `-A`로 떴다(3회, runbook ⑮ "-s로 앞부분만").
 
 ```text
 GET / HTTP/1.1
@@ -682,6 +720,7 @@ Authorization: Bearer test-token-123
 화면에 찍는 대신 파일로 남기고, 크기와 멈추는 시각에 한도를 건다.
 
 ```bash
+# 설명용 명령 (레포에 없음) — 운영에서 뜰 때의 예
 tcpdump -i eth0 -nn -c 10000 -w /tmp/a.pcap 'port 443'       # 1만 개에서 멈춤
 tcpdump -i eth0 -nn -C 100 -W 5 -w /tmp/a.pcap 'port 443' # 100MB×5 돌려쓰기
 timeout 3600 tcpdump -i eth0 -nn -G 600 -W 6 \
@@ -703,8 +742,8 @@ timeout 3600 tcpdump -i eth0 -nn -G 600 -W 6 \
 - [ ] **노트를 닫고** 1절 `ok`의 10줄을 보며 줄마다 무엇인지(연결 맺기 · 요청 · 응답 · 끊기)와 누가 먼저 끊었는지 말한다. 확인: `docker exec pkt-lab-cli bash /lab/cap.sh 'port 18410' java Call.java ok`
 - [ ] tcpdump 한 줄에서 플래그 · seq · ack · win(자기 SYN의 `wscale` 곱하기) · length를 읽고, `[R.]`와 `[R]`가 갈리는 규칙을 말한다. 확인: `docker exec -e CAP_RAW=1 pkt-lab-cli bash /lab/cap.sh 'port 18414' java Call.java stale`의 원본 줄
 - [ ] 3-6 표를 보지 않고 `Connection refused` · `Connection reset` · `Read timed out` · `Connect timed out` · `Connection timed out` 다섯을 패킷 모양으로 말한다. 확인: 3절의 명령과 3-4의 `ctimeout` · `cnotimeout`(약 135초)
-- [ ] `ss -tni`에서 `rtt` · `rto` · `retrans`를 찾고, `pkt.sh netem 'delay 100ms'` 전후로 `rto`가 201에서 300 언저리로 바뀌는 것을 직접 본다. 확인: 4-2의 명령
-- [ ] 응답 시간이 일정한 간격의 계단에 몰린 그래프를 보고 재전송을 의심하는 근거를 말하고, `nstat`으로 확인한다. 확인: 5-3의 명령
+- [ ] `ss -tni`에서 `rtt` · `rto` · `retrans`를 찾고, `pkt.sh netem 'delay 100ms'` 전후로 `rto`가 201에서 300 언저리로 바뀌는 것을 직접 본다. 확인: 4-2 연결 하나 들여다보기의 명령
+- [ ] 응답 시간이 일정한 간격의 계단에 몰린 그래프를 보고 재전송을 의심하는 근거를 말하고, `nstat`으로 확인한다. 확인: 5-3 재전송 타이머의 명령
 
 ### "느려요"를 받으면 — 조사 순서
 
@@ -740,7 +779,7 @@ timeout 3600 tcpdump -i eth0 -nn -G 600 -W 6 \
 | Wireshark · termshark(화면으로 pcap 읽기) | 패킷 수천 개를 흐름별로 묶어 보고 싶을 때 |
 | MTU · 경로 MTU 찾기(PMTUD), MSS | 큰 요청만 멈추거나, VPN · 터널 뒤에서 일부 응답만 안 올 때 |
 | 혼잡 제어(cubic · BBR), `cwnd`의 변화 | 먼 거리 · 큰 파일 전송의 처리량을 볼 때 |
-| SACK · D-SACK · RACK · TLP의 세부 규칙 | 5-3의 남은 계단을 따질 때. 카운터 · 캡처는 runbook ⑨ ~ ⑪ |
+| SACK · D-SACK · RACK · TLP의 세부 규칙 | 5-3의 남은 계단을 따질 때. 카운터 · 캡처는 runbook ⑨ "커널 카운터 — TLP와 RTO" ~ ⑪ "큰 응답과 SACK" |
 | `iptables`의 DROP과 REJECT | 방화벽이 timeout을 만드나 refused를 만드나 가를 때 |
 | netem을 받는 쪽 들어오는 길에 걸기(ifb) | 5절의 "tcpdump보다 앞에서 버린다"를 피해 실제와 같게 뜰 때 |
 | Toxiproxy(Testcontainers) · 카오스 도구 | 지연 · 끊김을 커널 권한 없이 테스트 코드에서 만들 때 |
@@ -758,7 +797,7 @@ timeout 3600 tcpdump -i eth0 -nn -G 600 -W 6 \
 - [runbook.md](runbook.md) — 명령 · 회차별 원본 출력 · 다운로드 기록
 - 실험 파일: [`lab/`](lab/)
 - 출처: [tcpdump 설명서](https://www.tcpdump.org/manpages/tcpdump.1.html) · [tc-netem(8)](https://man7.org/linux/man-pages/man8/tc-netem.8.html) · [ss(8)](https://man7.org/linux/man-pages/man8/ss.8.html) · [Linux ip-sysctl](https://docs.kernel.org/networking/ip-sysctl.html) · [RFC 9293 TCP](https://www.rfc-editor.org/rfc/rfc9293#section-3.5.2) · [RFC 6298 RTO](https://www.rfc-editor.org/rfc/rfc6298) · [RFC 8985 RACK-TLP](https://www.rfc-editor.org/rfc/rfc8985) · [kubectl debug](https://kubernetes.io/docs/tasks/debug/debug-application/debug-running-pod/)
-- 관련: [TCP 심화](../tcp/concept.md) · [리버스 프록시 3절](../reverse-proxy/concept.md#3-502와-504--프록시가-무엇을-못-받았나) · 이름 풀이가 느린 경우는 [DNS 노트](../dns/concept.md)
+- 관련: [TCP 심화](../tcp/concept.md) · [리버스 프록시 3절 502와 504](../reverse-proxy/concept.md#3-502와-504--프록시가-무엇을-못-받았나) · 이름 풀이가 느린 경우는 [DNS 노트](../dns/concept.md)
 
 **이전 / 다음** (줄기 순서)
 
