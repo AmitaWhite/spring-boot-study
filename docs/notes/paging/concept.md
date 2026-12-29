@@ -7,7 +7,7 @@
 작성 시각순 목록에서 게시판 하나를 고르면 멀쩡하다. 같은 화면에서 게시판 둘을 고르면 앞 페이지에서 본 글이 다음 페이지에 또 나온다. 그사이에 새 글은 없었다. 왜일까?
 Spring Data JPA의 `Page<T>`를 돌려주는 메서드를 하나 불렀다. DB에는 쿼리가 몇 개 갈까? 그중 무엇이 가장 비쌀까?
 
-모두 **페이지 하나를 만들려고 DB가 실제로 몇 행을 거치는가**의 문제다. 쿼리 문장만 봐서는 답이 안 나온다. 이 노트는 MySQL 서버 쪽에서 센다. 쿼리 한 번이 거친 행은 세션 상태 변수 `Handler_read_*`의 차이로, 실행 계획은 `EXPLAIN` · `EXPLAIN ANALYZE`로, Spring Data가 보낸 SQL은 general log(서버가 받은 문장을 그대로 남기는 로그)로 본다.
+모두 **페이지 하나를 만들려고 DB가 실제로 몇 행을 거치는가**의 문제다. 쿼리 문장만 봐서는 답이 안 나온다. 이 노트는 MySQL 서버 쪽에서 센다. 쿼리 한 번이 거친 행은 세션 상태 변수 `Handler_read_*`의 차이로, 실행 계획은 `EXPLAIN` · `EXPLAIN ANALYZE`로, Spring Data가 보낸 SQL은 general log(서버가 받은 문장을 그대로 남기는 로그, [MySQL 8.0 The General Query Log](https://dev.mysql.com/doc/refman/8.0/en/query-log.html))로 본다.
 
 실무와의 거리: 다섯 장면 모두 목록 API에서 바로 만난다. 가져갈 것은 넷이다. 뒤 페이지가 느린 이유를 읽은 행 수로 말하는 법(3절). 고치는 두 방법의 효과와 한계(4 · 5절). 정렬 키에 무엇을 더해야 페이지가 겹치지 않는지(6 · 7절). `Page`와 `Slice` 중 무엇을 고르나(8절).
 
@@ -103,7 +103,7 @@ SELECT * FROM posts WHERE board_id = 1
  ORDER BY created_at DESC LIMIT 20 OFFSET n;
 ```
 
-"읽은 행" 칸은 쿼리 하나 앞에서 `FLUSH STATUS`로 내 세션 카운터를 0으로 만들고, 쿼리 뒤에 `SHOW SESSION STATUS LIKE 'Handler_read%'`로 읽은 값이다. 세션 값이라 다른 연결이 섞이지 않는다. `key`는 인덱스에서 첫 위치를 찾은 횟수, `next` · `prev`는 인덱스를 따라 다음 · 이전 항목으로 간 횟수다. `first`는 인덱스 맨 앞에서 시작했다는 표시다.
+"읽은 행" 칸은 쿼리 하나 앞에서 `FLUSH STATUS`로 내 세션 카운터를 0으로 만들고([MySQL 8.0 FLUSH Statement](https://dev.mysql.com/doc/refman/8.0/en/flush.html#flush-status)), 쿼리 뒤에 `SHOW SESSION STATUS LIKE 'Handler_read%'`로 읽은 값이다. 세션 값이라 다른 연결이 섞이지 않는다. `key`는 인덱스에서 첫 위치를 찾은 횟수, `next` · `prev`는 인덱스를 따라 다음 · 이전 항목으로 간 횟수다([MySQL 8.0 Server Status Variables](https://dev.mysql.com/doc/refman/8.0/en/server-status-variables.html#statvar_Handler_read_key)). `first`는 인덱스 맨 앞에서 시작했다는 표시다.
 
 거친 행은 `key` + `next`(또는 `prev`)로 센다. 첫 행은 `key`가 읽으니 20행이면 `key=1 next=19`다. `first`는 그 첫 행을 `key`와 함께 센 것이라 더하지 않는다(`ORDER BY id LIMIT 1`이면 `first=1 key=1 next=0`, 런북 "내 DB에서 직접 세기"). 범위 끝까지 읽는 쿼리(8절의 COUNT)는 끝을 확인하는 `next`가 1번 더 붙는다.
 
@@ -164,7 +164,7 @@ n       ms (예열 뒤 3회)        읽은 행(Handler_read_*)
 
 ## 4. 지연 조인 — 건너뛰기를 인덱스에서
 
-3절 (2)의 비용 대부분은 **버릴 행의 테이블 방문**이었다. 그렇다면 건너뛰기는 PK만 담긴 보조 인덱스에서 하고, 행 전체는 남은 20개만 읽으면 된다. 이것이 **지연 조인**(deferred join)이다. 안쪽 쿼리가 `id`만 고르면 보조 인덱스만으로 답할 수 있다. 이렇게 인덱스만으로 답하는 것을 **커버링 인덱스**(covering index)라 한다. 보조 인덱스에는 PK(`id`)가 늘 들어 있기 때문이다([labs/02 2절](../mysql-query-tuning/labs/02-innodb-index.md#2-커버링-인덱스--테이블에-안-간다)).
+3절 (2)의 비용 대부분은 **버릴 행의 테이블 방문**이었다. 그렇다면 건너뛰기는 PK만 담긴 보조 인덱스에서 하고, 행 전체는 남은 20개만 읽으면 된다. 이것이 **지연 조인**(deferred join)이다. 안쪽 쿼리가 `id`만 고르면 보조 인덱스만으로 답할 수 있다. 이렇게 인덱스만으로 답하는 것을 **커버링 인덱스**(covering index)라 한다. 보조 인덱스에는 PK(`id`)가 늘 들어 있기 때문이다([MySQL 8.0 Clustered and Secondary Indexes](https://dev.mysql.com/doc/refman/8.0/en/innodb-index-types.html), [labs/02 2절](../mysql-query-tuning/labs/02-innodb-index.md#2-커버링-인덱스--테이블에-안-간다)).
 
 ```sql
 SELECT p.* FROM posts p
@@ -174,7 +174,7 @@ SELECT p.* FROM posts p
  ORDER BY p.created_at DESC, p.id DESC;
 ```
 
-안쪽과 바깥에 같은 `ORDER BY created_at DESC, id DESC`를 쓴다. 안쪽은 "어느 20개를 고르나"를 정하고, 바깥은 조인 결과의 순서를 다시 세운다. 조인 결과의 순서는 보장되지 않아서 바깥 `ORDER BY`는 지울 수 없다. 왜 `id`까지 쓰는지는 6절에서 본다. `WHERE p.id IN (SELECT … LIMIT 20)`이 더 짧아 보이지만 MySQL은 받지 않는다(`ERROR 1235 … doesn't yet support 'LIMIT & IN/ALL/ANY/SOME subquery'`, 런북). 그래서 `JOIN (…) t`로 쓴다.
+안쪽과 바깥에 같은 `ORDER BY created_at DESC, id DESC`를 쓴다. 안쪽은 "어느 20개를 고르나"를 정하고, 바깥은 조인 결과의 순서를 다시 세운다. 조인 결과의 순서는 보장되지 않아서 바깥 `ORDER BY`는 지울 수 없다. 왜 `id`까지 쓰는지는 6절에서 본다. `WHERE p.id IN (SELECT … LIMIT 20)`이 더 짧아 보이지만 MySQL은 받지 않는다(`ERROR 1235 … doesn't yet support 'LIMIT & IN/ALL/ANY/SOME subquery'`, 런북 · [MySQL 8.0 Restrictions on Subqueries](https://dev.mysql.com/doc/refman/8.0/en/subquery-restrictions.html)). 그래서 `JOIN (…) t`로 쓴다.
 
 실험은 결과 20행의 id가 3절 결과와 순서까지 같은지도 확인한다. PK 순서인 3절 (1)도 같은 꼴로 바꿔 잰다.
 
@@ -240,7 +240,7 @@ id, board_id, author_id, created_at   270 / 269 / 268
 
 ## 5. keyset — 건너뛰지 않고 이어서 읽기
 
-건너뛰기를 아예 없애려면 질문을 바꾼다. "앞에서 n개를 지나간 다음 20개"가 아니라 **"앞 페이지 마지막 글보다 뒤에 오는 20개"**를 묻는다. 앞 페이지 마지막 행의 정렬 키 값(커서)을 다음 요청에 실어 보낸다. 이것을 **keyset 페이징**(seek 방식, "no offset"이라고도 부른다)이라 한다. 인덱스에서 커서 위치를 바로 찾고 거기서부터 20개만 읽는다는 생각이다.
+건너뛰기를 아예 없애려면 질문을 바꾼다. "앞에서 n개를 지나간 다음 20개"가 아니라 **"앞 페이지 마지막 글보다 뒤에 오는 20개"**를 묻는다. 앞 페이지 마지막 행의 정렬 키 값(커서)을 다음 요청에 실어 보낸다. 이것을 **keyset 페이징**(seek 방식, "no offset"이라고도 부른다)이라 한다([Markus Winand, Use The Index, Luke "Paging Through Results"](https://use-the-index-luke.com/sql/partial-results/fetch-next-page)). 인덱스에서 커서 위치를 바로 찾고 거기서부터 20개만 읽는다는 생각이다.
 
 커서는 `(created_at, id)` 둘이다. `created_at`만으로는 같은 초에 글이 여럿이라 "그 글 다음"을 가리킬 수 없다(아래 W, 이유는 6절). 같은 뜻의 조건을 세 꼴로 쓴다.
 
@@ -255,7 +255,7 @@ WHERE board_id = 1 AND created_at <= ? AND (created_at < ? OR id < ?)
 ORDER BY created_at DESC, id DESC LIMIT 20
 ```
 
-세 꼴은 같은 행을 고른다. A가 가장 짧고 읽기 쉽다. `(a, b) < (x, y)`는 "a < x이거나, a = x이면서 b < y"라는 뜻이다(사전순 비교). 실험은 3절 (2)의 `n`번째 자리에 해당하는 커서를 미리 구해 두고, 세 꼴이 `OFFSET n`과 같은 20행을 순서까지 돌려주는지와 거친 행을 잰다.
+세 꼴은 같은 행을 고른다. A가 가장 짧고 읽기 쉽다. `(a, b) < (x, y)`는 "a < x이거나, a = x이면서 b < y"라는 뜻이다(사전순 비교, [MySQL 8.0 Comparison Operators](https://dev.mysql.com/doc/refman/8.0/en/comparison-operators.html#operator_less-than)). 실험은 3절 (2)의 `n`번째 자리에 해당하는 커서를 미리 구해 두고, 세 꼴이 `OFFSET n`과 같은 20행을 순서까지 돌려주는지와 거친 행을 잰다.
 
 > **예측.** `n = 590000` 자리의 커서로 세 꼴을 돌린다. 1 ~ 2ms에 끝나는 것은? ① 셋 다 ② B · C만 ③ A만. 근거를 하나 적는다(EXPLAIN의 `type` 칸에 무엇이 나올지).
 
@@ -304,8 +304,8 @@ n       꼴  ms (예열 뒤 3회)    OFFSET과 같나 읽은 행
 C는 `Index range scan on posts using idx_board_created over (board_id = 1 AND created_at <= '2026-01-01 04:37:47.000000') (reverse)`이고 `rows=20`이다.
 
 - **A(행 생성자)는 범위 읽기로 쓰이지 않았다.** 인덱스는 `board_id = 1`까지만 쓰고(`ref`), 게시판 1의 맨 앞(최신)부터 거꾸로 읽으며 한 행씩 조건을 걸렀다(`Using where`). 거친 행이 `OFFSET`과 똑같이 `n + 20`이고, 시간도 3절 (2)와 같은 급이다(590000에서 987 ~ 1009ms 대 956 ~ 976ms). 결과는 맞으니 기능 테스트로는 못 잡는다.
-- B · C는 `range`로 커서 위치를 바로 찾았다. 어느 `n`에서든 20행만 거쳐 1.2 ~ 2.4ms였다. B의 `key=2`는 계획의 `over (…) OR (…)`, 즉 범위 둘을 각각 찾은 것이다. `Using index condition`(ICP)은 조건을 인덱스 항목에서 먼저 걸러 테이블에 가는 행을 줄인다는 표시다. 이렇게 걸러진 항목은 카운터에 잡히지 않는다.
-- 옵티마이저 트레이스(검토자가 확인)를 보면 A로 만든 범위는 `board_id = 1` 하나뿐이다. 행 비교 `<`는 범위로 바뀌지 않는다. MySQL 8.0 문서(Row Constructor Expression Optimization)는 같은 꼴의 예(`c1 = 1 AND (c2, c3) > (1, 1)`)에서 앞 열만 인덱스로 쓰인다고 보이고, OR로 풀어 쓰라고 권한다. 문서는 원인을 "행 생성자가 인덱스 앞부분을 덮지 않아서"라고 쓰지만, 앞 열까지 넣어도 범위가 되지 않았다(아래 D).
+- B · C는 `range`로 커서 위치를 바로 찾았다. 어느 `n`에서든 20행만 거쳐 1.2 ~ 2.4ms였다. B의 `key=2`는 계획의 `over (…) OR (…)`, 즉 범위 둘을 각각 찾은 것이다. `Using index condition`([ICP](https://dev.mysql.com/doc/refman/8.0/en/index-condition-pushdown-optimization.html))은 조건을 인덱스 항목에서 먼저 걸러 테이블에 가는 행을 줄인다는 표시다. 이렇게 걸러진 항목은 카운터에 잡히지 않는다.
+- 옵티마이저 트레이스(검토자가 확인)를 보면 A로 만든 범위는 `board_id = 1` 하나뿐이다. 행 비교 `<`는 범위로 바뀌지 않는다. MySQL 8.0 문서([Row Constructor Expression Optimization](https://dev.mysql.com/doc/refman/8.0/en/row-constructor-optimization.html))는 같은 꼴의 예(`c1 = 1 AND (c2, c3) > (1, 1)`)에서 앞 열만 인덱스로 쓰인다고 보이고, OR로 풀어 쓰라고 권한다. 문서는 원인을 "행 생성자가 인덱스 앞부분을 덮지 않아서"라고 쓰지만, 앞 열까지 넣어도 범위가 되지 않았다(아래 D).
 - PK 순서의 keyset(`WHERE id > ? ORDER BY id LIMIT 20`)은 n = 1만 ~ 99만에서 모두 `next=19`, 1.0 ~ 1.6ms였다.
 
 같은 실행의 끝에는 1년 차가 흔히 쓰는 다른 꼴 둘이 있다. 커서는 n = 100000 자리(id 833339)다. 이 커서는 같은 초 묶음(833340 · 833339 · 833333 · 833332 · 833331)의 **중간**에 걸린다.
@@ -327,7 +327,7 @@ W: created_at < ? 만 (id 를 뺀 커서)
 
 **keyset으로 못 하는 것.** keyset은 "다음 · 이전"만 안다. 37페이지로 바로 가려면 36페이지의 마지막 행을 알아야 하는데, 그것을 알려면 앞을 다 읽어야 한다. 그래서 페이지 번호 줄과 "마지막 페이지" 버튼을 둘 수 없다. 무한 스크롤 · "더 보기" · 모바일 피드 · 내보내기 배치처럼 순서대로만 넘기는 화면에 맞는다. 페이지 번호가 꼭 필요하면 지연 조인으로 뒤 페이지를 싸게 하고, 갈 수 있는 페이지 수에 상한을 둔다(8절).
 
-**커서를 API로 넘길 때.** 커서는 서버가 만든 **불투명한 문자열 하나**로 응답에 싣는다(예: 값을 JSON으로 묶어 Base64URL로). 안에는 `created_at` · `id`와 함께 정렬 · 필터(게시판 등)를 넣고, 다음 요청에서 정렬 · 필터가 다르면 거절한다. 다른 정렬의 커서로 읽으면 오류 없이 엉뚱한 목록이 나온다. 시각은 DB 값 그대로(마이크로초까지) 넣는다. 클라이언트가 시각을 해석해 돌려보내면 밀리초로 잘리거나 반올림된다. 검토자가 마이크로초가 다른 5행으로 재 보니, 잘린 커서는 다음 페이지가 0행(남은 3행이 사라짐), 반올림한 커서는 이미 본 행을 다시 줬다(검토 실측). 이 노트의 데이터는 마이크로초가 0이라 드러나지 않는다.
+**커서를 API로 넘길 때.** 커서는 서버가 만든 **불투명한 문자열 하나**로 응답에 싣는다(예: 값을 JSON으로 묶어 Base64URL([RFC 4648 5절](https://www.rfc-editor.org/rfc/rfc4648#section-5))로). 안에는 `created_at` · `id`와 함께 정렬 · 필터(게시판 등)를 넣고, 다음 요청에서 정렬 · 필터가 다르면 거절한다. 다른 정렬의 커서로 읽으면 오류 없이 엉뚱한 목록이 나온다. 시각은 DB 값 그대로(마이크로초까지) 넣는다. 클라이언트가 시각을 해석해 돌려보내면 밀리초로 잘리거나 반올림된다. 검토자가 마이크로초가 다른 5행으로 재 보니, 잘린 커서는 다음 페이지가 0행(남은 3행이 사라짐), 반올림한 커서는 이미 본 행을 다시 줬다(검토 실측). 이 노트의 데이터는 마이크로초가 0이라 드러나지 않는다.
 
 **필터가 인덱스와 안 맞으면.** keyset이 20행만 읽는 것은 **필터 + 정렬 열이 인덱스 한 줄기로 이어질 때**다. `board_id IN (1, 2)`처럼 정렬 순서로 읽을 수 없는 필터가 붙으면 OR 꼴이어도 커서 아래를 다 읽어 정렬한다. 검토자 실측으로 0.6초였고, 앞 페이지일수록 느렸다(커서 아래가 많아서). `EXPLAIN`에 `Using filesort`가 있으면 keyset의 이득이 없다. 처방은 "지금은 건너뛰어도 되는 것"(10절)에 둔다.
 
@@ -371,7 +371,7 @@ IN (1, 2), + id             20    0     0
 전체, + id                  25    0     0
 ```
 
-계획: `IN (1)`은 `ref | idx_board_created | Backward index scan`, `IN (1, 2)`는 `ALL | Using where; Using filesort`다. **filesort**는 인덱스 순서를 못 써서 서버가 따로 정렬한다는 표시다. 파일을 쓰지 않아도 이 이름이다.
+계획: `IN (1)`은 `ref | idx_board_created | Backward index scan`, `IN (1, 2)`는 `ALL | Using where; Using filesort`다. **filesort**는 인덱스 순서를 못 써서 서버가 따로 정렬한다는 표시다. 파일을 쓰지 않아도 이 이름이다([MySQL 8.0 ORDER BY Optimization](https://dev.mysql.com/doc/refman/8.0/en/order-by-optimization.html#order-by-filesort)).
 
 - **같은 코드인데 파라미터 개수만 바뀌어 중복이 0에서 27이 됐다.** 값이 하나면 옵티마이저가 `=`로 바꿔 인덱스를 거꾸로 읽는다. 같은 초 안에서도 늘 인덱스 순서(id 역순)라 겹치지 않는다. 값이 둘이면 두 게시판의 인덱스 범위를 정렬 순서로 이어 읽을 수 없어 정렬(filesort)로 바뀐다. 그러자 페이지마다 같은 초의 순서가 달라져, 한 글이 16 · 17페이지에 둘 다 나오고 다른 글은 어디에도 안 나왔다.
 - **page size(`LIMIT`)에 따라서도 달랐다**(41 · 27 · 12개).
@@ -398,11 +398,11 @@ OFFSET+LIMIT  우선순위 큐   정렬(filesort_summary)
 1000          안 골랐다     std::stable_sort, 디스크 조각 733, 버퍼에 든 행 107
 ```
 
-앞 몇 페이지(`OFFSET + LIMIT` 100까지)는 상위 몇 개만 담는 우선순위 큐로, 그 뒤는 정렬 버퍼에 107행씩 정렬해 디스크에 쓴 조각 733개를 합쳐서 골랐다. 행 하나를 최대 길이(VARCHAR를 다 채운 크기)로 잡아 256KB 정렬 버퍼에 107행만 들어가기 때문이다. 16 · 17페이지 중복은 큐가 아닌 쪽에서 났다. 어느 경로든 같은 값끼리의 순서는 `OFFSET + LIMIT`에 따라 달라졌다. 왜 그 순서가 되는지는 정렬 구현의 몫이고, 문서는 보장하지 않는다.
+앞 몇 페이지(`OFFSET + LIMIT` 100까지)는 상위 몇 개만 담는 우선순위 큐로, 그 뒤는 정렬 버퍼에 107행씩 정렬해 디스크에 쓴 조각 733개를 합쳐서 골랐다. 행 하나를 최대 길이(VARCHAR를 다 채운 크기)로 잡아 256KB 정렬 버퍼(`sort_buffer_size` 기본값, [MySQL 8.0.46 소스 `sys_vars.cc`](https://github.com/mysql/mysql-server/blob/mysql-8.0.46/sql/sys_vars.cc#L157))에 107행만 들어가기 때문이다. 16 · 17페이지 중복은 큐가 아닌 쪽에서 났다. 어느 경로든 같은 값끼리의 순서는 `OFFSET + LIMIT`에 따라 달라졌다. 왜 그 순서가 되는지는 정렬 구현의 몫이고, 문서는 보장하지 않는다.
 
 </details>
 
-MySQL 8.0 문서(LIMIT Query Optimization)는 이렇게 적는다. `ORDER BY` 값이 같은 행은 서버가 아무 순서로나 돌려줄 수 있고, 실행 계획에 따라 다르게 돌려줄 수 있다. `LIMIT`도 계획을 바꾸는 요인이다. 해결도 문서에 있다. 순서가 정해지도록 `ORDER BY`에 유일한 열(예: `id`)을 더한다.
+MySQL 8.0 문서([LIMIT Query Optimization](https://dev.mysql.com/doc/refman/8.0/en/limit-optimization.html))는 이렇게 적는다. `ORDER BY` 값이 같은 행은 서버가 아무 순서로나 돌려줄 수 있고, 실행 계획에 따라 다르게 돌려줄 수 있다. `LIMIT`도 계획을 바꾸는 요인이다. 해결도 문서에 있다. 순서가 정해지도록 `ORDER BY`에 유일한 열(예: `id`)을 더한다.
 
 실무 규칙: **페이징하는 `ORDER BY`의 마지막에는 유일한 열을 둔다.** 인덱스도 그 순서를 따르게 만든다. InnoDB 보조 인덱스는 끝에 PK를 품고 있어서, `(board_id, created_at)` 인덱스로 `ORDER BY created_at DESC, id DESC`도 정렬 없이 읽힌다(5절의 계획에 `filesort`가 없다). 지금 인덱스 순서로 읽혀 멀쩡한 쿼리도, 필터 값이 늘거나 옵티마이저가 계획을 바꾸는 날 위 표처럼 된다.
 
@@ -482,7 +482,7 @@ public interface PostRepository extends JpaRepository<Post, Long> {
 }
 ```
 
-`Page<T>`는 목록과 전체 건수 · 전체 페이지 수를 준다. `Slice<T>`는 목록과 "다음 페이지가 있나"(`hasNext()`)만 준다.
+`Page<T>`는 목록과 전체 건수 · 전체 페이지 수를 준다. `Slice<T>`는 목록과 "다음 페이지가 있나"(`hasNext()`)만 준다([Spring Data JPA 3.5 레퍼런스 Paging, Iterating Large Results, Sorting & Limiting](https://docs.spring.io/spring-data/jpa/reference/3.5/repositories/query-methods-details.html#repositories.special-parameters)).
 
 > **예측.** 세 가지를 적는다. (가) 게시판 1(60만 행)에서 `COUNT(*)`는 목록 1페이지보다 몇 배 느릴까? ① 비슷 ② 약 5배 ③ 50배 넘게. (나) `findByBoardId(1, PageRequest.of(0, 20, 정렬))` 한 번에 서버가 받는 SELECT는 몇 개? `findSliceByBoardId`는? 정렬은 `Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id"))`다. (다) 1,000행 게시판에서 `PageRequest.of(33, 30)`(내용 10행)과 `PageRequest.of(60, 20)`(내용 0행) 중 count를 보내는 것은?
 
@@ -504,7 +504,7 @@ public interface PostRepository extends JpaRepository<Post, Long> {
 전체 (1000000)  -                   160 / 144 / 141       first=1 key=1 next=…
 ```
 
-(시간은 예열 1회 뒤 3회.) 건수의 계획은 `ref | idx_board_created | Using index`(커버링)다. 그래도 **게시판의 모든 행을 센다**(`key` 1 + `next` = 행 수 + 끝 확인 1). 목록 1페이지는 게시판 크기와 상관없이 2ms 안팎인데, 건수는 행 수에 비례했다. 게시판 1에서 56 ~ 71배다(95.9 ~ 100 ÷ 1.4 ~ 1.7ms). InnoDB는 MVCC(트랜잭션마다 보이는 행이 다른 구조) 때문에 행 수를 따로 들고 있지 않는다. 그래서 `COUNT(*)`는 매번 센다(MySQL 문서의 설명, 이 노트는 따로 확인하지 않았다).
+(시간은 예열 1회 뒤 3회.) 건수의 계획은 `ref | idx_board_created | Using index`(커버링)다. 그래도 **게시판의 모든 행을 센다**(`key` 1 + `next` = 행 수 + 끝 확인 1). 목록 1페이지는 게시판 크기와 상관없이 2ms 안팎인데, 건수는 행 수에 비례했다. 게시판 1에서 56 ~ 71배다(95.9 ~ 100 ÷ 1.4 ~ 1.7ms). InnoDB는 MVCC(트랜잭션마다 보이는 행이 다른 구조) 때문에 행 수를 따로 들고 있지 않는다. 그래서 `COUNT(*)`는 매번 센다([MySQL 8.0 문서 `COUNT(*)`](https://dev.mysql.com/doc/refman/8.0/en/aggregate-functions.html#function_count)의 설명, 이 노트는 따로 확인하지 않았다).
 
 </details>
 
@@ -534,7 +534,7 @@ public interface PostRepository extends JpaRepository<Post, Long> {
 
 (리포지토리 호출 한 번의 시간, 예열 1회 뒤 3회, general log는 끄고 쟀다.)
 
-- `Page`는 목록 + `count` **SELECT 2개**, `Slice`는 **1개**다. `Slice`는 `size + 1` = 21행을 달라고 해서, 21번째가 오면 다음이 있다고 판단한다(Spring Data JPA 3.5.12 `JpaQueryExecution.SlicedExecution` 소스와 같다).
+- `Page`는 목록 + `count` **SELECT 2개**, `Slice`는 **1개**다. `Slice`는 `size + 1` = 21행을 달라고 해서, 21번째가 오면 다음이 있다고 판단한다([Spring Data JPA 3.5.12 `JpaQueryExecution.SlicedExecution` 소스](https://github.com/spring-projects/spring-data-jpa/blob/3.5.12/spring-data-jpa/src/main/java/org/springframework/data/jpa/repository/query/JpaQueryExecution.java#L170-L191)와 같다).
 - 첫 페이지에서 `Page`의 시간 대부분은 count였다. 뒤 페이지로 가면 둘 다 `OFFSET` 비용이 커진다. **`Slice`도 `OFFSET`이다.** 25000페이지에서 779 ~ 782ms였다.
 - 정렬에 `id`를 넣으니 SQL에도 `order by p1_0.created_at desc,p1_0.id desc`가 찍혔다. `Sort.by("createdAt")`만 넘기면 6절의 동률 문제가 그대로 생긴다.
 
@@ -558,7 +558,7 @@ public interface PostRepository extends JpaRepository<Post, Long> {
   select count(p1_0.id) from posts p1_0 where p1_0.board_id=5
 ```
 
-이 규칙은 Spring Data Commons 3.5.12의 `PageableExecutionUtils.getPage` 소스에 있다(줄였다).
+이 규칙은 [Spring Data Commons 3.5.12의 `PageableExecutionUtils.getPage` 소스](https://github.com/spring-projects/spring-data-commons/blob/3.5.12/src/main/java/org/springframework/data/support/PageableExecutionUtils.java#L52-L72)에 있다(줄였다).
 
 ```java
 if (isPartialPage(content, pageable)) {          // 내용이 size보다 적다
@@ -606,22 +606,22 @@ LIMIT 10001     결과 10001  3.9 / 3.9 / 3.7       key=1 next=10000 …
 
 PR에서 이런 코드를 보면 물어볼 것.
 
-| 코드                                                                 | 물어볼 것                                                                                                                                                                                                          |
-| -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `ORDER BY created_at DESC LIMIT ? OFFSET ?`                          | 정렬 키가 유일한가? `, id DESC`를 더했나? 인덱스도 그 순서인가?(6)                                                                                                                                                 |
-| `IN (:ids)` · `<foreach>` · `findByBoardIdIn`으로 고른 목록 + 페이징 | 값이 둘 이상이면 인덱스 순서로 못 읽고 정렬(filesort)로 바뀐다. 정렬 키가 유일한가?(6)                                                                                                                             |
-| `Sort.by("createdAt")` · `@PageableDefault(sort = "createdAt")`      | 동률이면 페이지가 겹친다. `Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id"))`, `@PageableDefault(sort = {"createdAt", "id"}, direction = Sort.Direction.DESC)`로 쓰나?(6, 8)                            |
-| 게시판 · 검색 목록의 `OFFSET` 페이징                                 | 페이지 번호에 상한이 있나? 웹 인자 해석기는 음수 page를 0으로, size를 최대 2000으로 막지만 page 상한은 없다(소스, 3)                                                                                               |
-| 피드 · 무한 스크롤 · "더 보기"에 `Slice`                             | `Slice`는 count만 없앨 뿐 `OFFSET`이라, 새 글이 들어오면 겹친다. keyset으로 되나?(5, 7, 8)                                                                                                                         |
-| keyset 커서 조건 `(a, b) < (?, ?)`                                   | `EXPLAIN`의 `type`이 `range`인가? `ref`면 OFFSET만큼 읽는다. 인덱스 앞 열을 넣어도 마찬가지다(5)                                                                                                                   |
-| keyset + `IN` · 선택 필터                                            | `type`과 함께 `Extra`의 `Using filesort`도 보나? 있으면 커서 아래를 다 읽어 정렬한다(5)                                                                                                                            |
-| 커서에 `created_at`만 담음 · 클라이언트가 시각을 만들어 보냄         | 같은 시각의 글이 빠진다. 시각이 밀리초로 잘리면 빠지거나 다시 나온다. 서버가 만든 불투명 커서에 `id`와 정렬 · 필터까지 담나?(5)                                                                                    |
-| nullable 열로 keyset 정렬                                            | `col < ?`는 NULL 행에서 참이 아니라 NULL 행 앞에서 목록이 끝난다. `NOT NULL`로 두나, `OR col IS NULL`로 이어 읽나?(검토 실측)                                                                                      |
-| 큰 테이블의 `Page<T>`                                                | count가 목록보다 비싸다. 전체 건수가 꼭 필요한가? 상한 count나 `Slice` 꼴 응답은?(8)                                                                                                                               |
-| 전체를 훑는 배치가 `OFFSET`으로 넘김                                 | 도는 동안 행이 지워지거나 정렬 키가 바뀌면 건너뛰거나 두 번 처리한다. `WHERE id > ?`로 넘기나?(7)                                                                                                                  |
-| MyBatis `LIMIT ${offset}, ${size}` · 손으로 쓴 keyset                | `#{}`로 쓰나?([MyBatis 노트 2절](../mybatis/concept.md#2-와---서버는-무엇을-받나)) XML에서 `<`는 `&lt;`나 `<![CDATA[ ]]>`로, 첫 페이지는 `<if test="cursorId != null">`로 조건을 빼나? 행 생성자로 쓰지 않았나?(5) |
-| 서비스 코드의 `PageRequest.of(page - 1, size)`                       | 1페이지 아래 값이 오면 `IllegalArgumentException`이다(page < 0, 소스). 컨트롤러에서 막나?                                                                                                                          |
-| 컬렉션 fetch join + 페이징                                           | 메모리에서 자른다([JPA 노트 7-1절](../jpa/concept.md#7-1-컬렉션-fetch-join--페이징--메모리에서-페이징))                                                                                                            |
+| 코드                                                                 | 물어볼 것                                                                                                                                                                                                                                                                                         |
+| -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ORDER BY created_at DESC LIMIT ? OFFSET ?`                          | 정렬 키가 유일한가? `, id DESC`를 더했나? 인덱스도 그 순서인가?(6)                                                                                                                                                                                                                                |
+| `IN (:ids)` · `<foreach>` · `findByBoardIdIn`으로 고른 목록 + 페이징 | 값이 둘 이상이면 인덱스 순서로 못 읽고 정렬(filesort)로 바뀐다. 정렬 키가 유일한가?(6)                                                                                                                                                                                                            |
+| `Sort.by("createdAt")` · `@PageableDefault(sort = "createdAt")`      | 동률이면 페이지가 겹친다. `Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id"))`, `@PageableDefault(sort = {"createdAt", "id"}, direction = Sort.Direction.DESC)`로 쓰나?(6, 8)                                                                                                           |
+| 게시판 · 검색 목록의 `OFFSET` 페이징                                 | 페이지 번호에 상한이 있나? 웹 인자 해석기는 음수 page를 0으로, size를 최대 2000으로 막지만 page 상한은 없다([소스](https://github.com/spring-projects/spring-data-commons/blob/3.5.12/src/main/java/org/springframework/data/web/PageableHandlerMethodArgumentResolverSupport.java#L195-L292), 3) |
+| 피드 · 무한 스크롤 · "더 보기"에 `Slice`                             | `Slice`는 count만 없앨 뿐 `OFFSET`이라, 새 글이 들어오면 겹친다. keyset으로 되나?(5, 7, 8)                                                                                                                                                                                                        |
+| keyset 커서 조건 `(a, b) < (?, ?)`                                   | `EXPLAIN`의 `type`이 `range`인가? `ref`면 OFFSET만큼 읽는다. 인덱스 앞 열을 넣어도 마찬가지다(5)                                                                                                                                                                                                  |
+| keyset + `IN` · 선택 필터                                            | `type`과 함께 `Extra`의 `Using filesort`도 보나? 있으면 커서 아래를 다 읽어 정렬한다(5)                                                                                                                                                                                                           |
+| 커서에 `created_at`만 담음 · 클라이언트가 시각을 만들어 보냄         | 같은 시각의 글이 빠진다. 시각이 밀리초로 잘리면 빠지거나 다시 나온다. 서버가 만든 불투명 커서에 `id`와 정렬 · 필터까지 담나?(5)                                                                                                                                                                   |
+| nullable 열로 keyset 정렬                                            | `col < ?`는 NULL 행에서 참이 아니라 NULL 행 앞에서 목록이 끝난다. `NOT NULL`로 두나, `OR col IS NULL`로 이어 읽나?(검토 실측)                                                                                                                                                                     |
+| 큰 테이블의 `Page<T>`                                                | count가 목록보다 비싸다. 전체 건수가 꼭 필요한가? 상한 count나 `Slice` 꼴 응답은?(8)                                                                                                                                                                                                              |
+| 전체를 훑는 배치가 `OFFSET`으로 넘김                                 | 도는 동안 행이 지워지거나 정렬 키가 바뀌면 건너뛰거나 두 번 처리한다. `WHERE id > ?`로 넘기나?(7)                                                                                                                                                                                                 |
+| MyBatis `LIMIT ${offset}, ${size}` · 손으로 쓴 keyset                | `#{}`로 쓰나?([MyBatis 노트 2절](../mybatis/concept.md#2-와---서버는-무엇을-받나)) XML에서 `<`는 `&lt;`나 `<![CDATA[ ]]>`로([XML 1.0 2.4절](https://www.w3.org/TR/xml/#syntax)), 첫 페이지는 `<if test="cursorId != null">`로 조건을 빼나? 행 생성자로 쓰지 않았나?(5)                            |
+| 서비스 코드의 `PageRequest.of(page - 1, size)`                       | 1페이지 아래 값이 오면 `IllegalArgumentException`이다(page < 0, [소스](https://github.com/spring-projects/spring-data-commons/blob/3.5.12/src/main/java/org/springframework/data/domain/AbstractPageRequest.java#L45-L46)). 컨트롤러에서 막나?                                                    |
+| 컬렉션 fetch join + 페이징                                           | 메모리에서 자른다([JPA 노트 7-1절](../jpa/concept.md#7-1-컬렉션-fetch-join--페이징--메모리에서-페이징))                                                                                                                                                                                           |
 
 ---
 
@@ -645,21 +645,21 @@ PR에서 이런 코드를 보면 물어볼 것.
 
 **지금은 건너뛰어도 되는 것**
 
-| 지금은 건너뛰어도 되는 것                                  | 언제 볼까                                                                                                                                                                                                                                           |
-| ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 사용자가 정렬 기준을 고르는 목록의 keyset                  | 인기순 · 가격순 같은 정렬을 keyset으로 만들 때. 정렬마다 커서 열과 인덱스가 따로 필요하다. 방향이 섞인 정렬(가격 ASC, 최신 DESC)은 행 생성자로는 아예 못 쓰고, OR 꼴에서 열마다 `<` · `>`를 바꾸고 내림차순 인덱스로 맞춘다(문서 기준, 재지 않았다) |
-| keyset + `IN` · 선택 필터                                  | 필터가 인덱스 줄기와 안 맞아 `Using filesort`가 뜰 때. 값마다 나눠 `LIMIT`을 걸고 `UNION ALL`로 합치면 각 쪽이 20행씩만 읽었다(검토 실측 0.3ms). 필터 조합마다 맞는 인덱스를 두는 방법도 있다                                                       |
-| NULL이 있는 정렬 키의 keyset                               | 마감일 · 마지막 답변 시각처럼 nullable 열로 정렬할 때. `col < ?`는 NULL 행에서 참이 아니라 NULL 행 앞에서 목록이 끝났다. `OR col IS NULL`, NULL 묶음 안에서는 `col IS NULL AND id < ?`로 이어 읽는다(검토 실측)                                     |
-| 이전 페이지 keyset(`>`로 뒤집어 읽고 다시 뒤집기)          | "이전" 버튼이 있는 keyset 화면을 만들 때                                                                                                                                                                                                            |
-| 커서 서명(HMAC)                                            | 커서 안에 다른 사용자의 범위를 가리킬 값이 들어갈 때. 고친 커서를 서버가 알아채야 한다                                                                                                                                                              |
-| count를 줄이는 다른 방법(건수 캐시 · 집계 테이블)          | 상한 count로도 모자랄 때. 게시판별 건수를 쓰기 때 올리거나 주기적으로 센다                                                                                                                                                                          |
-| `@Query`의 `countQuery`                                    | `@Query`에 조인이 붙은 `Page` 메서드에서 count에도 조인이 따라갈 때. 조인 없는 count를 따로 준다                                                                                                                                                    |
-| `information_schema.TABLES.table_rows` · `EXPLAIN`의 rows  | "대략 몇 건"이면 될 때. 추정값이라 이 노트에서도 49만(실제 60만)으로 나왔다. 필터가 붙으면 쓸 수 없다                                                                                                                                               |
-| `SQL_CALC_FOUND_ROWS` · `FOUND_ROWS()`                     | 옛 코드에서 볼 때. MySQL 8.0.17부터 폐기 예정이다. 문서는 `LIMIT` 쿼리와 따로 `COUNT(*)`를 쓰라고 한다                                                                                                                                              |
-| Spring Data `ScrollPosition` · `Window`(keyset 스크롤 API) | Spring Data로 keyset을 직접 짜지 않고 쓰고 싶을 때. 소스(Spring Data JPA 3.5.12)로 보면 커서 조건을 OR 꼴로 만들고(`KeysetScrollDelegate`), 정렬에 id가 없으면 끝에 더한다(`KeysetScrollSpecification.createSort`). 나가는 SQL은 재지 않았다        |
-| 컨트롤러에서 `Page<T>`를 그대로 JSON으로                   | "Serializing PageImpl instances as-is is not supported" 경고를 볼 때. `@EnableSpringDataWebSupport(pageSerializationMode = VIA_DTO)`나 응답 DTO로 내보낸다(Spring Data Commons 3.5.12 소스)                                                         |
-| PostgreSQL의 행 생성자 비교                                | PostgreSQL에서 keyset을 쓸 때. MySQL과 달리 인덱스 범위로 쓰인다고 알려져 있다(재지 않았다)                                                                                                                                                         |
-| `prefer_ordering_index` 등 옵티마이저 스위치               | `LIMIT`이 붙으면 계획이 바뀌어 느려지는 쿼리를 만났을 때                                                                                                                                                                                            |
+| 지금은 건너뛰어도 되는 것                                  | 언제 볼까                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 사용자가 정렬 기준을 고르는 목록의 keyset                  | 인기순 · 가격순 같은 정렬을 keyset으로 만들 때. 정렬마다 커서 열과 인덱스가 따로 필요하다. 방향이 섞인 정렬(가격 ASC, 최신 DESC)은 행 생성자로는 아예 못 쓰고, OR 꼴에서 열마다 `<` · `>`를 바꾸고 내림차순 인덱스로 맞춘다([문서 기준](https://dev.mysql.com/doc/refman/8.0/en/descending-indexes.html), 재지 않았다)                                                                                                                                                                                                                                                                                         |
+| keyset + `IN` · 선택 필터                                  | 필터가 인덱스 줄기와 안 맞아 `Using filesort`가 뜰 때. 값마다 나눠 `LIMIT`을 걸고 `UNION ALL`로 합치면 각 쪽이 20행씩만 읽었다(검토 실측 0.3ms). 필터 조합마다 맞는 인덱스를 두는 방법도 있다                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| NULL이 있는 정렬 키의 keyset                               | 마감일 · 마지막 답변 시각처럼 nullable 열로 정렬할 때. `col < ?`는 NULL 행에서 참이 아니라 NULL 행 앞에서 목록이 끝났다. `OR col IS NULL`, NULL 묶음 안에서는 `col IS NULL AND id < ?`로 이어 읽는다(검토 실측)                                                                                                                                                                                                                                                                                                                                                                                                |
+| 이전 페이지 keyset(`>`로 뒤집어 읽고 다시 뒤집기)          | "이전" 버튼이 있는 keyset 화면을 만들 때                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| 커서 서명(HMAC)                                            | 커서 안에 다른 사용자의 범위를 가리킬 값이 들어갈 때. 고친 커서를 서버가 알아채야 한다                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| count를 줄이는 다른 방법(건수 캐시 · 집계 테이블)          | 상한 count로도 모자랄 때. 게시판별 건수를 쓰기 때 올리거나 주기적으로 센다                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `@Query`의 `countQuery`                                    | `@Query`에 조인이 붙은 `Page` 메서드에서 count에도 조인이 따라갈 때. 조인 없는 count를 따로 준다([`@Query.countQuery`](https://docs.spring.io/spring-data/jpa/docs/3.5.x/api/org/springframework/data/jpa/repository/Query.html#countQuery%28%29))                                                                                                                                                                                                                                                                                                                                                             |
+| `information_schema.TABLES.table_rows` · `EXPLAIN`의 rows  | "대략 몇 건"이면 될 때. [추정값](https://dev.mysql.com/doc/refman/8.0/en/information-schema-tables-table.html)이라 이 노트에서도 49만(실제 60만)으로 나왔다. 필터가 붙으면 쓸 수 없다                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `SQL_CALC_FOUND_ROWS` · `FOUND_ROWS()`                     | 옛 코드에서 볼 때. MySQL 8.0.17부터 폐기 예정이다. [문서](https://dev.mysql.com/doc/refman/8.0/en/information-functions.html#function_found-rows)는 `LIMIT` 쿼리와 따로 `COUNT(*)`를 쓰라고 한다                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Spring Data `ScrollPosition` · `Window`(keyset 스크롤 API) | Spring Data로 keyset을 직접 짜지 않고 쓰고 싶을 때. 소스(Spring Data JPA 3.5.12)로 보면 커서 조건을 OR 꼴로 만들고([`KeysetScrollDelegate`](https://github.com/spring-projects/spring-data-jpa/blob/3.5.12/spring-data-jpa/src/main/java/org/springframework/data/jpa/repository/query/KeysetScrollDelegate.java#L122)), 정렬에 id가 없으면 끝에 더한다([`KeysetScrollSpecification.createSort`](https://github.com/spring-projects/spring-data-jpa/blob/3.5.12/spring-data-jpa/src/main/java/org/springframework/data/jpa/repository/query/KeysetScrollSpecification.java#L62-L83)). 나가는 SQL은 재지 않았다 |
+| 컨트롤러에서 `Page<T>`를 그대로 JSON으로                   | "Serializing PageImpl instances as-is is not supported" 경고를 볼 때. `@EnableSpringDataWebSupport(pageSerializationMode = VIA_DTO)`나 응답 DTO로 내보낸다([Spring Data Commons 3.5.12 소스](https://github.com/spring-projects/spring-data-commons/blob/3.5.12/src/main/java/org/springframework/data/web/config/SpringDataJacksonConfiguration.java#L140-L141))                                                                                                                                                                                                                                              |
+| PostgreSQL의 행 생성자 비교                                | PostgreSQL에서 keyset을 쓸 때. MySQL과 달리 인덱스 범위로 쓰인다고 알려져 있다([Markus Winand, Use The Index, Luke](https://use-the-index-luke.com/sql/partial-results/fetch-next-page), 재지 않았다)                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `prefer_ordering_index` 등 옵티마이저 스위치               | `LIMIT`이 붙으면 계획이 바뀌어 느려지는 쿼리를 만났을 때([MySQL 8.0 Switchable Optimizations](https://dev.mysql.com/doc/refman/8.0/en/switchable-optimizations.html#optflag_prefer-ordering-index))                                                                                                                                                                                                                                                                                                                                                                                                            |
 
 **이 노트가 확인하지 못한 것**
 
