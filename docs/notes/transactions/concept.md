@@ -793,7 +793,7 @@ Boot 기본 로그 레벨(INFO)로는 시작할 때 경고가 없다(아래 실�
 
 - **언체크 예외**(`RuntimeException`, `Error`의 자식) → 롤백([Spring 6.2 롤백 규칙 문서](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/data-access/transaction/declarative/rolling-back.adoc)).
 - **체크 예외**(`IOException`, `Exception`을 직접 상속한 것들) → **커밋**. 예외가 났는데 저장은 남는다.
-  Spring이 EJB의 관례를 이어받은 설계 결정이다([Spring 6.2 선언적 트랜잭션 문서](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/data-access/transaction/declarative.adoc)): "체크 예외는 예상 가능한 비즈니스 결과일 수 있으니 롤백할지는 개발자가 정하라."
+  Spring이 EJB의 관례를 이어받은 설계 결정이다([Spring 6.2 선언적 트랜잭션 문서](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/data-access/transaction/declarative.adoc)는 이 기본 동작이 "EJB 관례를 따른다(롤백은 언체크 예외에서만 자동)"고 적고, 바꿔 쓰는 일이 흔하다고 덧붙인다). 체크 예외는 예상 가능한 비즈니스 결과일 수 있으니 롤백할지는 개발자가 정하라는 뜻으로 읽힌다.
 - `@Transactional(rollbackFor = Exception.class)` → 체크 예외도 롤백.
 - **예외를 catch해서 삼키면** 프록시는 예외를 못 봤으니 → 커밋. 7-2 락 대기 타임아웃 실험의 "1205 후 반쪽 커밋"이 이렇게 일어난다.
 
