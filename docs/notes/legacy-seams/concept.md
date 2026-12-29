@@ -5,7 +5,7 @@
 리팩터링한 판이 일곱 개 있다. "기능이 맞나"를 보는 흔한 테스트 세 개로 그중 몇 판의 실수를 잡을까?
 지금 코드가 음수 결제 금액을 낸다. 고치기 전에 쓰는 테스트에는 무엇을 적어야 할까?
 
-이 노트는 작은 계산기 하나로 세 걸음을 직접 해 본다.
+이 노트는 작은 계산기 하나로 세 걸음을 직접 해 본다. 예제는 처음부터 끝까지 1절의 주문 금액 계산기 `PriceCalculator` 하나다.
 
 - **이음매(seam)** 를 내서, 부르는 곳을 한 줄도 안 바꾸고 테스트 안에서만 DB와 날짜를 갈아 끼운다
 - **동작 고정 테스트(characterization test)** 와 **골든 마스터** 로 "지금 코드가 내는 값"을 고정한다
@@ -13,12 +13,12 @@
 
 절차는 [runbook.md](runbook.md), 그림은 [visual.html](visual.html).
 
-> 초안을 수준이 다른 검토자 셋(초보 독자 · 사실과 실험 · 실무)이 따로 읽었다. 검토에서 이음매의 모양이 바뀌었고(`Clock` → `Supplier`, 3-2 예측), 해 볼 거리 다섯이 생겼다. 받은 지적과 받지 않은 지적은 [review.md](review.md)에 있다.
+> 초안을 수준이 다른 검토자 셋(초보 독자 · 사실과 실험 · 실무)이 따로 읽었다. 검토에서 이음매의 모양이 바뀌었고(`Clock` → `Supplier`, [3-2 가장 작은 변경](#3-2-가장-작은-변경)의 예측), 해 볼 거리 다섯이 생겼다. 받은 지적과 받지 않은 지적은 [review.md](review.md)에 있다.
 
 > **먼저 읽으면 좋은 것**
 >
 > - [기초 07. 웹 8절](../basics/07-web.md#8-직접-해-보기--세션-값-덮어쓰기) **(가장 중요)** — 같은 생각(이음매)을 세션 유틸에 써 본 연습. 이 노트는 그 연습의 "왜"를 일반화한다
-> - [기초 06. 동시성](../basics/06-concurrency.md) — 3-3절의 "여러 스레드가 static 필드 하나를 바꾸면"
+> - [기초 06. 동시성](../basics/06-concurrency.md) — [3-3 static 이음매의 대가](#3-3-static-이음매의-대가--병렬-테스트)의 "여러 스레드가 static 필드 하나를 바꾸면"
 > - JUnit 5의 `@Test` · `assertEquals`를 써 본 적이 있으면 충분하다
 
 환경: JDK 21, JUnit 5.12, 순수 Java(Spring · DB 없음). 계산이 결정적이라 같은 명령은 매번 같은 숫자를 낸다. 판 8개 × 테스트 묶음 셋의 표는 네 번 돌려 같았고, 병렬 실험(3-3)은 매번 달라서 10번(락 일부만은 5번) 돌렸다.
@@ -40,6 +40,7 @@
 ## 1. 상황 — 테스트 없는 금액 계산기
 
 ```java
+// legacy/before/PriceCalculator.java · calculate()
 public static long calculate(Order order) {
     Grade grade = CustomerDirectory.gradeOf(order.customerId()); // DB
     double total = 0;
@@ -67,6 +68,7 @@ public static long calculate(Order order) {
 
 파일: [`before/PriceCalculator.java`](../../../src/legacy/java/com/example/demo/notes/legacy/before/PriceCalculator.java)
 
+- `Order`는 고객 번호 · 주문 줄 목록 · 쿠폰(없으면 `null`)을 담은 record이고, 줄(`Order.Line`)은 상품 · 단가 · 수량이다([`Order.java`](../../../src/legacy/java/com/example/demo/notes/legacy/Order.java)). 등급(`Grade`)은 `BASIC` · `GOLD` · `VIP` 셋이다.
 - 규칙은 다섯 개다. VIP 10% · 골드는 5만 원 이상이면 5% · 쿠폰 · 주말 3% · 3만 원 미만이면 배송비 3,000원.
 - 바깥을 부르는 곳이 **두 군데** 있다. 고객 등급을 읽는 `CustomerDirectory.gradeOf`(운영 DB)와 `LocalDate.now()`(오늘 날짜).
 - 부르는 곳은 `PriceCalculator.calculate(order)` 한 줄씩이다. 예: [`callers/OrderService`](../../../src/legacy/java/com/example/demo/notes/legacy/callers/OrderService.java) · [`CartPreview`](../../../src/legacy/java/com/example/demo/notes/legacy/callers/CartPreview.java). 실제라면 이런 곳이 수백 군데다.
@@ -78,12 +80,22 @@ public static long calculate(Order order) {
 일반 회원(고객 1)이 2만 원짜리 하나를 산다. 3만 원 미만이니 배송비가 붙어 23,000원이어야 한다.
 
 ```java
+// before/NaiveTest.java · 일반_회원_2만원()
 @Test
 void 일반_회원_2만원() {
     Order order = new Order(1, List.of(new Line("A", 20_000, 1)), null);
     assertEquals(23_000, PriceCalculator.calculate(order));
 }
 ```
+
+**실험 준비** — 테스트는 [`before/NaiveTest.java`](../../../src/legacyTest/java/com/example/demo/notes/legacy/before/NaiveTest.java)의 이것 하나이고, 1절의 원본(`before/PriceCalculator`)을 아무것도 갈아 끼우지 않고 부른다. `-Pnaive`가 이 테스트만 골라 돌린다(runbook ① 고치기 전 코드에 그냥 쓴 테스트).
+
+```bash
+# build.gradle · legacyTest 태스크(-Pnaive) → before/NaiveTest.java
+./gradlew --console=plain legacyTest -Pnaive
+```
+
+**출력 읽는 법** — Gradle은 테스트가 끝날 때마다 `클래스 > 테스트() PASSED` 또는 `FAILED`를 한 줄 찍고, 실패면 그 아래 들여 쓴 줄에 예외 이름과 메시지를 찍는다(스택 트레이스는 끄게 설정했다). 실패가 있으면 끝에 `1 test completed, 1 failed` 같은 요약 줄이 붙는다. `-q`로 돌리면 테스트별 줄은 안 나오고 이 요약 줄만 나온다. 이 노트의 다른 테스트 출력도 같은 모양이다.
 
 **예측** — 이 테스트는 초록일까, 빨강일까? 빨강이라면 무슨 메시지일까?
 
@@ -98,7 +110,7 @@ NaiveTest > 일반_회원_2만원() FAILED
 
 </details>
 
-DB를 어떻게든 띄웠다고 치자. 그래도 문제가 하나 더 남는다. **같은 주문이 수요일에는 23,000원, 토요일에는 22,400원**이다(2만 × 0.97 + 3,000. 4절의 고정 시계로 잰 값). 목요일에 초록이던 테스트가 토요일 밤 CI에서 빨강이 된다.
+DB를 어떻게든 띄웠다고 치자. 그래도 문제가 하나 더 남는다. **같은 주문이 수요일에는 23,000원, 토요일에는 22,400원**이다(2만 × 0.97 + 3,000. 날짜를 토요일로 고정해 잰 값이다. 고정하는 법은 [3-2 가장 작은 변경](#3-2-가장-작은-변경)의 이음매). 목요일에 초록이던 테스트가 토요일 밤 CI에서 빨강이 된다.
 
 - 테스트를 쓰려면 바깥 두 곳을 갈아 끼울 수 있어야 한다. 그러려면 코드를 고쳐야 한다.
 - 코드를 고치려면 테스트가 있어야 한다.
@@ -121,6 +133,7 @@ Feathers의 정의를 옮기면 이렇다. **이음매는 그 자리를 고치�
 ### 3-2. 가장 작은 변경
 
 ```java
+// legacy/PriceCalculator.java · today · grades · calculate() 일부
 // ↓ 이음매. 기본값은 원본이 부르던 그대로다.
 static Supplier<LocalDate> today = LocalDate::now;
 static LongFunction<Grade> grades = CustomerDirectory::gradeOf;
@@ -138,7 +151,7 @@ public static long calculate(Order order) {
 - 계산 로직은 한 글자도 안 바뀌었다. 바깥을 부르는 두 줄과 필드 두 개만 늘었다.
 - `calculate(order)`의 모양이 그대로라 **부르는 곳은 0줄** 바뀐다.
 - 기본값이 원본이 부르던 메서드 그대로라, 테스트가 아무것도 안 하면 예전과 똑같이 DB와 `LocalDate.now()`를 부른다.
-- `Supplier<LocalDate>`는 기초 07 8절의 그 `Supplier<T>`다. `LongFunction<Grade>`는 "`long` 하나를 받아 `Grade`를 돌려주는 함수"로, 같은 집안이다([JDK 21 `LongFunction` 문서](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/function/LongFunction.html)).
+- `Supplier<LocalDate>`는 [기초 07 8절 직접 해 보기 — 세션 값 덮어쓰기](../basics/07-web.md#8-직접-해-보기--세션-값-덮어쓰기)에서 쓴 그 `Supplier<T>`다. `LongFunction<Grade>`는 "`long` 하나를 받아 `Grade`를 돌려주는 함수"로, 같은 집안이다([JDK 21 `LongFunction` 문서](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/function/LongFunction.html)).
 - 필드는 `private`가 아니라 **package-private**(접근 제한자 없음, [JLS 6.6.1](https://docs.oracle.com/javase/specs/jls/se21/html/jls-6.html#jls-6.6.1))이다. 같은 패키지의 테스트만 바꿀 수 있게 하려는 것이다. 바꾸는 손잡이 `Seams`는 **테스트 소스**(`src/legacyTest`)에 둔다. 운영 소스에 public 손잡이를 두면 운영 코드가 JVM 전체의 날짜 · 등급을 바꿀 길이 열린다.
 
 운영 코드에서 이음매에 대입하는 줄이 없는지는 이렇게 본다.
@@ -152,6 +165,7 @@ grep -rnE 'PriceCalculator\.(today|grades) *=' src/legacy/java
 테스트는 이렇게 쓴다.
 
 ```java
+// ExampleTest.java · seams() · reset() — 날짜 상수 WEEKDAY를 풀어 씀
 @BeforeEach
 void seams() {
     Seams.fixDate(LocalDate.of(2026, 12, 23));   // 수요일
@@ -162,11 +176,11 @@ void seams() {
 void reset() { Seams.reset(); }                  // 운영 값으로 되돌린다
 ```
 
-`Seams`의 속은 대입 한 줄씩이다. `fixDate(day)`는 `PriceCalculator.today = () -> day;`, `grades(표)`는 `PriceCalculator.grades = 표;`. `reset()`은 "바꾸기 전 값"을 되살리는 게 아니라 운영 기본값(`LocalDate::now` · `CustomerDirectory::gradeOf`)을 다시 넣는다.
+`Seams`의 속은 대입 한 줄씩이다. `fixDate(day)`는 `PriceCalculator.today = () -> day;`, `grades(표)`는 `PriceCalculator.grades = 표;`. `reset()`은 "바꾸기 전 값"을 되살리는 게 아니라 운영 기본값(`LocalDate::now` · `CustomerDirectory::gradeOf`)을 다시 넣는다. `Fixtures::grade`는 테스트 도우미 [`Fixtures`](../../../src/legacyTest/java/com/example/demo/notes/legacy/Fixtures.java)의 등급표다(고객 1 = BASIC · 2 = GOLD · 3 = VIP).
 
-이제 2절의 테스트가 초록이 된다(23,000원). 날짜를 토요일로 고정하면 22,400원이 나온다. 요일에 따라 흔들리지 않는다.
+이제 2절에서 DB 때문에 터진 테스트(일반 회원 2만 원)가 초록이 된다(23,000원). 날짜를 토요일로 고정하면 22,400원이 나온다. 요일에 따라 흔들리지 않는다.
 
-**직접 해 보기** — 이음매를 직접 낸다. 레포의 `before/PriceCalculator.java`가 2절의 그 원본이고, 2절의 테스트가 [`before/NaiveTest.java`](../../../src/legacyTest/java/com/example/demo/notes/legacy/before/NaiveTest.java)다. 학습용 브랜치를 만들고(`git switch -c practice/legacy-1`), `Seams` 없이 두 파일만 고쳐 `./gradlew --console=plain legacyTest -Pnaive`를 초록으로 만든다.
+**직접 해 보기** — 이음매를 직접 낸다. 레포의 `before/PriceCalculator.java`가 1절에서 보고 2절에서 테스트한 그 원본이고, 2절에서 터진 테스트가 [`before/NaiveTest.java`](../../../src/legacyTest/java/com/example/demo/notes/legacy/before/NaiveTest.java)다. 학습용 브랜치를 만들고(`git switch -c practice/legacy-1`), `Seams` 없이 두 파일만 고쳐 `./gradlew --console=plain legacyTest -Pnaive`를 초록으로 만든다.
 
 - `before/PriceCalculator`에 필드 두 개를 내고 바깥을 부르는 두 줄을 바꾼다.
 - `NaiveTest`는 같은 패키지(`…legacy.before`)라 그 필드에 바로 대입할 수 있다. `@BeforeEach`에서 날짜 · 등급을 고정하고, `@AfterEach`에서 운영 기본값으로 되돌린다.
@@ -187,6 +201,7 @@ void reset() { Seams.reset(); }                  // 운영 값으로 되돌린�
 앱이 UTC로 뜬 뒤 어떤 코드가 기본 시간대를 서울로 바꿨다고 치고, 서울 12월 26일(토) 0시 30분이라는 같은 순간을 두 방식의 시간대로 날짜로 바꿔 봤다(JDK 21).
 
 ```bash
+# LegacyLab.java · timeZone()
 ./gradlew -q legacyLab -Pargs=tz
 ```
 
@@ -195,23 +210,28 @@ void reset() { Seams.reset(); }                  // 운영 값으로 되돌린�
 서울 12-26 00:30 — 원본 SATURDAY · Clock 이음매 FRIDAY
 ```
 
+첫 줄은 비교하는 순간의 기본 시간대와 `Clock` 이음매가 붙잡아 둔 시간대, 둘째 줄은 같은 순간을 원본 방식과 `Clock` 이음매 방식으로 바꾼 요일이다.
+
 서울 토요일 0시 ~ 9시에는 원본은 토요일(주말 할인), 그 이음매는 UTC 기준 금요일로 본다. 앱이 뜬 뒤에 시간대를 바꾸는 코드(라이브러리 초기화 등)가 있으면 "동작을 안 바꾼 줄 알았던" 변경이 금액을 바꾼다. 그래서 이 노트는 원본과 **같은 메서드**를 부르는 `Supplier<LocalDate> today = LocalDate::now`로 바꿨다(판 8개 × 세 묶음의 결과는 바꾸기 전과 같았다).
 
 </details>
 
-> **이 변경은 테스트 없이 했다. 안전한가?** 바꾼 것은 "같은 값을 어디서 읽나"뿐이고, 기본값은 원래 부르던 메서드 그대로다. 이런 변경은 작고 기계적이어서 눈으로 확인할 수 있어야 한다(책 25장의 기법 중 이 모양에 가까운 것은 Introduce Static Setter다). IDE의 자동 리팩터링(필드 추출 · 메서드 추출)을 쓰면 더 안전하다. 그래도 위 예측처럼 위험은 0이 아니다. 4절의 골든 마스터도 이음매를 **낸 뒤**의 코드로 기록하므로, 이음매 변경 자체는 어떤 테스트도 지켜 주지 않는다. 그래서 이음매를 내는 커밋(또는 PR)은 **그것만** 담고, 눈으로 리뷰한다.
+> **이 변경은 테스트 없이 했다. 안전한가?** 바꾼 것은 "같은 값을 어디서 읽나"뿐이고, 기본값은 원래 부르던 메서드 그대로다. 이런 변경은 작고 기계적이어서 눈으로 확인할 수 있어야 한다(책 25장의 기법 중 이 모양에 가까운 것은 Introduce Static Setter다). IDE의 자동 리팩터링(필드 추출 · 메서드 추출)을 쓰면 더 안전하다. 그래도 위 예측처럼 위험은 0이 아니다. [4-3 골든 마스터](#4-3-골든-마스터--손으로-못-고르는-곳을-무작위로)도 이음매를 **낸 뒤**의 코드로 기록하므로, 이음매 변경 자체는 어떤 테스트도 지켜 주지 않는다. 그래서 이음매를 내는 커밋(또는 PR)은 **그것만** 담고, 눈으로 리뷰한다.
 
 ### 3-3. static 이음매의 대가 — 병렬 테스트
 
 이음매가 static 필드라서 JVM 전체에 하나뿐이다. 테스트 둘이 동시에 돌면 어떻게 될까?
 
 ```bash
+# build.gradle · legacyTest 태스크(-Pparallel)
 ./gradlew -q legacyTest -Pparallel
 ```
 
 `-Pparallel`은 JUnit의 병렬 실행을 켠다(기본은 차례로, [JUnit 5.12.2 사용자 가이드 2.21절](https://docs.junit.org/5.12.2/user-guide/#writing-tests-parallel-execution)). 테스트는 16개이고, 차례로 돌리면 모두 초록이다. 깨지는 수는 기계(코어 수)와 그때그때의 겹침에 따라 다르다. 아래는 이 맥(논리 코어 8개)의 값이다.
 
-**예측** — 각 테스트 클래스의 `@BeforeEach`(무엇으로 바꾸나)와 `@AfterEach`(무엇으로 되돌리나)를 먼저 읽는다. `ExampleTest`는 평일 · 등급표 A, `CharacterizationTest`는 평일인데 일부 테스트가 토요일로 바꾸고, `GoldenMasterTest`는 주문마다 날짜와 등급표 B(`GoldenMaster.gradeOf`)로 바꾼다.
+**실험 준비** — 16개는 테스트 클래스 셋에 나뉘어 있다. `ExampleTest`(예제 3개, [5절](#5-일곱-판으로-시험하기--어느-테스트가-무엇을-잡나)에서 쓴다) · `CharacterizationTest`(동작 고정 12개, [4-2](#4-2-어디를-찌르나--분기-경계-양쪽)) · `GoldenMasterTest`(골든 마스터 1개, [4-3](#4-3-골든-마스터--손으로-못-고르는-곳을-무작위로))다. `build.gradle`의 `legacyTest` 태스크는 `-Pparallel`이면 클래스끼리도, 한 클래스 안의 테스트끼리도 동시에 돌린다. `-q`로는 2절에서 본 요약 줄(깨진 수)만 나온다. 아래의 실패 메시지는 `--console=plain`으로 돌려야 보인다(runbook ⑤ 병렬 실행 — static 이음매 덮어쓰기).
+
+**예측** — 각 테스트 클래스의 `@BeforeEach`(무엇으로 바꾸나)와 `@AfterEach`(무엇으로 되돌리나)를 먼저 읽는다. `ExampleTest`는 평일 · 등급표 A(3-2의 `Fixtures::grade`), `CharacterizationTest`는 평일인데 일부 테스트가 토요일로 바꾸고, `GoldenMasterTest`는 주문마다 날짜와 등급표 B(`GoldenMaster.gradeOf`)로 바꾼다.
 
 1. 매번 같은 수가 깨질까?
 2. 어떤 실패 메시지가 나올까? 예를 들어 `VIP는_10퍼센트_할인`(10만 원 → 90,000 기대)이 깨진다면 어떤 값이 나올까?
@@ -238,13 +258,14 @@ CharacterizationTest > 빈_주문() FAILED
 | `IllegalStateException: 고객 DB 연결 없음` | 다른 테스트의 `@AfterEach`가 먼저 `reset()`해서 운영 값(DB)으로 돌아갔다                                                                                                                       |
 | 등급이 엉뚱한 값(할인이 빠지거나 붙음)     | 골든 마스터의 등급표 B(1 = GOLD · 2 = VIP · 3 = BASIC)가 등급표 A(1 = BASIC · 2 = GOLD · 3 = VIP)를 덮었다. 검토자의 실행에서는 `IllegalArgumentException: 고객 50`(표 A에 없는 번호)도 나왔다 |
 
-[기초 07 5절](../basics/07-web.md)에서 본 "같은 세션을 두 요청이 덮어쓰기"와 같은 모양이다. 공유된 값 하나를 여럿이 바꾼다.
+[기초 07 5절 같은 세션을 동시에](../basics/07-web.md)에서 본 "같은 세션을 두 요청이 덮어쓰기"와 같은 모양이다. 공유된 값 하나를 여럿이 바꾼다.
 
 </details>
 
 **직접 해 보기** — 세 테스트 클래스 위에 `@ResourceLock("seams")`를 붙이고 다시 `-Pparallel`로 돌린다.
 
 ```java
+// 설명용 예시 (레포에 없음) — 붙일 곳은 테스트 세 클래스의 선언
 import org.junit.jupiter.api.parallel.ResourceLock;
 
 @ResourceLock("seams")
@@ -275,7 +296,7 @@ static 필드만 있는 게 아니다. **먼저 이미 있는 이음매를 찾�
 
 - 이 계산기는 바깥 호출 하나가 맨 앞, 하나가 중간에 있다. "인자로 빼기"도 된다. 이 노트가 static 필드를 고른 건 **가장 흔한 레거시 모양(static 유틸 + 깊은 곳의 호출)** 에서도 쓸 수 있어서다.
 - 첫걸음으로 static 이음매를 내고, 테스트가 쌓이면 생성자 주입으로 옮기는 순서도 흔하다.
-- **사용자 · 세션처럼 "요청마다 다른 값"에는 static 필드 이음매를 쓰지 않는다.** JVM에 하나라서 다른 요청이 그 값을 본다(기초 07 5절). 그런 값은 ThreadLocal 이음매나 이미 있는 이음매(`RequestContextHolder`)를 쓴다.
+- **사용자 · 세션처럼 "요청마다 다른 값"에는 static 필드 이음매를 쓰지 않는다.** JVM에 하나라서 다른 요청이 그 값을 본다(기초 07 5절 같은 세션을 동시에). 그런 값은 ThreadLocal 이음매나 이미 있는 이음매(`RequestContextHolder`)를 쓴다.
 - 이미 있는 이음매의 예: 기초 07 8절의 테스트는 `Requests.bind(session)`으로 `RequestContextHolder`(요청을 스레드에 묶어 두는 곳, [Spring 6.2 javadoc](https://docs.spring.io/spring-framework/docs/6.2.x/javadoc-api/org/springframework/web/context/request/RequestContextHolder.html))에 가짜 요청을 묶는다. 세션 유틸이 `RequestContextHolder`에서 요청을 꺼낸다면, 유틸을 한 줄도 안 고치고 그 유틸의 지금 동작을 고정하는 테스트를 쓸 수 있다.
 
 ## 4. 동작 고정 테스트 — "맞는 값"이 아니라 "지금 값"
@@ -286,7 +307,10 @@ static 필드만 있는 게 아니다. **먼저 이미 있는 이음매를 찾�
 
 기대값을 모르니 일부러 틀린 값(0)을 적고 돌린다.
 
+**실험 준비** — 아래 코드의 `calc(…)`는 `-Pimpl`로 고른 판(기본은 이음매만 낸 지금 코드 `v0`)을 부르는 테스트 안 도우미다. `order(고객, 금액[, 쿠폰])`은 단가 하나짜리 줄 하나로 주문을 만든다. 여기의 `BASIC` · `GOLD` · `VIP`는 등급이 아니라 그 등급인 고객 번호(1 · 2 · 3)다([`Fixtures.java`](../../../src/legacyTest/java/com/example/demo/notes/legacy/Fixtures.java)). 날짜는 `@BeforeEach`에서 평일(12월 23일 수요일)로 고정해 둔다. 기대값을 0으로 적고 `./gradlew --console=plain legacyTest`로 돌린다. 12개를 모두 0으로 적었을 때의 출력은 runbook ② 동작 고정 테스트 — 0을 적고 받아 적기에 있다.
+
 ```java
+// 설명용 예시 (레포에 없음) — 실제 코드는 CharacterizationTest.java
 @Test void 배송비_경계_아래() {
     assertEquals(0, calc(order(BASIC, 29_999)));
 }
@@ -309,16 +333,17 @@ CharacterizationTest > 쿠폰이_금액보다_크면() FAILED
 **예측** — `쿠폰이_금액보다_크면`의 −4,000원은 버그처럼 보인다(3천 원어치를 사고 1만 원 쿠폰을 쓰면 결제 금액이 음수). 동료가 "맞는 값인 3,000원(배송비만)으로 적자"고 한다. 그렇게 적으면
 
 1. 리팩터링을 시작하기 전, 지금 코드에서 이 테스트는 어떻게 될까?
-2. 5절의 판 `fix`(쿠폰이 더 크면 0원에서 멈춘다)로 바꾸면 이 테스트는 무엇을 말할까?
+2. [5절](#5-일곱-판으로-시험하기--어느-테스트가-무엇을-잡나)에서 쓸 판 `fix`(쿠폰이 더 크면 0원에서 멈춘다)로 바꾸면 이 테스트는 무엇을 말할까?
 
 <details><summary>답</summary>
 
 1. **처음부터 빨강이다.** 리팩터링을 하기도 전에 빨강인 테스트는 "고치는 동안 동작이 안 바뀌었나"를 지키지 못한다. 빨강을 무시하는 버릇도 생긴다.
-2. **`fix`에서 초록이 된다.** `fix`는 이 주문에 3,000원을 낸다(runbook ④). 동작을 **바꾼** 판에서 초록이 되니, 이 테스트로는 "리팩터링이 동작을 안 바꿨다"와 "동작이 바뀌었다"를 가를 수 없다.
+2. **`fix`에서 초록이 된다.** `fix`는 이 주문에 3,000원을 낸다(runbook ④ 판마다 세 묶음 돌리기). 동작을 **바꾼** 판에서 초록이 되니, 이 테스트로는 "리팩터링이 동작을 안 바꿨다"와 "동작이 바뀌었다"를 가를 수 없다.
 
 그래서 **−4,000을 그대로 적는다.**
 
 ```java
+// CharacterizationTest.java · 쿠폰이_금액보다_크면()
 // 음수 결제 금액. 버그로 보이지만 "지금 동작"이라 그대로 적는다.
 // 고칠지는 6절에서 따로 정한다.
 @Test void 쿠폰이_금액보다_크면() {
@@ -326,15 +351,15 @@ CharacterizationTest > 쿠폰이_금액보다_크면() FAILED
 }
 ```
 
-찾은 버그는 따로 적어 두고(이슈 · 주석), 고치는 건 **리팩터링이 끝난 뒤 별도 커밋**으로 한다(6절).
+찾은 버그는 따로 적어 두고(이슈 · 주석), 고치는 건 **리팩터링이 끝난 뒤 별도 커밋**으로 한다([6절 일부러 바꿀 때](#6-일부러-바꿀-때--동작-변경은-따로)).
 
 </details>
 
-**직접 해 보기** — 4-2 표에 **없는** 조합을 하나 골라 0을 적고 받아 적는다. 예: 골드 6만 원에 쿠폰 1만, 토요일(`Seams.fixDate(SATURDAY)`). 받아 적은 뒤 `-Pimpl=r2`로도 돌려 본다.
+**직접 해 보기** — 바로 다음 [4-2 어디를 찌르나](#4-2-어디를-찌르나--분기-경계-양쪽)의 표(동작 고정 12개)에 **없는** 조합을 하나 골라 0을 적고 받아 적는다. 예: 골드 6만 원에 쿠폰 1만, 토요일(`Seams.fixDate(SATURDAY)`). 받아 적은 뒤 `-Pimpl=r2`(주말 할인을 쿠폰보다 먼저 하는 판, 5절)로도 돌려 본다.
 
 <details><summary>결과</summary>
 
-v0에서 `expected: <0> but was: <45590>`. 45,590을 적고 r2로 돌리면 `expected: <45590> but was: <45290>`으로 깨진다. 규칙 셋(골드 할인 · 쿠폰 · 주말)이 겹치는 곳은 순서를 바꾼 실수를 잡는다.
+v0(이음매만 낸 지금 코드)에서 `expected: <0> but was: <45590>`. 45,590을 적고 r2로 돌리면 `expected: <45590> but was: <45290>`으로 깨진다. 규칙 셋(골드 할인 · 쿠폰 · 주말)이 겹치는 곳은 순서를 바꾼 실수를 잡는다.
 
 </details>
 
@@ -374,10 +399,13 @@ v0에서 `expected: <0> but was: <45590>`. 45,590을 적고 r2로 돌리면 `exp
 손으로 고른 12개는 생각난 곳만 지킨다. 생각 못 한 조합은 **많이 만들어서** 지킨다.
 
 1. 씨앗을 고정한 `Random`으로 주문 1만 건을 만든다. 고객 · 줄 수 · 단가 · 수량 · 쿠폰 · 날짜(12월 한 달)가 무작위다. 같은 씨앗이면 언제 돌려도 같은 주문이 나온다([JDK 21 `Random` 문서](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/Random.html)가 알고리즘을 정해 두어서다).
-2. 리팩터링 **시작 전** 코드(이음매만 낸 v0)로 계산해 결과를 파일에 줄마다 적는다. 이 파일이 골든 마스터다. 원본(`before/`)은 DB 때문에 돌릴 수 없다. 그래서 이음매를 내는 변경 자체는 골든 마스터가 지켜 주지 못한다(3-2).
+2. 리팩터링 **시작 전** 코드(이음매만 낸 v0)로 계산해 결과를 파일에 줄마다 적는다. 이 파일이 골든 마스터다. 원본(`before/`)은 DB 때문에 돌릴 수 없다. 그래서 이음매를 내는 변경 자체는 골든 마스터가 지켜 주지 못한다(3-2 가장 작은 변경 끝의 상자).
 3. 고친 뒤 같은 주문을 다시 계산해 파일과 견준다. 다르면 몇 건이 다른지, 처음 건이 무엇인지 보여 준다.
 
+**실험 준비** — 씨앗은 `LegacyLab.SEED`(20261224), 건수는 `LegacyLab.N`(10,000)이다. 고객 번호는 1 ~ 300이고, 등급은 번호를 3으로 나눈 나머지로 정한다(0 BASIC · 1 GOLD · 2 VIP, `GoldenMaster.gradeOf` — 3-3에서 말한 등급표 B). 날짜는 주문마다 12월 1일 ~ 31일 중 하나로 고정해 계산한다. 출력은 건수 · 파일 · 크기 한 줄이고, 기록 파일은 `번호 금액`이 한 줄씩이다(예: 2번 주문은 `2 -4570`, runbook ③ 골든 마스터 기록).
+
 ```bash
+# LegacyLab.java · record()
 ./gradlew -q legacyLab -Pargs=record
 ```
 
@@ -393,7 +421,7 @@ v0에서 `expected: <0> but was: <45590>`. 45,590을 적고 r2로 돌리면 `exp
 
 골든 마스터를 쓸 때의 함정:
 
-- **빨강이면 다시 기록하는 버릇.** 다른 목록을 읽지 않고 `record`부터 하면 테스트가 아무것도 지키지 않는다. 다시 기록은 6절의 순서로만 한다.
+- **빨강이면 다시 기록하는 버릇.** 다른 목록을 읽지 않고 `record`부터 하면 테스트가 아무것도 지키지 않는다. 다시 기록은 [6절 일부러 바꿀 때](#6-일부러-바꿀-때--동작-변경은-따로)의 순서로만 한다.
 - **입력에 운영 데이터를 쓸 때.** 실제 주문 · 고객 정보가 레포에 들어간다. 무작위로 만들거나, 개인정보를 지운 뒤 쓴다.
 - **파일이 커지면 아무도 diff를 안 읽는다.** 리뷰할 수 있는 크기로 둔다.
 - **비계다.** 리팩터링이 끝나고 손으로 쓴 테스트가 쌓이면 지우거나 줄인다. 생성기(씨앗 · 건수 · 단가 목록)를 바꾸는 커밋은 따로 둔다.
@@ -415,6 +443,7 @@ v0에서 `expected: <0> but was: <45590>`. 45,590을 적고 r2로 돌리면 `exp
 파일: [`Refactors.java`](../../../src/legacy/java/com/example/demo/notes/legacy/Refactors.java). 같은 테스트를 판만 바꿔 돌린다.
 
 ```bash
+# build.gradle · legacyTest 태스크(-Pimpl) → Refactors.java · current()
 ./gradlew -q legacyTest -Pimpl=r2
 ```
 
@@ -423,6 +452,8 @@ v0에서 `expected: <0> but was: <45590>`. 45,590을 적고 r2로 돌리면 `exp
 - **예제 3개**([`ExampleTest`](../../../src/legacyTest/java/com/example/demo/notes/legacy/ExampleTest.java)) — "기능이 맞나"를 떠올리며 흔히 쓰는 모양. 평일 · 쿠폰 없음 · 경계에서 먼 금액(일반 2만 · VIP 10만 · 골드 10만)
 - **동작 고정 12개**(4-2)
 - **골든 마스터 1만 건**(4-3)
+
+**실험 준비** — 판마다 `-Pimpl=<판>`만 바꿔 같은 16개를 돌린다. 날짜 · 등급표는 4절과 같다. 깨진 수는 `--console=plain`의 `FAILED` 줄, 또는 `build/test-results/legacyTest/*.xml`의 `failures=`로 센다(runbook ④의 "같은 테스트를 판만 바꿔"). 골든 마스터 테스트는 깨지면 `10,000건 중 9건 다름`처럼 다른 건수와 처음 다른 주문 한 건을 메시지로 찍는다. 맞는 리팩터링이면 v0(이음매만 낸 원본)처럼 16개 모두 초록이어야 한다.
 
 **예측** — 예제 3개는 여섯 판(r1 ~ r5 · fix) 중 몇 판을 잡을까? 골든 마스터 1만 건이 놓치는 판이 있을까?
 
@@ -445,7 +476,7 @@ v0는 이음매만 낸 원본이다. 네 번 돌려 같은 표가 나왔다.
 
 - **예제 3개는 하나도 못 잡았다.** 세 주문 모두 주말 · 쿠폰 · 경계 · 반올림이 없는 "평범한 길"이라, 실수가 숨는 곳을 안 지나간다. 일부러 그렇게 고른 예제다. 규칙마다 하나씩 쓰면 사정이 다르다 — 검토자가 "평일 일반 4만 − 쿠폰 1만"을 더했더니 둥근 숫자(정확히 30,000원) 덕에 r3를 잡았고, 나머지 다섯 판은 그래도 못 잡았다.
 - **동작 고정 12개는 넷**(r2 · r3 · r5 · fix). r1 · r4는 놓쳤다. 손으로 고른 12개 중에는 반올림이 갈리는 주문이 없었다.
-- **골든 마스터는 다섯**(r1 · r2 · r4 · r5 · fix). **r3를 놓쳤다.** 이 씨앗의 1만 건에는 금액이 정확히 30,000원인 주문이 한 건도 없었다(다른 건수 0). **씨앗 운이다.** 씨앗을 1 ~ 50으로 바꿔 1만 건씩 돌리면 43개가 r3를 잡았다. 잡은 씨앗도 1만 건 중 1 ~ 4건뿐이다(runbook ④). 무작위 입력은 경계에 정확히 떨어지는 일이 드물어서, 경계를 믿고 맡길 수 없다.
+- **골든 마스터는 다섯**(r1 · r2 · r4 · r5 · fix). **r3를 놓쳤다.** 이 씨앗의 1만 건에는 금액이 정확히 30,000원인 주문이 한 건도 없었다(다른 건수 0). **씨앗 운이다.** 씨앗을 1 ~ 50으로 바꿔 1만 건씩 돌리면 43개가 r3를 잡았다. 잡은 씨앗도 1만 건 중 1 ~ 4건뿐이다(runbook ④의 "씨앗을 바꾸면 — 골든 마스터가 r3를 놓친 건 운인가"). 무작위 입력은 경계에 정확히 떨어지는 일이 드물어서, 경계를 믿고 맡길 수 없다.
 - **둘을 합치면 여섯 판 모두** 잡는다. 경계는 손으로, 조합은 무작위로 지킨다.
 - r0(맞는 리팩터링)은 모두 초록이다. 테스트가 "다르게 생겼다"가 아니라 "다른 값을 낸다"만 잡는다는 뜻이다.
 
@@ -454,6 +485,8 @@ v0는 이음매만 낸 원본이다. 네 번 돌려 같은 표가 나왔다.
 ### 5-1. r1이 9건만 다른 이유 — 음수의 반올림
 
 `BigDecimal`로 바꾸면 더 정확해질 것 같지만, 9건이 달랐고 **9건 모두 기록이 음수**였다.
+
+아래 줄은 `./gradlew -q legacyLab -Pargs='diff r1'`이 찍은 처음 다른 주문이다. **출력 읽는 법** — `diff`는 기록 파일과 그 판의 결과를 견주고, 다른 주문을 `#번호 등급 요일 단가×수량 … 쿠폰 금액 → 기록 / 지금`으로 찍는다. 수량 1은 생략하고, 요일은 그 주문에 고정한 날짜의 요일이다. 이 주문은 VIP 고객이 일요일에 900원 둘 · 4,900원 · 900원 · 9,900원을 사고 5만 원 쿠폰을 썼다. 기록(v0)은 −30,222원, r1은 −30,223원이다.
 
 ```text
 #121 VIP 일 900×2 4900 900 9900 쿠폰 50000 → -30,222 / -30,223
@@ -473,11 +506,23 @@ v0는 이음매만 낸 원본이다. 네 번 돌려 같은 표가 나왔다.
 - r4는 할인 단계마다 `Math.round`를 한다. 134건이 달랐는데 차이가 한쪽이 아니다. 1원 적음 60건 · 1원 많음 51건, 그리고 **3,000원 적음 23건**. 중간 반올림이 29,999.x를 30,000으로 올려 배송비 조건을 넘긴 주문이다. 반올림 위치를 옮기면 1원이 경계를 건너 3,000원이 된다.
 - r5는 마지막 `Math.round`를 `(long)`으로 바꿨다. `(long)`은 소수를 **버린다**(0 쪽으로, [JLS 5.1.3](https://docs.oracle.com/javase/specs/jls/se21/html/jls-5.html#jls-5.1.3)). 1,167건이 1원 적었고, 기록이 음수인 22건은 1원 **많았다**. 0 쪽으로 버리면 음수는 커지기 때문이다. 동작 고정 테스트 `원_단위_반올림`(32,099.709)이 32,100 대신 32,099를 받아 잡았다.
 
-1원 차이는 예제 테스트로는 거의 안 걸린다. 그런데 정산 · 대사(두 시스템 금액 맞추기)에서는 1만 건 중 1,189건(약 12%)의 불일치가 된다. 골든 마스터의 `diff`가 차이를 원 단위로 묶어 보여 주는 것은 이 때문이다(runbook ④ "차이(지금 − 기록)별 건수").
+위 건수는 `diff r4` · `diff r5` 출력의 앞 세 줄에서 읽었다(처음 몇 건은 뺐다). 셋째 줄의 "차이(지금 − 기록)"는 판이 기록보다 몇 원 많은지이고, 종류가 셋 이하면 차이마다 건수를 찍는다.
+
+```text
+r4 (할인마다 바로 반올림)
+  10,000건 중 134건 다름 · 그중 기록이 음수 0건
+  차이(지금 − 기록)별 건수: -3,000원 23건 · -1원 60건 · +1원 51건
+r5 (Math.round 대신 (long) 변환)
+  10,000건 중 1,189건 다름 · 그중 기록이 음수 22건
+  차이(지금 − 기록)별 건수: -1원 1,167건 · +1원 22건
+```
+
+1원 차이는 예제 테스트로는 거의 안 걸린다. 그런데 정산 · 대사(두 시스템 금액 맞추기)에서는 1만 건 중 1,189건(약 12%)의 불일치가 된다. 골든 마스터의 `diff`가 차이를 원 단위로 묶어 보여 주는 것은 이 때문이다(runbook ④ 판마다 세 묶음 돌리기의 "차이(지금 − 기록)별 건수").
 
 **직접 해 보기** — 셋 다 못 잡는 실수 만들기. `Refactors.java`에 판 `r6`를 더한다. 등급 if-else를 요즘 문법인 `switch`로 바꾼 판이다.
 
 ```java
+// 설명용 예시 (레포에 없음) — 넣을 곳은 Refactors.java
 static long r6(Order o) {
     double total = subtotal(o);
     total = switch (PriceCalculator.grades.apply(o.customerId())) {
@@ -497,9 +542,10 @@ static long r6(Order o) {
 
 **셋 다 초록이다.** 골든 마스터도 1만 건 중 0건 다름. 그런데 이 판은 원본과 다르게 동작한다. 등급이 `null`이면(DB에 등급이 비어 있는 고객) 원본 if-else는 어느 조건에도 안 걸려 일반 회원처럼 계산하고, `switch`는 `NullPointerException`을 던진다. 세 묶음 모두 `null` 등급을 만든 적이 없어서 못 잡았다.
 
-그럼 동작 고정 테스트를 하나 더한다. 4-1의 방법 그대로 0을 적고 돌린다.
+그럼 동작 고정 테스트를 하나 더한다. 4-1 기대값을 모르는 테스트를 쓰는 법 그대로 0을 적고 돌린다.
 
 ```java
+// 설명용 예시 (레포에 없음) — 넣을 곳은 CharacterizationTest.java
 @Test void 등급_없음() {
     Seams.grades(id -> null);
     assertEquals(0, calc(order(BASIC, 20_000)));
@@ -515,12 +561,16 @@ v0에서는 `expected: <0> but was: <23000>`, r6에서는 `java.lang.NullPointer
 리팩터링이 끝났다. 이제 4-1에서 미뤄 둔 음수 결제 금액을 고친다(판 `fix`: 쿠폰이 더 크면 0원에서 멈춘다).
 
 ```bash
+# LegacyLab.java · diff()
 ./gradlew -q legacyLab -Pargs='diff fix'
 ```
+
+출력은 5-1 · 5-2에서 본 `diff`와 같은 모양이다. "그중 기록이 음수"는 다른 건 가운데 v0 기록이 음수였던 건수이고, 차이가 셋보다 여러 가지면 셋째 줄은 가장 작은 값 ~ 가장 큰 값만 찍는다.
 
 ```text
 fix (쿠폰이 더 크면 0원 — 일부러 고친 동작)
   10,000건 중 665건 다름 · 그중 기록이 음수 526건
+  차이(지금 − 기록) 314가지: +97원 ~ +49,190원
   처음 몇 건 — 주문 → 기록 / 지금
   #2 VIP 금 900×3 쿠폰 10000 → -4,570 / 3,000
   #8 GOLD 화 25000×2 쿠폰 50000 → 500 / 3,000
