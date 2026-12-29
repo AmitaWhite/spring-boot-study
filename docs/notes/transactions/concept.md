@@ -124,12 +124,12 @@ COMMIT;                -- 묶음 전체를 확정 (문제가 있으면 ROLLBACK 
 
 ### 2-2. ACID — 트랜잭션이 약속하는 네 가지
 
-| 글자 | 약속                                                       | 이체 예에서                                  | DB가 지키는 방법                                                                                                    |
-| ---- | ---------------------------------------------------------- | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| A    | **원자성** — 전부 되거나 전부 안 되거나                    | 출금만 되고 입금이 안 되는 일은 없다         | 바꾸기 전 값을 **undo 로그**에 적어 두고, 롤백하면 되돌린다                                                         |
-| C    | **일관성** — 규칙을 깨는 상태로 끝나지 않는다              | 잔액이 음수가 되면 안 된다는 규칙(제약 조건) | 제약 조건(`CHECK`, `FOREIGN KEY`, `UNIQUE`) + 나머지 셋                                                             |
-| I    | **격리성** — 동시에 도는 트랜잭션끼리 간섭 안 함           | 이체 도중의 "A만 줄어든" 상태를 남이 못 본다 | **MVCC**와 **락** (5절)                                                                                             |
-| D    | **지속성**(내구성, durability) — 커밋한 건 사라지지 않는다 | 커밋 직후 정전이 나도 이체는 남는다          | **redo 로그**를 먼저 디스크에 `fsync` ([basics/02 7절](../basics/02-os.md#7-페이지-캐시--두-번째-실행이-빠른-이유)) |
+| 글자 | 약속                                                       | 이체 예에서                                  | DB가 지키는 방법                                                                                                                                                                                                                                               |
+| ---- | ---------------------------------------------------------- | -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A    | **원자성** — 전부 되거나 전부 안 되거나                    | 출금만 되고 입금이 안 되는 일은 없다         | 바꾸기 전 값을 **undo 로그**에 적어 두고, 롤백하면 되돌린다([MySQL 8.0 InnoDB Multi-Versioning](https://dev.mysql.com/doc/refman/8.0/en/innodb-multi-versioning.html))                                                                                         |
+| C    | **일관성** — 규칙을 깨는 상태로 끝나지 않는다              | 잔액이 음수가 되면 안 된다는 규칙(제약 조건) | 제약 조건(`CHECK`, `FOREIGN KEY`, `UNIQUE`) + 나머지 셋                                                                                                                                                                                                        |
+| I    | **격리성** — 동시에 도는 트랜잭션끼리 간섭 안 함           | 이체 도중의 "A만 줄어든" 상태를 남이 못 본다 | **MVCC**와 **락** (5절)                                                                                                                                                                                                                                        |
+| D    | **지속성**(내구성, durability) — 커밋한 건 사라지지 않는다 | 커밋 직후 정전이 나도 이체는 남는다          | **redo 로그**를 먼저 디스크에 `fsync` ([`innodb_flush_log_at_trx_commit`](https://dev.mysql.com/doc/refman/8.0/en/innodb-parameters.html#sysvar_innodb_flush_log_at_trx_commit) · [basics/02 7절](../basics/02-os.md#7-페이지-캐시--두-번째-실행이-빠른-이유)) |
 
 A · C · D는 DB가 거의 알아서 해 준다. **개발자가 신경 써야 하는 건 대부분 I(격리성)** 다. 완벽하게 떼어 놓으면 느려지고, 덜 떼어 놓으면 3절의 이상한 일들이 생긴다.
 
@@ -137,7 +137,7 @@ A · C · D는 DB가 거의 알아서 해 준다. **개발자가 신경 써야 �
 
 ### 2-3. autocommit — `BEGIN`이 없으면
 
-MySQL · PostgreSQL의 기본은 **autocommit**이다. `BEGIN` 없이 보낸 문장은 **한 문장이 곧 하나의 트랜잭션**이라 바로 커밋된다.
+MySQL · PostgreSQL의 기본은 **autocommit**이다([MySQL 8.0 autocommit, Commit, and Rollback](https://dev.mysql.com/doc/refman/8.0/en/innodb-autocommit-commit-rollback.html) · [PostgreSQL 16 3.4절](https://www.postgresql.org/docs/16/tutorial-transactions.html)). `BEGIN` 없이 보낸 문장은 **한 문장이 곧 하나의 트랜잭션**이라 바로 커밋된다.
 Spring의 `@Transactional`이 하는 일의 핵심은 결국 이것이다.
 
 ```text
@@ -241,20 +241,20 @@ COMMIT                            COMMIT
 
 ### 4-1. 표준 네 단계
 
-SQL 표준은 "어떤 이상 현상을 막느냐"로 네 단계를 정했다. 아래로 갈수록 엄격하고, 대개 느려진다.
+SQL 표준은 "어떤 이상 현상을 막느냐"로 네 단계를 정했다([PostgreSQL 16 13.2절](https://www.postgresql.org/docs/16/transaction-iso.html)에 표준의 정의와 표가 있다). 아래로 갈수록 엄격하고, 대개 느려진다.
 
-| 격리 수준            | 더티 리드 | 반복 불가능한 읽기 | 팬텀         | 기본값인 DB                        |
-| -------------------- | --------- | ------------------ | ------------ | ---------------------------------- |
-| READ UNCOMMITTED     | 생김      | 생김               | 생김         | (거의 안 씀)                       |
-| READ COMMITTED (RC)  | 막음      | 생김               | 생김         | **PostgreSQL, Oracle, SQL Server** |
-| REPEATABLE READ (RR) | 막음      | 막음               | 생김(표준상) | **MySQL InnoDB**                   |
-| SERIALIZABLE         | 막음      | 막음               | 막음         | —                                  |
+| 격리 수준            | 더티 리드 | 반복 불가능한 읽기 | 팬텀         | 기본값인 DB                                                                                                                                                                                                                                                                                                                           |
+| -------------------- | --------- | ------------------ | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| READ UNCOMMITTED     | 생김      | 생김               | 생김         | (거의 안 씀)                                                                                                                                                                                                                                                                                                                          |
+| READ COMMITTED (RC)  | 막음      | 생김               | 생김         | **[PostgreSQL](https://www.postgresql.org/docs/16/transaction-iso.html#XACT-READ-COMMITTED), [Oracle](https://docs.oracle.com/en/database/oracle/oracle-database/23/cncpt/data-concurrency-and-consistency.html), [SQL Server](https://learn.microsoft.com/en-us/sql/t-sql/statements/set-transaction-isolation-level-transact-sql)** |
+| REPEATABLE READ (RR) | 막음      | 막음               | 생김(표준상) | **[MySQL InnoDB](https://dev.mysql.com/doc/refman/8.0/en/innodb-transaction-isolation-levels.html)**                                                                                                                                                                                                                                  |
+| SERIALIZABLE         | 막음      | 막음               | 막음         | —                                                                                                                                                                                                                                                                                                                                     |
 
 **SERIALIZABLE**의 뜻: "동시에 돌렸지만, 결과는 **어떤 순서로 하나씩 차례로** 돌린 것과 같다." 이상 현상이 하나도 없다.
 
 ### 4-2. 이 표만 믿으면 안 되는 이유
 
-1. **갱신 분실과 쓰기 왜곡이 표에 없다.** 표준이 만들어질 때 고려하지 못한 현상들이다. "REPEATABLE READ면 안전하겠지"가 6절에서 깨진다.
+1. **갱신 분실과 쓰기 왜곡이 표에 없다.** 표준이 만들어질 때 고려하지 못한 현상들이다([Berenson 외, "A Critique of ANSI SQL Isolation Levels"(1995)](https://arxiv.org/abs/cs/0701157)). "REPEATABLE READ면 안전하겠지"가 6절에서 깨진다.
 2. **같은 이름이어도 DB마다 동작이 다르다.** MySQL의 RR과 PostgreSQL의 RR은 다르게 구현돼 있다(6절에서 실측).
 3. 그래서 **"격리 수준을 올려서 해결"보다 "필요한 곳에 명시적으로 잠그거나, 한 문장으로 끝내는" 쪽**이 실무에서 더 흔하고 예측 가능하다(13절).
 
@@ -283,7 +283,7 @@ BEGIN ISOLATION LEVEL REPEATABLE READ; ... COMMIT;
 
 ### 5-2. MVCC — 행의 옛 버전을 남겨 둔다
 
-**MVCC(Multi-Version Concurrency Control, 다중 버전 동시성 제어)**: 행을 고칠 때 옛 값을 지우지 않고 **버전을 남겨 둔다.** 읽는 쪽은 자기에게 맞는 버전을 본다.
+**MVCC(Multi-Version Concurrency Control, 다중 버전 동시성 제어)**: 행을 고칠 때 옛 값을 지우지 않고 **버전을 남겨 둔다.** 읽는 쪽은 자기에게 맞는 버전을 본다([MySQL 8.0 InnoDB Multi-Versioning](https://dev.mysql.com/doc/refman/8.0/en/innodb-multi-versioning.html) · [PostgreSQL 16 25.1.2절](https://www.postgresql.org/docs/16/routine-vacuuming.html#VACUUM-FOR-SPACE-RECOVERY)).
 
 ```text
 account id=1 의 버전들
@@ -297,12 +297,12 @@ account id=1 의 버전들
 
 - **스냅숏(snapshot)**: "이 시점까지 커밋된 것만 보인다"는 기준점.
   - **RC**: 문장(SELECT)마다 새 스냅숏 → 남이 커밋한 게 다음 문장부터 보인다 → 반복 불가능한 읽기가 생긴다.
-  - **RR**: 트랜잭션의 첫 읽기 때 스냅숏 하나를 만들어 끝까지 쓴다 → 같은 값을 계속 본다.
-- **읽기는 쓰기를 기다리지 않고, 쓰기는 읽기를 기다리지 않는다.** 이게 MVCC의 가장 큰 장점이다.
+  - **RR**: 트랜잭션의 첫 읽기 때 스냅숏 하나를 만들어 끝까지 쓴다 → 같은 값을 계속 본다([MySQL 8.0 격리 수준](https://dev.mysql.com/doc/refman/8.0/en/innodb-transaction-isolation-levels.html) · [PostgreSQL 16 13.2.2절](https://www.postgresql.org/docs/16/transaction-iso.html#XACT-REPEATABLE-READ)).
+- **읽기는 쓰기를 기다리지 않고, 쓰기는 읽기를 기다리지 않는다.** 이게 MVCC의 가장 큰 장점이다([PostgreSQL 16 13.1절](https://www.postgresql.org/docs/16/mvcc-intro.html)).
 
 ### 5-3. 그래도 쓰기끼리는 락이 필요하다
 
-두 트랜잭션이 **같은 행을 동시에 고치는** 건 버전으로 해결이 안 된다. 그래서 `UPDATE` · `DELETE` · `SELECT ... FOR UPDATE`는 그 행에 **배타 락(X 락)** 을 걸고, 커밋 · 롤백할 때까지 쥔다. 같은 행을 고치려는 다른 트랜잭션은 기다린다.
+두 트랜잭션이 **같은 행을 동시에 고치는** 건 버전으로 해결이 안 된다. 그래서 `UPDATE` · `DELETE` · `SELECT ... FOR UPDATE`는 그 행에 **배타 락(X 락)** 을 걸고, 커밋 · 롤백할 때까지 쥔다([MySQL 8.0 Locks Set by Different SQL Statements](https://dev.mysql.com/doc/refman/8.0/en/innodb-locks-set.html)). 같은 행을 고치려는 다른 트랜잭션은 기다린다.
 
 ```text
 일반 SELECT          → 스냅숏을 읽는다. 락 없음. 아무도 안 기다림
@@ -315,12 +315,12 @@ SELECT ... FOR SHARE  → 읽으면서 S 락 (남이 못 고치게, 읽기끼리
 
 MySQL InnoDB에는 읽기가 두 종류 있다.
 
-- **일관된 읽기(consistent read, 스냅숏 읽기)**: 일반 `SELECT`. 스냅숏의 버전을 본다.
-- **현재 읽기(current read)**: `UPDATE`, `DELETE`, `SELECT ... FOR UPDATE/SHARE`. 스냅숏과 상관없이 **지금 커밋된 최신 행**을 읽고 잠근다.
+- **일관된 읽기(consistent read, 스냅숏 읽기)**: 일반 `SELECT`. 스냅숏의 버전을 본다([MySQL 8.0 Consistent Nonlocking Reads](https://dev.mysql.com/doc/refman/8.0/en/innodb-consistent-read.html)).
+- **현재 읽기(current read)**: `UPDATE`, `DELETE`, `SELECT ... FOR UPDATE/SHARE`. 스냅숏과 상관없이 **지금 커밋된 최신 행**을 읽고 잠근다([MySQL 8.0 Locking Reads](https://dev.mysql.com/doc/refman/8.0/en/innodb-locking-reads.html)).
 
 RR에서 `SELECT`는 옛 스냅숏을 보는데 `UPDATE`는 최신 행을 본다. **한 트랜잭션 안에서 두 개의 세상을 보는 셈이다.** 6절의 "SELECT는 2건인데 UPDATE는 3건"과 "갱신 분실"이 둘 다 여기서 나온다.
 
-PostgreSQL은 다르게 한다. RR에서 `UPDATE`하려는 행을 내 스냅숏 이후에 **남이 고쳐서 커밋했으면, 덮어쓰지 않고 에러를 낸다**(먼저 고친 쪽이 이김, first-updater-wins). 이 방식을 **스냅숏 격리(Snapshot Isolation)** 라고 한다.
+PostgreSQL은 다르게 한다. RR에서 `UPDATE`하려는 행을 내 스냅숏 이후에 **남이 고쳐서 커밋했으면, 덮어쓰지 않고 에러를 낸다**(먼저 고친 쪽이 이김, first-updater-wins). 이 방식을 **스냅숏 격리(Snapshot Isolation)** 라고 한다([PostgreSQL 16 13.2.2절](https://www.postgresql.org/docs/16/transaction-iso.html#XACT-REPEATABLE-READ)).
 
 ---
 
@@ -369,7 +369,7 @@ A를 READ UNCOMMITTED로 두고, B가 커밋 안 한 채 잔액을 0으로 바�
 | MySQL      | **0** (더티 리드)   | 100     |
 | PostgreSQL | 100                 | 100     |
 
-PostgreSQL은 READ UNCOMMITTED를 받아 주긴 하지만 내부적으로 READ COMMITTED로 동작한다(MVCC라 굳이 커밋 안 된 버전을 보여 줄 이유가 없다).
+PostgreSQL은 READ UNCOMMITTED를 받아 주긴 하지만 내부적으로 READ COMMITTED로 동작한다([PostgreSQL 16 표 13.1](https://www.postgresql.org/docs/16/transaction-iso.html#MVCC-ISOLEVEL-TABLE). MVCC라 굳이 커밋 안 된 버전을 보여 줄 이유가 없다).
 
 ### 6-3. 반복 불가능한 읽기 — RC와 RR의 차이
 
@@ -414,19 +414,19 @@ PostgreSQL은 `UPDATE 2`, 마지막 SELECT도 1 · 2번만 나온다. 스냅숏�
 
 두 엔진 모두 SERIALIZABLE에서야 막았는데, **막는 방법이 완전히 다르다.**
 
-- **MySQL SERIALIZABLE**: 모든 일반 `SELECT`를 `SELECT ... FOR SHARE`로 바꿔 S 락을 건다. A · B 둘 다 두 행에 S 락을 쥔 상태에서 서로 X 락을 원하니 **데드락**이 되고, MySQL이 B를 죽였다. 비관적인 방법(락)이다.
-- **PostgreSQL SERIALIZABLE (SSI, Serializable Snapshot Isolation)**: 락을 늘리지 않는다. 대신 "누가 무엇을 읽고 무엇을 썼나"를 추적하다가, 순서대로 돌렸다면 나올 수 없는 결과가 될 것 같으면 **커밋할 때** 한쪽을 실패시킨다. 낙관적인 방법이다. 에러 메시지의 `pivot`은 이 의존 관계의 고리 가운데 있던 트랜잭션이라는 뜻이고, `HINT: The transaction might succeed if retried`가 붙는다.
+- **MySQL SERIALIZABLE**: autocommit이 꺼져 있으면 모든 일반 `SELECT`를 `SELECT ... FOR SHARE`로 바꿔 S 락을 건다([MySQL 8.0 격리 수준](https://dev.mysql.com/doc/refman/8.0/en/innodb-transaction-isolation-levels.html)). A · B 둘 다 두 행에 S 락을 쥔 상태에서 서로 X 락을 원하니 **데드락**이 되고, MySQL이 B를 죽였다. 비관적인 방법(락)이다.
+- **PostgreSQL SERIALIZABLE (SSI, Serializable Snapshot Isolation)**: 락을 늘리지 않는다([PostgreSQL 16 13.2.3절](https://www.postgresql.org/docs/16/transaction-iso.html#XACT-SERIALIZABLE)). 대신 "누가 무엇을 읽고 무엇을 썼나"를 추적하다가, 순서대로 돌렸다면 나올 수 없는 결과가 될 것 같으면 한쪽을 실패시킨다(이 실험에서는 **커밋할 때**, 경우에 따라 읽기 · 쓰기 도중에도). 낙관적인 방법이다. 에러 메시지의 `pivot`은 이 의존 관계의 고리 가운데 있던 트랜잭션이라는 뜻이고([PostgreSQL 16.14 `predicate.c`](https://github.com/postgres/postgres/blob/REL_16_14/src/backend/storage/lmgr/predicate.c#L4457-L4466)), `HINT: The transaction might succeed if retried`가 붙는다.
 
 ### 6-6. 정리 — 왜 이렇게 다른가
 
-| 상황                    | MySQL InnoDB                                 | PostgreSQL                          |
-| ----------------------- | -------------------------------------------- | ----------------------------------- |
-| 기본 격리 수준          | REPEATABLE READ                              | READ COMMITTED                      |
-| RR의 `UPDATE`가 읽는 것 | **최신 커밋 값** (현재 읽기)                 | 내 스냅숏. 그새 바뀌었으면 **에러** |
-| RR에서 갱신 분실        | **생김**                                     | 막음 (에러 → 재시도 필요)           |
-| RR에서 팬텀             | 일반 SELECT는 막음, UPDATE · FOR UPDATE는 봄 | 막음                                |
-| SERIALIZABLE 구현       | SELECT에 S 락 (비관적)                       | SSI (낙관적, 커밋 때 검사)          |
-| 데드락 감지             | 즉시                                         | `deadlock_timeout`(1초) 뒤          |
+| 상황                    | MySQL InnoDB                                 | PostgreSQL                               |
+| ----------------------- | -------------------------------------------- | ---------------------------------------- |
+| 기본 격리 수준          | REPEATABLE READ                              | READ COMMITTED                           |
+| RR의 `UPDATE`가 읽는 것 | **최신 커밋 값** (현재 읽기)                 | 내 스냅숏. 그새 바뀌었으면 **에러**      |
+| RR에서 갱신 분실        | **생김**                                     | 막음 (에러 → 재시도 필요)                |
+| RR에서 팬텀             | 일반 SELECT는 막음, UPDATE · FOR UPDATE는 봄 | 막음                                     |
+| SERIALIZABLE 구현       | SELECT에 S 락 (비관적)                       | SSI (낙관적, 읽기 · 쓰기 · 커밋 때 검사) |
+| 데드락 감지             | 즉시                                         | `deadlock_timeout`(1초) 뒤               |
 
 **결론**: 격리 수준 이름만 보고 동작을 짐작하지 말 것. 그리고 어느 DB든 **갱신 분실과 쓰기 왜곡은 기본 설정으로는 안 막힌다**고 생각하고, 7절 · 13절의 명시적인 방법을 쓴다.
 
@@ -455,7 +455,7 @@ B의 `FOR UPDATE`는 0.5초에 보냈지만 A가 커밋할 때까지 **1.49초 �
 
 ### 7-2. 락 대기 타임아웃 — 1205는 문장만 롤백한다 (함정)
 
-락을 무한정 기다리지는 않는다. MySQL은 `innodb_lock_wait_timeout`(기본 50초. 이 실습의 `my.cnf`는 10초, 두 세션 실험은 세션마다 1~2초로 더 줄였다)이 지나면 `ERROR 1205`를 낸다.
+락을 무한정 기다리지는 않는다. MySQL은 [`innodb_lock_wait_timeout`](https://dev.mysql.com/doc/refman/8.0/en/innodb-parameters.html#sysvar_innodb_lock_wait_timeout)(기본 50초. 이 실습의 `my.cnf`는 10초, 두 세션 실험은 세션마다 1~2초로 더 줄였다)이 지나면 `ERROR 1205`를 낸다.
 여기에 함정이 하나 있다. B가 ① id=2에 +10, ② id=1에 -10(A가 잠가 둠 → 1205)을 하고 **그냥 COMMIT**하면:
 
 ```text
@@ -472,10 +472,10 @@ B의 `FOR UPDATE`는 0.5초에 보냈지만 A가 커밋할 때까지 **1.49초 �
 ```
 
 id=2만 110이 됐다. **입금만 되고 출금은 안 된 이체**다.
-MySQL은 기본 설정(`innodb_rollback_on_timeout=OFF`)에서 타임아웃 난 **그 문장만** 취소하고 트랜잭션은 살려 둔다. 그래서 에러를 무시하고 커밋하면 반쪽짜리가 남는다.
+MySQL은 기본 설정([`innodb_rollback_on_timeout=OFF`](https://dev.mysql.com/doc/refman/8.0/en/innodb-parameters.html#sysvar_innodb_rollback_on_timeout))에서 타임아웃 난 **그 문장만** 취소하고 트랜잭션은 살려 둔다. 그래서 에러를 무시하고 커밋하면 반쪽짜리가 남는다.
 Spring은 예외가 나면 트랜잭션 전체를 롤백하니 보통은 괜찮다. 하지만 **예외를 catch해서 삼키는 코드**라면 이 일이 그대로 일어난다(9절).
 
-데드락(`1213`)은 다르다. 데드락 피해자는 **트랜잭션 전체**가 롤백된다.
+데드락(`1213`)은 다르다. 데드락 피해자는 **트랜잭션 전체**가 롤백된다([MySQL 8.0 InnoDB Error Handling](https://dev.mysql.com/doc/refman/8.0/en/innodb-error-handling.html)).
 
 ### 7-3. 데드락 — MySQL은 즉시, PostgreSQL은 1초 뒤
 
@@ -491,17 +491,17 @@ A는 1번 → 2번, B는 2번 → 1번 순서로 행을 고친다([basics/06 7�
 ```
 
 B가 1번을 요청한 순간(1.5초) 고리가 생겼고, MySQL은 **즉시** B를 롤백했다. 그러자 기다리던 A가 진행(0.51초 대기).
-PostgreSQL은 `deadlock_timeout`(기본 1초)만큼 기다렸다가 검사해서 2.01초에 **A를** 롤백했다(누가 피해자가 되는지는 엔진 마음이다).
+PostgreSQL은 [`deadlock_timeout`](https://www.postgresql.org/docs/16/runtime-config-locks.html#GUC-DEADLOCK-TIMEOUT)(기본 1초)만큼 기다렸다가 검사해서 2.01초에 **A를** 롤백했다(누가 피해자가 되는지는 엔진 마음이다, [PostgreSQL 16 13.3.4절](https://www.postgresql.org/docs/16/explicit-locking.html#LOCKING-DEADLOCKS)).
 
-JVM의 데드락과 달리 DB는 데드락을 **풀어 준다.** 대신 피해자 쪽 애플리케이션은 에러를 받는다. 데드락은 버그라기보다 **동시성이 있는 시스템의 정상적인 사건**이라, 다음을 준비한다.
+JVM의 데드락과 달리 DB는 데드락을 **풀어 준다.** 대신 피해자 쪽 애플리케이션은 에러를 받는다. 데드락은 버그라기보다 **동시성이 있는 시스템의 정상적인 사건**이라, 다음을 준비한다([MySQL 8.0 How to Minimize and Handle Deadlocks](https://dev.mysql.com/doc/refman/8.0/en/innodb-deadlocks-handling.html)).
 
 - 행을 잠그는 **순서를 일정하게** (예: id 오름차순으로 잠그기)
 - 트랜잭션을 **짧게** (락을 쥐는 시간이 짧을수록 겹칠 확률이 준다)
-- 1213 · 40001(serialization failure)은 **재시도** 가능한 에러로 처리
+- 1213 · 40001(serialization failure)은 **재시도** 가능한 에러로 처리([PostgreSQL 16 13.5절](https://www.postgresql.org/docs/16/mvcc-serialization-failure-handling.html))
 
 ### 7-4. MySQL의 갭 락 — "행이 없는 틈"도 잠근다
 
-RR의 MySQL은 팬텀을 막으려고 범위를 잠글 때 **행과 행 사이의 틈(gap)** 까지 잠근다.
+RR의 MySQL은 팬텀을 막으려고 범위를 잠글 때 **행과 행 사이의 틈(gap)** 까지 잠근다([MySQL 8.0 InnoDB Locking — Gap Locks](https://dev.mysql.com/doc/refman/8.0/en/innodb-locking.html#innodb-gap-locks)).
 
 좌석 10 · 20 · 30이 있고, A가 `WHERE id BETWEEN 10 AND 20 FOR UPDATE`로 10~20을 잠갔다. B가 `performance_schema.data_locks`로 A의 락을 본 뒤 15 · 25 · 35를 넣어 본다.
 
@@ -521,7 +521,7 @@ RR의 MySQL은 팬텀을 막으려고 범위를 잠글 때 **행과 행 사이�
  3.52s      B │ ERROR 1205 (HY000) at line 5: Lock wait timeout exceeded; try
 ```
 
-(접힌 줄 일부는 뺐다.) `lock_mode`가 `X`인 것은 **넥스트키 락**(그 행 + 그 행 바로 앞의 틈)이다.
+(접힌 줄 일부는 뺐다.) `lock_mode`가 `X`인 것은 **넥스트키 락**(그 행 + 그 행 바로 앞의 틈, [Next-Key Locks](https://dev.mysql.com/doc/refman/8.0/en/innodb-locking.html#innodb-next-key-locks))이다.
 
 ```text
 인덱스:   (-∞) ··· [10] ··· [20] ··· [30] ··· (supremum = +∞)
@@ -548,11 +548,11 @@ READ COMMITTED로 바꾸면:
 ```
 
 `REC_NOT_GAP` — 행 자체만 잠그고 틈은 안 잠근다. INSERT 15 · 25 · 35가 전부 바로 들어갔다.
-그래서 MySQL에서 INSERT가 많은 시스템은 데드락 · 대기를 줄이려고 **격리 수준을 RC로 낮추기도 한다**(대신 팬텀이 생길 수 있음을 받아들인다).
+그래서 MySQL에서 INSERT가 많은 시스템은 데드락 · 대기를 줄이려고 **격리 수준을 RC로 낮추기도 한다**(대신 팬텀이 생길 수 있음을 받아들인다. [MySQL 8.0 데드락 줄이기 권고](https://dev.mysql.com/doc/refman/8.0/en/innodb-deadlocks-handling.html)도 락을 거는 읽기에는 RC를 권한다).
 
 ### 7-5. 인덱스가 없으면 훑은 행을 전부 잠근다
 
-InnoDB의 행 락은 사실 **인덱스 항목에 거는 락**이다. 조건에 쓸 인덱스가 없으면 테이블 전체를 훑으며 **훑은 모든 행**을 잠근다.
+InnoDB의 행 락은 사실 **인덱스 항목에 거는 락**이다([Record Locks](https://dev.mysql.com/doc/refman/8.0/en/innodb-locking.html#innodb-record-locks)). 조건에 쓸 인덱스가 없으면 테이블 전체를 훑으며 **훑은 모든 행**을 잠근다([MySQL 8.0 Locks Set by Different SQL Statements](https://dev.mysql.com/doc/refman/8.0/en/innodb-locks-set.html)).
 
 A가 `UPDATE members SET point = point + 100 WHERE status = 'VIP'`(VIP는 2번 한 명, `status`에 인덱스 없음)를 하고 커밋 전에, B가 **상관없는 3번 회원**을 고친다.
 
@@ -565,7 +565,7 @@ A가 `UPDATE members SET point = point + 100 WHERE status = 'VIP'`(VIP는 2번 �
 
 ### 7-6. NOWAIT과 SKIP LOCKED — 기다리지 않기
 
-기다리는 대신 다른 선택을 할 수도 있다.
+기다리는 대신 다른 선택을 할 수도 있다([MySQL 8.0 Locking Reads — NOWAIT · SKIP LOCKED](https://dev.mysql.com/doc/refman/8.0/en/innodb-locking-reads.html#innodb-locking-reads-nowait-skip-locked)).
 
 - `FOR UPDATE NOWAIT` — 잠겨 있으면 **즉시 에러**. "지금 처리 중입니다"를 바로 알려 줄 때.
 - `FOR UPDATE SKIP LOCKED` — 잠긴 행은 **건너뛰고** 나머지를 준다. **작업 큐**에 딱이다.
@@ -585,7 +585,7 @@ A가 `UPDATE members SET point = point + 100 WHERE status = 'VIP'`(VIP는 2번 �
 ```
 
 워커 A가 1번을 잡고 있는 동안 워커 B는 기다리지 않고 2번을 가져갔다. 같은 조건에 `NOWAIT`을 쓰면 1번이 잠겨 있어서 즉시 실패한다. PostgreSQL도 같다(`could not obtain lock on row`).
-DB 테이블 하나로 "여러 서버가 나눠 처리하는 작업 큐"를 만들 때 쓰는 표준 패턴이다. 다만 워커가 여럿이면 처리 순서가 섞이고, H2에서는 앞쪽 행이 잠겨 있으면 빈 결과가 돌아오기도 했다([두 번 쓰기 노트 4-3절](../dual-write/concept.md#4-3-실험--릴레이-워커-여러-개) · [4-5절](../dual-write/concept.md#4-5-h2의-함정--skip-locked가-빈손으로-돌아온다) · [4-6절](../dual-write/concept.md#4-6-순서--skip-locked는-순서를-섞는다)).
+DB 테이블 하나로 "여러 서버가 나눠 처리하는 작업 큐"를 만들 때 쓰는 표준 패턴이다([PostgreSQL 16 `SELECT`의 Locking Clause](https://www.postgresql.org/docs/16/sql-select.html#SQL-FOR-UPDATE-SHARE)). 다만 워커가 여럿이면 처리 순서가 섞이고, H2에서는 앞쪽 행이 잠겨 있으면 빈 결과가 돌아오기도 했다([두 번 쓰기 노트 4-3절](../dual-write/concept.md#4-3-실험--릴레이-워커-여러-개) · [4-5절](../dual-write/concept.md#4-5-h2의-함정--skip-locked가-빈손으로-돌아온다) · [4-6절](../dual-write/concept.md#4-6-순서--skip-locked는-순서를-섞는다)).
 
 ---
 
@@ -624,11 +624,11 @@ DB 테이블 하나로 "여러 서버가 나눠 처리하는 작업 큐"를 만�
 ```
 
 - 프록시라는 개념 자체는 [Spring 기초 3절](../spring-fundamentals/concept.md#이-왜-중요한가--프록시)에서 다뤘다.
-- **커넥션을 `ThreadLocal`에 묶는다**([basics/06 9절](../basics/06-concurrency.md#9-스레드-안전하게-짜는-습관))는 게 중요하다. 같은 스레드 안의 리포지토리 호출들이 같은 커넥션 = 같은 트랜잭션을 쓰는 원리이고, 동시에 **다른 스레드(`@Async`, `CompletableFuture`, 새 `Thread`)로 넘어가면 트랜잭션이 따라가지 않는** 이유다.
+- **커넥션을 `ThreadLocal`에 묶는다**([basics/06 9절](../basics/06-concurrency.md#9-스레드-안전하게-짜는-습관))는 게 중요하다. 같은 스레드 안의 리포지토리 호출들이 같은 커넥션 = 같은 트랜잭션을 쓰는 원리이고, 동시에 **다른 스레드(`@Async`, `CompletableFuture`, 새 `Thread`)로 넘어가면 트랜잭션이 따라가지 않는** 이유다([Spring 6.2 선언적 트랜잭션 구현 설명](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/data-access/transaction/declarative/tx-decl-explained.adoc)).
 
 ### 8-2. 자기 호출 — 프록시를 안 거치면 `@Transactional`은 없는 것
 
-프록시는 **바깥에서 들어오는 호출**만 가로챌 수 있다. 같은 클래스 안에서 `this.inner()`로 부르면 프록시를 거치지 않는다.
+프록시는 **바깥에서 들어오는 호출**만 가로챌 수 있다([Spring 6.2 `@Transactional` 문서](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/data-access/transaction/declarative/annotations.adoc)). 같은 클래스 안에서 `this.inner()`로 부르면 프록시를 거치지 않는다.
 
 ```java
 public void outer(String message) {
@@ -659,7 +659,7 @@ public void inner(String message) {
 같은 함정이 둘 더 있다.
 
 - **`private` 메서드**: 바깥에서 부를 수 없으니 늘 자기 호출이고, 트랜잭션이 없다.
-- **`final` 메서드**: "트랜잭션만 빠진다"로 끝나지 않는다. 프록시(CGLIB가 만든 자식 클래스)가 `final` 메서드를 덮어쓸 수 없어서, 호출이 **프록시 객체 자신**의 메서드로 간다. 프록시 객체는 생성자를 거치지 않고 만들어져 필드가 비어 있다. 그래서 메서드가 주입받은 필드를 쓰면 **NPE(NullPointerException)**, 안 쓰면 트랜잭션 없이 조용히 끝난다.
+- **`final` 메서드**: "트랜잭션만 빠진다"로 끝나지 않는다. 프록시(CGLIB가 만든 자식 클래스)가 `final` 메서드를 덮어쓸 수 없어서, 호출이 **프록시 객체 자신**의 메서드로 간다. 프록시 객체는 생성자를 거치지 않고 만들어져 필드가 비어 있다([Spring 6.2 AOP 프록시 설명](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/core/aop/proxying.adoc)). 그래서 메서드가 주입받은 필드를 쓰면 **NPE(NullPointerException)**, 안 쓰면 트랜잭션 없이 조용히 끝난다.
 
 ```text
 (Spring 6.2.19 · 가짜 트랜잭션 매니저로 따로 확인, 2026-12-25)
@@ -688,9 +688,9 @@ Boot 기본 로그 레벨(INFO)로는 시작할 때 경고가 없다(실무 노�
   exceptionSwallowed     (없음)                 남음 (커밋)
 ```
 
-- **언체크 예외**(`RuntimeException`, `Error`의 자식) → 롤백.
+- **언체크 예외**(`RuntimeException`, `Error`의 자식) → 롤백([Spring 6.2 롤백 규칙 문서](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/data-access/transaction/declarative/rolling-back.adoc)).
 - **체크 예외**(`IOException`, `Exception`을 직접 상속한 것들) → **커밋**. 예외가 났는데 저장은 남는다.
-  Spring(정확히는 그 전통을 이은 EJB)의 설계 결정이다: "체크 예외는 예상 가능한 비즈니스 결과일 수 있으니 롤백할지는 개발자가 정하라."
+  Spring이 EJB의 관례를 이어받은 설계 결정이다([Spring 6.2 선언적 트랜잭션 문서](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/data-access/transaction/declarative.adoc)는 이 기본 동작이 "EJB 관례를 따른다(롤백은 언체크 예외에서만 자동)"고 적고, 바꿔 쓰는 일이 흔하다고 덧붙인다). 체크 예외는 예상 가능한 비즈니스 결과일 수 있으니 롤백할지는 개발자가 정하라는 뜻으로 읽힌다.
 - `@Transactional(rollbackFor = Exception.class)` → 체크 예외도 롤백.
 - **예외를 catch해서 삼키면** 프록시는 예외를 못 봤으니 → 커밋. 7-2의 "1205 후 반쪽 커밋"이 이렇게 일어난다.
 
@@ -702,7 +702,7 @@ Boot 기본 로그 레벨(INFO)로는 시작할 때 경고가 없다(실무 노�
 
 ## 10. 전파 — 트랜잭션 안에서 트랜잭션을 부르면
 
-`@Transactional` 메서드가 다른 `@Transactional` 메서드(다른 빈)를 부르면? **전파(propagation)** 설정이 정한다.
+`@Transactional` 메서드가 다른 `@Transactional` 메서드(다른 빈)를 부르면? **전파(propagation)** 설정이 정한다([Spring 6.2 `Propagation`](https://docs.spring.io/spring-framework/docs/6.2.x/javadoc-api/org/springframework/transaction/annotation/Propagation.html)).
 
 | 전파                | 이미 트랜잭션이 있으면                  | 없으면        | 언제                                        |
 | ------------------- | --------------------------------------- | ------------- | ------------------------------------------- |
@@ -754,7 +754,7 @@ public void requiredInnerFailsOuterCatches() {
                   → 롤백하고 UnexpectedRollbackException
 ```
 
-**같은 트랜잭션은 같이 산다.** 안쪽이 망친 트랜잭션을 바깥이 살릴 수는 없다. 안쪽 실패를 정말로 독립시키고 싶다면 REQUIRES_NEW다.
+**같은 트랜잭션은 같이 산다.** 안쪽이 망친 트랜잭션을 바깥이 살릴 수는 없다([Spring 6.2 전파 문서 `PROPAGATION_REQUIRED`](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/data-access/transaction/declarative/tx-propagation.adoc)). 안쪽 실패를 정말로 독립시키고 싶다면 REQUIRES_NEW다.
 
 ### 10-2. REQUIRES_NEW — 새 트랜잭션, 그리고 새 커넥션
 
@@ -774,7 +774,7 @@ public void requiredInnerFailsOuterCatches() {
 
 - ②: 안쪽은 별도 트랜잭션이라 혼자 롤백되고, 바깥은 멀쩡히 커밋됐다.
 - ③: 반대로 바깥이 실패해도 안쪽(이미 커밋된 감사 로그)은 남았다. "실패한 시도도 기록해야 한다"는 요구에 맞다.
-- **사용 중 커넥션 = 2.** 트랜잭션은 커넥션 단위이니, 새 트랜잭션은 **커넥션을 하나 더** 빌린다. 바깥 커넥션은 반납하지 않고 쥔 채로 기다린다. 이게 14-2의 커넥션 풀 데드락으로 이어진다.
+- **사용 중 커넥션 = 2.** 트랜잭션은 커넥션 단위이니, 새 트랜잭션은 **커넥션을 하나 더** 빌린다. 바깥 커넥션은 반납하지 않고 쥔 채로 기다린다. 이게 14-2의 커넥션 풀 데드락으로 이어진다([Spring 6.2 전파 문서](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/data-access/transaction/declarative/tx-propagation.adoc)의 `PROPAGATION_REQUIRES_NEW` NOTE도 이 위험을 경고한다).
 
 ### 10-3. NESTED — JPA에서는 안 된다
 
@@ -785,7 +785,7 @@ public void requiredInnerFailsOuterCatches() {
       provider's capabilities
 ```
 
-NESTED는 JDBC 저장점(savepoint)으로 구현되는데, `JpaTransactionManager`는 이를 지원하지 않는다(JPA의 영속성 컨텍스트를 저장점 시점으로 되돌릴 방법이 없다). `DataSourceTransactionManager`(JDBC · MyBatis)에서만 쓸 수 있다.
+NESTED는 JDBC 저장점(savepoint)으로 구현되는데, Hibernate와 쓰는 `JpaTransactionManager`에서는 저장점을 만들 수 없다. Spring의 `HibernateJpaDialect`가 저장점을 제공하지 않고([v6.2.19 `JpaTransactionManager` 소스](https://github.com/spring-projects/spring-framework/blob/v6.2.19/spring-orm/src/main/java/org/springframework/orm/jpa/JpaTransactionManager.java#L760-L770)), JPA 자체에도 중첩 트랜잭션이 없어 영속성 컨텍스트를 저장점 시점으로 되돌릴 방법이 없다([`JpaTransactionManager` 문서](https://docs.spring.io/spring-framework/docs/6.2.x/javadoc-api/org/springframework/orm/jpa/JpaTransactionManager.html)). 기본으로 쓸 수 있는 건 `DataSourceTransactionManager`(JDBC · MyBatis)다([`Propagation.NESTED`](https://docs.spring.io/spring-framework/docs/6.2.x/javadoc-api/org/springframework/transaction/annotation/Propagation.html#NESTED)).
 
 ---
 
@@ -801,13 +801,13 @@ NESTED는 JDBC 저장점(savepoint)으로 구현되는데, `JpaTransactionManage
     → DB 재고 = 9
 ```
 
-두 번째도 `decrease()`를 했지만 DB는 9 그대로다. readOnly일 때 Spring은 Hibernate의 **flush 모드를 MANUAL**로 바꾼다. 커밋 때 변경 감지를 아예 하지 않으니 UPDATE가 나가지 않는다.
+두 번째도 `decrease()`를 했지만 DB는 9 그대로다. readOnly일 때 Spring은 Hibernate의 **flush 모드를 MANUAL**로 바꾼다([v6.2.19 `HibernateJpaDialect` 소스](https://github.com/spring-projects/spring-framework/blob/v6.2.19/spring-orm/src/main/java/org/springframework/orm/jpa/vendor/HibernateJpaDialect.java#L179-L209)). 커밋 때 변경 감지를 아예 하지 않으니 UPDATE가 나가지 않는다.
 
-| readOnly가 해 주는 것                                                                                                                                                                                            | 안 해 주는 것                                                                           |
-| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| 변경 감지 생략 → 큰 조회에서 메모리 · CPU 절약 (스냅숏 사본을 안 만듦)                                                                                                                                           | 쓰기 **차단** 보장 — 직접 `save()`/JPQL UPDATE를 하면 DB · 드라이버에 따라 될 수도 있다 |
-| JDBC `Connection.setReadOnly(true)` → DB · 드라이버가 최적화 (MySQL은 읽기 전용 트랜잭션으로 처리)                                                                                                               | 락 · 격리 수준 변경                                                                     |
-| 라우팅 코드가 볼 수 있는 힌트. 다만 `AbstractRoutingDataSource`만 쓰면 커넥션을 먼저 잡아서 전부 원본으로 간다 ([복제 노트 3-3절](../replication/concept.md#3-3-a가-원본으로만-가는-이유--커넥션을-먼저-잡는다)) |                                                                                         |
+| readOnly가 해 주는 것                                                                                                                                                                                                                                                                                                                                                                                                      | 안 해 주는 것                                                                           |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| 변경 감지 생략 → 큰 조회에서 메모리 · CPU 절약 (스냅숏 사본을 안 만듦, [Hibernate 6.6 `Session.setDefaultReadOnly`](https://github.com/hibernate/hibernate-orm/blob/6.6.53/hibernate-core/src/main/java/org/hibernate/Session.java#L398-L424))                                                                                                                                                                             | 쓰기 **차단** 보장 — 직접 `save()`/JPQL UPDATE를 하면 DB · 드라이버에 따라 될 수도 있다 |
+| JDBC `Connection.setReadOnly(true)`([Spring 소스](https://github.com/spring-projects/spring-framework/blob/v6.2.19/spring-jdbc/src/main/java/org/springframework/jdbc/datasource/DataSourceUtils.java#L234-L236)) → DB · 드라이버가 최적화 (MySQL은 읽기 전용 트랜잭션으로 처리, [Connector/J `readOnlyPropagatesToServer`](https://dev.mysql.com/doc/connector-j/en/connector-j-connp-props-performance-extensions.html)) | 락 · 격리 수준 변경                                                                     |
+| 라우팅 코드가 볼 수 있는 힌트. 다만 `AbstractRoutingDataSource`만 쓰면 커넥션을 먼저 잡아서 전부 원본으로 간다 ([복제 노트 3-3절](../replication/concept.md#3-3-a가-원본으로만-가는-이유--커넥션을-먼저-잡는다))                                                                                                                                                                                                           |                                                                                         |
 
 조회 서비스 메서드에 `@Transactional(readOnly = true)`를 붙이는 건 좋은 습관이다. 다만 "실수로 고쳐도 안전하게 막아 준다"는 장치로 믿지는 말 것. 복제까지 넓힌 정리는 [복제 노트 3-6절](../replication/concept.md#3-6-readonly가-약속하는-것과-안-하는-것)에 있다.
 
@@ -833,11 +833,11 @@ NESTED는 JDBC 저장점(savepoint)으로 구현되는데, `JpaTransactionManage
 ```
 
 - `@EventListener`는 `publishEvent()` 하는 **그 순간** 실행된다. ②에서 롤백될 주문에 메일이 나갔다.
-- `@TransactionalEventListener(phase = AFTER_COMMIT)`은 **커밋이 확정된 뒤에만** 실행된다. ②에서는 실행되지 않았다.
+- `@TransactionalEventListener(phase = AFTER_COMMIT)`은 **커밋이 확정된 뒤에만** 실행된다([Spring 6.2 트랜잭션 이벤트 문서](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/data-access/transaction/event.adoc)). ②에서는 실행되지 않았다.
 
 주의할 점:
 
-- AFTER_COMMIT 리스너 안에서 DB에 쓰려면 **새 트랜잭션**(`REQUIRES_NEW`)이 필요하다. 원래 트랜잭션은 이미 커밋돼서 끝났다. 없으면 어떻게 되는지(오류 없이 사라질 수 있다)는 [커밋 노트 6-1절](../commit/concept.md#6-1-함정-둘--트랜잭션이-없을-때-리스너-안에서-db에-쓸-때)이 MySQL로 쟀다.
+- AFTER_COMMIT 리스너 안에서 DB에 쓰려면 **새 트랜잭션**(`REQUIRES_NEW`)이 필요하다. 원래 트랜잭션은 이미 커밋돼서 끝났다([`TransactionSynchronization.afterCommit` 문서](https://github.com/spring-projects/spring-framework/blob/v6.2.19/spring-tx/src/main/java/org/springframework/transaction/support/TransactionSynchronization.java#L150-L166)). 없으면 어떻게 되는지(오류 없이 사라질 수 있다)는 [커밋 노트 6-1절](../commit/concept.md#6-1-함정-둘--트랜잭션이-없을-때-리스너-안에서-db에-쓸-때)이 MySQL로 쟀다.
 - 리스너가 실패해도 원래 트랜잭션은 이미 커밋됐다. "주문은 됐는데 메일은 안 나갔다"를 어떻게 다룰지(재시도, 나중에 보내기)는 따로 설계해야 한다. 정말 둘 다 보장해야 하면 **트랜잭셔널 아웃박스** 패턴(같은 트랜잭션에서 "보낼 메시지" 테이블에 기록 → 별도 작업이 읽어 발송)을 쓴다. AFTER_COMMIT 발송은 커밋 직후에 죽으면 메시지를 잃는다(`kill -9` 60번에 12번). 실험과 구조는 [두 번 쓰기 노트 4절](../dual-write/concept.md#4-트랜잭셔널-아웃박스--사라지지-않게)에 있다.
 
 ---
@@ -1024,7 +1024,7 @@ int decreaseIfAvailable(@Param("id") Long id);    // 1 이면 성공, 0 이면 �
 
 DB를 한 번도 안 쓰는 `@Transactional` 메서드도 **시작하자마자** 커넥션을 하나 잡는다. `JpaTransactionManager`가 BEGIN(= `setAutoCommit(false)`)을 하려면 커넥션이 있어야 하기 때문이다.
 
-설정으로 이걸 늦출 수 있다. 커넥션 풀이 처음부터 autocommit을 꺼 둔 커넥션을 주게 하고, Hibernate에게 "직접 끌 필요 없다"고 알려 주면, Hibernate는 **첫 SQL을 보낼 때** 커넥션을 잡는다.
+설정으로 이걸 늦출 수 있다. 커넥션 풀이 처음부터 autocommit을 꺼 둔 커넥션을 주게 하고, Hibernate에게 "직접 끌 필요 없다"고 알려 주면([Hibernate 6.6 `provider_disables_autocommit`](https://github.com/hibernate/hibernate-orm/blob/6.6.53/hibernate-core/src/main/java/org/hibernate/cfg/JdbcSettings.java#L266-L284)), Hibernate는 **첫 SQL을 보낼 때** 커넥션을 잡는다.
 
 ```properties
 spring.datasource.hikari.auto-commit=false
@@ -1070,7 +1070,7 @@ spring.jpa.properties.hibernate.connection.provider_disables_autocommit=true
 [basics/06의 데드락](../basics/06-concurrency.md#7-데드락--서로를-영원히-기다리기) 네 조건이 그대로 성립한다(점유 대기: 하나 쥔 채 하나 더). DB는 이걸 감지 못 한다. 커넥션 풀 안에서 일어나는 일이라서다.
 9개일 때는 남는 1개를 누군가 얻어 끝내고 2개를 반납하고, 그게 연쇄적으로 풀려서 산다. 12개일 때 3건이 성공한 건, 먼저 온 10개가 타임아웃으로 반납한 커넥션을 늦게 온 요청들이 얻었기 때문이다(돌릴 때마다 다르다).
 
-**최소 풀 크기 공식** (HikariCP 문서): 스레드 하나가 동시에 쥐는 커넥션 수를 Cm, 동시 요청 스레드 수를 Tn이라 하면
+**최소 풀 크기 공식** ([HikariCP 위키 "About Pool Sizing" — Pool-locking](https://github.com/brettwooldridge/HikariCP/wiki/About-Pool-Sizing#pool-locking)): 스레드 하나가 동시에 쥐는 커넥션 수를 Cm, 동시 요청 스레드 수를 Tn이라 하면
 
 ```text
 풀 크기 ≥ Tn × (Cm − 1) + 1
@@ -1087,10 +1087,10 @@ spring.jpa.properties.hibernate.connection.provider_disables_autocommit=true
 
 범인은 `AuditLog`의 `@GeneratedValue`(전략 생략 = AUTO)였다.
 
-- Hibernate 6의 AUTO는 **시퀀스**를 쓴다. H2 · PostgreSQL에는 진짜 시퀀스가 있다.
-- MySQL에는 시퀀스가 없다. 그래서 Hibernate는 `tx_audit_log_seq`라는 **테이블로 시퀀스를 흉내 낸다**. 번호를 받을 때마다 `SELECT ... FOR UPDATE`와 `UPDATE`를 한다.
-- 이 테이블 작업은 지금 트랜잭션과 섞이면 안 되므로(롤백되면 번호가 되돌아가 중복이 난다) Hibernate가 **별도 커넥션**을 하나 더 빌려서 한다.
-- 번호는 50개씩 미리 받아 두기 때문에(`allocationSize` 기본 50) 매번은 아니고, **첫 저장 때**만 이 일이 생긴다.
+- Hibernate 6의 AUTO는 **시퀀스**를 쓴다([Hibernate 6.6 사용자 가이드 "Interpreting AUTO"](https://github.com/hibernate/hibernate-orm/blob/6.6.53/documentation/src/main/asciidoc/userguide/chapters/domain/identifiers.adoc)). H2 · PostgreSQL에는 진짜 시퀀스가 있다.
+- MySQL에는 시퀀스가 없다. 그래서 Hibernate는 `tx_audit_log_seq`라는 **테이블로 시퀀스를 흉내 낸다**. 번호를 받을 때마다 `SELECT ... FOR UPDATE`와 `UPDATE`를 한다([Hibernate 6.6 `TableStructure`](https://github.com/hibernate/hibernate-orm/blob/6.6.53/hibernate-core/src/main/java/org/hibernate/id/enhanced/TableStructure.java#L306-L312)).
+- 이 테이블 작업은 지금 트랜잭션과 섞이면 안 되므로(롤백되면 번호가 되돌아가 중복이 난다) Hibernate가 **별도 커넥션**을 하나 더 빌려서 한다(같은 소스 [134 ~ 135줄](https://github.com/hibernate/hibernate-orm/blob/6.6.53/hibernate-core/src/main/java/org/hibernate/id/enhanced/TableStructure.java#L134-L135)의 `createIsolationDelegate()`).
+- 번호는 50개씩 미리 받아 두기 때문에([`allocationSize` 기본 50](https://github.com/hibernate/hibernate-orm/blob/6.6.53/hibernate-core/src/main/java/org/hibernate/id/OptimizableGenerator.java#L41)) 매번은 아니고, **첫 저장 때**만 이 일이 생긴다.
 
 그래서 첫 경우(동시 5개)만 이렇게 됐다.
 
@@ -1157,7 +1157,7 @@ SET lock:stock:1 token-A NX PX 1000
                               └ 키가 없을 때만 (= 아무도 안 잡았을 때만)
 ```
 
-- `OK` → 락 획득. `(nil)` → 남이 쥐고 있음.
+- `OK` → 락 획득. `(nil)` → 남이 쥐고 있음([Redis `SET` 문서의 Patterns](https://redis.io/docs/latest/commands/set/)).
 - **만료 시간이 필수다.** 락을 쥔 서버가 죽으면 영원히 안 풀린다.
 
 ### 15-3. 사고: 만료된 뒤 남의 락을 지운다
@@ -1183,7 +1183,7 @@ A의 `DEL`이 **B의 락을 지웠다**(`(integer) 1`). 이제 B가 일하는 �
 
 ### 15-4. 해결: 내 토큰일 때만 지운다 (Lua로 한 번에)
 
-"GET해서 내 토큰이면 DEL"을 두 명령으로 하면 그 사이에 또 바뀔 수 있다(check-then-act). Redis의 Lua 스크립트는 **원자적으로** 실행된다.
+"GET해서 내 토큰이면 DEL"을 두 명령으로 하면 그 사이에 또 바뀔 수 있다(check-then-act). Redis의 Lua 스크립트는 **원자적으로** 실행된다([Redis 스크립트 소개](https://redis.io/docs/latest/develop/programmability/eval-intro/)).
 
 ```lua
 if redis.call('get', KEYS[1]) == ARGV[1] then
@@ -1209,9 +1209,9 @@ A의 해제는 `0`(내 락이 아니라 안 지움), B의 락은 그대로다. R
 
 토큰 비교로 "남의 락을 지우는" 사고는 막았지만, **A가 만료 후에도 일을 계속한 것** 자체는 못 막았다. B가 락을 얻은 1.4초부터 A가 해제를 시도한 1.6초까지 A와 B가 **동시에** 일했다.
 
-- **만료 시간을 넉넉히** + 작업이 길어지면 연장(Redisson의 watchdog).
-- 정말 정확해야 하면 **펜싱 토큰**: 락을 얻을 때마다 증가하는 번호를 받고, 실제 저장소(DB)에 쓸 때 "내 번호보다 큰 번호가 이미 썼으면 거절"한다. 결국 최종 방어선은 DB의 조건부 쓰기다.
-- Redis가 한 대면 그 서버가 죽을 때 락이 사라질 수 있다(복제는 비동기).
+- **만료 시간을 넉넉히** + 작업이 길어지면 연장([Redisson의 watchdog](https://redisson.pro/docs/data-and-services/locks-and-synchronizers/#lock)).
+- 정말 정확해야 하면 **펜싱 토큰**: 락을 얻을 때마다 증가하는 번호를 받고, 실제 저장소(DB)에 쓸 때 "내 번호보다 큰 번호가 이미 썼으면 거절"한다. 결국 최종 방어선은 DB의 조건부 쓰기다([Redis 분산 락 문서](https://redis.io/docs/latest/develop/clients/patterns/distributed-locks/#disclaimer-about-consistency)도 펜싱 토큰을 권한다).
+- Redis가 한 대면 그 서버가 죽을 때 락이 사라질 수 있다(복제는 [비동기](https://redis.io/docs/latest/operate/oss_and_stack/management/replication/)).
 
 그래서 실무 감각은 이렇다: **DB 데이터를 지키는 건 DB의 도구로**(원자적 UPDATE, FOR UPDATE, 유니크 제약, `@Version`). Redis 락은 "중복 실행을 **대부분** 막아 부하를 줄이는" 용도로 쓰고, 정확성은 DB 쪽에서 한 번 더 보장한다.
 
@@ -1299,12 +1299,12 @@ A의 해제는 `0`(내 락이 아니라 안 지움), B의 락은 그대로다. R
 
 용어가 헷갈리면 [용어집](../basics/glossary.md)을 본다. 아래는 **지금은 건너뛰어도 되는 것**이다. 이런 일이 생기면 그때 펼친다.
 
-| 지금은 건너뛰어도 되는 것                                                                                         | 언제 볼까                                                               |
-| ----------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| [실패 신호](../failure-signals/concept.md) — 반쪽 커밋 · 바깥 catch · 반복문 중간 실패 · mapper 반환값 (MyBatis)  | 실패를 예외 대신 `false` · 0으로 알리는 서비스들을 묶을 때              |
-| [두 번 쓰기와 중복](../dual-write/concept.md) — 아웃박스 · 멱등 키 · 요청을 건너는 `@Version`                     | 트랜잭션 밖(브로커 · 외부 API)에도 같이 써야 할 때                      |
-| [복제 지연](../replication/concept.md) — `readOnly` 라우팅이 실제로 어디로 가는지, 방금 쓴 걸 못 읽는 문제        | 읽기를 레플리카로 보내기 시작할 때                                      |
-| MySQL 8.0 Reference Manual — "InnoDB Locking", "Locks Set by Different SQL Statements in InnoDB"                  | 7절보다 락을 더 깊게 봐야 할 때. 운영 로그에 `Deadlock found`가 잦을 때 |
-| PostgreSQL Documentation — "Transaction Isolation" (13장)                                                         | PostgreSQL에서 RR · SERIALIZABLE을 쓰게 될 때                           |
-| Berenson 외, "A Critique of ANSI SQL Isolation Levels" (1995) — 갱신 분실 · 쓰기 왜곡 · 스냅숏 격리를 정의한 논문 | 4-2절의 "표준 표의 빈틈"을 원문으로 확인하고 싶을 때                    |
-| HikariCP Wiki — "About Pool Sizing" (풀 데드락 공식의 출처)                                                       | 운영 서버의 풀 크기를 정해야 할 때                                      |
+| 지금은 건너뛰어도 되는 것                                                                                                                                                                                                        | 언제 볼까                                                               |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| [실패 신호](../failure-signals/concept.md) — 반쪽 커밋 · 바깥 catch · 반복문 중간 실패 · mapper 반환값 (MyBatis)                                                                                                                 | 실패를 예외 대신 `false` · 0으로 알리는 서비스들을 묶을 때              |
+| [두 번 쓰기와 중복](../dual-write/concept.md) — 아웃박스 · 멱등 키 · 요청을 건너는 `@Version`                                                                                                                                    | 트랜잭션 밖(브로커 · 외부 API)에도 같이 써야 할 때                      |
+| [복제 지연](../replication/concept.md) — `readOnly` 라우팅이 실제로 어디로 가는지, 방금 쓴 걸 못 읽는 문제                                                                                                                       | 읽기를 레플리카로 보내기 시작할 때                                      |
+| MySQL 8.0 Reference Manual — ["InnoDB Locking"](https://dev.mysql.com/doc/refman/8.0/en/innodb-locking.html), ["Locks Set by Different SQL Statements in InnoDB"](https://dev.mysql.com/doc/refman/8.0/en/innodb-locks-set.html) | 7절보다 락을 더 깊게 봐야 할 때. 운영 로그에 `Deadlock found`가 잦을 때 |
+| PostgreSQL Documentation — ["Transaction Isolation"](https://www.postgresql.org/docs/16/transaction-iso.html) (13.2절)                                                                                                           | PostgreSQL에서 RR · SERIALIZABLE을 쓰게 될 때                           |
+| Berenson 외, ["A Critique of ANSI SQL Isolation Levels"](https://arxiv.org/abs/cs/0701157) (1995) — 갱신 분실 · 쓰기 왜곡 · 스냅숏 격리를 정의한 논문                                                                            | 4-2절의 "표준 표의 빈틈"을 원문으로 확인하고 싶을 때                    |
+| HikariCP Wiki — ["About Pool Sizing"](https://github.com/brettwooldridge/HikariCP/wiki/About-Pool-Sizing) (풀 데드락 공식의 출처)                                                                                                | 운영 서버의 풀 크기를 정해야 할 때                                      |
