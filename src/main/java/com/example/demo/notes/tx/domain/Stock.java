@@ -21,7 +21,7 @@ public class Stock {
         this.quantity = quantity;
     }
 
-    /** 하나 판다. 남은 게 없으면 false. (자바 객체만 바뀐다 — DB 반영은 커밋 때 JPA 가) */
+    /** 하나 판다. 남은 게 없으면 false. (자바 객체만 바뀐다 — DB 반영은 커밋 때 JPA 변경 감지가 한다) */
     public boolean decrease() {
         if (quantity <= 0) {
             return false;

@@ -42,7 +42,7 @@ public class RollbackLab {
         try {
             throw new IllegalStateException("안에서 잡아 버림");
         } catch (IllegalStateException ignored) {
-            // 로그만 남기고 넘어가는 흔한 코드
+            // 예외를 잡아 로그만 남기고 넘어가는, 흔히 보는 코드
         }
     }
 }

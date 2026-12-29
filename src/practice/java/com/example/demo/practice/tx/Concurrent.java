@@ -2,7 +2,7 @@ package com.example.demo.practice.tx;
 
 import java.util.function.BooleanSupplier;
 
-/** 동시 요청 흉내. 1단계에서 직접 만들고 2 ~ 6단계 테스트가 쓴다. */
+/** 여러 요청이 동시에 들어오는 상황을 흉내 낸다. 1단계에서 직접 만들고 2 ~ 6단계 테스트가 쓴다. */
 public final class Concurrent {
 
     private Concurrent() {}

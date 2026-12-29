@@ -9,10 +9,10 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 
 /**
- * 1단계 · 장면 1 — 동시성 버그를 "내 테스트로" 재현한다.
+ * 1단계 · study.md 장면 1(재고 100개에 주문 100건이 동시에) — 동시성 버그를 "내 테스트로" 재현한다.
  *   ./gradlew practiceTest --tests '*tx.Step1*'
  *
- * 할 일: Concurrent.countSuccess (TODO 1-1), 아래 두 번째 테스트 (TODO 1-2)
+ * 할 일: Concurrent.countSuccess 를 채우고(TODO 1-1), 아래 두 번째 테스트를 쓴다(TODO 1-2).
  */
 @SpringBootTest
 class Step1_ConcurrencyTest {

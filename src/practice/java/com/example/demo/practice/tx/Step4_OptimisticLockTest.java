@@ -11,7 +11,7 @@ import org.springframework.boot.test.context.SpringBootTest;
  * 4단계 · 낙관적 잠금 — @Version + 재시도.
  *   ./gradlew practiceTest --tests '*tx.Step4*'
  *
- * 할 일: OptimisticStock 에 @Version 필드 (TODO 4-1), OptimisticRetry.sell (TODO 4-2)
+ * 할 일: OptimisticStock 에 @Version 필드를 더하고(TODO 4-1), OptimisticRetry.sell 을 채운다(TODO 4-2).
  * 이 테스트는 고치지 않는다.
  *
  * 순서대로 해 보자.
@@ -19,7 +19,7 @@ import org.springframework.boot.test.context.SpringBootTest;
  *     → 버전이 없으니 1단계처럼 초과 판매된다
  *  2) 4-1(@Version)을 더하고 다시 돌린다
  *     → 판매가 50건보다 훨씬 적다. 그런데 판매 + 남은 재고 = 50 으로 "맞기는" 하다. 충돌한 요청이 그냥 실패했다
- *  3) 4-2(재시도 루프)를 완성한다 → 초록
+ *  3) 4-2(재시도 루프)를 완성한다 → 테스트가 초록이 된다
  * 찍히는 재시도 횟수를 보고, 한 행에 요청이 몰리는 곳에 이 방식이 왜 안 맞는지 생각해 보자.
  */
 @SpringBootTest
@@ -33,7 +33,7 @@ class Step4_OptimisticLockTest {
 
     @BeforeEach
     void 재고_50개() {
-        stocks.deleteAll(); // 버전을 0부터 다시
+        stocks.deleteAll(); // 행을 지워 버전이 0부터 다시 시작하게 한다
         stocks.save(new OptimisticStock(1L, 50));
         retry.resetRetries();
     }

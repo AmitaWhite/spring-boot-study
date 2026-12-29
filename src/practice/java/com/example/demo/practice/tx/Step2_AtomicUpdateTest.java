@@ -11,7 +11,7 @@ import org.springframework.boot.test.context.SpringBootTest;
  * 2단계 · 원자적 UPDATE — 읽지 말고 DB 에게 맡기기.
  *   ./gradlew practiceTest --tests '*tx.Step2*'
  *
- * 할 일: StockRepository.decreaseIfAvailable (TODO 2), StockService.atomic (TODO 2)
+ * 할 일: StockRepository.decreaseIfAvailable 과 StockService.atomic 을 채운다(둘 다 TODO 2).
  * 이 테스트는 고치지 않는다. 1단계의 Concurrent 가 먼저 있어야 한다.
  */
 @SpringBootTest

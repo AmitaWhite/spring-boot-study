@@ -11,7 +11,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 
 /**
- * 5단계 · 장면 3 ~ 5 — 예측을 코드로 적는다.
+ * 5단계 · study.md 장면 3 ~ 5(자기 호출 · 롤백되는 예외 · 안쪽 실패를 바깥에서 잡기) — 예측을 코드로 적는다.
  *   ./gradlew practiceTest --tests '*tx.Step5*'
  *
  * 할 일: 아래 "예측" 자리(-1L, 예측_필요.class)를 내 답으로 바꾼다. TxRules · PointService · OrderLab 은 고치지 않는다.
@@ -38,7 +38,7 @@ class Step5_TxRulesTest {
         logs.deleteAll();
     }
 
-    // ── 장면 3 ──
+    // ── study.md 장면 3: 같은 클래스 안에서 부르면 ──
 
     @Test
     void 자기_호출() {
@@ -52,7 +52,7 @@ class Step5_TxRulesTest {
         assertThat(logs.count()).as("프록시를 거쳐 inner() 를 부른 뒤 남은 로그 수").isEqualTo(/* 예측 */ -1L);
     }
 
-    // ── 장면 4 ──
+    // ── study.md 장면 4: 예외가 났는데 커밋된다? ──
 
     @Test
     void 언체크_예외() {
@@ -78,7 +78,7 @@ class Step5_TxRulesTest {
         assertThat(logs.count()).as("catch 로 삼킨 뒤 남은 로그 수").isEqualTo(/* 예측 */ -1L);
     }
 
-    // ── 장면 5 ──
+    // ── study.md 장면 5: 안쪽 실패를 바깥에서 잡으면 ──
 
     @Test
     void REQUIRED_안쪽_실패를_바깥이_catch() {

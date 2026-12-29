@@ -3,7 +3,7 @@ package com.example.demo.practice.tx;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 5단계 · 장면 5: 바깥 서비스. 주문을 저장하고, 포인트 적립 실패는 catch 해서 "주문은 살리려" 한다. (주어진 것) */
+/** 5단계 · study.md 장면 5(안쪽 실패를 바깥에서 잡으면)의 바깥 서비스. 주문을 저장하고, 포인트 적립 실패는 catch 해서 "주문은 살리려" 한다. (주어진 것) */
 @Service
 public class OrderLab {
 

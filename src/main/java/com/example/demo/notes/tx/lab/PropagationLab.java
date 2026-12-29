@@ -6,7 +6,7 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 전파 실험의 "바깥" 메서드들. */
+/** 전파 실험의 "바깥" 메서드들. "안쪽" 메서드는 다른 빈인 AuditService 에 있다. */
 @Service
 @Profile("tx")
 public class PropagationLab {
@@ -21,7 +21,7 @@ public class PropagationLab {
         this.pool = pool;
     }
 
-    /** REQUIRED 안쪽이 던진 예외를 바깥이 잡고 "없던 일"로 하면? */
+    /** REQUIRED 안쪽이 던진 예외를 바깥이 잡고 "없던 일"로 하면 어떻게 되는지 본다(study.md 장면 5 ①번). */
     @Transactional
     public void requiredInnerFailsOuterCatches() {
         logs.save(new AuditLog("바깥: 주문 저장"));
@@ -34,7 +34,7 @@ public class PropagationLab {
         System.out.println("    바깥 메서드 정상 종료 → 프록시가 커밋 시도");
     }
 
-    /** REQUIRES_NEW 안쪽이 실패하고 바깥이 잡으면? */
+    /** REQUIRES_NEW 안쪽이 실패하고 바깥이 그 예외를 잡으면 어떻게 되는지 본다(study.md 장면 5 ②번). */
     @Transactional
     public void requiresNewInnerFailsOuterCatches() {
         logs.save(new AuditLog("바깥: 주문 저장"));
@@ -46,7 +46,7 @@ public class PropagationLab {
         }
     }
 
-    /** 감사 로그는 REQUIRES_NEW 로 먼저 커밋, 그 뒤 바깥이 실패하면? */
+    /** 감사 로그를 REQUIRES_NEW 로 먼저 커밋한 뒤 바깥이 실패하면, 무엇이 남는지 본다. */
     @Transactional
     public void auditThenOuterFails() {
         logs.save(new AuditLog("바깥: 주문 저장"));
