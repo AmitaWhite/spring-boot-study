@@ -14,7 +14,7 @@
 > - [기초 12 3절 보존 정책](../basics/12-annotations.md#3-보존-정책--어디까지-살아남나) — 2-2절이 기댄다
 > - [Spring 기초 7절 싱글톤에 상태를 두면 안 되는 이유](../spring-fundamentals/concept.md#싱글톤에-상태를-두면-안-되는-이유) — 8절이 기댄다
 
-환경: JDK 21.0.10 · Spring Boot 3.5.15 · Spring 6.2.19 · Hibernate Validator 8.0.3.Final(Jakarta Validation API 3.0.2) · Hibernate ORM 6.6.53. 2026-12-25, 시나리오마다 3번 돌려 출력이 같았다(순서가 없는 목록은 정렬해 찍었다). 전체 버전은 runbook 준비. **로캘은 `Locale.ENGLISH`로 고정했다**(내장 제약 문구가 로캘을 따른다).
+환경: JDK 21.0.10 · Spring Boot 3.5.15 · Spring 6.2.19 · Hibernate Validator 8.0.3.Final(Jakarta Validation API 3.0.2) · Hibernate ORM 6.6.53. 2026-12-25, 시나리오마다 3번 돌려 출력이 같았다(순서가 없는 목록은 정렬해 찍었다). 전체 버전은 runbook 준비. **로캘은 `Locale.ENGLISH`로 고정했다**(내장 제약 문구가 로캘을 따른다, [Jakarta Bean Validation 3.0 명세 6.3.1.2절](https://jakarta.ee/specifications/bean-validation/3.0/jakarta-bean-validation-spec-3.0.html#validationapi-message-defaultmessageinterpolation-locale)).
 
 ## 목차
 
@@ -38,7 +38,7 @@
 
 ### 1-1. 어노테이션 하나, 검사기 하나
 
-**Bean Validation**(자바 객체 검증 표준, 패키지 `jakarta.validation`)에서 **제약**(constraint)은 "이 값은 이래야 한다"는 규칙을 단 어노테이션이다. `@NotBlank`도 제약이다. 표준 제약으로 못 쓰는 규칙(휴대폰 번호 모양, 두 필드가 같은가, 이미 있는 이메일인가)은 직접 만든다. 그러면 모양 · 형식을 보는 `if`문이 DTO 선언으로 모인다. 저장소 · 현재 상태를 보는 업무 규칙은 서비스에 남는다(7절).
+**Bean Validation**(자바 객체 검증 표준, 패키지 `jakarta.validation`, [Jakarta Bean Validation 3.0 명세](https://jakarta.ee/specifications/bean-validation/3.0/jakarta-bean-validation-spec-3.0.html))에서 **제약**(constraint)은 "이 값은 이래야 한다"는 규칙을 단 어노테이션이다. `@NotBlank`도 제약이다. 표준 제약으로 못 쓰는 규칙(휴대폰 번호 모양, 두 필드가 같은가, 이미 있는 이메일인가)은 직접 만든다. 그러면 모양 · 형식을 보는 `if`문이 DTO 선언으로 모인다. 저장소 · 현재 상태를 보는 업무 규칙은 서비스에 남는다(7절).
 
 만드는 것은 둘이다.
 
@@ -68,12 +68,12 @@ public class PhoneValidator implements ConstraintValidator<Phone, String> {
 }
 ```
 
-- `ConstraintValidator<A, T>`의 **A**는 읽을 어노테이션, **T**는 검사할 값의 타입이다. T가 필드 타입과 안 맞으면 2-3절이 된다.
+- `ConstraintValidator<A, T>`의 **A**는 읽을 어노테이션, **T**는 검사할 값의 타입이다([명세 3.4절](https://jakarta.ee/specifications/bean-validation/3.0/jakarta-bean-validation-spec-3.0.html#constraintsdefinitionimplementation-validationimplementation)). T가 필드 타입과 안 맞으면 2-3절이 된다.
 - `initialize`는 속성(`allowHyphen`)을 읽고, `isValid`는 값이 맞으면 `true`다.
-- 필수 요소: `message`는 위반 문구(6절), `groups`는 검증 그룹(5절), `payload`는 꼬리표(드물다).
+- 필수 요소([명세 3.1.1절](https://jakarta.ee/specifications/bean-validation/3.0/jakarta-bean-validation-spec-3.0.html#constraintsdefinitionimplementation-constraintdefinition-properties)): `message`는 위반 문구(6절), `groups`는 검증 그룹(5절), `payload`는 꼬리표(드물다).
 - 검사기에 `@Component`는 없다. `validatedBy`가 등록이다.
 
-**Hibernate Validator**(HV)가 Bean Validation의 구현체다. Spring 없이 직접 불러 본다.
+**Hibernate Validator**(HV)가 Bean Validation의 구현체다([HV 8.0.3 레퍼런스 원본 머리말](https://github.com/hibernate/hibernate-validator/blob/8.0.3.Final/documentation/src/main/asciidoc/pr01.asciidoc)). Spring 없이 직접 불러 본다.
 
 ```java
 Validator v = Validation.buildDefaultValidatorFactory().getValidator();
@@ -146,8 +146,8 @@ ERROR [[dispatcherServlet]] … ConstraintDefinitionException: HV000074: …
 </details>
 
 - **앱은 뜨고, 그 DTO를 처음 검사할 때 터진다.** 값이 맞아도 터진다.
-- **HTTP로는 500이다.** 검증 실패가 아니라 검증기의 **설정 오류**라서다. 매번 다시 터졌다. HTTP는 `groups()`를 뺀 제약(`/no-groups`)으로만 쟀다. `message()`를 뺀 것도 (2)에서 같은 예외(HV000074)라 500이 될 것이다(추론).
-- 4-1 advice 전체였다면 `Exception` 처리기가 받아 ProblemDetail 500 + `log.error`가 됐을 것이다(추론, 그 advice로는 재지 않았다). HV000074(`ConstraintDefinitionException`)는 `ConstraintViolationException`이 아니라 둘 다 `ValidationException`의 자식이라(jakarta.validation-api 3.0.2 javap), 400으로 바꾸는 `violation` 처리기에는 안 걸린다. 2-3의 HV000030도 같다.
+- **HTTP로는 500이다.** 검증 실패가 아니라 검증기의 **설정 오류**라서다([명세 3.1절](https://jakarta.ee/specifications/bean-validation/3.0/jakarta-bean-validation-spec-3.0.html#constraintsdefinitionimplementation-constraintdefinition)). 매번 다시 터졌다. HTTP는 `groups()`를 뺀 제약(`/no-groups`)으로만 쟀다. `message()`를 뺀 것도 (2)에서 같은 예외(HV000074)라 500이 될 것이다(추론).
+- 4-1 advice 전체였다면 `Exception` 처리기가 받아 ProblemDetail 500 + `log.error`가 됐을 것이다(추론, 그 advice로는 재지 않았다). HV000074(`ConstraintDefinitionException`)는 `ConstraintViolationException`이 아니라 둘 다 `ValidationException`의 자식이라(jakarta.validation-api 3.0.2 javap, [명세 10장](https://jakarta.ee/specifications/bean-validation/3.0/jakarta-bean-validation-spec-3.0.html#exception)), 400으로 바꾸는 `violation` 처리기에는 안 걸린다. 2-3의 HV000030도 같다.
 
 ### 2-2. `@Retention`을 빠뜨리면
 
@@ -197,7 +197,7 @@ ERROR [[dispatcherServlet]] … UnexpectedTypeException: HV000030: …
 
 </details>
 
-**500이다. 값이 `null`이어도 터진다.** HV는 값을 보기 전에 타입에 맞는 검사기부터 고른다. 여러 타입에 쓰려면 `validatedBy`에 타입별 검사기를 나열한다(재지 않았다).
+**500이다. 값이 `null`이어도 터진다.** HV는 값을 보기 전에 타입에 맞는 검사기부터 고른다([명세 5.7.4절](https://jakarta.ee/specifications/bean-validation/3.0/jakarta-bean-validation-spec-3.0.html#constraintdeclarationvalidationprocess-validationroutine-typevalidatorresolution)). 여러 타입에 쓰려면 `validatedBy`에 타입별 검사기를 나열한다(재지 않았다).
 
 ---
 
@@ -241,7 +241,7 @@ ERROR [[dispatcherServlet]] … UnexpectedTypeException: HV000030: …
 
 </details>
 
-- **값의 모양을 보는 내장 제약(잰 셋 `@Size` · `@Pattern` · `@Email`)은 `null`을 통과시켰다.** 이 관례를 따르면 `@Phone` 하나를 선택 입력(`@Phone`만)과 필수 입력(`@NotBlank @Phone`)에 같이 쓴다. `null`에서 `false`면 선택 입력에 못 쓴다.
+- **값의 모양을 보는 내장 제약(잰 셋 `@Size` · `@Pattern` · `@Email`)은 `null`을 통과시켰다.** 이 관례([명세 3.4절](https://jakarta.ee/specifications/bean-validation/3.0/jakarta-bean-validation-spec-3.0.html#constraintsdefinitionimplementation-validationimplementation) 끝의 권장)를 따르면 `@Phone` 하나를 선택 입력(`@Phone`만)과 필수 입력(`@NotBlank @Phone`)에 같이 쓴다. `null`에서 `false`면 선택 입력에 못 쓴다.
 - **`""`은 제약마다 다르다.** `@Email`은 통과, `@Size(min=2)` · `@Pattern` · `@Phone`은 위반이었다. 그래서 `@NotBlank @Phone`에 `""`이면 두 건이다. 한 건만 원하면 검사기가 `""`도 `true`로 넘긴다.
 
 ---
@@ -289,7 +289,7 @@ p.setProperty("errors", e.getFieldErrors().stream()     // 필드 오류만 옮�
 </details>
 
 - **A는 400인데 `errors`가 빈 목록이다.** 경로가 빈 위반은 Spring에서 필드 오류가 아니라 **전역 오류**(`ObjectError`, 객체 전체에 대한 오류)가 된다. advice는 `getFieldErrors()`만 옮긴다. 클라이언트는 "400인데 무엇이 틀렸는지 없음"을 받는다.
-- **B가 기본 모양이다.** 위반이 그 입력칸에 붙는다.
+- **B가 기본 모양이다.** 위반이 그 입력칸에 붙는다([HV 8.0.3 레퍼런스 원본 6장 Custom property paths](https://github.com/hibernate/hibernate-validator/blob/8.0.3.Final/documentation/src/main/asciidoc/ch06.asciidoc)).
 - **C는 응답만 보면 B와 같다.** 그런데 전역 오류가 하나 더 숨어 있다. advice가 `getGlobalErrors()`도 옮기게 고치는 날 같은 문구가 두 번 나온다.
 
 advice에서 `getGlobalErrors()`도 옮겨도 된다. **둘 다 안 고치면 A가 된다.**
@@ -300,7 +300,7 @@ advice에서 `getGlobalErrors()`도 옮겨도 된다. **둘 다 안 고치면 A�
 
 ### 5-1. 그룹이 `Default`를 상속하지 않으면
 
-등록에서는 `id`가 없어야 하고 수정에서는 있어야 한다. 같은 DTO에 **검증 그룹**(group, 제약을 골라 켜는 이름표)을 단다. 그룹을 쓰려면 컨트롤러에서 `@Valid` 대신 Spring의 `@Validated(그룹)`을 쓴다. `@Valid`는 그룹을 못 받는다.
+등록에서는 `id`가 없어야 하고 수정에서는 있어야 한다. 같은 DTO에 **검증 그룹**(group, 제약을 골라 켜는 이름표)을 단다. 그룹을 쓰려면 컨트롤러에서 `@Valid` 대신 Spring의 `@Validated(그룹)`을 쓴다([Spring 6.2 `@Validated` 문서](https://docs.spring.io/spring-framework/docs/6.2.x/javadoc-api/org/springframework/validation/annotation/Validated.html)). `@Valid`는 그룹을 못 받는다.
 
 ```java
 public interface OnCreate {}                 // Default 를 상속하지 않는다
@@ -341,11 +341,11 @@ POST /posts-d  본문 {"id":null,"title":""}
 
 </details>
 
-**200이다. 빈 제목이 저장됐다.** 그룹을 주면 **그 그룹의 제약만** 돈다. `groups`를 안 쓴 `@NotBlank`는 `Default`라 빠진다. 경고도 없다. 그룹이 `Default`를 상속하게 하거나(`OnCreateD`), `@Validated({OnCreate.class, Default.class})`로 둘 다 적는다.
+**200이다. 빈 제목이 저장됐다.** 그룹을 주면 **그 그룹의 제약만** 돈다([명세 5.4절](https://jakarta.ee/specifications/bean-validation/3.0/jakarta-bean-validation-spec-3.0.html#constraintdeclarationvalidationprocess-groupsequence)). `groups`를 안 쓴 `@NotBlank`는 `Default`라 빠진다. 경고도 없다. 그룹이 `Default`를 상속하게 하거나(`OnCreateD`, [명세 5.4.1절](https://jakarta.ee/specifications/bean-validation/3.0/jakarta-bean-validation-spec-3.0.html#constraintdeclarationvalidationprocess-groupsequence-groupinheritance)), `@Validated({OnCreate.class, Default.class})`로 둘 다 적는다.
 
 ### 5-2. 합성 제약 — `@ReportAsSingleViolation`
 
-닉네임 규칙(비지 않음 · 2 ~ 10자 · 한글 · 영문 · 숫자)을 매번 셋 붙이지 않고 하나로 묶었다.
+닉네임 규칙(비지 않음 · 2 ~ 10자 · 한글 · 영문 · 숫자)을 매번 셋 붙이지 않고 하나로 묶었다([명세 3.3절 제약 합성](https://jakarta.ee/specifications/bean-validation/3.0/jakarta-bean-validation-spec-3.0.html#constraintsdefinitionimplementation-constraintcomposition)).
 
 ```java
 @NotBlank
@@ -392,7 +392,7 @@ public @interface Nickname {
 
 ### 6-1. 키와 덮어쓰기
 
-`message`의 `{키}`는 클래스패스 루트의 `ValidationMessages.properties`에서 찾고, 없으면 HV 안의 기본 번들에서 찾는다(이 레포 `src/valid/resources`).
+`message`의 `{키}`는 클래스패스 루트의 `ValidationMessages.properties`에서 찾고, 없으면 HV 안의 기본 번들에서 찾는다([명세 6.3.1.1절](https://jakarta.ee/specifications/bean-validation/3.0/jakarta-bean-validation-spec-3.0.html#validationapi-message-defaultmessageinterpolation-resolutionalgorithm), 이 레포 `src/valid/resources`).
 
 ```properties
 validation.phone=전화번호 형식이 아니다
@@ -425,9 +425,9 @@ javax.validation.constraints.Size.message=길이는 {min} ~ {max}자다
 
 </details>
 
-- **`javax` 키는 안 먹는다.** Boot 3의 제약은 `jakarta.validation.constraints.*`다. 경고도 없다(5-2의 `each`도 그래서 영어였다).
+- **`javax` 키는 안 먹는다.** Boot 3의 제약은 `jakarta.validation.constraints.*`다(Bean Validation 3.0에서 패키지가 `jakarta`로 옮겨졌다, [명세 2.1절](https://jakarta.ee/specifications/bean-validation/3.0/jakarta-bean-validation-spec-3.0.html#whatsnew-30)). 경고도 없다(5-2의 `each`도 그래서 영어였다).
 - **없는 키는 `{nope.key}`가 글자 그대로 나간다.** 응답에 중괄호가 보이면 키 오타다.
-- `{value}`는 어노테이션 속성, `${validatedValue}`는 검사한 값이다. `${…}`는 **EL**(Expression Language, 문자열 안의 작은 식 언어)로 계산한다. 이 레포의 EL 구현은 validation 스타터가 직접 끌어오는 `tomcat-embed-el`이다(web 스타터도 끌어온다). 웹이 없는 앱에도 있다(runbook ⑥-2).
+- `{value}`는 어노테이션 속성, `${validatedValue}`는 검사한 값이다([명세 6.3.1.3절](https://jakarta.ee/specifications/bean-validation/3.0/jakarta-bean-validation-spec-3.0.html#validationapi-message-defaultmessageinterpolation-expressionlanguage)). `${…}`는 **EL**(Expression Language, 문자열 안의 작은 식 언어)로 계산하고, HV는 EL 구현이 따로 있어야 한다([HV 8.0.3 레퍼런스 원본 1장 Unified EL](https://github.com/hibernate/hibernate-validator/blob/8.0.3.Final/documentation/src/main/asciidoc/ch01.asciidoc)). 이 레포의 EL 구현은 validation 스타터가 직접 끌어오는 `tomcat-embed-el`이다(web 스타터도 끌어온다). 웹이 없는 앱에도 있다(runbook ⑥-2).
 - **`${validatedValue}`는 받은 값을 그대로 되돌린다.** 비밀번호 같은 필드의 메시지에 쓰면 그 값이 응답 · 로그에 남는다([error-response 3-1](../error-response/concept.md#3-1-틀린-필드는-어디에-남나)).
 
 ### 6-2. 사용자 입력을 메시지에 넣을 때
@@ -442,7 +442,7 @@ hctx.addMessageParameter("input", v)
     .buildConstraintViolationWithTemplate("쓸 수 없는 이름: {input}")
 ```
 
-HV 8.0.3의 보간 순서는 **번들의 `{키}` → 매개변수 `{…}` → EL `${…}`**다(`AbstractMessageInterpolator.interpolateMessage` 바이트코드로 확인, EL 단계는 EL이 켜졌을 때만).
+HV 8.0.3의 보간 순서는 **번들의 `{키}` → 매개변수 `{…}` → EL `${…}`**다(`AbstractMessageInterpolator.interpolateMessage` 바이트코드로 확인, EL 단계는 EL이 켜졌을 때만. 명세의 기본 순서는 [6.3.1.1절](https://jakarta.ee/specifications/bean-validation/3.0/jakarta-bean-validation-spec-3.0.html#validationapi-message-defaultmessageinterpolation-resolutionalgorithm)).
 
 **예측**: 입력이 `admin{validation.phone}`이면 `concat`의 메시지는? 답을 적고 `./gradlew -q validLab -Pscenario=message`의 (2) ~ (5)를 본다.
 
@@ -460,7 +460,7 @@ HV 8.0.3의 보간 순서는 **번들의 `{키}` → 매개변수 `{…}` → EL
 
 </details>
 
-- **기본 설정에서 이어 붙이면 `{키}`가 해석된다.** 입력이 템플릿이 되어 다른 문구를 끌어온다. `${…}`는 그대로였다(HV 8은 검사기가 만든 위반의 EL을 기본으로 끈다).
+- **기본 설정에서 이어 붙이면 `{키}`가 해석된다.** 입력이 템플릿이 되어 다른 문구를 끌어온다. `${…}`는 그대로였다(HV 8은 검사기가 만든 위반의 EL을 기본으로 끈다, [HV 8.0.3 레퍼런스 원본 12장 Enabling Expression Language features](https://github.com/hibernate/hibernate-validator/blob/8.0.3.Final/documentation/src/main/asciidoc/ch12.asciidoc)).
 - **EL이 켜지면 입력이 식으로 실행된다.** 켜는 자리는 둘이다. 검사기 안의 `enableExpressionLanguage()`(산술까지 됐다)와, 팩토리 설정 `Configuration.addProperty("hibernate.validator.custom_violation_expression_language_feature_level", "bean-methods")`(메서드 호출까지 됐다). 메서드를 부를 수 있으면 서버에서 코드를 돌리는 길이 된다([기초 11 2절](../basics/11-security.md#2-입력이-코드가-될-때--sql-주입과-로그-주입)과 같은 모양).
 - **`param`도 EL이 켜지면 계산됐다.** 매개변수를 끼운 다음 EL 단계가 돌기 때문이다(위 순서). 기본 설정에서는 `param`이 안전하다. `enableExpressionLanguage()`를 부르지 않는 한이다.
 
@@ -508,8 +508,8 @@ public class UniqueEmailValidator
 
 </details>
 
-- **Spring이 만든 Validator에서는 주입된다.** `LocalValidatorFactoryBean`이 Spring의 빈 공장으로 검사기를 만들어 `@Autowired`를 채운다. 검사기는 빈으로 등록되지 않는다(0개).
-- **직접 만든 Validator는 `new`만 한다.** NPE가 HV000028로 싸여 나온다. JPA 저장 직전 검증도 같았다(11-2).
+- **Spring이 만든 Validator에서는 주입된다.** `LocalValidatorFactoryBean`이 Spring의 빈 공장으로 검사기를 만들어 `@Autowired`를 채운다([Spring Framework 6.2.19 레퍼런스 원본 Configure Custom Constraints](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/core/validation/beanvalidation.adoc)). 검사기는 빈으로 등록되지 않는다(0개).
+- **직접 만든 Validator는 `new`만 한다.** 기본 팩토리는 public 인자 없는 생성자를 쓴다([명세 3.5절](https://jakarta.ee/specifications/bean-validation/3.0/jakarta-bean-validation-spec-3.0.html#constraintsdefinitionimplementation-constraintfactory)). NPE가 HV000028로 싸여 나온다. JPA 저장 직전 검증도 같았다(11-2).
 
 **단위 테스트는 어떻게 하나.** 같은 검사를 생성자로 받는 검사기(`CtorUniqueEmailValidator(MemberRepo repo)`)를 더 만들어 잰 결과다(같은 실행의 (1) 끝 · (2) ~ (4)).
 
@@ -520,7 +520,7 @@ public class UniqueEmailValidator
 | 직접 `new CtorUniqueEmailValidator(저장소)` | — | `isValid("kim@example.com", null)` → `false` |
 | Spring Validator 빈 · 저장소 빈 없음 | `UnsatisfiedDependencyException` | (재지 않았다) |
 
-검사기 자체는 **`new`로 만들고 가짜 저장소를 넣어 `isValid`를 직접 부르는** 테스트가 가장 가볍다. DTO 전체를 검사하는 테스트는 Spring 컨텍스트의 Validator를 쓴다. 이때 저장소 빈이 없으면 검사하는 순간 `UnsatisfiedDependencyException`이다. `@WebMvcTest`처럼 리포지토리를 안 올리는 테스트에서는 `@MockitoBean`으로 넣는다(문서 근거, 재지 않았다).
+검사기 자체는 **`new`로 만들고 가짜 저장소를 넣어 `isValid`를 직접 부르는** 테스트가 가장 가볍다. DTO 전체를 검사하는 테스트는 Spring 컨텍스트의 Validator를 쓴다. 이때 저장소 빈이 없으면 검사하는 순간 `UnsatisfiedDependencyException`이다. `@WebMvcTest`처럼 리포지토리를 안 올리는 테스트에서는 `@MockitoBean`으로 넣는다([Spring Boot 3.5 `@WebMvcTest` 문서](https://docs.spring.io/spring-boot/3.5/reference/testing/spring-boot-applications.html#testing.spring-boot-applications.spring-mvc-tests), 재지 않았다).
 
 **DB를 보는 검사기는 최종 보장이 아니다.** 검사와 저장 사이에 다른 요청이 같은 이메일을 넣을 수 있다. 막는 것은 DB의 유일 제약이다([기초 08 7절](../basics/08-exceptions.md#7-예외-번역--sqlexception이-dataaccessexception이-되기까지)). 검사기는 "친절한 400 문구"용이고, 요청마다 쿼리가 하나 는다. 같은 `@UniqueEmail`을 **수정** DTO에도 붙이면 자기 이메일이 이미 있어서 걸린다. 등록 그룹에만 두거나(5-1) 서비스에서 확인한다(재지 않았다).
 
@@ -559,7 +559,7 @@ record ShareForm(@Phone String a, @Phone String b, @Phone String c,
 - **속성값이 같으면 한 객체다.** `a` · `b` · `c`가 한 객체를 썼다. `d`(속성이 다름) · `e`(`message`만 다름)는 따로였다. 묶는 단위는 "어노테이션의 속성값 전부 + 검사할 타입(T)"이고, 팩토리마다 따로다.
 - **요청이 늘어도 늘지 않는다.** 7절의 Spring Validator에서도 세 번 검사에 하나였다.
 
-그래서 검사기는 **싱글톤 빈처럼** 다룬다. `initialize`에서 정한 필드는 읽기만 하고, `isValid`에서 인스턴스 필드에 요청 값을 담지 않는다. 여러 스레드가 같은 객체를 동시에 부른다([Spring 기초 7절](../spring-fundamentals/concept.md#싱글톤에-상태를-두면-안-되는-이유)). `SimpleDateFormat`처럼 스레드에 안전하지 않은 객체도 필드에 두지 않는다.
+그래서 검사기는 **싱글톤 빈처럼** 다룬다. `initialize`에서 정한 필드는 읽기만 하고, `isValid`에서 인스턴스 필드에 요청 값을 담지 않는다. 여러 스레드가 같은 객체를 동시에 부른다([명세 3.4절](https://jakarta.ee/specifications/bean-validation/3.0/jakarta-bean-validation-spec-3.0.html#constraintsdefinitionimplementation-validationimplementation): 검사기 인스턴스를 캐시해도 되고 `isValid`는 스레드에 안전해야 한다. [Spring 기초 7절](../spring-fundamentals/concept.md#싱글톤에-상태를-두면-안-되는-이유)). `SimpleDateFormat`처럼 스레드에 안전하지 않은 객체([JDK 21 `SimpleDateFormat` 문서](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/text/SimpleDateFormat.html#synchronization))도 필드에 두지 않는다.
 
 ---
 
@@ -603,8 +603,8 @@ POST /orders …
 
 </details>
 
-- **`@Valid`가 없는 `home` · `items`는 안을 안 봤다.** 조용히 0건이다. 요청 DTO 안의 DTO · 목록에는 `@Valid`를 단다(`List<@Valid Item>`으로 원소에 달아도 된다).
-- **`List<@Phone String>`은 `@Valid` 없이도 원소마다 돈다.** 원소 자리에 붙인 제약이라서다(`TYPE_USE`, [기초 12 4절](../basics/12-annotations.md#4-target--어디에-붙일-수-있나)). 그래서 `@Phone`의 `@Target`에 `TYPE_USE`를 넣었다.
+- **`@Valid`가 없는 `home` · `items`는 안을 안 봤다.** 조용히 0건이다. 요청 DTO 안의 DTO · 목록에는 `@Valid`를 단다([명세 5.1.3절](https://jakarta.ee/specifications/bean-validation/3.0/jakarta-bean-validation-spec-3.0.html#constraintdeclarationvalidationprocess-requirements-graphvalidation), `List<@Valid Item>`으로 원소에 달아도 된다).
+- **`List<@Phone String>`은 `@Valid` 없이도 원소마다 돈다.** 원소 자리에 붙인 제약이라서다(`TYPE_USE`, [기초 12 4절](../basics/12-annotations.md#4-target--어디에-붙일-수-있나), [HV 8.0.3 레퍼런스 원본 2장 Container element constraints](https://github.com/hibernate/hibernate-validator/blob/8.0.3.Final/documentation/src/main/asciidoc/ch02.asciidoc)). 그래서 `@Phone`의 `@Target`에 `TYPE_USE`를 넣었다.
 - 경로는 HV에서 `phones[1].<list element>`, Spring 필드 오류에서 `phones[1]`이다.
 
 ### 9-2. 본문이 목록 그 자체일 때
@@ -636,14 +636,14 @@ POST /wrap  본문 {"items":[…,{"name":"","qty":0}]}
 
 </details>
 
-- **목록 그 자체는 다른 예외다.** `HandlerMethodValidationException`([error-response 3-2](../error-response/concept.md#3-2-경로-변수-검사--spring-61의-메서드-검증))이고, 4-1 advice로는 `errors` 없는 400이 나갔다.
+- **목록 그 자체는 다른 예외다.** Spring 문서도 매개변수 하나씩 검증해 `MethodArgumentNotValidException`을 내는 것은 `Collection` 같은 컨테이너가 아닌 객체일 때라고 적는다([Spring Framework 6.2.19 레퍼런스 원본 MVC Validation](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/web/webmvc/mvc-controller/ann-validation.adoc)). `HandlerMethodValidationException`([error-response 3-2](../error-response/concept.md#3-2-경로-변수-검사--spring-61의-메서드-검증))이고, 4-1 advice로는 `errors` 없는 400이 나갔다.
 - **객체로 감싸면 9-1과 같은 모양**(`items[1].name`)이다. 목록에는 `@Size(max = …)` · `@NotEmpty`도 단다. 상한이 없으면 한 요청에 몇만 건이 들어온다.
 
 ---
 
 ## 10. 서비스 계층에서 검증할 때
 
-배치 · 스케줄러 · 메시지 소비자는 컨트롤러의 `@Valid`를 거치지 않는다. 그래서 서비스에 `@Validated`를 붙이고 매개변수에 `@Valid`를 단다. 프록시가 검사하고 실패하면 `ConstraintViolationException`이다([error-response 3-3](../error-response/concept.md#3-3-validated를-붙이면)).
+배치 · 스케줄러 · 메시지 소비자는 컨트롤러의 `@Valid`를 거치지 않는다. 그래서 서비스에 `@Validated`를 붙이고 매개변수에 `@Valid`를 단다. 프록시가 검사하고 실패하면 `ConstraintViolationException`이다([Spring Framework 6.2.19 레퍼런스 원본 Spring-driven Method Validation](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/core/validation/beanvalidation.adoc), [error-response 3-3](../error-response/concept.md#3-3-validated를-붙이면)).
 
 ### 10-1. 인터페이스와 구현 중 어디에 다나
 
@@ -672,12 +672,12 @@ HV를 직접 부른 (1)도 같았다. 인터페이스에만 `@Valid` → 위반 
 
 </details>
 
-- **구현에만 제약을 더하면 선언 오류다.** HV000151도 `ValidationException`의 자식이라 웹이면 500이다(2-1). 매개변수 제약은 **인터페이스에** 단다. 구현에 같은 것을 다시 적는 것은 괜찮았다.
+- **구현에만 제약을 더하면 선언 오류다.** HV000151도 `ValidationException`의 자식이라 웹이면 500이다(2-1). 매개변수 제약은 **인터페이스에** 단다([명세 5.6.5절](https://jakarta.ee/specifications/bean-validation/3.0/jakarta-bean-validation-spec-3.0.html#constraintdeclarationvalidationprocess-methodlevelconstraints-inheritance)). 구현에 같은 것을 다시 적는 것은 괜찮았다.
 - **`this.join`은 검사가 없다.** 프록시를 안 거치는 자기 호출이다([내 어노테이션이 안 먹을 때 3절](../annotation-aop/concept.md#3-호출이-프록시를-거치나--this--new--private--final--static)).
 
 ### 10-2. 위반 경로 — `join.req.phone`
 
-`@Validated` 빈의 `join(@Valid JoinReq req)`에 틀린 번호를 넣으면 경로가 Spring에서도, HV를 직접 불러도 `join.req.phone`이었다(`-Pscenario=path`). 매개변수 이름 `req`가 남은 것은 Boot Gradle 플러그인이 `-parameters`로 컴파일해서다. 이름이 없으면 `arg0`이 된다(재지 않았다).
+`@Validated` 빈의 `join(@Valid JoinReq req)`에 틀린 번호를 넣으면 경로가 Spring에서도, HV를 직접 불러도 `join.req.phone`이었다(`-Pscenario=path`). 매개변수 이름 `req`가 남은 것은 Boot Gradle 플러그인이 `-parameters`로 컴파일해서다([Spring Boot 3.5 Gradle 플러그인 문서](https://docs.spring.io/spring-boot/3.5/gradle-plugin/reacting.html#reacting-to-other-plugins.java)). 이름이 없으면 `arg0`이 된다(재지 않았다).
 
 ---
 
@@ -703,7 +703,7 @@ Boot 2 시절 코드를 옮기다 `import javax.validation.constraints.NotBlank`
 
 </details>
 
-어노테이션은 실행 중에 **보이는데** 검사는 안 됐다. HV 8은 `jakarta.validation`의 제약만 안다. javax jar가 딸려 들어온 경우에만 컴파일이 되어 이렇게 조용해진다.
+어노테이션은 실행 중에 **보이는데** 검사는 안 됐다. HV 8은 `jakarta.validation`의 제약만 안다([명세 2.1절](https://jakarta.ee/specifications/bean-validation/3.0/jakarta-bean-validation-spec-3.0.html#whatsnew-30)). javax jar가 딸려 들어온 경우에만 컴파일이 되어 이렇게 조용해진다.
 
 ### 11-2. JPA 저장 직전에도 검사한다
 
@@ -723,13 +723,13 @@ Boot 2 시절 코드를 옮기다 `import javax.validation.constraints.NotBlank`
 
 </details>
 
-- **Hibernate는 Validator가 있으면 저장 때도 검사한다**(설정 없이 켜져 있었다). 검사는 INSERT 직전에 돈다. SEQUENCE면 INSERT가 커밋까지 미뤄져 커밋에서 싸여 나오고, `IDENTITY` · `saveAndFlush`면 그 줄에서 바로 나왔다.
+- **Hibernate는 Validator가 있으면 저장 때도 검사한다**(설정 없이 켜져 있었다, [HV 8.0.3 레퍼런스 원본 11장 ORM integration](https://github.com/hibernate/hibernate-validator/blob/8.0.3.Final/documentation/src/main/asciidoc/ch11.asciidoc)). 검사는 INSERT 직전에 돈다. SEQUENCE면 INSERT가 커밋까지 미뤄져 커밋에서 싸여 나오고, `IDENTITY` · `saveAndFlush`면 그 줄에서 바로 나왔다.
 - **빈을 주입받는 검사기는 여기서 NPE다.** 이 구성에서 Hibernate는 Spring의 Validator를 쓰지 않은 것으로 보인다(NPE에서 본 추론). 빈을 쓰는 제약은 요청 DTO에 둔다.
 - 4-1 advice와 만나면, 바로 나온 `ConstraintViolationException`은 `violation` 처리기가 **400**으로 바꿀 것이다(추론, 그 advice로는 재지 않았다). 서버 쪽 엔티티 상태가 틀린 것도 클라이언트 잘못처럼 나간다([error-response 3-3](../error-response/concept.md#3-3-validated를-붙이면) 끝).
 
 ### 11-3. `@ModelAttribute`로 받으면
 
-쿼리 파라미터를 `@Valid @ModelAttribute JoinReq`로 받아 `GET /model?phone=abc`를 보냈다(`-Pscenario=model`). 400이었고, 던지는 클래스는 `MethodArgumentNotValidException`(`BindException`의 하위)이다. 옛 `BindException` 처리기도 받는다. 다른 버전은 재지 않았다.
+쿼리 파라미터를 `@Valid @ModelAttribute JoinReq`로 받아 `GET /model?phone=abc`를 보냈다(`-Pscenario=model`). 400이었고, 던지는 클래스는 `MethodArgumentNotValidException`(`BindException`의 하위, [Spring 6.2 문서](https://docs.spring.io/spring-framework/docs/6.2.x/javadoc-api/org/springframework/web/bind/MethodArgumentNotValidException.html))이다. 옛 `BindException` 처리기도 받는다. 다른 버전은 재지 않았다.
 
 ---
 
@@ -815,17 +815,17 @@ Boot 2 시절 코드를 옮기다 `import javax.validation.constraints.NotBlank`
 | --- | --- |
 | `@Valid`와 `@Validated` 전체 비교 · 실패 예외 표 | 어느 것을 쓸지 정할 때. [error-response 3절](../error-response/concept.md#3-valid-실패--본문--경로-변수--validated)이 실측. `@ModelAttribute`는 `MethodArgumentNotValidException`(`BindException`의 하위, 11-3) |
 | JPA 엔티티에 제약을 붙일 때 | JPA로 저장하는 코드를 맡을 때. MyBatis만 쓰면 저장 직전 검증은 없다. 예외가 저장 줄 · 커밋 어디서 나오는지는 11-2 · runbook ⑩ |
-| Kotlin DTO의 제약 | Kotlin으로 DTO를 쓸 때. `@field:NotBlank`처럼 붙일 자리를 적는다(재지 않았다) |
-| 컨트롤러의 `BindingResult` 매개변수 | 서버가 HTML 폼을 그릴 때. 예외 없이 메서드에 들어온다(재지 않았다) |
+| Kotlin DTO의 제약 | Kotlin으로 DTO를 쓸 때. `@field:NotBlank`처럼 붙일 자리를 적는다([Kotlin 문서](https://kotlinlang.org/docs/annotations.html#annotation-use-site-targets), 재지 않았다) |
+| 컨트롤러의 `BindingResult` 매개변수 | 서버가 HTML 폼을 그릴 때. 예외 없이 메서드에 들어온다([Spring Framework 6.2.19 레퍼런스 원본 `@ModelAttribute`](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/web/webmvc/mvc-controller/ann-methods/modelattrib-method-args.adoc), 재지 않았다) |
 | `payload` · `@OverridesAttribute` · `@GroupSequence` | 위반에 심각도를 달 때 · 합성 제약 속성을 바꿀 때 · 비싼 검사를 뒤로 미룰 때 |
 | EL 의존성(`tomcat-embed-el` · `expressly`) | 스타터 없이 HV를 직접 넣을 때. Boot는 validation 스타터가 넣는다(runbook ⑥-2) |
-| Java 8의 `.properties` 한글 | Java 8 프로젝트를 맡을 때(ISO-8859-1로 읽어 깨진다) |
-| Spring `messages.properties`와 `ValidationMessages` | 검증 문구를 한 파일로 관리할 때. Boot는 `MessageSource`에서도 찾는다(바이트코드 확인) |
+| Java 8의 `.properties` 한글 | Java 8 프로젝트를 맡을 때(ISO-8859-1로 읽어 깨진다. Java 9부터 UTF-8, [JEP 226](https://openjdk.org/jeps/226)) |
+| Spring `messages.properties`와 `ValidationMessages` | 검증 문구를 한 파일로 관리할 때. Boot는 `MessageSource`에서도 찾는다(바이트코드 확인, [Spring Boot 3.5 Validation 문서](https://docs.spring.io/spring-boot/3.5/reference/io/validation.html)) |
 
 **이 노트가 확인하지 못한 것**
 
 - **동시 요청**: DB 조회 검사기를 둘이 같이 통과하는 장면(7절), 검사기 필드의 상태가 섞이는 장면(8절).
-- **다른 버전**: Hibernate Validator 8.0.3 · Spring 6.2.19 하나. 옛 Boot 2(HV 6.2 미만)에서 검사기가 만든 위반의 EL이 기본으로 계산되는지는 확인하지 못했다.
+- **다른 버전**: Hibernate Validator 8.0.3 · Spring 6.2.19 하나. 옛 Boot 2(HV 6.2 미만. [HV 6.2.0 변경 기록](https://github.com/hibernate/hibernate-validator/blob/6.2.0.Final/changelog.txt)의 HV-1816이 이 기본을 껐다)에서 검사기가 만든 위반의 EL이 기본으로 계산되는지는 확인하지 못했다.
 - `-parameters` 없이 컴파일한 경로(`arg0`), Spring `messages.properties`와 섞인 메시지, Hibernate가 Spring의 Validator를 쓰게 하는 설정, MySQL 등 다른 DB에서의 JPA 검증, `@WebMvcTest` · `@MockitoBean`.
 
 **더 보기**
