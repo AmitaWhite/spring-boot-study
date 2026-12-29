@@ -18,15 +18,17 @@
 5. [반쯤 쓴 파일 — 덮어쓰기 대신 이름 바꾸기](#5-반쯤-쓴-파일--덮어쓰기-대신-이름-바꾸기)
 6. [다 했다면](#6-다-했다면)
 
-실험은 파일 하나 `src/main/java/com/example/demo/notes/basics/FileDemo.java`에 절마다 메서드 하나로 들어 있다. 레포 루트(클론한 폴더, `build.gradle`이 있는 곳)에서 절 번호를 넘겨 돌린다. 1 · 5절이 만든 파일은 `build/files-demo/`에 생기고 끝나면 지워진다. 컨테이너에서 도는 2 ~ 4절의 파일은 컨테이너 안에만 생겼다가 컨테이너와 함께 사라진다.
+실험은 파일 하나 `src/main/java/com/example/demo/notes/basics/FileDemo.java`에 절마다 메서드 하나로 들어 있다. 레포 루트(클론한 폴더, `build.gradle`이 있는 곳)에서 절 번호를 넘겨 돌린다. 1 · 5절이 만든 파일은 `build/files-demo/`에 생기고 끝나면 지워진다. 컨테이너에서 도는 2 ~ 4절의 파일은 컨테이너 안에만 생겼다가 컨테이너와 함께 사라진다. 장면마다 다루는 파일이 다르다. 1절은 크기를 비교할 파일 셋, 2 · 3절은 로그 파일 `app.log`(3절에는 설정 파일 `settings.properties`도), 4절은 열기만 하는 작은 파일 `config.txt`, 5절은 2,000줄짜리 설정 파일이다.
 
 ```bash
+# FileDemo.java · main() — -Pargs=절 번호, runMain은 build.gradle
 ./gradlew -q runMain -Pmain=com.example.demo.notes.basics.FileDemo -Pargs=1
 ```
 
 **2 · 3 · 4절은 컨테이너 안에서 돌린다.** 디스크를 진짜로 채우거나 열린 파일 한도를 넘기는 실험이라, 내 컴퓨터 대신 크기와 한도를 작게 준 리눅스 컨테이너에서 한다. 서버(리눅스)에서 보게 될 메시지와도 같다. 이미지는 [컨테이너 JVM 노트](../container-jvm/concept.md)에서 쓴 `eclipse-temurin:21-jdk`이고, Docker가 필요하다. 먼저 한 번 컴파일해 둔다.
 
 ```bash
+# 컴파일만 한다 (결과는 build/classes/java/main)
 ./gradlew -q compileJava
 ```
 
@@ -34,12 +36,12 @@
 
 컨테이너 명령에 나오는 옵션은 이런 뜻이다([Docker `run` 문서의 `--ulimit`](https://docs.docker.com/reference/cli/docker/container/run/#ulimit) · [Docker tmpfs 문서](https://docs.docker.com/engine/storage/tmpfs/) · soft · hard는 [man 2 getrlimit](https://man7.org/linux/man-pages/man2/getrlimit.2.html)).
 
-| 옵션                                        | 뜻                                                                                                          |
-| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `-v "$PWD/build/classes/java/main:/app:ro"` | 방금 컴파일한 클래스 폴더를 컨테이너 안 `/app`에 읽기 전용(`ro`)으로 보여 준다                              |
-| `--tmpfs /data:size=20m`                    | 컨테이너 안에 크기 20MB짜리 `/data`를 만든다. **메모리 위의 디스크**(tmpfs)라 그만큼 Docker의 메모리를 쓴다 |
-| `--ulimit nofile=256:256`                   | 열린 파일 한도. 앞이 soft(지금 적용되는 값), 뒤가 hard(올릴 수 있는 최대). 4절에서 왜 둘을 같게 주는지 본다 |
-| `--user 1000:1000 -w /tmp`                  | root가 아닌 사용자로, `/tmp`에서 돈다(4절의 권한 비교용)                                                    |
+| 옵션                                        | 뜻                                                                                                                                                                                                         |
+| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `-v "$PWD/build/classes/java/main:/app:ro"` | 방금 컴파일한 클래스 폴더를 컨테이너 안 `/app`에 읽기 전용(`ro`)으로 보여 준다                                                                                                                             |
+| `--tmpfs /data:size=20m`                    | 컨테이너 안에 크기 20MB짜리 `/data`를 만든다. **메모리 위의 디스크**(tmpfs)라 그만큼 Docker의 메모리를 쓴다                                                                                                |
+| `--ulimit nofile=256:256`                   | 열린 파일 한도. 앞이 soft(지금 적용되는 값), 뒤가 hard(올릴 수 있는 최대). 둘을 같게 주는 이유는 JVM이 시작할 때 soft를 hard까지 스스로 올리기 때문이다([4절 Too many open files](#4-too-many-open-files)) |
+| `--user 1000:1000 -w /tmp`                  | root가 아닌 사용자로, `/tmp`에서 돈다. root는 권한을 무시해서 [4절](#4-too-many-open-files)의 `Permission denied` 비교가 안 보인다                                                                         |
 
 > 측정: MacBook Pro 2018 · macOS 15(APFS) · JDK 21 (Corretto) / 컨테이너는 OrbStack · `eclipse-temurin:21-jdk`(21.0.13.1). 2026-12-23. 1 ~ 4절은 세 번 돌려 출력이 같았고(4절은 pipe · socket 번호만 달랐다), 5절은 세 번의 숫자를 모두 적었다. 초안을 검토자 둘(초보 독자, 사실 · 실험)이 읽고 지적한 것을 반영했다 — [review-09.md](review-09.md).
 
@@ -53,7 +55,12 @@
 
 셋은 자주 다르다. 실험은 파일 셋을 만들고 `ls`와 `du` 값을 나란히 찍는다.
 
+**실험 준비**: `build/files-demo/`에 파일 셋을 만든다. `tiny.txt`는 글자 `a` 하나(1바이트), `full.bin`은 0을 100MB 실제로 쓴 파일, `sparse.bin`은 아무것도 쓰지 않고 길이만 100MB로 늘린 파일이다. 크기를 찍고 나면 지운다.
+
+**출력 읽는 법**: 프로그램은 절마다 `## N절 · …` 제목 줄을 먼저 찍고, 결과는 그 아래 두 칸 들여 쓴 줄에 찍는다(이 문서의 모든 실험이 같다). 숫자의 쉼표는 세 자리마다 찍은 것이다. 1절의 `ls 크기`는 자바 `Files.size`(파일 길이, 바이트), `du 차지한 공간`은 `du -k`가 돌려준 값(KB)이다.
+
 ```java
+// FileDemo.java · section1() · 일부
 Files.writeString(tiny, "a");                    // 1바이트
 Files.write(full, new byte[100 * 1024 * 1024]);  // 0을 100MB 실제로 쓴다
 try (var f = new RandomAccessFile(sparse.toFile(), "rw")) {
@@ -64,6 +71,7 @@ try (var f = new RandomAccessFile(sparse.toFile(), "rw")) {
 **예측**: 세 파일의 `du`(KB)는 각각 얼마일까? 특히 `tiny.txt`(1바이트)와 `sparse.bin`(길이 100MB)은?
 
 ```bash
+# FileDemo.java · main() → section1()
 ./gradlew -q runMain -Pmain=com.example.demo.notes.basics.FileDemo -Pargs=1
 ```
 
@@ -83,6 +91,7 @@ try (var f = new RandomAccessFile(sparse.toFile(), "rw")) {
 - 그래서 "폴더 크기"를 `ls`로 더하면 틀린다. 어디가 공간을 먹는지는 `du`로 본다.
 
 ```bash
+# 설명용 명령 (레포에 없음) — 보고 싶은 폴더에서
 du -sh * | sort -h      # 이 폴더의 항목별 실제 크기, 큰 것이 아래로
 df -h .                 # 이 폴더가 있는 디스크의 남은 공간
 ```
@@ -96,6 +105,7 @@ df -h .                 # 이 폴더가 있는 디스크의 남은 공간
 디스크가 찼다는 알림을 받고 큰 로그 파일을 지웠다. 실험은 300MB 파일을 만들고, **읽는 스트림을 연 채로** 그 파일을 지운다.
 
 ```java
+// FileDemo.java · section2() · 일부 (찍는 줄은 주석으로 줄임)
 try (InputStream in = new FileInputStream(log.toFile())) {  // 누군가 읽는 중
     Files.delete(log);
     // 빈 공간 · 목록 · 지워진 채 열린 파일을 찍는다
@@ -103,11 +113,14 @@ try (InputStream in = new FileInputStream(log.toFile())) {  // 누군가 읽는 
 // 닫은 뒤 빈 공간을 다시 찍는다
 ```
 
-**예측**: 300MB는 언제 빈 공간으로 돌아올까? ① 지운 즉시 ② 몇 초 뒤 ③ 스트림을 닫을 때 ④ 프로세스가 끝날 때
+**실험 준비**: `log`는 `/data/app.log`다. 여기에 300MB(글자 `x`)를 쓴 뒤, 읽기 스트림을 연 채로 지운다. 빈 공간은 처음 · 300MB 쓴 뒤 · 지운 뒤 · 닫은 뒤 네 번 MB로 찍는다. 지운 뒤에는 목록에 이름이 보이는지(`Files.exists`)와, 이 프로세스가 열어 둔 파일 중 지워진 것을 찍는다.
+
+**예측**: 300MB는 언제 빈 공간으로 돌아올까? (가) 지운 즉시 (나) 몇 초 뒤 (다) 스트림을 닫을 때 (라) 프로세스가 끝날 때
 
 컨테이너 안의 400MB짜리 디스크(`/data`)에서 돌린다.
 
 ```bash
+# FileDemo.java · main() → section2() (컨테이너 안에서)
 docker run --rm -v "$PWD/build/classes/java/main:/app:ro" \
   --tmpfs /data:size=400m eclipse-temurin:21-jdk \
   java -cp /app com.example.demo.notes.basics.FileDemo 2
@@ -130,6 +143,7 @@ docker run --rm -v "$PWD/build/classes/java/main:/app:ro" \
 - 리눅스에서는 `/proc/<pid>/fd/`에 **`(deleted)`** 가 붙은 채 보인다. `/proc`는 커널이 프로세스마다의 정보를 파일처럼 보여 주는 가상 폴더이고([man 5 proc](https://man7.org/linux/man-pages/man5/proc.5.html)), `<pid>`는 프로세스 번호다. 서버에서는 이렇게 찾는다(`12345` 자리에 찾은 번호를 넣는다).
 
   ```bash
+  # 설명용 명령 (레포에 없음) — 서버에서
   pgrep -f app.jar                        # 앱의 pid 찾기 (jps -l 도 된다)
   ls -l /proc/12345/fd | grep deleted     # 그 프로세스가 붙잡은 지운 파일
   sudo lsof +L1                           # 전체에서 (이름이 0개인 열린 파일)
@@ -153,12 +167,15 @@ docker run --rm -v "$PWD/build/classes/java/main:/app:ro" \
 
 실험은 20MB짜리 디스크에 로그를 끝없이 쓴다. 1MB씩 쓰다가 안 들어가면 4KB씩, 그다음 1바이트씩 써서 끝까지 채운다. 꽉 찬 뒤 **다른 파일**(설정 파일)에 한 줄을 써 보고, 로그를 지운 뒤 다시 써 본다.
 
+**실험 준비**: 컨테이너 안 20MB 디스크 `/data`에서 돈다(쓸 수 있는 64MB 이하의 `/data`가 없으면 안내 한 줄만 찍고 끝난다). 로그는 `/data/app.log`이고 덩어리마다 `flush()`한다. 설정 파일에 쓰는 한 줄은 `mode=on\n`(8바이트)이다. 출력의 `남은 공간`은 자바 `getUsableSpace`(이 JVM이 쓸 수 있는 바이트)다.
+
 **예측**: 두 가지.
 
 1. 꽉 찼을 때 자바는 조용히 덜 쓰고 넘어갈까, 예외를 낼까? 예외라면 클래스 이름은?
 2. 꽉 찬 상태에서 `Files.writeString(settings, "mode=on\n")`을 부르면, 예외가 난 뒤 `settings.properties`는 어떤 상태일까?
 
 ```bash
+# FileDemo.java · main() → section3() (컨테이너 안에서)
 docker run --rm -v "$PWD/build/classes/java/main:/app:ro" \
   --tmpfs /data:size=20m eclipse-temurin:21-jdk \
   java -cp /app com.example.demo.notes.basics.FileDemo 3
@@ -180,7 +197,7 @@ docker run --rm -v "$PWD/build/classes/java/main:/app:ro" \
 ```
 
 1. **예외다.** `IOException: No space left on device`. 운영체제의 오류 이름으로는 `ENOSPC`다([man 3 errno](https://man7.org/linux/man-pages/man3/errno.3.html), [man 2 write](https://man7.org/linux/man-pages/man2/write.2.html#ERRORS)). 메시지가 같으니 로그에서 이 문장으로 찾는다.
-2. **파일은 생겼는데 비어 있다(0바이트).** 파일 만들기(이름 달기)는 블록이 거의 필요 없어서 성공하고, 내용 쓰기에서 실패했다. 예외를 잡고 넘어가면 **빈 설정 파일**이 남는다. 다음 재시작에 앱이 이 파일을 읽으면? 5절에서 이어진다.
+2. **파일은 생겼는데 비어 있다(0바이트).** 파일 만들기(이름 달기)는 블록이 거의 필요 없어서 성공하고, 내용 쓰기에서 실패했다. 예외를 잡고 넘어가면 **빈 설정 파일**이 남는다. 다음 재시작에 앱이 이 파일을 읽으면? 설정 파일을 덮어쓰다 도중에 죽어도 반쪽 파일이 남는다. 막는 길은 임시 파일에 다 쓴 뒤 이름을 바꾸는 것이다([5절 반쯤 쓴 파일](#5-반쯤-쓴-파일--덮어쓰기-대신-이름-바꾸기)).
 
 - 끝까지 채워야 이렇게 된다. 검토자가 tmpfs 대신 실제 파일시스템(20MB ext4)에서 1MB씩만 쓰는 첫 버전을 돌리자, 1MB가 안 되는 틈이 남아 설정 파일 쓰기는 **성공**했다. 덩어리를 줄여 끝까지 채우면 ext4에서도 0바이트 파일이 남았다. ext4는 root용 예약 공간(만들 때 기본 5%, [man 8 mke2fs](https://man7.org/linux/man-pages/man8/mke2fs.8.html)의 `-m`)이 있어서, 일반 사용자에게 남은 공간이 0이어도 `df`의 숫자로는 0이 아니게 보일 수 있다.
 - 디스크가 차면 실패하는 건 로그만이 아니다. 같은 디스크를 쓰는 모든 것, 즉 업로드 임시 파일, DB(같은 디스크라면), 심지어 로그를 남기려는 다른 프로그램까지 같이 멈춘다. 공간을 비우면 바로 다시 된다(마지막 줄).
@@ -189,11 +206,12 @@ docker run --rm -v "$PWD/build/classes/java/main:/app:ro" \
 서버에서 `No space left on device`를 보면 이 순서로 본다.
 
 ```bash
+# 설명용 명령 (레포에 없음) — 서버에서
 df -h                              # ① 어느 디스크가 찼나
 sudo du -xh -d 1 /var | sort -h    # ② 그 디스크의 큰 폴더 (한 단계씩)
 ```
 
-②에서 찾은 크기의 합이 ①의 사용량보다 **훨씬 작으면** 2절, 지워진 채 열린 파일을 의심한다. `-x`는 다른 디스크로 넘어가지 않게, `-d 1`은 한 단계 깊이까지만 센다.
+②에서 찾은 크기의 합이 ①의 사용량보다 **훨씬 작으면** [2절 지웠는데 공간이 안 돌아온다](#2-지웠는데-공간이-안-돌아온다)의 지워진 채 열린 파일을 의심한다. `-x`는 다른 디스크로 넘어가지 않게, `-d 1`은 한 단계 깊이까지만 센다.
 
 </details>
 
@@ -201,18 +219,22 @@ sudo du -xh -d 1 /var | sort -h    # ② 그 디스크의 큰 폴더 (한 단계
 
 ## 4. Too many open files
 
-[02. 운영체제 8절](02-os.md#8-파일-디스크립터--열린-것마다-붙는-번호)에서 봤듯 파일 · 소켓을 열 때마다 번호(fd)가 하나씩 붙고, 프로세스마다 한도가 있다. `close()`를 잊으면 어떻게 되는지 본다.
+[02. 운영체제 8절 파일 디스크립터](02-os.md#8-파일-디스크립터--열린-것마다-붙는-번호)에서 봤듯 파일 · 소켓을 열 때마다 번호(fd)가 하나씩 붙고, 프로세스마다 한도가 있다. `close()`를 잊으면 어떻게 되는지 본다.
 
 ```java
+// FileDemo.java · section4() · 일부
 List<InputStream> leaked = new ArrayList<>();
 while (true) {
     leaked.add(new FileInputStream(f.toFile()));  // close() 를 잊었다
 }
 ```
 
+**실험 준비**: 열린 파일 한도를 soft · hard 모두 256으로 준 컨테이너에서, root가 아닌 사용자(1000)로 돈다(한도가 4096보다 크면 안내 한 줄만 찍고 끝난다). 위 코드의 `f`는 `build/files-demo/config.txt`(글자 `x` 하나)다. 시작 전에 아무도 안 듣는 포트(`127.0.0.1:9`)에 소켓을 한 번 붙여 본다. 실제 앱처럼 소켓을 써 본 상태에서 시작하려는 것이다. 그다음 순서: 처음 열린 fd 목록 → 닫지 않고 계속 열기 → 같은 상태에서 NIO로 열기 · 소켓 열기 → 전부 닫기 → try-with-resources로 만 번 → 비교용으로 없는 파일 · 권한 000 파일 열기.
+
 **예측**: 한도를 256으로 준 컨테이너에서 돌린다. 몇 개까지 열릴까? 256개 전부일까, 그보다 적을까? 그 상태에서 **소켓**(DB 연결, HTTP 호출)을 하나 열면?
 
 ```bash
+# FileDemo.java · main() → section4() (컨테이너 안에서)
 docker run --rm -v "$PWD/build/classes/java/main:/app:ro" \
   --ulimit nofile=256:256 --user 1000:1000 -w /tmp \
   eclipse-temurin:21-jdk \
@@ -246,7 +268,7 @@ docker run --rm -v "$PWD/build/classes/java/main:/app:ro" \
       (Permission denied)
 ```
 
-(예외 줄은 한 줄인데 접었다. pipe · socket 번호는 실행마다 달라서 줄였다.)
+(예외 줄은 한 줄인데 접었다. pipe · socket 번호는 실행마다 달라서 줄였다. `0 -> /dev/null`처럼 화살표 왼쪽이 fd 번호, 오른쪽이 그 번호가 가리키는 것이다.)
 
 - **251개가 열리고 252번째에서 실패했다.** 한도 256에서 JVM이 이미 쓰던 5개를 뺀 수다. 출력 맨 위가 그 5개다. stdin(`/dev/null`) · stdout · stderr, JDK 표준 클래스 파일(`lib/modules`), 그리고 소켓을 처음 쓸 때 JDK가 붙잡아 두는 소켓 하나.
 - 파일이 있는데도 이름이 **`FileNotFoundException`** 이다. 없을 때만이 아니라 "어떤 이유로든 읽으려고 열 수 없을 때" 나는 예외다([JDK 21 `FileInputStream` 문서](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/io/FileInputStream.html#%3Cinit%3E(java.io.File))). 메시지 괄호 안을 봐야 한다. 맨 아래 비교처럼 같은 예외라도 괄호가 원인을 가른다.
@@ -258,12 +280,13 @@ docker run --rm -v "$PWD/build/classes/java/main:/app:ro" \
   | `Too many open files`       | fd 한도 — 어딘가에서 닫지 않고 있다   |
 
   NIO(`Files.newInputStream` · `Files.readString`)로 열면 이름이 `FileSystemException`이고, 괄호 대신 `경로: Too many open files`처럼 콜론 뒤에 붙는다.
-- **소켓도 같이 막혔다.** 소켓도 fd라서([man 2 socket](https://man7.org/linux/man-pages/man2/socket.2.html)), 파일을 새게 한 코드 때문에 새 DB 연결 · HTTP 호출이 실패한다. 이미 맺어 둔 커넥션 풀의 연결은 fd를 이미 가지고 있으니, 터지는 건 새 연결을 만들 때다. 로그 맨 위에는 Hikari · Spring 예외가 보이고 원인은 아래에 있다. **`Caused by:`를 끝까지 내려가** `Too many open files`를 찾는다([08. 예외 5절](08-exceptions.md#5-감쌀-때-cause를-넘긴다)).
-- 닫으면 바로 회복된다. **try-with-resources로 쓰고 바로 닫으면** 만 번을 열어도 문제가 없다([08. 예외 4절](08-exceptions.md#4-try--catch--finally--무엇이-언제-도나)). 이것들도 `try (…)`로 연다: `FileInputStream` · `Files.newInputStream` · `Files.lines` · `Files.list` · `Files.walk`(스트림도 파일을 연다, [`Files.list` 문서](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/nio/file/Files.html#list(java.nio.file.Path))의 API Note), Spring `Resource.getInputStream()` · `MultipartFile.getInputStream()`, JDBC `Connection` · `Statement` · `ResultSet`.
+- **소켓도 같이 막혔다.** 소켓도 fd라서([man 2 socket](https://man7.org/linux/man-pages/man2/socket.2.html)), 파일을 새게 한 코드 때문에 새 DB 연결 · HTTP 호출이 실패한다. 이미 맺어 둔 커넥션 풀의 연결은 fd를 이미 가지고 있으니, 터지는 건 새 연결을 만들 때다. 로그 맨 위에는 Hikari · Spring 예외가 보이고 원인은 아래에 있다. **`Caused by:`를 끝까지 내려가** `Too many open files`를 찾는다([08. 예외 5절 감쌀 때 cause를 넘긴다](08-exceptions.md#5-감쌀-때-cause를-넘긴다)).
+- 닫으면 바로 회복된다. **try-with-resources로 쓰고 바로 닫으면** 만 번을 열어도 문제가 없다([08. 예외 4절 try · catch · finally](08-exceptions.md#4-try--catch--finally--무엇이-언제-도나)). 이것들도 `try (…)`로 연다: `FileInputStream` · `Files.newInputStream` · `Files.lines` · `Files.list` · `Files.walk`(스트림도 파일을 연다, [`Files.list` 문서](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/nio/file/Files.html#list(java.nio.file.Path))의 API Note), Spring `Resource.getInputStream()` · `MultipartFile.getInputStream()`, JDBC `Connection` · `Statement` · `ResultSet`.
 
 서버에서는 이렇게 본다.
 
 ```bash
+# 설명용 명령 (레포에 없음) — <pid>에 앱의 pid를 넣는다
 cat /proc/<pid>/limits | grep "open files"   # 한도
 ls /proc/<pid>/fd | wc -l                     # 지금 열린 수
 ```
@@ -275,6 +298,7 @@ ls /proc/<pid>/fd | wc -l                     # 지금 열린 수
 **직접 고쳐 보기.** 아래 메서드는 부를 때마다 fd를 하나씩 샌다. 고쳐 본다.
 
 ```java
+// 설명용 예시 (레포에 없음)
 static int countLines(Path p) throws IOException {
     BufferedReader r = Files.newBufferedReader(p);
     return (int) r.lines().count();
@@ -285,6 +309,7 @@ static int countLines(Path p) throws IOException {
 <summary>답</summary>
 
 ```java
+// 설명용 예시 (레포에 없음) — 위 메서드를 고친 답
 static int countLines(Path p) throws IOException {
     try (BufferedReader r = Files.newBufferedReader(p)) {
         return (int) r.lines().count();
@@ -292,7 +317,7 @@ static int countLines(Path p) throws IOException {
 }
 ```
 
-`return`으로 나가도 `try`가 `close()`를 부른다([08. 예외 4절](08-exceptions.md#4-try--catch--finally--무엇이-언제-도나)의 (a)). `try (Stream<String> s = Files.lines(p)) { return (int) s.count(); }`도 같다.
+`return`으로 나가도 `try`가 `close()`를 부른다([08. 예외 4절 try · catch · finally](08-exceptions.md#4-try--catch--finally--무엇이-언제-도나)의 (a) try 안에서 return). `try (Stream<String> s = Files.lines(p)) { return (int) s.count(); }`도 같다.
 
 </details>
 
@@ -307,6 +332,7 @@ static int countLines(Path p) throws IOException {
 다른 길은 **임시 파일에 다 쓴 뒤 이름을 바꾸는 것**이다.
 
 ```java
+// 설명용 예시 (레포에 없음) — 실제 코드는 FileDemo.java · replaceWhileReading()
 Path tmp = Files.createTempFile(conf.getParent(), "app", ".tmp");
 Files.writeString(tmp, newContent);  // 같은 폴더의 임시 파일에 다 쓴다
 Files.move(tmp, conf, StandardCopyOption.ATOMIC_MOVE);  // 이름을 바꿔 덮는다
@@ -316,9 +342,12 @@ Files.move(tmp, conf, StandardCopyOption.ATOMIC_MOVE);  // 이름을 바꿔 덮�
 
 실험은 두 상황을 본다. (가) 다른 스레드가 쉬지 않고 읽는 동안 새 버전을 20번 쓴다(두 방법을 한 번씩 미리 돌려 JIT를 데운 뒤 잰다). (나) 다른 JVM이 새 버전을 한 줄씩 천천히 쓰다가, 1,000줄쯤 썼을 때 `kill -9`로 죽는다.
 
+**실험 준비**: 설정 파일은 첫 줄 `version=N`, 가운데 `key1=value1` ~ `key1998=value1998`, 끝 줄 `end=N`인 2,000줄이다(N이 버전). 처음에 `version=1` 파일을 만들어 둔다. (가)의 읽는 쪽은 `Files.readAllLines`로 쉬지 않고 읽어, 2,000줄이고 끝 줄이 `end=`로 시작하면 온전, 0줄이면 빈 파일, 그 밖은 반쪽으로 센다. 쓰는 쪽은 버전 2 ~ 21을 5ms 간격으로 쓴다. (나)의 다른 JVM은 `version=2`를 첫 줄로 한 줄에 1ms씩 쓰고, 파일이 20,000바이트(약 1,000줄)를 넘으면 `kill -9`(자바 `destroyForcibly`)로 죽인다. 출력의 `반쪽` 수에는 빈 파일도 들어 있고, 괄호가 그중 빈 파일 수다.
+
 **예측**: (가)에서 읽는 쪽이 "반쪽 파일"(2,000줄이 안 되거나 끝줄이 없는 파일)을 본 횟수는 두 방법 각각 0번일까, 아닐까? (나)에서 죽은 뒤 남은 파일의 첫 줄은 `version=1` · `version=2` · 빈 파일 중 무엇일까?
 
 ```bash
+# FileDemo.java · main() → section5()
 ./gradlew -q runMain -Pmain=com.example.demo.notes.basics.FileDemo -Pargs=5
 ```
 
@@ -343,14 +372,14 @@ Files.move(tmp, conf, StandardCopyOption.ATOMIC_MOVE);  // 이름을 바꿔 덮�
 | 2    | 1,530 · 57 (빈 파일 34) | 1,463 · 0                | 1,237 (반쪽)             | 2,000 (옛 버전)     |
 | 3    | 1,696 · 53 (빈 파일 26) | 1,454 · 0                | 1,238 (반쪽)             | 2,000 (옛 버전)     |
 
-- **덮어쓰기는 쓰는 동안 반쪽이 보인다.** 열자마자 비워지고 조금씩 채워지니, 그 사이에 읽으면 빈 파일이나 앞부분만 있는 파일을 읽는다. 반쪽의 절반쯤이 **0바이트 빈 파일**이었다. 죽으면 **반쪽이 그대로 남는다.** 3절의 "빈 설정 파일"과 같은 결과다.
+- **덮어쓰기는 쓰는 동안 반쪽이 보인다.** 열자마자 비워지고 조금씩 채워지니, 그 사이에 읽으면 빈 파일이나 앞부분만 있는 파일을 읽는다. 반쪽의 절반쯤이 **0바이트 빈 파일**이었다. 죽으면 **반쪽이 그대로 남는다.** [3절 디스크가 꽉 차면](#3-디스크가-꽉-차면)의 "빈 설정 파일"과 같은 결과다.
 - **이름 바꾸기는 옛 것 아니면 새 것이다.** 같은 디스크 안에서 이름 바꾸기는 한 번에 일어난다(원자적, [man 2 rename](https://man7.org/linux/man-pages/man2/rename.2.html)). 읽는 쪽은 옛 파일 전체나 새 파일 전체 중 하나만 본다. 도중에 죽으면 임시 파일만 반쪽으로 남고, 진짜 파일은 옛 버전 그대로다.
 - 조건: 임시 파일은 **같은 폴더**에 만든다. 다른 디스크로의 이동은 복사 + 지우기가 되어 한 번에 일어나지 않는다. `ATOMIC_MOVE`면 예외가 난다. 컨테이너의 `/tmp`에서 마운트한 폴더로 옮길 때가 흔한 예다. 같은 이미지에서 `/tmp`에서 tmpfs로 옮기자 `AtomicMoveNotSupportedException: /tmp/a.tmp -> /data/a: Invalid cross-device link`가 났다.
 - 이름을 바꾸기 전에 이미 파일을 열어 둔 쪽은 계속 옛 내용을 읽는다. 2절과 같은 원리(이름과 내용은 따로)다.
 - 설정 파일 말고도 같은 패턴이 필요한 곳: 업로드한 파일을 저장할 때, 배치가 만든 CSV를 다른 시스템이 폴더에서 집어 갈 때(반쪽 CSV를 집어 가지 않게).
 - 첫 버전의 실험은 두 방법을 데우지 않고 돌려서, 먼저 돈 덮어쓰기가 덜 읽었다(약 700번 대 1,580번). 검토자가 순서를 바꾸자 뒤집혔다. JIT 예열 차이였다. 지금은 미리 한 번씩 돌린 뒤 잰다.
 
-**전원이 나가는 경우는 다르다.** `kill -9`는 프로세스만 죽인다. 이미 운영체제에 넘긴 내용은 살아 있다([02. 운영체제 7-6절](02-os.md#7-6-무엇이-무엇을-지우나--프로세스-크래시--os-크래시--정전)). 정전까지 견디려면 이름을 바꾸기 전에 임시 파일을 `fsync`해야 한다. 그 이야기는 [내구성 노트 6-1](../durability/concept.md#6-1-rename은-원자적이지만-내구적이지-않다)에 있다.
+**전원이 나가는 경우는 다르다.** `kill -9`는 프로세스만 죽인다. 이미 운영체제에 넘긴 내용은 살아 있다([02. 운영체제 7-6절 프로세스 크래시 · OS 크래시 · 정전](02-os.md#7-6-무엇이-무엇을-지우나--프로세스-크래시--os-크래시--정전)). 정전까지 견디려면 이름을 바꾸기 전에 임시 파일을 `fsync`해야 한다. 그 이야기는 [내구성 노트 6-1 rename은 원자적이지만 내구적이지 않다](../durability/concept.md#6-1-rename은-원자적이지만-내구적이지-않다)에 있다.
 
 </details>
 
@@ -389,6 +418,6 @@ Files.move(tmp, conf, StandardCopyOption.ATOMIC_MOVE);  // 이름을 바꿔 덮�
 | 이름 바꾸기가 잃는 것                               | 덮은 뒤 권한 · 소유자가 바뀌었거나, 심볼릭 링크가 일반 파일이 됐을 때. 새 파일로 갈아 끼우기 때문 | [`rename(2)`](https://man7.org/linux/man-pages/man2/rename.2.html)                                                                     |
 | 소켓을 처음 만들 때의 `ExceptionInInitializerError` | fd 한도에 걸린 상태에서 처음 소켓을 만들면 `Error`가 난다. 실험은 그래서 소켓을 미리 한 번 연다   | `FileDemo` 4절 주석                                                                                                                    |
 
-다음: [10. 컨테이너](10-container.md). 그리고 배포 · 운영 줄기의 노트([배포 생명주기](../deploy/concept.md), [관측 비용](../observability/concept.md))에서 재시작 · 로그 파일이 나오면 이 문서의 2 · 3 · 5절을 떠올린다.
+다음: [10. 컨테이너](10-container.md). 그리고 배포 · 운영 줄기의 노트([배포 생명주기](../deploy/concept.md), [관측 비용](../observability/concept.md))에서 재시작 · 로그 파일이 나오면 이 문서의 2 · 3 · 5절(지웠는데 안 돌아오는 공간 · 꽉 찬 디스크 · 반쯤 쓴 파일)을 떠올린다.
 
 [기초 목차](README.md)
