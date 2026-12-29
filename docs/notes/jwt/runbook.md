@@ -19,7 +19,7 @@
 - 새 의존성: `spring-boot-starter-oauth2-resource-server`(Spring Boot 3.5.15가 버전을 정한다)를 소스 세트 `jwt`(`src/jwt`)에만 넣었다. 2026-12-25에 처음 한 번 받은 jar는 여섯이다: `spring-boot-starter-oauth2-resource-server-3.5.15` · `spring-security-oauth2-resource-server-6.5.11` · `spring-security-oauth2-core-6.5.11` · `spring-security-oauth2-jose-6.5.11` · `nimbus-jose-jwt-9.37.4` · `jcip-annotations-1.0-1`. web · security 스타터는 다른 소스 세트가 받아 둔 것이다. 그 뒤 실행은 모두 Gradle `--offline`으로 했다.
 - 레포 앱(`DemoApplication`)과 기본 `./gradlew test`에는 들어가지 않는다.
 - 서버가 필요한 시나리오(`sign` · `logout` · `where`)는 `127.0.0.1:18320`에 실험 앱을 띄웠다가 끝나면 내린다. 맥의 8080은 건드리지 않는다. `see` · `exp`는 서버 없이 디코더를 직접 부른다.
-- 비밀 키는 실험용으로 `JwtApp.SECRET`에 박아 두었다(34바이트). 실제 앱에서 이렇게 하지 않는다.
+- 비밀 키는 실험용으로 `JwtApp.SECRET`에 박아 두었다(35바이트). 실제 앱에서 이렇게 하지 않는다.
 - 명령은 레포 루트(`build.gradle`이 있는 곳)에서 친다. Gradle은 JDK 17로 띄우고, 실험 코드는 툴체인 JDK 21로 빌드된다(레포 규칙). fish · zsh 모두에서 도는 `env` 형태다.
 
 ```bash
@@ -71,7 +71,7 @@ payload: {"sub":"kim","role":"USER","exp":1798157700,"iat":1798156800
 
 ## ② 서명 — sign
 
-(1)은 디코더를 직접 부른다. 끝 두 줄은 `alg none`을 HS512만 받는 디코더에, HS384로 서명한 토큰(48바이트 키)을 HS256 디코더에 넣은 것이다. (2)는 같은 네 토큰을 서버에 보낸다. (3)은 키 길이마다 발급하고, 발급이 됐으면 그 토큰을, 안 됐으면 34바이트 키로 만든 원래 토큰을 같은 짧은 키로 검증한다.
+(1)은 디코더를 직접 부른다. 끝 두 줄은 `alg none`을 HS512만 받는 디코더에, HS384로 서명한 토큰(48바이트 키)을 HS256 디코더에 넣은 것이다. (2)는 같은 네 토큰을 서버에 보낸다. (3)은 키 길이마다 발급하고, 발급이 됐으면 그 토큰을, 안 됐으면 35바이트 키로 만든 원래 토큰을 같은 짧은 키로 검증한다.
 
 (4)의 서버 로그는 스택 프레임 줄을 줄이고 76칸에서 끊었다. 나머지는 원본 그대로다.
 

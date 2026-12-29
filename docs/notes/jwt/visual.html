@@ -53,7 +53,7 @@
 
 <!-- ═════════════ 1장 ═════════════ -->
 <h2 id="see" data-short="암호화?"><span class="step">1장</span>토큰은 암호화일까요?</h2>
-<p>34바이트 비밀 키로 HS256 토큰을 하나 만들었어요. 클레임에는 <code>sub=kim</code>, <code>role=USER</code>, 그리고 일부러 <code>email</code>을 넣었어요. 이제 세 조각을 <b>키 없이</b> 풀어 봐요.</p>
+<p>35바이트 비밀 키로 HS256 토큰을 하나 만들었어요. 클레임에는 <code>sub=kim</code>, <code>role=USER</code>, 그리고 일부러 <code>email</code>을 넣었어요. 이제 세 조각을 <b>키 없이</b> 풀어 봐요.</p>
 <h3><span class="step">질문</span></h3>
 <p>키 없이 풀었을 때, 사람이 읽을 수 있는 글자로 풀리는 조각은 몇 개일까요?</p>
 <div class="choices" id="p1">
@@ -118,7 +118,7 @@ alg none → Unsupported algorithm of none</pre>
 <p>서명이 지켜 주는 건 <b>키를 모르는 사람</b>에게서예요. 키를 알면 "다른 키" 토큰을 정식으로 만들 수 있거든요. HS256은 키가 256비트(32바이트) 이상이어야 한다는 규칙이 있어요. 16 · 31 · 32바이트 키로 발급하고 검증해 봤어요.</p>
 <figure>
   <div id="v2k"></div>
-  <figcaption><span class="tag real">실측</span> 런북 ② (3)이에요. 34바이트는 이 실험의 키예요. 점선은 32바이트 문턱이에요.</figcaption>
+  <figcaption><span class="tag real">실측</span> 런북 ② (3)이에요. 35바이트는 이 실험의 키예요. 점선은 32바이트 문턱이에요.</figcaption>
 </figure>
 <p>31바이트까지는 발급도 검증도 예외였어요. 그런데 디코더는 <b>만들 때는 조용했고</b> 첫 토큰을 받을 때 실패했어요. 그래서 검증 키만 16바이트로 줄인 서버는 <span class="mark">뜨기는 떠요.</span> 정상 토큰을 보내면 클라이언트는 토큰이 틀린 것과 똑같은 401을 받고, 서버 로그에만 요청마다 ERROR 스택이 찍혀요.</p>
 <pre class="err">The secret length must be at least 256 bits</pre>
@@ -283,7 +283,7 @@ const M = {
     { tok: ['n', 'c2', 'c2'], a: '다른 키', b: '자기 키로 서명', g: ['x', 'na', 'na', 'na'], res: '401', hl: true },
   ],
   /* runbook ② (3) — [바이트, 발급, 검증] */
-  keys: [[16, 'x', 'x'], [31, 'x', 'x'], [32, 'ok', 'ok'], [34, 'ok', 'ok']],
+  keys: [[16, 'x', 'x'], [31, 'x', 'x'], [32, 'ok', 'ok'], [35, 'ok', 'ok']],
   /* runbook ③ — 만료(또는 nbf) 기준 초. pass: 통과, fail: 거절 */
   time: {
     exp: { pass: [-5, 1, 30, 55], fail: [65, 90, 3600], skew: 60, line: 'exp', axis: 'exp가 지난 뒤 흐른 초 (−5 = 5초 남음)',
@@ -481,7 +481,7 @@ ask(2, '401', '셋 다 401이었어요. 고친 토큰과 다른 키는 <code>Inv
   let y = 24;
   s += L(0, y, VW, y, 'jw-track');
   for (const [b, iss, ver] of M.keys) {
-    s += T(0, y + 19, b + '바이트', b === 34 ? 'jw-b' : '');
+    s += T(0, y + 19, b + '바이트', b === 35 ? 'jw-b' : '');
     s += R(X0, y + 8, b * PX, 14, b < 32 ? 'f-quiet' : 'f-c1', 2);
     s += gate(250, y + rowH / 2, iss) + gate(296, y + rowH / 2, ver);
     y += rowH;

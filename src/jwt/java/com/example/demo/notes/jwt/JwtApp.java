@@ -51,7 +51,7 @@ import org.springframework.web.bind.annotation.RestController;
 @SpringBootApplication
 public class JwtApp {
 
-    /** HS256 비밀 키. 실험이라 코드에 둔다 — 실제로는 이렇게 하지 않는다(노트 2절). 34바이트. */
+    /** HS256 비밀 키. 실험이라 코드에 둔다 — 실제로는 이렇게 하지 않는다(노트 2절). 35바이트. */
     static final byte[] SECRET = "jwt-lab-secret-0123456789abcdefghij".getBytes(StandardCharsets.UTF_8);
 
     static final Set<String> DENY = ConcurrentHashMap.newKeySet();
