@@ -142,7 +142,7 @@ public final class JwtLab {
                 r = e.getClass().getSimpleName() + ": " + msg(e);
             }
             wrap(n + "바이트 키로 발급 -> " + r);
-            // 발급이 됐으면 그 토큰을, 안 됐으면 34바이트 키로 만든 원래 토큰을 같은 짧은 키로 검증한다
+            // 발급이 됐으면 그 토큰을, 안 됐으면 35바이트 키로 만든 원래 토큰을 같은 짧은 키로 검증한다
             try {
                 JwtApp.decoder(k).decode(mine != null ? mine : ok);
                 r = "통과";
