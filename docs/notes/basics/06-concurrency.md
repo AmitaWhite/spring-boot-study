@@ -4,6 +4,8 @@
 "혼자 돌리면 맞는데 사람이 몰리면 틀리는" 버그는 거의 다 이 문서의 주제에서 나온다.
 여기서 익힌 개념(경쟁 조건, 원자성, 락, 낙관 · 비관, 데드락)은 [트랜잭션 노트](../transactions/concept.md)에서 **DB 위에서 똑같은 모양으로** 다시 나온다.
 
+예제는 절마다 작은 프로그램 하나다. `RaceConditionDemo`(카운터) · `DeadlockDemo`(계좌 이체) · `VisibilityDemo`(멈춤 깃발)는 레포에 있어 Gradle로 돌리고, `Scale.java` · `CommitOrder.java`는 본문의 코드를 아무 폴더에 파일로 만들어 `java`로 돌린다. 재고 · 회원 가입 코드 조각은 돌리지 않는 설명용이다.
+
 > 이 문서가 받쳐 주는 노트: [트랜잭션](../transactions/concept.md) (거의 전부), [스레드 모델](../thread-model/concept.md) (`synchronized`, 가상 스레드 pinning), [지연 측정](../latency/concept.md) (스레드 풀 · 대기열).
 
 ## 목차
@@ -37,9 +39,9 @@
 
 ### 1-1. 스레드를 늘려도 안 빨라지는 이유
 
-> 이 개념은 [1BRC 노트 4-1절](../one-billion-rows/concept.md#4-1-파일-나누기) · [4-3절](../one-billion-rows/concept.md#4-3-스레드-수를-늘리면-v5-기준-나중-버전이지만-그림이-깔끔해서)과 [스레드 모델 노트 8절](../thread-model/concept.md#가상-스레드가-해결하지-않는-것)에서 쓴다.
+> 이 개념은 [1BRC 노트 4-1절 파일 나누기](../one-billion-rows/concept.md#4-1-파일-나누기) · [4-3절 스레드 수를 늘리면](../one-billion-rows/concept.md#4-3-스레드-수를-늘리면-v5-기준-나중-버전이지만-그림이-깔끔해서)과 [스레드 모델 노트 8절의 "가상 스레드가 해결하지 않는 것"](../thread-model/concept.md#가상-스레드가-해결하지-않는-것)에서 쓴다.
 >
-> ③ 공유 변수가 왜 안 빨라지는지, 다른 변수인데도 느려지는 경우(거짓 공유)와 `LongAdder`는 [거짓 공유 노트](../false-sharing/concept.md)에서 JMH로 잰다.
+> 아래 표의 ③ 공유 변수가 왜 안 빨라지는지, 다른 변수인데도 느려지는 경우(거짓 공유)와 `LongAdder`는 [거짓 공유 노트](../false-sharing/concept.md)에서 JMH로 잰다.
 
 **예측해 보기.** 물리 코어 4개 · 논리 코어 8개인 맥에서 세 가지 일을 스레드 1 · 2 · 4 · 8개로 나눠 돌린다. 각각 8개일 때 1개보다 몇 배 빠를까?
 
@@ -49,10 +51,13 @@
 | ② 큰 배열   | `long[1억]`(800MB)을 조각내 더한다                          |
 | ③ 공유 변수 | 모든 스레드가 `AtomicLong` 하나에 `addAndGet` 한다          |
 
+**실험 준비** — 아래 `Scale.java`를 아무 폴더에 만든다(레포에 없다). 일마다 처리할 범위를 스레드 수만큼 똑같이 나눠 스레드 1 · 2 · 4 · 8개로 돌린다. ① · ②는 1억 칸, ③은 그 5분의 1인 2천만 번이다. 스레드 수마다 5번 재서 가장 빠른 ms를 쓰고, 배수는 "1개일 때 ms ÷ 그 개수일 때 ms"다. 일 하나가 출력 한 줄이고, 줄 앞의 ① ~ ③은 프로그램이 찍는 일 이름이다.
+
 <details>
 <summary>코드 — <code>Scale.java</code>로 저장하고 <code>java -Xmx2g Scale.java</code></summary>
 
 ```java
+// Scale.java — 직접 만드는 실습 파일 (레포에 없음)
 import java.util.concurrent.atomic.AtomicLong;
 
 public class Scale {
@@ -139,11 +144,13 @@ $ java -Xmx2g Scale.java
 
 (한 줄로 나오는 출력을 `8개` 앞에서 끊었다.)
 
+출력 읽는 법: 앞의 `sysctl` 두 줄은 논리 코어 8개 · 물리 코어 4개다. `2개  431ms(2.0배)`는 스레드 2개로 5번 재서 가장 빠른 시간이 431ms이고, 1개일 때(854ms)보다 2.0배 빠르다는 뜻이다. 1.0배보다 작으면 1개보다 느려진 것이다.
+
 세 번 돌리면 ①의 4개는 3.0 ~ 3.8배, ②의 8개는 1.8 ~ 2.2배 사이에서 흔들렸다. 모양은 매번 같았다.
 
-1. **코어 수.** ①은 4개까지 거의 정비례하고, 4 → 8은 그대로다. 논리 코어 8개는 물리 코어 4개를 둘씩 나눠 쓰는 것이다([01. 3-2](01-computer.md#3-2-코어와-하이퍼스레딩)). 이 계산은 코어를 이미 꽉 채워서 하이퍼스레딩이 끼워 넣을 빈틈이 없다. 메모리를 기다리는 틈이 있던 1BRC는 4 → 8에서 1.3배를 얻었다.
+1. **코어 수.** ①은 4개까지 거의 정비례하고, 4 → 8은 그대로다. 논리 코어 8개는 물리 코어 4개를 둘씩 나눠 쓰는 것이다([01. 3-2 코어와 하이퍼스레딩](01-computer.md#3-2-코어와-하이퍼스레딩)). 이 계산은 코어를 이미 꽉 채워서 하이퍼스레딩이 끼워 넣을 빈틈이 없다. 메모리를 기다리는 틈이 있던 1BRC는 4 → 8에서 1.3배를 얻었다.
 2. **메모리 대역폭.** ②는 2개부터 막힌다. 1개로 이미 초당 약 13GB(800MB ÷ 60ms)를 끌어오고, 8개로도 약 24GB에서 멈춘다. 메모리로 가는 길은 모든 코어가 같이 쓰는 하나다.
-3. **공유 데이터.** ③은 오히려 3 ~ 4배 **느려진다.** 같은 변수(같은 캐시 라인)를 코어들이 서로 뺏어 가며 고친다([01. 6절](01-computer.md#6-코어가-여러-개일-때-생기는-문제)). 1BRC가 스레드마다 자기 HashMap을 두고 끝에서 한 번 합친 이유다.
+3. **공유 데이터.** ③은 오히려 3 ~ 4배 **느려진다.** 같은 변수(같은 캐시 라인)를 코어들이 서로 뺏어 가며 고친다([01. 6절 코어가 여러 개일 때 생기는 문제](01-computer.md#6-코어가-여러-개일-때-생기는-문제)). 1BRC가 스레드마다 자기 HashMap을 두고 끝에서 한 번 합친 이유다.
 
 **암달의 법칙**: 일 가운데 나눌 수 있는 비율이 p이면, 스레드 N개로 얻는 최대 배수는 `1 / ((1 − p) + p / N)`이다([Hill · Marty, "Amdahl's Law in the Multicore Era"](https://research.cs.wisc.edu/multifacet/papers/ieeecomputer08_amdahl_multicore.pdf), IEEE Computer 2008). p = 0.9라면 4개 3.1배, 8개 4.7배, 무한히 늘려도 10배다. 혼자 해야 하는 10%(파일 나누기, 결과 합치기)가 상한을 정한다. ② · ③은 코드로는 전부 나눌 수 있는데도, 메모리 · 캐시 라인이라는 **나눌 수 없는 자원**을 같이 써서 공식보다 더 낮다.
 
@@ -157,9 +164,12 @@ $ java -Xmx2g Scale.java
 
 **경쟁 조건(race condition)**: 결과가 스레드들이 실행된 **순서 · 타이밍에 따라** 달라지는 상황([OSTEP 26장 "Concurrency: An Introduction"](https://pages.cs.wisc.edu/~remzi/OSTEP/threads-intro.pdf)).
 
-[03. JVM 2절](03-jvm.md#2-바이트코드-직접-보기)에서 본 것처럼 `count++`는 읽기 · 더하기 · 쓰기 세 단계다. 스레드 4개가 각자 100만 번씩 하면:
+[03. JVM 2절 바이트코드 직접 보기](03-jvm.md#2-바이트코드-직접-보기)에서 본 것처럼 `count++`는 읽기 · 더하기 · 쓰기 세 단계다. 스레드 4개가 각자 100만 번씩 하면:
+
+**실험 준비** — 레포의 `RaceConditionDemo`(`notes/threads/basics` 패키지)다. 공유 카운터 하나를 스레드 4개가 각자 100만 번 1씩 올린다. 맞는 결과는 4,000,000이다. 같은 일을 세 방식으로 차례로 한다(방식마다 카운터를 따로 둔다): 보호 없음(`static int`에 `++`), `synchronized` 메서드, `AtomicInteger.incrementAndGet()`. 방식마다 스레드 4개를 새로 띄워 모두 끝날 때까지(`join`) 걸린 ms를 잰다. 이 한 판을 3회차까지 되풀이한다. 명령의 `-Pmain`은 돌릴 클래스를 넘기는 runMain 태스크의 속성이다(`build.gradle`).
 
 ```bash
+# RaceConditionDemo.java · main() — 태스크 정의는 build.gradle · runMain
 ./gradlew -q runMain \
   -Pmain=com.example.demo.notes.threads.basics.RaceConditionDemo
 ```
@@ -177,33 +187,40 @@ $ java -Xmx2g Scale.java
   AtomicInteger   4,000,000    70ms
 ```
 
+출력 읽는 법: 첫 줄은 설정과 기대값이다. 회차마다 세 줄이고, 줄마다 방식 · 최종 카운터 값 · 걸린 시간(ms)이다. 보호 없음 줄의 괄호는 기대값에서 모자란 수, 곧 사라진 증가다. 위에는 1 · 2회차만 실었다(프로그램은 3회차까지 찍는다).
+
 보호 없이는 **400만 번 중 288만 번이 사라졌다**(다시 9번 돌리면 226만 ~ 294만 번). 매번 다른 값이 나온다. 에러도 경고도 없다.
 
 ### 경쟁 조건의 두 가지 모양
 
-**① 읽고-고치고-쓰기 (read-modify-write)**
+카운터에서 실무 모양으로 넘어간다. 아래 조각의 `stock`은 재고 수량(`quantity`)을 가진 객체, `userRepository`는 회원을 저장하는 리포지토리라고 친다. 돌리지 않는 설명용이다.
+
+**읽고-고치고-쓰기 (read-modify-write)**
 
 ```java
+// 설명용 예시 (레포에 없음)
 count = count + 1;                      // 읽고, 더하고, 쓴다
 stock.setQuantity(stock.getQuantity() - 1);
 ```
 
-**② 확인하고-행동하기 (check-then-act)**
+**확인하고-행동하기 (check-then-act)**
 
 ```java
-if (stock.getQuantity() > 0) {          // ① 확인: 1개 남았네
-    stock.decrease();                   // ② 행동: 하나 판다
+// 설명용 예시 (레포에 없음)
+if (stock.getQuantity() > 0) {          // 확인: 1개 남았네
+    stock.decrease();                   // 행동: 하나 판다
 }
-// 두 스레드가 동시에 ①을 통과하면 2개를 판다 → 재고 -1개
+// 두 스레드가 동시에 확인을 통과하면 2개를 판다 → 재고 -1개
 ```
 
 ```java
+// 설명용 예시 (레포에 없음)
 if (!userRepository.existsByEmail(email)) {   // 둘 다 "없네"
     userRepository.save(new User(email));      // 둘 다 저장 → 중복 가입
 }
 ```
 
-트랜잭션 노트의 재고 실험에서 락 없는 판이 두 모양을 다 보여 준다. 재고 100개에 주문 100건이면 100건을 팔았는데 재고가 87개 남았다. 빼기가 사라진 ①이다. 재고 50개에 주문 100건이면 50개뿐인데 100건이 다 팔렸다. 빼기가 사라져 재고가 0에 닿지 않으니 "남았나?" 확인(②)이 계속 통과했다. 두 모양이 겹친 결과다.
+[트랜잭션 노트 13절의 재고 실험](../transactions/concept.md#13-재고-100개-주문-100건--여섯-가지-전략)에서 락 없는 판이 두 모양을 다 보여 준다. 재고 100개에 주문 100건이면 100건을 팔았는데 재고가 87개 남았다. 빼기가 사라진 읽고-고치고-쓰기다. 재고 50개에 주문 100건이면 50개뿐인데 100건이 다 팔렸다. 빼기가 사라져 재고가 0에 닿지 않으니 확인하고-행동하기의 "남았나?" 확인이 계속 통과했다. 두 모양이 겹친 결과다.
 
 ---
 
@@ -213,13 +230,13 @@ if (!userRepository.existsByEmail(email)) {   // 둘 다 "없네"
 
 경쟁 조건을 없애는 방법은 결국 세 가지다.
 
-| 방법                             | 아이디어                                       | JVM 예              | DB 예                                  |
-| -------------------------------- | ---------------------------------------------- | ------------------- | -------------------------------------- |
-| ① 락으로 감싸기                  | 여러 단계를 하는 동안 남을 못 들어오게         | `synchronized`      | `SELECT ... FOR UPDATE`                |
-| ② 바뀌었는지 확인하고 쓰기 (CAS) | 쓸 때 "내가 읽은 그대로냐"를 확인, 아니면 다시 | `AtomicInteger`     | `@Version` (낙관적 락)                 |
-| ③ 애초에 한 동작으로 만들기      | 읽기와 쓰기를 쪼개지 않는 명령 하나로          | `incrementAndGet()` | `UPDATE ... SET q = q - 1 WHERE q > 0` |
+| 방법                           | 아이디어                                       | JVM 예              | DB 예                                  |
+| ------------------------------ | ---------------------------------------------- | ------------------- | -------------------------------------- |
+| 락으로 감싸기                  | 여러 단계를 하는 동안 남을 못 들어오게         | `synchronized`      | `SELECT ... FOR UPDATE`                |
+| 바뀌었는지 확인하고 쓰기 (CAS) | 쓸 때 "내가 읽은 그대로냐"를 확인, 아니면 다시 | `AtomicInteger`     | `@Version` (낙관적 락)                 |
+| 애초에 한 동작으로 만들기      | 읽기와 쓰기를 쪼개지 않는 명령 하나로          | `incrementAndGet()` | `UPDATE ... SET q = q - 1 WHERE q > 0` |
 
-이 표가 트랜잭션 노트 재고 실험의 전략 ③~⑥ 그대로다.
+이 표가 [트랜잭션 노트 13절 재고 실험](../transactions/concept.md#13-재고-100개-주문-100건--여섯-가지-전략)의 전략 ③~⑥(synchronized (tx 밖) · 비관적 FOR UPDATE · 낙관적 @Version+재시도 · 원자적 UPDATE) 그대로다.
 
 ---
 
@@ -230,6 +247,7 @@ if (!userRepository.existsByEmail(email)) {   // 둘 다 "없네"
 **락(lock, 뮤텍스)** 은 "이 열쇠를 가진 스레드만 이 구간에 들어올 수 있다"는 장치다. 락으로 보호하는 구간을 **임계 구역(critical section)** 이라 한다([OSTEP 26.4절](https://pages.cs.wisc.edu/~remzi/OSTEP/threads-intro.pdf)).
 
 ```java
+// 설명용 예시 (레포에 없음) — 실제는 RaceConditionDemo.java · syncIncrement()
 private final Object lock = new Object();
 private int count;
 
@@ -244,18 +262,18 @@ void increment() {
 
 ### 4-2. 락의 비용
 
-위 실측에서 `synchronized`는 206ms, 보호 없음은 17ms였다. **12배 느리다**(다시 9번 돌리면 184 ~ 233ms 대 15 ~ 18ms, 10 ~ 14배). 스레드들이 열쇠를 기다리며 줄 서고, 줄 선 스레드를 재웠다 깨우는 데 시스템 콜이 들기 때문이다. 그래서
+[2절 경쟁 조건](#2-경쟁-조건--400만-번-더하면-몇이-나올까)의 `RaceConditionDemo` 실측(1회차)에서 `synchronized`는 206ms, 보호 없음은 17ms였다. **12배 느리다**(다시 9번 돌리면 184 ~ 233ms 대 15 ~ 18ms, 10 ~ 14배). 스레드들이 열쇠를 기다리며 줄 서고, 줄 선 스레드를 재웠다 깨우는 데 시스템 콜이 들기 때문이다. 그래서
 
 - 임계 구역은 **꼭 필요한 만큼만 좁게.**
 - 하지만 너무 좁히면 틀린다. "확인"과 "행동"이 **같은** 임계 구역 안에 있어야 한다.
 
 ### 4-3. 락의 범위 — 자주 틀리는 세 가지
 
-**① 열쇠가 다르면 소용없다.** 스레드마다 다른 객체로 `synchronized`하면 아무도 안 막힌다. 프로토타입 빈, 요청마다 `new` 하는 객체의 `synchronized` 메서드가 그렇다.
+**열쇠가 다르면 소용없다.** 스레드마다 다른 객체로 `synchronized`하면 아무도 안 막힌다. 프로토타입 빈, 요청마다 `new` 하는 객체의 `synchronized` 메서드가 그렇다.
 
-**② JVM 하나만 막는다.** `synchronized`는 그 JVM 안의 스레드끼리만 막는다. 서버를 2대로 늘리면 각 서버가 자기 열쇠를 갖고 있으니 소용없다. 여러 서버 사이는 **DB 락이나 Redis 같은 분산 락**이 필요하다([Redis 문서 "Distributed Locks with Redis"](https://redis.io/docs/latest/develop/clients/patterns/distributed-locks/)).
+**JVM 하나만 막는다.** `synchronized`는 그 JVM 안의 스레드끼리만 막는다. 서버를 2대로 늘리면 각 서버가 자기 열쇠를 갖고 있으니 소용없다. 여러 서버 사이는 **DB 락이나 Redis 같은 분산 락**이 필요하다([Redis 문서 "Distributed Locks with Redis"](https://redis.io/docs/latest/develop/clients/patterns/distributed-locks/)).
 
-**③ 트랜잭션보다 안쪽에 두면 틀린다.** `@Transactional` 메서드에 `synchronized`를 붙이면, 락이 풀린 **다음에** 커밋이 일어난다(커밋은 메서드를 감싼 프록시가 한다, [Spring Framework 6.2 레퍼런스 "Understanding the Spring Framework's Declarative Transaction Implementation" (v6.2.19 원본)](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/data-access/transaction/declarative/tx-decl-explained.adoc)). 그 틈에 다음 스레드가 들어와 아직 커밋 안 된(옛) 값을 읽는다. 트랜잭션 노트 재고 실험 ②가 이 함정이다(재고 50개인데 98개 판매).
+**트랜잭션보다 안쪽에 두면 틀린다.** `@Transactional` 메서드에 `synchronized`를 붙이면, 락이 풀린 **다음에** 커밋이 일어난다(커밋은 메서드를 감싼 프록시가 한다, [Spring Framework 6.2 레퍼런스 "Understanding the Spring Framework's Declarative Transaction Implementation" (v6.2.19 원본)](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/data-access/transaction/declarative/tx-decl-explained.adoc)). 그 틈에 다음 스레드가 들어와 아직 커밋 안 된(옛) 값을 읽는다. [트랜잭션 노트 13절 재고 실험](../transactions/concept.md#13-재고-100개-주문-100건--여섯-가지-전략)의 전략 ② synchronized (tx 안)가 이 함정이다(재고 50개인데 98개 판매).
 
 ---
 
@@ -272,16 +290,17 @@ CAS(주소, 예상값, 새값):
 `AtomicInteger.incrementAndGet()`은 Java 코드로는 이런 CAS 반복이다([JDK 21 `Unsafe.getAndAddInt`](https://github.com/openjdk/jdk/blob/jdk-21-ga/src/java.base/share/classes/jdk/internal/misc/Unsafe.java#L2444-L2451)).
 
 ```java
+// 설명용 예시 (레포에 없음) — CAS(...)는 위 CPU 명령을 뜻한다
 while (true) {
-    int current = value;                       // ① 읽고
-    int next = current + 1;                    // ② 계산하고
-    // ③ "그사이 아무도 안 바꿨으면" 쓴다
+    int current = value;                       // 읽고
+    int next = current + 1;                    // 계산하고
+    // "그사이 아무도 안 바꿨으면" 쓴다
     if (CAS(value, current, next)) return next;
     // 누가 먼저 바꿨다 → 처음부터 다시
 }
 ```
 
-잠그지 않으니 줄 서서 잘 일이 없다. 실측 70ms — 락(206ms)보다 3배 빠르다(다시 9번 돌리면 83 ~ 88ms, 락의 약 2 ~ 3분의 1). 대신 `compareAndSet` · `updateAndGet`처럼 비교하고 쓰기를 반복하는 코드는 **경합이 심하면 재시도가 늘어난다.** `incrementAndGet()`의 위 반복은 JIT가 x86에서 `lock xadd` 명령 하나로 바꿔서 재시도 없이 끝난다([HotSpot `x86_64.ad`, JDK 21](https://github.com/openjdk/jdk/blob/jdk-21-ga/src/hotspot/cpu/x86/x86_64.ad#L8373-L8382); ARM64는 LSE가 있으면 `ldadd` 한 명령, 없으면 짧은 재시도 루프, [`macroAssembler_aarch64.cpp`, JDK 21](https://github.com/openjdk/jdk/blob/jdk-21-ga/src/hotspot/cpu/aarch64/macroAssembler_aarch64.cpp#L2783-L2814)).
+잠그지 않으니 줄 서서 잘 일이 없다. 2절 `RaceConditionDemo` 실측(1회차)에서 70ms — 락(206ms)보다 3배 빠르다(다시 9번 돌리면 83 ~ 88ms, 락의 약 2 ~ 3분의 1). 대신 `compareAndSet` · `updateAndGet`처럼 비교하고 쓰기를 반복하는 코드는 **경합이 심하면 재시도가 늘어난다.** `incrementAndGet()`의 위 반복은 JIT가 x86에서 `lock xadd` 명령 하나로 바꿔서 재시도 없이 끝난다([HotSpot `x86_64.ad`, JDK 21](https://github.com/openjdk/jdk/blob/jdk-21-ga/src/hotspot/cpu/x86/x86_64.ad#L8373-L8382); ARM64는 LSE가 있으면 `ldadd` 한 명령, 없으면 짧은 재시도 루프, [`macroAssembler_aarch64.cpp`, JDK 21](https://github.com/openjdk/jdk/blob/jdk-21-ga/src/hotspot/cpu/aarch64/macroAssembler_aarch64.cpp#L2783-L2814)).
 
 ---
 
@@ -306,9 +325,12 @@ while (true) {
 
 ### 7-1. 직접 해 보기
 
-계좌 이체 두 건이 동시에 일어난다. 이체 1은 A → B(A를 잠그고 B를 잠근다), 이체 2는 B → A(B를 잠그고 A를 잠근다).
+데드락은 락이 둘 이상 필요할 때 생기므로, 예제를 카운터에서 계좌 이체로 바꾼다. 계좌 이체 두 건이 동시에 일어난다. 이체 1은 A → B(A를 잠그고 B를 잠근다), 이체 2는 B → A(B를 잠그고 A를 잠근다).
+
+**실험 준비** — 레포의 `DeadlockDemo`(`notes/basics` 패키지)다. 계좌 A · B는 잔액 없이 락으로만 쓰는 `Object` 두 개(`ACCOUNT_A` · `ACCOUNT_B`)다. 스레드 `transfer-1`(A→B)과 `transfer-2`(B→A)가 동시에 출발해, 첫 번째 락을 잡고 0.1초 쉰 뒤 두 번째 락을 잡으러 간다. main은 최대 2.1초(`transfer-1` 2초 + `transfer-2` 0.1초) 기다린 다음 JVM에 데드락인 스레드가 있는지 묻는다(`findDeadlockedThreads()`). 맞는 결과는 두 스레드가 모두 "기다리는 중"에서 멈추는 것이다.
 
 ```bash
+# DeadlockDemo.java · main() — 태스크 정의는 build.gradle · runMain
 ./gradlew -q runMain -Pmain=com.example.demo.notes.basics.DeadlockDemo
 ```
 
@@ -321,6 +343,8 @@ while (true) {
          transfer-1 는 계좌 B 를 기다리는 중, 그 락의 주인은 transfer-2
          transfer-2 는 계좌 A 를 기다리는 중, 그 락의 주인은 transfer-1
 ```
+
+출력 읽는 법: 줄 앞 숫자는 프로그램이 시작한 뒤 지난 초다. 다음 칸은 누가 찍었는지다(`A→B`는 `transfer-1`, `B→A`는 `transfer-2`, `main`은 main 스레드). 들여 쓴 마지막 두 줄은 JVM이 알려 준 데드락 고리다.
 
 ```text
 transfer-1 ── 쥠 ──▶ [계좌 A] ◀── 기다림 ── transfer-2
@@ -347,7 +371,10 @@ transfer-1 ── 쥠 ──▶ [계좌 A] ◀── 기다림 ── transfer-2
 
 두 이체 모두 "계좌 A 먼저, 그다음 B" 순서로 잡게 바꾼다(실제로는 계좌 번호가 작은 쪽 먼저).
 
+`ordered` 인자를 주면 `transfer-2`도 A를 먼저 잡는다. 출력의 이름표는 그대로 `B→A`다. 맞는 결과는 두 이체 모두 "이체 완료"를 찍고 main이 "데드락 없음"을 찍는 것이다.
+
 ```bash
+# DeadlockDemo.java · main() — ordered 인자: 두 이체 모두 A 먼저
 ./gradlew -q runMain -Pmain=com.example.demo.notes.basics.DeadlockDemo \
   -Pargs=ordered
 ```
@@ -376,7 +403,10 @@ DB도 행 락으로 똑같은 데드락이 생긴다. 차이는 **DB는 데드�
 
 작업 스레드는 `while (!stop) { spins++; }`를 돈다. 0.5초 뒤 main 스레드가 `stop = true`로 바꾼다.
 
+**실험 준비** — 레포의 `VisibilityDemo`(`notes/basics` 패키지)다. 이번 예제는 멈춤 깃발 `stop` 하나다. 같은 실험을 일반 `boolean` 필드로 한 번, `volatile boolean` 필드로 한 번 차례로 한다. main은 0.5초(반복문이 JIT 컴파일될 만큼) 기다렸다가 `stop = true`로 바꾸고, 작업 스레드가 끝나기를 최대 2초 기다린 뒤 아직 살아 있는지 찍는다. 작업 스레드는 데몬 스레드라 안 멈춰도 프로그램은 끝난다.
+
 ```bash
+# VisibilityDemo.java · main() — 태스크 정의는 build.gradle · runMain
 ./gradlew -q runMain -Pmain=com.example.demo.notes.basics.VisibilityDemo
 ```
 
@@ -389,6 +419,8 @@ DB도 행 락으로 똑같은 데드락이 생긴다. 차이는 **DB는 데드�
   [volatile] 2초 뒤 작업 스레드 살아 있나? false
 ```
 
+출력 읽는 법: `[ ]` 안은 어느 판인지다. "작업 스레드: 멈춤 신호를 봤다" 줄은 작업 스레드가 반복문을 빠져나왔을 때만 찍힌다. 일반 필드 판에는 이 줄이 없다.
+
 일반 필드로는 **영원히 안 멈춘다.** `stop`은 분명 `true`가 됐는데 작업 스레드가 그걸 못 본다.
 
 ### 8-2. 왜?
@@ -396,13 +428,14 @@ DB도 행 락으로 똑같은 데드락이 생긴다. 차이는 **DB는 데드�
 JIT 컴파일러는 이 반복문을 보고 "이 안에서 `stop`을 바꾸는 코드가 없네? 그럼 한 번만 읽고 말자"로 최적화한다. [JLS 17.3](https://docs.oracle.com/javase/specs/jls/se21/html/jls-17.html#jls-17.3)이 같은 예로 이 최적화를 허용한다.
 
 ```java
+// 설명용 예시 (레포에 없음) — 실제 코드는 VisibilityDemo.java · run()
 // JIT 가 실제로 만든 것에 가까운 모양
 if (!stop) {
     while (true) { spins++; }     // stop 을 다시 읽지 않는다
 }
 ```
 
-혼자 도는 프로그램이라면 맞는 최적화다. CPU도 비슷한 일을 한다([리눅스 커널 문서 "Linux Kernel Memory Barriers"](https://docs.kernel.org/core-api/wrappers/memory-barriers.html)). 쓴 값을 잠깐 모아 두었다가 나중에 캐시로 내보내거나, 서로 상관없어 보이는 명령의 순서를 바꾼다. 캐시끼리는 하드웨어가 맞춰 주지만([01. 6절](01-computer.md#6-코어가-여러-개일-때-생기는-문제)), 값이 레지스터나 그 앞 단계에 머무는 동안은 다른 코어에서 안 보인다.
+혼자 도는 프로그램이라면 맞는 최적화다. CPU도 비슷한 일을 한다([리눅스 커널 문서 "Linux Kernel Memory Barriers"](https://docs.kernel.org/core-api/wrappers/memory-barriers.html)). 쓴 값을 잠깐 모아 두었다가 나중에 캐시로 내보내거나, 서로 상관없어 보이는 명령의 순서를 바꾼다. 캐시끼리는 하드웨어가 맞춰 주지만([01. 6절 코어가 여러 개일 때 생기는 문제](01-computer.md#6-코어가-여러-개일-때-생기는-문제)), 값이 레지스터나 그 앞 단계에 머무는 동안은 다른 코어에서 안 보인다.
 자바 메모리 모델은 "다른 스레드가 바꾼 값이 **언제** 보이는지"를 보장하지 않는다. **특별한 장치를 쓸 때만** 보장한다([JLS 17.4](https://docs.oracle.com/javase/specs/jls/se21/html/jls-17.html#jls-17.4)).
 
 ### 8-3. 보이게 하는 장치
@@ -425,7 +458,7 @@ if (!stop) {
 
 가장 좋은 동시성 제어는 **공유하지 않는 것**이다.
 
-1. **지역 변수를 쓴다.** 스택은 스레드마다 따로라서 안전하다([03. JVM 4절](03-jvm.md#4-jvm-메모리-구조--힙--스택--그-밖)).
+1. **지역 변수를 쓴다.** 스택은 스레드마다 따로라서 안전하다([03. JVM 4절 JVM 메모리 구조](03-jvm.md#4-jvm-메모리-구조--힙--스택--그-밖)).
 2. **불변 객체를 쓴다.** 필드가 전부 `final`이고 바꾸는 메서드가 없으면(필드가 가리키는 객체도 바뀌지 않아야 한다) 아무리 공유해도 안전하다. `String`, [`LocalDate`](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/time/LocalDate.html), 불변 값만 담은 `record`([JDK 21 `Record` 문서](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Record.html): "shallowly immutable").
 3. **Spring 싱글톤 빈에 상태(필드)를 두지 않는다.** 빈 하나를 모든 요청 스레드가 공유한다([Spring Framework 6.2 레퍼런스 "Bean Scopes"의 Singleton (v6.2.19 원본)](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/core/beans/factory-scopes.adoc)). 주입받는 의존성(`final` 필드)만 둔다.
 4. **스레드 안전한 도구를 쓴다.** `HashMap`([JDK 21 `HashMap` 문서](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/HashMap.html): "not synchronized") 대신 `ConcurrentHashMap`, `int` 카운터 대신 `AtomicLong`/`LongAdder`.
@@ -434,14 +467,14 @@ if (!stop) {
    - **다 쓰면 `finally`에서 `remove()`한다.** Tomcat은 스레드를 풀에서 돌려 쓴다. 값을 남겨 두면 그 스레드가 받는 **다음 요청**이 앞 요청의 값을 본다.
    - **다른 스레드로 넘어가면 안 보인다.** `@Async`, `CompletableFuture.supplyAsync` 같은 *Async 단계 안에서는 비어 있다(`thenApply` 같은 non-async 단계는 부른 스레드에서 돌 수도 있다, [JDK 21 `CompletableFuture` 문서](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/CompletableFuture.html)). `parallelStream()`은 부른 스레드도 일부 원소를 처리해서, 될 때도 있고 안 될 때도 있다.
 
-   Spring이 지금 요청을 넣어 두는 `RequestContextHolder`도 `ThreadLocal`이다. 실제로 돌려 보는 실험과, 세션 유틸 안에 `ThreadLocal`을 넣어 보는 연습은 [07. 웹 7 · 8절](07-web.md#7-requestcontextholder--인자-없이-요청을-꺼내는-법)에 있다.
+   Spring이 지금 요청을 넣어 두는 `RequestContextHolder`도 `ThreadLocal`이다. 실제로 돌려 보는 실험과, 세션 유틸 안에 `ThreadLocal`을 넣어 보는 연습은 [07. 웹 7절 RequestContextHolder](07-web.md#7-requestcontextholder--인자-없이-요청을-꺼내는-법) · [8절 세션 값 덮어쓰기](07-web.md#8-직접-해-보기--세션-값-덮어쓰기)에 있다.
 6. **공유해야 한다면 저장소에게 맡긴다.** 여러 서버가 공유하는 상태(재고, 잔액)는 애초에 JVM 메모리가 아니라 DB에 있다. 그러면 동시성 제어도 DB의 도구(트랜잭션, 락, 원자적 UPDATE)로 한다.
 
 ---
 
 ## 10. 같은 문제, 세 개의 무대 — JVM · DB · 서버 여러 대
 
-이 레포의 트랜잭션 노트는 이 표의 가운데 · 오른쪽 열을 실험한다.
+이 레포의 트랜잭션 노트는 아래 표의 가운데 · 오른쪽 열을 실험한다.
 
 | 개념           | JVM 안 (스레드끼리)             | DB (트랜잭션끼리)                                         | 서버 여러 대 (Redis 등)                                                                      |
 | -------------- | ------------------------------- | --------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
@@ -457,14 +490,17 @@ if (!stop) {
 
 ### 10-1. 동시에 넣으면 id 순서가 섞인다
 
-> 이 개념은 [쓰기 경로 노트 5절](../write-path/concept.md#5-여럿이-동시에-넣으면--uuidv7도-흩어진다)에서 쓴다.
+> 이 개념은 [쓰기 경로 노트 5절 여럿이 동시에 넣으면](../write-path/concept.md#5-여럿이-동시에-넣으면--uuidv7도-흩어진다)에서 쓴다.
 
 **예측해 보기.** 스레드 4개가 주문 12건을 저장한다. 요청마다 INSERT 순간 auto_increment처럼 번호를 받고, 남은 일을 0 ~ 19ms 한 뒤 커밋한다. 커밋된 순서대로 id를 늘어놓으면 1, 2, 3, …, 12일까?
+
+**실험 준비** — DB 없이 흉내 낸다. 아래 `CommitOrder.java`를 아무 폴더에 만든다(레포에 없다). auto_increment는 `AtomicLong` 카운터이고, `table`은 실제 DB 테이블이 아니라 커밋된 id를 차례로 적는 리스트다. 출력은 두 줄이다. "번호 받은 순서"는 비교용으로 찍는 고정 문자열이고, "커밋된 순서"가 실제 결과다.
 
 <details>
 <summary>코드 — <code>CommitOrder.java</code>로 저장하고 <code>java CommitOrder.java</code></summary>
 
 ```java
+// CommitOrder.java — 직접 만드는 실습 파일 (레포에 없음)
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicLong;
@@ -478,11 +514,11 @@ public class CommitOrder {
         ExecutorService pool = Executors.newFixedThreadPool(4);
         for (int i = 0; i < 12; i++) {
             pool.submit(() -> {
-                // ① INSERT 순간 번호를 받는다
+                // INSERT 순간 번호를 받는다
                 long id = autoIncrement.incrementAndGet();
-                // ② 트랜잭션의 나머지 일 (0~19ms)
+                // 트랜잭션의 나머지 일 (0~19ms)
                 sleep(ThreadLocalRandom.current().nextInt(0, 20));
-                table.add(id);  // ③ 커밋
+                table.add(id);  // 커밋
             });
         }
         pool.shutdown();
@@ -509,12 +545,14 @@ public class CommitOrder {
 커밋된 순서:   3 5 2 7 4 8 1 9 6 11 10 12
 ```
 
+(매번 같은 "번호 받은 순서" 줄은 빼고, 세 번의 "커밋된 순서" 줄만 모았다.)
+
 번호는 **받은** 순서이고, 커밋은 그 뒤에 따로 일어난다. DB에서도 같다.
 
 - **auto_increment**: MySQL은 INSERT하는 순간 번호를 나눠 주고, 커밋까지 기다리지 않는다. 롤백해도 번호를 돌려받지 않아 빈 번호도 생긴다([MySQL 8.0 "AUTO_INCREMENT Handling in InnoDB"](https://dev.mysql.com/doc/refman/8.0/en/innodb-auto-increment-handling.html)). 번호를 나눠 주는 방식은 `innodb_autoinc_lock_mode`로 정하는데, 번호와 커밋 순서가 어긋나는 건 이 설정과 상관없다(어느 방식이든 번호는 문장이 끝날 때 이미 정해진다). 8.0 기본값 2는 여기에 더해, 표 전체를 잠그지 않는 대신 동시에 돈 INSERT 문끼리 번호를 엇갈려 나눠 줄 수 있다. 쓰기 경로 노트에서 8스레드로 넣자 묶음끼리 끝 페이지에서 엇갈려 PK 페이지 채움이 92% → 83%로 떨어졌다.
 - **시각으로 만드는 id(UUIDv7 등)**: 순서는 **밀리초까지만** 있고, 같은 밀리초 안에서는 뒤가 무작위다(카운터로 순서를 지키는 구현도 있지만, 여러 스레드 · 서버가 만든 값끼리는 같은 밀리초 안에서 섞인다. [RFC 9562 5.7절](https://www.rfc-editor.org/rfc/rfc9562.html#section-5.7) · [6.2절](https://www.rfc-editor.org/rfc/rfc9562.html#section-6.2)). 쓰기 경로 실험은 밀리초마다 100행 넘게 넣어서, 8스레드에서 UUIDv7 PK의 채움이 64%까지 떨어졌다.
 
-실무 규칙: "id가 크면 나중에 커밋됐다"고 믿지 않는다. `WHERE id > 마지막으로 읽은 id`로 새 행을 퍼 가는 배치는, 첫 실행처럼 3을 읽고 기억한 뒤에 커밋된 1 · 2를 영영 놓친다. 처리 여부는 상태 컬럼으로 표시하거나([두 번 쓰기 노트 4-2](../dual-write/concept.md#4-2-릴레이를-만드는-두-가지-방법)), 커밋 순서대로 남는 binlog([MySQL 8.0 "The Binary Log"](https://dev.mysql.com/doc/refman/8.0/en/binary-log.html))를 읽는다(CDC).
+실무 규칙: "id가 크면 나중에 커밋됐다"고 믿지 않는다. `WHERE id > 마지막으로 읽은 id`로 새 행을 퍼 가는 배치는, 첫 실행처럼 3을 읽고 기억한 뒤에 커밋된 1 · 2를 영영 놓친다. 처리 여부는 상태 컬럼으로 표시하거나([두 번 쓰기 노트 4-2 릴레이를 만드는 두 가지 방법](../dual-write/concept.md#4-2-릴레이를-만드는-두-가지-방법)), 커밋 순서대로 남는 binlog([MySQL 8.0 "The Binary Log"](https://dev.mysql.com/doc/refman/8.0/en/binary-log.html))를 읽는다(CDC).
 
 </details>
 
