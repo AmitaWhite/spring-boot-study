@@ -67,8 +67,8 @@ advice에서 `log.error`를 찍고 예외를 다시 던졌다. 같은 예외가 
 먼저 말 몇 개를 정한다.
 
 - **상태 코드**: 응답의 결과 번호다. 4xx는 요청이 잘못됐다(400 잘못된 요청, 401 로그인 필요, 403 권한 없음, 404 없음, 409 충돌), 5xx는 서버가 잘못했다(500)는 뜻이다([기초 04 6-3](../basics/04-network.md#6-3-상태-코드)). 클라이언트는 4xx면 입력을 고치고, 5xx면 다시 시도하거나 장애로 본다. 지표와 알람도 대개 5xx를 센다.
-- **`Content-Type`**: 응답 본문이 어떤 형식인지 알리는 헤더다. `application/json`, `text/html` 같은 값이다.
-- **디스패처 서블릿**(`DispatcherServlet`): Spring MVC의 입구 서블릿이다. 모든 요청을 받아 컨트롤러로 보내고, 컨트롤러가 던진 예외도 여기서 처리할 곳을 찾는다.
+- **`Content-Type`**: 응답 본문이 어떤 형식인지 알리는 헤더다([RFC 9110 8.3절](https://www.rfc-editor.org/rfc/rfc9110#section-8.3)). `application/json`, `text/html` 같은 값이다.
+- **디스패처 서블릿**(`DispatcherServlet`): Spring MVC의 입구 서블릿이다([Spring Framework 6.2.19 레퍼런스 원본 "DispatcherServlet"](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/web/webmvc/mvc-servlet.adoc)). 모든 요청을 받아 컨트롤러로 보내고, 컨트롤러가 던진 예외도 여기서 처리할 곳을 찾는다.
 
 실험 앱의 컨트롤러다(`ErrApp`, 줄였다). advice도, 오류 설정도 없다.
 
@@ -159,11 +159,11 @@ GET /bad
                                              → JSON 또는 Whitelabel HTML
 ```
 
-1. 디스패처 서블릿은 예외를 받으면 **리졸버**(`HandlerExceptionResolver`)에게 차례로 묻는다. 순서는 advice 처리기(`ExceptionHandlerExceptionResolver`) → `@ResponseStatus` 처리기(`ResponseStatusExceptionResolver`) → Spring MVC 기본 처리기(`DefaultHandlerExceptionResolver`)다(소스 `WebMvcConfigurationSupport`).
-2. 기본 처리기는 Spring MVC가 아는 예외(깨진 JSON, 타입 불일치, 빠진 파라미터, 없는 경로 등)를 400 · 404로 정하고 응답에 "오류" 표시만 한다(`sendError`). 본문은 쓰지 않는다.
+1. 디스패처 서블릿은 예외를 받으면 **리졸버**(`HandlerExceptionResolver`)에게 차례로 묻는다([Spring Framework 6.2.19 레퍼런스 원본 "Exceptions"](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/web/webmvc/mvc-servlet/exceptionhandlers.adoc)). 순서는 advice 처리기(`ExceptionHandlerExceptionResolver`) → `@ResponseStatus` 처리기(`ResponseStatusExceptionResolver`) → Spring MVC 기본 처리기(`DefaultHandlerExceptionResolver`)다(소스 [`WebMvcConfigurationSupport`](https://github.com/spring-projects/spring-framework/blob/v6.2.19/spring-webmvc/src/main/java/org/springframework/web/servlet/config/annotation/WebMvcConfigurationSupport.java#L1068-L1091)).
+2. 기본 처리기는 Spring MVC가 아는 예외(깨진 JSON, 타입 불일치, 빠진 파라미터, 없는 경로 등)를 400 · 404로 정하고 응답에 "오류" 표시만 한다([`sendError`](https://github.com/spring-projects/spring-framework/blob/v6.2.19/spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/support/DefaultHandlerExceptionResolver.java#L555-L571)). 본문은 쓰지 않는다.
 3. 아무도 모르는 예외(`RuntimeException`, `IllegalArgumentException`, `BadSqlGrammarException`)는 서블릿 밖으로 나가 Tomcat이 받는다. Tomcat이 ERROR 로그를 찍고 500으로 정한다.
-4. 어느 쪽이든 Tomcat은 오류 상태를 보면 **요청을 `/error`로 한 번 더 보낸다.** 이것을 오류 디스패치(포워드)라 한다.
-5. `/error`는 Boot가 등록한 `BasicErrorController`가 받는다. `Accept`가 `text/html`이면 Whitelabel HTML, 아니면 JSON을 쓴다.
+4. 어느 쪽이든 Tomcat은 오류 상태를 보면 **요청을 `/error`로 한 번 더 보낸다.** 이것을 오류 디스패치(포워드)라 한다(같은 문서의 "Container Error Page").
+5. `/error`는 Boot가 등록한 `BasicErrorController`가 받는다. `Accept`가 `text/html`이면 Whitelabel HTML, 아니면 JSON을 쓴다([Spring Boot 3.5 문서 "Error Handling"](https://docs.spring.io/spring-boot/3.5/reference/web/servlet.html#web.servlet.spring-mvc.error-handling)).
 
 **Spring Security를 쓰면 이 `/error` 바퀴에도 보안 체인이 돈다.** `anyRequest().authenticated()`만 두고 오류 디스패치를 열지 않은 앱에, 누구나 들어올 수 있게 연 주소(`/pub/**` 등)로 요청했다(`-Pscenario=sec`의 (a) · (b), runbook ⑪).
 
@@ -177,7 +177,7 @@ GET /bad
 
 ### 2-2. `server.error.include-*`
 
-본문에 무엇을 넣을지는 `server.error.*` 설정이 정한다. Boot 소스(`ErrorProperties`)의 기본값과, 실행한 앱에서 읽은 값이 같았다.
+본문에 무엇을 넣을지는 `server.error.*` 설정이 정한다. Boot 소스([`ErrorProperties`](https://github.com/spring-projects/spring-boot/blob/v3.5.15/spring-boot-project/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/web/ErrorProperties.java#L41-L56))의 기본값과, 실행한 앱에서 읽은 값이 같았다.
 
 | 설정                                  | 기본값  | `always`면 본문에              |
 | ------------------------------------- | ------- | ------------------------------ |
@@ -196,21 +196,21 @@ GET /sql
         FROM member WHERE email = ?]","path":"/sql"}
 ```
 
-테이블 이름과 SQL이 그대로 나갔다. `/boom`에서는 내부 주소 `10.0.3.7:9000`이 나갔다. **`always`는 개발 중 편하지만, 운영에 켜면 예외 메시지가 곧 공개 정보가 된다.** 세 번째 값 `on_param`은 요청 주소에 `?message=true` · `?trace=true` 같은 파라미터가 있으면 넣는다. 값이 `false`만 아니면 참이다(소스 `AbstractErrorController.getBooleanParameter`). 아무나 붙일 수 있으니 운영에서는 `always`와 같다. 사용자에게 보여 줄 문장은 업무 예외로 따로 만든다(4-1).
+테이블 이름과 SQL이 그대로 나갔다. `/boom`에서는 내부 주소 `10.0.3.7:9000`이 나갔다. **`always`는 개발 중 편하지만, 운영에 켜면 예외 메시지가 곧 공개 정보가 된다.** 세 번째 값 `on_param`은 요청 주소에 `?message=true` · `?trace=true` 같은 파라미터가 있으면 넣는다. 값이 `false`만 아니면 참이다(소스 [`AbstractErrorController.getBooleanParameter`](https://github.com/spring-projects/spring-boot/blob/v3.5.15/spring-boot-project/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/web/servlet/error/AbstractErrorController.java#L115-L121)). 아무나 붙일 수 있으니 운영에서는 `always`와 같다. 사용자에게 보여 줄 문장은 업무 예외로 따로 만든다(4-1).
 
 ### 2-3. 상태 코드마다 로그는
 
 위 표의 로그 열이다.
 
 - **500은 ERROR 한 줄 + 스택**이다. 찍은 곳은 Tomcat이다(로거 이름 끝이 `[dispatcherServlet]`). 앱 코드는 아무것도 찍지 않았는데 원인이 남는다.
-- **400은 WARN 한 줄, 스택 없음**이다. 기본 처리기가 `Resolved [...]`로 찍는다. 처리기 생성자가 경고 로거를 켠다(소스 `DefaultHandlerExceptionResolver`).
-- **404는 아무것도 없다.** 같은 처리기가 없는 경로(`NoHandlerFoundException` · `NoResourceFoundException`)만은 DEBUG로 낮춰 찍는다(소스). 취약점 스캐너가 아무 주소나 두드려도 로그가 차지 않게 한 것으로 보인다(추론).
+- **400은 WARN 한 줄, 스택 없음**이다. 기본 처리기가 `Resolved [...]`로 찍는다. 처리기 생성자가 경고 로거를 켠다(소스 [`DefaultHandlerExceptionResolver`](https://github.com/spring-projects/spring-framework/blob/v6.2.19/spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/support/DefaultHandlerExceptionResolver.java#L173-L176)).
+- **404는 아무것도 없다.** 같은 처리기가 없는 경로(`NoHandlerFoundException` · `NoResourceFoundException`)만은 DEBUG로 낮춰 찍는다([소스](https://github.com/spring-projects/spring-framework/blob/v6.2.19/spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/support/DefaultHandlerExceptionResolver.java#L698-L707)). 다만 `NoHandlerFoundException`은 처리 메서드가 따로 `PageNotFound` 로거에 WARN을 남긴다([소스](https://github.com/spring-projects/spring-framework/blob/v6.2.19/spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/support/DefaultHandlerExceptionResolver.java#L456-L460)). 이 실험의 없는 주소는 `NoResourceFoundException`이라 그 WARN도 없었다. 취약점 스캐너가 아무 주소나 두드려도 로그가 차지 않게 한 것으로 보인다(추론).
 
-Spring 6.1부터 없는 주소는 `NoResourceFoundException`이 된다(이 노트는 6.2.19). 정적 리소스 처리기가 마지막에 받아 "그런 파일 없음"으로 던지기 때문이다. 4절에서 이 이름이 다시 나온다.
+Spring 6.1부터 없는 주소는 `NoResourceFoundException`이 된다([Spring Framework 6.1 릴리스 노트](https://github.com/spring-projects/spring-framework/wiki/Spring-Framework-6.1-Release-Notes), 이 노트는 6.2.19). 정적 리소스 처리기가 마지막에 받아 "그런 파일 없음"으로 던지기 때문이다. 4절에서 이 이름이 다시 나온다.
 
 ### 2-4. MockMvc로 같은 요청을 보내면
 
-컨트롤러 테스트에 흔히 쓰는 **MockMvc**는 서블릿 컨테이너 없이 디스패처 서블릿만 부른다. 같은 앱에 같은 요청을 실제 HTTP와 MockMvc로 보냈다.
+컨트롤러 테스트에 흔히 쓰는 **MockMvc**는 서블릿 컨테이너 없이 디스패처 서블릿만 부른다([Spring Framework 6.2.19 레퍼런스 원본 "MockMvc Overview"](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/testing/mockmvc/overview.adoc)). 같은 앱에 같은 요청을 실제 HTTP와 MockMvc로 보냈다.
 
 ```bash
 ./gradlew -q errLab -Pscenario=mock
@@ -242,14 +242,14 @@ MockMvc GET /nope
 </details>
 
 - MockMvc에서 **처리되지 않은 예외는 `perform()`이 `ServletException`으로 감싸 던진다**(원인이 내 예외). 500 응답이 아니다.
-- 4xx는 상태 코드만 맞고 **본문이 비어 있다.** `sendError`는 "오류"라고 표시만 하고, 본문은 `/error` 바퀴가 쓰는데 MockMvc에는 그 바퀴가 없다.
+- 4xx는 상태 코드만 맞고 **본문이 비어 있다.** `sendError`는 "오류"라고 표시만 하고, 본문은 `/error` 바퀴가 쓰는데 MockMvc에는 그 바퀴(오류 디스패치)가 없다(["MockMvc vs End-to-End Tests"](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/testing/mockmvc/vs-end-to-end-integration-tests.adoc)).
 - 그래서 "오류 응답 본문"을 MockMvc로 확인할 수 있는 것은 **advice가 직접 쓴 응답뿐**이다. `/error`가 만드는 본문은 이 노트의 실험처럼 실제 포트에 띄우고 HTTP로 불러야 보인다.
 
 ---
 
 ## 3. `@Valid` 실패 — 본문 · 경로 변수 · `@Validated`
 
-**Bean Validation**은 필드에 `@NotBlank` · `@Email` · `@Min` 같은 제약을 붙이고 검사하는 자바 표준이다(`jakarta.validation`). 구현체는 Hibernate Validator다. Spring Boot에서는 `spring-boot-starter-validation`을 넣어야 동작한다. 이 노트를 위해 이 의존성을 실험 소스 세트에만 받았다.
+**Bean Validation**은 필드에 `@NotBlank` · `@Email` · `@Min` 같은 제약을 붙이고 검사하는 자바 표준이다([Jakarta Bean Validation 3.0](https://jakarta.ee/specifications/bean-validation/3.0/), `jakarta.validation`). 구현체는 Hibernate Validator다. Spring Boot에서는 `spring-boot-starter-validation`을 넣어야 동작한다([Spring Boot 3.5 문서 "Validation"](https://docs.spring.io/spring-boot/3.5/reference/io/validation.html)). 이 노트를 위해 이 의존성을 실험 소스 세트에만 받았다.
 
 ```java
 public record MemberForm(@NotBlank String name,
@@ -342,15 +342,15 @@ rejected value [not-an-email]; codes [Email.memberForm.email,Email.email,…
 
 ### 3-2. 경로 변수 검사 — Spring 6.1의 메서드 검증
 
-`@PathVariable @Min(1)`은 Spring 6.1부터 Spring MVC가 인자를 만든 뒤, 컨트롤러를 부르기 전에 검사한다(**메서드 검증**). 실패하면 `HandlerMethodValidationException`, 400이다.
+`@PathVariable @Min(1)`은 Spring 6.1부터 Spring MVC가 인자를 만든 뒤, 컨트롤러를 부르기 전에 검사한다(**메서드 검증**, [Spring Framework 6.2.19 레퍼런스 원본 "Validation"](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/web/webmvc/mvc-controller/ann-validation.adoc)). 실패하면 `HandlerMethodValidationException`, 400이다.
 
-이 400은 **로그가 한 줄도 없었다.** 이 예외는 `ResponseStatusException`의 자식이다. 그래서 기본 처리기보다 앞선 `@ResponseStatus` 처리기가 받는다. 이 처리기는 경고 로거를 켜지 않는다(둘 다 소스). 같은 "검증 실패 400"인데 본문 검증은 WARN이 남고 경로 변수 검증은 아무것도 안 남는다.
+이 400은 **로그가 한 줄도 없었다.** 이 예외는 `ResponseStatusException`의 자식이다. 그래서 기본 처리기보다 앞선 `@ResponseStatus` 처리기가 받는다. 이 처리기는 경고 로거를 켜지 않는다(소스 [`HandlerMethodValidationException`](https://github.com/spring-projects/spring-framework/blob/v6.2.19/spring-web/src/main/java/org/springframework/web/method/annotation/HandlerMethodValidationException.java#L56) · [`ResponseStatusExceptionResolver`](https://github.com/spring-projects/spring-framework/blob/v6.2.19/spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/annotation/ResponseStatusExceptionResolver.java)). 같은 "검증 실패 400"인데 본문 검증은 WARN이 남고 경로 변수 검증은 아무것도 안 남는다.
 
 ### 3-3. `@Validated`를 붙이면
 
-클래스에 `@Validated`가 있으면 Spring은 그 빈을 **AOP [프록시](../basics/glossary.md#spring)**로 감싸 메서드를 부를 때 검사한다(`MethodValidationPostProcessor`). 프록시가 던지는 것은 Bean Validation 표준 예외 `ConstraintViolationException`이다. Spring MVC의 리졸버 셋 중 아무도 이 예외를 모른다. 그래서 2절의 `RuntimeException`과 똑같이 500 + ERROR가 됐다.
+클래스에 `@Validated`가 있으면 Spring은 그 빈을 **AOP [프록시](../basics/glossary.md#spring)**로 감싸 메서드를 부를 때 검사한다(`MethodValidationPostProcessor`, [Spring Framework 6.2.19 레퍼런스 원본 "Spring-driven Method Validation"](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/core/validation/beanvalidation.adoc)). 프록시가 던지는 것은 Bean Validation 표준 예외 `ConstraintViolationException`이다. Spring MVC의 리졸버 셋 중 아무도 이 예외를 모른다. 그래서 2절의 `RuntimeException`과 똑같이 500 + ERROR가 됐다.
 
-6.1의 내장 메서드 검증은 클래스에 `@Validated`가 있으면 **꺼진다.** 같은 인자를 두 번 검사하지 않으려고 프록시에 맡긴다(소스 `HandlerMethod`의 주석). 6.1 이전에는 경로 변수 검증이 프록시로만 됐기 때문에, 오래된 컨트롤러에는 클래스 `@Validated`가 흔하다(Spring 문서 기준).
+6.1의 내장 메서드 검증은 클래스에 `@Validated`가 있으면 **꺼진다.** 같은 인자를 두 번 검사하지 않으려고 프록시에 맡긴다(소스 [`HandlerMethod`의 주석](https://github.com/spring-projects/spring-framework/blob/v6.2.19/spring-web/src/main/java/org/springframework/web/method/HandlerMethod.java#L270-L281)). 6.1 이전에는 경로 변수 검증이 프록시로만 됐기 때문에, 오래된 컨트롤러에는 클래스 `@Validated`가 흔하다([Spring Framework 6.1 릴리스 노트](https://github.com/spring-projects/spring-framework/wiki/Spring-Framework-6.1-Release-Notes) 기준).
 
 `@RequestBody @Valid`는 `@Validated`가 있어도 400이었다. 본문 검사는 프록시가 아니라 인자를 만드는 단계(argument resolver)에서 먼저 일어나기 때문이다(같은 `HandlerMethod` 주석). 고치는 길은 둘이다. 컨트롤러 클래스의 `@Validated`를 지운다(6.1 이상, 먼저 할 일). 지울 수 없으면 advice에서 `ConstraintViolationException`을 400으로 바꾼다(4-1). 다만 이 예외는 서비스 계층의 `@Validated` 빈이나 JPA 엔티티 검증에서도 나므로, 서버 쪽 실패까지 400으로 숨기지 않는지 본다(재지 않았다).
 
@@ -358,7 +358,7 @@ rejected value [not-an-email]; codes [Email.memberForm.email,Email.email,…
 
 ## 4. `@RestControllerAdvice`로 한 형식 만들기
 
-`@RestControllerAdvice`는 모든 컨트롤러에 공통으로 붙는 예외 처리기 모음이다(`@ControllerAdvice` + `@ResponseBody`, [Spring 기초 6절](../spring-fundamentals/concept.md#조합-공식)). 안의 `@ExceptionHandler(타입)` 메서드가 그 타입의 예외를 받아 응답을 만든다. 2절의 리졸버 순서에서 맨 앞이다.
+`@RestControllerAdvice`는 모든 컨트롤러에 공통으로 붙는 예외 처리기 모음이다(`@ControllerAdvice` + `@ResponseBody`, [Spring Framework 6.2.19 레퍼런스 원본 "Controller Advice"](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/web/webmvc/mvc-controller/ann-advice.adoc) · [Spring 기초 6절](../spring-fundamentals/concept.md#조합-공식)). 안의 `@ExceptionHandler(타입)` 메서드가 그 타입의 예외를 받아 응답을 만든다. 2절의 리졸버 순서에서 맨 앞이다.
 
 흔한 첫 시도다(`Advices.NaiveAdvice`, 프로필 `naive`).
 
@@ -420,7 +420,7 @@ GET /nope
 
 ### 4-1. `ResponseEntityExceptionHandler`를 상속하고, 업무 / 시스템 예외를 나눈다
 
-Spring은 MVC 예외를 원래 상태 코드로 바꿔 주는 advice 부모 클래스 `ResponseEntityExceptionHandler`를 준다. 상속하면 깨진 JSON · 타입 불일치 · 없는 주소 같은 예외를 부모가 먼저 처리한다. 본문은 **ProblemDetail**(HTTP 오류 본문의 표준 모양, 4-2)이다. 나머지는 둘로 나눈다(`Advices.ApiErrors`, 프로필 `handler`, 줄였다).
+Spring은 MVC 예외를 원래 상태 코드로 바꿔 주는 advice 부모 클래스 `ResponseEntityExceptionHandler`를 준다([Spring Framework 6.2.19 레퍼런스 원본 "Error Responses"](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/web/webmvc/mvc-ann-rest-exceptions.adoc)). 상속하면 깨진 JSON · 타입 불일치 · 없는 주소 같은 예외를 부모가 먼저 처리한다. 본문은 **ProblemDetail**(HTTP 오류 본문의 표준 모양, 4-2)이다. 나머지는 둘로 나눈다(`Advices.ApiErrors`, 프로필 `handler`, 줄였다).
 
 ```java
 @RestControllerAdvice
@@ -496,10 +496,10 @@ class ApiErrors extends ResponseEntityExceptionHandler {
 - **검증 메시지의 언어는 요청의 `Accept-Language`가 정했다.** 헤더 없이 보내면 영어, `ko-KR`이면 Hibernate Validator의 한국어 문장이었다. 브라우저와 Postman · 테스트가 다른 문장을 받는다. 화면 문구를 서버 메시지에 맡길지, `code`로 프런트가 정할지 먼저 정한다.
 - **아직 한 형식이 아니다.** `/members/0`(3-2의 `HandlerMethodValidationException`)은 부모의 기본 처리로 나가서 `code`도 필드 목록도 없다(아래 직접 해 보기).
 - **`@ResponseStatus`를 단 예외는 `unknown`이 그 상태를 읽어서 404가 됐다.** 이 두 줄이 없으면 `Exception` 처리기가 먼저 잡아 500이 된다. 2-1의 두 번째 리졸버까지 가지 못하기 때문이다(검토에서 잰 결과). `ResponseStatusException`은 부모가 처리해서 원래 404다.
-- **부모가 5xx로 처리하는 예외도 있다.** 경로 변수 이름 오타(`/mpv/1`)는 `MissingPathVariableException` 500이다. 부모는 커밋된 응답의 경고 말고는 아무것도 찍지 않는다(소스 `handleExceptionInternal`). 그래서 `handleExceptionInternal`을 오버라이드해 5xx만 찍었다. 5-2의 20행 실패도 이 한 곳에서 잡힌다.
-- **4xx의 WARN이 사라졌다.** 부모가 처리하면 2-3의 기본 처리기 로그도 없다. 잘못된 요청이 얼마나 오는지는 로그 대신 지표(상태 코드별 요청 수)로 본다.
+- **부모가 5xx로 처리하는 예외도 있다.** 경로 변수 이름 오타(`/mpv/1`)는 `MissingPathVariableException` 500이다. 부모는 이 예외를 찍지 않는다. 부모가 WARN으로 찍는 것은 커밋된 응답의 경고와 405(`HttpRequestMethodNotSupportedException`)뿐이다(소스 [`handleExceptionInternal`](https://github.com/spring-projects/spring-framework/blob/v6.2.19/spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/ResponseEntityExceptionHandler.java#L641-L663) · [`handleHttpRequestMethodNotSupported`](https://github.com/spring-projects/spring-framework/blob/v6.2.19/spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/ResponseEntityExceptionHandler.java#L225-L231)). 그래서 `handleExceptionInternal`을 오버라이드해 5xx만 찍었다. 5-2의 20행 실패도 이 한 곳에서 잡힌다.
+- **4xx의 WARN이 사라졌다(405 빼고).** 부모가 처리하면 2-3의 기본 처리기 로그도 없다. 잘못된 요청이 얼마나 오는지는 로그 대신 지표(상태 코드별 요청 수)로 본다.
 
-**Spring Security와 함께면.** `@PreAuthorize`(메서드 보안)는 컨트롤러 프록시에서 거부 예외(`AuthorizationDeniedException`, `AccessDeniedException`의 자식)를 던진다. 디스패처 서블릿 **안**에서 나므로 advice가 먼저 본다. 부모 클래스의 처리 목록에는 이 예외가 없다.
+**Spring Security와 함께면.** `@PreAuthorize`(메서드 보안)는 컨트롤러 프록시에서 거부 예외([`AuthorizationDeniedException`](https://docs.spring.io/spring-security/reference/6.5/api/java/org/springframework/security/authorization/AuthorizationDeniedException.html), `AccessDeniedException`의 자식)를 던진다. 디스패처 서블릿 **안**에서 나므로 advice가 먼저 본다. 부모 클래스의 [처리 목록](https://github.com/spring-projects/spring-framework/blob/v6.2.19/spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/ResponseEntityExceptionHandler.java#L118-L139)에는 이 예외가 없다.
 
 ```bash
 ./gradlew -q errLab -Pscenario=sec
@@ -512,7 +512,7 @@ class ApiErrors extends ResponseEntityExceptionHandler {
 | (c) Security 예외 처리기를 끔 | **500** ProblemDetail, `errorId` | ERROR 1줄 + 스택 |
 | (d) 위 코드 그대로(다시 던짐) | 403 `/error` JSON                | 없음             |
 
-`security` 처리기가 없으면 권한 거부가 전부 500 + ERROR가 되어 장애 알람이 찬다. 다시 던지면 Security의 `ExceptionTranslationFilter`가 403(로그인 안 했으면 401)을 쓴다. 본문은 `/error` 모양이다.
+`security` 처리기가 없으면 권한 거부가 전부 500 + ERROR가 되어 장애 알람이 찬다. 다시 던지면 Security의 `ExceptionTranslationFilter`가 403(로그인 안 했으면 401)을 쓴다([Spring Security 6.5 "Handling Security Exceptions"](https://docs.spring.io/spring-security/reference/6.5/servlet/architecture.html#servlet-exceptiontranslationfilter)). 본문은 `/error` 모양이다.
 
 > **직접 해 보기.** `ApiErrors`에 `handleHandlerMethodValidationException`을 오버라이드해서 `/members/0`도 `"code":"INVALID","errors":[{"field":"id","message":"must be greater than or equal to 1"}]`로 나가게 한다. 힌트: `e.getParameterValidationResults()`의 각 결과에서 `getMethodParameter().getParameterName()`과 `getResolvableErrors()`의 `getDefaultMessage()`를 꺼내 `FieldErr`를 만든다. 확인 기준: `-Pscenario=handler`의 `/members/0` 줄의 `errors`가 바로 위 `/v/members/0` 줄과 같은 모양이면 끝이다. 이 답으로 실제로 그 본문이 나오는 것을 확인했다(runbook ④ 끝). 끝나면 `git restore`로 되돌린다.
 >
@@ -520,9 +520,9 @@ class ApiErrors extends ResponseEntityExceptionHandler {
 
 ### 4-2. ProblemDetail과 `spring.mvc.problemdetails.enabled`
 
-**ProblemDetail**은 HTTP API 오류 본문의 표준 모양(RFC 9457, 이전 RFC 7807)이다. `type` · `title` · `status` · `detail` · `instance` 다섯 칸에 필요한 칸(`code`, `errors`)을 더한다. `Content-Type`은 보통 `application/problem+json`이다. 다만 5-2의 20행 실패처럼 응답을 쓰다 실패하면 본문은 ProblemDetail인데 헤더는 `application/json`으로 남았다. **`Content-Type`으로 오류를 가르는 클라이언트는 그 500을 놓친다.**
+**ProblemDetail**은 HTTP API 오류 본문의 표준 모양([RFC 9457](https://www.rfc-editor.org/rfc/rfc9457), 이전 RFC 7807)이다. `type` · `title` · `status` · `detail` · `instance` 다섯 칸([3.1절](https://www.rfc-editor.org/rfc/rfc9457#section-3.1))에 필요한 칸(`code`, `errors`)을 더한다. `Content-Type`은 보통 `application/problem+json`이다([3절](https://www.rfc-editor.org/rfc/rfc9457#section-3)). 다만 5-2의 20행 실패처럼 응답을 쓰다 실패하면 본문은 ProblemDetail인데 헤더는 `application/json`으로 남았다. **`Content-Type`으로 오류를 가르는 클라이언트는 그 500을 놓친다.**
 
-advice를 직접 만들지 않고 설정 한 줄로 켤 수도 있다. 기본값은 `false`다(실행한 앱에서 읽었다). `true`면 Boot가 `ResponseEntityExceptionHandler`를 상속한 advice 하나를 **순서 0**(`@Order(0)`)으로 대신 등록한다. 내 `ResponseEntityExceptionHandler`가 이미 있으면 등록하지 않는다(소스 `WebMvcAutoConfiguration`).
+advice를 직접 만들지 않고 설정 한 줄로 켤 수도 있다. 기본값은 `false`다(실행한 앱에서 읽었다, [Boot 3.5 속성 목록](https://docs.spring.io/spring-boot/3.5/appendix/application-properties/index.html#application-properties.web.spring.mvc.problemdetails.enabled)). `true`면 Boot가 `ResponseEntityExceptionHandler`를 상속한 advice 하나를 **순서 0**(`@Order(0)`)으로 대신 등록한다. 내 `ResponseEntityExceptionHandler`가 이미 있으면 등록하지 않는다(소스 [`WebMvcAutoConfiguration`](https://github.com/spring-projects/spring-boot/blob/v3.5.15/spring-boot-project/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/web/servlet/WebMvcAutoConfiguration.java#L673-L684)).
 
 ```bash
 ./gradlew -q errLab -Pscenario=problem
@@ -553,8 +553,8 @@ MVC 예외는 problem+json이 됐다. 그런데 `ConstraintViolationException`�
 `IllegalArgumentException`은 `RuntimeException`의 자식이다. 둘 다 받을 수 있는 처리기가 있으면 누가 받을까(`-Pscenario=order`, 표는 [runbook ⑥](runbook.md#-처리기-순서--order)).
 
 - **advice 하나 안에서는 가장 가까운 타입**이 이겼다(400 `iae`).
-- **advice가 둘이면 advice 순서가 먼저였다.** `RuntimeException` 쪽이 순서 1이면, 순서 2의 더 구체적인 처리기는 보지 않고 500 `runtime`이 나갔다.
-- **순서를 안 정하면 클래스 이름이 정했다.** `IaeAdvice`를 `ZzIaeAdvice`로 바꾸기만 해도 400이 500이 됐다. 순서값이 같으면 Spring은 빈 등록 순서를 지키고, 컴포넌트 스캔은 클래스 파일 경로를 사전순으로 돈다(소스 `ControllerAdviceBean` · `PathMatchingResourcePatternResolver`).
+- **advice가 둘이면 advice 순서가 먼저였다**([Spring Framework 6.2.19 레퍼런스 원본 "Exceptions"](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/web/webmvc/mvc-controller/ann-exceptionhandler.adoc)의 여러 advice 규칙과 같다). `RuntimeException` 쪽이 순서 1이면, 순서 2의 더 구체적인 처리기는 보지 않고 500 `runtime`이 나갔다.
+- **순서를 안 정하면 클래스 이름이 정했다.** `IaeAdvice`를 `ZzIaeAdvice`로 바꾸기만 해도 400이 500이 됐다. 순서값이 같으면 Spring은 빈 등록 순서를 지키고, 컴포넌트 스캔은 클래스 파일 경로를 사전순으로 돈다(소스 [`ControllerAdviceBean`](https://github.com/spring-projects/spring-framework/blob/v6.2.19/spring-web/src/main/java/org/springframework/web/method/ControllerAdviceBean.java#L255) · [`PathMatchingResourcePatternResolver`](https://github.com/spring-projects/spring-framework/blob/v6.2.19/spring-core/src/main/java/org/springframework/core/io/support/PathMatchingResourcePatternResolver.java#L1095)).
 
 규칙: **advice는 하나로 모은다.** 라이브러리 advice(4-2의 Boot advice 같은)와 섞여 둘 이상이어야 하면 `@Order`를 단다.
 
@@ -562,7 +562,7 @@ MVC 예외는 problem+json이 됐다. 그런데 `ConstraintViolationException`�
 
 ## 5. 디스패처 서블릿 밖 · 응답을 쓴 뒤 · 다른 스레드
 
-advice는 디스패처 서블릿 **안에서**, 응답 본문을 쓰기 **전에** 난 예외를 받도록 만들어졌다. 4-1의 `ApiErrors`를 켠 채로 그 밖의 경우를 돌린다.
+advice는 디스패처 서블릿 **안에서**, 응답 본문을 쓰기 **전에** 난 예외를 받도록 만들어졌다([`@ExceptionHandler`는 디스패처 서블릿 수준의 리졸버 위에 있다](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/web/webmvc/mvc-controller/ann-exceptionhandler.adoc)). 4-1의 `ApiErrors`를 켠 채로 그 밖의 경우를 돌린다.
 
 - `/filtered/x` — 디스패처 서블릿 앞의 필터가 던진다(토큰 해석 같은 일).
 - `/rows?n=…&failAt=…` — n행 목록을 JSON으로 돌려준다. `failAt`번째 행의 getter가 던진다. 컨트롤러는 끝났고, **응답을 쓰는 도중**의 실패다.
@@ -624,14 +624,14 @@ Spring Security의 401 · 403도 필터에서 정해진다. 그쪽은 Security�
 
 ### 5-2. 응답 커밋 전과 뒤
 
-상태 코드와 헤더는 본문보다 먼저 나간다. 한번 클라이언트로 보낸 뒤에는 되돌릴 수 없다. 이 시점을 **응답 커밋**이라 한다(6절의 트랜잭션 커밋과 다른 말이다). Tomcat은 본문을 응답 버퍼(기본 8KB, 소스 `OutputBuffer`)에 모으다가, 버퍼가 차거나 `flush`하면 응답을 커밋한다. 본문은 조각(chunk)으로 나눠 보내고(`Transfer-Encoding: chunked`), 마지막에 빈 조각으로 끝을 알린다.
+상태 코드와 헤더는 본문보다 먼저 나간다. 한번 클라이언트로 보낸 뒤에는 되돌릴 수 없다. 이 시점을 **응답 커밋**이라 한다(6절의 트랜잭션 커밋과 다른 말이다). Tomcat은 본문을 응답 버퍼(기본 8KB, 소스 [`OutputBuffer`](https://github.com/apache/tomcat/blob/10.1.55/java/org/apache/catalina/connector/OutputBuffer.java#L51))에 모으다가, 버퍼가 차거나 `flush`하면 응답을 커밋한다. 본문은 조각(chunk)으로 나눠 보내고(`Transfer-Encoding: chunked`), 마지막에 빈 조각으로 끝을 알린다([RFC 9112 7.1절](https://www.rfc-editor.org/rfc/rfc9112#section-7.1)).
 
-- **20행 중 10번째**(약 230바이트를 쓴 뒤)의 실패는 버퍼 안이었다. 응답 커밋 전이라 부모 처리기가 500 ProblemDetail로 바꿨고, 4-1의 `handleExceptionInternal`이 ERROR 한 줄을 남겼다. 그런데 **`Content-Type`은 `application/json`**이었다. 변환기가 쓰기 시작하며 붙인 헤더가 남았다. 디스패처 서블릿이 `setHeader(…, null)`로 지우려 하지만 Tomcat 10.1은 `null` 값을 무시한다(소스 `DispatcherServlet.processHandlerException` · Tomcat `Response.setHeader`).
+- **20행 중 10번째**(약 230바이트를 쓴 뒤)의 실패는 버퍼 안이었다. 응답 커밋 전이라 부모 처리기가 500 ProblemDetail로 바꿨고, 4-1의 `handleExceptionInternal`이 ERROR 한 줄을 남겼다. 그런데 **`Content-Type`은 `application/json`**이었다. 변환기가 쓰기 시작하며 붙인 헤더가 남았다. 디스패처 서블릿이 `setHeader(…, null)`로 지우려 하지만 Tomcat 10.1은 `null` 값을 무시한다(소스 [`DispatcherServlet.processHandlerException`](https://github.com/spring-projects/spring-framework/blob/v6.2.19/spring-webmvc/src/main/java/org/springframework/web/servlet/DispatcherServlet.java#L1343-L1350) · Tomcat [`Response.setHeader`](https://github.com/apache/tomcat/blob/10.1.55/java/org/apache/catalina/connector/Response.java#L1254-L1258)).
 - **문턱은 약 8KB였다.** 같은 5,000행에서 290번째 실패는 500, 291번째 실패는 200이었다. 실패 전까지 쓴 JSON이 Tomcat 버퍼를 넘느냐로 갈렸다(사실 검토에서 바이트를 셌다).
 - **5,000행 중 4,000번째**는 이미 약 12만 바이트를 쓴 뒤였다. 상태 200은 나갔다. 부모 처리기는 "이미 커밋됐다"는 WARN만 찍고 손을 뗐다. **클라이언트는 200과 파싱되는 JSON 배열 4,000개를 받았다.** 마지막 행은 `name`이 없고, 4,001 ~ 5,000번째 행은 없다.
-  - 괄호를 닫은 것은 Spring의 JSON 변환기다. 실패해도 생성기(`JsonGenerator`, JSON을 한 토큰씩 쓰는 객체)를 try-with-resources로 닫고, 그때 Jackson의 `AUTO_CLOSE_JSON_CONTENT`(기본 켜짐)가 열린 `}` · `]`를 썼다(소스 `AbstractJackson2HttpMessageConverter` · `JsonGenerator`). 이 기능을 끄고 돌리면 121,766바이트에서 끊겨 `JsonEOFException`으로 파싱되지 않았다(runbook ⑦-2).
+  - 괄호를 닫은 것은 Spring의 JSON 변환기다. 실패해도 생성기(`JsonGenerator`, JSON을 한 토큰씩 쓰는 객체)를 try-with-resources로 닫고, 그때 Jackson의 `AUTO_CLOSE_JSON_CONTENT`(기본 켜짐)가 열린 `}` · `]`를 썼다(소스 [`AbstractJackson2HttpMessageConverter`](https://github.com/spring-projects/spring-framework/blob/v6.2.19/spring-web/src/main/java/org/springframework/http/converter/json/AbstractJackson2HttpMessageConverter.java#L454) · [`JsonGenerator`](https://github.com/FasterXML/jackson-core/blob/jackson-core-2.21.4/src/main/java/com/fasterxml/jackson/core/JsonGenerator.java#L85-L95)). 이 기능을 끄고 돌리면 121,766바이트에서 끊겨 `JsonEOFException`으로 파싱되지 않았다(runbook ⑦-2).
   - 커밋 뒤의 예외는 "처리됨"으로 끝나 Tomcat까지 가지 않았다. 그래서 연결도 정상 종료였다. advice를 빼도, `problemdetails` 설정만 켜도 똑같이 200 · 배열 4,000개였다(사실 검토에서 잰 결과).
-- **`/flushed`**는 클라이언트가 10바이트를 받은 뒤 `IOException: closed`를 받았다. `unknown`이 응답 커밋을 보고 다시 던지자 Tomcat이 ERROR를 찍고, 커밋된 응답에 `/error`를 덧붙이려다(`text/plain`이라 실패) 연결을 바로 끊었다. "뭔가 잘못됐다"는 신호로 일부러 끊는다(소스 `StandardHostValve`의 `CLOSE_NOW`).
+- **`/flushed`**는 클라이언트가 10바이트를 받은 뒤 `IOException: closed`를 받았다. `unknown`이 응답 커밋을 보고 다시 던지자 Tomcat이 ERROR를 찍고, 커밋된 응답에 `/error`를 덧붙이려다(`text/plain`이라 실패) 연결을 바로 끊었다. "뭔가 잘못됐다"는 신호로 일부러 끊는다(소스 [`StandardHostValve`의 `CLOSE_NOW`](https://github.com/apache/tomcat/blob/10.1.55/java/org/apache/catalina/core/StandardHostValve.java#L352-L368)).
 
 5,000행 경우가 가장 위험하다. **상태도 200, JSON도 정상이라 클라이언트가 실패를 알 방법이 없다.** 큰 목록은 직렬화 전에 실패할 일을 끝낸다. getter에서 계산 · 지연 로딩을 하지 않고, 응답용 DTO를 컨트롤러 안에서 다 채운 뒤 돌려준다. 그리고 목록 크기를 페이지로 자른다.
 
@@ -645,7 +645,7 @@ Spring Security의 401 · 403도 필터에서 정해진다. 그쪽은 Security�
 ./gradlew -q errLab -Pscenario=async
 ```
 
-`void`는 Spring 기본 처리기 `SimpleAsyncUncaughtExceptionHandler`가 ERROR 1줄 + 스택으로 찍었다. `CompletableFuture` 쪽은 0.5초를 기다려도 **아무것도 안 남았다**(runbook ⑧). 예외는 future 안에 담겼고, 아무도 그 future를 보지 않았다. 반환값을 버리는 비동기 호출은 실패도 버린다. 비동기 작업은 그 작업 안에서 실패를 처리(찍기 · 재시도 · 상태 저장)한다.
+`void`는 Spring 기본 처리기 [`SimpleAsyncUncaughtExceptionHandler`](https://github.com/spring-projects/spring-framework/blob/v6.2.19/spring-aop/src/main/java/org/springframework/aop/interceptor/SimpleAsyncUncaughtExceptionHandler.java#L36-L40)가 ERROR 1줄 + 스택으로 찍었다. `CompletableFuture` 쪽은 0.5초를 기다려도 **아무것도 안 남았다**(runbook ⑧). 예외는 future 안에 담겼고([Spring Framework 6.2.19 레퍼런스 원본 "Exception Management with `@Async`"](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/integration/scheduling.adoc)), 아무도 그 future를 보지 않았다. 반환값을 버리는 비동기 호출은 실패도 버린다. 비동기 작업은 그 작업 안에서 실패를 처리(찍기 · 재시도 · 상태 저장)한다.
 
 ---
 
@@ -734,7 +734,7 @@ runbook ⑩. 로그 줄만 모았다. 모든 줄에 스택 트레이스가 붙�
 
 </details>
 
-- advice가 다시 던지면 예외는 리졸버를 빠져나가 Tomcat까지 간다. Tomcat이 한 번 더 찍는다(2-3). 처리기가 **같은 예외**를 다시 던질 때는 `Failure in @ExceptionHandler` 경고가 없었다(소스 `ExceptionHandlerExceptionResolver`). 4-1의 `security` 처리기가 경고 없이 다시 던질 수 있는 것도 이 때문이다.
+- advice가 다시 던지면 예외는 리졸버를 빠져나가 Tomcat까지 간다([레퍼런스 원본 "Exceptions"](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/web/webmvc/mvc-controller/ann-exceptionhandler.adoc)의 다시 던지기). Tomcat이 한 번 더 찍는다(2-3). 처리기가 **같은 예외**를 다시 던질 때는 `Failure in @ExceptionHandler` 경고가 없었다(소스 [`ExceptionHandlerExceptionResolver`](https://github.com/spring-projects/spring-framework/blob/v6.2.19/spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/ExceptionHandlerExceptionResolver.java#L477-L481)). 4-1의 `security` 처리기가 경고 없이 다시 던질 수 있는 것도 이 때문이다.
 - 서비스가 찍고 던지면, advice를 어떻게 짜도 한 줄이 더 붙는다.
 - 같은 스택이 두세 번 찍히면 로그 양이 늘고([관측 비용 노트 5절](../observability/concept.md#5-예외-로그--스택-트레이스-한-번)) 알람이 같은 장애를 두세 건으로 센다.
 
@@ -793,17 +793,17 @@ PR에서 이런 코드를 보면 물어볼 것.
 
 **지금은 건너뛰어도 되는 것**
 
-| 지금은 건너뛰어도 되는 것                                       | 언제 볼까                                                                                                                     |
-| --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `ErrorController` · `ErrorAttributes`를 직접 바꾸기             | 필터 · Security에서 난 오류까지 `/error` 본문을 내 형식으로 맞춰야 할 때(5-1). 재지 않았다                                    |
-| 검증 메시지 국제화(`MessageSource`, 메시지 키)                  | 4-1의 `Accept-Language` 문장 대신 내 문장을 쓰고 싶을 때                                                                      |
-| `spring-boot-starter-validation` 없이 `@Valid`                  | 검증이 조용히 안 될 때. 검증기 구현체가 없으면 검사하지 않는다(Boot 문서 기준, 재지 않았다)                                   |
-| `spring.mvc.log-resolved-exception=true`                        | 4-1 뒤 사라진 4xx 로그를 다시 보고 싶을 때. advice가 처리한 예외마다 WARN 1줄, 5xx는 ERROR + WARN 2줄이 됐다(runbook ④-2)     |
-| `spring.jackson.generator.auto-close-json-content=false`        | 5-2의 잘린 JSON을 클라이언트 파서가 알아채게 하고 싶을 때. HTTP는 여전히 200이다(runbook ⑦-2)                                 |
-| 클라이언트가 끊었을 때의 예외(`AsyncRequestNotUsableException`) | `Exception`을 잡아 찍는 advice에서 끊김마다 ERROR가 쌓일 때. 4-1처럼 상속하면 부모가 조용히 넘긴다(실무 검토에서 잰 결과)     |
-| DB 제약 위반(`DataIntegrityViolationException`)                 | "이미 가입된 이메일" 같은 동시 요청을 409로 바꿀지 정할 때. 4-1에서는 500이다(재지 않았다)                                    |
-| 요청 전체 로그를 하나로 묶기(MDC · traceId)                     | `errorId`가 advice 한 줄에만 붙어 서비스 로그와 묶이지 않을 때 → [관측 비용 노트](../observability/concept.md)                |
-| 내 예외 계층 설계(업무 예외의 `code` 체계)                      | 프로젝트의 오류 코드 표를 정할 때 → [기초 08 지금은 건너뛰어도 되는 것](../basics/08-exceptions.md#지금은-건너뛰어도-되는-것) |
+| 지금은 건너뛰어도 되는 것                                       | 언제 볼까                                                                                                                                                          |
+| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `ErrorController` · `ErrorAttributes`를 직접 바꾸기             | 필터 · Security에서 난 오류까지 `/error` 본문을 내 형식으로 맞춰야 할 때(5-1). 재지 않았다                                                                         |
+| 검증 메시지 국제화(`MessageSource`, 메시지 키)                  | 4-1의 `Accept-Language` 문장 대신 내 문장을 쓰고 싶을 때                                                                                                           |
+| `spring-boot-starter-validation` 없이 `@Valid`                  | 검증이 조용히 안 될 때. 검증기 구현체가 없으면 검사하지 않는다([Boot 문서](https://docs.spring.io/spring-boot/3.5/reference/io/validation.html) 기준, 재지 않았다) |
+| `spring.mvc.log-resolved-exception=true`                        | 4-1 뒤 사라진 4xx 로그를 다시 보고 싶을 때. advice가 처리한 예외마다 WARN 1줄, 5xx는 ERROR + WARN 2줄이 됐다(runbook ④-2)                                          |
+| `spring.jackson.generator.auto-close-json-content=false`        | 5-2의 잘린 JSON을 클라이언트 파서가 알아채게 하고 싶을 때. HTTP는 여전히 200이다(runbook ⑦-2)                                                                      |
+| 클라이언트가 끊었을 때의 예외(`AsyncRequestNotUsableException`) | `Exception`을 잡아 찍는 advice에서 끊김마다 ERROR가 쌓일 때. 4-1처럼 상속하면 부모가 조용히 넘긴다(실무 검토에서 잰 결과)                                          |
+| DB 제약 위반(`DataIntegrityViolationException`)                 | "이미 가입된 이메일" 같은 동시 요청을 409로 바꿀지 정할 때. 4-1에서는 500이다(재지 않았다)                                                                         |
+| 요청 전체 로그를 하나로 묶기(MDC · traceId)                     | `errorId`가 advice 한 줄에만 붙어 서비스 로그와 묶이지 않을 때 → [관측 비용 노트](../observability/concept.md)                                                     |
+| 내 예외 계층 설계(업무 예외의 `code` 체계)                      | 프로젝트의 오류 코드 표를 정할 때 → [기초 08 지금은 건너뛰어도 되는 것](../basics/08-exceptions.md#지금은-건너뛰어도-되는-것)                                      |
 
 **이 노트가 확인하지 못한 것**
 
