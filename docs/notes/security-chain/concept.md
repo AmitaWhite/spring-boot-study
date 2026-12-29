@@ -510,7 +510,7 @@ Basic은 헤더라서 안전해 보이지만, 브라우저는 401과 함께 온 
 ```text
 GET /hello (user:pw) → 200
   필터가 불린 순서(그때 보인 사용자):
-  plain((없음)) once((없음)) chainOnly(user) plain(user) outside(user)
+  plain((없음)) once((없음)) chainOnly(user) outside(user) plain(user)
 ```
 
 | 필터        | 불린 횟수 | 왜                                                                               |
@@ -519,6 +519,8 @@ GET /hello (user:pw) → 200
 | `once`      | 1         | 똑같이 두 곳에 있지만, 두 번째로 불렸을 때 건너뛰었다                            |
 | `chainOnly` | 1         | 서블릿 필터 등록을 껐다                                                          |
 | `outside`   | 1         | 보안 체인이 끝난 **뒤**에 돈다. 인증이 끝났으니 사용자가 보인다                  |
+
+체인 뒤의 두 서블릿 필터는 `outside`가 먼저, `plain`이 나중에 돌았다. `outside`는 `FilterRegistrationBean`으로 순서를 `Ordered.LOWEST_PRECEDENCE`(가장 뒤)로 줬고, 그냥 `@Bean`인 `plain`도 순서를 안 줬으니 같은 값이다. 순서 값이 같은 필터끼리의 차례는 이 실행에서 본 것일 뿐이니 기대지 않는다. 차례가 중요하면 둘 다 `setOrder`로 값을 다르게 준다.
 
 </details>
 

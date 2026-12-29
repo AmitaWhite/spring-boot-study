@@ -225,7 +225,7 @@ public final class Chains {
             return new OutsideFilter();
         }
 
-        /** outside 의 자리: 기본은 맨 뒤(보안 체인 뒤). sec.outside=first 면 보안 체인 앞. */
+        /** outside 의 자리: 기본은 보안 체인 뒤(순서 값이 같은 plain 과의 차례에는 기대지 않는다). sec.outside=first 면 보안 체인 앞. */
         @Bean
         FilterRegistrationBean<OutsideFilter> outsideRegistration(
                 OutsideFilter f, @Value("${sec.outside:last}") String pos) {
