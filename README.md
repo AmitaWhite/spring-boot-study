@@ -189,6 +189,17 @@ Java 코드는 레포 전체가 한 규칙(Palantir Java Format, 4칸 공백 · 
 - GitHub에 올리면 CI([.github/workflows/format.yml](.github/workflows/format.yml))가 검사만 한다. 실패하면 `./gradlew format` 후 커밋한다.
 - IntelliJ에서 저장할 때도 맞추려면 플러그인 *palantir-java-format*을 켠다(없어도 컴파일 때 맞춰진다).
 
+### 노트 검사
+
+노트(`docs/` · 실험 폴더의 README)는 CI([.github/workflows/docs.yml](.github/workflows/docs.yml))가 [docs/tools/notecheck.py](docs/tools/notecheck.py)로 검사한다. 로컬에서 같은 것을 돌리려면:
+
+```bash
+python3 docs/tools/notecheck.py --base origin/main
+```
+
+- **전체를 보는 것**: 상대 링크 · 제목 앵커, 개인 맥락 낱말과 가리지 않은 `/Users/` 경로, visual의 레이아웃(`layoutlint.py` 0건).
+- **추가된 줄만 보는 것**: 본문의 새 `잠금`(이름은 락, 동작은 잠그다), 80칸(한글 2칸)을 넘는 코드 블록 줄. 옛 글에는 이미 있어서 새로 늘지 않게만 막는다. 옛 줄을 고쳐 쓰면 그 줄도 추가된 줄로 본다.
+
 ---
 
 ## 엔드포인트

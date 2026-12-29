@@ -12,6 +12,7 @@
 - 설명을 늘리기 전에 **해 볼 거리로 바꿀 수 있는지**부터 본다.
 - 연습 공간(`src/practice/`, `./gradlew practiceTest`)을 만들면 세 가지를 확인한다. 정답을 채우면 전부 초록인지, 빈칸으로 되돌렸는지, 버그 코드가 우연히 통과하지 않는지.
 - 문서의 숫자와 출력은 추측하지 않고 실제로 돌려 얻은 값을 쓴다.
+- 노트를 고치면 `python3 docs/tools/notecheck.py --base origin/main`이 통과해야 한다. 링크 · 개인 맥락 낱말 · visual 레이아웃은 전체를, 새 "잠금" · 80칸 넘는 코드 줄은 추가된 줄만 본다. CI(`docs` 워크플로)도 같은 것을 돌린다.
 
 ## 책 실습 코드
 
@@ -23,4 +24,4 @@
 - Gradle은 JAVA_HOME 17로 돌리고, 컴파일은 toolchain 21로 한다.
 - 포트 8080은 사용자가 쓰는 포트다. 실험용 서버는 다른 포트를 쓴다.
 - 기본 `./gradlew test`에는 연습 공간(`practice` 소스 세트)이 들어가지 않는다.
-- Java 포맷은 Spotless + Palantir(`gradle/format.gradle`, 루트와 `book-practice` 공용)이다. 컴파일 전에 자동 적용되고, CI는 `spotlessCheck`만 한다. 노트에 소스 줄 번호(스택 트레이스 · `grep -n` 출력)를 적을 때는 포맷된 뒤의 값을 실제로 돌려 얻는다.
+- Java 포맷은 Spotless + Palantir(`gradle/format.gradle`, 루트와 `book-practice` 공용)이다. 컴파일 전에 자동 적용되고, CI(`format` 워크플로)는 `spotlessCheck`만 한다. 노트에 소스 줄 번호(스택 트레이스 · `grep -n` 출력)를 적을 때는 포맷된 뒤의 값을 실제로 돌려 얻는다.
