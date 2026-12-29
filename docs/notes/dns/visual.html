@@ -330,7 +330,7 @@ db.lab.test.  3  IN  A  172.29.53.10</pre>
 </figure>
 <p>점이 2개라 5보다 적으니 꼬리 셋을 먼저 다 붙여 보고, 셋 다 NXDOMAIN이 난 뒤에야 원래 이름을 물었어요. 자바는 꼬리마다 A와 AAAA를 같이 물어서 <b>8번</b>, 그중 6번이 헛걸음이에요. <code>getent</code>(glibc로 조회하는 명령)는 이 컨테이너에 IPv6 주소가 없으면 AAAA를 묻지 않아 4번이었어요. 자바는 IPv4만 있는 이 컨테이너에서도 AAAA를 물었어요.</p>
 <p><span class="mark">끝에 점을 찍은 이름</span>(<code>api.example.test.</code>, FQDN)은 꼬리를 붙이지 않아 2번이었어요. 짧은 이름 <code>db</code>는 꼬리 덕분에 찾지만 앞 꼬리 둘이 헛걸음이에요. 이 무대의 헛걸음은 같은 기계 안이라 1ms 안쪽이었어요. 실제 클러스터에서는 질의마다 왕복이 붙고 DNS 서버의 부하가 몇 배가 돼요.</p>
-<p class="small muted">실무에서는 — 줄이는 순서는 ① 파드 <code>dnsConfig.options</code>로 <code>ndots</code>를 낮춰요(쿠버네티스 문서의 예는 2) ② 연결을 다시 써서 조회 자체를 줄여요 ③ 바깥 이름에 끝 점을 찍어요(TLS · <code>Host</code> 헤더를 서버 쪽이 어떻게 다루는지 확인한 뒤). <a href="concept.md#5-search와-ndots--한-번-물으면-몇-번-갈까">노트 5절</a> · <a href="runbook.md#-search--search와-ndots">런북 ⑦</a></p>
+<p class="small muted">실무에서는 — 줄이는 순서는 첫째, 파드 <code>dnsConfig.options</code>로 <code>ndots</code>를 낮춰요(쿠버네티스 문서의 예는 2). 둘째, 연결을 다시 써서 조회 자체를 줄여요. 셋째, 바깥 이름에 끝 점을 찍어요(TLS · <code>Host</code> 헤더를 서버 쪽이 어떻게 다루는지 확인한 뒤). <a href="concept.md#5-search와-ndots--한-번-물으면-몇-번-갈까">노트 5절</a> · <a href="runbook.md#-search--search와-ndots">런북 ⑦</a></p>
 
 <!-- ═════════════ 9장 ═════════════ -->
 <h2 id="hosts" data-short="/etc/hosts"><span class="step">9장</span>/etc/hosts에 다른 IP가 있으면, 누가 이길까요?</h2>
@@ -720,9 +720,9 @@ ttlView('v1', 'v1n', M.ttl.j30);
 ask(2, 'bcd', '(나) · (다) · (라)는 정책이 5초가 돼 <b>12.0초</b>에 B가 나왔어요. (가)는 아무 일도 하지 않았고, (마)는 값만 바뀌고 정책은 30초 그대로였어요.');
 (function policy() {
   const steps = [
-    ['①', '보안 속성', 'networkaddress.cache.ttl', 'java.security · Security.setProperty', 'c1'],
-    ['②', '없으면 시스템 속성', 'sun.net.inetaddr.ttl', '-D로 주는 값', 'c1'],
-    ['③', '둘 다 없으면', '30초', 'DEFAULT_POSITIVE = 30', 'quiet'],
+    ['1', '보안 속성', 'networkaddress.cache.ttl', 'java.security · Security.setProperty', 'c1'],
+    ['2', '없으면 시스템 속성', 'sun.net.inetaddr.ttl', '-D로 주는 값', 'c1'],
+    ['3', '둘 다 없으면', '30초', 'DEFAULT_POSITIVE = 30', 'quiet'],
   ];
   let s = R(0, 0, VW, 214, 'dn-box', 6);
   s += T(12, 22, '자바 앱 · JVM 캐시 정책', 'dn-b');
@@ -735,7 +735,7 @@ ask(2, 'bcd', '(나) · (다) · (라)는 정책이 5초가 돼 <b>12.0초</b>�
     if (i < 2) s += headDown(28, y + 49, 'f-muted');
   });
   s += T(0, 238, '(가) -Dnetworkaddress.cache.ttl', 'dn-badtx dn-mono');
-  s += T(0, 256, '→ 시스템 속성 저장소에 들어가서 ①이 못 봐요', 'dn-m');
+  s += T(0, 256, '→ 시스템 속성 저장소에 들어가서 1번(보안 속성)이 못 봐요', 'dn-m');
   s += xm(VW - 10, 234, 5);
   $('v2a').innerHTML = svg(264, s, 'JVM이 캐시 정책을 읽는 순서');
 })();
