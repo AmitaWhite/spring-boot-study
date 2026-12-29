@@ -2,9 +2,11 @@
 
 실습(`labs/`)을 하다가 "이게 왜 이렇게 되지?" 싶을 때 펴 보는 문서다.
 SQLD([국내 SQL 자격시험](https://www.dataq.or.kr/www/sub/a_04.do))에서 다루는 **SQL의 의미**(무엇을 구하나)를 넘어서, **엔진이 그걸 어떻게 구하나**를 다룬다.
-9절에서는 Oracle · PostgreSQL · Impala/하둡 계열과 무엇이 같고 다른지 지도를 그린다.
+[9절 엔진 지도](#9-엔진-지도--oltp-dbms와-하둡-계열은-무엇이-다른가)에서는 Oracle · PostgreSQL · Impala/하둡 계열과 무엇이 같고 다른지 지도를 그린다.
 
-처음이라면 [README의 보는 순서](README.md#보는-순서)를 따른다. 이 문서 1절의 질문에 답을 먼저 적고, 실습을 돌린 뒤, [12절 할 수 있다](#12-할-수-있다--pr에서-물어볼-것)와 [13절 핵심 정리](#13-핵심-정리-복습용)로 끝낸다.
+예제는 실습과 같은 쇼핑몰 데이터 하나다. 주문 `orders` 50만 건을 중심으로 고객 `customer` · 배송지 `customer_address` · 상품 `product`가 붙는다([README 실습 데이터](README.md#실습-데이터)). 본문에서 `02 실습`, `(03)`처럼 두 자리 번호만 쓴 것은 `labs/`의 실습 번호다. 01 실행 계획 읽기 · 02 InnoDB 인덱스 구조 · 03 인덱스를 못 타는 쿼리 패턴 · 04 LATERAL · 05 CTE · 06 처음 보는 테이블 파악하기 · 07 데이터 타입 · 08 통계와 힌트. 기초 노트는 `기초:` 줄과 링크로 따로 가리킨다.
+
+처음이라면 [README의 보는 순서](README.md#보는-순서)를 따른다. 이 문서 1절 먼저 찍어 보기의 질문에 답을 먼저 적고, 실습을 돌린 뒤, [12절 할 수 있다](#12-할-수-있다--pr에서-물어볼-것)와 [13절 핵심 정리](#13-핵심-정리-복습용)로 끝낸다.
 
 > **먼저 읽으면 좋은 것** — 이 노트는 아래 기초를 안다고 치고 진행한다. 낯선 단어가 나오면 건너가 보자.
 >
@@ -38,7 +40,7 @@ SQLD([국내 SQL 자격시험](https://www.dataq.or.kr/www/sub/a_04.do))에서 �
 
 ## 1. 먼저 찍어 보기
 
-읽기 전에 아래 열한 질문에 답을 적는다. 숫자는 "몇 배쯤", "몇 초쯤"으로 어림해도 된다. 맞혀야 하는 게 아니라, 틀린 곳이 이 노트에서 가장 오래 남는 곳이다. 답은 괄호 속 절과 실습에서 하나씩 나오고, [13절](#13-핵심-정리-복습용)에서 한 번에 맞춰 본다.
+읽기 전에 아래 열한 질문에 답을 적는다. 숫자는 "몇 배쯤", "몇 초쯤"으로 어림해도 된다. 맞혀야 하는 게 아니라, 틀린 곳이 이 노트에서 가장 오래 남는 곳이다. 답은 괄호 속 절과 실습에서 하나씩 나오고, [13절 핵심 정리](#13-핵심-정리-복습용)에서 한 번에 맞춰 본다.
 
 데이터: 고객 2만 명, 주문 50만 건(2023-01 ~ 2025-12). `orders`의 인덱스는 PK(`order_id`), `order_no` UNIQUE, 그리고 `customer_id` · `product_id` · `order_date`에 하나씩뿐이다.
 
@@ -73,9 +75,9 @@ SQLD([국내 SQL 자격시험](https://www.dataq.or.kr/www/sub/a_04.do))에서 �
                         구체화 CTE 반복 조회(05)
 ```
 
-실습을 하나 끝낼 때마다 그 실습의 느린 쿼리가 ① ② ③ 중 어디였는지 적어 둔다. 맞춰 볼 표는 [13절](#13-핵심-정리-복습용)에 있다.
+실습을 하나 끝낼 때마다 그 실습의 느린 쿼리가 ① ② ③ 중 어디였는지 적어 둔다. 맞춰 볼 표는 [13절 핵심 정리](#13-핵심-정리-복습용)의 두 번째 표에 있다.
 
-**"몇 행을 몇 번 읽었나"** 를 보는 도구가 `EXPLAIN ANALYZE`의 `rows × loops`와 `Handler_read_*` 카운터다(01 실습).
+**"몇 행을 몇 번 읽었나"** 를 보는 도구가 `EXPLAIN ANALYZE`의 `rows × loops`와 `Handler_read_*` 카운터다(01 실습 실행 계획 읽기).
 
 ## 3. MySQL의 두 층 — 서버와 스토리지 엔진
 
@@ -118,11 +120,13 @@ SELECT ... (텍스트)
 ```
 
 - **EXPLAIN = 옵티마이저 단계까지만**. 실행하지 않는다.
-  (단, 01 실습에서 봤듯이 PK 상수 조건 같은 [`const` 테이블](https://dev.mysql.com/doc/refman/8.0/en/explain-output.html#jointype_const)은 계획 단계에서 실제로 1행 읽는다.)
+  (단, 01 실습(실행 계획 읽기)에서 봤듯이 PK 상수 조건 같은 [`const` 테이블](https://dev.mysql.com/doc/refman/8.0/en/explain-output.html#jointype_const)은 계획 단계에서 실제로 1행 읽는다.)
 - **EXPLAIN ANALYZE = 끝까지 실행**하고 반복자마다 시간 · 행 수를 잰다([MySQL 8.0 레퍼런스 15.8.2 EXPLAIN 문 · EXPLAIN ANALYZE](https://dev.mysql.com/doc/refman/8.0/en/explain.html#explain-analyze)).
 - `SHOW WARNINGS`의 Note 1003은 **옵티마이저가 고쳐 쓴 쿼리**다([MySQL 8.0 레퍼런스 10.8.3 확장 EXPLAIN 출력](https://dev.mysql.com/doc/refman/8.0/en/explain-extended.html)). 서브쿼리가 조인으로 바뀌었는지, 상수가 어떻게 접혔는지 볼 수 있다.
 
 ### 반복자(iterator) 트리 읽는 법
+
+아래는 01 실습의 조인(제주 고객의 2025-12-01 이후 주문)을 `FORMAT=TREE`로 본 계획을 줄인 것이다. `c`는 `customer`, `o`는 `orders`의 별칭이다.
 
 ```text
 -> Nested loop inner join          ← 4. 둘을 엮어 위로 올린다
@@ -131,7 +135,7 @@ SELECT ... (텍스트)
     -> Index lookup on o ...       ← 3. 바깥 행 하나마다 실행
 ```
 
-위 노드가 "다음 행 줘"라고 당기면 아래 노드가 한 행씩 내준다. 그래서 `LIMIT`이 위에 있으면 아래도 일찍 멈출 수 있다. 04의 A1이 "3건 나오면 멈춤"이 가능한 이유다.
+위 노드가 "다음 행 줘"라고 당기면 아래 노드가 한 행씩 내준다. 그래서 `LIMIT`이 위에 있으면 아래도 일찍 멈출 수 있다. 04 실습(LATERAL)에서 날짜 인덱스만 있는 경우 A1이 "3건 나오면 멈춤"이 가능한 이유다.
 
 ## 5. 페이지와 버퍼 풀
 
@@ -147,9 +151,9 @@ SELECT ... (텍스트)
 
 - InnoDB는 행 하나만 필요해도 **그 행이 든 16KB 페이지 전체**를 읽는다([MySQL 8.0 레퍼런스 17.6.2.2 인덱스의 물리 구조](https://dev.mysql.com/doc/refman/8.0/en/innodb-physical-structure.html)).
 - 한 번 읽은 페이지는 [버퍼 풀](https://dev.mysql.com/doc/refman/8.0/en/innodb-buffer-pool.html)에 남는다. 그래서 **같은 쿼리도 두 번째가 빠르다**(콜드 vs 웜).
-  02 실습에서 FORCE INDEX 첫 실행은 0.49초, 그다음부터는 0.17~0.20초였다. **시간은 두세 번 재서 본다.**
+  02 실습(InnoDB 인덱스 구조)에서 FORCE INDEX 첫 실행은 0.49초, 그다음부터는 0.17~0.20초였다. **시간은 두세 번 재서 본다.**
 - 이 실습 orders는 테이블 36.6MB + 인덱스 78MB다. 버퍼 풀(256MB)에 다 들어간다. 그래서 대부분 웜 상태의 숫자다.
-  운영 DB에서 테이블이 버퍼 풀보다 크면, 랜덤 I/O(②)의 비용이 이 실습보다 **훨씬** 커진다.
+  운영 DB에서 테이블이 버퍼 풀보다 크면, 랜덤 I/O(2절 원인 ② 나쁘게 읽는다)의 비용이 이 실습보다 **훨씬** 커진다.
 
 ### 순차 vs 랜덤
 
@@ -196,10 +200,12 @@ PK 인덱스(= 테이블)     잎에 행 전체          PK 순으로 정렬돼 
 
 - 힙은 인덱스 → 주소([Oracle 19c 개념 3장](https://docs.oracle.com/en/database/oracle/oracle-database/19/cncpt/indexes-and-index-organized-tables.html#GUID-89A9F85F-BE0E-4596-AEC3-CAF0D821B1CA) rowid, [PostgreSQL 16 `ctid`](https://www.postgresql.org/docs/16/ddl-system-columns.html#DDL-SYSTEM-COLUMNS-CTID))로 **한 번에** 간다. 클러스터드는 PK 트리를 **한 번 더** 내려간다.
 - 대신 클러스터드는 PK 범위 조회가 빠르고(행이 PK 순으로 붙어 있음), 행이 옮겨져도 보조 인덱스를 고칠 필요가 없다.
-- **PK가 모든 보조 인덱스에 복사된다.** 그래서 InnoDB에서는 짧은 PK(INT/BIGINT AUTO_INCREMENT)가 유리하다([MySQL 8.0 레퍼런스 17.6.2.1 클러스터드 · 보조 인덱스](https://dev.mysql.com/doc/refman/8.0/en/innodb-index-types.html)). PK 길이와 순서가 쓰기에 주는 영향은 심화 노트 [쓰기 경로 10절](../write-path/concept.md#10-그래서-무엇을-고르나)에서 쟀다. UUID PK를 쓰자는 논의가 나오거나, 표가 커지면서 INSERT가 이유 없이 느려지면 펼친다.
+- **PK가 모든 보조 인덱스에 복사된다.** 그래서 InnoDB에서는 짧은 PK(INT/BIGINT AUTO_INCREMENT)가 유리하다([MySQL 8.0 레퍼런스 17.6.2.1 클러스터드 · 보조 인덱스](https://dev.mysql.com/doc/refman/8.0/en/innodb-index-types.html)). PK 길이와 순서가 쓰기에 주는 영향은 심화 노트 [쓰기 경로 10절 그래서 무엇을 고르나](../write-path/concept.md#10-그래서-무엇을-고르나)에서 쟀다. UUID PK를 쓰자는 논의가 나오거나, 표가 커지면서 INSERT가 이유 없이 느려지면 펼친다.
 - 커버링 인덱스(`Using index`)의 가치가 Oracle · PG보다 더 크다. 아끼는 왕복이 "트리 한 번 더 내려가기"이기 때문이다.
 
 ### 복합 인덱스 = 사전식 정렬
+
+왼쪽은 02 실습이 만들어 보고 지우는 제안 인덱스 `orders (status, order_date)`다. 오른쪽 전화번호부와 나란히 놓았다.
 
 ```text
 (status, order_date)          전화번호부 (성, 이름)
@@ -223,7 +229,7 @@ for 바깥 행 in 드라이빙 테이블:           ← 먼저 읽는 쪽
 
 - 비용 ≈ **바깥 행 수 × 안쪽 1회 비용**([MySQL 8.0 레퍼런스 10.2.1.7 중첩 루프 조인](https://dev.mysql.com/doc/refman/8.0/en/nested-loop-joins.html)). LATERAL(04)도, 상관 서브쿼리도 같은 모양이다.
 - **안쪽 조인 키에 인덱스가 있어야** 1회 비용이 작다(`ref`, `eq_ref`).
-- **드라이빙 테이블 선택이 핵심**이다. 바깥이 작을수록 좋다. 그 "작다"를 판단하는 것이 통계다(08 실습에서 순서가 뒤집혀 7배 차이).
+- **드라이빙 테이블 선택이 핵심**이다. 바깥이 작을수록 좋다. 그 "작다"를 판단하는 것이 통계다(08 실습 통계와 힌트에서 순서가 뒤집혀 7배 차이).
 
 ### 해시 조인 (Hash Join) — 8.0.18+
 
@@ -232,7 +238,7 @@ for 바깥 행 in 드라이빙 테이블:           ← 먼저 읽는 쪽
 2. 큰 쪽을 한 번 훑으며 해시 표에서 짝을 찾는다 (probe)
 ```
 
-- **안쪽에 쓸 인덱스가 없을 때** MySQL이 쓴다([MySQL 8.0 레퍼런스 10.2.1.4 해시 조인](https://dev.mysql.com/doc/refman/8.0/en/hash-joins.html)). 03 실습의 utf8mb3 조인에서 PK를 못 쓰게 되자 `Inner hash join`이 나왔다.
+- **안쪽에 쓸 인덱스가 없을 때** MySQL이 쓴다([MySQL 8.0 레퍼런스 10.2.1.4 해시 조인](https://dev.mysql.com/doc/refman/8.0/en/hash-joins.html)). 03 실습(인덱스를 못 타는 쿼리 패턴)의 utf8mb3 조인에서 PK를 못 쓰게 되자 `Inner hash join`이 나왔다.
 - 양쪽을 한 번씩만 읽는다. 대용량 등가 조인에 강하다. 분석 엔진 Impala의 기본 조인이다([Impala 조인 성능](https://impala.apache.org/docs/build/html/topics/impala_perf_joins.html)). Spark는 작은 쪽(기본 10MB 이하)을 브로드캐스트할 때 해시 조인을 쓰고([`autoBroadcastJoinThreshold`](https://github.com/apache/spark/blob/v4.0.0/sql/catalyst/src/main/scala/org/apache/spark/sql/internal/SQLConf.scala#L685-L690)), 큰 테이블끼리는 정렬 병합 조인이 기본이다([Spark 4.0.0 `SQLConf` `preferSortMergeJoin`](https://github.com/apache/spark/blob/v4.0.0/sql/catalyst/src/main/scala/org/apache/spark/sql/internal/SQLConf.scala#L636-L644)).
 - 8.0.18 이전의 "Block Nested Loop(BNL)"은 해시 조인으로 대체됐다.
 
@@ -263,7 +269,7 @@ for 바깥 행 in 드라이빙 테이블:           ← 먼저 읽는 쪽
               · 아무 근거 없으면 → 기본 비율 (= 조건 10% 등)
 ```
 
-08 실습의 비용 비교: 반년 범위에서 풀 스캔 50,378 vs 인덱스 60,764 → 풀 스캔 선택(실제로도 빠름).
+08 실습(통계와 힌트)의 비용 비교: 반년 범위에서 풀 스캔 50,378 vs 인덱스 60,764 → 풀 스캔 선택(실제로도 빠름).
 
 ### 인덱스가 있는 컬럼 vs 없는 컬럼
 
@@ -273,18 +279,20 @@ for 바깥 행 in 드라이빙 테이블:           ← 먼저 읽는 쪽
 | 인덱스 없음 + 히스토그램 | 분포표                                                                                                                        | 정확          |
 | 인덱스 없음              | 기본 비율 (`filtered 10.00` 등, [= 조건은 0.1](https://github.com/mysql/mysql-server/blob/mysql-8.0.46/sql/item.h#L92-L104))  | **근거 없음** |
 
-01 실습의 `status = 'REFUND'`가 `filtered 10.00`이었다. 추정 49,800건 vs 실제 4,969건이다.
+01 실습(실행 계획 읽기)의 `status = 'REFUND'`가 `filtered 10.00`이었다. 추정 49,800건 vs 실제 4,969건이다.
 MySQL은 Oracle · PG와 달리 **히스토그램을 자동으로 만들지 않는다**([MySQL](https://dev.mysql.com/doc/refman/8.0/en/optimizer-statistics.html) · [Oracle 19c](https://docs.oracle.com/en/database/oracle/oracle-database/19/tgsql/histograms.html) · [PostgreSQL 16](https://www.postgresql.org/docs/16/planner-stats.html#PLANNER-STATS-SINGLE-COLUMN)). 그래서 이 추정이 기본값으로 남는 경우가 많다.
 
 ### 통계가 갱신되는 때
 
 - InnoDB는 테이블의 약 10%가 바뀌면 **자동으로** 인덱스 통계를 다시 샘플링한다([`innodb_stats_auto_recalc`](https://dev.mysql.com/doc/refman/8.0/en/innodb-persistent-stats.html)).
-- 샘플링이라서 조금씩 다르다(06 실습: `table_rows` 498,023 vs 실제 500,000).
+- 샘플링이라서 조금씩 다르다(06 실습 처음 보는 테이블 파악하기: `table_rows` 498,023 vs 실제 500,000).
 - [`ANALYZE TABLE`](https://dev.mysql.com/doc/refman/8.0/en/analyze-table.html)로 수동 갱신한다. 가볍지만 **실행 계획이 일제히 바뀔 수 있어서** 운영에서는 DBA(데이터베이스 관리자) 영역이다.
 
 ## 9. 엔진 지도 — OLTP DBMS와 하둡 계열은 무엇이 다른가
 
 이 실습은 MySQL(OLTP — 짧은 트랜잭션을 많이 처리하는 쪽)이다. 그런데 실무에서는 Impala 같은 분석 엔진(OLAP — 큰 집계 질의, MPP — 노드 여러 대가 나눠 처리)도 만난다. 같은 SQL이라도 **튜닝의 지렛대가 완전히 다르다.**
+
+이 절은 실습 없이 그림과 표로만 비교한다. 그림 속 `orders`와 `dt='2025-12-01'`은 이 실습의 주문 데이터를 하둡에 날짜(`dt`) 폴더별로 나눠 두었다고 친 예다.
 
 ### 두 세계
 
@@ -352,7 +360,7 @@ B+Tree 인덱스로 몇 건 콕 찍기            인덱스 없음. 덜 읽기�
 ```
 
 "작은 쪽"을 판단하는 근거가 통계다. 통계가 없어서 큰 테이블을 브로드캐스트하면 모든 노드에 수 GB를 복사하다가 메모리가 터진다([Impala 조인 성능](https://impala.apache.org/docs/build/html/topics/impala_perf_joins.html)).
-MySQL에서 드라이빙 테이블을 잘못 고르면 느려지는 것(08)과 같은 원리이고, 대가는 훨씬 크다.
+MySQL에서 드라이빙 테이블을 잘못 고르면 느려지는 것(7절 드라이빙 테이블 · 08 실습 통계와 힌트)과 같은 원리이고, 대가는 훨씬 크다.
 
 ### 그래서 무엇을 가져가나
 
@@ -439,7 +447,7 @@ MySQL에서 드라이빙 테이블을 잘못 고르면 느려지는 것(08)과 �
 ## 13. 핵심 정리 (복습용)
 
 <details>
-<summary>1절 답 맞춰 보기 — 질문마다 잰 것</summary>
+<summary>1절 먼저 찍어 보기의 답 맞춰 보기 — 질문마다 잰 것</summary>
 
 | 질문 (어디서)                                  | 잰 것                                                                                                                                                          |
 | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -458,7 +466,7 @@ MySQL에서 드라이빙 테이블을 잘못 고르면 느려지는 것(08)과 �
 </details>
 
 <details>
-<summary>2절 답 맞춰 보기 — 실습의 느린 쿼리를 원인 세 칸에 놓으면</summary>
+<summary>2절 덜 읽기의 답 맞춰 보기 — 실습의 느린 쿼리를 원인 세 칸에 놓으면</summary>
 
 | 실습          | 원인 | 숫자                                                       |
 | ------------- | ---- | ---------------------------------------------------------- |
@@ -504,4 +512,4 @@ MySQL에서 드라이빙 테이블을 잘못 고르면 느려지는 것(08)과 �
 - 다음 노트 → 심화 [쓰기 경로](../write-path/concept.md) — 5 · 6절(페이지 · 버퍼 풀 · 클러스터드 인덱스)의 쓰기 쪽. 1년 차 범위 밖이니 이 노트를 끝낸 뒤 궁금할 때만 연다. 그 아래 실무 노트는 [페이지를 넘길수록 느려질 때](../paging/concept.md) — 게시판 목록 뒤 페이지가 느려지는 이유를 이 노트의 실행 계획으로 잰다. 줄기의 다음 기본 노트는 [DDL](../ddl/concept.md) — 인덱스를 추가하는 `ALTER` 한 줄이 서비스를 세우는 때
 - 이 노트는 1년 차 추천 경로 밖이다. 추천 경로로 이어 가면: 캐시 다음은 [배포 생명주기](../deploy/concept.md)
 - 관련: [JPA](../jpa/concept.md) — SQL 수를 줄이는 쪽. 이 노트는 줄인 SQL 하나하나를 빠르게 만드는 쪽이다
-- 용어가 헷갈리면 [용어집](../basics/glossary.md) · [11절](#11-용어집)
+- 용어가 헷갈리면 [용어집](../basics/glossary.md) · [이 문서 11절 용어집](#11-용어집)
