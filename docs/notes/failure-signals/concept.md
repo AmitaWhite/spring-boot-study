@@ -203,7 +203,7 @@ return true;
 
 ### 3-1. 롤백된 건 둘뿐이다
 
-①과 ②만 전부 롤백됐다. 둘의 공통점은 **언체크 예외가 `@Transactional` 메서드 밖까지 나갔다**는 것이다. mybatis-spring(`SqlSessionTemplate` → `MyBatisExceptionTranslator`)이 SQL 실패를 `DuplicateKeyException`(Spring의 `DataAccessException` 자식, 언체크)으로 바꿔 올려 준다. MyBatis를 Spring 없이 쓰면 `PersistenceException`이 올라온다([기초 08 7절](../basics/08-exceptions.md#7-예외-번역--sqlexception이-dataaccessexception이-되기까지)). 서비스가 아무것도 안 하면 롤백되는 게 기본이다.
+①과 ②만 전부 롤백됐다. 둘의 공통점은 **언체크 예외가 `@Transactional` 메서드 밖까지 나갔다**는 것이다. mybatis-spring(`SqlSessionTemplate` → `MyBatisExceptionTranslator`)이 SQL 실패를 `DuplicateKeyException`(Spring의 `DataAccessException` 자식, 언체크)으로 바꿔 올려 준다([MyBatis-Spring 문서 `SqlSessionTemplate`](https://mybatis.org/spring/sqlsession.html)). MyBatis를 Spring 없이 쓰면 `PersistenceException`이 올라온다([MyBatis 3.5.19 `ExceptionFactory`](https://github.com/mybatis/mybatis-3/blob/mybatis-3.5.19/src/main/java/org/apache/ibatis/exceptions/ExceptionFactory.java#L29-L31), [기초 08 7절](../basics/08-exceptions.md#7-예외-번역--sqlexception이-dataaccessexception이-되기까지)). 서비스가 아무것도 안 하면 롤백되는 게 기본이다.
 
 ### 3-2. `throws Exception`은 선언일 뿐이다
 
@@ -212,7 +212,7 @@ return true;
 - ②는 mapper가 던진 `DuplicateKeyException`이 그대로 나갔다. 언체크라 **롤백**.
 - ③은 서비스가 직접 `new Exception("배송지가 비었다")`를 던졌다. 체크 예외라 **커밋**. 그때까지 저장한 주문 · 상품 4행이 남았다.
 
-롤백을 정하는 건 `throws` 선언이 아니라 **실제로 던져진 예외 객체의 타입**이다. 체크 예외가 커밋되는 이유는 [트랜잭션 9절](../transactions/concept.md#9-롤백-규칙--체크-예외가-나도-롤백될까)에 있다. 여기서 새로 보인 건, 체크 예외로 커밋될 때 **호출자는 예외를 받는다**는 점이다. 호출자는 "실패했구나"라고 생각하는데 DB에는 반쪽이 남아 있다.
+롤백을 정하는 건 `throws` 선언이 아니라 **실제로 던져진 예외 객체의 타입**이다([Spring 6.2 문서 "Rolling Back a Declarative Transaction"](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/data-access/transaction/declarative/rolling-back.adoc?plain=1#L17-L20)). 체크 예외가 커밋되는 이유는 [트랜잭션 9절](../transactions/concept.md#9-롤백-규칙--체크-예외가-나도-롤백될까)에 있다. 여기서 새로 보인 건, 체크 예외로 커밋될 때 **호출자는 예외를 받는다**는 점이다. 호출자는 "실패했구나"라고 생각하는데 DB에는 반쪽이 남아 있다.
 
 ### 3-3. `false`와 0은 실패가 아니다
 
@@ -266,11 +266,11 @@ return true;
       order_item 에 남은 행 = 0
 ```
 
-- (a) 다섯 모두 `OrderFacade.placeOrder`가 시작한 트랜잭션 안에서 돌았다. 다만 이 줄은 "트랜잭션이 걸린 스레드에서 돌았다"까지만 보여 준다. mapper가 같은 커넥션을 썼다는 증거는 (b)와 (c)의 대조(2행 대 0행)다. **트랜잭션은 스레드에 붙어 있다.** 통합 메서드의 프록시가 시작하면서 커넥션을 스레드(`ThreadLocal`)에 묶어 두고(`DataSourceTransactionManager.doBegin`), 같은 스레드에서 도는 mapper 호출은 전부 그 커넥션을 쓴다(mybatis-spring의 `SpringManagedTransaction` → `DataSourceUtils.getConnection`). 서비스에 `@Transactional`이 있든 없든 상관없다. [기초 07 7절](../basics/07-web.md#7-requestcontextholder--인자-없이-요청을-꺼내는-법)의 `RequestContextHolder`와 같은 원리다.
+- (a) 다섯 모두 `OrderFacade.placeOrder`가 시작한 트랜잭션 안에서 돌았다. 다만 이 줄은 "트랜잭션이 걸린 스레드에서 돌았다"까지만 보여 준다. mapper가 같은 커넥션을 썼다는 증거는 (b)와 (c)의 대조(2행 대 0행)다. **트랜잭션은 스레드에 붙어 있다.** 통합 메서드의 프록시가 시작하면서 커넥션을 스레드(`ThreadLocal`)에 묶어 두고([`DataSourceTransactionManager`](https://github.com/spring-projects/spring-framework/blob/v6.2.19/spring-jdbc/src/main/java/org/springframework/jdbc/datasource/DataSourceTransactionManager.java#L42-L44)`.doBegin`), 같은 스레드에서 도는 mapper 호출은 전부 그 커넥션을 쓴다(mybatis-spring의 [`SpringManagedTransaction`](https://github.com/mybatis/spring/blob/mybatis-spring-3.0.5/src/main/java/org/mybatis/spring/transaction/SpringManagedTransaction.java#L76-L77) → `DataSourceUtils.getConnection`). 서비스에 `@Transactional`이 있든 없든 상관없다. [기초 07 7절](../basics/07-web.md#7-requestcontextholder--인자-없이-요청을-꺼내는-법)의 `RequestContextHolder`와 같은 원리다.
 - (b) 같은 서비스를 트랜잭션 없이 부르면 mapper 호출 하나하나가 따로 커밋된다(autocommit). 3번째가 실패해도 앞의 2행은 이미 확정이다.
 - (c) 통합 메서드 안이면 같은 실패에 0행. 이게 "참여"다.
 
-> **다른 스레드는 참여하지 않는다.** 서비스 다섯을 빠르게 하려고 `CompletableFuture` · `parallelStream` · `@Async`로 돌리면, 그 스레드에는 트랜잭션이 없다. 각 mapper 호출이 따로 커밋되고 (b)처럼 반쪽이 남는다. DataSource를 여러 개 쓸 때도 트랜잭션 매니저와 다른 DataSource의 mapper는 참여하지 않는다. ([트랜잭션 8-1](../transactions/concept.md#8-1-진짜-객체-대신-대리인이-주입된다))
+> **다른 스레드는 참여하지 않는다.** 서비스 다섯을 빠르게 하려고 `CompletableFuture` · `parallelStream` · `@Async`로 돌리면, 그 스레드에는 트랜잭션이 없다([Spring 6.2 문서 "@Transactional" 설명](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/data-access/transaction/declarative/tx-decl-explained.adoc?plain=1#L33-L36)). 각 mapper 호출이 따로 커밋되고 (b)처럼 반쪽이 남는다. DataSource를 여러 개 쓸 때도 트랜잭션 매니저와 다른 DataSource의 mapper는 참여하지 않는다. ([트랜잭션 8-1](../transactions/concept.md#8-1-진짜-객체-대신-대리인이-주입된다))
 
 그래서 서비스에 `@Transactional`을 다는 이유는 "트랜잭션에 들어가려고"가 아니다. 그 서비스를 **혼자 부를 때도** 트랜잭션을 걸고 싶을 때, 또는 전파 · 읽기 전용 같은 속성을 따로 주고 싶을 때다. 그리고 달면 5절의 차이가 생긴다.
 
@@ -339,12 +339,12 @@ public void tx(Order o) {
 (b)의 메시지는 한 줄인데 접었다.
 
 - **(a)** 예외가 mapper에서 나와 `ItemService`를 지나 바깥 `catch`까지 왔다. 그 길에 `@Transactional` 프록시가 하나도 없다. 그래서 아무도 rollback-only를 찍지 않았고, 바깥이 정상으로 끝나자 커밋됐다. **주문 1행과 상품 A · B 2행이 남았다.** "주문은 살리자"는 의도대로지만, 상품이 반쪽만 들어간 주문이다.
-- **(b)** 안쪽에 `@Transactional`이 있다. 예외가 그 프록시를 지나가면서 "참여 중인 트랜잭션이 실패했다"고 rollback-only를 찍었다. 바깥이 잡아도 표시는 남고, 커밋하려는 순간 롤백 + `UnexpectedRollbackException`. [트랜잭션 10-1](../transactions/concept.md#10-1-required-안쪽이-실패했는데-바깥이-catch하면--unexpectedrollbackexception)과 같은 결과를 MyBatis에서 다시 본 것이다.
+- **(b)** 안쪽에 `@Transactional`이 있다. 예외가 그 프록시를 지나가면서 "참여 중인 트랜잭션이 실패했다"고 rollback-only를 찍었다. 바깥이 잡아도 표시는 남고, 커밋하려는 순간 롤백 + `UnexpectedRollbackException`([Spring 6.2 문서 "Understanding PROPAGATION_REQUIRED"](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/data-access/transaction/declarative/tx-propagation.adoc?plain=1#L39-L47)). [트랜잭션 10-1](../transactions/concept.md#10-1-required-안쪽이-실패했는데-바깥이-catch하면--unexpectedrollbackexception)과 같은 결과를 MyBatis에서 다시 본 것이다.
 - **(c)** 호출은 안쪽 프록시를 지났지만(TRACE 로그에 `Getting · Completing transaction for [TxItemService.saveAllQuietly]`가 찍힌다), 예외가 **프록시 밖으로 나가지 않았다.** 표시가 안 찍히고 (a)와 같은 결과다.
-- **(d)** 예외가 안쪽 프록시를 빠져나갔는데도 표시가 안 찍혔다. 체크 예외는 기본 롤백 규칙(언체크 · `Error`)에 안 걸려서, 프록시가 "이 메서드는 정상 커밋"으로 처리한다. 참여 중이니 커밋은 바깥이 하고, 바깥은 잡고 끝났으니 커밋. 3-2의 ③과 같은 규칙이다.
-- **(e)** 호출자는 **정상 반환**을 받았는데 DB에는 아무것도 없다. 가장 바깥 트랜잭션에서 직접 찍은 표시는 `UnexpectedRollbackException` 없이 조용히 롤백된다(`AbstractPlatformTransactionManager.commit`이 표시를 보고 롤백한 뒤 그냥 돌아온다). API는 "주문 완료"를 응답하고 DB에는 주문이 없는, 찾기 아주 어려운 버그가 된다. 실패를 알리려면 직접 예외를 던진다.
+- **(d)** 예외가 안쪽 프록시를 빠져나갔는데도 표시가 안 찍혔다. 체크 예외는 [기본 롤백 규칙](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/data-access/transaction/declarative/rolling-back.adoc?plain=1#L71-L73)(언체크 · `Error`)에 안 걸려서, 프록시가 "이 메서드는 정상 커밋"으로 처리한다. 참여 중이니 커밋은 바깥이 하고, 바깥은 잡고 끝났으니 커밋. 3-2의 ③과 같은 규칙이다.
+- **(e)** 호출자는 **정상 반환**을 받았는데 DB에는 아무것도 없다. 가장 바깥 트랜잭션에서 직접 찍은 표시는 `UnexpectedRollbackException` 없이 조용히 롤백된다([`AbstractPlatformTransactionManager.commit`](https://github.com/spring-projects/spring-framework/blob/v6.2.19/spring-tx/src/main/java/org/springframework/transaction/support/AbstractPlatformTransactionManager.java#L742-L755)이 표시를 보고 롤백한 뒤 그냥 돌아온다). API는 "주문 완료"를 응답하고 DB에는 주문이 없는, 찾기 아주 어려운 버그가 된다. 실패를 알리려면 직접 예외를 던진다.
 
-정리하면 rollback-only는 **롤백 규칙에 맞는 예외가 참여 중인 트랜잭션 경계(`@Transactional` 프록시, `TransactionTemplate`)를 빠져나갈 때** 찍힌다(기본 설정에서). 코드가 `setRollbackOnly()`로 직접 찍을 수도 있다. MyBatis mapper(`SqlSessionTemplate`)는 경계가 아니라서 예외를 바꿔 올려 줄 뿐 표시하지 않는다.
+정리하면 rollback-only는 **롤백 규칙에 맞는 예외가 참여 중인 트랜잭션 경계(`@Transactional` 프록시, `TransactionTemplate`)를 빠져나갈 때** 찍힌다(기본 설정에서. [`globalRollbackOnParticipationFailure`](https://github.com/spring-projects/spring-framework/blob/v6.2.19/spring-tx/src/main/java/org/springframework/transaction/support/AbstractPlatformTransactionManager.java#L898-L907) 기본값이 `true`). 코드가 `setRollbackOnly()`로 직접 찍을 수도 있다. MyBatis mapper(`SqlSessionTemplate`)는 경계가 아니라서 예외를 바꿔 올려 줄 뿐 표시하지 않는다.
 
 ```text
      예외가 지나간 길                       rollback-only  결과
@@ -360,8 +360,8 @@ public void tx(Order o) {
 
 부분 실패를 정말로 허용하려면 경계를 명시적으로 나눈다. 방법마다 대가가 있다.
 
-- `REQUIRES_NEW`([트랜잭션 10-2](../transactions/concept.md#10-2-requires_new--새-트랜잭션-그리고-새-커넥션)): 안쪽이 커넥션을 하나 더 쓴다. 동시 요청이 많으면 풀이 바닥난다([14-2](../transactions/concept.md#14-2-커넥션-풀-데드락--requires_new를-동시에-10개)). 그리고 안쪽이 먼저 커밋되니, 바깥이 나중에 롤백되면 주문 없는 상품 행이 남는다.
-- `NESTED`(저장점, 6-2): 커넥션은 하나다. 안쪽만 저장점까지 되돌리고 바깥은 계속한다. MyBatis(JDBC 트랜잭션 매니저)에서는 되고, JPA에서는 안 된다.
+- `REQUIRES_NEW`([트랜잭션 10-2](../transactions/concept.md#10-2-requires_new--새-트랜잭션-그리고-새-커넥션)): 안쪽이 커넥션을 하나 더 쓴다. 동시 요청이 많으면 풀이 바닥난다([Spring 6.2 문서 "Understanding PROPAGATION_REQUIRES_NEW"](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/data-access/transaction/declarative/tx-propagation.adoc?plain=1#L54-L68) · [14-2](../transactions/concept.md#14-2-커넥션-풀-데드락--requires_new를-동시에-10개)). 그리고 안쪽이 먼저 커밋되니, 바깥이 나중에 롤백되면 주문 없는 상품 행이 남는다.
+- `NESTED`(저장점, 6-2): 커넥션은 하나다([Spring 6.2 문서 "Understanding PROPAGATION_NESTED"](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/data-access/transaction/declarative/tx-propagation.adoc?plain=1#L76-L82)). 안쪽만 저장점까지 되돌리고 바깥은 계속한다. MyBatis(JDBC 트랜잭션 매니저)에서는 되고, JPA에서는 안 된다.
 
 ---
 
@@ -397,7 +397,7 @@ public void tx(Order o) {
 
 "커밋 예외 없음"은 `commit`이 예외 없이 돌아왔다는 뜻이다. 실제로 몇 행이 남았는지는 뒤의 "남은 행"이 말한다(6-3에서 둘이 갈린다).
 
-H2와 MySQL은 결과가 같았다. 둘 다 중복 키 오류에서 **실패한 문장 하나만 취소하고 트랜잭션은 계속**한다.
+H2와 MySQL은 결과가 같았다. 둘 다 중복 키 오류에서 **실패한 문장 하나만 취소하고 트랜잭션은 계속**한다(MySQL은 [InnoDB 오류 처리 문서](https://dev.mysql.com/doc/refman/8.0/en/innodb-error-handling.html): 중복 키 오류는 "rolls back the SQL statement").
 
 ### 6-2. PostgreSQL에서는 "잡고 계속"이 안 된다
 
@@ -449,7 +449,7 @@ ROLLBACK
 
 그러니 SQL 오류를 잡고 커밋까지 가는 코드는 PostgreSQL에서 전부 다르게 동작한다. 6-1의 "반복문 안"만이 아니다. 3절의 ④ ⑥ ⑦, 5절의 (a) (c) (d)도 그렇다. Java로 돌린 결과는 6-3에 있다.
 
-PostgreSQL에서 한 건만 건너뛰려면 실패할 문장 앞에 **저장점(SAVEPOINT)**을 찍고 실패하면 거기로 되돌린다. 같은 스크립트의 세 번째 실험이다.
+PostgreSQL에서 한 건만 건너뛰려면 실패할 문장 앞에 **저장점(SAVEPOINT)**을 찍고 실패하면 거기로 되돌린다([PostgreSQL 16 문서 3.4절](https://www.postgresql.org/docs/16/tutorial-transactions.html)). 같은 스크립트의 세 번째 실험이다.
 
 ```text
 === PostgreSQL 16 — 중복 앞에 SAVEPOINT, 실패하면 거기로 되돌리고 계속
@@ -472,9 +472,9 @@ COMMIT
 
 (`BEGIN`과 마지막 `SELECT`의 머리줄을 줄였다.)
 
-Spring에서는 `Propagation.NESTED`가 이 저장점을 쓴다. JPA에서는 안 되지만([트랜잭션 10-3](../transactions/concept.md#10-3-nested--jpa에서는-안-된다)), MyBatis가 쓰는 JDBC 트랜잭션 매니저(`JdbcTransactionManager`, `DataSourceTransactionManager`의 자식)에서는 된다.
+Spring에서는 `Propagation.NESTED`가 이 저장점을 쓴다. JPA에서는 안 되지만([트랜잭션 10-3](../transactions/concept.md#10-3-nested--jpa에서는-안-된다)), MyBatis가 쓰는 JDBC 트랜잭션 매니저([`JdbcTransactionManager`](https://github.com/spring-projects/spring-framework/blob/v6.2.19/spring-jdbc/src/main/java/org/springframework/jdbc/support/JdbcTransactionManager.java#L53), `DataSourceTransactionManager`의 자식)에서는 된다([`JpaTransactionManager` 소스 설명](https://github.com/spring-projects/spring-framework/blob/v6.2.19/spring-orm/src/main/java/org/springframework/orm/jpa/JpaTransactionManager.java#L94-L103): "JPA itself does not support nested transactions").
 
-다른 DB 오류도 같은 질문이 걸린다. MySQL의 락 대기 타임아웃(1205)은 문장 하나만, 데드락은 트랜잭션 전체를 되돌린다([트랜잭션 7-2](../transactions/concept.md#7-2-락-대기-타임아웃--1205는-문장만-롤백한다-함정) · [7-3](../transactions/concept.md#7-3-데드락--mysql은-즉시-postgresql은-1초-뒤)).
+다른 DB 오류도 같은 질문이 걸린다. MySQL의 락 대기 타임아웃(1205)은 문장 하나만, 데드락은 트랜잭션 전체를 되돌린다([InnoDB 오류 처리 문서](https://dev.mysql.com/doc/refman/8.0/en/innodb-error-handling.html) · [트랜잭션 7-2](../transactions/concept.md#7-2-락-대기-타임아웃--1205는-문장만-롤백한다-함정) · [7-3](../transactions/concept.md#7-3-데드락--mysql은-즉시-postgresql은-1초-뒤)).
 
 
 ### 6-3. PostgreSQL에서 Java로 — 삼킨 실패가 다음 단계에서 터진다
@@ -534,7 +534,7 @@ PostgreSQL이 떠 있어야 한다. 6-2에서 띄우지 않았다면 레포 루�
 
 호출자는 정상 반환인데 아무것도 저장되지 않았다. 서버는 `COMMIT`을 `ROLLBACK`으로 처리했고, 이 버전의 드라이버는 `commit()`에서 예외를 내지 않았다. 5절 (e)와 같은 "조용한 롤백"이 설정 없이 일어난다.
 
-**`autosave=always`면 MySQL과 같아진다.** pgjdbc에는 문장마다 저장점을 찍어 실패한 문장만 되돌리는 설정이 있다.
+**`autosave=always`면 MySQL과 같아진다.** pgjdbc에는 문장마다 저장점을 찍어 실패한 문장만 되돌리는 설정이 있다([pgjdbc 연결 설정 문서 `autosave`](https://jdbc.postgresql.org/documentation/use/), 기본값 `never`).
 
 ```bash
 ./gradlew -q failLab -Pscenario=loop \
@@ -571,15 +571,15 @@ MySQL이 떠 있어야 한다. 6-2에서 띄우지 않았다면 레포 루트에
    ?useAffectedRows=true    → 0
 ```
 
-- **평범한 INSERT는 0을 돌려주지 않는다.** (MySQL의 `INSERT IGNORE` · `ON DUPLICATE KEY UPDATE`, PostgreSQL의 `ON CONFLICT DO NOTHING`은 중복을 예외 대신 숫자로 알린다. "지금은 건너뛰어도 되는 것" 표에 적었다.) 성공하면 1, 실패하면 예외다. 그래서 `if (insert(...) == 0) return false;`는 **절대 실행되지 않는 줄**이다. 실패는 그 줄에 오기 전에 예외로 지나간다.
+- **평범한 INSERT는 0을 돌려주지 않는다.** (MySQL의 `INSERT IGNORE` · `ON DUPLICATE KEY UPDATE`([MySQL 8.0 `INSERT` 문서](https://dev.mysql.com/doc/refman/8.0/en/insert.html)), PostgreSQL의 `ON CONFLICT DO NOTHING`([PostgreSQL 16 `INSERT` 문서](https://www.postgresql.org/docs/16/sql-insert.html#SQL-ON-CONFLICT))은 중복을 예외 대신 숫자로 알린다. "지금은 건너뛰어도 되는 것" 표에 적었다.) 성공하면 1, 실패하면 예외다. 그래서 `if (insert(...) == 0) return false;`는 **절대 실행되지 않는 줄**이다. 실패는 그 줄에 오기 전에 예외로 지나간다.
 - int를 돌려주는 서비스라면 비교 기준을 업무로 정한다. List를 저장했다면 `n == skus.size()`처럼.
 - 0이 나오는 건 **"조건에 맞는 행이 없다"**는 뜻일 때다. 없는 코드의 UPDATE, 이미 있어서 건너뛴 `INSERT … WHERE NOT EXISTS`. 이건 SQL 오류가 아니라 정상 결과다. 실패로 볼지는 업무가 정한다(⑤의 쿠폰은 실패로 봐야 맞다).
-- **같은 값으로 UPDATE하면** 기본 설정에서는 1이다. MySQL Connector/J는 기본으로 "조건에 맞은 행 수"를 돌려주고, `useAffectedRows=true`를 주면 "실제로 바뀐 행 수"(0)를 돌려준다. 같은 SQL의 숫자가 **접속 문자열 하나로** 바뀐다. H2는 기본 설정과 같은 1이었다.
-- mapper 반환 타입을 `boolean`으로 두면 MyBatis가 "행 수 > 0"으로 바꿔 준다(`MapperMethod.rowCountResult`). 숫자의 뜻은 같고 겉모양만 다르다.
+- **같은 값으로 UPDATE하면** 기본 설정에서는 1이다. MySQL Connector/J는 기본으로 "조건에 맞은 행 수"를 돌려주고, [`useAffectedRows`](https://dev.mysql.com/doc/connector-j/en/connector-j-connp-props-connection.html)`=true`를 주면 "실제로 바뀐 행 수"(0)를 돌려준다. 같은 SQL의 숫자가 **접속 문자열 하나로** 바뀐다. H2는 기본 설정과 같은 1이었다.
+- mapper 반환 타입을 `boolean`으로 두면 MyBatis가 "행 수 > 0"으로 바꿔 준다([`MapperMethod.rowCountResult`](https://github.com/mybatis/mybatis-3/blob/mybatis-3.5.19/src/main/java/org/apache/ibatis/binding/MapperMethod.java#L106-L116)). 숫자의 뜻은 같고 겉모양만 다르다.
 
 ### 7-1. BATCH 실행기 — 숫자도, 실패 위치도 달라진다
 
-MyBatis에는 SQL을 모았다가 한 번에 보내는 BATCH 실행기가 있다. 대량 저장을 빠르게 하려고 쓴다. 같은 상품 A · B · A를 BATCH로 넣는다.
+MyBatis에는 SQL을 모았다가 한 번에 보내는 BATCH 실행기가 있다([MyBatis 설정 문서 `defaultExecutorType`](https://mybatis.org/mybatis-3/configuration.html#settings)). 대량 저장을 빠르게 하려고 쓴다. 같은 상품 A · B · A를 BATCH로 넣는다.
 
 ```text
 ## (3) BATCH 실행기 — 상품 A, B, A 를 한 트랜잭션에서
@@ -605,9 +605,9 @@ MyBatis에는 SQL을 모았다가 한 번에 보내는 BATCH 실행기가 있다
    order_item 에 남은 행 = 0
 ```
 
-- 반환값은 행 수가 아니라 **"아직 안 보냈다"는 표시값**(`Integer.MIN_VALUE + 1002`)이다. 이 값은 0이 아니라서 `== 0` 검사를 통과하고, `> 0`이 아니라서 `boolean` 반환이면 `false`가 된다. 성공했는데 `false`다.
+- 반환값은 행 수가 아니라 **"아직 안 보냈다"는 표시값**([`BatchExecutor.BATCH_UPDATE_RETURN_VALUE`](https://github.com/mybatis/mybatis-3/blob/mybatis-3.5.19/src/main/java/org/apache/ibatis/executor/BatchExecutor.java#L43) = `Integer.MIN_VALUE + 1002`)이다. 이 값은 0이 아니라서 `== 0` 검사를 통과하고, `> 0`이 아니라서 `boolean` 반환이면 `false`가 된다. 성공했는데 `false`다.
 - (3) 중복 A가 있는데 **서비스 메서드는 예외 없이 끝났다.** SQL은 커밋 직전에야 DB로 갔고(`beforeCommit`), 예외는 트랜잭션 매니저의 `commit` 안에서 터졌다. 스택에 서비스 메서드가 없다. 8절의 "어디서"를 찾기가 가장 어려운 경우다.
-- (4) 실패는 "커밋 때"가 아니라 **모아 둔 SQL을 보낼 때**(flush) 터진다. 커밋 말고도 `flushStatements()`를 부르거나 같은 세션에서 SELECT를 하면(MyBatis가 조회 전에 flush한다) 그 자리에서 터진다. 메서드 안에서 flush하면 9절처럼 단계 이름을 붙여 감쌀 수 있다.
+- (4) 실패는 "커밋 때"가 아니라 **모아 둔 SQL을 보낼 때**(flush) 터진다. 커밋 말고도 `flushStatements()`를 부르거나 같은 세션에서 SELECT를 하면(MyBatis가 [조회 전에 flush한다](https://github.com/mybatis/mybatis-3/blob/mybatis-3.5.19/src/main/java/org/apache/ibatis/executor/BatchExecutor.java#L82-L87)) 그 자리에서 터진다. 메서드 안에서 flush하면 9절처럼 단계 이름을 붙여 감쌀 수 있다.
 
 ---
 
@@ -669,19 +669,19 @@ MySQL이 떠 있어야 한다. 6-2에서 띄우지 않았다면 레포 루트에
 | ⓒ 그대로 던짐     | 있음               | 있음 (`saveWith` 73번 줄)               | DB 메시지에 키 값만          | 됨    |
 | ⓓ 감싸 던짐       | 있음               | 있음                                    | **"3번째 sku=A"**            | 됨    |
 
-예상보다 ⓑ에 정보가 많았다. MyBatis는 예외 메시지에 `### The error may involve <mapper 이름>`과 `### SQL:`을 붙여 준다(`ErrorContext`). 그래서 메시지만 찍어도 **어느 mapper, 어느 SQL**은 보인다. MySQL은 오류 메시지에 중복된 키 값까지 넣는다.
+예상보다 ⓑ에 정보가 많았다. MyBatis는 예외 메시지에 `### The error may involve <mapper 이름>`과 `### SQL:`을 붙여 준다([`ErrorContext`](https://github.com/mybatis/mybatis-3/blob/mybatis-3.5.19/src/main/java/org/apache/ibatis/executor/ErrorContext.java#L104-L141)). 그래서 메시지만 찍어도 **어느 mapper, 어느 SQL**은 보인다. MySQL은 오류 메시지에 중복된 키 값까지 넣는다.
 
 메시지를 읽을 때 두 가지를 조심한다.
 
-- `insert-Inline`의 `-Inline`은 "따로 지정한 파라미터 맵이 없어서 MyBatis가 만든 것"이라는 이름표다(`MapperBuilderAssistant`). XML mapper에도 똑같이 붙는다. XML mapper면 `may exist in` 줄에 XML 파일 경로가 나온다.
-- `The error occurred while setting parameters`는 **실행 중에 난 실패에도** 그대로 찍힌다. MyBatis가 파라미터를 넣을 때 이 문구를 적고, 실행 단계에서 바꾸지 않기 때문이다(`DefaultParameterHandler`). 파라미터 바인딩을 의심하기 전에 `Cause:` 줄을 본다.
+- `insert-Inline`의 `-Inline`은 "따로 지정한 파라미터 맵이 없어서 MyBatis가 만든 것"이라는 이름표다([`MapperBuilderAssistant`](https://github.com/mybatis/mybatis-3/blob/mybatis-3.5.19/src/main/java/org/apache/ibatis/builder/MapperBuilderAssistant.java#L306-L309)). XML mapper에도 똑같이 붙는다. XML mapper면 `may exist in` 줄에 XML 파일 경로가 나온다.
+- `The error occurred while setting parameters`는 **실행 중에 난 실패에도** 그대로 찍힌다. MyBatis가 파라미터를 넣을 때 이 문구를 적고, 실행 단계에서 바꾸지 않기 때문이다([`DefaultParameterHandler`](https://github.com/mybatis/mybatis-3/blob/mybatis-3.5.19/src/main/java/org/apache/ibatis/scripting/defaults/DefaultParameterHandler.java#L63)). 파라미터 바인딩을 의심하기 전에 `Cause:` 줄을 본다.
 그런데 ⓑ의 진짜 문제는 정보량이 아니다. **삼켰다**는 것이다. 롤백이 안 되고(3절 ④처럼 반쪽 커밋), 호출자는 성공으로 안다. 그리고 스택이 없어서 **어느 서비스의 어느 줄**에서 불렀는지는 모른다. 같은 mapper를 여러 서비스가 부르면 찾기 어렵다.
 
 ⓓ만 "몇 번째 항목인가"를 남긴다. DB는 키 값만 알지, 그게 요청 목록의 몇 번째였는지는 모른다. 그 맥락은 **반복문을 도는 코드만 안다.** 감싸는 자리가 그래서 반복문 안이다.
 
 > 감쌀 때 메시지에 개인정보(이름 · 연락처 · 주소)를 넣지 않는다. 로그는 오래 남고 여러 사람이 본다. 식별자(주문 번호 · 순번 · 상품 코드) 정도가 적당하다.
 >
-> 감싸는 메시지보다 먼저 새는 곳이 있다. **DB 오류 메시지에도 키 값이 들어간다**(위의 `Duplicate entry '1-A'`). 유일 키가 이메일 · 휴대폰 번호인 테이블이면 `log.error("…", e)` 한 줄로 개인정보가 남는다. mapper 로거를 DEBUG로 켜면 나오는 `==> Parameters:` 줄도 같다. 운영에서 상시로 켜지 않는다.
+> 감싸는 메시지보다 먼저 새는 곳이 있다. **DB 오류 메시지에도 키 값이 들어간다**(위의 `Duplicate entry '1-A'`). 유일 키가 이메일 · 휴대폰 번호인 테이블이면 `log.error("…", e)` 한 줄로 개인정보가 남는다. mapper 로거를 DEBUG로 켜면 나오는 `==> Parameters:` 줄도 같다([MyBatis 로깅 문서](https://mybatis.org/mybatis-3/logging.html): SQL은 DEBUG에서 찍힌다). 운영에서 상시로 켜지 않는다.
 
 ### 8-2. 트랜잭션 로그 — 로거 이름 함정
 
@@ -693,9 +693,9 @@ MySQL이 떠 있어야 한다. 6-2에서 띄우지 않았다면 레포 루트에
       → UnexpectedRollbackException: Transaction rolled back because it has …
 ```
 
-**한 줄도 안 나온다.** 트랜잭션 매니저의 로그 이름은 공통 부모(`AbstractPlatformTransactionManager`)가 아니라 **실제 매니저 클래스 이름**이다(`LogFactory.getLog(getClass())`). Spring Boot가 MyBatis(JDBC)용으로 만드는 매니저는 `org.springframework.jdbc.support.JdbcTransactionManager`라서 `org.springframework.transaction` 아래가 아니다.
+**한 줄도 안 나온다.** 트랜잭션 매니저의 로그 이름은 공통 부모(`AbstractPlatformTransactionManager`)가 아니라 **실제 매니저 클래스 이름**이다([`LogFactory.getLog(getClass())`](https://github.com/spring-projects/spring-framework/blob/v6.2.19/spring-tx/src/main/java/org/springframework/transaction/support/AbstractPlatformTransactionManager.java#L128)). Spring Boot가 MyBatis(JDBC)용으로 만드는 매니저는 `org.springframework.jdbc.support.JdbcTransactionManager`([Boot 3.5.15 자동 설정](https://github.com/spring-projects/spring-boot/blob/v3.5.15/spring-boot-project/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/jdbc/DataSourceTransactionManagerAutoConfiguration.java#L68-L71))라서 `org.springframework.transaction` 아래가 아니다.
 
-그러니 먼저 **매니저 빈의 클래스를 확인한다.** 설정에서 `@Bean DataSourceTransactionManager`를 직접 만드는 프로젝트가 흔한데, 그러면 이름이 `org.springframework.jdbc.datasource.DataSourceTransactionManager`라서 아래 설정도 다시 침묵한다. (`TransactionTemplate`이 롤백할 때는 `org.springframework.transaction.support.TransactionTemplate` 이름으로 한 줄이 나온다. 이 줄은 `@Transactional` 경로에는 없다.)
+그러니 먼저 **매니저 빈의 클래스를 확인한다.** 설정에서 `@Bean DataSourceTransactionManager`를 직접 만드는 프로젝트가 흔한데, 그러면 이름이 `org.springframework.jdbc.datasource.DataSourceTransactionManager`라서 아래 설정도 다시 침묵한다. (`TransactionTemplate`이 롤백할 때는 `org.springframework.transaction.support.TransactionTemplate` 이름으로 [한 줄](https://github.com/spring-projects/spring-framework/blob/v6.2.19/spring-tx/src/main/java/org/springframework/transaction/support/TransactionTemplate.java#L163-L167)이 나온다. 이 줄은 `@Transactional` 경로에는 없다.)
 
 ```text
    (2-2) org.springframework.jdbc.support.JdbcTransactionManager=DEBUG
@@ -1007,7 +1007,7 @@ int saveLogs(long id, List<String> lines) {      // (다)
 - [review.md](review.md) — 검토자 넷의 지적과 바뀐 결론
 - [두 번 쓰기](../dual-write/concept.md) — 커밋은 됐는데 그 뒤 일이 실패하는 경우
 - [외부 호출 · 장애 전파](../resilience/concept.md) — 실패가 서비스 경계를 넘어 퍼질 때
-- MyBatis-Spring 문서 — `SqlSessionTemplate`, 예외 번역
+- [MyBatis-Spring 문서](https://mybatis.org/spring/sqlsession.html) — `SqlSessionTemplate`, 예외 번역
 
 **이전 / 다음** (줄기 순서)
 
@@ -1017,18 +1017,18 @@ int saveLogs(long id, List<String> lines) {      // (다)
 
 ## 지금은 건너뛰어도 되는 것
 
-| 지금은 건너뛰어도 되는 것                                     | 언제 볼까                                                                                                                                        |
-| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `Propagation.NESTED`로 한 건씩 저장점                         | PostgreSQL에서 "되는 것만 저장"이 꼭 필요할 때 → [트랜잭션 10-3](../transactions/concept.md#10-3-nested--jpa에서는-안-된다)                      |
-| `INSERT IGNORE` · `ON DUPLICATE KEY UPDATE` · `ON CONFLICT`   | 중복을 예외 대신 숫자로 받고 싶을 때. 잰 값은 [review 1절](review.md#1-확인-실험--결론이-바뀐-것과-그대로인-것)                                  |
-| pgjdbc `autosave=conservative` · 저장점 비용                  | `autosave`를 운영에 켤지 정할 때(6-3은 `always`만 쟀다)                                                                                          |
-| 요청 ID(MDC)로 서비스 로그와 경계 로그 묶기                   | 삼킨 로그 한 줄이 어느 요청의 것인지 찾아야 할 때                                                                                                |
-| `@Async` · `@Scheduled` · 배치의 예외                         | 경계 핸들러가 없는 곳에서 예외가 사라질 때                                                                                                       |
-| `REQUIRES_NEW` + 외래 키 락 대기                              | 안쪽 새 트랜잭션이 바깥이 쥔 행을 기다리며 멈출 때 → [트랜잭션 10-2](../transactions/concept.md#10-2-requires_new--새-트랜잭션-그리고-새-커넥션) |
-| 같은 트랜잭션에서 SIMPLE · BATCH 실행기 섞기                  | "Cannot change the ExecutorType" 예외를 만날 때                                                                                                  |
-| `<foreach>` 여러 행 INSERT                                    | 반복문 대신 한 문장으로 넣을 때. 한 행이 실패하면 문장 전체가 실패한다                                                                           |
-| `BatchExecutorException`의 성공 결과                          | BATCH에서 어디까지 성공했는지 알아야 할 때(`getSuccessfulBatchResults()`)                                                                        |
-| `TransactionSynchronization` · `TransactionExecutionListener` | 롤백됐다는 **사실**을 코드로 받아야 할 때(알림 · 지표). 원인 예외는 못 받는다                                                                    |
-| 전역 `rollbackOn = ALL_EXCEPTIONS` (Spring 6.2)               | `rollbackFor`를 매번 달기 싫을 때 → [기초 08 8절](../basics/08-exceptions.md#지금은-건너뛰어도-되는-것)                                          |
-| `@ControllerAdvice` · 업무 / 시스템 예외 나누기               | API 오류 응답 형식을 정할 때(9절 끝) → [예외가 HTTP 응답이 될 때](../error-response/concept.md) 4절. 기초 08의 "내 예외 계층 설계"와 함께        |
-| 커밋 예외가 원래 예외를 덮는 경우                             | 로그에 "Application exception overridden by commit exception"이 보일 때                                                                          |
+| 지금은 건너뛰어도 되는 것                                                                                                                                                     | 언제 볼까                                                                                                                                                                                                                                                                                         |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Propagation.NESTED`로 한 건씩 저장점                                                                                                                                         | PostgreSQL에서 "되는 것만 저장"이 꼭 필요할 때 → [트랜잭션 10-3](../transactions/concept.md#10-3-nested--jpa에서는-안-된다)                                                                                                                                                                       |
+| `INSERT IGNORE` · `ON DUPLICATE KEY UPDATE` · `ON CONFLICT`                                                                                                                   | 중복을 예외 대신 숫자로 받고 싶을 때. 잰 값은 [review 1절](review.md#1-확인-실험--결론이-바뀐-것과-그대로인-것)                                                                                                                                                                                   |
+| pgjdbc `autosave=conservative` · 저장점 비용                                                                                                                                  | `autosave`를 운영에 켤지 정할 때(6-3은 `always`만 쟀다)                                                                                                                                                                                                                                           |
+| 요청 ID(MDC)로 서비스 로그와 경계 로그 묶기                                                                                                                                   | 삼킨 로그 한 줄이 어느 요청의 것인지 찾아야 할 때                                                                                                                                                                                                                                                 |
+| `@Async` · `@Scheduled` · 배치의 예외                                                                                                                                         | 경계 핸들러가 없는 곳에서 예외가 사라질 때                                                                                                                                                                                                                                                        |
+| `REQUIRES_NEW` + 외래 키 락 대기                                                                                                                                              | 안쪽 새 트랜잭션이 바깥이 쥔 행을 기다리며 멈출 때 → [트랜잭션 10-2](../transactions/concept.md#10-2-requires_new--새-트랜잭션-그리고-새-커넥션)                                                                                                                                                  |
+| 같은 트랜잭션에서 SIMPLE · BATCH 실행기 섞기                                                                                                                                  | "Cannot change the ExecutorType" 예외를 만날 때([`SqlSessionUtils`](https://github.com/mybatis/spring/blob/mybatis-spring-3.0.5/src/main/java/org/mybatis/spring/SqlSessionUtils.java#L161-L166))                                                                                                 |
+| `<foreach>` 여러 행 INSERT                                                                                                                                                    | 반복문 대신 한 문장으로 넣을 때. 한 행이 실패하면 문장 전체가 실패한다([MySQL 8.0 `INSERT` 문서](https://dev.mysql.com/doc/refman/8.0/en/insert.html))                                                                                                                                            |
+| `BatchExecutorException`의 성공 결과                                                                                                                                          | BATCH에서 어디까지 성공했는지 알아야 할 때([`getSuccessfulBatchResults()`](https://github.com/mybatis/mybatis-3/blob/mybatis-3.5.19/src/main/java/org/apache/ibatis/executor/BatchExecutorException.java#L59))                                                                                    |
+| `TransactionSynchronization` · `TransactionExecutionListener`                                                                                                                 | 롤백됐다는 **사실**을 코드로 받아야 할 때(알림 · 지표). 원인 예외는 못 받는다([`afterRollback`](https://github.com/spring-projects/spring-framework/blob/v6.2.19/spring-tx/src/main/java/org/springframework/transaction/TransactionExecutionListener.java#L80-L85)이 받는 건 롤백 자체의 실패다) |
+| 전역 [`rollbackOn = ALL_EXCEPTIONS`](https://docs.spring.io/spring-framework/docs/6.2.19/javadoc-api/org/springframework/transaction/annotation/RollbackOn.html) (Spring 6.2) | `rollbackFor`를 매번 달기 싫을 때 → [기초 08 8절](../basics/08-exceptions.md#지금은-건너뛰어도-되는-것)                                                                                                                                                                                           |
+| `@ControllerAdvice` · 업무 / 시스템 예외 나누기                                                                                                                               | API 오류 응답 형식을 정할 때(9절 끝) → [예외가 HTTP 응답이 될 때](../error-response/concept.md) 4절. 기초 08의 "내 예외 계층 설계"와 함께                                                                                                                                                         |
+| 커밋 예외가 원래 예외를 덮는 경우                                                                                                                                             | 로그에 "Application exception overridden by commit exception"이 보일 때([`TransactionAspectSupport`](https://github.com/spring-projects/spring-framework/blob/v6.2.19/spring-tx/src/main/java/org/springframework/transaction/interceptor/TransactionAspectSupport.java#L728-L742))               |
