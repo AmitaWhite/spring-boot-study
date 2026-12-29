@@ -151,7 +151,9 @@ public final class AcksLab {
                 killedAt[0] = System.currentTimeMillis();
             }
         });
-        long change = waitLeaderChange(topic, leader, 60_000);
+        // 기다리기는 보내기 반복(약 4초)이 끝난 뒤에 시작한다. 그래서 죽인 순간부터 잰 값과 반복이 끝난 뒤부터 잰 값을 둘 다 찍는다
+        long afterLoop = waitLeaderChange(topic, leader, 60_000);
+        long change = afterLoop < 0 ? -1 : System.currentTimeMillis() - killedAt[0];
         s.await(180_000);
         s.close();
         restore(leader);
@@ -160,8 +162,8 @@ public final class AcksLab {
         Set<String> present = present(topic, dup);
         System.out.println(report(rep, s, present, dup[0])
                 + String.format(
-                        "%n       (멱등 프로듀서 %s · 죽인 리더 %d · 새 리더가 보이기까지 %.1f초)",
-                        s.idempotent ? "켜짐" : "꺼짐", leader, change / 1000.0));
+                        "%n       (멱등 프로듀서 %s · 죽인 리더 %d · 죽이고 새 리더가 보이기까지 %.1f초 · 보내기가 끝난 뒤로는 %.1f초)",
+                        s.idempotent ? "켜짐" : "꺼짐", leader, change / 1000.0, afterLoop / 1000.0));
     }
 
     static void lagging(String acks, int rep) {
