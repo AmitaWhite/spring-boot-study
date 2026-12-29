@@ -1,6 +1,6 @@
 # 컨테이너 안의 JVM — 메모리 · GC · CPU 제한
 
-컨테이너에 `-m 512m --cpus=2`를 주면, 그 안의 JVM은 "나는 메모리 512MB, CPU 2개짜리 기계에 있다"고 믿고 크기를 정한다. 힙을 얼마로 잡을지, GC(쓰레기 수거, 안 쓰는 객체를 치우는 일)를 무엇으로 할지, GC · JIT(자주 도는 코드를 실행 중에 기계어로 번역하는 컴파일러) · 공용 풀 스레드를 몇 개 둘지가 모두 이 두 숫자에서 나온다. 그리고 제한을 넘으면 두 가지 다른 방식으로 죽는다. 자바가 `OutOfMemoryError`를 던지거나, 커널이 아무 말 없이 프로세스를 죽인다(종료 코드 137 = 128 + 9, 9번 신호 SIGKILL로 죽었다는 뜻).
+컨테이너에 `-m 512m --cpus=2`를 주면, 그 안의 JVM은 "나는 메모리 512MB, CPU 2개짜리 기계에 있다"고 믿고 크기를 정한다. 힙을 얼마로 잡을지, GC(쓰레기 수거, 안 쓰는 객체를 치우는 일)를 무엇으로 할지, GC · JIT(자주 도는 코드를 실행 중에 기계어로 번역하는 컴파일러) · 공용 풀 스레드를 몇 개 둘지가 모두 이 두 숫자에서 나온다. 그리고 제한을 넘으면 두 가지 다른 방식으로 죽는다. 자바가 `OutOfMemoryError`를 던지거나, 커널이 아무 말 없이 프로세스를 죽인다(종료 코드 137 = 128 + 9, 9번 신호 SIGKILL로 죽었다는 뜻. [Bash 매뉴얼 Exit Status](https://www.gnu.org/software/bash/manual/html_node/Exit-Status.html) · [man 7 signal](https://man7.org/linux/man-pages/man7/signal.7.html)).
 
 이 노트는 그 값들을 잰다. 다루는 질문은 여덟 가지다(1절은 읽기 전에 찍어 보는 질문, 2절은 기초, 11 · 12절은 할 수 있다와 복습용 정리).
 
@@ -99,11 +99,11 @@
 
 ### 2-1. 컨테이너는 "작은 기계"가 아니다
 
-컨테이너는 가상 머신이 아니다. 리눅스 커널 하나(맥에서는 Docker가 띄운 리눅스 VM의 커널)를 여러 프로세스가 같이 쓰고, 커널이 프로세스 묶음마다 **몫**을 정해 준다. 이 묶음을 **cgroup**(control group)이라고 부른다. `docker run -m 512m --cpus=2`는 새 cgroup을 만들고 거기에 두 가지 상한을 적는 명령이다.
+컨테이너는 가상 머신이 아니다. 리눅스 커널 하나(맥에서는 Docker가 띄운 리눅스 VM의 커널)를 여러 프로세스가 같이 쓰고, 커널이 프로세스 묶음마다 **몫**을 정해 준다. 이 묶음을 **cgroup**(control group)이라고 부른다([커널 문서 Control Group v2](https://docs.kernel.org/admin-guide/cgroup-v2.html#introduction)). `docker run -m 512m --cpus=2`는 새 cgroup을 만들고 거기에 두 가지 상한을 적는 명령이다.
 
-CPU 상한은 "주기(기본 100ms)마다 CPU 시간 몇 ms까지"라는 **쿼터**로 적는다. `--cpus=2`는 "100ms마다 200ms"다(아래에서 자세히).
+CPU 상한은 "주기(기본 100ms)마다 CPU 시간 몇 ms까지"라는 **쿼터**로 적는다. `--cpus=2`는 "100ms마다 200ms"다([Docker 문서 "Configure the default CFS scheduler"](https://docs.docker.com/engine/containers/resource_constraints/#configure-the-default-cfs-scheduler), 아래에서 자세히).
 
-컨테이너 안에서 `/sys/fs/cgroup`을 열면 자기 cgroup의 파일이 보인다. 이 노트가 읽는 파일은 이것들이다.
+컨테이너 안에서 `/sys/fs/cgroup`을 열면 자기 cgroup의 파일이 보인다. 이 노트가 읽는 파일은 이것들이다(뜻은 커널 문서의 [Memory](https://docs.kernel.org/admin-guide/cgroup-v2.html#memory-interface-files) · [CPU](https://docs.kernel.org/admin-guide/cgroup-v2.html#cpu-interface-files) 인터페이스 파일 절).
 
 | 파일                    | 뜻                                                                    | `-m 512m --cpus=2`일 때                                                |
 | ----------------------- | --------------------------------------------------------------------- | ---------------------------------------------------------------------- |
@@ -119,17 +119,17 @@ CPU 상한은 "주기(기본 100ms)마다 CPU 시간 몇 ms까지"라는 **쿼�
 
 **CPU는 두 가지 방식으로 제한한다.**
 
-- **쿼터 (`--cpus=2`)** — `cpu.max`에 "100ms(주기)마다 CPU 시간 200ms까지"라고 적는다. 어느 CPU에서 돌든 상관없고, 8개 CPU에 흩어져 동시에 돌아도 된다. 대신 한 주기의 200ms를 다 쓰면 **그 주기가 끝날 때까지 모든 스레드가 멈춘다**. 이것을 스로틀링(throttling)이라고 한다. 8절의 주제다.
+- **쿼터 (`--cpus=2`)** — `cpu.max`에 "100ms(주기)마다 CPU 시간 200ms까지"라고 적는다. 어느 CPU에서 돌든 상관없고, 8개 CPU에 흩어져 동시에 돌아도 된다. 대신 한 주기의 200ms를 다 쓰면 **그 주기가 끝날 때까지 모든 스레드가 멈춘다**. 이것을 스로틀링(throttling)이라고 한다([커널 문서 CFS Bandwidth Control](https://docs.kernel.org/scheduler/sched-bwc.html)). 8절의 주제다.
 - **cpuset (`--cpuset-cpus=0,2`)** — "0번과 2번 CPU에서만 돌아라"다. 시간 제한은 없다. 그 두 CPU를 다른 프로세스와 나눠 쓸 수는 있다.
 
-**메모리는 하나다.** `memory.current`가 `memory.max`를 넘으려 하면 커널은 먼저 버릴 수 있는 것(페이지 캐시)을 버린다. 그래도 모자라면 cgroup 안의 프로세스 하나를 **SIGKILL로 죽인다**(OOM kill). 자바는 이 신호를 받을 기회가 없다. 그래서 스택 트레이스도, 로그 한 줄도 없이 종료 코드 137(128 + 9)로 끝난다.
+**메모리는 하나다.** `memory.current`가 `memory.max`를 넘으려 하면 커널은 먼저 버릴 수 있는 것(페이지 캐시)을 버린다. 그래도 모자라면 cgroup 안의 프로세스 하나를 **SIGKILL로 죽인다**(OOM kill, 커널 문서의 [`memory.max`](https://docs.kernel.org/admin-guide/cgroup-v2.html#memory-interface-files)). 자바는 이 신호를 받을 기회가 없다. 그래서 스택 트레이스도, 로그 한 줄도 없이 종료 코드 137(128 + 9)로 끝난다.
 
 ### 2-2. JVM은 시작할 때 몫을 읽고 크기를 정한다
 
-JDK 10부터(8u191에도 백포트, 즉 옛 버전의 업데이트에도 넣어 줬다) JVM은 컨테이너 안에 있다는 것을 안다(`-XX:+UseContainerSupport`, 기본 켜짐. `-XX:+이름`은 켜기, `-XX:-이름`은 끄기, `-XX:이름=값`은 값 주기다). 시작할 때 cgroup 파일을 읽어 "이 기계의 메모리"와 "CPU 수"를 정하고, 이것으로 나머지를 정한다. 이것을 **인체공학**(ergonomics)이라고 부른다. JDK 21의 규칙은 이렇다(jdk21u 소스로 확인).
+JDK 10부터([JDK 10 릴리스 노트](https://www.oracle.com/java/technologies/javase/10-relnote-issues.html). [8u191](https://www.oracle.com/java/technologies/javase/8u191-relnotes.html)에도 백포트, 즉 옛 버전의 업데이트에도 넣어 줬다) JVM은 컨테이너 안에 있다는 것을 안다(`-XX:+UseContainerSupport`, 기본 켜짐([JDK 21 `java` 명령 문서](https://docs.oracle.com/en/java/javase/21/docs/specs/man/java.html#advanced-runtime-options-for-java)). `-XX:+이름`은 켜기, `-XX:-이름`은 끄기, `-XX:이름=값`은 값 주기다). 시작할 때 cgroup 파일을 읽어 "이 기계의 메모리"와 "CPU 수"를 정하고, 이것으로 나머지를 정한다. 이것을 **인체공학**(ergonomics)이라고 부른다. JDK 21의 규칙은 이렇다(jdk21u 소스로 확인).
 
-- **CPU 수** = min(호스트 CPU 수, cpuset의 CPU 수, ⌈쿼터 ÷ 주기⌉). `--cpus=1.5`는 2로 올림한다. `--cpu-shares`(`cpu.weight`)는 보지 않는다(JDK 19부터. 17 · 11 업데이트에도 백포트됐다).
-- **최대 힙** = 메모리의 25%(`MaxRAMPercentage`). 단, 메모리가 작으면 바뀐다. JVM에는 "기본 최대 힙" 값(약 125MB)이 따로 있고, 이것과 비교한다.
+- **CPU 수** = min(호스트 CPU 수, cpuset의 CPU 수, ⌈쿼터 ÷ 주기⌉). `--cpus=1.5`는 2로 올림한다. `--cpu-shares`(`cpu.weight`)는 보지 않는다([JDK 19 릴리스 노트](https://www.oracle.com/java/technologies/javase/19-relnote-issues.html)의 JDK-8281181. 17 · 11 업데이트에도 백포트됐다).
+- **최대 힙** = 메모리의 25%(`MaxRAMPercentage`). 단, 메모리가 작으면 바뀐다. JVM에는 "기본 최대 힙" 값(약 125MB)이 따로 있고, 이것과 비교한다([JDK 21 `java` 명령 문서](https://docs.oracle.com/en/java/javase/21/docs/specs/man/java.html#advanced-garbage-collection-options-for-java)의 `MaxRAMPercentage` · `MinRAMPercentage`).
 
   | 메모리         | 최대 힙                                   | 예 (3-1절)                 |
   | -------------- | ----------------------------------------- | -------------------------- |
@@ -137,8 +137,8 @@ JDK 10부터(8u191에도 백포트, 즉 옛 버전의 업데이트에도 넣어 
   | 약 250 ~ 500MB | 약 125MB로 고정 (정렬되어 126MB로 보인다) | 256MB → 126MB              |
   | 약 500MB 위    | 25%                                       | 512MB → 128MB, 1GB → 256MB |
 
-- **GC** — "서버급 기계"면 G1, 아니면 Serial이다. 서버급은 **CPU 2개 이상이고 메모리가 1792MB(2GB − 256MB) 이상**인 기계다. 그러니 `-m 1g` 컨테이너는 CPU가 몇 개든 Serial GC로 돈다.
-- **스레드 수** — CPU 수에서 나오는 스레드는 이렇다.
+- **GC** — "서버급 기계"면 G1, 아니면 Serial이다. 서버급은 **CPU 2개 이상이고 메모리가 1792MB(2GB − 256MB) 이상**인 기계다([GC 튜닝 가이드 2장 Ergonomics](https://docs.oracle.com/en/java/javase/21/gctuning/ergonomics1.html), [`os::is_server_class_machine()`](https://github.com/openjdk/jdk21u-dev/blob/jdk-21.0.13.1-ga/src/hotspot/share/runtime/os.cpp#L1895-L1925)). 그러니 `-m 1g` 컨테이너는 CPU가 몇 개든 Serial GC로 돈다.
+- **스레드 수** — CPU 수에서 나오는 스레드는 이렇다(동시 GC는 `java` 문서의 `ConcGCThreads`, 캐리어는 [JEP 444](https://openjdk.org/jeps/444)).
 
   | 스레드                                | 하는 일                                     | CPU 수와의 관계                   |
   | ------------------------------------- | ------------------------------------------- | --------------------------------- |
@@ -150,7 +150,7 @@ JDK 10부터(8u191에도 백포트, 즉 옛 버전의 업데이트에도 넣어 
 
   Serial GC는 GC 스레드가 따로 없다(앱 스레드를 멈추고 한 스레드가 치운다).
 
-**한 번 정한 크기는 바뀌지 않는다.** `Runtime.availableProcessors()`는 실행 중에도 cgroup을 다시 읽지만(약 20ms마다 캐시를 새로 고친다), 힙 · GC 종류 · 풀 크기는 시작할 때 정한 그대로다. 3-3절에서 공용 풀로 잰다.
+**한 번 정한 크기는 바뀌지 않는다.** [`Runtime.availableProcessors()`](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Runtime.html#availableProcessors%28%29)는 실행 중에도 cgroup을 다시 읽지만(약 20ms마다 캐시를 새로 고친다, [`cgroupSubsystem_linux.cpp`](https://github.com/openjdk/jdk21u-dev/blob/jdk-21.0.13.1-ga/src/hotspot/os/linux/cgroupSubsystem_linux.cpp#L634-L653)), 힙 · GC 종류 · 풀 크기는 시작할 때 정한 그대로다. 3-3절에서 공용 풀로 잰다.
 
 ### 2-3. 두 가지 OOM
 
@@ -163,7 +163,7 @@ JDK 10부터(8u191에도 백포트, 즉 옛 버전의 업데이트에도 넣어 
 | 무엇이 남나 | `java.lang.OutOfMemoryError: Java heap space` 스택 트레이스 | 아무것도. `docker inspect`의 `OOMKilled=true`, 종료 코드 137                     |
 | 프로세스는  | **대개 살아 있다.** 예외는 그 스레드에서 던져질 뿐이다      | 죽는다                                                                           |
 
-자바 OOM이 났는데 프로세스가 살아 있으면 더 곤란하다. 힙이 꽉 찬 채로 요청을 받고, 대부분 실패하면서도 헬스 체크는 통과할 수 있다. 4절에서 잰다. `-XX:+ExitOnOutOfMemoryError`를 주면 첫 자바 OOM에서 바로 종료한다(종료 코드 3).
+자바 OOM이 났는데 프로세스가 살아 있으면 더 곤란하다. 힙이 꽉 찬 채로 요청을 받고, 대부분 실패하면서도 헬스 체크는 통과할 수 있다. 4절에서 잰다. `-XX:+ExitOnOutOfMemoryError`를 주면 첫 자바 OOM에서 바로 종료한다(종료 코드 3, [HotSpot `globals.hpp`](https://github.com/openjdk/jdk21u-dev/blob/jdk-21.0.13.1-ga/src/hotspot/share/runtime/globals.hpp#L844-L846)).
 
 ### 2-4. 힙 밖 메모리
 
@@ -171,9 +171,9 @@ JDK 10부터(8u191에도 백포트, 즉 옛 버전의 업데이트에도 넣어 
 
 - **메타스페이스 · 클래스** — 불러온 클래스의 정보. Spring Boot 앱은 수천 개를 불러온다.
 - **코드 캐시** — JIT가 번역한 기계어.
-- **스레드 스택** — 스레드마다 기본 1MB를 **예약**한다. 실제로 손대는 양은 대개 훨씬 작다.
-- **GC 자료 구조** — G1은 영역마다 기억 집합(remembered set) · 마킹 비트맵을 둔다. Serial은 거의 없다.
-- **direct 버퍼** — `ByteBuffer.allocateDirect`. Netty · NIO가 쓴다. 상한(`MaxDirectMemorySize`)의 기본값은 최대 힙 크기다.
+- **스레드 스택** — 스레드마다 기본 1MB(x64 리눅스. Aarch64는 2MB, [JDK 21 `java` 명령 문서](https://docs.oracle.com/en/java/javase/21/docs/specs/man/java.html#extra-options-for-java)의 `-Xss`)를 **예약**한다. 실제로 손대는 양은 대개 훨씬 작다.
+- **GC 자료 구조** — G1은 영역마다 기억 집합(remembered set, [GC 튜닝 가이드 7장 G1](https://docs.oracle.com/en/java/javase/21/gctuning/garbage-first-g1-garbage-collector1.html)) · 마킹 비트맵을 둔다. Serial은 거의 없다.
+- **direct 버퍼** — `ByteBuffer.allocateDirect`. Netty · NIO가 쓴다. 상한(`MaxDirectMemorySize`)의 기본값은 최대 힙 크기다(정확히는 `Runtime.maxMemory()`, [JDK 21 `VM.java`](https://github.com/openjdk/jdk/blob/jdk-21-ga/src/java.base/share/classes/jdk/internal/misc/VM.java#L261)).
 - **기타** — 심볼 표, JVM 자신의 코드(libjvm.so), C 라이브러리의 malloc 여유분.
 
 **예약 · 커밋 · 손댐은 다르다.** 이 노트에서 가장 자주 헷갈리는 말이라 먼저 나눠 둔다.
@@ -186,29 +186,29 @@ JDK 10부터(8u191에도 백포트, 즉 옛 버전의 업데이트에도 넣어 
 
 NMT(아래)와 JVM은 "커밋"을 세고, 상자를 채우는 것은 "손댄" 메모리다. 대개 커밋한 곳은 곧 손대서 둘이 비슷하지만, 7절처럼 크게 다를 수 있다(→ [02. 운영체제 6-3절](../basics/02-os.md#6-3-페이지-폴트)).
 
-JVM의 **NMT**(Native Memory Tracking, `-XX:NativeMemoryTracking=summary` + `jcmd <pid> VM.native_memory summary`)가 이 내역을 범주별로 보여 준다. 다만 JVM이 직접 기록하는 것만 센다. 5절에서 cgroup 값과 맞춰 본다.
+JVM의 **NMT**(Native Memory Tracking, `-XX:NativeMemoryTracking=summary` + `jcmd <pid> VM.native_memory summary`)가 이 내역을 범주별로 보여 준다. 다만 JVM이 직접 기록하는 것만 센다([JDK 21 NMT 문서](https://docs.oracle.com/en/java/javase/21/vm/native-memory-tracking.html)). 5절에서 cgroup 값과 맞춰 본다.
 
 ### 2-5. 쿠버네티스의 requests · limits는 무엇이 되나
 
-쿠버네티스도 같은 cgroup을 쓴다. 파드 설정은 이렇게 바뀐다(cgroup v2 기준).
+쿠버네티스도 같은 cgroup을 쓴다. 파드 설정은 이렇게 바뀐다(cgroup v2 기준, [쿠버네티스 문서 "How Pods with resource limits are run"](https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/#how-pods-with-resource-limits-are-run)).
 
 | 파드 설정              | cgroup                      | JVM이 보나              |
 | ---------------------- | --------------------------- | ----------------------- |
 | `limits.memory: 512Mi` | `memory.max`                | 본다 → 힙 · GC를 정한다 |
-| `requests.memory`      | 없음 (스케줄링에만 쓴다)    | 안 본다                 |
+| `requests.memory`      | 없음 (주로 스케줄링에 쓴다) | 안 본다                 |
 | `limits.cpu: "2"`      | `cpu.max` = `200000 100000` | 본다 → CPU 2개          |
 | `requests.cpu: "500m"` | `cpu.weight`                | **안 본다** (JDK 19+)   |
 
 그래서 CPU `limits` 없이 `requests`만 둔 파드는, 64코어 노드에서 JVM이 "CPU 64개"로 스레드 풀을 잡는다. 3-1절의 `--cpu-shares` 줄이 이 경우다.
 
-쿠버네티스에서 cgroup은 더 여러 단계다(QoS 등급 · 파드 · 컨테이너. QoS 등급은 requests · limits를 어떻게 줬는지로 나눈 파드 등급이다). 이 노트는 Docker 한 단계에서 쟀다.
+쿠버네티스에서 cgroup은 더 여러 단계다(QoS 등급 · 파드 · 컨테이너. QoS 등급은 requests · limits를 어떻게 줬는지로 나눈 파드 등급이다, [쿠버네티스 문서 Pod Quality of Service Classes](https://kubernetes.io/docs/concepts/workloads/pods/pod-qos/)). 이 노트는 Docker 한 단계에서 쟀다.
 
 ### 2-6. 실험 장치와 함정
 
 - **OrbStack VM은 진짜 리눅스 서버가 아니다.** 제한을 주지 않으면 JVM은 VM의 메모리(3.9GB)와 CPU(8개)를 본다. 맥의 8GB가 아니다. VM의 CPU 8개는 맥의 4코어 × 하이퍼스레드 2개이고, macOS와 같이 쓴다. 그래서 이 노트의 CPU 실험은 "전용 CPU"가 아니라 "나눠 쓰는 CPU" 위에서 잰 값이다.
-- **스왑 함정** — Docker는 `--memory-swap`을 주지 않으면 **메모리 제한만큼 스왑을 더** 허락한다(`memory.swap.max` = 제한). 이 VM에는 스왑이 4.9GB 있다. 그러면 메모리 실험의 경계가 조용히 밀린다. 그래서 4절의 한 줄(기본값을 보여 주는 줄)만 빼고 모든 실험에 `--memory-swap`을 `-m`과 같게 주고, 시작할 때 `memory.swap.max`가 0인지 확인한다. 쿠버네티스 노드는 대개 스왑이 꺼져 있다.
+- **스왑 함정** — Docker는 `--memory-swap`을 주지 않으면 **메모리 제한만큼 스왑을 더** 허락한다(`memory.swap.max` = 제한, [Docker 문서 "--memory-swap details"](https://docs.docker.com/engine/containers/resource_constraints/#--memory-swap-details)). 이 VM에는 스왑이 4.9GB 있다. 그러면 메모리 실험의 경계가 조용히 밀린다. 그래서 4절의 한 줄(기본값을 보여 주는 줄)만 빼고 모든 실험에 `--memory-swap`을 `-m`과 같게 주고, 시작할 때 `memory.swap.max`가 0인지 확인한다. 쿠버네티스 노드는 대개 스왑이 꺼져 있다(kubelet의 `failSwapOn` 기본값이 true다, [kubelet 설정 문서](https://kubernetes.io/docs/reference/config-api/kubelet-config.v1beta1/#kubelet-config-k8s-io-v1beta1-KubeletConfiguration)).
 - **cpuset과 하이퍼스레드** — VM 안에서는 CPU 0과 1이 한 물리 코어의 하이퍼스레드 둘로 보인다(`/sys/devices/system/cpu/cpu0/topology/thread_siblings_list` = `0-1`). 그래서 cpuset 조건은 짝이 아닌 `0,2`로 했다. 그런데 검토 뒤 정해진 계산을 두 스레드로 돌려 보니 `0,1`과 `0,2`가 똑같았다(28.5ms, 2회씩). VM의 CPU는 macOS가 물리 코어에 그때그때 올리는 것이라, VM이 보여 주는 짝 정보가 실제 배치를 보장하지 않는다. 진짜 리눅스 서버라면 `0,1`은 "코어 1개 남짓"일 수 있다.
-- **이 VM의 커널은 커널 메모리를 상자에 매기지 않는다** — 커널 시작 옵션에 `cgroup.memory=nokmem,nosocket`이 있다. 그래서 스레드의 커널 스택 · 소켓 버퍼 같은 커널 쪽 메모리가 `memory.current`에 잡히지 않는다(6절의 스레드 2,000개에서 `memory.stat`의 `kernel_stack`이 0이었다). 보통의 리눅스 노드는 이것도 매긴다. 그래서 이 노트의 137 경계는 운영 노드보다 조금 너그럽다. 스레드 · 연결이 많은 앱일수록 차이가 크다.
+- **이 VM의 커널은 커널 메모리를 상자에 매기지 않는다** — 커널 시작 옵션에 `cgroup.memory=nokmem,nosocket`이 있다. 그래서 스레드의 커널 스택 · 소켓 버퍼 같은 커널 쪽 메모리가 `memory.current`에 잡히지 않는다(6절의 스레드 2,000개에서 `memory.stat`의 `kernel_stack`이 0이었다). 보통의 리눅스 노드는 이것도 매긴다([커널 문서 Memory 절](https://docs.kernel.org/admin-guide/cgroup-v2.html#memory)이 커널 자료 구조 · TCP 소켓 버퍼를 센다고 적는다). 그래서 이 노트의 137 경계는 운영 노드보다 조금 너그럽다. 스레드 · 연결이 많은 앱일수록 차이가 크다.
 - **CPU 7은 쉬는 칸이다** — 같은 시작 옵션에 `isolcpus=7`이 있다. 커널이 보통의 스레드를 CPU 7에 올리지 않는다. 그래서 쿼터 조건의 스레드는 사실상 CPU 7개에 흩어진다(JVM은 8개로 센다).
 - **`jcmd`도 JVM이다.** 컨테이너 안에서 `jcmd`를 돌리면 그 프로세스도 같은 cgroup에 잡힌다. 5절은 cgroup 파일을 `jcmd`보다 먼저 읽었다.
 - **이미지는 `docker build` 없이 만들었다.** 받아 둔 이미지로 컨테이너를 만들고 `docker cp`로 클래스 · 라이브러리 · 레포 앱 jar를 넣은 뒤 `docker commit`했다. 네트워크에 묻지 않으려고다.
@@ -293,7 +293,7 @@ jdk21u의 `os::is_server_class_machine()`에는 조건이 하나 더 있다. CPU
 
 - `availableProcessors()`는 수십 ms 안에 새 값을 본다. `docker update` 명령 자체가 약 100ms 걸려서, 정확히 언제 cgroup 파일이 바뀌었는지는 이 장치로 가를 수 없다.
 - **공용 풀은 시작할 때의 3(= 4 − 1)을 그대로 쓴다.** GC 스레드 수 · 힙 · GC 종류도 시작할 때 정해지면 바뀌지 않는다(소스 기준. 이 장치는 `-m 1g`라 Serial이어서 GC 스레드 수는 재지 못했다). 실행 중에 제한을 줄이면, JVM은 큰 기계용으로 만든 풀을 들고 작은 몫 안에서 돈다.
-- **운영에서 이런 일이 생기는 때** — 쿠버네티스의 in-place 리소스 변경(파드를 다시 띄우지 않고 CPU · 메모리를 바꾸는 기능)이나, 시작할 때만 CPU를 더 주는 도구를 쓸 때다. 바뀐 값에 맞추려면 결국 JVM을 다시 띄워야 한다.
+- **운영에서 이런 일이 생기는 때** — 쿠버네티스의 [in-place 리소스 변경](https://kubernetes.io/docs/tasks/configure-pod-container/resize-container-resources/)(파드를 다시 띄우지 않고 CPU · 메모리를 바꾸는 기능)이나, 시작할 때만 CPU를 더 주는 도구를 쓸 때다. 바뀐 값에 맞추려면 결국 JVM을 다시 띄워야 한다.
 
 ## 4. 두 가지 죽음 — 자바 OOM과 137
 
@@ -347,7 +347,7 @@ Terminating due to java.lang.OutOfMemoryError: Java heap space
 | G1 75%     | **184MB**   | 397 · 492MB              | 자바 OOM, 프로세스는 running, health **응답 없음** |
 
 - **이 앱 · Serial · 512MB의 경계는 80% 근처다.** 80%는 동전 던지기였다. 운영에서는 경계에서 한 칸 이상 떨어뜨려야 한다. 그리고 이 VM은 커널 메모리를 매기지 않으니(2-6절) 운영 노드의 경계는 이보다 낮다.
-- **G1은 184MB만 붙잡고 자바 OOM이 났다.** 이 힙에서 G1의 영역(region)은 1MB다. 1MB짜리 배열은 머리(header)까지 합치면 영역 하나를 넘어서 "거대 객체"(humongous)가 되고 영역 두 개(2MB)를 차지한다. 184MB를 붙잡는 데 힙 약 368MB를 쓴 셈이다(영역 크기는 `-XX:+PrintFlagsFinal`의 `G1HeapRegionSize`로 확인했고, 두 배는 그로부터의 계산이다). 같은 비율이어도 GC와 객체 크기에 따라 힙을 쓰는 모양이 달라진다.
+- **G1은 184MB만 붙잡고 자바 OOM이 났다.** 이 힙에서 G1의 영역(region)은 1MB다. 1MB짜리 배열은 영역의 절반 이상이라 "거대 객체"(humongous)가 되고([GC 튜닝 가이드 7장 G1](https://docs.oracle.com/en/java/javase/21/gctuning/garbage-first-g1-garbage-collector1.html)의 Humongous Objects), 머리(header)까지 합치면 영역 하나를 넘어서 영역 두 개(2MB)를 차지한다. 184MB를 붙잡는 데 힙 약 368MB를 쓴 셈이다(영역 크기는 `-XX:+PrintFlagsFinal`의 `G1HeapRegionSize`로 확인했고, 두 배는 그로부터의 계산이다). 같은 비율이어도 GC와 객체 크기에 따라 힙을 쓰는 모양이 달라진다.
 - **G1의 좀비는 health조차 답하지 않았다.** 한 번 더 띄워 30초 동안 지켜봤다. 자바 OOM이 Tomcat의 Poller 스레드(연결을 받아 일꾼에게 넘기는 스레드)까지 죽였다. 그 뒤 `/ping` · `/actuator/health` 모두 15초 안에 답하지 않았고, 프로세스는 CPU 180%로 GC만 돌았다. 그런데 컨테이너 상태는 `running`이었다. Docker만 쓰면 이 상태가 끝없이 간다. 쿠버네티스는 liveness 프로브(살아 있는지 주기적으로 묻고, 계속 실패하면 다시 띄우는 검사)가 있으면 결국 다시 띄우지만, 프로브 실패가 쌓이는 동안 요청은 실패한다.
 
 ## 5. 힙 밖 메모리는 어디로 가나
@@ -386,7 +386,7 @@ Terminating due to java.lang.OutOfMemoryError: Java heap space
 - **G1은 GC 자료 구조에 37MB를 더 쓴다.** 최대 힙 192MB에 대해서다. Serial은 0.1MB다. 메모리가 작은 컨테이너에서 JVM이 Serial을 고르는 이유 중 하나다. 9절에서 CPU 쪽 대가를 잰다.
 - **스레드 스택은 예약과 커밋이 다르다.** 스레드 약 28개가 1MB씩 예약했지만 실제로 쓴 것은 2.7MB다. 6절에서 스레드 2,000개로 다시 본다.
 - **NMT 합계는 RSS보다 작다.** Serial에서 47 ~ 57MB, G1에서 17 ~ 22MB 작았다. NMT는 JVM이 스스로 기록한 것만 센다. 검토 뒤 `/proc/1/status`로 RSS를 둘로 나눠 봤다(Serial, 1회). RSS 201MB 중 파일을 올린 부분(`RssFile`: libjvm.so · 모듈 이미지 · CDS 등)이 23MB, 나머지(`RssAnon`) 178MB였고, NMT 합계는 131MB였다. 파일 쪽 약 20MB와, malloc이 여유로 잡아 둔 아레나 등 나머지가 차이를 만든다. `MALLOC_ARENA_MAX=2` 환경 변수로 띄우자 `RssAnon`이 11MB 줄었다(1회). 동시 50개로 `/ping`을 3,000번 더 부르면 NMT 합계가 16MB 늘었다(코드 캐시 등). 순차 요청에서 잰 "힙 밖 90MB"는 하한이다.
-- **`memory.current`는 RSS와 다르다.** 페이지 캐시(`file`)가 들어가고, 실행마다 4 ~ 57MB로 달랐다. 그래서 "컨테이너 메모리 사용량" 그래프는 무엇을 재는지 먼저 봐야 한다. `docker stats`와 쿠버네티스의 working set은 `memory.current`에서 비활성 파일 캐시(`inactive_file`)를 뺀 값을 보여 준다(문서 기준, 이 노트는 대조하지 않았다).
+- **`memory.current`는 RSS와 다르다.** 페이지 캐시(`file`)가 들어가고, 실행마다 4 ~ 57MB로 달랐다. 그래서 "컨테이너 메모리 사용량" 그래프는 무엇을 재는지 먼저 봐야 한다. [`docker stats`](https://docs.docker.com/reference/cli/docker/container/stats/)와 쿠버네티스의 [working set](https://kubernetes.io/docs/concepts/scheduling-eviction/node-pressure-eviction/#eviction-signals)은 `memory.current`에서 비활성 파일 캐시(`inactive_file`)를 뺀 값을 보여 준다(문서 기준, 이 노트는 대조하지 않았다).
 
 ### 5-3. 파일을 쓰면 제한에 잡히나
 
@@ -413,10 +413,10 @@ Terminating due to java.lang.OutOfMemoryError: Java heap space
 | direct 버퍼, `-XX:MaxDirectMemorySize=1g` | 같은 일                          | 480MB를 붙잡고 `memory.current` 504 ~ 505MB에서 **커널 OOM kill**. 힙 사용은 1MB                                    | **137**   |
 | 스레드 2,000개                            | 잠든 스레드를 만든다             | `memory.current` 17 → 76MB. 스레드 하나에 약 30KB (모두 `anon`)                                                     | 0         |
 
-- **4절과 달리 자바 OOM 뒤 종료됐다(종료 코드 1).** `Hog`는 main 스레드 하나뿐인 프로그램이라, 잡지 않은 OOM이 main을 끝내면 프로세스가 끝난다. 웹 앱은 요청 스레드 하나만 죽고 프로세스는 살아남는다(4절).
+- **4절과 달리 자바 OOM 뒤 종료됐다(종료 코드 1).** `Hog`는 main 스레드 하나뿐인 프로그램이라, 잡지 않은 OOM이 main을 끝내면 프로세스가 끝난다(잡지 않은 예외는 그 스레드만 끝낸다, [JLS 21 11.3절](https://docs.oracle.com/javase/specs/jls/se21/html/jls-11.html#jls-11.3)). 웹 앱은 요청 스레드 하나만 죽고 프로세스는 살아남는다(4절).
 - **direct 버퍼 상한의 기본값은 최대 힙이다.** 위 상한 129,761,280바이트는 123.75MB로, 이 JVM의 `Runtime.maxMemory()`와 같다. 그래서 기본값이면 direct 버퍼가 힙만큼 더 들 수 있다. 힙 25% + direct 25% + 힙 밖 약 90MB(5절의 작은 앱)라면 512MB 상자 안에 들어간다.
 - **상한을 크게 열면 힙이 비어 있어도 죽는다.** 두 번째 줄은 힙을 1MB만 썼다. 힙 그래프만 보는 대시보드에는 아무 일도 보이지 않다가 137로 끝난다. Netty · gRPC처럼 direct 버퍼를 많이 쓰는 라이브러리를 쓰면 `MaxDirectMemorySize`를 일부러 정하는 편이 낫다.
-- **스레드 2,000개는 2GB를 예약하지만 59MB만 쓴다.** 스레드마다 스택 1MB를 예약하니 예약 합계는 상자(512MB)의 네 배다. 그래도 죽지 않는다. 잠든 스레드는 스택의 맨 위 몇 페이지만 쓰기 때문이다. 상자를 채우는 것은 예약이 아니라 손댄 메모리다(2-4절). 7절이 같은 이야기를 힙으로 한다. 단, 이 30KB는 이 VM의 값이다. 보통의 리눅스 노드는 스레드마다 커널 스택(x86-64에서 16KB)도 상자에 매기니(2-6절) 스레드 2,000개면 약 31MB가 더 잡힌다(문서 기준, 재지 않았다).
+- **스레드 2,000개는 2GB를 예약하지만 59MB만 쓴다.** 스레드마다 스택 1MB를 예약하니 예약 합계는 상자(512MB)의 네 배다. 그래도 죽지 않는다. 잠든 스레드는 스택의 맨 위 몇 페이지만 쓰기 때문이다. 상자를 채우는 것은 예약이 아니라 손댄 메모리다(2-4절). 7절이 같은 이야기를 힙으로 한다. 단, 이 30KB는 이 VM의 값이다. 보통의 리눅스 노드는 스레드마다 커널 스택(x86-64에서 16KB, [커널 문서 Kernel Stacks](https://docs.kernel.org/arch/x86/kernel-stacks.html#kernel-stacks-on-x86-64-bit))도 상자에 매기니(2-6절) 스레드 2,000개면 약 31MB가 더 잡힌다(문서 기준, 재지 않았다).
 
 ## 7. 예약과 실제로 쓴 것
 
@@ -446,7 +446,7 @@ Terminating due to java.lang.OutOfMemoryError: Java heap space
 
 조건은 셋이고, 모두 "CPU 2개 몫"이다.
 
-- **쿼터 2, 주기 100ms** — `--cpus=2`. 100ms마다 CPU 시간 200ms. Docker · 쿠버네티스의 기본 주기다.
+- **쿼터 2, 주기 100ms** — `--cpus=2`. 100ms마다 CPU 시간 200ms. Docker · 쿠버네티스의 기본 주기다(쿠버네티스는 [kubelet의 `cpuCFSQuotaPeriod`](https://kubernetes.io/docs/reference/config-api/kubelet-config.v1beta1/#kubelet-config-k8s-io-v1beta1-KubeletConfiguration) 기본값 100ms).
 - **cpuset 0,2** — `--cpuset-cpus=0,2`. VM이 서로 다른 코어로 보여 주는 CPU 두 개만 쓴다(2-6절). 시간 제한은 없다.
 - **쿼터 2, 주기 10ms** — `--cpu-period=10000 --cpu-quota=20000`. 10ms마다 20ms.
 
@@ -471,7 +471,7 @@ Terminating due to java.lang.OutOfMemoryError: Java heap space
 - **주기를 10ms로 줄이면 절벽은 사라지고 "CPU 2개"처럼 된다.** `8x20`은 79ms, `8x30`은 119ms로, cpuset(82 · 121ms)과 거의 같다. 대신 동시에 몰아 쓰는 이점도 사라졌다(33ms → 79ms). 짧은 주기는 꼬리를 줄이는 대신 폭주를 느리게 한다.
 - **이 결과는 다른 컨테이너가 놀고 있을 때의 값이다.** 쿼터가 CPU 여러 개로 흩어져 돌 수 있었던 것은 VM의 다른 CPU가 비어 있었기 때문이다. 바쁜 노드에서는 그 CPU를 다른 파드가 쓰고 있다. 이 노트는 그 경우를 재지 않았다(같은 컨테이너 안의 배경 일은 8-3절에서 쟀다).
 
-**운영에서 고를 수 있는 것.** 쿠버네티스에서 cpuset과 주기는 보통 파드가 직접 고르지 못한다. cpuset은 노드의 CPU 관리자를 `static` 정책으로 두고 파드를 Guaranteed 등급(requests = limits)에 정수 CPU로 줄 때만 전용 CPU가 된다. 주기는 kubelet(노드마다 도는 쿠버네티스 에이전트) 설정이라 노드 전체에 걸린다(둘 다 문서 기준). 파드 쪽에서 할 수 있는 것은 CPU limit을 올리거나, 동시에 CPU를 많이 쓰는 스레드 수를 줄이거나, CPU limit을 아예 두지 않는(requests만 두는) 것이다. 마지막 것은 스로틀링이 없어지는 대신 3-1절의 `--cpu-shares` 줄처럼 JVM이 노드 전체 CPU로 풀을 잡으니 `ActiveProcessorCount`로 줄여 준다.
+**운영에서 고를 수 있는 것.** 쿠버네티스에서 cpuset과 주기는 보통 파드가 직접 고르지 못한다. cpuset은 노드의 CPU 관리자를 [`static` 정책](https://kubernetes.io/docs/tasks/administer-cluster/cpu-management-policies/#static-policy-configuration)으로 두고 파드를 Guaranteed 등급(requests = limits)에 정수 CPU로 줄 때만 전용 CPU가 된다. 주기는 kubelet(노드마다 도는 쿠버네티스 에이전트) 설정이라 노드 전체에 걸린다(둘 다 문서 기준). 파드 쪽에서 할 수 있는 것은 CPU limit을 올리거나, 동시에 CPU를 많이 쓰는 스레드 수를 줄이거나, CPU limit을 아예 두지 않는(requests만 두는) 것이다. 마지막 것은 스로틀링이 없어지는 대신 3-1절의 `--cpu-shares` 줄처럼 JVM이 노드 전체 CPU로 풀을 잡으니 `ActiveProcessorCount`로 줄여 준다.
 
 ### 8-3. 확인 실험 — 계산량을 고정하면 · 배경 일이 있으면
 
@@ -500,7 +500,7 @@ Terminating due to java.lang.OutOfMemoryError: Java heap space
 
 ## 9. CPU 1개에서의 GC
 
-`-m 1g` 아래나 CPU 1개 컨테이너에서는 JVM이 Serial을 고른다(3절). Serial은 GC 스레드 하나로 모든 일을 멈추고 치운다. G1을 쓰는 편이 나을까?
+`-m 1g` 아래나 CPU 1개 컨테이너에서는 JVM이 Serial을 고른다(3절). Serial은 GC 스레드 하나로 모든 일을 멈추고 치운다([GC 튜닝 가이드 Serial Collector](https://docs.oracle.com/en/java/javase/21/gctuning/available-collectors.html)). G1을 쓰는 편이 나을까?
 
 `GcWork`는 정해진 양(총 16GB)을 할당하면서 살아 있는 데이터 100MB를 들고 있고, 그 일부를 계속 바꿔 끼운다. 일의 양이 정해져 있으니 끝날 때까지 걸린 시간으로 비교할 수 있다. `-m 512m -Xmx256m`(스왑 끔), 조건마다 5회, 라운드마다 순서를 섞었다. GC 멈춤은 `-Xlog:gc`의 `Pause` 줄을 더했다. G1 줄은 `-XX:+UseG1GC`로 골랐다(CPU 1개면 기본은 Serial이다). "cpuset 1개"는 쿼터 없이 CPU 하나(`--cpuset-cpus=1`)에 묶은 것이다.
 
@@ -539,7 +539,7 @@ Terminating due to java.lang.OutOfMemoryError: Java heap space
 - **CPU를 실제로 더 썼다.** 검토 뒤 `Started` 직후의 `usage_usec`(컨테이너가 쓴 CPU 시간)을 읽었다(2회씩). 0.5개는 23.0 ~ 23.8초, 1개는 18.6 ~ 18.8초였다. 예산이 작으면 같은 시작에 CPU 일 자체가 약 25% 늘었다. 그래서 2배가 넘는다.
 - **늘어난 일은 대부분 JIT 쪽이었다.** JIT를 C1(빠르고 가벼운 컴파일러)까지만 쓰게 하면(`-XX:TieredStopAtLevel=1`) 0.5개는 **Started 19.1 ~ 19.3초**(CPU 10.7 ~ 10.8초), 1개는 8.3 ~ 8.6초(CPU 9.4 ~ 9.5초)였다. 비율이 2.3배로 줄었고, CPU 일의 차이도 14%로 줄었다. 시작이 느려지면 C2(최적화 컴파일러)가 시작 시간 안에서 더 많은 메서드를 번역하는 것으로 보인다. 다만 C1만 쓰면 다 뜬 뒤의 최고 속도가 낮다([배포 생명주기 노트 8-4절](../deploy/concept.md#8-4-c1만-쓰기--처음-5초만-빠르다)). 이 노트는 그 대가를 재지 않았다.
 - **2개에서 4개로는 15%만 빨라진다.** 시작의 상당 부분은 한 스레드가 순서대로 하는 일(빈 만들기 등)이기 때문으로 보인다. 다만 `--cpus`를 바꾸면 JIT 스레드 수(2 → 3) 같은 JVM 설정도 같이 바뀌어서, 이 15%를 둘로 가르지는 않았다.
-- **쿠버네티스의 startupProbe(앱이 다 떴는지 보는 검사. 정해진 시간 안에 성공하지 않으면 컨테이너를 다시 띄운다)와 같이 봐야 한다.** `limits.cpu: 500m`인 파드에서 레포 앱은 Started 44초, 컨테이너가 뜬 때부터는 약 45 ~ 47초(`process running for`)에 뜬다. 프로브는 컨테이너가 뜬 때부터 세니 뒤의 값으로 잡는다. 같은 앱을 맥 호스트(VM 아님)에서 제한 없이 띄우면 Started가 약 5.1초였다([배포 생명주기 노트 7절](../deploy/concept.md#7-시작은-어디서-어디까지--5초의-내역)). 프로브의 기다리는 시간이 이보다 짧으면, 파드는 뜨는 중에 죽고 다시 뜨기를 되풀이한다. 시작할 때만 CPU를 더 주는 방법(쿠버네티스의 in-place resize, 시작 부스트 도구 등)이 있는 이유다. 이 노트는 그것들을 재지 않았다.
+- **쿠버네티스의 startupProbe(앱이 다 떴는지 보는 검사. 정해진 시간 안에 성공하지 않으면 컨테이너를 다시 띄운다)와 같이 봐야 한다**([쿠버네티스 문서 "Define startup probes"](https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/#define-startup-probes)). `limits.cpu: 500m`인 파드에서 레포 앱은 Started 44초, 컨테이너가 뜬 때부터는 약 45 ~ 47초(`process running for`)에 뜬다. 프로브는 컨테이너가 뜬 때부터 세니 뒤의 값으로 잡는다. 같은 앱을 맥 호스트(VM 아님)에서 제한 없이 띄우면 Started가 약 5.1초였다([배포 생명주기 노트 7절](../deploy/concept.md#7-시작은-어디서-어디까지--5초의-내역)). 프로브의 기다리는 시간이 이보다 짧으면, 파드는 뜨는 중에 죽고 다시 뜨기를 되풀이한다. 시작할 때만 CPU를 더 주는 방법(쿠버네티스의 in-place resize, 시작 부스트 도구 등)이 있는 이유다. 이 노트는 그것들을 재지 않았다.
 
 ## 11. 할 수 있다 · PR에서 물어볼 것
 
@@ -560,7 +560,7 @@ Terminating due to java.lang.OutOfMemoryError: Java heap space
 - [ ] `-XX:+ExitOnOutOfMemoryError`가 있나? 없으면 자바 OOM 뒤 좀비가 헬스 체크를 통과하거나(Serial) 아무 요청에도 답하지 않은 채(G1) 남는다. 덤프를 남긴다면 `-XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=<볼륨 경로>`의 볼륨이 힙 크기만큼 들어가나? (4)
 - [ ] Netty · gRPC처럼 direct 버퍼를 많이 쓰는 라이브러리가 있는데 `-XX:MaxDirectMemorySize`를 정했나? (6)
 - [ ] `-Xms=-Xmx`로 메모리를 "확보했다"고 보고 있지 않나? 힙이 상자에 들어가는지 시작할 때 알려면 `-XX:+AlwaysPreTouch`다. 대가는 시작 시간이다. 힙이 크고 CPU 쿼터가 작을수록 오래 걸린다(이 노트는 그 시간을 재지 않았다) (7)
-- [ ] 메모리 경보가 무엇에 걸려 있나? `container_memory_usage_bytes`(`memory.current`, 페이지 캐시 포함) · `container_memory_working_set_bytes`(쿠버네티스가 축출 · OOM 판단에 보는 값) · `container_memory_rss`(대략 `anon`)가 다 다르다. 경보는 앱이 쓴 메모리에 건다(지표 이름은 문서 기준, 대조하지 않았다) (5)
+- [ ] 메모리 경보가 무엇에 걸려 있나? `container_memory_usage_bytes`(`memory.current`, 페이지 캐시 포함) · `container_memory_working_set_bytes`(쿠버네티스가 축출 판단에 보는 값) · `container_memory_rss`(대략 `anon`)가 다 다르다. 경보는 앱이 쓴 메모리에 건다(지표 이름은 [cAdvisor 문서](https://github.com/google/cadvisor/blob/v0.62.0/docs/storage/prometheus.md) 기준, 대조하지 않았다) (5)
 - [ ] 로컬(Docker Desktop · OrbStack)에서 잰 메모리 경계라면 `--memory-swap`을 `-m`과 같게 주고 잰 값인가? (2-6 · 4)
 
 **CPU**
@@ -609,7 +609,7 @@ Terminating due to java.lang.OutOfMemoryError: Java heap space
 | 리눅스 커널 문서 Control Group v2 — `memory.*` · `cpu.*` 파일의 뜻                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | 2-1절 표에 없는 cgroup 파일을 읽어야 할 때 → <https://docs.kernel.org/admin-guide/cgroup-v2.html>                                                                                 |
 | Docker 문서 Resource constraints — `--memory-swap` 기본값 · `--cpus` · `--cpuset-cpus`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | Docker 옵션을 정확히 확인할 때 → <https://docs.docker.com/engine/containers/resource_constraints/>                                                                                |
 | 쿠버네티스 문서 Resource Management for Pods and Containers — requests · limits                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | 파드의 requests · limits를 정할 때 → [2-5절](#2-5-쿠버네티스의-requests--limits는-무엇이-되나) · <https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/> |
-| 쿠버네티스의 OOM — cgroup v2에서 메모리 OOM 때 컨테이너 안의 프로세스를 모두 죽인다(`memory.oom.group`. 1.28부터 기본, 1.32부터 kubelet의 `singleProcessOOMKill`로 끌 수 있다). Docker는 가장 큰 프로세스 하나를 죽인다                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | 쿠버네티스에서 137 뒤 같은 컨테이너의 다른 프로세스까지 같이 죽을 때 → kubernetes/kubernetes PR #117793 <https://github.com/kubernetes/kubernetes/pull/117793>                    |
+| 쿠버네티스의 OOM — cgroup v2에서 메모리 OOM 때 컨테이너 안의 프로세스를 모두 죽인다(`memory.oom.group`. 1.28부터 기본, 1.32부터 kubelet의 [`singleProcessOOMKill`](https://kubernetes.io/docs/reference/config-api/kubelet-config.v1beta1/#kubelet-config-k8s-io-v1beta1-KubeletConfiguration)로 끌 수 있다). Docker는 가장 큰 프로세스 하나를 죽인다                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | 쿠버네티스에서 137 뒤 같은 컨테이너의 다른 프로세스까지 같이 죽을 때 → kubernetes/kubernetes PR #117793 <https://github.com/kubernetes/kubernetes/pull/117793>                    |
 | 쿼터 주기 · cpuset을 노드에서 고르기 — CPU 관리자 `static` 정책, kubelet의 주기 설정                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | 노드 설정을 바꿀 수 있게 됐을 때 → [8-2절](#8-2-읽는-법) "운영에서 고를 수 있는 것"                                                                                               |
 | 실행 중에 CPU · 메모리 바꾸기 — 쿠버네티스 in-place 리소스 변경, 시작할 때만 CPU를 더 주는 도구                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | 그 기능을 켜려 할 때. 공용 풀 · 힙은 시작 때 크기 그대로다 → [3-3](#3-3-실행-중에-제한을-바꾸면) · [10절](#10-cpu-수와-시작-시간)                                                 |
 
