@@ -1,6 +1,6 @@
 # HTTP/2 · HTTP/3 — 연결 하나에 요청 여럿
 
-> **심화 노트** — [스레드 모델 6절](../thread-model/concept.md#6-nginx--tomcat-앞에-세우는-이유)에서 갈라졌다. [리버스 프록시 앞에서](../reverse-proxy/concept.md)와 [외부 호출 6절](../resilience/concept.md#6-커넥션-풀--상한과-대기열)이 미룬 HTTP/2를 받는다. 1년 차 추천 경로에는 없다. 아래 질문 중 하나를 들었을 때 연다.
+> **심화 노트** — [스레드 모델 6절 nginx — Tomcat 앞에 세우는 이유](../thread-model/concept.md#6-nginx--tomcat-앞에-세우는-이유)에서 갈라졌다. [리버스 프록시 앞에서](../reverse-proxy/concept.md)와 [외부 호출 6절 커넥션 풀](../resilience/concept.md#6-커넥션-풀--상한과-대기열)이 미룬 HTTP/2를 받는다. 1년 차 추천 경로에는 없다. 아래 질문 중 하나를 들었을 때 연다.
 
 "HTTP/2로 바꾸면 빨라지나요?"
 "브라우저에서 이미지 요청이 줄을 서요."
@@ -9,15 +9,17 @@
 
 모두 **연결 하나에 요청을 몇 개 싣느냐**에서 나온다. HTTP/1.1은 연결 하나에 한 번에 요청 하나다. HTTP/2는 연결 하나에 요청 여럿을 동시에 싣는다(다중화). HTTP/3는 그 연결을 TCP 대신 UDP 위의 QUIC으로 바꾼다. 이 노트는 nginx 컨테이너를 서버로 두고, 자바 `HttpClient` · curl · nghttp로 붙어 본다. 지연과 손실은 `tc netem`(리눅스가 패킷을 늦추거나 버리게 하는 기능)으로 만든다.
 
-실무와의 거리: 무엇으로 붙었는지 확인하는 법(3 · 9절)은 바로 쓴다. 자바 `HttpClient`의 함정(1 · 8-3절)은 외부 API를 부르는 코드에서 만난다. 5 · 6절은 "HTTP/2 · 3로 바꾸면 빨라진다"는 말을 들었을 때의 근거다.
+실무와의 거리: 무엇으로 붙었는지 확인하는 법([3절 ALPN과 h2c](#3-어느-버전으로-붙었나--alpn과-h2c) · [9절 운영에서 확인할 것](#9-운영에서-확인할-것))은 바로 쓴다. 자바 `HttpClient`의 함정([1절 먼저 찍어 보기](#1-먼저-찍어-보기) · [8-3 동시 스트림 상한](#8-3-동시-스트림-상한--자바-httpclient가-넘치면))은 외부 API를 부르는 코드에서 만난다. [5절 손실](#5-손실이-있으면--버전-탓인가-연결-수-탓인가) · [6절 HTTP/3](#6-http3--udp-위의-quic)은 "HTTP/2 · 3로 바꾸면 빨라진다"는 말을 들었을 때의 근거다.
 
 절차와 원본 출력은 [runbook.md](runbook.md), 실험 파일은 [lab/](lab/)(서버 설정 · 자바 클라이언트 `Fetch.java` · 실행 스크립트 `run.sh`). 용어는 [용어집 HTTP/2 · HTTP/3](../basics/glossary.md#http2--http3)에 있다.
+
+예제는 무대 하나를 끝까지 쓴다. nginx 컨테이너가 파일 100개를 내준다(1절은 2KB인 `/img/0.bin` ~ `/img/99.bin`, 5 · 6절은 32KB인 `/obj/0.bin` ~ `/obj/99.bin`). nginx 뒤에는 파이썬 백엔드가 있어 느린 · 빠른 · 끊는 · 받은 요청을 되돌려 주는 경로(`/slow` · `/fast` · `/cut` · `/echo`)를 맡는다. 4 · 7 · 8절이 이 경로를 쓴다. 절마다 바뀌는 것은 클라이언트(자바 · curl · nghttp · aioquic)와 버전 · 연결 수 · 지연 · 손실이다. Caddy(6 · 7절)와 Spring Boot 앱(7절 끝)만 그 절에서 더 붙인다. 무대 그림은 [2절 실험 무대](#2-실험-무대)에 있다.
 
 > **먼저 읽으면 좋은 것**
 >
 > - [외부 호출 5절 연결은 비싸다](../resilience/concept.md#5-연결은-비싸다--keep-alive--tls--time_wait) **(가장 중요)** — keep-alive, 연결을 새로 맺는 비용(TCP · TLS 왕복)
 > - [기초 04의 4절 TCP](../basics/04-network.md#4-tcp--연결을-맺고-끊는-법) · [6절 HTTP](../basics/04-network.md#6-http--요청과-응답의-모양) — TCP가 순서를 지켜 준다는 것, HTTP 요청의 모양
-> - [리버스 프록시 7절](../reverse-proxy/concept.md#7-프록시--앱-연결--기본값이-바뀌었다) — nginx → 앱 연결과 keepalive. 7절에서 그 연결의 버전을 본다
+> - [리버스 프록시 7절 프록시 → 앱 연결](../reverse-proxy/concept.md#7-프록시--앱-연결--기본값이-바뀌었다) — nginx → 앱 연결과 keepalive. 이 노트 [7절 프록시 뒤에서](#7-프록시-뒤에서--위로는-무엇으로-가나)에서 그 연결의 버전을 본다
 
 환경: 맥(OrbStack) 위의 컨테이너들 · nginx 1.31.10 · Caddy v2.11.4 · 자바 Temurin 21.0.13.1 · Spring Boot 3.5.15. 도구 버전 전체는 [runbook 준비](runbook.md#준비)에 있다. 2026-12-27에 쟀다. 시간이 흔들리는 실험은 **3회** 돌려 범위로 적었다. 다 쓴 뒤 모든 시나리오를 한 번 더 돌려 모양이 같은지 확인했다([runbook 검증 재실행](runbook.md#검증-재실행)). 범위 밖 값은 거기 적었다. 지연 · 손실은 nginx 컨테이너 자기 `eth0`의 나가는 쪽(응답 방향)에만 걸었다.
 
@@ -41,7 +43,7 @@
 
 2KB짜리 파일 100개(작은 이미지 조각이라고 치자)를 받는다. 클라이언트는 자바 21 `HttpClient`이고, 100개를 `sendAsync`로 한꺼번에 보낸다. 세 가지로 받는다.
 
-- **A** HTTP/1.1, 연결 6개까지만(브라우저처럼 세마포어로 6개씩). 이 동시 수 상한은 `Fetch.java`의 `many` 모드가 받는 인자다(`0`이면 상한 없음). 8-3과 할 수 있다 4번에서 다시 쓴다
+- **A** HTTP/1.1, 연결 6개까지만(브라우저처럼 세마포어로 6개씩). 이 동시 수 상한은 `Fetch.java`(이 노트의 자바 클라이언트 파일, [lab/](lab/)에 있다)의 `many` 모드가 받는 인자다(`0`이면 상한 없음). [8-3 동시 스트림 상한](#8-3-동시-스트림-상한--자바-httpclient가-넘치면)과 [10절 할 수 있다](#10-할-수-있다--pr--운영-리뷰에서-물어볼-것) 4번째 항목에서 다시 쓴다
 - **B** HTTP/2(`HttpClient.Version.HTTP_2`), 상한 없이 그냥
 - **C** B와 같은데, 먼저 요청 하나를 보내 연결을 맺어 둔 뒤 100개
 
@@ -51,13 +53,32 @@
 2. 지연이 0일 때 A · B · C 중 무엇이 가장 빠를까? 무엇이 가장 느릴까?
 3. 응답에 100ms 지연을 걸면 C는 얼마나 걸릴까? 100ms 남짓(왕복 한 번) · 300 ~ 600ms · 2초 넘게 중에서.
 
+**실험 준비** — 서버는 nginx 컨테이너 `h2-lab-nginx`의 TLS 포트 18440이고, 파일은 `setup`이 무작위 바이트로 만든 `/img/0.bin` ~ `/img/99.bin`이다(무대 전체는 바로 다음 [2절 실험 무대](#2-실험-무대)). 클라이언트는 `run.sh`가 `eclipse-temurin:21-jdk` 컨테이너 안에서 `java Fetch.java many …`로 돌린다. A는 `h1 100 6`, B는 `h2 100 0`, C는 `h2 100 0 warm`이다(`warm`은 같은 서버의 `/`를 먼저 한 번 받아 연결을 맺어 두는 것). 순서는 지연 0에서 A → B → C를 3회씩, 다음에 지연 100ms에서 같은 순서다. 지연은 `tc netem`으로 nginx 컨테이너 `eth0`의 나가는 쪽에 건다. 회차마다 nginx 로그를 비우고 돌린 뒤 연결 수를 센다. 약 1분 걸린다.
+
 ```bash
+# http2/lab/run.sh · setup() · first() → http2/lab/Fetch.java · many()
 bash docs/notes/http2/lab/run.sh setup   # 이미지 · 인증서 · 컨테이너 (한 번)
 bash docs/notes/http2/lab/run.sh first
 ```
 
 <details>
 <summary>결과 (3회)</summary>
+
+**출력 읽는 법** — 회차마다 두 줄이 찍힌다. 아래는 지연 0에서 C의 1회차다([runbook ① 먼저 찍어 보기](runbook.md#-먼저-찍어-보기)에서 옮겼다. 긴 줄은 runbook처럼 `\`로 접었다).
+
+```text
+-- h2 100 0 warm | 1회: (warm) n=100 limit=0 total=217ms p50=113ms \
+    p99=136ms max=138ms {HTTP_2/200=100}
+  nginx가 본 연결 수: 1
+```
+
+- `--` 뒤는 `many`에 준 인자와 회차다. `(warm)`은 연결을 먼저 맺었다는 표시다.
+- `n`은 요청 수, `limit`는 동시 수 상한(`0`이면 없음)이다. `total`은 100개 전체에 걸린 시간이고, `warm`의 한 번은 들어가지 않는다.
+- `p50` · `p99` · `max`는 요청 하나하나의 시간이다. 요청을 보낸 때부터 응답 본문을 다 받을 때까지이고, 상한에 막혀 기다린 시간은 빠진다.
+- `{HTTP_2/200=100}`은 응답의 버전/상태별 개수다. 실패하면 `예외 메시지=개수`로 센다.
+- 둘째 줄은 nginx 로그에 찍힌 서로 다른 연결 번호(`c=`)의 수다. `warm` 요청의 연결도 들어간다.
+
+다른 절의 `many` 출력도 같은 모양이다. 아래 표는 `total`과 연결 수를 옮겼다.
 
 | 방식                        | 연결 수 | 지연 0          | 지연 100ms       |
 | --------------------------- | ------- | --------------- | ---------------- |
@@ -70,7 +91,7 @@ bash docs/notes/http2/lab/run.sh first
 - 지연 100ms에서 A는 2.3초 넘게 걸렸다. 연결 6개로 100개를 나르면 왕복이 열일곱 번쯤이다(100 ÷ 6).
 - C도 100ms가 아니라 **0.5 ~ 0.6초 남짓**이었다. 요청은 한 번에 다 나갔지만, 응답 200KB를 새 TCP 연결이 한 번에 못 보낸다. TCP는 처음에 조금 보내고 왕복마다 보내는 양을 늘린다(느린 시작, slow start). 다중화는 **왕복 수를 줄이지, TCP의 규칙을 없애지 않는다.**
 
-실무 규칙: `HttpClient`로 같은 서버에 한꺼번에 여러 요청을 보낼 때는, 클라이언트를 하나 만들어 계속 쓰고(요청마다 새로 만들지 않는다), **동시 수에 상한을 둔다**(세마포어, 8-3). "첫 요청 뒤에 몰아 보내기"는 보조다. 맺어 둔 연결은 유휴 타임아웃 · 배포 때의 GOAWAY(8-2) · nginx `keepalive_requests`(기본 1000번)로 닫히고, 그 뒤 몰아 보내면 다시 여러 개가 열린다. curl은 같은 상황(`--parallel`)에서 연결 1개로 100개를 보냈다([runbook 확인 실험](runbook.md#확인-실험)).
+실무 규칙: `HttpClient`로 같은 서버에 한꺼번에 여러 요청을 보낼 때는, 클라이언트를 하나 만들어 계속 쓰고(요청마다 새로 만들지 않는다), **동시 수에 상한을 둔다**(세마포어. 상한이 없으면 스트림 상한을 넘긴 만큼 실패한다, [8-3 동시 스트림 상한](#8-3-동시-스트림-상한--자바-httpclient가-넘치면)). "첫 요청 뒤에 몰아 보내기"는 보조다. 맺어 둔 연결은 유휴 타임아웃 · 배포 때의 GOAWAY(서버가 "새 요청은 새 연결로" 하고 연결을 정리하는 신호, [8-2 연결 하나의 운명](#8-2-연결-하나의-운명--rst_stream--goaway--끊김)) · nginx `keepalive_requests`(기본 1000번)로 닫히고, 그 뒤 몰아 보내면 다시 여러 개가 열린다. curl은 같은 상황(`--parallel`)에서 연결 1개로 100개를 보냈다([runbook 확인 실험](runbook.md#확인-실험)).
 
 </details>
 
@@ -112,12 +133,17 @@ TLS 없는 HTTP/2를 **h2c**(cleartext)라 한다. 시작하는 법이 둘이다
 2. 자바 `HttpClient`를 `HTTP_2`로 두고 **평문** `http://` 주소의 nginx(`http2 on`)를 부르면, 응답의 `version()`은 무엇일까?
 3. 같은 클라이언트로 `server.http2.enabled=true`인 Spring Boot(TLS 없음)를 부르면?
 
+**실험 준비** — 클라이언트는 모두 컨테이너 안에서 돈다. 먼저 TLS 포트 18440에 curl(`--http1.1` · `--http2`) · `openssl s_client`(ALPN으로 `h2` · `http/1.1` · 없음) · 자바(`Fetch.java get`, `h1` · `h2`)로 `/`를 하나씩 받는다. 다음에 평문 포트 18441(`http2 on`) · 18442(http2 없음)에 curl 세 방식과 자바 `h2`로 붙는다. 마지막으로 `nc`가 18449에서 듣게 해 두고 자바 `h2`로 평문 요청을 보내, 자바가 보낸 바이트를 찍는다(`nc`는 답하지 않으므로 자바 쪽 예외는 버린다). 질문 3은 이 시나리오가 아니라 7절 끝의 `run.sh boot`에서 잰다.
+
 ```bash
+# http2/lab/run.sh · version() → http2/lab/Fetch.java · get()
 bash docs/notes/http2/lab/run.sh version
 ```
 
 <details>
 <summary>결과 (3회 같았다)</summary>
+
+출력의 `--`로 시작하는 줄은 `run.sh`가 찍는 제목, `*` · `<`로 시작하는 줄은 curl `-v`가 찍는 줄이다. nginx 로그 줄의 `c=` · `r=` · `h2=`는 [2절 실험 무대](#2-실험-무대)에서 본 연결 번호 · 그 연결의 몇 번째 요청 · ALPN 결과다. 아래 TLS 출력은 openssl · 자바 · 로그 줄을 한 줄씩으로 줄였다(원본은 [runbook ② 어느 버전으로 붙었나](runbook.md#-어느-버전으로-붙었나)).
 
 TLS(18440):
 
@@ -158,11 +184,11 @@ Upgrade: h2c
 
 - **nginx는 h2c를 사전 지식으로만 받는다.** `Upgrade: h2c`는 못 본 척하고 HTTP/1.1로 답했다.
 - 자바 `HttpClient`는 평문에서 Upgrade만 한다(위 `nc` 출력). JDK 21.0.10 소스 `Http2ClientImpl.getConnectionFor` 130 ~ 134행도 평문이면 "Attempt upgrade" 주석과 함께 돌아가고, 사전 지식 경로는 없다. nginx가 Upgrade를 안 받으니 예외도 경고도 없이 HTTP/1.1로 계속했다. JDK 문서도 업그레이드가 실패하면 HTTP/1.1로 처리한다고 적는다([`HttpClient.Builder.version`](https://docs.oracle.com/en/java/javase/21/docs/api/java.net.http/java/net/http/HttpClient.Builder.html#version(java.net.http.HttpClient.Version))).
-- Spring Boot(Tomcat)는 Upgrade를 받아서 자바도 `HTTP_2`였다(7절 끝).
+- Spring Boot(Tomcat)는 Upgrade를 받아서 자바도 `HTTP_2`였다([7절 프록시 뒤에서](#7-프록시-뒤에서--위로는-무엇으로-가나) 끝의 `run.sh boot`).
 
 </details>
 
-**`HTTP_2`로 설정했다는 것은 "할 수 있으면 HTTP/2"라는 뜻이다.** 실제로 무엇으로 붙었는지는 응답의 `version()`, 서버 로그, curl `-v`로 확인한다(9절).
+**`HTTP_2`로 설정했다는 것은 "할 수 있으면 HTTP/2"라는 뜻이다.** 실제로 무엇으로 붙었는지는 응답의 `version()`, 서버 로그, curl `-v`로 확인한다(어디서 무엇을 보는지는 [9절 운영에서 확인할 것](#9-운영에서-확인할-것)의 표).
 
 ---
 
@@ -172,18 +198,25 @@ HTTP/1.1은 연결 하나에서 요청을 보내고 응답을 다 받아야 다�
 
 그래서 클라이언트는 연결을 여러 개 연다. 브라우저는 도메인 하나에 보통 6개까지다(같은 MDN 문서). HTTP/2는 요청마다 **스트림**(stream, 연결 안의 요청 하나에 붙는 번호)을 주고, 응답 조각(프레임)을 섞어 보낸다. 늦은 응답이 있어도 다른 스트림의 프레임은 지나간다.
 
+예제가 바뀐다. 느린 응답이 있어야 하므로 파일 대신 nginx 뒤 파이썬 백엔드의 경로 `/slow?ms=2000`(2초 자고 답한다)과 `/fast`를 부른다.
+
 2초 걸리는 `/slow` 6개를 보낸다. 0.2초 기다렸다가 `/fast` 하나를 보낸다(`/fast`는 서버가 기다리지 않고 바로 답하는 경로다). `/fast`가 받을 때까지 걸린 시간(줄 선 시간 포함)을 잰다. 답을 적는다.
 
 1. HTTP/1.1, 연결 6개 상한(브라우저처럼)이면 `/fast`는 몇 ms일까?
 2. HTTP/2, 연결 하나면?
 3. 자바 `HttpClient`(HTTP/1.1)를 상한 없이 쓰면? 연결은 몇 개가 될까?
 
+**실험 준비** — `Fetch.java hol`이 세 번 돈다. HTTP/1.1 상한 6(`h1 6 6`), HTTP/2 상한 없이 연결을 맺어 두고(`h2 6 0 warm`), HTTP/1.1 상한 없이(`h1 6 0`)다. 지연 · 손실은 걸지 않는다. 회차마다 nginx 로그를 비우고 연결 수를 센다.
+
 ```bash
+# http2/lab/run.sh · hol() → http2/lab/Fetch.java · hol() · timed()
 bash docs/notes/http2/lab/run.sh hol
 ```
 
 <details>
 <summary>결과 (3회)</summary>
+
+출력은 요청마다 한 줄이다. 예를 들어 [runbook ③ 다중화와 연결 수](runbook.md#-다중화와-연결-수) 1회차의 `fast   HTTP_1_1 2140ms (보낸 시각 338ms)`는 이름 · 응답 버전 · 걸린 시간(줄 선 시간 포함) · 프로그램이 시작한 뒤 그 요청을 보내려 한 시각이다. 그 아래 `nginx가 본 연결 수`와 로그의 프로토콜별 요청 수(`7 HTTP/1.1`. HTTP/2 쪽 `8 HTTP/2.0`에는 `warm` 요청이 들어간다)가 붙는다.
 
 | 방식                               | `/fast` 걸린 시간   | nginx가 본 연결 수 |
 | ---------------------------------- | ------------------- | ------------------ |
@@ -193,11 +226,11 @@ bash docs/notes/http2/lab/run.sh hol
 
 - 연결 6개가 모두 `/slow`에 묶여 `/fast`는 하나가 빌 때까지 2초를 기다렸다. 이것이 **HTTP 단 HOL 블로킹**이다.
 - HTTP/2에서는 일곱 번째 스트림으로 바로 나갔다.
-- 자바 `HttpClient`(HTTP/1.1)는 상한이 없어서 7번째 연결을 새로 열었다. 줄은 안 섰지만 TLS 핸드셰이크 값을 냈다(107 ~ 149ms). 1절의 HTTP/1.1 100개를 상한 없이 보내면 연결도 **100개**였다([runbook 확인 실험](runbook.md#확인-실험)).
+- 자바 `HttpClient`(HTTP/1.1)는 상한이 없어서 7번째 연결을 새로 열었다. 줄은 안 섰지만 TLS 핸드셰이크 값을 냈다(107 ~ 149ms). 1절 먼저 찍어 보기의 100개를 HTTP/1.1로 상한 없이 보내면 연결도 **100개**였다([runbook 확인 실험](runbook.md#확인-실험)).
 
 </details>
 
-정리하면, HTTP/1.1의 HOL은 **연결 수 상한이 있는 클라이언트**(브라우저 · 커넥션 풀)에서 보이고, 상한이 없으면 대신 연결 수가 는다([외부 호출 6절](../resilience/concept.md#6-커넥션-풀--상한과-대기열)의 "연결 200개"). HTTP/2는 그것을 연결 하나로 줄인다.
+정리하면, HTTP/1.1의 HOL은 **연결 수 상한이 있는 클라이언트**(브라우저 · 커넥션 풀)에서 보이고, 상한이 없으면 대신 연결 수가 는다([외부 호출 6절 커넥션 풀](../resilience/concept.md#6-커넥션-풀--상한과-대기열)의 "연결 200개"). HTTP/2는 그것을 연결 하나로 줄인다.
 
 ---
 
@@ -207,18 +240,34 @@ TCP는 바이트 순서를 지킨다. 패킷 하나가 사라지면, 그 뒤에 
 
 TCP는 손실을 보면 그 연결이 한 번에 보내는 양(**혼잡 창**, congestion window)도 줄인다. 연결이 여럿이면 창도 여럿이다.
 
+예제가 바뀐다. 손실이 줄이는 것은 한 번에 보내는 양이라, 나를 데이터가 많아야 그 차이가 시간에 드러난다. 그래서 파일을 1절의 2KB에서 32KB(`/obj/0.bin` ~ `/obj/99.bin`, 100개면 3.2MB)로 키운다.
+
 32KB 파일 100개를 받는다. 응답 방향에 지연 20ms와 손실 0 · 1 · 5%를 건다. 먼저 HTTP/1.1 연결 6개와 HTTP/2 연결 1개(맺어 둔 뒤)를 비교한다. 답을 적는다.
 
 1. 손실 0%에서 어느 쪽이 빠를까?
 2. 손실 5%에서는? 차이가 몇 배쯤일까?
-3. 이번에는 버전과 연결 수를 엇갈리게 한다. HTTP/1.1을 연결 1개로(상한 1), HTTP/2를 연결 100개로(맺어 두지 않고 몰아 보내기, 1절의 B) 받으면, 손실 5%에서 각각 위의 어느 쪽과 비슷할까?
+3. 이번에는 버전과 연결 수를 엇갈리게 한다. HTTP/1.1을 연결 1개로(상한 1), HTTP/2를 연결 100개로(맺어 두지 않고 몰아 보내기, 1절 먼저 찍어 보기의 B) 받으면, 손실 5%에서 각각 위의 어느 쪽과 비슷할까?
+
+**실험 준비** — 손실마다 `tc netem delay 20ms loss N%`를 nginx 컨테이너 `eth0`의 나가는 쪽에 건다(0 → 1 → 5%). 손실마다 네 가지를 3회씩 `Fetch.java many`로 돌린다. 출력 줄 앞의 이름이 표의 네 열이다.
+
+| 이름     | `many` 인자     | 연결                             |
+| -------- | --------------- | -------------------------------- |
+| `h1-6`   | `h1 100 6`      | HTTP/1.1 6개(상한 6)             |
+| `h2-1`   | `h2 100 0 warm` | HTTP/2 1개(맺어 둔 뒤)           |
+| `h1-1`   | `h1 100 1 warm` | HTTP/1.1 1개(상한 1, 맺어 둔 뒤) |
+| `h2-100` | `h2 100 0`      | HTTP/2 100개(1절의 B와 같다)     |
+
+회차마다 nginx 로그를 비우고 연결 수를 센다. 시나리오 전체가 약 3분 15초 걸린다.
 
 ```bash
+# http2/lab/run.sh · loss() → http2/lab/Fetch.java · many()
 bash docs/notes/http2/lab/run.sh loss
 ```
 
 <details>
 <summary>결과 (3회, 전체 시간)</summary>
+
+출력은 1절의 `many` 줄과 같은 모양이고, 줄 앞이 `-- h1-6 1회:`처럼 이름과 회차다. 아래 표는 `total`을 옮겼다.
 
 | 손실 | HTTP/1.1 연결 6개 | HTTP/2 연결 1개   | HTTP/1.1 연결 1개   | HTTP/2 연결 100개 |
 | ---- | ----------------- | ----------------- | ------------------- | ----------------- |
@@ -230,10 +279,10 @@ bash docs/notes/http2/lab/run.sh loss
 
 - 연결 6개면 혼잡 창이 6개라, 하나가 줄어도 나머지가 계속 나른다. 연결 1개면 하나뿐인 창이 줄어 100개 전부가 느려진다. 어림(Mathis 식, 크기만 본다)으로 흐름 하나가 손실 5% · RTT 20ms에서 초당 400KB쯤을 나른다. 3.2MB면 8초쯤, 6개면 1.4초쯤으로 실측과 크기가 맞는다.
 - TCP 단 HOL은 **스트림마다의 지연**을 설명한다. 100개를 다 받아야 끝나는 전체 시간은 주로 처리량(혼잡 창)이 정했다.
-- HTTP/1.1 연결 1개는 손실 0%에서도 2.8초였다. 요청을 하나씩 주고받아 왕복 100번이 든다(4절의 HTTP 단 HOL).
+- HTTP/1.1 연결 1개는 손실 0%에서도 2.8초였다. 요청을 하나씩 주고받아 왕복 100번이 든다(4절 다중화와 연결 수에서 본 HTTP 단 HOL).
 - 1%에서 HTTP/2 연결 1개는 0.26초인 회차와 3.4초인 회차가 있었다. 어느 패킷을 잃느냐에 따라 전체가 함께 멈춘다.
 - 연결 1개인 두 쪽은 맺어 둔 뒤부터 쟀다(나머지는 TLS 핸드셰이크 6번 · 100번 포함). 비교는 전체 시간(total)으로만 한다. 함께 찍히는 p50 · p99(요청 하나하나의 시간을 줄 세웠을 때 50% · 99% 자리 값)는 상한을 둔 쪽이 자리(세마포어)를 얻은 뒤부터 재서 잣대가 다르다. 0%에서 HTTP/1.1 연결 6개의 p50(29ms쯤)이 "빨라" 보이는 까닭이다.
-- 6절의 같은 조건 HTTP/2와 범위가 다른 것은 따로 돌린 시나리오이고, 연결 1개는 회차마다 크게 흔들리기 때문이다(3.7초인 회차도 있었다, [runbook](runbook.md#검증-재실행)).
+- [6절 HTTP/3](#6-http3--udp-위의-quic)의 손실 표에도 같은 조건의 HTTP/2가 나온다. 범위가 다른 것은 따로 돌린 시나리오이고, 연결 1개는 회차마다 크게 흔들리기 때문이다(3.7초인 회차도 있었다, [runbook](runbook.md#검증-재실행)).
 
 </details>
 
@@ -251,14 +300,26 @@ HTTP/3([RFC 9114](https://www.rfc-editor.org/rfc/rfc9114.html))는 TCP 대신 **
 
 1. nginx(`listen 18440 quic` + `add_header Alt-Svc`)와 Caddy(설정 없이)는 각각 `Alt-Svc`를 보낼까?
 2. 서버 쪽에서 UDP를 버리면 HTTP/3 클라이언트는 몇 초 만에 포기할까? 그동안 HTTP/2는?
-3. 5절과 같은 손실 5%에서 HTTP/3는 HTTP/2보다 빠를까?
+3. 5절 손실 실험과 같은 손실 5%에서 HTTP/3는 HTTP/2보다 빠를까?
+
+**실험 준비** — HTTP/3 클라이언트가 새로 나온다. 자바 21 `HttpClient`와 컨테이너의 curl에는 HTTP/3가 없어서, 파이썬 aioquic으로 짠 `h3get.py`(QUIC 연결 하나로 요청 하나 또는 여럿을 보내는 작은 클라이언트)를 쓴다. 순서는 넷이다.
+
+- **1단계** curl `-sI --http2`로 nginx `/`와 Caddy(`h2-lab-caddy:18444`)의 `/hello`를 받아 `Alt-Svc` 헤더를 본다.
+- **2단계** `h3get.py`로 같은 두 곳에 HTTP/3 요청을 하나씩 보낸다.
+- **3단계** nginx 컨테이너 `eth0`에서 나가는 UDP를 모두 버리게 해 두고(`tc filter … action drop`), `h3get.py` 요청 하나가 실패할 때까지의 초를 잰다. 이어서 curl로 HTTP/2 요청 하나를 보낸다.
+- **4단계** 5절과 같은 32KB × 100 · 지연 20ms에 손실 0 · 1 · 5%를 걸고, 자바 HTTP/2(`h2 100 0 warm`)와 `h3get.py`(연결 하나에 100개를 한꺼번에)를 3회씩 번갈아 돌린다.
+
+약 3분 걸린다(3단계에서 61초).
 
 ```bash
+# http2/lab/run.sh · h3() → http2/lab/Fetch.java · many() · h3get.py
 bash docs/notes/http2/lab/run.sh h3
 ```
 
 <details>
 <summary>결과 (3회)</summary>
+
+아래 출력은 1 ~ 3단계의 출력을 한 줄씩으로 줄였다(원본은 [runbook ⑤ HTTP/3](runbook.md#-http3)). 마지막 줄의 `2 200 0.009707s`는 curl이 찍은 버전 · 상태 · 걸린 초다.
 
 ```text
 nginx  HTTP/2 200 · alt-svc: h3=":18440"; ma=60
@@ -272,7 +333,7 @@ UDP 를 버리면: h3 실패 61초 · h2 "2 200 0.009707s"
 - 클라이언트는 `ma` 동안 "HTTP/3도 된다"고 기억할 수 있어, HTTP/3를 꺼도 기억한 손님에게는 남는다. 처음엔 `ma`를 짧게 시작한다.
 - UDP를 버리자 aioquic(파이썬으로 짠 QUIC · HTTP/3 라이브러리)은 혼자서 TCP로 넘어가지 않았다. 자기 유휴 시간(60초)을 다 쓰고 61초 만에 실패했다. 그 뒤 UDP를 막은 그대로 HTTP/2(TCP)로 부르니 10ms 안에 받았다. **TCP로 넘어가기는 클라이언트(브라우저)의 일**이다. 그래서 서버는 TCP를 끄지 않고 HTTP/3를 "덤"으로 알린다.
 
-손실 조건(지연 20ms, 32KB × 100, 연결 하나, 연결을 맺은 뒤부터 잼):
+손실 조건(지연 20ms, 32KB × 100, 연결 하나, 연결을 맺은 뒤부터 잼). `h3get.py`의 출력은 `h3 n=100 total=… p50=… p99=… max=…`로 `many`와 같은 모양이고, 표는 `total`을 옮겼다:
 
 | 손실 | HTTP/2 (자바)       | HTTP/3 (aioquic)      |
 | ---- | ------------------- | --------------------- |
@@ -280,9 +341,9 @@ UDP 를 버리면: h3 실패 61초 · h2 "2 200 0.009707s"
 | 1%   | 2,751 ~ 3,551ms     | 1,501 ~ 4,084ms       |
 | 5%   | 8,463 ~ 10,396ms    | **10,805 ~ 11,136ms** |
 
-★ **이 실험에서는 HTTP/3가 빠르지 않았다.** 손실 5%에서도 3회 모두 HTTP/2보다 느렸다. 검증 재실행 3회 중 1회만 HTTP/3가 빨랐다(9.5초 대 10.2초). 끝나는 모양도 달랐다. 5%에서 HTTP/3는 p50(5절)이 total과 거의 같아(10.3 ~ 10.8초 대 10.8 ~ 11.1초) 100개가 거의 함께 끝났고, HTTP/2는 p50이 total의 절반쯤이었다(3.8 ~ 5.2초 대 8.5 ~ 10.4초).
+★ **이 실험에서는 HTTP/3가 빠르지 않았다.** 손실 5%에서도 3회 모두 HTTP/2보다 느렸다. 검증 재실행 3회 중 1회만 HTTP/3가 빨랐다(9.5초 대 10.2초). 끝나는 모양도 달랐다. 5%에서 HTTP/3는 p50(요청 하나하나의 시간을 줄 세운 50% 자리 값, 5절)이 total과 거의 같아(10.3 ~ 10.8초 대 10.8 ~ 11.1초) 100개가 거의 함께 끝났고, HTTP/2는 p50이 total의 절반쯤이었다(3.8 ~ 5.2초 대 8.5 ~ 10.4초).
 
-- 내려받기에서 혼잡 제어 · 손실 복구는 **보내는 쪽, 곧 서버**가 한다. HTTP/2는 리눅스 커널의 TCP가 보낸다(nginx 컨테이너의 `net.ipv4.tcp_congestion_control`은 `cubic`). HTTP/3는 nginx가 사용자 공간에서 직접 구현한(실험적) QUIC이 보낸다. 차이는 프로토콜보다 **이 두 전송 구현의 차이**일 수 있다. 가르지 못했다(11절).
+- 내려받기에서 혼잡 제어 · 손실 복구는 **보내는 쪽, 곧 서버**가 한다. HTTP/2는 리눅스 커널의 TCP가 보낸다(nginx 컨테이너의 `net.ipv4.tcp_congestion_control`은 `cubic`). HTTP/3는 nginx가 사용자 공간에서 직접 구현한(실험적) QUIC이 보낸다. 차이는 프로토콜보다 **이 두 전송 구현의 차이**일 수 있다. 가르지 못했다([11절 끝 "이 노트가 확인하지 못한 것"](#11-점검-표--핵심-정리--지금은-건너뛰어도-되는-것)).
 - 클라이언트(ACK · 흐름 제어 쪽)도 자바 대 aioquic으로 다르다. curl은 HTTP/3 없이 빌드됐고 h2load의 `--h3`도 실패해서, 같은 클라이언트로 비교하지 못했다.
 
 </details>
@@ -293,14 +354,21 @@ UDP 를 버리면: h3 실패 61초 · h2 "2 200 0.009707s"
 
 ## 7. 프록시 뒤에서 — 위로는 무엇으로 가나
 
-손님 ↔ nginx가 HTTP/2여도 nginx → 앱은 따로 정한다. 프록시에서 앱 쪽을 **위(upstream)**라 부른다(nginx 설정의 `upstream` 블록과 같은 말). [리버스 프록시 7절](../reverse-proxy/concept.md#7-프록시--앱-연결--기본값이-바뀌었다)이 그 연결의 keepalive를 쟀다. 여기서는 버전을 본다.
+손님 ↔ nginx가 HTTP/2여도 nginx → 앱은 따로 정한다. 프록시에서 앱 쪽을 **위(upstream)**라 부른다(nginx 설정의 `upstream` 블록과 같은 말). [리버스 프록시 7절 프록시 → 앱 연결](../reverse-proxy/concept.md#7-프록시--앱-연결--기본값이-바뀌었다)이 그 연결의 keepalive를 쟀다. 여기서는 버전을 본다.
 
 답을 적는다.
 
 1. 손님이 HTTP/2로 붙은 nginx가 `proxy_pass`로 앱에 넘길 때, 앱이 받는 요청 줄의 버전은?
 2. gRPC는 HTTP/2 위에서만 돈다. nginx 뒤에 gRPC 서버를 두려면 무엇을 바꿔야 할까?
 
+**실험 준비** — 예제가 바뀐다. 이번에는 위(upstream)가 **받은 요청의 버전을 글자로 돌려주는** 경로를 부른다. curl `--http2`로 앞단에 붙고, 받은 본문을 그대로 찍는다.
+
+- nginx 18440 `/echo` → 파이썬 백엔드. 백엔드는 받은 요청 줄의 버전과 헤더를 `backend saw …`로 돌려준다.
+- nginx 18440 `/up2/x`(`proxy_http_version 2`) · `/grpc`(`grpc_pass`) → 같은 nginx의 평문 18441(h2c를 받는다). 18441은 받은 버전을 `upstream saw …` · `grpc-like via …`로 돌려준다.
+- Caddy 18444 `/h2c/x`(`h2c://`) · `/h1/x`(`http://`) → nginx 18441.
+
 ```bash
+# http2/lab/run.sh · proxy() → nginx.conf · Caddyfile · backend.py
 bash docs/notes/http2/lab/run.sh proxy
 ```
 
@@ -326,15 +394,18 @@ accept: */*
 ```
 
 - 손님 ↔ nginx가 HTTP/2여도 **앱은 HTTP/1.1을 받는다.** 앱 쪽에서 `request.getProtocol()`을 찍으면 `HTTP/1.1`이다. 손님이 무엇으로 붙었는지는 nginx 로그(`$server_protocol`)에서 본다.
-- `proxy_http_version 2`는 nginx 1.29.4에 생겼다. 예전 글에서 "nginx는 upstream으로 HTTP/2를 못 한다"고 본 것은 그 전 이야기다. 그리고 1.29.4 ~ 1.30.0에는 이 경로의 보안 권고(CVE-2026-42926)가 있다. 버전 이력과 권고는 9절에 모았다.
+- `proxy_http_version 2`는 nginx 1.29.4에 생겼다. 예전 글에서 "nginx는 upstream으로 HTTP/2를 못 한다"고 본 것은 그 전 이야기다. 그리고 1.29.4 ~ 1.30.0에는 이 경로의 보안 권고(CVE-2026-42926)가 있다. 버전 이력과 권고는 [9절 운영에서 확인할 것](#9-운영에서-확인할-것)의 "켜기 전 확인할 것" 2번에 모았다.
 - gRPC는 `grpc_pass`를 쓴다. 이 실험의 위는 진짜 gRPC 서버가 아니라 h2c를 받는 nginx다. "끝까지 HTTP/2로 가는가"만 확인했다.
-- 백엔드가 받은 헤더 이름은 위 출력의 `user-agent`처럼 **소문자**였다(8절).
+- 백엔드가 받은 헤더 이름은 위 출력의 `user-agent`처럼 **소문자**였다. HTTP/2에서는 헤더 이름이 소문자여야 하고, 그 이름이 nginx를 지나 그대로 갔다([8-1 헤더](#8-1-헤더--소문자--의사-헤더--금지된-헤더)).
 
 </details>
 
 **Spring Boot의 `server.http2.enabled`**: TLS를 켜면 `h2`, 안 켜면 `h2c`가 된다(Spring Boot 3.5 문서 ["Configure HTTP/2"](https://docs.spring.io/spring-boot/3.5/how-to/webserver.html)). 앱이 nginx 뒤에 있으면 이 설정은 **nginx가 위로 HTTP/2를 쓸 때**(`proxy_http_version 2` · `grpc_pass`)에만 의미가 있다. 소스 세트 `src/http2`로 확인했다.
 
+**실험 준비** — 예제가 바뀐다. nginx 없이 Spring Boot 앱 `H2cApp`(`src/http2`) 하나를 부른다. `127.0.0.1:18445`에 TLS 없이 뜨고, `server.http2.enabled=true`가 기본이다. `GET /proto`는 `tomcat saw <request.getProtocol() 값>`을 돌려준다. 다른 터미널에서 앱을 띄워 둔 뒤 `run.sh boot`가 맥 curl 세 방식(`--http1.1` · `--http2` · `--http2-prior-knowledge`)과 컨테이너의 자바(`h1` · `h2`, `host.docker.internal:18445`)로 부른다. 끈 상태는 앱을 `./gradlew -q --offline http2Lab -Pargs='--server.http2.enabled=false'`로 다시 띄워 같은 명령을 돌린다. curl 줄 끝의 `[2]` · `[1.1]`은 curl이 찍은 버전이다.
+
 ```bash
+# build.gradle(루트) · http2Lab → H2cApp.java · main(), run.sh · boot()
 ./gradlew -q --offline http2Lab          # 다른 터미널, 127.0.0.1:18445
 bash docs/notes/http2/lab/run.sh boot
 ```
@@ -349,9 +420,14 @@ bash docs/notes/http2/lab/run.sh boot
 
 HTTP/2는 헤더를 글자가 아니라 이진 프레임으로 보내고, 압축한다(HPACK, 이름만). 요청 줄(`GET / HTTP/1.1`)은 없고 **의사 헤더**(pseudo-header, `:`로 시작하는 특별한 헤더) 넷이 대신한다. 헤더 이름은 **소문자여야** 한다(RFC 9113 8.2절). 연결에 딸린 헤더 `Connection` · `Keep-Alive` · `Proxy-Connection` · `Transfer-Encoding` · `Upgrade`는 쓰면 안 된다(8.2.2절).
 
+**실험 준비** — 예제가 바뀐다. 프레임을 찍어 주는 `nghttp -nv`로 nginx 18440의 `/`를 받아, 클라이언트가 보낸 HEADERS 프레임과 서버가 보낸 SETTINGS 프레임만 골라 찍는다. 이어서 `connection: close` 헤더를 넣은 nghttp 요청, `Connection` 헤더를 넣으려는 자바(`Fetch.java hdr`)를 돌린다. 같은 시나리오가 [8-3 동시 스트림 상한](#8-3-동시-스트림-상한--자바-httpclient가-넘치면)의 300개 요청까지 이어서 돈다.
+
 ```bash
+# http2/lab/run.sh · streams() → http2/lab/Fetch.java · main()의 hdr · many()
 bash docs/notes/http2/lab/run.sh streams
 ```
+
+아래는 그 출력에서 이 절에 필요한 줄만 골라 줄인 것이다(`send HEADERS` 아래 헤더 몇 줄과 줄 앞의 시각을 뺐다, 원본은 [runbook ⑧ 헤더 · 동시 스트림 상한](runbook.md#-헤더--동시-스트림-상한)). `send`는 클라이언트가 보낸 프레임이다.
 
 ```text
 send HEADERS frame <length=49, flags=0x05, stream_id=1>
@@ -366,17 +442,25 @@ Java .header("Connection", …)  → IllegalArgumentException:
 ```
 
 - 금지된 헤더를 실어 보내면 nginx가 400으로 거절했다. 자바는 버전과 상관없이 `Connection` 헤더를 못 넣게 막는다.
-- HTTP/2로 받은 소문자 헤더는 nginx를 지나 HTTP/1.1 앱에도 **소문자 그대로** 간다(7절). 헤더 이름은 원래 대소문자를 가리지 않는다. 필터 · 로깅 코드에서 `"User-Agent".equals(name)`처럼 대소문자를 가려 비교하면 HTTP/2 손님에게서만 깨진다. `equalsIgnoreCase`나 프레임워크의 헤더 API를 쓴다.
+- HTTP/2로 받은 소문자 헤더는 nginx를 지나 HTTP/1.1 앱에도 **소문자 그대로** 간다(7절 프록시 뒤에서의 `/echo` 출력). 헤더 이름은 원래 대소문자를 가리지 않는다. 필터 · 로깅 코드에서 `"User-Agent".equals(name)`처럼 대소문자를 가려 비교하면 HTTP/2 손님에게서만 깨진다. `equalsIgnoreCase`나 프레임워크의 헤더 API를 쓴다.
 
 ### 8-2. 연결 하나의 운명 — RST_STREAM · GOAWAY · 끊김
 
-[오류 응답 노트 5-2](../error-response/concept.md#5-2-응답-커밋-전과-뒤)는 응답 중간에 연결이 끊길 때를 HTTP/1.1로만 쟀다. 요청 여럿이 한 연결에 실린 HTTP/2에서는 어떻게 되는지 잰다.
+[오류 응답 노트 5-2 응답 커밋 전과 뒤](../error-response/concept.md#5-2-응답-커밋-전과-뒤)는 응답 중간에 연결이 끊길 때를 HTTP/1.1로만 쟀다. 요청 여럿이 한 연결에 실린 HTTP/2에서는 어떻게 되는지 잰다.
 
 답을 적는다.
 
 1. 연결 하나에 요청 4개가 돌고, 그중 하나의 백엔드가 응답 중간에 끊었다. 나머지 셋은?
 2. 요청 5개가 도는 동안 `nginx -s reload`를 하면?
 3. nginx를 아예 죽이면?
+
+**실험 준비** — 예제가 바뀐다. 백엔드의 `/cut`은 `Content-Length: 100000`을 보내고 본문 1,000바이트만 보낸 뒤 0.3초 있다가 연결을 끊는다. `/slow?ms=…`는 4절 그대로다. `run.sh cut`이 자바 `Fetch.java multi`로 아래를 차례로 돌린다.
+
+- **끊김**: 1초짜리 `/slow` 3개 + `/cut` 1개를 한꺼번에. HTTP/1.1과 HTTP/2(연결 하나를 맺어 두고)로 한 번씩.
+- **reload**: 먼저 nghttp로 3초짜리 `/slow` 하나를 보내고 1초 뒤 `nginx -s reload`, 받은 프레임을 찍는다. 다음에 자바 HTTP/2로 4초짜리 `/slow` 5개를 보내고, 5개가 다 백엔드에 들어온 것을 확인한 0.5초 뒤 reload.
+- **죽이기**: 같은 4초짜리 5개를 HTTP/1.1 · HTTP/2로 한 번씩 보내고, 5개가 다 들어온 0.5초 뒤 `docker kill`로 nginx 컨테이너를 죽인다. 회차가 끝나면 다시 띄운다.
+
+출력은 요청마다 한 줄이다. 성공하면 `slow0  HTTP_2 200 1016ms`처럼 이름 · 버전 · 상태 · 걸린 시간, 실패하면 `cut    예외 1007ms java.io.IOException: …`처럼 걸린 시간과 예외다(원인 예외가 있으면 `<-` 뒤에 붙는다). 두 줄 다 [runbook ⑦ 끊김](runbook.md#-끊김--rst_stream--goaway--죽이기) 1회차에서 옮겼다.
 
 <details>
 <summary>결과 (`run.sh cut`, 3회 같았다 — 시간만 조금씩 달랐다)</summary>
@@ -388,7 +472,7 @@ Java .header("Connection", …)  → IllegalArgumentException:
 | 도는 중 `nginx -s reload`    | (재지 않음)                                                           | 5개 다 200. nghttp는 `GOAWAY last_stream_id=1, NO_ERROR`를 받음 |
 | 도는 중 nginx를 죽임         | 5개 다 `ConnectException`(← `ClosedChannelException`)                 | 5개 다 `EOFException: EOF reached while reading`               |
 
-- HTTP/2에서는 끊는 단위가 둘이다. 스트림 하나만 닫는 **RST_STREAM**과, 연결을 정리하는 **GOAWAY**("이 번호까지만 처리한다, 새 스트림은 새 연결로", RFC 9113 6.8절)다. nginx는 끊긴 스트림 하나만 RST_STREAM으로 닫았고, 다른 스트림은 멀쩡했다. 로그에서 찾을 문자열도 달라진다(9절).
+- HTTP/2에서는 끊는 단위가 둘이다. 스트림 하나만 닫는 **RST_STREAM**과, 연결을 정리하는 **GOAWAY**("이 번호까지만 처리한다, 새 스트림은 새 연결로", RFC 9113 6.8절)다. nginx는 끊긴 스트림 하나만 RST_STREAM으로 닫았고, 다른 스트림은 멀쩡했다. 로그에서 찾을 문자열도 달라진다([9절 운영에서 확인할 것](#9-운영에서-확인할-것)의 "오류 글자 → 원인").
 - reload 때 nginx는 GOAWAY를 보내고 이미 받은 스트림은 끝까지 처리했다. 자바는 예외 없이 5개를 다 받았다.
 - 프로세스가 죽으면 그 연결에 실린 요청이 **한꺼번에** 실패했다. HTTP/1.1의 `ConnectException` 까닭(추론)은 [runbook 확인 실험](runbook.md#확인-실험)에.
 
@@ -400,8 +484,12 @@ Java .header("Connection", …)  → IllegalArgumentException:
 
 답을 적는다. 연결 하나를 맺어 둔 자바 `HttpClient`로 1초 걸리는 요청 300개를 한꺼번에 보낸다. 서버 상한은 128이다. 어떻게 될까? 클라이언트가 129번째부터 줄을 세운다 · 연결을 하나 더 연다 · 실패한다 중에서.
 
+**실험 준비** — 8-1과 같은 `run.sh streams`의 뒷부분이다. 서버는 nginx 18440이고, 실험 설정(`nginx.conf`)은 `http2_max_concurrent_streams`를 적지 않아 기본 128 그대로다. 요청은 `/slow?ms=1000&i={i}`(1초 자고 답한다. `i`는 요청마다 주소를 다르게 하는 번호)이고, `Fetch.java many`로 `h2 100 0 warm`, 다음에 `h2 300 0 warm`을 보낸다. 동시 수 상한은 둘 다 없다(`0`). 회차마다 nginx 로그를 비우고 연결 수를 센다.
+
 <details>
 <summary>결과 (`run.sh streams`, 3회 같았다)</summary>
+
+아래는 nghttp가 받은(`recv`) SETTINGS 한 줄과, 1절에서 본 `many` 줄에서 버전/상태별 개수와 연결 수만 옮겨 줄인 것이다(원본은 [runbook ⑧ 헤더 · 동시 스트림 상한](runbook.md#-헤더--동시-스트림-상한)).
 
 ```text
 recv SETTINGS ... [SETTINGS_MAX_CONCURRENT_STREAMS(0x03):128]
@@ -418,11 +506,11 @@ Java h2, 300개: {HTTP_2/200=128,
 
 - 상한은 **클라이언트가 직접 붙는 홉**(CDN · 로드밸런서 · 사이드카 등)이 알린 값이라 경로마다 다르다. 딱 맞추지 말고 넉넉히 작게 둔다.
 - 이 예외는 `IOException`이라, 범용 재시도가 곧바로 다시 보내면 더 넘친다. 따로 다루거나 백오프(점점 늦게 다시 보내기)를 건다.
-- 서버의 `http2_max_concurrent_streams`를 올려서 풀지 않는다(9절의 Rapid Reset 안내).
+- 서버의 `http2_max_concurrent_streams`를 올려서 풀지 않는다. nginx를 만드는 F5의 Rapid Reset 안내도 이 값을 기본(128)으로 두라고 한다([9절 운영에서 확인할 것](#9-운영에서-확인할-것)의 "켜기 전 확인할 것" 3번).
 
 ### 8-4. 로드밸런싱이 한쪽으로 쏠린다 (추론)
 
-L4 로드밸런서(TCP 연결 단위로 서버를 고르는 장치. L7은 요청 단위로 고른다, [기초 13 3절](../basics/13-scale.md#3-앞에-서는-것--리버스-프록시--로드밸런서--api-게이트웨이))는 **연결**을 나눈다. HTTP/2 클라이언트가 연결 하나로 모든 요청을 보내면, 그 클라이언트의 요청은 전부 서버 한 대로 간다. 서비스끼리 gRPC로 부를 때 "서버를 늘렸는데 한 대만 바쁘다"는 말이 여기서 나온다. [gRPC 블로그](https://grpc.io/blog/grpc-load-balancing/)는 대안으로 한 클라이언트의 스트림을 여러 백엔드로 나누는 L7 프록시, 클라이언트 쪽 분배, 서비스 메시를 든다. 이 노트는 실험하지 않았다(4절에서 이어지는 추론).
+L4 로드밸런서(TCP 연결 단위로 서버를 고르는 장치. L7은 요청 단위로 고른다, [기초 13 3절 앞에 서는 것](../basics/13-scale.md#3-앞에-서는-것--리버스-프록시--로드밸런서--api-게이트웨이))는 **연결**을 나눈다. HTTP/2 클라이언트가 연결 하나로 모든 요청을 보내면, 그 클라이언트의 요청은 전부 서버 한 대로 간다. 서비스끼리 gRPC로 부를 때 "서버를 늘렸는데 한 대만 바쁘다"는 말이 여기서 나온다. [gRPC 블로그](https://grpc.io/blog/grpc-load-balancing/)는 대안으로 한 클라이언트의 스트림을 여러 백엔드로 나누는 L7 프록시, 클라이언트 쪽 분배, 서비스 메시를 든다. 이 노트는 실험하지 않았다(4절 다중화와 연결 수에서 이어지는 추론).
 
 ---
 
@@ -479,7 +567,7 @@ L4 로드밸런서(TCP 연결 단위로 서버를 고르는 장치. L7은 요청
 - [ ] 어떤 HTTPS 주소가 HTTP/2로 붙는지 명령 하나로 확인할 수 있다. 확인: 맥에서 `curl -sk -o /dev/null -w '%{http_version}\n' --http2 https://127.0.0.1:18440/`가 `2`를 찍는다(`-k`는 실험용 인증서라 검증을 끈 것, 실제 주소에는 붙이지 않는다).
 - [ ] 자바 `HttpClient`가 평문에서 HTTP/2를 쓰지 않는 이유를 설명하고, 직접 보여 줄 수 있다. 확인: `run.sh version`의 `Java h2(평문)` 줄이 `HTTP_1_1`이고, nc가 받은 요청(3절 결과)에 `Upgrade: h2c`가 있다.
 - [ ] 연결 6개 상한에서 느린 응답이 빠른 응답을 막는 장면을 재현하고, HTTP/2에서 사라지는 것을 보일 수 있다. 확인: `run.sh hol`의 `/fast`가 2초대 → 한 자리 ms.
-- [ ] 자바 `HttpClient` HTTP/2로 1초 요청 300개를 보내도 실패가 0개가 되게 할 수 있다. 확인: `run.sh`의 `streams`에서 300개 줄의 동시 수 상한 인자(1절 A의 상한, `"$n" 0`의 `0`)를 8-3의 실무 규칙대로 바꿔 돌리면 `예외`가 없다(실패 0). 바꾼 것은 되돌린다.
+- [ ] 자바 `HttpClient` HTTP/2로 1초 요청 300개를 보내도 실패가 0개가 되게 할 수 있다. 확인: `run.sh`의 `streams`에서 300개 줄의 동시 수 상한 인자(1절 A에서 `6`으로 둔 바로 그 인자, `"$n" 0`의 `0`)를 8-3의 실무 규칙(동시 수를 직접 묶는다)대로 바꿔 돌리면 `예외`가 없다(실패 0). 바꾼 것은 되돌린다.
 - [ ] nginx 뒤의 앱이 받는 버전과 손님이 붙은 버전이 다를 수 있음을, 둘을 찍어서 보여 줄 수 있다. 확인: `run.sh proxy`의 `backend saw HTTP/1.1`(7절)과 nginx 로그의 `HTTP/2.0`.
 
 **PR · 운영 리뷰에서 물어볼 것**
