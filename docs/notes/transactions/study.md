@@ -25,6 +25,7 @@
 - **실행**: 프로젝트 루트에서 단계 하나씩.
 
   ```bash
+  # 실행 명령 — 태스크 정의는 build.gradle · practiceTest
   ./gradlew practiceTest --tests '*tx.Step1*'
   ```
 
@@ -36,13 +37,14 @@
   ```
 
 - **막히면**: 10분 넘게 막혔을 때만 아래를 연다. 열었다면 닫고 **안 보고** 다시 쳐 본다. 따로 만든 답안 파일은 없다. 단계마다 볼 곳이 다르다(경로는 `src/main/java/com/example/demo/notes/tx/` 아래, 노트의 실험 코드).
-  - **1단계**(`Concurrent`): 가장 가까운 것은 `lab/TxLabRunner.java`의 `stockCase()` · `concurrent()`다. 스레드 풀(`Executors.newFixedThreadPool`)과 `CountDownLatch`로 작업을 동시에 출발시킨다. 1-2의 테스트 자체에는 정답 코드가 없다.
+  - **1단계**(`Concurrent`): 가장 가까운 것은 `lab/TxLabRunner.java`의 `stockCase()` · `concurrent()`다. 스레드 풀(`Executors.newFixedThreadPool`)과 `CountDownLatch`로 작업을 동시에 출발시킨다. TODO 1-2의 테스트 자체에는 정답 코드가 없다.
   - **2 · 3단계**(원자적 UPDATE · `FOR UPDATE`): `domain/StockRepository.java`의 `decreaseIfAvailable()` · `findByIdForUpdate()`, `lab/StockService.java`의 `atomicUpdate()` · `pessimistic()`. 거의 그대로 정답이다(연습 쪽 메서드 이름은 `atomic`).
   - **4단계**(`@Version` + 재시도): 버전 필드는 `domain/VersionedStock.java`, 재시도 루프는 `lab/StockFacades.java`의 `optimisticWithRetry()`.
-  - **5단계**(규칙 예측): 정답 코드는 없다. [장면 3](#장면-3-같은-클래스-안에서-부르면) ~ [장면 5](#장면-5-안쪽-실패를-바깥에서-잡으면)의 "답 펼치기"가 답이다.
+  - **5단계**(규칙 예측): 정답 코드는 없다. [장면 3](#장면-3-같은-클래스-안에서-부르면) ~ [장면 5](#장면-5-안쪽-실패를-바깥에서-잡으면)의 "답 펼치기"(자기 호출 · 롤백 규칙 · 전파)가 답이다.
   - **6단계**(`OrderService` 고치기): 정답 코드는 없다. [2절 코드 리뷰 연습](#2-코드-리뷰-연습--버그를-찾아보자)의 "답 펼치기" 버그 표와, `src/practice/.../OrderService.java` 맨 위 주석의 힌트 4개를 본다. 고치는 방법은 하나가 아니다.
 
-> 실행 준비: 프로젝트 루트에서 `./gradlew -q txLab -Pscenario=...`. Docker는 필요 없다(H2 인메모리). `Unable to locate a Java Runtime`이 나오면 [runbook ④](runbook.md#-spring-transactional--프록시-롤백-전파-readonly-이벤트) 참고.
+> 실행 준비: 프로젝트 루트에서 `./gradlew -q txLab -Pscenario=...`. Docker는 필요 없다(H2 인메모리). `Unable to locate a Java Runtime`이 나오면 [runbook ④ Spring @Transactional](runbook.md#-spring-transactional--프록시-롤백-전파-readonly-이벤트) 참고.
+> 예제: 장면 1 · 2는 재고 한 행(테이블 `tx_stock`), 장면 3 ~ 5는 로그 한 줄(테이블 `tx_audit_log`), 장면 6은 0.5초 자는 가짜 외부 호출과 커넥션 풀을 쓴다.
 > 결과 숫자는 2026-12-15에 다시 돌려 확인한 값이다. 장면 1 · 2의 숫자는 돌릴 때마다 조금 달라지지만 **모양**은 같다.
 
 ---
@@ -64,6 +66,7 @@ O / X로 답해 보자. 답은 맨 아래에 있지만, **장면을 다 본 뒤�
 ### 장면 1. 재고 100개에 주문 100건이 동시에
 
 ```java
+// notes/tx/lab/StockService.java · naive()
 @Transactional
 public boolean naive(long id) {
     Stock stock = stocks.findById(id).orElseThrow();   // 재고 읽기
@@ -71,15 +74,18 @@ public boolean naive(long id) {
 }
 ```
 
-스레드 32개가 이 메서드를 동시에 100번 부른다. 100건 모두 "판매 성공"을 받았다.
+`Stock`은 재고 한 행(테이블 `tx_stock`)이고 `stocks`는 그 리포지토리다. 실험은 id 1인 행을 재고 100개로 넣고 시작한다. 스레드 32개가 이 메서드를 동시에 100번 부른다. 100건 모두 "판매 성공"을 받았다.
 
 **예측**: 끝난 뒤 DB의 재고는? (a) 0 (b) 0보다 크다 (c) 음수
 
 ```bash
+# 실행 명령 — 태스크 정의는 build.gradle · txLab
 ./gradlew -q txLab -Pscenario=stock
 ```
 
-결과 표에서 **① 잠금 없음** 줄만 보면 된다(나머지 줄은 장면 2와 연습에서 쓴다). "잠금 없음"은 실험 코드가 찍는 라벨 그대로이고, 아무 락도 걸지 않은 판(= 락 없음)이다.
+**출력 읽는 법**: 표가 두 개 찍힌다. 제목 줄에 적힌 대로 위는 재고 100개, 아래는 재고 50개 판이다. 표의 줄 하나가 전략 하나이고, 줄 앞의 ① ~ ⑥은 실험 코드가 붙인 전략 번호다. 열은 판매(성공한 주문 수) · 남음(끝난 뒤 DB의 재고) · 실패(예외로 끝난 주문 수) · ms(걸린 시간)다. 판매 + 남음이 처음 재고와 다르면 줄 끝에 `← 안 맞음`이 붙는다.
+
+위쪽 표에서 **① 잠금 없음** 줄만 보면 된다(나머지 줄은 장면 2(`synchronized`)와 2 ~ 4단계 연습에서 쓴다). "잠금 없음"은 실험 코드가 찍는 라벨 그대로이고, 아무 락도 걸지 않은 판(= 락 없음)이다.
 
 <details>
 <summary>답 펼치기</summary>
@@ -96,6 +102,7 @@ public boolean naive(long id) {
 **실무 규칙**: 단순 증감은 읽지 말고 DB에게 시킨다.
 
 ```java
+// notes/tx/domain/StockRepository.java · decreaseIfAvailable()
 @Modifying(clearAutomatically = true)
 @Query("update Stock s set s.quantity = s.quantity - 1 " +
        "where s.id = :id and s.quantity > 0")
@@ -104,7 +111,7 @@ int decreaseIfAvailable(@Param("id") Long id);   // 1이면 성공, 0이면 품�
 
 같은 실험의 ⑥ 원자적 UPDATE 줄이 정확하고 가장 빠르다. 로직이 복잡하면 ④ `FOR UPDATE`, 충돌이 드물면 ⑤ `@Version`.
 
-**더 깊이**: [concept 13절](concept.md#13-재고-100개-주문-100건--여섯-가지-전략) — 여섯 전략을 고르는 흐름도.
+**더 깊이**: [concept 13절 재고 100개 주문 100건](concept.md#13-재고-100개-주문-100건--여섯-가지-전략) — 여섯 전략을 고르는 흐름도.
 
 </details>
 
@@ -118,6 +125,7 @@ int decreaseIfAvailable(@Param("id") Long id);   // 1이면 성공, 0이면 품�
 | TODO 1-2 | `Step1_ConcurrencyTest.java` 두 번째 테스트 | 그 도구로 `naive`를 100번 동시에 → 초과 판매를 assert                             |
 
 ```bash
+# 실행 명령 — 태스크 정의는 build.gradle · practiceTest
 ./gradlew practiceTest --tests '*tx.Step1*'
 ```
 
@@ -130,6 +138,7 @@ int decreaseIfAvailable(@Param("id") Long id);   // 1이면 성공, 0이면 품�
 ### 장면 2. 그럼 `synchronized`를 붙이면?
 
 ```java
+// notes/tx/lab/StockService.java · synchronizedInsideTx()
 @Transactional
 public synchronized boolean synchronizedInsideTx(long id) {
     Stock stock = stocks.findById(id).orElseThrow();
@@ -152,7 +161,7 @@ public synchronized boolean synchronizedInsideTx(long id) {
   ② synchronized (tx 안)        99     0     0     49  ← 안 맞음
 ```
 
-**왜**: 커밋은 메서드 안이 아니라 **메서드가 끝난 뒤** 바깥에서 일어난다(장면 3의 프록시가 한다).
+**왜**: 커밋은 메서드 안이 아니라 **메서드가 끝난 뒤** 바깥에서 일어난다(트랜잭션을 여닫는 대리 객체, [장면 3](#장면-3-같은-클래스-안에서-부르면)에서 볼 프록시가 한다).
 
 ```text
 스레드 1: [BEGIN][synchronized: 50 읽고 49로][COMMIT]
@@ -165,13 +174,13 @@ public synchronized boolean synchronizedInsideTx(long id) {
 
 **실무 규칙**: `@Transactional`과 `synchronized`는 같이 쓰지 않는다. 동시성은 DB 쪽(원자적 UPDATE · `FOR UPDATE` · `@Version` · 유니크 제약)에서 막는다.
 
-**더 깊이**: [concept 13-3](concept.md#13-3--synchronized를-transactional-메서드에--함정)
+**더 깊이**: [concept 13-3 `synchronized` 함정](concept.md#13-3--synchronized를-transactional-메서드에--함정)
 
 </details>
 
 #### 직접 해 보기 — 2 ~ 4단계: DB에서 막는 세 가지 방법 (50분)
 
-장면 1의 "실무 규칙"에 나온 세 방법을 직접 친다. 테스트는 이미 있고 모두 같은 걸 요구한다. **재고 50개에 동시 주문 100건 → 정확히 50건 판매, 재고 0.**
+장면 1(재고 100개 동시 주문) 답의 "실무 규칙"에 나온 세 방법을 직접 친다. 테스트는 이미 있고 모두 같은 걸 요구한다. **재고 50개에 동시 주문 100건 → 정확히 50건 판매, 재고 0.**
 
 | 단계 | 방법                | 할 일                                                                                  | 실행                   |
 | ---- | ------------------- | -------------------------------------------------------------------------------------- | ---------------------- |
@@ -181,15 +190,18 @@ public synchronized boolean synchronizedInsideTx(long id) {
 
 4단계는 `Step4_OptimisticLockTest` 맨 위에 적힌 순서(재시도 없이 → 버전 추가 → 재시도 추가)대로 세 번 돌려 보자. 버전만 있고 재시도가 없으면 **50건보다 훨씬 적게 팔리는데도 판매 + 남은 재고는 50으로 맞는다.** 낙관적 락이 무엇을 막고 무엇을 앱에게 떠넘기는지 거기서 보인다.
 
-다 끝나면 세 테스트가 찍은 줄을 나란히 놓고 보자. 셋 다 맞는데 무엇이 다른가? 재시도 횟수는 왜 저만큼 나오나? 답은 [concept 13-8](concept.md#13-8-무엇을-고르나)의 흐름도와 비교한다.
+다 끝나면 세 테스트가 찍은 줄을 나란히 놓고 보자. 셋 다 맞는데 무엇이 다른가? 재시도 횟수는 왜 저만큼 나오나? 답은 [concept 13-8 무엇을 고르나](concept.md#13-8-무엇을-고르나)의 흐름도와 비교한다.
 
 ---
 
 ### 장면 3. 같은 클래스 안에서 부르면
 
+여기서부터 장면 5까지는 재고 대신 **로그 한 줄**을 저장한다. `logs`는 로그 테이블(`tx_audit_log`)의 리포지토리이고 `AuditLog`는 그 한 행이다. 저장한 행이 DB에 남는지로 커밋인지 롤백인지를 가른다.
+
 ```java
+// TxRules.java · outer() · inner() (txLab은 SelfInvocationLab.java)
 public void outer(String message) {
-    inner(message);                 // this.inner(...)
+    inner(message); // 같은 객체 안에서 부른다: this.inner(...) 와 같다
 }
 
 @Transactional
@@ -204,8 +216,11 @@ public void inner(String message) {
 **예측**: 저장한 로그는 DB에 남을까?
 
 ```bash
+# 실행 명령 — 태스크 정의는 build.gradle · txLab
 ./gradlew -q txLab -Pscenario=proxy
 ```
+
+출력 앞부분은 주입받은 객체의 클래스 이름이다. 그 아래에 판이 두 개 찍힌다. ① 바깥에서 `inner()`를 바로 부른 판, ② `outer()`를 불러 그 안에서 `inner()`를 부른 판. 판마다 로그 테이블을 비우고 시작하고, 마지막 `남은 로그 = [...]` 줄이 끝난 뒤 DB에 남은 로그다. ② 판을 본다.
 
 <details>
 <summary>답 펼치기</summary>
@@ -230,7 +245,7 @@ public void inner(String message) {
 
 **실무 규칙**: `@Transactional`은 **다른 빈에서 들어오는 호출**에만 걸린다. 같은 클래스 안에서 트랜잭션 경계를 나누고 싶으면 메서드를 다른 빈으로 옮긴다. `private` 메서드에 붙여도 마찬가지로 안 걸린다.
 
-**더 깊이**: [concept 8절](concept.md#8-spring-transactional은-어떻게-동작하나--프록시) · 프록시 자체는 [Spring 기초 노트](../spring-fundamentals/concept.md)
+**더 깊이**: [concept 8절 프록시](concept.md#8-spring-transactional은-어떻게-동작하나--프록시) · 프록시 자체는 [Spring 기초 노트](../spring-fundamentals/concept.md)
 
 </details>
 
@@ -239,6 +254,7 @@ public void inner(String message) {
 ### 장면 4. 예외가 났는데 커밋된다?
 
 ```java
+// RollbackLab.java · checkedException()
 @Transactional
 public void checkedException() throws IOException {
     logs.save(new AuditLog("IOException(체크 예외)"));
@@ -249,8 +265,11 @@ public void checkedException() throws IOException {
 **예측**: 저장한 로그는 남을까? 그리고 예외를 `try-catch`로 잡아서 삼키면?
 
 ```bash
+# 실행 명령 — 태스크 정의는 build.gradle · txLab
 ./gradlew -q txLab -Pscenario=rollback
 ```
+
+출력은 표 하나다. 줄 하나가 메서드 하나이고, 메서드마다 로그 테이블을 비우고 한 줄 저장한 뒤 예외를 던진다. `던진 예외` 열은 부른 쪽이 받은 예외, `저장한 행` 열은 끝난 뒤 그 행이 남았는지다. `checkedException` 줄과, 예외를 삼키는 `exceptionSwallowed` 줄을 본다.
 
 <details>
 <summary>답 펼치기</summary>
@@ -269,7 +288,7 @@ public void checkedException() throws IOException {
 
 **실무 규칙**: 비즈니스 예외는 `RuntimeException`을 상속해 만든다. 체크 예외를 던져야 한다면 `@Transactional(rollbackFor = Exception.class)`. 트랜잭션 안에서 `catch`할 때는 "여기까지 한 변경이 커밋돼도 되나?"를 묻는다.
 
-**더 깊이**: [concept 9절](concept.md#9-롤백-규칙--체크-예외가-나도-롤백될까)
+**더 깊이**: [concept 9절 롤백 규칙](concept.md#9-롤백-규칙--체크-예외가-나도-롤백될까)
 
 </details>
 
@@ -278,6 +297,8 @@ public void checkedException() throws IOException {
 ### 장면 5. 안쪽 실패를 바깥에서 잡으면
 
 ```java
+// 설명용 예시 (레포에 없음)
+// — 실제 코드는 PropagationLab.java · requiredInnerFailsOuterCatches()
 @Transactional
 public void placeOrder() {
     logs.save(new AuditLog("바깥: 주문 저장"));
@@ -293,10 +314,11 @@ public void placeOrder() {
 **예측**: "주문 저장" 로그는 남을까? `placeOrder()`를 부른 쪽은 정상 반환을 받을까?
 
 ```bash
+# 실행 명령 — 태스크 정의는 build.gradle · txLab
 ./gradlew -q txLab -Pscenario=propagation
 ```
 
-①번 결과를 본다.
+출력은 판 네 개(① ~ ④)이고, 판마다 로그 테이블을 비우고 시작한다. 위 코드와 같은 판은 **① REQUIRED 안쪽 실패, 바깥이 catch** 다. 그 판의 마지막 `남은 로그 = [...]` 줄이 끝난 뒤 DB에 남은 로그다.
 
 <details>
 <summary>답 펼치기</summary>
@@ -315,9 +337,9 @@ public void placeOrder() {
 
 **왜**: 기본 전파(`REQUIRED`)에서 안쪽은 바깥 트랜잭션에 **참여**한다. 둘은 같은 트랜잭션이다. 안쪽 프록시가 예외를 보고 "이 트랜잭션은 롤백해야 함" 표시를 붙였고, 바깥이 예외를 잡아도 표시는 지워지지 않는다. **같은 트랜잭션은 같이 산다.**
 
-**실무 규칙**: 안쪽 실패를 정말 독립시키려면 안쪽을 `REQUIRES_NEW`로(②번 결과: 주문이 남는다). 다만 `REQUIRES_NEW`는 **커넥션을 하나 더** 쓴다(③번의 "사용 중 커넥션=2"). 장면 6과 이어진다.
+**실무 규칙**: 안쪽 실패를 정말 독립시키려면 안쪽을 `REQUIRES_NEW`로(같은 출력의 ② REQUIRES_NEW 안쪽 실패 판: 주문이 남는다). 다만 `REQUIRES_NEW`는 **커넥션을 하나 더** 쓴다(③ REQUIRES_NEW 로 감사 로그 커밋 판의 "사용 중 커넥션=2"). 커넥션을 쥔 채 기다리는 문제는 [장면 6 외부 API](#장면-6-트랜잭션-안에서-외부-api를-부르면)와 이어진다.
 
-**더 깊이**: [concept 10절](concept.md#10-전파--트랜잭션-안에서-트랜잭션을-부르면)
+**더 깊이**: [concept 10절 전파](concept.md#10-전파--트랜잭션-안에서-트랜잭션을-부르면)
 
 </details>
 
@@ -326,6 +348,7 @@ public void placeOrder() {
 `Step5_TxRulesTest.java`에는 테스트 8개에 빈칸 9개가 있다(`-1L`, `예측_필요.class`, `"?"`). 대상 코드는 `TxRules` · `PointService` · `OrderLab`이고 장면 3 ~ 5와 같은 모양이다. 예외 클래스를 적을 때는 **import도 직접** 한다.
 
 ```bash
+# 실행 명령 — 태스크 정의는 build.gradle · practiceTest
 ./gradlew practiceTest --tests '*tx.Step5*'
 ```
 
@@ -343,9 +366,12 @@ public void placeOrder() {
 요청을 80개로 늘리면 어떻게 될까?
 
 ```bash
+# 실행 명령 — 태스크 정의는 build.gradle · txLab
 ./gradlew -q txLab -Pscenario=longtx
 ./gradlew -q txLab -Pscenario=longtx -Pthreads=80
 ```
+
+이 장면은 저장하는 데이터 대신 **커넥션 풀**을 본다. 외부 API는 0.5초 자는 가짜 호출이고, DB 작업은 재고 테이블 `count` 조회뿐이다. 출력은 명령마다 표 하나, 줄은 외부 호출 위치(트랜잭션 안 · 밖)다. 열은 성공 · 실패 건수, ms(전부 끝나기까지 걸린 시간), 최대 사용(동시에 쓰인 커넥션 수의 최댓값), 최대 대기(커넥션을 기다린 스레드 수의 최댓값)다. ms 열로 예측을 맞춰 본다.
 
 <details>
 <summary>답 펼치기</summary>
@@ -370,7 +396,7 @@ public void placeOrder() {
 
 **더 해 보기 (선택)**: `-Pscenario=pool` — 장면 5의 `REQUIRES_NEW`를 동시에 10개 부르면 풀 10개가 전부 바깥 트랜잭션에 묶여 **전원이 3초 기다렸다 전원 실패**한다(9개면 0.3초에 전원 성공). 
 
-**더 깊이**: [concept 14절](concept.md#14-커넥션-풀과-트랜잭션)
+**더 깊이**: [concept 14절 커넥션 풀과 트랜잭션](concept.md#14-커넥션-풀과-트랜잭션)
 
 </details>
 
@@ -382,6 +408,7 @@ public void placeOrder() {
 (이 코드는 6단계에서 고칠 `src/practice/.../OrderService.java`와 같다. 지금은 **찾기만** 한다.)
 
 ```java
+// practice/tx/OrderService.java · 클래스 · 일부 (import · 생성자 생략)
  1  @Service
  2  public class OrderService {
  3
@@ -405,7 +432,8 @@ public void placeOrder() {
 19          stock.setQuantity(stock.getQuantity() - quantity);
 20
 21          paymentClient.pay(productId, quantity);
-            // ↑ 실패하면 PaymentException (extends Exception)
+            // ↑ 외부 결제 API. 실패하면 PaymentException 을 던진다
+            //   (PaymentException extends Exception)
 22          mailSender.send(productId, "주문 완료");
 23      }
 24
@@ -439,6 +467,7 @@ public void placeOrder() {
 찾은 것을 이제 고친다. `Step6_OrderServiceTest`의 테스트 6개가 고칠 목표를 하나씩 말해 준다.
 
 ```bash
+# 실행 명령 — 태스크 정의는 build.gradle · practiceTest
 ./gradlew practiceTest --tests '*tx.Step6*'
 ```
 
@@ -524,15 +553,15 @@ concept.md에는 있지만 1년 차에게 급하지 않은 것들이다. **이�
 <details>
 <summary>0절 자가 진단 답</summary>
 
-1. **X** — 장면 1 · 2. 트랜잭션은 동시 요청 사이의 갱신 분실을 막아 주지 않는다.
-2. **X** — 장면 4. 체크 예외 · 삼킨 예외는 커밋된다.
-3. **X** — 장면 3. 자기 호출은 프록시를 거치지 않는다.
-4. **X** — 장면 5. 기본 전파(REQUIRED)면 전부 롤백되고 `UnexpectedRollbackException`.
-   단, 이건 안쪽 메서드에 `@Transactional`이 있어 예외가 그 프록시를 지날 때 얘기다. 안쪽에 `@Transactional`이 없으면 아무도 rollback-only를 찍지 않아 바깥이 잡고 커밋한다([실패 신호 5절](../failure-signals/concept.md#5-바깥에서-catch하면--안쪽의-transactional이-가른다)의 (a)).
-5. **X** — 장면 6. 커넥션을 쥔 채 다른 일을 기다리면 DB가 한가해도 풀이 바닥난다.
+1. **X** — 장면 1 · 2(동시 주문 · `synchronized`). 트랜잭션은 동시 요청 사이의 갱신 분실을 막아 주지 않는다.
+2. **X** — 장면 4(롤백 규칙). 체크 예외 · 삼킨 예외는 커밋된다.
+3. **X** — 장면 3(자기 호출). 자기 호출은 프록시를 거치지 않는다.
+4. **X** — 장면 5(전파). 기본 전파(REQUIRED)면 전부 롤백되고 `UnexpectedRollbackException`.
+   단, 이건 안쪽 메서드에 `@Transactional`이 있어 예외가 그 프록시를 지날 때 얘기다. 안쪽에 `@Transactional`이 없으면 아무도 rollback-only를 찍지 않아 바깥이 잡고 커밋한다([실패 신호 5절 바깥에서 catch하면](../failure-signals/concept.md#5-바깥에서-catch하면--안쪽의-transactional이-가른다)의 (a)).
+5. **X** — 장면 6(트랜잭션 안의 외부 API). 커넥션을 쥔 채 다른 일을 기다리면 DB가 한가해도 풀이 바닥난다.
 
 </details>
 
-다 했다면 이어서: [실패 신호](../failure-signals/concept.md) — 장면 4 · 5를 MyBatis 통합 저장 코드로. 서비스마다 `false` · 0 · `throws Exception`으로 실패를 알리면 무엇이 남는가.
+다 했다면 이어서: [실패 신호](../failure-signals/concept.md) — 장면 4 · 5(롤백 규칙 · 전파)를 MyBatis 통합 저장 코드로. 서비스마다 `false` · 0 · `throws Exception`으로 실패를 알리면 무엇이 남는가.
 
 [← 트랜잭션 개념 노트](concept.md) · [목차](../../README.md)
