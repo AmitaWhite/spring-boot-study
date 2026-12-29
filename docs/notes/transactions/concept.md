@@ -1,7 +1,7 @@
 # 트랜잭션 · 동시성 — `@Transactional` 한 줄 아래에서 일어나는 일
 
 `@Transactional`을 붙이면 "알아서 안전해진다"고 생각하기 쉽다. 정말 그럴까?
-이 노트는 **재고 100개에 주문 100건이 동시에 들어오면** 어떤 일이 생기는지에서 출발해서
+이 노트는 **재고 100개에 주문 100건이 동시에 들어오면** 어떤 일이 생기는지에 답하려고
 
 - DB가 동시에 도는 트랜잭션을 어떻게 떼어 놓는지 (격리 수준, MVCC, 락),
 - 같은 설정인데 MySQL과 PostgreSQL이 왜 다르게 동작하는지,
@@ -10,6 +10,7 @@
 - 서버가 여러 대일 때 Redis 락은 무엇을 조심해야 하는지
 
 를 전부 **직접 돌려서** 확인한다. 절차는 [runbook.md](runbook.md), 그림은 [visual.html](visual.html).
+예제는 둘이 중심이다. DB 실험(2 ~ 7절)은 계좌 잔액, Spring 실험(8 ~ 15절)은 재고이고, 재고 100개에 주문 100건은 13절에서 돌린다. 그 사이에 다른 테이블(주문 · 당직 · 좌석 · 회원 · 작업 큐)이 필요한 곳은 그 자리에서 모양을 밝힌다.
 
 > **처음 공부한다면** 이 문서보다 [study.md](study.md)(1년 차 학습판, 연습 포함 약 3.5 ~ 4시간, 3 ~ 4일에 나눠서)부터. 맞혀 보고 → 돌려 보고 → 답을 펼치는 순서로 핵심 여섯 장면만 다룬다.
 
@@ -26,19 +27,19 @@
 
 ## 보는 순서 (추천)
 
-| 순서 | 무엇을                                                       | 어디서                                   | 시간 |
-| ---- | ------------------------------------------------------------ | ---------------------------------------- | ---- |
-| 0    | 기초가 불안하면 06 동시성부터                                | [basics/06](../basics/06-concurrency.md) | 35분 |
-| 1    | 2~4절: 트랜잭션, 이상 현상 다섯 가지, 격리 수준              | 이 문서 + visual 「이상 현상」 탭        | 30분 |
-| 2    | runbook ①②: Docker로 DB 띄우고 두 세션 실험                  | [runbook.md](runbook.md)                 | 30분 |
-| 3    | 5~7절: MVCC, MySQL vs PostgreSQL, 락 · 갭 락 · 데드락        | 이 문서 + runbook ③                      | 40분 |
-| 4    | 8~12절: Spring `@Transactional` — 프록시, 롤백, 전파, 이벤트 | 이 문서 + runbook ④                      | 40분 |
-| 5    | 13절: 재고 100개, 여섯 가지 전략                             | 이 문서 + runbook ⑤ + visual 「재고」 탭 | 25분 |
-| 6    | 14~15절: 커넥션 풀 데드락, 긴 트랜잭션, Redis 락             | 이 문서 + runbook ⑥⑦                     | 30분 |
-| 7    | 16~17절: 할 수 있다 · 실무 체크리스트, 핵심 정리             | 이 문서                                  | 10분 |
-| 8    | 1절 한 장 요약으로 복습                                      | 이 문서                                  | 5분  |
+| 순서 | 무엇을                                                             | 어디서                                              | 시간 |
+| ---- | ------------------------------------------------------------------ | --------------------------------------------------- | ---- |
+| 0    | 기초가 불안하면 06 동시성부터                                      | [basics/06](../basics/06-concurrency.md)            | 35분 |
+| 1    | 2~4절: 트랜잭션, 이상 현상 다섯 가지, 격리 수준                    | 이 문서 + visual 「이상 현상」 탭                   | 30분 |
+| 2    | runbook ① 갱신 분실 · ② 이상 현상: Docker로 DB 띄우고 두 세션 실험 | [runbook.md](runbook.md)                            | 30분 |
+| 3    | 5~7절: MVCC, MySQL vs PostgreSQL, 락 · 갭 락 · 데드락              | 이 문서 + runbook ③ 락                              | 40분 |
+| 4    | 8~12절: Spring `@Transactional` — 프록시, 롤백, 전파, 이벤트       | 이 문서 + runbook ④ Spring @Transactional           | 40분 |
+| 5    | 13절: 재고 100개, 여섯 가지 전략                                   | 이 문서 + runbook ⑤ 재고 100개 + visual 「재고」 탭 | 25분 |
+| 6    | 14~15절: 커넥션 풀 데드락, 긴 트랜잭션, Redis 락                   | 이 문서 + runbook ⑥ 커넥션 풀 · ⑦ Redis 분산 락     | 30분 |
+| 7    | 16~17절: 할 수 있다 · 실무 체크리스트, 핵심 정리                   | 이 문서                                             | 10분 |
+| 8    | 1절 한 장 요약으로 복습                                            | 이 문서                                             | 5분  |
 
-시간이 없으면 **3절 → 13절 → 16절**만 보고 1절로 복습해도 뼈대는 잡힌다.
+시간이 없으면 **3절 이상 현상 → 13절 재고 전략 → 16절 체크리스트**만 보고 1절 한 장 요약으로 복습해도 뼈대는 잡힌다.
 
 ## 목차
 
@@ -64,9 +65,9 @@
 
 ## 1. 한 장 요약 — 복습용 질문과 답
 
-> 이 표는 2 ~ 15절의 **답**이다. 처음 읽는다면 이 절을 건너뛰고 [2절](#2-트랜잭션이란--계좌-이체-하나로)로 간다. 다 읽은 뒤 답 칸을 가리고 질문에 먼저 답해 본다.
+> 이 표는 2 ~ 15절의 **답**이다. 처음 읽는다면 이 절을 건너뛰고 [2절 트랜잭션이란](#2-트랜잭션이란--계좌-이체-하나로)으로 간다. 다 읽은 뒤 답 칸을 가리고 질문에 먼저 답해 본다.
 
-**DB 실험** (두 세션을 시간표대로 동시에 돌림, runbook ①~③)
+**DB 실험** (두 세션을 시간표대로 동시에 돌림, runbook ① 갱신 분실 ~ ③ 락)
 
 | 질문                                                         | MySQL 8 (InnoDB)                         | PostgreSQL 16                                   |
 | ------------------------------------------------------------ | ---------------------------------------- | ----------------------------------------------- |
@@ -81,7 +82,7 @@
 | 인덱스 없는 열로 UPDATE하면 다른 행도 잠기나?                | 상관없는 행까지 잠겨 1205                | —                                               |
 | 락 대기 타임아웃 1205 뒤 그냥 COMMIT하면?                    | **앞 문장은 커밋됨** (문장만 롤백)       | —                                               |
 
-**Spring 실험** (H2, `./gradlew -q txLab`, runbook ④~⑥. MySQL로 다시 돌린 결과는 runbook ⑧)
+**Spring 실험** (H2, `./gradlew -q txLab`, runbook ④ Spring @Transactional ~ ⑥ 커넥션 풀. MySQL로 다시 돌린 결과는 runbook ⑧ 같은 Spring 실험을 MySQL로)
 
 | 질문                                                 | 답                                                                                                      |
 | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
@@ -93,9 +94,9 @@
 | `synchronized` + `@Transactional`이면?               | 재고 50개에 **98건 판매** (락이 커밋보다 먼저 풀림)                                                     |
 | 풀 10개에 REQUIRES_NEW 동시 요청 10개면?             | **전원 3초 대기 후 실패** (9개면 0.3초에 전원 성공)                                                     |
 | 0.5초 외부 호출을 트랜잭션 안에서 하면? (동시 60개)  | 3.0초, 최대 50명 대기. 밖으로 빼면 **0.5초**                                                            |
-| (MySQL) 같은 풀 실험을 동시 요청 5개로 하면?         | **1건 실패**(실행 3번 모두) — ID 번호를 받는 데 커넥션을 하나 더 썼다 (14-2)                            |
+| (MySQL) 같은 풀 실험을 동시 요청 5개로 하면?         | **1건 실패**(실행 3번 모두) — ID 번호를 받는 데 커넥션을 하나 더 썼다 (14-2 커넥션 풀 데드락)           |
 
-**Redis 실험** (runbook ⑦): 락이 만료된 뒤 `DEL`하면? **남의 락을 지운다**. 토큰 비교 Lua 스크립트로 막는다.
+**Redis 실험** (runbook ⑦ Redis 분산 락): 락이 만료된 뒤 `DEL`하면? **남의 락을 지운다**. 토큰 비교 Lua 스크립트로 막는다.
 
 ---
 
@@ -106,12 +107,12 @@
 A가 B에게 1만 원을 보낸다. DB에서는 두 문장이다.
 
 ```sql
-UPDATE account SET balance = balance - 10000 WHERE id = 'A';  -- ① 출금
-UPDATE account SET balance = balance + 10000 WHERE id = 'B';  -- ② 입금
+UPDATE account SET balance = balance - 10000 WHERE id = 'A';  -- 출금
+UPDATE account SET balance = balance + 10000 WHERE id = 'B';  -- 입금
 ```
 
-①과 ② 사이에 서버가 죽으면? 1만 원이 **증발**한다.
-①과 ② 사이에 누가 A와 B의 잔액 합계를 조회하면? 1만 원이 **없는 것처럼** 보인다.
+출금과 입금 사이에 서버가 죽으면? 1만 원이 **증발**한다.
+출금과 입금 사이에 누가 A와 B의 잔액 합계를 조회하면? 1만 원이 **없는 것처럼** 보인다.
 
 **트랜잭션**은 여러 문장을 묶어서 이런 일이 없게 하는 단위다.
 
@@ -131,7 +132,7 @@ COMMIT;                -- 묶음 전체를 확정 (문제가 있으면 ROLLBACK 
 | I    | **격리성** — 동시에 도는 트랜잭션끼리 간섭 안 함           | 이체 도중의 "A만 줄어든" 상태를 남이 못 본다 | **MVCC**와 **락** (5절)                                                                                                                                                                                                                                        |
 | D    | **지속성**(내구성, durability) — 커밋한 건 사라지지 않는다 | 커밋 직후 정전이 나도 이체는 남는다          | **redo 로그**를 먼저 디스크에 `fsync` ([`innodb_flush_log_at_trx_commit`](https://dev.mysql.com/doc/refman/8.0/en/innodb-parameters.html#sysvar_innodb_flush_log_at_trx_commit) · [basics/02 7절](../basics/02-os.md#7-페이지-캐시--두-번째-실행이-빠른-이유)) |
 
-A · C · D는 DB가 거의 알아서 해 준다. **개발자가 신경 써야 하는 건 대부분 I(격리성)** 다. 완벽하게 떼어 놓으면 느려지고, 덜 떼어 놓으면 3절의 이상한 일들이 생긴다.
+A · C · D는 DB가 거의 알아서 해 준다. **개발자가 신경 써야 하는 건 대부분 I(격리성)** 다. 완벽하게 떼어 놓으면 느려지고, 덜 떼어 놓으면 커밋 안 된 값을 보거나 남의 쓰기를 덮어쓰는 이상한 일들이 생긴다([3절 이상 현상 다섯 가지](#3-동시에-돌면-생기는-이상-현상-다섯-가지)).
 
 > D가 실제로 어디까지 지켜지는지(커밋의 `OK`가 디스크 어디에 닿은 뒤 오는지)는 심화 노트 [내구성 · fsync](../durability/concept.md)에서 판다. 커밋이 이유 없이 느리거나 "정전 때 무엇을 잃나"가 궁금해지면 펼친다.
 
@@ -181,6 +182,8 @@ B는 정상적으로 커밋했으니 더티 리드는 아니다. 하지만 A 입
 
 ### 3-3. 팬텀 (phantom) — 없던 행이 나타난다
 
+여기서는 행 하나의 값이 아니라 **조건에 맞는 행이 몇 개인지**를 봐야 해서, 잔액 대신 주문 목록을 예로 든다. 주문마다 상태(`status`)가 있고, 지금 `'NEW'`인 주문이 2건 있다.
+
 ```text
 트랜잭션 A                            트랜잭션 B
 SELECT count(*) WHERE status='NEW' → 2
@@ -188,7 +191,7 @@ SELECT count(*) WHERE status='NEW' → 2
 SELECT count(*) WHERE status='NEW' → 3  ← 유령처럼 한 건이 생겼다
 ```
 
-3-2가 "있던 행의 값이 바뀜"이라면 3-3은 "조건에 맞는 **행의 집합**이 바뀜"이다.
+반복 불가능한 읽기(3-2)가 "있던 행의 값이 바뀜"이라면 팬텀은 "조건에 맞는 **행의 집합**이 바뀜"이다.
 
 ### 3-4. 갱신 분실 (lost update) — 내가 쓴 게 덮어써진다
 
@@ -204,10 +207,11 @@ COMMIT
 ```
 
 [basics/06의 `count++`](../basics/06-concurrency.md#2-경쟁-조건--400만-번-더하면-몇이-나올까)와 똑같은 구조다: **읽고 → 애플리케이션에서 계산하고 → 쓴다.**
-JPA의 변경 감지(`stock.decrease()` 후 커밋)가 정확히 이 모양이라, **실무에서 가장 흔한 동시성 버그**다.
+JPA의 변경 감지(`stock.decrease()` 후 커밋. `stock`은 13절 재고 실험의 재고 엔티티, `decrease()`는 자바 객체의 수량을 1 줄이는 메서드다)가 정확히 이 모양이라, **실무에서 가장 흔한 동시성 버그**다.
 
 ### 3-5. 쓰기 왜곡 (write skew) — 각자는 맞는데 합치면 틀린다
 
+이 현상은 한 행이 아니라 여러 행을 합친 규칙에서 생겨서, 잔액 대신 당직표를 예로 든다. 의사마다 당직인지 아닌지가 적혀 있다.
 규칙: "당직 의사는 최소 1명 있어야 한다." 지금 alice · bob 2명이 당직이다.
 
 ```text
@@ -254,9 +258,9 @@ SQL 표준은 "어떤 이상 현상을 막느냐"로 네 단계를 정했다([Po
 
 ### 4-2. 이 표만 믿으면 안 되는 이유
 
-1. **갱신 분실과 쓰기 왜곡이 표에 없다.** 표준이 만들어질 때 고려하지 못한 현상들이다([Berenson 외, "A Critique of ANSI SQL Isolation Levels"(1995)](https://arxiv.org/abs/cs/0701157)). "REPEATABLE READ면 안전하겠지"가 6절에서 깨진다.
-2. **같은 이름이어도 DB마다 동작이 다르다.** MySQL의 RR과 PostgreSQL의 RR은 다르게 구현돼 있다(6절에서 실측).
-3. 그래서 **"격리 수준을 올려서 해결"보다 "필요한 곳에 명시적으로 잠그거나, 한 문장으로 끝내는" 쪽**이 실무에서 더 흔하고 예측 가능하다(13절).
+1. **갱신 분실과 쓰기 왜곡이 표에 없다.** 표준이 만들어질 때 고려하지 못한 현상들이다([Berenson 외, "A Critique of ANSI SQL Isolation Levels"(1995)](https://arxiv.org/abs/cs/0701157)). "REPEATABLE READ면 안전하겠지"는 틀린다. MySQL은 REPEATABLE READ에서도 갱신 분실이 생긴다([6-1 갱신 분실 실험](#6-1-갱신-분실--repeatable-read인데-사라진다-mysql)).
+2. **같은 이름이어도 DB마다 동작이 다르다.** MySQL의 RR과 PostgreSQL의 RR은 다르게 구현돼 있다. 같은 갱신 분실 상황에서 MySQL은 덮어쓰고 PostgreSQL은 에러를 낸다([6절 MySQL과 PostgreSQL](#6-mysql과-postgresql--같은-이름-다른-동작)에서 실측).
+3. 그래서 **"격리 수준을 올려서 해결"보다 "필요한 곳에 명시적으로 잠그거나, 한 문장으로 끝내는" 쪽**이 실무에서 더 흔하고 예측 가능하다([13절 재고 전략](#13-재고-100개-주문-100건--여섯-가지-전략): 락 없이 팔면 틀리고, FOR UPDATE · 원자적 UPDATE는 정확했다).
 
 ### 4-3. 격리 수준 바꾸는 법
 
@@ -318,7 +322,7 @@ MySQL InnoDB에는 읽기가 두 종류 있다.
 - **일관된 읽기(consistent read, 스냅숏 읽기)**: 일반 `SELECT`. 스냅숏의 버전을 본다([MySQL 8.0 Consistent Nonlocking Reads](https://dev.mysql.com/doc/refman/8.0/en/innodb-consistent-read.html)).
 - **현재 읽기(current read)**: `UPDATE`, `DELETE`, `SELECT ... FOR UPDATE/SHARE`. 스냅숏과 상관없이 **지금 커밋된 최신 행**을 읽고 잠근다([MySQL 8.0 Locking Reads](https://dev.mysql.com/doc/refman/8.0/en/innodb-locking-reads.html)).
 
-RR에서 `SELECT`는 옛 스냅숏을 보는데 `UPDATE`는 최신 행을 본다. **한 트랜잭션 안에서 두 개의 세상을 보는 셈이다.** 6절의 "SELECT는 2건인데 UPDATE는 3건"과 "갱신 분실"이 둘 다 여기서 나온다.
+RR에서 `SELECT`는 옛 스냅숏을 보는데 `UPDATE`는 최신 행을 본다. **한 트랜잭션 안에서 두 개의 세상을 보는 셈이다.** MySQL RR에서 SELECT는 2건을 세는데 UPDATE는 3건을 바꾸는 팬텀([6-4](#6-4-팬텀--select는-2건인데-update는-3건-mysql))과, 옛 값으로 계산한 결과를 덮어쓰는 갱신 분실([6-1](#6-1-갱신-분실--repeatable-read인데-사라진다-mysql))이 둘 다 여기서 나온다.
 
 PostgreSQL은 다르게 한다. RR에서 `UPDATE`하려는 행을 내 스냅숏 이후에 **남이 고쳐서 커밋했으면, 덮어쓰지 않고 에러를 낸다**(먼저 고친 쪽이 이김, first-updater-wins). 이 방식을 **스냅숏 격리(Snapshot Isolation)** 라고 한다([PostgreSQL 16 13.2.2절](https://www.postgresql.org/docs/16/transaction-iso.html#XACT-REPEATABLE-READ)).
 
@@ -326,14 +330,40 @@ PostgreSQL은 다르게 한다. RR에서 `UPDATE`하려는 행을 내 스냅숏 
 
 ## 6. MySQL과 PostgreSQL — 같은 이름, 다른 동작
 
-`docs/notes/transactions/lab.sh`는 두 세션 A · B를 시간표대로 동시에 돌리고 출력을 시간순으로 합쳐 보여 준다. 각 줄 앞의 숫자는 시작부터 지난 초다. (자세한 사용법과 전체 출력은 [runbook ①~②](runbook.md))
+`docs/notes/transactions/lab.sh`는 두 세션 A · B를 시간표대로 동시에 돌리고 출력을 시간순으로 합쳐 보여 준다. 각 줄 앞의 숫자는 시작부터 지난 초다. (자세한 사용법과 전체 출력은 [runbook ① 갱신 분실 · ② 이상 현상](runbook.md))
 
 ### 6-1. 갱신 분실 — REPEATABLE READ인데 사라진다 (MySQL)
 
 A · B 모두 RR에서 잔액 100을 읽고, A는 90(=100-10)을, B는 80(=100-20)을 쓴다.
 
+**실험 준비** (runbook을 열지 않아도 된다)
+
+- 테이블: `account(id, balance)`에 `(1, 100)` 한 행. 3-4의 갱신 분실(읽고 → 계산하고 → 쓰는 사이에 남의 쓰기가 덮어써짐)을 그대로 재현한다.
+- 시간표(시나리오 `sql/x01_lost_update.sh`, 숫자는 시작부터 지난 초):
+
+```text
+시각  세션 A                           세션 B
+시작  BEGIN (RR), SELECT balance
+0.5                                    BEGIN (RR), SELECT balance
+1     UPDATE balance = 90  (100-10)
+1.5                                    UPDATE balance = 80  (100-20)
+2     COMMIT                           (UPDATE가 끝나면 바로) COMMIT
+3.5   SELECT 최종 잔액
+```
+
+- 맞는 결과: 출금 두 번이 다 반영되면 100 − 10 − 20 = **70**.
+- 출력 읽는 법: `lab.sh`는 두 세션의 출력을 시간순으로 합친다. 한 줄은 `시작부터 지난 초  세션 │ 내용`이고, 세션 B는 들여 써서 구분한다.
+  - **MySQL 클라이언트는 문장이 끝난 뒤에** 문장과 결과를 함께 찍는다. 줄 앞의 시각은 끝난 시각, `(0.51 sec)`는 걸린 시간이다. 그래서 `2.01s B │ … (0.51 sec)`는 "1.5초에 보낸 문장이 0.51초 기다렸다가 2.01초에 끝났다"는 뜻이다.
+  - **psql은 문장을 보낼 때** 찍고, 결과는 끝난 뒤에 찍는다. 문장 줄과 결과 줄 사이의 시간 차이가 기다린 시간이다.
+  - 80칸이 넘는 줄은 접어서 다음 줄의 `│` 뒤에 이어 쓴다. 표 테두리 같은 잡음 줄은 뺐다.
+- 재현 명령과 전체 출력은 [runbook ① 갱신 분실](runbook.md).
+
 ```text
 == 갱신 손실 — 둘 다 100을 읽고 각자 -10, -20  [mysql]
+ 0.22s  A │ SELECT balance FROM account WHERE id = 1
+ 0.22s  A │ |     100 |
+ 0.51s      B │ SELECT balance FROM account WHERE id = 1
+ 0.51s      B │ |     100 |
  1.01s  A │ UPDATE account SET balance = 90 WHERE id = 1
  1.01s  A │ Query OK, 1 row affected (0.00 sec)
  2.01s      B │ UPDATE account SET balance = 80 WHERE id = 1
@@ -344,7 +374,7 @@ A · B 모두 RR에서 잔액 100을 읽고, A는 90(=100-10)을, B는 80(=100-2
  3.51s  A │ |    80 |
 ```
 
-(앞뒤 줄은 줄였다.) B의 UPDATE는 1.5초에 보냈는데 **0.51초 기다렸다**가 2.01초에 끝났다. A가 쥔 X 락이 A의 커밋(2.0초)에 풀리자 B가 진행했다. 그리고 **B는 100을 근거로 계산한 80을 그대로 덮어썼다.** 최종 80, A의 -10은 사라졌다.
+(일부 줄은 줄였다.) 둘 다 100을 읽었다. B의 UPDATE는 1.5초에 보냈는데 **0.51초 기다렸다**가 2.01초에 끝났다. A가 쥔 X 락이 A의 커밋(2.0초)에 풀리자 B가 진행했다. 그리고 **B는 100을 근거로 계산한 80을 그대로 덮어썼다.** 최종 80, A의 -10은 사라졌다.
 MySQL의 RR은 갱신 분실을 **막지 않는다.** 락은 "동시에 쓰기"만 막을 뿐, "옛 값을 보고 계산한 걸 쓰는 것"은 막지 않는다.
 
 PostgreSQL에서 같은 시나리오:
@@ -358,11 +388,18 @@ PostgreSQL에서 같은 시나리오:
  3.51s  A │     90
 ```
 
+psql은 문장을 보낼 때 찍으니, B의 UPDATE 줄(1.51초)과 ERROR 줄(2.01초) 사이 0.5초가 기다린 시간이다.
 B는 기다리다가 A가 커밋하자 "내 스냅숏 이후에 남이 고쳤다"며 **에러**를 냈다. 최종 90. 데이터는 지켜졌고, 대신 **B를 재시도하는 건 애플리케이션 몫**이다.
 
 ### 6-2. 더티 리드 — PostgreSQL에는 READ UNCOMMITTED가 없다
 
 A를 READ UNCOMMITTED로 두고, B가 커밋 안 한 채 잔액을 0으로 바꾼 사이에 읽는다.
+
+**실험 준비** (`sql/x02_dirty_read.sh`)
+
+- 테이블: 6-1과 같은 `account(id, balance)` = `(1, 100)`.
+- 시간표: B는 0.5초에 `BEGIN` → 잔액을 0으로 `UPDATE`(커밋 안 함) → 1.5초에 `ROLLBACK`. A는 1초(B 롤백 전)와 2초(롤백 뒤)에 읽는다.
+- 더티 리드가 없다면: 두 번 다 100.
 
 | 엔진       | B 커밋 전 A가 본 값 | 롤백 후 |
 | ---------- | ------------------- | ------- |
@@ -375,16 +412,28 @@ PostgreSQL은 READ UNCOMMITTED를 받아 주긴 하지만 내부적으로 READ C
 
 A가 잔액을 두 번 읽는 사이에 B가 50으로 바꾸고 커밋한다(MySQL).
 
+**실험 준비** (`sql/x03_non_repeatable.sh`, 격리 수준은 `LEVEL`로 바꾼다)
+
+- 테이블: 6-1과 같은 `account(id, balance)` = `(1, 100)`.
+- 시간표: A는 시작하자마자 첫 번째, 1.5초에 두 번째로 읽는다. B는 0.5초에 `UPDATE ... balance = 50`(autocommit이라 바로 커밋).
+- 반복 불가능한 읽기가 없다면: 두 번 다 100.
+
 | A의 격리 수준   | 첫 번째 읽기 | 두 번째 읽기 |
 | --------------- | ------------ | ------------ |
 | READ COMMITTED  | 100          | **50**       |
 | REPEATABLE READ | 100          | 100          |
 
-5-2의 설명 그대로다. RC는 문장마다 새 스냅숏, RR은 트랜잭션 내내 같은 스냅숏.
+[5-2 MVCC](#5-2-mvcc--행의-옛-버전을-남겨-둔다)에서 본 스냅숏 규칙 그대로다. RC는 문장마다 새 스냅숏, RR은 트랜잭션 내내 같은 스냅숏.
 
 ### 6-4. 팬텀 — SELECT는 2건인데 UPDATE는 3건 (MySQL)
 
 RR에서 A가 `status='NEW'` 주문을 센다(2건). B가 NEW 주문을 하나 넣고 커밋한다. A가 다시 센 뒤 NEW를 전부 SENT로 바꾼다.
+
+**실험 준비** (`sql/x04_phantom_update.sh`) — 예제가 계좌에서 주문으로 바뀐다. 팬텀은 "조건에 맞는 행의 개수"가 바뀌는 현상이라 행 하나짜리 계좌로는 보이지 않아서, 3-3의 주문 목록을 테이블로 만들었다.
+
+- 테이블: `orders(id, status)` = `(1, 'NEW')`, `(2, 'NEW')`.
+- 시간표: A(RR)는 시작하자마자 NEW를 센다. B는 0.5초에 `(3, 'NEW')`를 넣는다(autocommit). A는 1.5초에 다시 세고, 이어서 NEW를 전부 SENT로 바꾸고 전체를 조회한다.
+- 팬텀이 없다면: 다시 센 값도, UPDATE한 행도 2건.
 
 ```text
 == 팬텀 — 스냅숏에 없는 행을 UPDATE 가 건드리나 (REPEATABLE READ)  [mysql]
@@ -405,12 +454,20 @@ PostgreSQL은 `UPDATE 2`, 마지막 SELECT도 1 · 2번만 나온다. 스냅숏�
 
 ### 6-5. 쓰기 왜곡 — RR로는 둘 다 못 막는다
 
-당직 2명이 동시에 빠지는 3-5의 시나리오.
+3-5 쓰기 왜곡에서 본, 당직 2명이 동시에 빠지는 시나리오다.
+
+**실험 준비** (`sql/x05_write_skew.sh`, 격리 수준은 `LEVEL`로 바꾼다) — 예제가 주문에서 당직표로 바뀐다. 규칙이 여러 행을 합친 결과("당직 최소 1명")에 걸려 있어야 쓰기 왜곡이 보인다.
+
+- 테이블: `doctors(name, on_call boolean)` = `('alice', true)`, `('bob', true)`.
+- 시간표: A(alice)는 시작하자마자 `BEGIN` 후 당직 수를 센다 → 1초에 자기 행 `on_call = false` → 2초에 `COMMIT`. B(bob)는 0.5초에 `BEGIN` 후 당직 수를 센다 → 1.5초에 자기 행 `on_call = false` → 2.5초에 `COMMIT`. 3.5초에 A가 전체를 조회한다.
+- 규칙이 지켜진다면: 한 명은 당직(`true`)으로 남는다.
 
 | 격리 수준       | MySQL                                             | PostgreSQL                                                        |
 | --------------- | ------------------------------------------------- | ----------------------------------------------------------------- |
 | REPEATABLE READ | alice 0, bob 0 — **규칙 깨짐**                    | alice f, bob f — **규칙 깨짐**                                    |
 | SERIALIZABLE    | B의 UPDATE가 `1213 Deadlock` → alice 0, bob **1** | B의 COMMIT이 `could not serialize ... pivot` → alice f, bob **t** |
+
+같은 "당직 아님"이 MySQL에서는 `0`, PostgreSQL에서는 `f`로 찍힌다. MySQL은 `boolean`을 `TINYINT(1)`로 만들어 0 · 1로 저장하고([MySQL 8.0 Numeric Data Type Syntax](https://dev.mysql.com/doc/refman/8.0/en/numeric-type-syntax.html)), PostgreSQL은 `boolean`을 `t` · `f`로 출력하기 때문이다([PostgreSQL 16 8.6절](https://www.postgresql.org/docs/16/datatype-boolean.html)).
 
 두 엔진 모두 SERIALIZABLE에서야 막았는데, **막는 방법이 완전히 다르다.**
 
@@ -428,7 +485,7 @@ PostgreSQL은 `UPDATE 2`, 마지막 SELECT도 1 · 2번만 나온다. 스냅숏�
 | SERIALIZABLE 구현       | SELECT에 S 락 (비관적)                       | SSI (낙관적, 읽기 · 쓰기 · 커밋 때 검사) |
 | 데드락 감지             | 즉시                                         | `deadlock_timeout`(1초) 뒤               |
 
-**결론**: 격리 수준 이름만 보고 동작을 짐작하지 말 것. 그리고 어느 DB든 **갱신 분실과 쓰기 왜곡은 기본 설정으로는 안 막힌다**고 생각하고, 7절 · 13절의 명시적인 방법을 쓴다.
+**결론**: 격리 수준 이름만 보고 동작을 짐작하지 말 것. 그리고 어느 DB든 **갱신 분실과 쓰기 왜곡은 기본 설정으로는 안 막힌다**고 생각하고, 명시적인 방법(7절의 `FOR UPDATE` 같은 락, 13절의 원자적 UPDATE · `@Version`)을 쓴다.
 
 ---
 
@@ -437,6 +494,12 @@ PostgreSQL은 `UPDATE 2`, 마지막 SELECT도 1 · 2번만 나온다. 스냅숏�
 ### 7-1. SELECT ... FOR UPDATE — 읽을 때부터 잠그기
 
 갱신 분실의 원인은 "읽을 때는 안 잠그고, 쓸 때서야 잠근다"는 것이다. 그럼 **읽을 때부터** 잠그면 된다.
+
+**실험 준비** (`sql/x06_for_update.sh`)
+
+- 테이블: 6-1과 같은 `account(id, balance)` = `(1, 100)`.
+- 시간표: A는 시작하자마자 `BEGIN` 후 `FOR UPDATE`로 읽는다 → 1초에 90으로 `UPDATE` → 2초에 `COMMIT` → 3초에 최종 잔액 조회. B는 0.5초에 `BEGIN` 후 `FOR UPDATE`로 읽고, 이어서 `balance = balance - 20` → `COMMIT`.
+- 맞는 결과: 70. 출력 읽기는 6-1과 같다(MySQL 줄의 시각은 문장이 끝난 시각, `(1.49 sec)`는 걸린 시간).
 
 ```text
 == SELECT FOR UPDATE — 읽는 순간 잠가서 갱신 손실 막기  [mysql]
@@ -451,12 +514,19 @@ PostgreSQL은 `UPDATE 2`, 마지막 SELECT도 1 · 2번만 나온다. 스냅숏�
 ```
 
 B의 `FOR UPDATE`는 0.5초에 보냈지만 A가 커밋할 때까지 **1.49초 기다렸고**, 기다린 끝에 **최신 값 90**을 읽었다. 최종 70 — 정확하다. PostgreSQL도 같다(최종 70).
-이게 **비관적 락**이다. JPA에서는 `@Lock(LockModeType.PESSIMISTIC_WRITE)`가 이 SQL을 만든다(13절).
+이게 **비관적 락**이다. JPA에서는 `@Lock(LockModeType.PESSIMISTIC_WRITE)`가 이 SQL을 만든다([13절 재고 전략](#13-재고-100개-주문-100건--여섯-가지-전략)의 ④ 비관적 락).
 
 ### 7-2. 락 대기 타임아웃 — 1205는 문장만 롤백한다 (함정)
 
 락을 무한정 기다리지는 않는다. MySQL은 [`innodb_lock_wait_timeout`](https://dev.mysql.com/doc/refman/8.0/en/innodb-parameters.html#sysvar_innodb_lock_wait_timeout)(기본 50초. 이 실습의 `my.cnf`는 10초, 두 세션 실험은 세션마다 1~2초로 더 줄였다)이 지나면 `ERROR 1205`를 낸다.
-여기에 함정이 하나 있다. B가 ① id=2에 +10, ② id=1에 -10(A가 잠가 둠 → 1205)을 하고 **그냥 COMMIT**하면:
+여기에 함정이 하나 있다. B가 1단계로 id=2에 +10, 2단계로 id=1에 -10(A가 잠가 둠 → 1205)을 하고 **그냥 COMMIT**하면 어떻게 될까.
+
+**실험 준비** (`sql/m03_lock_timeout.sh`)
+
+- 테이블: `account(id, balance)` = `(1, 100)`, `(2, 100)`. 이체라 계좌가 두 개다.
+- 시간표: A는 시작하자마자 `BEGIN` 후 id=1에 -10(1번 행을 잠근다) → 3초에 `ROLLBACK` → 3.5초에 전체 조회. B는 0.5초에 락 대기 타임아웃을 1초로 줄이고 `BEGIN` → 1단계 → 2단계 → `COMMIT`.
+- 이체가 "전부 아니면 전무"라면: 2단계가 실패했으니 둘 다 100.
+- 출력 읽기: MySQL은 끝난 뒤 찍으니, 1205 줄의 1.51초는 2단계가 끝난(타임아웃 난) 시각이다. 0.52초쯤 보내 1초 기다렸다.
 
 ```text
 == 잠금 대기 타임아웃 — 1205 뒤 COMMIT 하면 앞 문장은 남는다  [mysql]
@@ -473,13 +543,19 @@ B의 `FOR UPDATE`는 0.5초에 보냈지만 A가 커밋할 때까지 **1.49초 �
 
 id=2만 110이 됐다. **입금만 되고 출금은 안 된 이체**다.
 MySQL은 기본 설정([`innodb_rollback_on_timeout=OFF`](https://dev.mysql.com/doc/refman/8.0/en/innodb-parameters.html#sysvar_innodb_rollback_on_timeout))에서 타임아웃 난 **그 문장만** 취소하고 트랜잭션은 살려 둔다. 그래서 에러를 무시하고 커밋하면 반쪽짜리가 남는다.
-Spring은 예외가 나면 트랜잭션 전체를 롤백하니 보통은 괜찮다. 하지만 **예외를 catch해서 삼키는 코드**라면 이 일이 그대로 일어난다(9절).
+Spring은 예외가 나면 트랜잭션 전체를 롤백하니 보통은 괜찮다. 하지만 **예외를 catch해서 삼키는 코드**라면 이 일이 그대로 일어난다. 삼킨 예외는 프록시가 못 봐서 커밋되기 때문이다([9절 롤백 규칙](#9-롤백-규칙--체크-예외가-나도-롤백될까)).
 
 데드락(`1213`)은 다르다. 데드락 피해자는 **트랜잭션 전체**가 롤백된다([MySQL 8.0 InnoDB Error Handling](https://dev.mysql.com/doc/refman/8.0/en/innodb-error-handling.html)).
 
 ### 7-3. 데드락 — MySQL은 즉시, PostgreSQL은 1초 뒤
 
 A는 1번 → 2번, B는 2번 → 1번 순서로 행을 고친다([basics/06 7절](../basics/06-concurrency.md#7-데드락--서로를-영원히-기다리기)과 같은 구조).
+
+**실험 준비** (`sql/x07_deadlock.sh`)
+
+- 테이블: `account(id, balance)` = `(1, 100)`, `(2, 100)`.
+- 시간표: A는 시작하자마자 `BEGIN` 후 id=1에 -10 → 1초에 id=2에 +10 → `COMMIT`. B는 0.5초에 `BEGIN` 후 id=2에 -30 → 1.5초에 id=1에 +30 → `COMMIT`.
+- 1.5초에 서로 상대가 잠근 행을 기다리는 고리가 생긴다. 보는 것: 누가, 언제 데드락 에러를 받나. A 줄의 `(0.51 sec)`는 1초에 보낸 UPDATE가 기다린 시간이다.
 
 ```text
 == 데드락 — 서로 상대가 잠근 행을 기다림  [mysql]
@@ -504,6 +580,12 @@ JVM의 데드락과 달리 DB는 데드락을 **풀어 준다.** 대신 피해�
 RR의 MySQL은 팬텀을 막으려고 범위를 잠글 때 **행과 행 사이의 틈(gap)** 까지 잠근다([MySQL 8.0 InnoDB Locking — Gap Locks](https://dev.mysql.com/doc/refman/8.0/en/innodb-locking.html#innodb-gap-locks)).
 
 좌석 10 · 20 · 30이 있고, A가 `WHERE id BETWEEN 10 AND 20 FOR UPDATE`로 10~20을 잠갔다. B가 `performance_schema.data_locks`로 A의 락을 본 뒤 15 · 25 · 35를 넣어 본다.
+
+**실험 준비** (`sql/m01_gap_lock.sh`, 격리 수준은 `LEVEL`로 바꾼다) — 예제가 계좌에서 좌석으로 바뀐다. 갭 락은 "행과 행 사이의 틈"을 잠그는 것이라, id 사이가 비어 있는 테이블이 필요하다.
+
+- 테이블: `seats(id, holder)` = `(10, NULL)`, `(20, NULL)`, `(30, NULL)`.
+- 시간표: A(RR)는 시작하자마자 `BEGIN` 후 10~20을 `FOR UPDATE`로 읽는다 → 4초에 `COMMIT`. B는 0.5초에 `data_locks`를 조회하고, 락 대기 타임아웃을 1초로 줄인 뒤 15 · 25 · 35를 차례로 `INSERT`.
+- 보는 것: 어느 `INSERT`가 1205로 막히나. 막힌 줄의 시각(1.52초 등)은 1초 기다리다 끝난 시각이다.
 
 ```text
 == 갭 락 — 10~20 을 잠그면 15·25·35 가 들어가나 (REPEATABLE READ)  [mysql]
@@ -545,6 +627,10 @@ READ COMMITTED로 바꾸면:
  0.51s      B │ | NULL       | TABLE     | IX            | NULL      |
  0.51s      B │ INSERT INTO seats VALUES (15, 'b')
  0.51s      B │ Query OK, 1 row affected (0.01 sec)
+ 0.52s      B │ INSERT INTO seats VALUES (25, 'b')
+ 0.52s      B │ Query OK, 1 row affected (0.00 sec)
+ 0.52s      B │ INSERT INTO seats VALUES (35, 'b')
+ 0.52s      B │ Query OK, 1 row affected (0.00 sec)
 ```
 
 `REC_NOT_GAP` — 행 자체만 잠그고 틈은 안 잠근다. INSERT 15 · 25 · 35가 전부 바로 들어갔다.
@@ -555,6 +641,12 @@ READ COMMITTED로 바꾸면:
 InnoDB의 행 락은 사실 **인덱스 항목에 거는 락**이다([Record Locks](https://dev.mysql.com/doc/refman/8.0/en/innodb-locking.html#innodb-record-locks)). 조건에 쓸 인덱스가 없으면 테이블 전체를 훑으며 **훑은 모든 행**을 잠근다([MySQL 8.0 Locks Set by Different SQL Statements](https://dev.mysql.com/doc/refman/8.0/en/innodb-locks-set.html)).
 
 A가 `UPDATE members SET point = point + 100 WHERE status = 'VIP'`(VIP는 2번 한 명, `status`에 인덱스 없음)를 하고 커밋 전에, B가 **상관없는 3번 회원**을 고친다.
+
+**실험 준비** (`sql/m02_no_index.sh`) — 예제가 좌석에서 회원으로 바뀐다. 인덱스가 없는 열로 조건을 걸어야 해서, 상태 열이 있는 회원 테이블을 쓴다.
+
+- 테이블: `members(id, status, point)` = `(1, 'NORMAL', 0)`, `(2, 'VIP', 0)`, `(3, 'NORMAL', 0)`. `INDEX=1`로 돌리면 `status`에 인덱스를 만든 뒤 같은 실험을 한다.
+- 시간표: A는 시작하자마자 `BEGIN` 후 위 UPDATE → 0.6초에 `data_locks`에서 자기가 쥔 행 락 수를 센다 → 3초에 `COMMIT`. B는 0.5초에 락 대기 타임아웃을 2초로 줄이고 `UPDATE members SET point = point + 1 WHERE id = 3`.
+- 3번은 VIP가 아니니, 필요한 행만 잠근다면 B는 기다리지 않는다.
 
 | `status` 인덱스 | A가 쥔 행 락 수 | B의 `UPDATE ... WHERE id = 3` |
 | --------------- | --------------- | ----------------------------- |
@@ -569,6 +661,12 @@ A가 `UPDATE members SET point = point + 100 WHERE status = 'VIP'`(VIP는 2번 �
 
 - `FOR UPDATE NOWAIT` — 잠겨 있으면 **즉시 에러**. "지금 처리 중입니다"를 바로 알려 줄 때.
 - `FOR UPDATE SKIP LOCKED` — 잠긴 행은 **건너뛰고** 나머지를 준다. **작업 큐**에 딱이다.
+
+**실험 준비** (`sql/x08_skip_locked.sh`) — 예제가 회원에서 작업 큐로 바뀐다. 여러 워커가 "아직 안 집힌 작업"을 하나씩 가져가는 모양을 보려고 작업 테이블을 쓴다.
+
+- 테이블: `jobs(id, state)` = `(1, 'READY')`, `(2, 'READY')`, `(3, 'READY')`.
+- 시간표: 워커 A는 시작하자마자 `BEGIN` 후 READY 하나를 `SKIP LOCKED`로 집는다 → 1.5초에 `COMMIT`. 워커 B는 0.5초에 `BEGIN` 후 같은 조건을 `SKIP LOCKED`로 집고 `COMMIT`, 다시 `BEGIN` 후 같은 조건을 `NOWAIT`으로 집고 `COMMIT`.
+- 보는 것: A가 1번을 쥐고 있는 동안 B가 무엇을 받나.
 
 ```text
 == SKIP LOCKED — 워커 둘이 서로 다른 작업 집기  [mysql]
@@ -591,11 +689,16 @@ DB 테이블 하나로 "여러 서버가 나눠 처리하는 작업 큐"를 만�
 
 ## 8. Spring `@Transactional`은 어떻게 동작하나 — 프록시
 
-여기서부터는 Spring 쪽이다. 실험은 `./gradlew -q txLab -Pscenario=...`로 돌린다(H2 인메모리 DB, [runbook ④](runbook.md)).
+여기서부터는 Spring 쪽이다. 실험은 `./gradlew -q txLab -Pscenario=...`로 돌린다(H2 인메모리 DB, [runbook ④ Spring @Transactional](runbook.md)).
+
+예제도 계좌에서 재고로 바뀐다. 2 ~ 7절은 SQL을 두 세션에서 직접 보내는 실험이라 계좌 테이블로 충분했지만, 여기부터는 Spring 코드(엔티티 · 서비스 · 리포지토리)가 DB를 쓰는 모양을 봐야 해서 실험 앱(`TxLabApplication`)의 재고 예제를 쓴다. 13절에서 재고 100개에 주문 100건을 돌리는 바로 그 코드다.
+
+- **재고**: 엔티티 `Stock`(테이블 `tx_stock(id, quantity)`)과 재고를 파는 서비스 `StockService`. `stock.decrease()`는 수량이 남아 있으면 1 줄이고 `true`, 없으면 `false`를 돌려준다(자바 객체만 바뀌고, DB 반영은 커밋 때 JPA가 한다). 처음 재고는 실험마다 정한다(11절 10개, 13절 100개 · 50개).
+- **감사 로그**: 엔티티 `AuditLog`(테이블 `tx_audit_log(id, message)`). 문자열 한 줄을 저장한다. 자기 호출 · 롤백 규칙 · 전파 실험(8-2 ~ 10절)은 여기에 한 줄을 저장한 뒤, 끝나고 무엇이 남았는지로 커밋 · 롤백을 확인한다.
 
 ### 8-1. 진짜 객체 대신 "대리인"이 주입된다
 
-`@Transactional`이 붙은 빈을 주입받으면, 실제로 받는 건 그 클래스를 **상속한 대리 객체(프록시)** 다.
+`@Transactional`이 붙은 빈을 주입받으면, 실제로 받는 건 그 클래스를 **상속한 대리 객체(프록시)** 다. 재고 서비스 `StockService`를 주입받아 클래스 이름을 찍어 보면:
 
 ```text
 == proxy — @Transactional 은 프록시가 처리한다
@@ -610,16 +713,16 @@ DB 테이블 하나로 "여러 서버가 나눠 처리하는 작업 큐"를 만�
 
 ```text
 컨트롤러            프록시 (…$$SpringCGLIB$$0)    진짜 StockService
-  │ sell(1) ──────▶ ① 트랜잭션 매니저에게 "시작"
-  │                   - 풀에서 커넥션 하나 빌림
-  │                   - setAutoCommit(false)
-  │                   - 커넥션을 이 스레드의 ThreadLocal 에 묶음
-  │                 ② 진짜 메서드 호출 ────────▶ sell(1) 실행
-  │                                             (리포지토리들은
-  │                                              ThreadLocal 의
-  │                                              같은 커넥션 사용)
-  │                 ③ 정상 → commit / 예외 → rollback ◀──
-  │                 ④ 커넥션을 풀에 반납, ThreadLocal 정리
+  │ sell(1) ──────▶ 1. 트랜잭션 매니저에게 "시작"
+  │                    - 풀에서 커넥션 하나 빌림
+  │                    - setAutoCommit(false)
+  │                    - 커넥션을 이 스레드의 ThreadLocal 에 묶음
+  │                 2. 진짜 메서드 호출 ────────▶ sell(1) 실행
+  │                                              (리포지토리들은
+  │                                               ThreadLocal 의
+  │                                               같은 커넥션 사용)
+  │                 3. 정상 → commit / 예외 → rollback ◀──
+  │                 4. 커넥션을 풀에 반납, ThreadLocal 정리
   │ ◀──────────────
 ```
 
@@ -628,7 +731,7 @@ DB 테이블 하나로 "여러 서버가 나눠 처리하는 작업 큐"를 만�
 
 ### 8-2. 자기 호출 — 프록시를 안 거치면 `@Transactional`은 없는 것
 
-프록시는 **바깥에서 들어오는 호출**만 가로챌 수 있다([Spring 6.2 `@Transactional` 문서](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/data-access/transaction/declarative/annotations.adoc)). 같은 클래스 안에서 `this.inner()`로 부르면 프록시를 거치지 않는다.
+프록시는 **바깥에서 들어오는 호출**만 가로챌 수 있다([Spring 6.2 `@Transactional` 문서](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/data-access/transaction/declarative/annotations.adoc)). 같은 클래스 안에서 `this.inner()`로 부르면 프록시를 거치지 않는다. 아래 `inner()`는 감사 로그(`AuditLog`) 한 줄을 저장하고 예외를 던진다. 끝난 뒤 로그가 남아 있으면 롤백되지 않은 것이다.
 
 ```java
 public void outer(String message) {
@@ -655,7 +758,7 @@ public void inner(String message) {
   남은 로그 = [자기 호출]
 ```
 
-①은 트랜잭션 안에서 예외 → 롤백 → 로그 없음. ②는 **트랜잭션이 아예 없었다**(`활성=false`). 저장은 autocommit으로 즉시 커밋됐고, 예외가 나도 되돌릴 게 없다.
+바깥에서 프록시를 거친 호출은 트랜잭션 안에서 예외 → 롤백 → 로그 없음. `this.inner()` 자기 호출은 **트랜잭션이 아예 없었다**(`활성=false`). 저장은 autocommit으로 즉시 커밋됐고, 예외가 나도 되돌릴 게 없다.
 같은 함정이 둘 더 있다.
 
 - **`private` 메서드**: 바깥에서 부를 수 없으니 늘 자기 호출이고, 트랜잭션이 없다.
@@ -669,7 +772,7 @@ public void inner(String message) {
   finNoField()  @Transactional public final, 필드 안 씀 → tx=false
 ```
 
-Boot 기본 로그 레벨(INFO)로는 시작할 때 경고가 없다(실무 노트 3-1에서 확인). 같은 일을 `@Cacheable`로 잰 것은 [캐시 노트 3절](../cache/concept.md#3-cacheable이-안-걸리는-호출), 내가 만든 어노테이션으로 열 가지 부르기를 잰 것은 [실무: 내 어노테이션이 안 먹을 때 3-1](../annotation-aop/concept.md#3-1-열-가지-부르기)에 있다.
+Boot 기본 로그 레벨(INFO)로는 시작할 때 경고가 없다(아래 실무 노트 "내 어노테이션이 안 먹을 때" 3-1에서 확인). 같은 일을 `@Cacheable`로 잰 것은 [캐시 노트 3절](../cache/concept.md#3-cacheable이-안-걸리는-호출), 내가 만든 어노테이션으로 열 가지 부르기를 잰 것은 [실무: 내 어노테이션이 안 먹을 때 3-1](../annotation-aop/concept.md#3-1-열-가지-부르기)에 있다.
 
 **해결**: 트랜잭션이 필요한 메서드를 **다른 빈으로 분리**해서 주입받아 부른다. 이 레포의 실험 코드가 `PropagationLab`(바깥)과 `AuditService`(안쪽)를 나눠 둔 이유다.
 
@@ -677,7 +780,7 @@ Boot 기본 로그 레벨(INFO)로는 시작할 때 경고가 없다(실무 노�
 
 ## 9. 롤백 규칙 — 체크 예외가 나도 롤백될까
 
-각 메서드는 로그 한 줄을 저장하고 예외를 던진다. 끝난 뒤 로그가 남았는지 본다.
+각 메서드는 감사 로그(`AuditLog`) 한 줄을 저장하고 예외를 던진다. 끝난 뒤 로그가 남았는지 본다.
 
 ```text
 == rollback — 어떤 예외에서 롤백되나
@@ -692,7 +795,7 @@ Boot 기본 로그 레벨(INFO)로는 시작할 때 경고가 없다(실무 노�
 - **체크 예외**(`IOException`, `Exception`을 직접 상속한 것들) → **커밋**. 예외가 났는데 저장은 남는다.
   Spring이 EJB의 관례를 이어받은 설계 결정이다([Spring 6.2 선언적 트랜잭션 문서](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/data-access/transaction/declarative.adoc)): "체크 예외는 예상 가능한 비즈니스 결과일 수 있으니 롤백할지는 개발자가 정하라."
 - `@Transactional(rollbackFor = Exception.class)` → 체크 예외도 롤백.
-- **예외를 catch해서 삼키면** 프록시는 예외를 못 봤으니 → 커밋. 7-2의 "1205 후 반쪽 커밋"이 이렇게 일어난다.
+- **예외를 catch해서 삼키면** 프록시는 예외를 못 봤으니 → 커밋. 7-2 락 대기 타임아웃 실험의 "1205 후 반쪽 커밋"이 이렇게 일어난다.
 
 실무 습관: 비즈니스 예외는 `RuntimeException`을 상속해 만들거나, 체크 예외를 쓴다면 `rollbackFor`를 명시한다. 그리고 트랜잭션 안에서 예외를 삼킬 때는 "이 시점까지 한 변경이 커밋돼도 되는가"를 따져 본다.
 
@@ -715,6 +818,8 @@ Boot 기본 로그 레벨(INFO)로는 시작할 때 경고가 없다(실무 노�
 | NEVER               | **예외**                                | 트랜잭션 없이 | —                                           |
 
 ### 10-1. REQUIRED 안쪽이 실패했는데 바깥이 catch하면 — UnexpectedRollbackException
+
+아래 코드의 "바깥: 주문 저장", "안쪽: 포인트 적립"은 어느 쪽에서 저장한 로그인지 알아보려는 **라벨**이다. 주문 · 포인트 테이블은 없고, 둘 다 감사 로그(`AuditLog`) 테이블에 문자열로 들어간다.
 
 ```java
 @Transactional
@@ -772,9 +877,9 @@ public void requiredInnerFailsOuterCatches() {
   남은 로그 = [안쪽: 감사 로그(시도 기록)]
 ```
 
-- ②: 안쪽은 별도 트랜잭션이라 혼자 롤백되고, 바깥은 멀쩡히 커밋됐다.
-- ③: 반대로 바깥이 실패해도 안쪽(이미 커밋된 감사 로그)은 남았다. "실패한 시도도 기록해야 한다"는 요구에 맞다.
-- **사용 중 커넥션 = 2.** 트랜잭션은 커넥션 단위이니, 새 트랜잭션은 **커넥션을 하나 더** 빌린다. 바깥 커넥션은 반납하지 않고 쥔 채로 기다린다. 이게 14-2의 커넥션 풀 데드락으로 이어진다([Spring 6.2 전파 문서](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/data-access/transaction/declarative/tx-propagation.adoc)의 `PROPAGATION_REQUIRES_NEW` NOTE도 이 위험을 경고한다).
+- **REQUIRES_NEW 안쪽 실패**: 안쪽은 별도 트랜잭션이라 혼자 롤백되고, 바깥은 멀쩡히 커밋됐다.
+- **REQUIRES_NEW 감사 로그 후 바깥 실패**: 반대로 바깥이 실패해도 안쪽(이미 커밋된 감사 로그)은 남았다. "실패한 시도도 기록해야 한다"는 요구에 맞다.
+- **사용 중 커넥션 = 2.** 트랜잭션은 커넥션 단위이니, 새 트랜잭션은 **커넥션을 하나 더** 빌린다. 바깥 커넥션은 반납하지 않고 쥔 채로 기다린다. 동시 요청이 풀 크기에 닿으면 이게 커넥션 풀 데드락으로 이어진다([14-2](#14-2-커넥션-풀-데드락--requires_new를-동시에-10개): 풀 10개에 동시 요청 10개면 전원 실패)([Spring 6.2 전파 문서](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/data-access/transaction/declarative/tx-propagation.adoc)의 `PROPAGATION_REQUIRES_NEW` NOTE도 이 위험을 경고한다).
 
 ### 10-3. NESTED — JPA에서는 안 된다
 
@@ -816,6 +921,7 @@ NESTED는 JDBC 저장점(savepoint)으로 구현되는데, Hibernate와 쓰는 `
 ## 12. 커밋된 다음에 할 일 — 트랜잭션 이벤트
 
 "주문이 완료되면 메일을 보낸다." 메일을 트랜잭션 **안에서** 보내면, 그 뒤에 결제가 실패해 롤백돼도 메일은 이미 나갔다.
+실험의 주문은 이벤트에 실은 주문 번호(주문-1, 주문-2)뿐이고 주문 테이블은 없다. 리스너는 메일을 보내는 대신 실행 시점을 찍는다. 첫 번째 주문은 정상 커밋되고, 두 번째 주문은 결제 실패 예외로 롤백된다.
 
 ```text
 == event — 커밋 후에 실행되는 리스너
@@ -832,8 +938,8 @@ NESTED는 JDBC 저장점(savepoint)으로 구현되는데, Hibernate와 쓰는 `
         결제 실패
 ```
 
-- `@EventListener`는 `publishEvent()` 하는 **그 순간** 실행된다. ②에서 롤백될 주문에 메일이 나갔다.
-- `@TransactionalEventListener(phase = AFTER_COMMIT)`은 **커밋이 확정된 뒤에만** 실행된다([Spring 6.2 트랜잭션 이벤트 문서](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/data-access/transaction/event.adoc)). ②에서는 실행되지 않았다.
+- `@EventListener`는 `publishEvent()` 하는 **그 순간** 실행된다. 롤백된 두 번째 주문(주문-2)에도 메일이 나갔다.
+- `@TransactionalEventListener(phase = AFTER_COMMIT)`은 **커밋이 확정된 뒤에만** 실행된다([Spring 6.2 트랜잭션 이벤트 문서](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/data-access/transaction/event.adoc)). 롤백된 주문-2에서는 실행되지 않았다.
 
 주의할 점:
 
@@ -877,7 +983,7 @@ NESTED는 JDBC 저장점(savepoint)으로 구현되는데, Hibernate와 쓰는 `
 
 (돌릴 때마다 ①②의 숫자는 달라진다. "안 맞음"이 나온다는 모양이 핵심이다. 시간은 H2 인메모리라 아주 작다.)
 
-같은 실험을 Docker의 MySQL 8.0에서 돌리면(`-Pdb=mysql`, runbook ⑧) 이렇게 나왔다.
+같은 실험을 Docker의 MySQL 8.0에서 돌리면(`-Pdb=mysql`, runbook ⑧ 같은 Spring 실험을 MySQL로) 이렇게 나왔다.
 
 | 재고 50개       | H2         | MySQL (RR, 실행 1번) |
 | --------------- | ---------- | -------------------- |
@@ -942,7 +1048,7 @@ public synchronized boolean synchronizedOutsideTx(long id) {
 Optional<Stock> findByIdForUpdate(@Param("id") Long id);
 ```
 
-7-1에서 본 그대로. 읽는 순간 행을 잠그니, 다음 트랜잭션은 앞 트랜잭션이 **커밋한 뒤의 값**을 읽는다. DB가 줄을 세워 주므로 서버가 몇 대든 정확하다.
+[7-1 SELECT ... FOR UPDATE 실험](#7-1-select--for-update--읽을-때부터-잠그기)에서 본 그대로. 읽는 순간 행을 잠그니, 다음 트랜잭션은 앞 트랜잭션이 **커밋한 뒤의 값**을 읽는다. DB가 줄을 세워 주므로 서버가 몇 대든 정확하다.
 
 - 장점: 확실하다. 경합이 심해도(인기 상품) 차례로 처리된다.
 - 단점: 기다리는 동안 커넥션과 스레드를 쥐고 있다. 트랜잭션 안에서 오래 걸리는 일을 하면 줄이 길어진다. 여러 행을 잠그면 데드락 가능성(순서를 지킬 것).
@@ -1001,7 +1107,8 @@ int decreaseIfAvailable(@Param("id") Long id);    // 1 이면 성공, 0 이면 �
    │     └─ YES → ⑤ 낙관적 @Version (+ 재시도 또는 "다시 시도하세요")
    │
    └─ 여러 행을 합친 규칙인가? (최소 1명, 중복 예약 금지)
-         └─ 유니크 제약 · 범위를 FOR UPDATE · SERIALIZABLE (6-5, 7-4)
+         └─ 유니크 제약 · 범위를 FOR UPDATE · SERIALIZABLE
+            (6-5 쓰기 왜곡, 7-4 갭 락)
 ```
 
 **②는 쓰지 않는다. ③은 서버 한 대 + 학습용.** 그리고 어느 전략이든 "락 없이도 우연히 맞는" 테스트(요청 1건)로는 검증이 안 된다. 동시 요청 테스트(`ExecutorService` + `CountDownLatch`, `TxLabRunner.stockCase` 참고)를 만들어 확인한다.
@@ -1082,7 +1189,7 @@ spring.jpa.properties.hibernate.connection.provider_disables_autocommit=true
 
 **MySQL에서 다시 돌렸더니 — 보이지 않는 세 번째 커넥션**
 
-같은 실험을 MySQL로 돌리자(runbook ⑧) H2에서는 멀쩡했던 **동시 요청 5개에서 1건이 실패**했다. 세 번 돌려 세 번 다 그랬다.
+같은 실험을 MySQL로 돌리자(runbook ⑧ 같은 Spring 실험을 MySQL로) H2에서는 멀쩡했던 **동시 요청 5개에서 1건이 실패**했다. 세 번 돌려 세 번 다 그랬다.
 5개 × 2 = 10개라 풀 10개에 딱 맞는데, 왜 모자랐을까?
 
 범인은 `AuditLog`의 `@GeneratedValue`(전략 생략 = AUTO)였다.
@@ -1100,7 +1207,7 @@ spring.jpa.properties.hibernate.connection.provider_disables_autocommit=true
 → 그 요청이 실패하며 커넥션 2개 반납 → 나머지 4개는 성공 (3.5초)
 ```
 
-`propagation` 시나리오를 먼저 돌려 번호를 미리 받아 둔 뒤 같은 실험을 하면 5개가 **0.36초에 전부 성공**했다(runbook ⑧).
+`propagation` 시나리오를 먼저 돌려 번호를 미리 받아 둔 뒤 같은 실험을 하면 5개가 **0.36초에 전부 성공**했다(runbook ⑧의 "커넥션 풀 — H2에서는 없던 실패").
 교훈은 두 가지다.
 
 - 위 공식의 Cm(스레드 하나가 동시에 쥐는 커넥션 수)에는 **내 코드에 안 보이는 커넥션**도 들어간다. ID 생성기, 다른 데이터소스, 라이브러리가 여는 커넥션까지.
@@ -1143,7 +1250,7 @@ spring.jpa.properties.hibernate.connection.provider_disables_autocommit=true
 
 ### 15-1. 언제 필요한가
 
-DB 행 락(④)과 원자적 UPDATE(⑥)는 서버가 몇 대든 동작한다. DB가 한 곳이니까. 분산 락이 필요한 건 **DB 행으로 표현되지 않는 것**을 막을 때다.
+13절의 DB 행 락(④ 비관적 락)과 원자적 UPDATE(⑥)는 서버가 몇 대든 동작한다. DB가 한 곳이니까. 분산 락이 필요한 건 **DB 행으로 표현되지 않는 것**을 막을 때다.
 
 - 외부 API를 "동시에 한 번만" 부르기 (같은 결제를 두 번 요청하지 않기)
 - 여러 서버 중 하나만 배치 작업 돌리기
@@ -1221,11 +1328,11 @@ A의 해제는 `0`(내 락이 아니라 안 지움), B의 락은 그대로다. R
 
 **할 수 있다** — 이 노트를 끝내면 손으로 할 수 있는 것.
 
-- [ ] `docker compose up -d`로 DB를 띄우고 `./lab.sh sql/x01_lost_update.sh`와 `ENGINE=pg ./lab.sh sql/x01_lost_update.sh`를 돌려, 두 엔진의 최종 잔액이 왜 다른지 출력의 대기 시간 · 에러 줄로 짚는다(6-1 · runbook ①).
-- [ ] `./lab.sh sql/m01_gap_lock.sh`와 `LEVEL="READ COMMITTED" ./lab.sh sql/m01_gap_lock.sh`의 `data_locks` 출력에서 `X`와 `X,REC_NOT_GAP`을 읽고, 어느 INSERT가 막히는지 미리 맞힌다(7-4 · runbook ③-4).
-- [ ] `./gradlew -q txLab -Pscenario=stock`을 돌려 "안 맞음"이 나는 두 전략을 찾고, 왜 틀리는지 출력의 "판매 · 남음"으로 설명한다. `-Pthreads=8`로 바꿔 다시 본다(13 · runbook ⑤).
-- [ ] `./gradlew -q txLab -Pscenario=pool`과 `-Ppool=6`을 돌려, 전원 실패가 시작되는 동시 요청 수를 공식 `Tn × (Cm − 1) + 1`로 먼저 계산하고 출력과 맞춰 본다(14-2 · runbook ⑥-2).
-- [ ] `./gradlew -q txLab -Pscenario=longtx`와 `-Pthreads=80`을 돌려, 외부 호출을 트랜잭션 안에 둔 쪽만 실패하는 이유를 "최대 사용 · 최대 대기" 열로 설명한다(14-3 · runbook ⑥-3).
+- [ ] `docker compose up -d`로 DB를 띄우고 `./lab.sh sql/x01_lost_update.sh`와 `ENGINE=pg ./lab.sh sql/x01_lost_update.sh`를 돌려, 두 엔진의 최종 잔액이 왜 다른지 출력의 대기 시간 · 에러 줄로 짚는다(6-1 갱신 분실 · runbook ① 갱신 분실).
+- [ ] `./lab.sh sql/m01_gap_lock.sh`와 `LEVEL="READ COMMITTED" ./lab.sh sql/m01_gap_lock.sh`의 `data_locks` 출력에서 `X`와 `X,REC_NOT_GAP`을 읽고, 어느 INSERT가 막히는지 미리 맞힌다(7-4 갭 락 · runbook ③-4 갭 락).
+- [ ] `./gradlew -q txLab -Pscenario=stock`을 돌려 "안 맞음"이 나는 두 전략을 찾고, 왜 틀리는지 출력의 "판매 · 남음"으로 설명한다. `-Pthreads=8`로 바꿔 다시 본다(13절 재고 전략 · runbook ⑤ 재고 100개).
+- [ ] `./gradlew -q txLab -Pscenario=pool`과 `-Ppool=6`을 돌려, 전원 실패가 시작되는 동시 요청 수를 공식 `Tn × (Cm − 1) + 1`로 먼저 계산하고 출력과 맞춰 본다(14-2 커넥션 풀 데드락 · runbook ⑥-2 풀 데드락).
+- [ ] `./gradlew -q txLab -Pscenario=longtx`와 `-Pthreads=80`을 돌려, 외부 호출을 트랜잭션 안에 둔 쪽만 실패하는 이유를 "최대 사용 · 최대 대기" 열로 설명한다(14-3 긴 트랜잭션 · runbook ⑥-3 트랜잭션 안의 외부 호출).
 
 아래는 코드를 짜거나 PR을 리뷰할 때 보는 질문이다.
 
