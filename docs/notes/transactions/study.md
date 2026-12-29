@@ -35,7 +35,12 @@
   git switch -c practice/tx-1
   ```
 
-- **막히면**: 정답지는 노트의 실험 코드 `src/main/java/com/example/demo/notes/tx/`다. 10분 넘게 막혔을 때만 연다. 열었다면 닫고 **안 보고** 다시 쳐 본다.
+- **막히면**: 10분 넘게 막혔을 때만 아래를 연다. 열었다면 닫고 **안 보고** 다시 쳐 본다. 따로 만든 답안 파일은 없다. 단계마다 볼 곳이 다르다(경로는 `src/main/java/com/example/demo/notes/tx/` 아래, 노트의 실험 코드).
+  - **1단계**(`Concurrent`): 가장 가까운 것은 `lab/TxLabRunner.java`의 `stockCase()` · `concurrent()`다. 스레드 풀(`Executors.newFixedThreadPool`)과 `CountDownLatch`로 작업을 동시에 출발시킨다. 1-2의 테스트 자체에는 정답 코드가 없다.
+  - **2 · 3단계**(원자적 UPDATE · `FOR UPDATE`): `domain/StockRepository.java`의 `decreaseIfAvailable()` · `findByIdForUpdate()`, `lab/StockService.java`의 `atomicUpdate()` · `pessimistic()`. 거의 그대로 정답이다(연습 쪽 메서드 이름은 `atomic`).
+  - **4단계**(`@Version` + 재시도): 버전 필드는 `domain/VersionedStock.java`, 재시도 루프는 `lab/StockFacades.java`의 `optimisticWithRetry()`.
+  - **5단계**(규칙 예측): 정답 코드는 없다. [장면 3](#장면-3-같은-클래스-안에서-부르면) ~ [장면 5](#장면-5-안쪽-실패를-바깥에서-잡으면)의 "답 펼치기"가 답이다.
+  - **6단계**(`OrderService` 고치기): 정답 코드는 없다. [2절 코드 리뷰 연습](#2-코드-리뷰-연습--버그를-찾아보자)의 "답 펼치기" 버그 표와, `src/practice/.../OrderService.java` 맨 위 주석의 힌트 4개를 본다. 고치는 방법은 하나가 아니다.
 
 > 실행 준비: 프로젝트 루트에서 `./gradlew -q txLab -Pscenario=...`. Docker는 필요 없다(H2 인메모리). `Unable to locate a Java Runtime`이 나오면 [runbook ④](runbook.md#-spring-transactional--프록시-롤백-전파-readonly-이벤트) 참고.
 > 결과 숫자는 2026-12-15에 다시 돌려 확인한 값이다. 장면 1 · 2의 숫자는 돌릴 때마다 조금 달라지지만 **모양**은 같다.
