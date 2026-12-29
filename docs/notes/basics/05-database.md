@@ -5,6 +5,8 @@ Spring 코드에서는 `repository.save(order)` 한 줄이지만, 그 아래에�
 
 > 이 문서가 받쳐 주는 노트: [MySQL 튜닝](../mysql-query-tuning/concept.md) (페이지 · 인덱스 · 실행 계획), [트랜잭션](../transactions/concept.md) (ACID · 커넥션 풀 · JPA 변경 감지), [쓰기 경로](../write-path/concept.md) (페이지 · B+Tree · 버퍼 풀), [내구성](../durability/concept.md) (WAL · 체크포인트), [복제 지연](../replication/concept.md) (트랜잭션).
 
+예제는 절마다 작다. 2절은 회원(`members`) · 주문(`orders`) 표 그림이고, 5-3절은 그 회원 표를 MySQL에 직접 20만 행 만들어 인덱스 전후를 잰다. 8절의 코드는 트랜잭션 노트의 재고(`stock`) 예제, 9절은 계좌 두 개의 이체 그림이다. 4 · 5 · 9절 곳곳의 실측 숫자는 쓰기 경로 · 내구성 노트에서 잰 값을 옮겼고, 그 자리마다 출처를 달았다.
+
 ## 목차
 
 1. [DB가 왜 필요한가 — 파일로 저장하면 생기는 일](#1-db가-왜-필요한가--파일로-저장하면-생기는-일)
@@ -64,7 +66,7 @@ members                                     orders
 | TCL  | 트랜잭션 제어      | `BEGIN`, `COMMIT`, `ROLLBACK`                 |
 | DCL  | 권한               | `GRANT`, `REVOKE`                             |
 
-SQL은 **무엇을** 원하는지만 쓰는 언어다("이메일이 X인 회원"). **어떻게** 찾을지(처음부터 다 읽을지, 인덱스를 쓸지)는 DB의 옵티마이저가 정한다(6절).
+SQL은 **무엇을** 원하는지만 쓰는 언어다("이메일이 X인 회원"). **어떻게** 찾을지(처음부터 다 읽을지, 인덱스를 쓸지)는 DB의 옵티마이저가 정한다([6절 쿼리가 실행되는 과정과 실행 계획](#6-쿼리가-실행되는-과정과-실행-계획)).
 
 ---
 
@@ -91,7 +93,7 @@ Spring Boot 앱 (JVM)              MySQL 서버 (mysqld 프로세스)
 
 ### 4-1. 페이지 — DB가 읽고 쓰는 단위
 
-DB는 행 하나씩 디스크를 읽지 않는다. **페이지**라는 고정 크기 덩어리 단위로 읽고 쓴다.
+DB는 행 하나씩 디스크를 읽지 않는다. **페이지**라는 고정 크기 덩어리 단위로 읽고 쓴다. 아래는 MySQL 클라이언트에서 페이지 크기를 물어본 것이다(접속 방법은 [5-3절 직접 해 보기](#5-3-직접-해-보기--20만-건에서-이메일로-찾기)에 있다).
 
 ```text
 mysql> SELECT @@innodb_page_size;
@@ -132,26 +134,29 @@ MySQL InnoDB는 16KB(PostgreSQL은 8KB, [PostgreSQL 16 문서 73.6절](https://w
 ③ 비운 칸에 새 페이지를 읽어 온다
 ```
 
-디스크와 같은 깨끗한 페이지였다면 ②가 없다. 버리기만 하면 된다. ②에서 redo가 먼저인 이유는 4-4절의 WAL 규칙이다.
+디스크와 같은 깨끗한 페이지였다면 ②가 없다. 버리기만 하면 된다. ②에서 redo가 먼저인 이유는 WAL 규칙이다. 더티 페이지를 데이터 파일에 쓰기 전에, 그 페이지를 고친 로그가 먼저 디스크에 있어야 한다([4-4절 WAL을 조금 더](#4-4-wal을-조금-더--체크포인트와-재시작-복구)).
 
-쓰기 경로 노트에서 이 값을 쟀다. 무작위 PK로 표가 버퍼 풀을 넘자 행 하나당 디스크 읽기가 0.67번 생겼는데, 행당 기다린 시간은 데이터 파일 읽기 7.8µs, 데이터 파일 fsync 320.5µs였다(배경 스레드까지 포함한 대기의 합이라 행 하나의 실제 시간보다 클 수 있다)([쓰기 경로 4-6](../write-path/concept.md#4-6-무엇이-시간을-먹나--파일마다-기다린-시간)). **느린 건 읽기가 아니라 읽을 자리를 만드는 쓰기였다.** fsync 한 번이 약 1.1ms인 장치의 값이라, 장치마다 크기는 다르다.
+쓰기 경로 노트에서 이 값을 쟀다. 무작위 PK로 표가 버퍼 풀을 넘자 행 하나당 디스크 읽기가 0.67번 생겼는데, 행당 기다린 시간은 데이터 파일 읽기 7.8µs, 데이터 파일 fsync 320.5µs였다(배경 스레드까지 포함한 대기의 합이라 행 하나의 실제 시간보다 클 수 있다)([쓰기 경로 4-6 무엇이 시간을 먹나](../write-path/concept.md#4-6-무엇이-시간을-먹나--파일마다-기다린-시간)). **느린 건 읽기가 아니라 읽을 자리를 만드는 쓰기였다.** fsync 한 번이 약 1.1ms인 장치의 값이라, 장치마다 크기는 다르다.
 
 </details>
 
 - **LRU 교체**: InnoDB는 가장 오래 안 쓴 페이지(Least Recently Used)부터 내보낸다. 다만 풀 스캔 한 번에 자주 쓰는 페이지가 다 밀려나지 않게, 새로 읽은 페이지는 목록 맨 앞이 아니라 끝에서 3/8쯤 되는 곳에 넣는다(`innodb_old_blocks_pct`, [MySQL 8.0 Making the Buffer Pool Scan Resistant](https://dev.mysql.com/doc/refman/8.0/en/innodb-performance-midpoint_insertion.html)).
-- **빈 페이지(free list)**: 배경 스레드(page cleaner)가 더티 페이지를 미리 써 두고 빈 칸을 남겨 둔다([MySQL 8.0 Buffer Pool Flushing](https://dev.mysql.com/doc/refman/8.0/en/innodb-buffer-pool-flushing.html)). 빈 칸이 있으면 읽기는 ③만으로 끝난다. 빈 칸이 바닥나면 쿼리를 돌리던 스레드가 ①②를 직접 하고 기다린다([MySQL 8.0.46 소스 `buf_LRU_get_free_block`](https://github.com/mysql/mysql-server/blob/mysql-8.0.46/storage/innobase/buf/buf0lru.cc#L1303-L1326)).
+- **빈 페이지(free list)**: 배경 스레드(page cleaner)가 더티 페이지를 미리 써 두고 빈 칸을 남겨 둔다([MySQL 8.0 Buffer Pool Flushing](https://dev.mysql.com/doc/refman/8.0/en/innodb-buffer-pool-flushing.html)). 빈 칸이 있으면 읽기는 위 답의 ③(비운 칸에 새 페이지 읽기)만으로 끝난다. 빈 칸이 바닥나면 쿼리를 돌리던 스레드가 ①②(내보낼 페이지 고르기 · 더티면 먼저 쓰기)를 직접 하고 기다린다([MySQL 8.0.46 소스 `buf_LRU_get_free_block`](https://github.com/mysql/mysql-server/blob/mysql-8.0.46/storage/innobase/buf/buf0lru.cc#L1303-L1326)).
 
-직접 보기 — 5-3절의 MySQL에서 실행하고 `pages_total`(전체 칸) · `pages_free`(빈 칸) · `pages_dirty`(더티 페이지)를 찾는다. 5-3절의 INSERT 직후와 1분 뒤에 한 번씩 보고, `pages_dirty`가 어떻게 될지 먼저 적은 뒤 비교한다.
+직접 보기 — 아래 명령의 출력에서 `pages_total`(전체 칸) · `pages_free`(빈 칸) · `pages_dirty`(더티 페이지)를 찾는다. `pages_dirty`가 어떻게 될지 먼저 적은 뒤 비교한다.
+
+- **실험 준비**: [5-3절 직접 해 보기](#5-3-직접-해-보기--20만-건에서-이메일로-찾기)에서 띄우는 트랜잭션 실습용 MySQL(버퍼 풀 128MB, `docs/notes/transactions/my.cnf`)에서 친다. 5-3절 첫 SQL 블록으로 20만 행을 INSERT한 직후에 한 번, 1분 뒤에 한 번 친다. 결과는 이 문서에 싣지 않았다. 직접 본 두 값을 비교한다.
 
 ```sql
+-- 설명용 명령 (레포에 없음)
 SHOW GLOBAL STATUS LIKE 'Innodb_buffer_pool_pages_%';
 ```
 
-> 이 개념은 [쓰기 경로 2-3](../write-path/concept.md#2-3-버퍼-풀보다-표가-커지면) · [2-4](../write-path/concept.md#2-4-insert-하나가-디스크에-닿기까지) · [4-6절](../write-path/concept.md#4-6-무엇이-시간을-먹나--파일마다-기다린-시간)에서 쓴다.
+> 이 개념은 [쓰기 경로 2-3 버퍼 풀보다 표가 커지면](../write-path/concept.md#2-3-버퍼-풀보다-표가-커지면) · [2-4 INSERT 하나가 디스크에 닿기까지](../write-path/concept.md#2-4-insert-하나가-디스크에-닿기까지) · [4-6절 무엇이 시간을 먹나](../write-path/concept.md#4-6-무엇이-시간을-먹나--파일마다-기다린-시간)에서 쓴다.
 
 ### 4-4. WAL을 조금 더 — 체크포인트와 재시작 복구
 
-> **예측해 보기** — 커밋 직후 전원이 나갔다. 그 행을 고친 페이지는 버퍼 풀에만 있었다(4-2절). 재시작한 MySQL은 무엇을 읽어 그 커밋을 되살릴까? 그리고 커밋마다 redo가 쌓이는데 redo 파일은 왜 끝없이 커지지 않을까?
+> **예측해 보기** — 커밋 직후 전원이 나갔다. 그 행을 고친 페이지는 버퍼 풀에만 있었다(4-2절 버퍼 풀). 재시작한 MySQL은 무엇을 읽어 그 커밋을 되살릴까? 그리고 커밋마다 redo가 쌓이는데 redo 파일은 왜 끝없이 커지지 않을까?
 
 <details>
 <summary>답</summary>
@@ -164,19 +169,19 @@ SHOW GLOBAL STATUS LIKE 'Innodb_buffer_pool_pages_%';
 | 용어        | 한 줄                                                                                                                                                                                             |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 로그 레코드 | redo의 한 줄. "페이지 X의 이 자리를 이렇게 바꿨다" 같은 **변경분**이다. 로그 끝에 순서대로 붙고 위치마다 번호(LSN)가 붙는다                                                                       |
-| WAL 규칙    | 더티 페이지를 데이터 파일에 쓰기 전에, 그 페이지를 고친 로그 레코드가 먼저 디스크에 있어야 한다(4-3절의 ②)                                                                                        |
+| WAL 규칙    | 더티 페이지를 데이터 파일에 쓰기 전에, 그 페이지를 고친 로그 레코드가 먼저 디스크에 있어야 한다(4-3절 답의 ②, 더티 페이지 내보내기)                                                               |
 | 체크포인트  | "이 LSN까지의 변경은 데이터 파일에 다 내려갔다"는 표시. 복구는 여기서 출발한다                                                                                                                    |
 | redo 용량   | [`innodb_redo_log_capacity`](https://dev.mysql.com/doc/refman/8.0/en/innodb-parameters.html#sysvar_innodb_redo_log_capacity)(8.0.30부터, 기본 100MB). 체크포인트 뒤에 쌓아 둘 수 있는 redo의 한도 |
 
-redo 용량이 차 가면 InnoDB는 체크포인트를 앞으로 밀려고 더티 페이지를 서둘러 내보낸다. 쓰기가 몰릴 때 갑자기 느려지는 원인 중 하나다. 쓰기 경로 노트는 이 효과가 섞이지 않게 1GB로 올려서 쟀다([쓰기 경로 2-6](../write-path/concept.md#2-6-실험-장치와-고정한-설정)). 용량이 크면 복구 때 읽을 redo도 길어질 수 있다([MySQL 8.0 `innodb_log_file_size` 설명](https://dev.mysql.com/doc/refman/8.0/en/innodb-parameters.html#sysvar_innodb_log_file_size)). 복구 시간은 이 레포에서 재지 않았다.
+redo 용량이 차 가면 InnoDB는 체크포인트를 앞으로 밀려고 더티 페이지를 서둘러 내보낸다. 쓰기가 몰릴 때 갑자기 느려지는 원인 중 하나다. 쓰기 경로 노트는 이 효과가 섞이지 않게 1GB로 올려서 쟀다([쓰기 경로 2-6 실험 장치와 고정한 설정](../write-path/concept.md#2-6-실험-장치와-고정한-설정)). 용량이 크면 복구 때 읽을 redo도 길어질 수 있다([MySQL 8.0 `innodb_log_file_size` 설명](https://dev.mysql.com/doc/refman/8.0/en/innodb-parameters.html#sysvar_innodb_log_file_size)). 복구 시간은 이 레포에서 재지 않았다.
 
 **"잃는다"와 "깨진다"는 다르다.**
 
-- **잃는다**: 커밋 때 redo를 fsync하지 않는 설정(`innodb_flush_log_at_trx_commit` = 2 · 0)은 마지막 약 1초의 커밋을 잃는다([MySQL 8.0 설정 정의](https://dev.mysql.com/doc/refman/8.0/en/innodb-parameters.html#sysvar_innodb_flush_log_at_trx_commit)). 2는 OS나 전원이 죽을 때, 0은 mysqld만 죽어도 잃는다. 그래도 남은 데이터는 일관된 상태로 복구된다. 대신 빠르다. binlog를 끈 MySQL에서 커밋 1회가 2.04ms → 0.13ms였다([내구성 9-3](../durability/concept.md#9-3-실측--mysql)).
-- **깨진다**: 로그로도 못 고친다. 로그 레코드는 변경분이라 원본 페이지가 멀쩡해야 적용할 수 있는데, 16KB 페이지를 쓰다가 전원이 나가면 반만 쓰인 페이지(찢어진 페이지)가 남을 수 있다. InnoDB의 doublewrite가 사본을 먼저 써 두는 이유다([MySQL 8.0 Doublewrite Buffer](https://dev.mysql.com/doc/refman/8.0/en/innodb-doublewrite-buffer.html), [내구성 8-2](../durability/concept.md#8-2-찢어진-페이지를-막는-두-방법)). doublewrite나 fsync 자체를 끄는 설정이 이쪽이다.
-- 앞의 것은 업무 판단으로 고를 수 있고, 뒤의 것은 거의 언제나 잘못이다([내구성 10절](../durability/concept.md#10-손실을-허용하는-설정--정확히-무엇을-잃나)).
+- **잃는다**: 커밋 때 redo를 fsync하지 않는 설정(`innodb_flush_log_at_trx_commit` = 2 · 0)은 마지막 약 1초의 커밋을 잃는다([MySQL 8.0 설정 정의](https://dev.mysql.com/doc/refman/8.0/en/innodb-parameters.html#sysvar_innodb_flush_log_at_trx_commit)). 2는 OS나 전원이 죽을 때, 0은 mysqld만 죽어도 잃는다. 그래도 남은 데이터는 일관된 상태로 복구된다. 대신 빠르다. binlog를 끈 MySQL에서 커밋 1회가 2.04ms → 0.13ms였다([내구성 9-3 실측 — MySQL](../durability/concept.md#9-3-실측--mysql)).
+- **깨진다**: 로그로도 못 고친다. 로그 레코드는 변경분이라 원본 페이지가 멀쩡해야 적용할 수 있는데, 16KB 페이지를 쓰다가 전원이 나가면 반만 쓰인 페이지(찢어진 페이지)가 남을 수 있다. InnoDB의 doublewrite가 사본을 먼저 써 두는 이유다([MySQL 8.0 Doublewrite Buffer](https://dev.mysql.com/doc/refman/8.0/en/innodb-doublewrite-buffer.html), [내구성 8-2 찢어진 페이지를 막는 두 방법](../durability/concept.md#8-2-찢어진-페이지를-막는-두-방법)). doublewrite나 fsync 자체를 끄는 설정이 이쪽이다.
+- 앞의 것은 업무 판단으로 고를 수 있고, 뒤의 것은 거의 언제나 잘못이다([내구성 10절 손실을 허용하는 설정](../durability/concept.md#10-손실을-허용하는-설정--정확히-무엇을-잃나)).
 
-> 이 개념은 [내구성 7](../durability/concept.md#7-fsync가-실패하면--fsyncgate-2018) · [8](../durability/concept.md#8-1-wal--커밋--로그-flush-한-번) · [10절](../durability/concept.md#10-손실을-허용하는-설정--정확히-무엇을-잃나)과 [쓰기 경로 2-6](../write-path/concept.md#2-6-실험-장치와-고정한-설정) · [4-6](../write-path/concept.md#4-6-무엇이-시간을-먹나--파일마다-기다린-시간) · [9절](../write-path/concept.md#9-postgresql에서는)에서 쓴다.
+> 이 개념은 [내구성 7 fsync가 실패하면](../durability/concept.md#7-fsync가-실패하면--fsyncgate-2018) · [8 WAL — 커밋 = 로그 flush 한 번](../durability/concept.md#8-1-wal--커밋--로그-flush-한-번) · [10절 손실을 허용하는 설정](../durability/concept.md#10-손실을-허용하는-설정--정확히-무엇을-잃나)과 [쓰기 경로 2-6 실험 장치](../write-path/concept.md#2-6-실험-장치와-고정한-설정) · [4-6 무엇이 시간을 먹나](../write-path/concept.md#4-6-무엇이-시간을-먹나--파일마다-기다린-시간) · [9절 PostgreSQL에서는](../write-path/concept.md#9-postgresql에서는)에서 쓴다.
 
 ---
 
@@ -209,9 +214,15 @@ DB 인덱스는 거의 다 **B+Tree**라는 나무 모양이다(MySQL 문서는 
 
 ### 5-3. 직접 해 보기 — 20만 건에서 이메일로 찾기
 
+[2-1절 테이블](#2-1-테이블) 그림의 `members` 표를 이번에는 실제로 만든다. 열은 그림의 `id` · `email` · `name`에 가입일 `joined`를 더했고, 행은 20만 개(`user1@example.com` ~ `user200000@example.com`)다.
+
 트랜잭션 실습용 MySQL(`docs/notes/transactions`에서 `docker compose up -d`)에 접속해서(`./db.sh mysql`) 해 본다.
 
+- **실험 준비**: 위 명령이 띄우는 MySQL은 `mysql:8.0` 이미지, 버퍼 풀 128MB(`my.cnf`)이고, `./db.sh mysql`은 그 안의 `tx` DB로 들어간다. 순서는 아래 첫 블록(표 만들기 → 20만 행 넣기 → 통계 갱신 → 인덱스 없이 `EXPLAIN ANALYZE`) → 둘째 블록(인덱스 만들기 → 다시 `EXPLAIN ANALYZE` → 표 지우기)이다.
+- **출력 읽는 법**: `EXPLAIN ANALYZE`는 실행 단계 하나를 `->` 한 줄로 찍고, 들여 쓴 아래 단계가 위 단계에 행을 넘겨준다. 앞 괄호의 `cost` · `rows`는 옵티마이저가 실행 전에 한 **추정**이고, 뒤 괄호가 **실제**다. `actual time=A..B`는 첫 행이 나올 때까지(A) · 모든 행이 나올 때까지(B) 걸린 ms, `rows`는 그 단계가 실제로 넘긴 행 수, `loops`는 그 단계를 돈 횟수다.
+
 ```sql
+-- 설명용 예시 (레포에 없음) — ./db.sh mysql에서 친다
 SET SESSION cte_max_recursion_depth = 1000000;
 CREATE TABLE members (id BIGINT PRIMARY KEY AUTO_INCREMENT,
                       email VARCHAR(100), name VARCHAR(50), joined DATE);
@@ -240,6 +251,7 @@ SELECT * FROM members WHERE email = 'user123456@example.com';
 인덱스를 만들고 다시:
 
 ```sql
+-- 설명용 예시 (레포에 없음) — 위 블록에 이어서 친다
 CREATE INDEX idx_members_email ON members(email);
 EXPLAIN ANALYZE
 SELECT * FROM members WHERE email = 'user123456@example.com';
@@ -265,25 +277,27 @@ DROP TABLE members;
 
 InnoDB는 **테이블 자체가 기본 키 순서의 B+Tree**다. 잎 노드에 행 전체가 들어 있다(클러스터드 인덱스, [MySQL 8.0 Clustered and Secondary Indexes](https://dev.mysql.com/doc/refman/8.0/en/innodb-index-types.html)).
 다른 인덱스(보조 인덱스)의 잎에는 행 대신 **기본 키 값**이 들어 있어서, 보조 인덱스로 찾은 뒤 기본 키로 한 번 더 찾아간다.
-→ 자세히는 [MySQL 튜닝 6절](../mysql-query-tuning/concept.md#6-btree와-클러스터드-인덱스).
+→ 자세히는 [MySQL 튜닝 6절 B+Tree와 클러스터드 인덱스](../mysql-query-tuning/concept.md#6-btree와-클러스터드-인덱스).
 
-트랜잭션 노트에서 중요한 연결고리: **InnoDB의 행 락은 실은 인덱스 항목에 거는 락이다**([MySQL 8.0 Record Locks](https://dev.mysql.com/doc/refman/8.0/en/innodb-locking.html#innodb-record-locks)). 인덱스가 없는 열로 `UPDATE ... WHERE`를 하면 훑고 지나간 모든 행이 잠긴다([MySQL 8.0 Locks Set by Different SQL Statements](https://dev.mysql.com/doc/refman/8.0/en/innodb-locks-set.html), 트랜잭션 runbook에서 실측).
+트랜잭션 노트에서 중요한 연결고리: **InnoDB의 행 락은 실은 인덱스 항목에 거는 락이다**([MySQL 8.0 Record Locks](https://dev.mysql.com/doc/refman/8.0/en/innodb-locking.html#innodb-record-locks)). 인덱스가 없는 열로 `UPDATE ... WHERE`를 하면 훑고 지나간 모든 행이 잠긴다([MySQL 8.0 Locks Set by Different SQL Statements](https://dev.mysql.com/doc/refman/8.0/en/innodb-locks-set.html), 트랜잭션 runbook의 "인덱스 없는 UPDATE — 다른 행까지 잠긴다" 절에서 실측).
 
 ### 5-6. B+트리에 넣을 때 — 페이지 분할과 채움
 
 INSERT도 찾기처럼 루트에서 내려가 **값이 들어갈 리프**를 찾는다. 리프는 키 순서로 정렬돼 있으니 새 행은 그 자리에 끼워야 한다. 리프에 빈자리가 없으면 **페이지 분할**이 일어난다. 새 페이지를 하나 열고 행을 나눠 담는다.
 
-> **예측해 보기** — 100만 행을 PK만 바꿔 두 번 넣었다. ① `BIGINT AUTO_INCREMENT`(1, 2, 3, …) ② 무작위 UUID(UUIDv4, `BINARY(16)`). 리프 페이지는 평균 몇 % 찼을까? ②의 PK 인덱스는 ①의 몇 배일까? (②가 8바이트 긴 것만으로는 약 6% 차이다.)
+아래 숫자는 쓰기 경로 노트의 실험에서 옮겼다. 표는 5-3절의 회원 표가 아니라 `id` · `user_id` · `created_at` · `payload` 네 열(행 약 150바이트)짜리이고, 쓰기 경로 노트가 비교한 다섯 PK 가운데 auto_increment와 UUIDv4 둘만 가져왔다.
+
+> **예측해 보기** — 100만 행을 PK만 바꿔 두 번 넣었다. 한 번은 `BIGINT AUTO_INCREMENT`(1, 2, 3, …), 한 번은 무작위 UUID(UUIDv4, `BINARY(16)`)다. 리프 페이지는 평균 몇 % 찼을까? UUIDv4의 PK 인덱스는 auto_increment의 몇 배일까? (UUIDv4가 8바이트 긴 것만으로는 약 6% 차이다.)
 
 <details>
 <summary>답</summary>
 
-| PK               | 리프 채움 | PK 인덱스         |
-| ---------------- | --------- | ----------------- |
-| ① auto_increment | 92%       | 148MB             |
-| ② UUIDv4         | **65%**   | **254MB** (1.7배) |
+| PK             | 리프 채움 | PK 인덱스         |
+| -------------- | --------- | ----------------- |
+| auto_increment | 92%       | 148MB             |
+| UUIDv4         | **65%**   | **254MB** (1.7배) |
 
-버퍼 풀 1GB에서 잰 값이다([쓰기 경로 3절](../write-path/concept.md#3-다-메모리에-들어갈-때--구조의-차이)).
+버퍼 풀 1GB에서 잰 값이다([쓰기 경로 3절 다 메모리에 들어갈 때](../write-path/concept.md#3-다-메모리에-들어갈-때--구조의-차이)).
 
 ```text
 순서대로 (1, 2, 3, ...)                   무작위
@@ -298,10 +312,10 @@ INSERT도 찾기처럼 루트에서 내려가 **값이 들어갈 리프**를 찾
 </details>
 
 - **채움(fill factor)**: 페이지를 얼마나 채워 두나. InnoDB는 나중의 수정을 위해 페이지의 1/16을 비워 둔다(순서대로 넣어도 약 94%까지, [MySQL 8.0 Physical Structure of an InnoDB Index](https://dev.mysql.com/doc/refman/8.0/en/innodb-physical-structure.html)). PostgreSQL B-트리는 처음 만들 때와 오른쪽 끝에 붙일 때 리프를 기본 90%까지만 채운다(fillfactor 90, [PostgreSQL 16 CREATE INDEX](https://www.postgresql.org/docs/16/sql-createindex.html#INDEX-RELOPTION-FILLFACTOR)).
-- **덜 차면 다 비싸진다**: 같은 행에 페이지가 더 필요하다 → 인덱스가 커지고, 버퍼 풀에 들어가는 행이 줄고, 표가 버퍼 풀을 넘으면 4-3절의 "읽으려면 먼저 내보내기"가 생긴다. 64MB 버퍼 풀에 150만 행을 넣었더니 ①은 약 33초에 끝났고, ②는 360초 상한까지 약 100만 행밖에 못 넣었다([쓰기 경로 4-2](../write-path/concept.md#4-2-결과--속도와-디스크-읽기)).
-- **시간순 UUID(v7)는 대체로 ① 쪽이다**([RFC 9562 5.7절](https://www.rfc-editor.org/rfc/rfc9562#section-5.7)). 다만 여러 스레드가 동시에 넣으면 같은 밀리초 안의 값이 섞여 채움이 64%까지 떨어졌다([쓰기 경로 5절](../write-path/concept.md#5-여럿이-동시에-넣으면--uuidv7도-흩어진다)).
+- **덜 차면 다 비싸진다**: 같은 행에 페이지가 더 필요하다 → 인덱스가 커지고, 버퍼 풀에 들어가는 행이 줄고, 표가 버퍼 풀을 넘으면 4-3절의 "읽으려면 먼저 내보내기"가 생긴다. 64MB 버퍼 풀에 150만 행을 넣었더니 auto_increment는 약 33초에 끝났고, UUIDv4는 360초 상한까지 약 100만 행밖에 못 넣었다([쓰기 경로 4-2 결과 — 속도와 디스크 읽기](../write-path/concept.md#4-2-결과--속도와-디스크-읽기)).
+- **시간순 UUID(v7)는 대체로 auto_increment 쪽이다**([RFC 9562 5.7절](https://www.rfc-editor.org/rfc/rfc9562#section-5.7)). 다만 여러 스레드가 동시에 넣으면 같은 밀리초 안의 값이 섞여 채움이 64%까지 떨어졌다([쓰기 경로 5절 여럿이 동시에 넣으면](../write-path/concept.md#5-여럿이-동시에-넣으면--uuidv7도-흩어진다)).
 
-> 이 개념은 [쓰기 경로 2-2](../write-path/concept.md#2-2-페이지-분할--꽉-찬-페이지에-끼워-넣으면) · [3](../write-path/concept.md#3-다-메모리에-들어갈-때--구조의-차이) · [5절](../write-path/concept.md#5-여럿이-동시에-넣으면--uuidv7도-흩어진다)에서 쓴다.
+> 이 개념은 [쓰기 경로 2-2 페이지 분할](../write-path/concept.md#2-2-페이지-분할--꽉-찬-페이지에-끼워-넣으면) · [3 다 메모리에 들어갈 때](../write-path/concept.md#3-다-메모리에-들어갈-때--구조의-차이) · [5절 여럿이 동시에 넣으면](../write-path/concept.md#5-여럿이-동시에-넣으면--uuidv7도-흩어진다)에서 쓴다.
 
 ---
 
@@ -325,7 +339,7 @@ SQL 문자열
 | `rows`         | 읽을 것으로 **추정**한 행 수                                                                                                   |
 | `Extra`        | `Using where`(읽고 나서 거름), `Using index`(인덱스만으로 끝냄), `Using filesort`(따로 정렬)                                   |
 
-위 실험의 인덱스 없는 쪽은 `type=ALL, key=NULL, rows=199423`, 인덱스 있는 쪽은 `type=ref, key=idx_members_email, rows=1`이었다.
+5-3절 이메일 찾기 실험을 `EXPLAIN`(ANALYZE 없이)으로 보면 인덱스 없는 쪽은 `type=ALL, key=NULL, rows=199423`, 인덱스 있는 쪽은 `type=ref, key=idx_members_email, rows=1`이었다.
 `EXPLAIN ANALYZE`는 실제로 실행해서 **추정(rows)과 실제(actual rows)** 를 나란히 보여 준다([MySQL 8.0 EXPLAIN ANALYZE](https://dev.mysql.com/doc/refman/8.0/en/explain.html#explain-analyze)). 둘이 크게 다르면 통계가 낡았다는 신호다.
 → [MySQL 튜닝 노트](../mysql-query-tuning/README.md)가 이걸 실습 10개로 판다.
 
@@ -383,9 +397,12 @@ mysql-connector-j                 JDBC 드라이버 — DB마다 다른 통신 �
 MySQL 서버
 ```
 
+위 그림의 `OrderRepository`는 서문의 `repository.save(order)`를 층별로 펼쳐 보인 설명용 이름이다. 8-1 ~ 8-3의 코드는 예제를 트랜잭션 노트의 **재고**로 바꾼다. 8-2의 함정이 그 노트의 재고 실험으로 바로 이어지기 때문이다. 재고 표는 한 행에 `id`와 남은 수량 `quantity`가 있고, 그 실험은 재고 100개에서 시작한다. 레포의 실제 표 이름은 `tx_stock`(엔티티 `Stock`)인데 여기서는 줄여 `stock`이라 쓴다.
+
 ### 8-1. JDBC — 맨 아래 표준
 
 ```java
+// 설명용 예시 (레포에 없음)
 try (Connection con = dataSource.getConnection();
      PreparedStatement ps = con.prepareStatement(
          "UPDATE stock SET quantity = quantity - 1 WHERE id = ?")) {
@@ -396,17 +413,18 @@ try (Connection con = dataSource.getConnection();
 
 `?` 자리표시자(`PreparedStatement`)를 쓰는 이유: 사용자 입력을 SQL 문자열에 이어 붙이면 입력값에 SQL을 섞어 넣는 공격(**SQL 인젝션**)이 가능해진다. 자리표시자는 값을 "값으로만" 보낸다([OWASP SQL Injection Prevention Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html#parameterized-queries)).
 
-"값으로만"이 서버가 `?`를 받는다는 뜻인지, 드라이버가 서버에 실제로 무엇을 보내는지는 실무 노트 [MyBatis 2절](../mybatis/concept.md#2-와---서버는-무엇을-받나)에서 잰다.
+"값으로만"이 서버가 `?`를 받는다는 뜻인지, 드라이버가 서버에 실제로 무엇을 보내는지는 실무 노트 [MyBatis 2절 `#{}`와 `${}` — 서버는 무엇을 받나](../mybatis/concept.md#2-와---서버는-무엇을-받나)에서 잰다.
 
 ### 8-2. JPA · Hibernate — 객체로 다루기
 
 JPA는 테이블 행을 자바 객체(**엔티티**)로 다루게 해 준다. 알아 둘 핵심 두 가지:
 
-**① 영속성 컨텍스트(1차 캐시)** — 트랜잭션 동안 읽은 엔티티를 기억해 둔다. 같은 id를 다시 찾으면 DB에 안 가고 기억한 객체를 준다([Jakarta Persistence 3.1 명세 3.1절](https://jakarta.ee/specifications/persistence/3.1/jakarta-persistence-spec-3.1#a1062)).
+**영속성 컨텍스트(1차 캐시)** — 트랜잭션 동안 읽은 엔티티를 기억해 둔다. 같은 id를 다시 찾으면 DB에 안 가고 기억한 객체를 준다([Jakarta Persistence 3.1 명세 3.1절](https://jakarta.ee/specifications/persistence/3.1/jakarta-persistence-spec-3.1#a1062)).
 
-**② 변경 감지(dirty checking)** — 엔티티의 필드를 바꾸기만 하면 `save()`를 안 불러도 **트랜잭션이 끝날 때(커밋 직전, flush)** Hibernate가 바뀐 걸 찾아 `UPDATE`를 보낸다([Jakarta Persistence 3.1 명세 3.2.4절](https://jakarta.ee/specifications/persistence/3.1/jakarta-persistence-spec-3.1#a1955)).
+**변경 감지(dirty checking)** — 엔티티의 필드를 바꾸기만 하면 `save()`를 안 불러도 **트랜잭션이 끝날 때(커밋 직전, flush)** Hibernate가 바뀐 걸 찾아 `UPDATE`를 보낸다([Jakarta Persistence 3.1 명세 3.2.4절](https://jakarta.ee/specifications/persistence/3.1/jakarta-persistence-spec-3.1#a1955)).
 
 ```java
+// 설명용 예시 (레포에 없음) — 실제 코드는 tx/lab/StockService.java · naive()
 @Transactional
 public void sell(long id) {
     Stock stock = repository.findById(id).orElseThrow();  // SELECT
@@ -426,7 +444,10 @@ public void sell(long id) {
 
 **트랜잭션** = "여러 작업을 하나로 묶어서, **전부 되거나 전부 안 되게**" 하는 단위.
 
+아래 `accounts`는 설명용 표다. 계좌 `'A'` · `'B'` 두 행에 잔액 `balance`가 있다.
+
 ```sql
+-- 설명용 예시 (레포에 없음)
 BEGIN;
 UPDATE accounts SET balance = balance - 10000 WHERE id = 'A';   -- A 출금
 UPDATE accounts SET balance = balance + 10000 WHERE id = 'B';   -- B 입금
@@ -442,7 +463,9 @@ COMMIT;      -- 둘 다 확정. 중간에 문제가 생기면 ROLLBACK 으로 �
 | I    | Isolation (격리성)   | 동시에 도는 트랜잭션이 서로의 중간 상태를 (얼마나) 안 보나 |
 | D    | Durability (지속성)  | 커밋한 건 서버가 죽어도 남는다 (redo log + fsync)          |
 
-> **커밋 하나에 로그가 둘이다.** MySQL 8.0은 redo 말고도 복제 · 시점 복구용 **binlog**(바이너리 로그)를 기본으로 켜 두고, 기본 설정이면 커밋마다 둘 다 fsync한다([MySQL 8.0 The Binary Log](https://dev.mysql.com/doc/refman/8.0/en/binary-log.html): `log_bin` ON · `sync_binlog=1`). 그래서 커밋 1회가 binlog를 끈 쪽보다 길다(3.55ms 대 2.04ms, [내구성 9-3](../durability/concept.md#9-3-실측--mysql)). binlog가 레플리카로 건너가는 길은 [복제 2-2](../replication/concept.md#2-2-한-줄이-건너가는-길)에서 본다.
+> **커밋 하나에 로그가 둘이다.** MySQL 8.0은 redo 말고도 복제 · 시점 복구용 **binlog**(바이너리 로그)를 기본으로 켜 두고, 기본 설정이면 커밋마다 둘 다 fsync한다([MySQL 8.0 The Binary Log](https://dev.mysql.com/doc/refman/8.0/en/binary-log.html): `log_bin` ON · `sync_binlog=1`). 그래서 커밋 1회가 binlog를 끈 쪽보다 길다(3.55ms 대 2.04ms, [내구성 9-3 실측 — MySQL](../durability/concept.md#9-3-실측--mysql)). binlog가 레플리카로 건너가는 길은 [복제 2-2 한 줄이 건너가는 길](../replication/concept.md#2-2-한-줄이-건너가는-길)에서 본다.
+
+기본값은 MySQL 클라이언트에서 직접 물어볼 수 있다(5-3절의 트랜잭션 실습용 MySQL에서 친다).
 
 ```text
 mysql> SELECT @@innodb_page_size, @@transaction_isolation,
