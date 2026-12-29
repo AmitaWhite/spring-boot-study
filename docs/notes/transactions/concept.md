@@ -107,6 +107,7 @@
 A가 B에게 1만 원을 보낸다. DB에서는 두 문장이다.
 
 ```sql
+-- 설명용 예시 (레포에 없음)
 UPDATE account SET balance = balance - 10000 WHERE id = 'A';  -- 출금
 UPDATE account SET balance = balance + 10000 WHERE id = 'B';  -- 입금
 ```
@@ -117,6 +118,7 @@ UPDATE account SET balance = balance + 10000 WHERE id = 'B';  -- 입금
 **트랜잭션**은 여러 문장을 묶어서 이런 일이 없게 하는 단위다.
 
 ```sql
+-- 설명용 예시 (레포에 없음)
 BEGIN;                 -- 여기서부터 한 묶음
 UPDATE ... 출금;
 UPDATE ... 입금;
@@ -265,6 +267,7 @@ SQL 표준은 "어떤 이상 현상을 막느냐"로 네 단계를 정했다([Po
 ### 4-3. 격리 수준 바꾸는 법
 
 ```sql
+-- 설명용 예시 (레포에 없음) — 실제 코드는 transactions/lab.sh · begin()
 -- MySQL: 다음 트랜잭션 하나에만
 SET TRANSACTION ISOLATION LEVEL READ COMMITTED;
 BEGIN; ... COMMIT;
@@ -274,6 +277,7 @@ BEGIN ISOLATION LEVEL REPEATABLE READ; ... COMMIT;
 ```
 
 ```java
+// 설명용 예시 (레포에 없음)
 @Transactional(isolation = Isolation.READ_COMMITTED)   // Spring
 ```
 
@@ -734,6 +738,7 @@ DB 테이블 하나로 "여러 서버가 나눠 처리하는 작업 큐"를 만�
 프록시는 **바깥에서 들어오는 호출**만 가로챌 수 있다([Spring 6.2 `@Transactional` 문서](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/data-access/transaction/declarative/annotations.adoc)). 같은 클래스 안에서 `this.inner()`로 부르면 프록시를 거치지 않는다. 아래 `inner()`는 감사 로그(`AuditLog`) 한 줄을 저장하고 예외를 던진다. 끝난 뒤 로그가 남아 있으면 롤백되지 않은 것이다.
 
 ```java
+// SelfInvocationLab.java · outer() · inner() · 일부
 public void outer(String message) {
     inner(message);              // = this.inner(...) — 프록시를 거치지 않는다
 }
@@ -822,6 +827,7 @@ Boot 기본 로그 레벨(INFO)로는 시작할 때 경고가 없다(아래 실�
 아래 코드의 "바깥: 주문 저장", "안쪽: 포인트 적립"은 어느 쪽에서 저장한 로그인지 알아보려는 **라벨**이다. 주문 · 포인트 테이블은 없고, 둘 다 감사 로그(`AuditLog`) 테이블에 문자열로 들어간다.
 
 ```java
+// PropagationLab.java · requiredInnerFailsOuterCatches() · 일부
 @Transactional
 public void requiredInnerFailsOuterCatches() {
     logs.save(new AuditLog("바깥: 주문 저장"));
@@ -956,6 +962,7 @@ NESTED는 JDBC 저장점(savepoint)으로 구현되는데, Hibernate와 쓰는 `
 재고가 넉넉할 때(100개)와 모자랄 때(50개) 둘 다 본다. 정답은 "판매 + 남음 = 처음 재고"이고, 50개일 때는 50건만 팔려야 한다.
 
 ```bash
+# 실행 명령 — 태스크 정의는 build.gradle · txLab
 ./gradlew -q txLab -Pscenario=stock
 ```
 
@@ -1000,6 +1007,7 @@ NESTED는 JDBC 저장점(savepoint)으로 구현되는데, Hibernate와 쓰는 `
 제목의 "잠금 없음"은 실험 코드가 찍는 라벨 그대로다(= 락 없음). 아무 락도 걸지 않고 읽고 고친다.
 
 ```java
+// notes/tx/lab/StockService.java · naive()
 @Transactional
 public boolean naive(long id) {
     Stock stock = stocks.findById(id).orElseThrow();   // SELECT quantity → 100
@@ -1013,6 +1021,7 @@ JPA 변경 감지가 만드는 `UPDATE ... SET quantity = 99`는 **계산 결과
 ### 13-3. ② `synchronized`를 `@Transactional` 메서드에 — 함정
 
 ```java
+// notes/tx/lab/StockService.java · synchronizedInsideTx() · 일부
 @Transactional
 public synchronized boolean synchronizedInsideTx(long id) { ... }
 ```
@@ -1031,6 +1040,7 @@ public synchronized boolean synchronizedInsideTx(long id) { ... }
 ### 13-4. ③ `synchronized`를 트랜잭션 바깥에 — 맞지만 서버 한 대에서만
 
 ```java
+// StockFacades.java · synchronizedOutsideTx()
 // 트랜잭션 없는 빈(StockFacades)의 메서드
 public synchronized boolean synchronizedOutsideTx(long id) {
     return service.naive(id);     // 이 안에서 BEGIN ~ COMMIT 이 끝난다
@@ -1043,6 +1053,7 @@ public synchronized boolean synchronizedOutsideTx(long id) {
 ### 13-5. ④ 비관적 락 — `SELECT ... FOR UPDATE`
 
 ```java
+// notes/tx/domain/StockRepository.java · findByIdForUpdate()
 @Lock(LockModeType.PESSIMISTIC_WRITE)
 @Query("select s from Stock s where s.id = :id")
 Optional<Stock> findByIdForUpdate(@Param("id") Long id);
@@ -1056,6 +1067,7 @@ Optional<Stock> findByIdForUpdate(@Param("id") Long id);
 ### 13-6. ⑤ 낙관적 락 — `@Version` + 재시도
 
 ```java
+// VersionedStock.java · 클래스 · 일부 (필드만, private · @Table 생략)
 @Entity
 public class VersionedStock {
     @Id Long id;
@@ -1065,6 +1077,7 @@ public class VersionedStock {
 ```
 
 ```sql
+-- 설명용 예시 (레포에 없음) — 원형은 VersionedStock.java 클래스 주석
 -- Hibernate 가 만드는 UPDATE
 UPDATE tx_versioned_stock SET quantity = 99, version = 8
  WHERE id = 1 AND version = 7;     -- 내가 읽은 버전 그대로일 때만
@@ -1081,6 +1094,7 @@ UPDATE tx_versioned_stock SET quantity = 99, version = 8
 ### 13-7. ⑥ 원자적 UPDATE — 읽지 말고 DB에게 맡기기
 
 ```java
+// notes/tx/domain/StockRepository.java · decreaseIfAvailable()
 @Modifying(clearAutomatically = true)
 @Query("update Stock s set s.quantity = s.quantity - 1 " +
        "where s.id = :id and s.quantity > 0")
@@ -1134,6 +1148,7 @@ DB를 한 번도 안 쓰는 `@Transactional` 메서드도 **시작하자마자**
 설정으로 이걸 늦출 수 있다. 커넥션 풀이 처음부터 autocommit을 꺼 둔 커넥션을 주게 하고, Hibernate에게 "직접 끌 필요 없다"고 알려 주면([Hibernate 6.6 `provider_disables_autocommit`](https://github.com/hibernate/hibernate-orm/blob/6.6.53/hibernate-core/src/main/java/org/hibernate/cfg/JdbcSettings.java#L266-L284)), Hibernate는 **첫 SQL을 보낼 때** 커넥션을 잡는다.
 
 ```properties
+# application-txlazy.properties · 일부 (설정 두 줄)
 spring.datasource.hikari.auto-commit=false
 spring.jpa.properties.hibernate.connection.provider_disables_autocommit=true
 ```
@@ -1293,6 +1308,7 @@ A의 `DEL`이 **B의 락을 지웠다**(`(integer) 1`). 이제 B가 일하는 �
 "GET해서 내 토큰이면 DEL"을 두 명령으로 하면 그 사이에 또 바뀔 수 있다(check-then-act). Redis의 Lua 스크립트는 **원자적으로** 실행된다([Redis 스크립트 소개](https://redis.io/docs/latest/develop/programmability/eval-intro/)).
 
 ```lua
+-- sql/r01_redis_lock.sh · A() · 일부 (EVAL 스크립트를 줄바꿈)
 if redis.call('get', KEYS[1]) == ARGV[1] then
   return redis.call('del', KEYS[1])
 else
