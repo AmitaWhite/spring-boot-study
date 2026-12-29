@@ -6,7 +6,7 @@
 로그인한 사용자가 보낸 POST만 401이다. 비밀번호가 틀린 걸까?
 내가 만든 필터가 한 요청에 두 번 돈다. 왜일까?
 비동기로 돌린 코드에서 "지금 사용자"가 비어 있다. 설정 하나를 켰더니 이번엔 남의 이름이 나온다.
-HTTP Basic(요청마다 아이디 · 비밀번호를 헤더에 실어 보내는 방식)으로 보호한 API가 초당 90건 언저리에서 막힌다. CPU는 어디에 쓰이고 있나?
+HTTP Basic(요청마다 아이디 · 비밀번호를 헤더에 실어 보내는 방식, [RFC 7617 2절](https://www.rfc-editor.org/rfc/rfc7617#section-2))으로 보호한 API가 초당 90건 언저리에서 막힌다. CPU는 어디에 쓰이고 있나?
 
 다섯 장면 모두 Spring Security가 **서블릿 필터 하나**이고, 그 안에서 **필터 목록을 차례로** 돈다는 사실에서 나온다. 이 노트는 작은 실험 앱 하나를 시나리오별로 띄워 요청을 보내고, 응답 코드 · 헤더 · 보안 로그(TRACE)로 그 길을 따라간다.
 
@@ -20,7 +20,7 @@ HTTP Basic(요청마다 아이디 · 비밀번호를 헤더에 실어 보내는 
 > - [Spring 기초](../spring-fundamentals/concept.md) — 빈 · `@Configuration` · 프로필
 > - HTTP 상태 코드 401 · 403 · 302가 무엇인지 들어 본 정도면 충분하다
 
-환경: JDK 21, Spring Boot 3.5.15, Spring Security 6.5.11(이 실험 때문에 새로 받았다, 실험 소스 세트 `src/sec`에만 넣었다), macOS · Intel i5-8259U(물리 코어 4개, 하이퍼스레딩으로 논리 8개). 실험 서버는 `127.0.0.1:8096`. 설정 문법은 Security 6.5 기준이다(검색하면 나오는 옛 문법은 10절 표). 응답 코드 · 필터 순서는 시나리오마다 두 번 돌려 같았다(토큰 · 시각 · 세션 값만 다르다). 시간은 7절에 반복 횟수와 함께 적었다.
+환경: JDK 21, Spring Boot 3.5.15, Spring Security 6.5.11(이 실험 때문에 새로 받았다, 실험 소스 세트 `src/sec`에만 넣었다), macOS · Intel i5-8259U(물리 코어 4개, 하이퍼스레딩으로 논리 8개 — [Intel 사양](https://www.intel.com/content/www/us/en/products/sku/135935/intel-core-i58259u-processor-6m-cache-up-to-3-80-ghz/specifications.html)). 실험 서버는 `127.0.0.1:8096`. 설정 문법은 Security 6.5 기준이다(검색하면 나오는 옛 문법은 10절 표). 응답 코드 · 필터 순서는 시나리오마다 두 번 돌려 같았다(토큰 · 시각 · 세션 값만 다르다). 시간은 7절에 반복 횟수와 함께 적었다.
 
 ## 목차
 
@@ -39,7 +39,7 @@ HTTP Basic(요청마다 아이디 · 비밀번호를 헤더에 실어 보내는 
 
 ## 1. 보안은 서블릿 필터 하나다
 
-[기초 07의 3절](../basics/07-web.md#3-요청이-서블릿에-닿기까지)에서 요청은 Tomcat → 필터들 → `DispatcherServlet` → 컨트롤러 순으로 지나갔다. Spring Security는 이 "필터들" 자리에 **필터 하나**를 끼운다. 그 필터가 안에 필터 목록을 들고 있다.
+[기초 07의 3절](../basics/07-web.md#3-요청이-서블릿에-닿기까지)에서 요청은 Tomcat → 필터들 → `DispatcherServlet` → 컨트롤러 순으로 지나갔다. Spring Security는 이 "필터들" 자리에 **필터 하나**를 끼운다. 그 필터가 안에 필터 목록을 들고 있다([Spring Security 6.5 레퍼런스 "Architecture"](https://docs.spring.io/spring-security/reference/6.5/servlet/architecture.html#servlet-delegatingfilterproxy)).
 
 ```text
 Tomcat
@@ -78,7 +78,7 @@ Using generated security password: 35a43e0e-d2e2-4475-88e4-…
 This generated password is for development use only. …
 ```
 
-Spring Boot는 보안 설정이 없으면 사용자 `user` 하나를 만들고 비밀번호를 띄울 때마다 새로 지어 로그에 찍는다. 이 비밀번호로 로그인하라는 뜻이 아니다. "설정이 아직 없다"는 경고다. 아래 실험은 `spring.security.user.name=user` · `password=pw`로 고정했다. 운영 로그에 이 줄이 보이면 보안 설정이 빠진 채로 떴다는 신호다.
+Spring Boot는 보안 설정이 없으면 사용자 `user` 하나를 만들고 비밀번호를 띄울 때마다 새로 지어 로그에 찍는다([Spring Boot 3.5 레퍼런스 "Spring Security"](https://docs.spring.io/spring-boot/3.5/reference/web/spring-security.html)). 이 비밀번호로 로그인하라는 뜻이 아니다. "설정이 아직 없다"는 경고다. 아래 실험은 `spring.security.user.name=user` · `password=pw`로 고정했다. 운영 로그에 이 줄이 보이면 보안 설정이 빠진 채로 떴다는 신호다.
 
 ### 2-2. 필터 16개
 
@@ -115,7 +115,7 @@ Spring Boot는 보안 설정이 없으면 사용자 `user` 하나를 만들고 �
 | 15   | `ExceptionTranslationFilter`           | 뒤에서 난 "거절"을 응답으로 바꾼다. 401 · 302는 진입점(entry point)이, 403은 거절 처리기가 만든다(2-3, 3절)                    |
 | 16   | `AuthorizationFilter`                  | 마지막 관문. 이 사용자가 이 주소에 들어가도 되나 본다                      |
 
-**인증은 앞에서, 판정은 맨 끝에서** 한다. 앞쪽 필터들은 "누구인지"를 알아내 칸에 넣기만 하고, 들여보낼지는 마지막 `AuthorizationFilter`가 정한다.
+**인증은 앞에서, 판정은 맨 끝에서** 한다. 앞쪽 필터들은 "누구인지"를 알아내 칸에 넣기만 하고, 들여보낼지는 마지막 `AuthorizationFilter`가 정한다([레퍼런스 "AuthorizationFilter Is Last By Default"](https://docs.spring.io/spring-security/reference/6.5/servlet/authorization/authorize-http-requests.html#_authorizationfilter_is_last_by_default)).
 
 ### 2-3. 같은 주소, 다른 답
 
@@ -137,7 +137,7 @@ GET /hello (user:pw) → 200
   본문: hello user
 ```
 
-같은 거절인데 응답이 다르다. 거절을 받은 `ExceptionTranslationFilter`는 **진입점(entry point)** 을 부를 뿐이고, 기본 설정은 폼 로그인과 HTTP Basic의 진입점을 둘 다 등록해 둔다. 진입점이 `Accept` 헤더를 보고 고른다. 같은 요청에서 `Accept`만 바꿔 봤다.
+같은 거절인데 응답이 다르다. 거절을 받은 `ExceptionTranslationFilter`는 **진입점(entry point)** 을 부를 뿐이고([레퍼런스 "Handling Security Exceptions"](https://docs.spring.io/spring-security/reference/6.5/servlet/architecture.html#servlet-exceptiontranslationfilter)), 기본 설정은 폼 로그인과 HTTP Basic의 진입점을 둘 다 등록해 둔다. 진입점이 `Accept` 헤더를 보고 고른다. 같은 요청에서 `Accept`만 바꿔 봤다.
 
 ```text
 로그인 없이 GET /hello — Accept 헤더만 바꿔서
@@ -159,7 +159,7 @@ GET /hello (user:pw) → 200
 
 ### 2-4. 아무것도 안 했는데 붙은 헤더
 
-200이든 401이든 응답마다 보안 헤더가 여섯 붙었다(HTTPS가 아니어서 HSTS는 빠졌다).
+200이든 401이든 응답마다 보안 헤더가 여섯 붙었다(HTTPS가 아니어서 HSTS는 빠졌다, [Spring Security 6.5 "Default Security Headers"](https://docs.spring.io/spring-security/reference/6.5/features/exploits/headers.html#headers-default)).
 
 ```text
 x-frame-options: DENY
@@ -170,7 +170,7 @@ pragma: no-cache
 expires: 0
 ```
 
-4번째 `HeaderWriterFilter`가 붙인다. `x-frame-options` · `x-content-type-options`는 다른 사이트가 이 페이지를 `<iframe>`에 넣거나, 브라우저가 파일 종류를 추측하지 못하게 한다. 실무에서 자주 걸리는 것은 아래 셋(`cache-control` · `pragma` · `expires`)이다. **모든 응답에 "캐시하지 마라"** 가 붙으므로, 보안을 넣은 뒤 "공개 API 응답이 브라우저 · CDN에 캐시되지 않는다"는 일이 생긴다. 컨트롤러가 `Cache-Control`을 직접 정하면 보안 쪽은 셋 다 붙이지 않는다.
+4번째 `HeaderWriterFilter`가 붙인다. `x-frame-options` · `x-content-type-options`는 다른 사이트가 이 페이지를 `<iframe>`에 넣거나, 브라우저가 파일 종류를 추측하지 못하게 한다. 실무에서 자주 걸리는 것은 아래 셋(`cache-control` · `pragma` · `expires`)이다. **모든 응답에 "캐시하지 마라"** 가 붙으므로, 보안을 넣은 뒤 "공개 API 응답이 브라우저 · CDN에 캐시되지 않는다"는 일이 생긴다. 컨트롤러가 `Cache-Control`을 직접 정하면 보안 쪽은 셋 다 붙이지 않는다([같은 문서 "Cache Control"](https://docs.spring.io/spring-security/reference/6.5/features/exploits/headers.html#headers-cache-control)).
 
 ```text
 GET /cached (user:pw) — 컨트롤러가 Cache-Control: max-age=60 → 200
@@ -197,9 +197,9 @@ http.authorizeHttpRequests(a -> a
     .csrf(c -> c.disable());   // CSRF는 4절에서 따로 본다
 ```
 
-사용자는 둘이다. `user`(ROLE_USER), `admin`(ROLE_USER · ROLE_ADMIN), 비밀번호는 둘 다 `pw`. `hasRole("ADMIN")`은 권한 이름 `ROLE_ADMIN`을 찾는다(`ROLE_`을 앞에 붙여 비교한다).
+사용자는 둘이다. `user`(ROLE_USER), `admin`(ROLE_USER · ROLE_ADMIN), 비밀번호는 둘 다 `pw`. `hasRole("ADMIN")`은 권한 이름 `ROLE_ADMIN`을 찾는다(`ROLE_`을 앞에 붙여 비교한다, [레퍼런스 "Authorizing Requests"](https://docs.spring.io/spring-security/reference/6.5/servlet/authorization/authorize-http-requests.html#authorize-requests)).
 
-401과 403은 이렇게 갈린다. 401은 "누구인지 모른다(인증 실패)", 403은 "누구인지는 아는데 여기는 안 된다(인가 실패)".
+401과 403은 이렇게 갈린다. 401은 "누구인지 모른다(인증 실패)", 403은 "누구인지는 아는데 여기는 안 된다(인가 실패)"([RFC 9110 15.5.2](https://www.rfc-editor.org/rfc/rfc9110.html#status.401) · [15.5.4절](https://www.rfc-editor.org/rfc/rfc9110.html#status.403)).
 
 > **예측.** `user`가 비밀번호를 **틀리게** 보내 `/admin`을 부르면 401일까, 403일까?
 
@@ -232,9 +232,9 @@ GET /public (user, 비밀번호 틀림) → 401
 | 401  | 인증 실패 — 누구인지 모른다    | 제대로 된 인증 정보로 다시     |
 | 403  | 인가 실패 — 아는데 권한이 없다 | 같은 사람으로는 몇 번 해도 403 |
 
-`/public`의 본문에 `anonymousUser`가 찍혔다. 로그인하지 않은 요청에도 14번째 `AnonymousAuthenticationFilter`가 **익명 사용자**를 칸에 넣는다. 그래서 "사용자가 없다(null)"가 아니라 "익명이다"로 판정한다. 403과 401을 가르는 것도 이것이다. 거절당한 사람이 익명이면 "로그인부터 하라"(401), 익명이 아니면 "권한이 없다"(403).
+`/public`의 본문에 `anonymousUser`가 찍혔다. 로그인하지 않은 요청에도 14번째 `AnonymousAuthenticationFilter`가 **익명 사용자**를 칸에 넣는다. 그래서 "사용자가 없다(null)"가 아니라 "익명이다"로 판정한다. 403과 401을 가르는 것도 이것이다. 거절당한 사람이 익명이면 "로그인부터 하라"(401), 익명이 아니면 "권한이 없다"(403)([레퍼런스 "Anonymous Authentication"](https://docs.spring.io/spring-security/reference/6.5/servlet/authentication/anonymous.html#anonymous-auth-trust-resolver)).
 
-401 응답에는 `set-cookie: JSESSIONID`가 붙어 있다(runbook ②). 로그인 뒤 원래 주소로 돌려보내려고, 거절된 요청을 세션에 저장(`RequestCache`)하느라 세션을 만든 것이다. 브라우저가 없는 API라면 쓸모없는 세션이 거절마다 쌓인다. 세션을 쓰지 않는 API는 `sessionManagement(m -> m.sessionCreationPolicy(STATELESS))`로 끈다.
+401 응답에는 `set-cookie: JSESSIONID`가 붙어 있다(runbook ②). 로그인 뒤 원래 주소로 돌려보내려고, 거절된 요청을 세션에 저장(`RequestCache`)하느라 세션을 만든 것이다([레퍼런스 "Saving Requests Between Authentication"](https://docs.spring.io/spring-security/reference/6.5/servlet/architecture.html#savedrequests)). 브라우저가 없는 API라면 쓸모없는 세션이 거절마다 쌓인다. 세션을 쓰지 않는 API는 `sessionManagement(m -> m.sessionCreationPolicy(STATELESS))`로 끈다([레퍼런스 "Stateless Authentication"](https://docs.spring.io/spring-security/reference/6.5/servlet/authentication/session-management.html#stateless-authentication)).
 
 ```text
 GET /admin (로그인 없이, 세션 STATELESS) → 401
@@ -247,7 +247,7 @@ GET /admin (로그인 없이, 세션 STATELESS) → 401
 ./gradlew -q secLab -Pscenario=trace
 ```
 
-보안 로그를 TRACE로 켜면(`logging.level.org.springframework.security=TRACE`) 요청마다 지나간 필터가 찍힌다. `user`로 `/admin`을 불렀다(줄이고 고쳐 적었다).
+보안 로그를 TRACE로 켜면(`logging.level.org.springframework.security=TRACE`) 요청마다 지나간 필터가 찍힌다([레퍼런스 "Logging"](https://docs.spring.io/spring-security/reference/6.5/servlet/architecture.html#servlet-logging)). `user`로 `/admin`을 불렀다(줄이고 고쳐 적었다).
 
 ```text
 Securing GET /admin
@@ -298,8 +298,8 @@ GET /admin/users (user — ROLE_USER) → 200
 
 </details>
 
-- 하위 주소까지 막으려면 `requestMatchers("/admin/**")`다.
-- 규칙은 **위에서부터 처음 맞는 줄**이 이긴다. 넓은 규칙(`anyRequest()`)은 맨 아래에 둔다.
+- 하위 주소까지 막으려면 `requestMatchers("/admin/**")`다([레퍼런스 "Matching Using Ant"](https://docs.spring.io/spring-security/reference/6.5/servlet/authorization/authorize-http-requests.html#match-by-ant)).
+- 규칙은 **위에서부터 처음 맞는 줄**이 이긴다([레퍼런스 "Authorizing an Endpoint"](https://docs.spring.io/spring-security/reference/6.5/servlet/authorization/authorize-http-requests.html#authorizing-endpoints)). 넓은 규칙(`anyRequest()`)은 맨 아래에 둔다.
 
 ## 4. 로그인했는데 POST가 401 — CSRF
 
@@ -307,7 +307,7 @@ GET /admin/users (user — ROLE_USER) → 200
 ./gradlew -q secLab -Pscenario=csrf
 ```
 
-CSRF(사이트 간 요청 위조)는 **브라우저가 인증 정보를 알아서 붙이는 것**을 노린다. 내가 로그인해 둔 사이트로 가는 요청을 다른 사이트의 페이지가 몰래 보내게 하면, 브라우저가 내 세션 쿠키를 붙여 준다. 토큰은 "그 요청을 우리 페이지가 만들었다"는 표시다. 다른 사이트는 토큰을 읽을 수 없다.
+CSRF(사이트 간 요청 위조)는 **브라우저가 인증 정보를 알아서 붙이는 것**을 노린다([Spring Security 6.5 "CSRF"](https://docs.spring.io/spring-security/reference/6.5/features/exploits/csrf.html#csrf-explained)). 내가 로그인해 둔 사이트로 가는 요청을 다른 사이트의 페이지가 몰래 보내게 하면, 브라우저가 내 세션 쿠키를 붙여 준다. 토큰은 "그 요청을 우리 페이지가 만들었다"는 표시다. 다른 사이트는 토큰을 읽을 수 없다([같은 문서 "Synchronizer Token Pattern"](https://docs.spring.io/spring-security/reference/6.5/features/exploits/csrf.html#csrf-protection-stp)).
 
 그래서 5번째 `CsrfFilter`는 POST처럼 무언가를 바꾸는 요청에 토큰이 없으면 거절한다. 이번 설정은 CSRF 보호를 **기본대로 켜 둔다.** 로그인한 사람만 들어온다.
 
@@ -359,9 +359,9 @@ Sending AnonymousAuthenticationToken … to authentication entry point
 차례로 읽으면 이렇다.
 
 1. 5번째 `CsrfFilter`가 토큰이 없다며 **403으로 거절**한다. 인증 필터(7번째)는 아직 돌지 않았다.
-2. 403을 보여 줄 오류 페이지로 서블릿 컨테이너가 요청을 **한 번 더** 보낸다(`/error`, 오류 디스패치).
-3. `/error`도 보안 체인을 지난다. 설정이 "모든 주소에 로그인"이니 `/error`도 로그인이 필요하다.
-4. 그런데 이 두 번째 바퀴에서는 Basic 인증 필터가 일하지 않는다. 로그에 `Invoking BasicAuthenticationFilter`가 찍혀도, 필터 안에서 "오류 디스패치면 건너뛴다"를 보고 바로 다음으로 넘긴다(`OncePerRequestFilter`의 기본, 5절). `CsrfFilter`가 두 번째 바퀴에서 또 거절하지 않은 것도 같은 이유다. 첫 바퀴에서도 인증 전에 막혔으니 **익명**이다.
+2. 403을 보여 줄 오류 페이지로 서블릿 컨테이너가 요청을 **한 번 더** 보낸다(`/error`, 오류 디스패치, [Jakarta Servlet 6.0 명세 "Error Handling"](https://jakarta.ee/specifications/servlet/6.0/jakarta-servlet-spec-6.0.html#error-handling)).
+3. `/error`도 보안 체인을 지난다([레퍼런스 "All Dispatches Are Authorized"](https://docs.spring.io/spring-security/reference/6.5/servlet/authorization/authorize-http-requests.html#_all_dispatches_are_authorized)). 설정이 "모든 주소에 로그인"이니 `/error`도 로그인이 필요하다.
+4. 그런데 이 두 번째 바퀴에서는 Basic 인증 필터가 일하지 않는다. 로그에 `Invoking BasicAuthenticationFilter`가 찍혀도, 필터 안에서 "오류 디스패치면 건너뛴다"를 보고 바로 다음으로 넘긴다(`OncePerRequestFilter`의 기본 — [Spring Framework 6.2 javadoc `shouldNotFilterErrorDispatch()`](https://docs.spring.io/spring-framework/docs/6.2.x/javadoc-api/org/springframework/web/filter/OncePerRequestFilter.html#shouldNotFilterErrorDispatch()), 5절). `CsrfFilter`가 두 번째 바퀴에서 또 거절하지 않은 것도 같은 이유다. 첫 바퀴에서도 인증 전에 막혔으니 **익명**이다.
 5. 익명이 거절당했으니 "로그인부터 하라" — **401**. 처음의 403은 덮였다.
 
 확인: 오류 디스패치는 누구나 통과하게 열고 같은 요청을 보냈다.
@@ -375,7 +375,7 @@ POST /orders (user:pw, CSRF 켬, 오류 디스패치만 누구나) → 403
   본문: {"timestamp":"…","status":403,"error":"Forbidden",…
 ```
 
-진짜 이유인 403이 보인다. 3절의 `user → /admin` 403이 401로 안 바뀐 것은 그때는 인증이 **먼저** 끝나 있었기 때문이다(인증 결과가 요청 속성에 남아 오류 디스패치에서도 보인다, 3-1의 `already authenticated`).
+진짜 이유인 403이 보인다. 3절의 `user → /admin` 403이 401로 안 바뀐 것은 그때는 인증이 **먼저** 끝나 있었기 때문이다(인증 결과가 요청 속성에 남아 오류 디스패치에서도 보인다, 3-1의 `already authenticated` — [레퍼런스 "RequestAttributeSecurityContextRepository"](https://docs.spring.io/spring-security/reference/6.5/servlet/authentication/persistence.html#requestattributesecuritycontextrepository), Basic 필터의 기본값은 [6.5.11 소스 `BasicAuthenticationFilter` 111줄](https://github.com/spring-projects/spring-security/blob/6.5.11/web/src/main/java/org/springframework/security/web/authentication/www/BasicAuthenticationFilter.java#L111)).
 
 > **직접 해 보기.** 실험 코드 `Chains.java`의 `Csrf` 클래스는 설정 `sec.error=dispatch`일 때 위 줄을 넣는다. TRACE를 다시 보면 마지막 줄이 `Secured POST /error`, 응답이 403으로 바뀐다.
 >
@@ -392,7 +392,7 @@ GET /error (로그인 없이, /error 는 누구나) → 500
 GET /error (로그인 없이, 오류 디스패치만 누구나) → 401
 ```
 
-**CSRF만의 일이 아니다.** 인증 필터보다 앞에서 거절되는 것은 모두 이렇게 덮인다. URL에 `//`나 `;`가 있으면 보안의 방화벽(`StrictHttpFirewall`)이 체인에 들어가기도 전에 거절하는데, 이것도 401로 보인다. 주소를 이어 붙이다 `/api` 앞에 `/`가 하나 더 붙는 일은 흔하다.
+**CSRF만의 일이 아니다.** 인증 필터보다 앞에서 거절되는 것은 모두 이렇게 덮인다. URL에 `//`나 `;`가 있으면 보안의 방화벽(`StrictHttpFirewall`)이 체인에 들어가기도 전에 거절하는데([Spring Security 6.5 javadoc `StrictHttpFirewall`](https://docs.spring.io/spring-security/site/docs/6.5.x/api/org/springframework/security/web/firewall/StrictHttpFirewall.html), 막는 목록은 [6.5.11 소스 97 ~ 104줄](https://github.com/spring-projects/spring-security/blob/6.5.11/web/src/main/java/org/springframework/security/web/firewall/StrictHttpFirewall.java#L97-L104)), 이것도 401로 보인다. 주소를 이어 붙이다 `/api` 앞에 `/`가 하나 더 붙는 일은 흔하다.
 
 ```text
 GET //hello (user:pw) — 슬래시 두 개 → 401
@@ -411,7 +411,7 @@ POST /orders (세션 쿠키, CSRF 토큰 없이) → 403
 
 ### 4-2. 토큰과 세션 쿠키
 
-CSRF 토큰은 **세션**에 저장된다. 토큰을 받은 세션의 쿠키(JSESSIONID)와 토큰을 함께 보내야 맞는다.
+CSRF 토큰은 **세션**에 저장된다([레퍼런스 "Using the HttpSessionCsrfTokenRepository"](https://docs.spring.io/spring-security/reference/6.5/servlet/exploits/csrf.html#csrf-token-repository-httpsession)). 토큰을 받은 세션의 쿠키(JSESSIONID)와 토큰을 함께 보내야 맞는다.
 
 ```text
 GET /csrf (user:pw, 쿠키 저장) → 200
@@ -438,7 +438,7 @@ POST /orders (user:pw, CSRF 끔) → 200
 | HTTP Basic (브라우저 로그인 창)         | **붙인다** — 한 번 넣으면 기억 | 켠다                                         |
 | 코드가 헤더에 넣는 `Bearer` 토큰        | 안 붙인다                      | 브라우저가 아닌 클라이언트만 쓰면 끌 수 있다 |
 
-Basic은 헤더라서 안전해 보이지만, 브라우저는 401과 함께 온 `WWW-Authenticate: Basic`을 보면 로그인 창을 띄우고, 한 번 넣은 비밀번호를 같은 사이트로 가는 요청에 알아서 붙인다. Spring Security 문서도 Basic을 쓰는 앱이 CSRF에 취약하다고 적는다. 문서의 기준은 "일반 사용자의 브라우저가 처리할 수 있는 요청이면 CSRF 보호"다.
+Basic은 헤더라서 안전해 보이지만, 브라우저는 401과 함께 온 `WWW-Authenticate: Basic`을 보면 로그인 창을 띄우고, 한 번 넣은 비밀번호를 같은 사이트로 가는 요청에 알아서 붙인다([RFC 7617 2.2절](https://www.rfc-editor.org/rfc/rfc7617#section-2.2)). [Spring Security 문서](https://docs.spring.io/spring-security/reference/6.5/features/exploits/csrf.html#csrf-when-stateless)도 Basic을 쓰는 앱이 CSRF에 취약하다고 적는다. [문서의 기준](https://docs.spring.io/spring-security/reference/6.5/features/exploits/csrf.html#csrf-when)은 "일반 사용자의 브라우저가 처리할 수 있는 요청이면 CSRF 보호"다.
 
 "POST가 막혀서 `csrf(c -> c.disable())`"은 흔한 해결책이지만, 브라우저로 쓰는 화면이 있으면 보호를 끄는 것이다. 끄기 전에 "브라우저가 알아서 붙이는 인증 정보(쿠키 · Basic)가 하나라도 있나?"를 묻는다.
 
@@ -448,7 +448,7 @@ Basic은 헤더라서 안전해 보이지만, 브라우저는 401과 함께 온 
 ./gradlew -q secLab -Pscenario=filter
 ```
 
-요청 로그를 남기는 필터를 만들어 보안 체인에 넣는 일은 흔하다. 먼저 알아 둘 사실 하나. **`Filter` 타입을 `@Bean`으로 만들면 Spring Boot가 그 빈을 서블릿 컨테이너에도 자동으로 등록한다.** 1절 그림의 "(내가 @Bean으로 만든 필터)" 자리, 즉 보안 체인 **뒤**다.
+요청 로그를 남기는 필터를 만들어 보안 체인에 넣는 일은 흔하다. 먼저 알아 둘 사실 하나. **`Filter` 타입을 `@Bean`으로 만들면 Spring Boot가 그 빈을 서블릿 컨테이너에도 자동으로 등록한다**([Spring Boot 3.5 레퍼런스](https://docs.spring.io/spring-boot/3.5/reference/web/servlet.html#web.servlet.embedded-container.servlets-filters-listeners.beans), 두 번 도는 문제는 [Spring Security 레퍼런스 "Declaring Your Filter as a Bean"](https://docs.spring.io/spring-security/reference/6.5/servlet/architecture.html#_declaring_your_filter_as_a_bean)). 1절 그림의 "(내가 @Bean으로 만든 필터)" 자리, 즉 보안 체인 **뒤**다.
 
 필터 클래스 셋도 짧게 짚는다.
 
@@ -510,9 +510,9 @@ GET /hello (로그인 없이) → 401
 ```
 
 - 체인에서 거절당해 서블릿 쪽 `plain` · `outside`에는 **닿지 않았다.** 보안 체인 뒤에 둔 필터는 거절된 요청을 못 본다.
-- 뒤의 `plain` · `chainOnly`는 4-1의 **오류 디스패치**(`/error`) 바퀴다. 보안 체인은 오류 디스패치에도 돈다. `once`는 그 바퀴를 건너뛰었다. 서블릿 쪽 `plain` · `outside`가 그 바퀴에 없는 것은 Boot가 평범한 필터를 보통 요청(REQUEST)에만 등록하기 때문이다.
+- 뒤의 `plain` · `chainOnly`는 4-1의 **오류 디스패치**(`/error`) 바퀴다. 보안 체인은 오류 디스패치에도 돈다(Boot 속성 [`spring.security.filter.dispatcher-types`](https://docs.spring.io/spring-boot/3.5/appendix/application-properties/index.html#application-properties.security.spring.security.filter.dispatcher-types)의 기본값에 `error`가 있다). `once`는 그 바퀴를 건너뛰었다. 서블릿 쪽 `plain` · `outside`가 그 바퀴에 없는 것은 Boot가 평범한 필터를 보통 요청(REQUEST)에만 등록하기 때문이다([Boot 레퍼런스: 기본 `FilterRegistrationBean`에는 ERROR가 없다](https://docs.spring.io/spring-boot/3.5/reference/web/servlet.html#web.servlet.spring-mvc.error-handling.error-pages-without-spring-mvc)).
 
-"거절된 요청도 로그에 남기고 싶다"면 보안 체인 **앞**에 둔다. `FilterRegistrationBean`의 순서를 보안 필터(-100)보다 앞으로 당기면 된다(`setOrder(Ordered.HIGHEST_PRECEDENCE)`, 실험의 `sec.outside=first`).
+"거절된 요청도 로그에 남기고 싶다"면 보안 체인 **앞**에 둔다. `FilterRegistrationBean`의 순서를 보안 필터(-100, Boot 속성 [`spring.security.filter.order`](https://docs.spring.io/spring-boot/3.5/appendix/application-properties/index.html#application-properties.security.spring.security.filter.order)의 기본값)보다 앞으로 당기면 된다(`setOrder(Ordered.HIGHEST_PRECEDENCE)`, 실험의 `sec.outside=first`).
 
 ```text
 outside 를 보안 체인 앞에(sec.outside=first) · GET /hello (로그인 없이) → 401
@@ -525,7 +525,7 @@ outside 를 보안 체인 앞에(sec.outside=first) · GET /hello (로그인 없
 ./gradlew -q secLab -Pscenario=thread
 ```
 
-컨트롤러 어디서든 `SecurityContextHolder.getContext().getAuthentication()`으로 지금 사용자를 꺼낼 수 있다. 인자로 넘기지 않았는데 어떻게 알까? [기초 07의 7절](../basics/07-web.md#7-requestcontextholder--인자-없이-요청을-꺼내는-법) `RequestContextHolder`와 같다. **ThreadLocal**(스레드마다 따로 있는 칸)에 넣어 두었다. 3번째 `SecurityContextHolderFilter`가 칸을 준비하고, 요청이 끝나면 비운다.
+컨트롤러 어디서든 `SecurityContextHolder.getContext().getAuthentication()`으로 지금 사용자를 꺼낼 수 있다. 인자로 넘기지 않았는데 어떻게 알까? [기초 07의 7절](../basics/07-web.md#7-requestcontextholder--인자-없이-요청을-꺼내는-법) `RequestContextHolder`와 같다. **ThreadLocal**(스레드마다 따로 있는 칸)에 넣어 두었다([레퍼런스 "SecurityContextHolder"](https://docs.spring.io/spring-security/reference/6.5/servlet/authentication/architecture.html#servlet-authentication-securitycontextholder)). 3번째 `SecurityContextHolderFilter`가 칸을 준비하고, 요청이 끝나면 비운다([6.5.11 소스 84줄의 `finally`](https://github.com/spring-projects/spring-security/blob/6.5.11/web/src/main/java/org/springframework/security/web/context/SecurityContextHolderFilter.java#L84-L87)).
 
 그러면 요청 스레드가 아닌 스레드에서 꺼내면?
 
@@ -541,13 +541,13 @@ outside 를 보안 체인 앞에(sec.outside=first) · GET /hello (로그인 없
 요청 exec-4=user  · 다른 스레드 work-wrapped=user     ③ 감싼 풀
 ```
 
-①②는 칸이 **비어 있다.** ThreadLocal은 스레드마다 따로라서, 요청 스레드의 칸이 다른 스레드로 넘어가지 않는다. ③은 일을 맡길 때 지금 칸의 내용을 함께 싸서 넘기고, 일이 끝나면 그 스레드의 칸을 원래대로 되돌린다.
+①②는 칸이 **비어 있다.** ThreadLocal은 스레드마다 따로라서, 요청 스레드의 칸이 다른 스레드로 넘어가지 않는다. ③은 일을 맡길 때 지금 칸의 내용을 함께 싸서 넘기고([레퍼런스 "Concurrency Support"](https://docs.spring.io/spring-security/reference/6.5/servlet/integrations/concurrency.html#_delegatingsecuritycontextexecutor)), 일이 끝나면 그 스레드의 칸을 원래대로 되돌린다([6.5.11 소스 `DelegatingSecurityContextRunnable.run()`](https://github.com/spring-projects/spring-security/blob/6.5.11/core/src/main/java/org/springframework/security/concurrent/DelegatingSecurityContextRunnable.java#L90-L106)).
 
 </details>
 
 ### 6-1. 물려받기 모드 — 남의 이름이 보인다
 
-"다른 스레드에서도 보이게" 하려고 검색하면 `MODE_INHERITABLETHREADLOCAL` 설정이 나온다. 자식 스레드가 **만들어질 때** 부모 스레드의 칸을 복사해 받는 모드다.
+"다른 스레드에서도 보이게" 하려고 검색하면 `MODE_INHERITABLETHREADLOCAL` 설정이 나온다. 자식 스레드가 **만들어질 때** 부모 스레드의 칸을 복사해 받는 모드다([레퍼런스](https://docs.spring.io/spring-security/reference/6.5/servlet/authentication/architecture.html#servlet-authentication-securitycontextholder), 바탕은 [JDK 21 `InheritableThreadLocal`](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/InheritableThreadLocal.html)).
 
 ```bash
 ./gradlew -q secLab -Pscenario=inherit
@@ -565,7 +565,7 @@ GET /me/async?mode=pool (user) → 200
 
 첫 요청은 된 것처럼 보인다. 그런데 **두 번째 요청(user)의 일에서 admin이 보인다.** 스레드 풀은 스레드를 처음 한 번 만들고 계속 쓴다. `work-1`은 admin 요청 중에 만들어지면서 admin을 물려받았고, 그 뒤로는 누구의 일을 하든 admin이다. 권한 판정에 이 값을 쓰면 **user가 admin으로 일한다.**
 
-직접 만든 풀만이 아니다. 가장 흔히 쓰는 `CompletableFuture.supplyAsync`의 공용 풀도 똑같다. 공용 풀은 JVM 전체가 함께 쓰므로, 이 모드를 켜면 앱 전체의 비동기 코드가 영향을 받는다.
+직접 만든 풀만이 아니다. 가장 흔히 쓰는 `CompletableFuture.supplyAsync`의 공용 풀도 똑같다([JDK 21 `CompletableFuture`](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/CompletableFuture.html): 실행기를 안 주면 `ForkJoinPool.commonPool()`). 공용 풀은 JVM 전체가 함께 쓰므로([JDK 21 `ForkJoinPool`](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/ForkJoinPool.html)의 static `commonPool()`), 이 모드를 켜면 앱 전체의 비동기 코드가 영향을 받는다.
 
 ```text
 GET /me/async?mode=common (admin) — 공용 풀(supplyAsync) → 200
@@ -587,7 +587,7 @@ GET /me/async?mode=common (user) → 200
 ./gradlew -q secLab -Pscenario=hash
 ```
 
-비밀번호는 `BCryptPasswordEncoder`로 해시해 저장한다. bcrypt는 **비용(cost)** 이라는 숫자만큼 일부러 느리게 계산한다. DB가 털려도 비밀번호를 하나하나 맞혀 보는 데 오래 걸리게 하려는 것이다. 비용이 1 오르면 두 배 느려진다.
+비밀번호는 `BCryptPasswordEncoder`로 해시해 저장한다. bcrypt는 **비용(cost)** 이라는 숫자만큼 일부러 느리게 계산한다. DB가 털려도 비밀번호를 하나하나 맞혀 보는 데 오래 걸리게 하려는 것이다([Spring Security 6.5 "Password Storage"](https://docs.spring.io/spring-security/reference/6.5/features/authentication/password-storage.html#authentication-password-storage-history)). 비용이 1 오르면 두 배 느려진다([Spring Security 6.5 javadoc `BCrypt`](https://docs.spring.io/spring-security/site/docs/6.5.x/api/org/springframework/security/crypto/bcrypt/BCrypt.html): 기본 10, 범위 4 ~ 31).
 
 이 맥에서 `matches`(비밀번호 한 번 대조)를 비용마다 예열 5번 뒤 20번 재 중앙값을 냈다. 다섯 번 돌린 범위다.
 
@@ -614,7 +614,7 @@ GET /me/async?mode=common (user) → 200
 비용  4: 50번 평균 1.9 ~ 2.7 ms (대조 50번)
 ```
 
-**50번**이다. HTTP Basic은 요청마다 `Authorization` 헤더의 비밀번호를 다시 대조한다. 인증 결과를 세션에 두지 않기 때문이다(Spring Security 6의 기본). 그래서 성공한 200 응답에는 `set-cookie`가 없다(runbook ①). 요청 하나의 시간 68ms 중 66ms가 bcrypt다.
+**50번**이다. HTTP Basic은 요청마다 `Authorization` 헤더의 비밀번호를 다시 대조한다. 인증 결과를 세션에 두지 않기 때문이다(Spring Security 6의 기본, [레퍼런스 "Stateless Authentication"](https://docs.spring.io/spring-security/reference/6.5/servlet/authentication/session-management.html#stateless-authentication)). 그래서 성공한 200 응답에는 `set-cookie`가 없다(runbook ①). 요청 하나의 시간 68ms 중 66ms가 bcrypt다.
 
 </details>
 
@@ -637,7 +637,7 @@ GET /me/async?mode=common (user) → 200
 
 이 맥은 물리 코어 4개다(하이퍼스레딩으로 논리 8개). 4개까지는 스레드만큼 늘고, 8개에서 한 번이 66ms → 85ms로 느려지며 초당 93 ~ 96번에서 멈췄다. HTTP까지 한 결과 90건 언저리는 **거의 그대로 bcrypt의 천장**이다. 컨트롤러는 `"hello " + 이름`을 돌려줄 뿐인데, 이 API의 처리량을 정한 것은 비밀번호 해시였다.
 
-틀린 비밀번호, **없는 사용자**도 대조를 한 번씩 한다. 없는 사용자라고 바로 돌려보내면 응답 시간으로 "이 사용자가 있다"가 새기 때문에, 일부러 가짜 대조를 한다.
+틀린 비밀번호, **없는 사용자**도 대조를 한 번씩 한다. 없는 사용자라고 바로 돌려보내면 응답 시간으로 "이 사용자가 있다"가 새기 때문에, 일부러 가짜 대조를 한다([6.5.11 소스 `DaoAuthenticationProvider`의 `mitigateAgainstTimingAttack`](https://github.com/spring-projects/spring-security/blob/6.5.11/core/src/main/java/org/springframework/security/authentication/dao/DaoAuthenticationProvider.java#L164-L169)).
 
 ```text
 비용 10: nobody:pw × 20 → 401, 대조 20번
