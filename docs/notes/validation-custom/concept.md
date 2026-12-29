@@ -672,7 +672,7 @@ HV를 직접 부른 (1)도 같았다. 인터페이스에만 `@Valid` → 위반 
 
 </details>
 
-- **구현에만 제약을 더하면 선언 오류다.** HV000151도 `ValidationException`의 자식이라 웹이면 500이다(2-1). 매개변수 제약은 **인터페이스에** 단다([명세 5.6.5절](https://jakarta.ee/specifications/bean-validation/3.0/jakarta-bean-validation-spec-3.0.html#constraintdeclarationvalidationprocess-methodlevelconstraints-inheritance)). 구현에 같은 것을 다시 적는 것은 괜찮았다. 명세는 이것도 금지하지만 구현체가 더 느슨하게 받는 것은 허용한다(그 동작에 기대는 코드는 이식성이 없다). HV 8.0.3은 제약 구성이 같으면 HV000151을 내지 않는다([HV 8.0.3 `OverridingMethodMustNotAlterParameterConstraints`](https://github.com/hibernate/hibernate-validator/blob/8.0.3.Final/engine/src/main/java/org/hibernate/validator/internal/metadata/aggregated/rule/OverridingMethodMustNotAlterParameterConstraints.java#L19-L22)).
+- **구현에만 제약을 더하면 선언 오류다.** HV000151도 `ValidationException`의 자식이라 웹이면 500이다(2-1). 매개변수 제약은 **인터페이스에** 단다([명세 5.6.5절](https://jakarta.ee/specifications/bean-validation/3.0/jakarta-bean-validation-spec-3.0.html#constraintdeclarationvalidationprocess-methodlevelconstraints-inheritance)). 구현에 같은 것을 다시 적는 것은 괜찮았다. 명세는 이것도 금지하고 기본 동작으로 `ConstraintDeclarationException`을 요구하지만, 구현체가 더 느슨한 방식을 따로 두는 것은 허용한다(그 동작에 기대는 코드는 이식성이 없다). HV 8.0.3은 제약 구성이 같으면 HV000151을 내지 않는다([HV 8.0.3 `OverridingMethodMustNotAlterParameterConstraints`](https://github.com/hibernate/hibernate-validator/blob/8.0.3.Final/engine/src/main/java/org/hibernate/validator/internal/metadata/aggregated/rule/OverridingMethodMustNotAlterParameterConstraints.java#L19-L22)).
 - **`this.join`은 검사가 없다.** 프록시를 안 거치는 자기 호출이다([내 어노테이션이 안 먹을 때 3절](../annotation-aop/concept.md#3-호출이-프록시를-거치나--this--new--private--final--static)).
 
 ### 10-2. 위반 경로 — `join.req.phone`
