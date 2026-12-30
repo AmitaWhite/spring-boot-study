@@ -29,7 +29,7 @@
 > 측정 환경: MacBook Pro 2018 (Intel i5-8259U, 4코어 8스레드, RAM 8GB) · macOS 15 · Docker(OrbStack) · MySQL 8.0.46(기본 설정: binlog 켬, `sync_binlog=1`, `innodb_flush_log_at_trx_commit=1`) · Spring Boot 3.5.15 · Connector/J 9.7.0 · JDK 21. 앱은 맥에서, MySQL은 컨테이너에서 돈다(데이터는 named volume).
 > 3 ~ 5절(커밋 횟수 · 큰 트랜잭션 · 동시 커밋)은 각 시나리오를 처음부터 끝까지 **세 번** 돌렸다(회차마다 Spring을 새로 띄우고 표를 비운다). 6절(커밋 뒤 메일)은 세 번 모두 같은 출력이었다. 원본은 runbook에 있다.
 > 이 노트의 숫자는 **컨테이너 안 MySQL의 fsync** 값이다. 운영 서버의 SSD · 클라우드 디스크에서는 절대값이 다르다. 비율과 모양을 본다. 그 차이는 [내구성 노트 11절 "컨테이너 · VM 위의 fsync"](../durability/concept.md#11-컨테이너--vm-위의-fsync--flush는-어디서-멈추나)에서 다뤘다.
-> 검토 기록은 [review.md](review.md)에 있다.
+> [4절 큰 트랜잭션](#4-큰-트랜잭션--커밋-한-번이-길어지면)의 "binlog 때문"은 검토 뒤 binlog를 끈 대조 실험으로 확인했고, [6-1절 주의할 점 둘](#6-1-주의할-점-둘--트랜잭션이-없을-때-리스너-안에서-db에-쓸-때)은 검토에서 나온 질문을 실험으로 바꾼 것이다. 검토 기록은 [review.md](review.md)에 있다.
 
 ## 보는 순서 (추천)
 
