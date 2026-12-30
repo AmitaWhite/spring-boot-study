@@ -300,7 +300,7 @@
 
 <!-- ═════════════ 6장 ═════════════ -->
 <h2 id="ch6" data-short="컨테이너 안의 fsync"><span class="step">6장</span>컨테이너 안의 fsync는 어디서 멈출까요?</h2>
-<p>3 · 4장의 DB는 전부 맥의 Docker(OrbStack) 컨테이너 안에서 돌았어요. 맥의 Docker는 사실 <b>리눅스 가상 머신(VM) 안</b>에서 돌아요. 그러니 컨테이너의 fsync는 층을 몇 개 더 지나요.</p>
+<p>3 · 4장의 DB는 전부 맥의 Docker(OrbStack) 컨테이너 안에서 돌았어요. 맥의 Docker는 실은 <b>리눅스 가상 머신(VM) 안</b>에서 돌아요. 그러니 컨테이너의 fsync는 층을 몇 개 더 지나요.</p>
 <p><b>컨테이너 안에서 fsync를 하면, 맥에서 <code>F_FULLFSYNC</code>를 한 것만큼 안전할까요?</b></p>
 <div class="choices" id="p6">
   <button data-v="same">같아요 — 결국 같은 SSD니까요</button>

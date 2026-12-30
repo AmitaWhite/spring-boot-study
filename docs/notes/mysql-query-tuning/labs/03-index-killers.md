@@ -134,7 +134,7 @@ ON t.code COLLATE 0900_ai_ci = c.code   ← t를 변환
 옵티마이저는 **변환된 쪽을 바깥(드라이빙)으로 돌려서 전부 읽고, 변환되지 않은 쪽의 인덱스로 찾아 들어가는** 계획을 짠다.
 `ref=func`는 "식의 결과값으로 찾는다"는 뜻이다.
 
-### 3-2. utf8mb3(옛 utf8) 레거시 테이블과 조인 → 조용히 느려진다
+### 3-2. utf8mb3(옛 utf8) 레거시 테이블과 조인 → 티 나지 않게 느려진다
 
 에러가 나지 않아서 더 위험한 경우다. 오래된 시스템에서 흔하다.
 
@@ -283,7 +283,7 @@ SELECT ... WHERE o.order_no = 'ORD202512210012345'
 
 - **Oracle**: 함수를 씌우면 못 타는 것은 같다. 함수 기반 인덱스(FBI)가 MySQL 함수 인덱스의 원조다.
   문자 컬럼 = 숫자 비교도 Oracle은 **컬럼을 `TO_NUMBER`로 바꿔서** 같은 문제가 난다. 게다가 숫자로 못 바꾸는 값이 있으면 `ORA-01722` 에러가 난다.
-- **PostgreSQL**: 타입이 다르면 대개 에러(`operator does not exist: text = integer`)를 낸다. 조용히 바꾸지 않는다. 표현식 인덱스로 MySQL 함수 인덱스와 같은 일을 한다.
+- **PostgreSQL**: 타입이 다르면 대개 에러(`operator does not exist: text = integer`)를 낸다. 말없이 바꾸지 않는다. 표현식 인덱스로 MySQL 함수 인덱스와 같은 일을 한다.
 - **Impala**: 인덱스가 없다. 같은 원리가 **파티션 컬럼**에 적용된다.
   `WHERE year = 2025`는 폴더를 건너뛰지만(프루닝), `WHERE CAST(year AS STRING) = '2025'`처럼 가공하면 프루닝이 안 될 수 있다. `EXPLAIN`의 `partitions=` 숫자로 확인한다.
 

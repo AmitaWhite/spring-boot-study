@@ -5,14 +5,14 @@
 
 - DB가 동시에 도는 트랜잭션을 어떻게 떼어 놓는지 (격리 수준, MVCC, 락),
 - 같은 설정인데 MySQL과 PostgreSQL이 왜 다르게 동작하는지,
-- Spring의 `@Transactional`이 실제로 무엇을 하고 어디서 조용히 실패하는지,
+- Spring의 `@Transactional`이 실제로 무엇을 하고 어디서 에러 없이 실패하는지,
 - 커넥션 풀이 트랜잭션 때문에 어떻게 바닥나는지,
 - 서버가 여러 대일 때 Redis 락은 무엇을 조심해야 하는지
 
 를 전부 **직접 돌려서** 확인한다. 절차는 [runbook.md](runbook.md), 그림은 [visual.html](visual.html).
 예제는 둘이 중심이다. DB 실험(2 ~ 7절)은 계좌 잔액, Spring 실험(8 ~ 15절)은 재고이고, 재고 100개에 주문 100건은 13절에서 돌린다. 그 사이에 다른 테이블(주문 · 당직 · 좌석 · 회원 · 작업 큐)이 필요한 곳은 그 자리에서 모양을 밝힌다.
 
-> **처음 공부한다면** 이 문서보다 [study.md](study.md)(1년 차 학습판, 연습 포함 약 3.5 ~ 4시간, 3 ~ 4일에 나눠서)부터. 맞혀 보고 → 돌려 보고 → 답을 펼치는 순서로 핵심 여섯 장면만 다룬다.
+> **처음 공부한다면** 이 문서보다 [study.md](study.md)(1년 차 학습판, 연습 포함 약 3.5 ~ 4시간, 3 ~ 4일에 나눠서)부터. 맞혀 보고 → 돌려 보고 → 답을 펼치는 순서로 주요 여섯 장면만 다룬다.
 
 > **먼저 읽으면 좋은 것** — 이 노트는 아래 기초를 안다고 치고 진행한다. 낯선 단어가 나오면 건너가 보자.
 >
@@ -72,7 +72,7 @@
 | 질문                                                         | MySQL 8 (InnoDB)                         | PostgreSQL 16                                   |
 | ------------------------------------------------------------ | ---------------------------------------- | ----------------------------------------------- |
 | RR에서 둘이 같은 잔액을 읽고 각자 빼서 쓰면? (갱신 분실)     | **최종 80 — A의 -10이 사라짐**           | B가 에러 `could not serialize` → 최종 90        |
-| READ UNCOMMITTED에서 커밋 안 된 값이 보이나? (더티 리드)     | 커밋 안 된 0이 **보임**                  | 안 보임 (PG에는 READ UNCOMMITTED가 사실상 없다) |
+| READ UNCOMMITTED에서 커밋 안 된 값이 보이나? (더티 리드)     | 커밋 안 된 0이 **보임**                  | 안 보임 (PG에는 READ UNCOMMITTED가 실은 없다)   |
 | RC에서 두 번 읽는 사이 남이 커밋하면? (반복 불가능한 읽기)   | 100 → 50 (두 번 읽은 값이 다름)          | 100 → 50                                        |
 | RR에서 SELECT로 2건을 센 뒤 남이 1건 넣으면 UPDATE는? (팬텀) | SELECT는 2건인데 **UPDATE는 3건**        | SELECT 2건, UPDATE 2건                          |
 | RR에서 당직 2명이 동시에 빠지면? (쓰기 왜곡)                 | 당직 0명 (규칙 깨짐)                     | 당직 0명 (규칙 깨짐)                            |
@@ -141,7 +141,7 @@ A · C · D는 DB가 거의 알아서 해 준다. **개발자가 신경 써야 �
 ### 2-3. autocommit — `BEGIN`이 없으면
 
 MySQL · PostgreSQL의 기본은 **autocommit**이다([MySQL 8.0 autocommit, Commit, and Rollback](https://dev.mysql.com/doc/refman/8.0/en/innodb-autocommit-commit-rollback.html) · [PostgreSQL 16 3.4절](https://www.postgresql.org/docs/16/tutorial-transactions.html)). `BEGIN` 없이 보낸 문장은 **한 문장이 곧 하나의 트랜잭션**이라 바로 커밋된다.
-Spring의 `@Transactional`이 하는 일의 핵심은 결국 이것이다.
+Spring의 `@Transactional`이 하는 일은 결국 이것이다.
 
 ```text
 메서드 시작 → connection.setAutoCommit(false)   (= BEGIN)
@@ -209,7 +209,7 @@ COMMIT
 ```
 
 [basics/06의 `count++`](../basics/06-concurrency.md#2-경쟁-조건--400만-번-더하면-몇이-나올까)와 똑같은 구조다: **읽고 → 애플리케이션에서 계산하고 → 쓴다.**
-JPA의 변경 감지(`stock.decrease()` 후 커밋. `stock`은 13절 재고 실험의 재고 엔티티, `decrease()`는 자바 객체의 수량을 1 줄이는 메서드다)가 정확히 이 모양이라, **실무에서 가장 흔한 동시성 버그**다.
+JPA의 변경 감지(`stock.decrease()` 후 커밋. `stock`은 13절 재고 실험의 재고 엔티티, `decrease()`는 자바 객체의 수량을 1 줄이는 메서드다)가 이 모양이라, **실무에서 가장 흔한 동시성 버그**다.
 
 ### 3-5. 쓰기 왜곡 (write skew) — 각자는 맞는데 합치면 틀린다
 
@@ -520,10 +520,10 @@ PostgreSQL은 `UPDATE 2`, 마지막 SELECT도 1 · 2번만 나온다. 스냅숏�
 B의 `FOR UPDATE`는 0.5초에 보냈지만 A가 커밋할 때까지 **1.49초 기다렸고**, 기다린 끝에 **최신 값 90**을 읽었다. 최종 70 — 정확하다. PostgreSQL도 같다(최종 70).
 이게 **비관적 락**이다. JPA에서는 `@Lock(LockModeType.PESSIMISTIC_WRITE)`가 이 SQL을 만든다([13절 재고 전략](#13-재고-100개-주문-100건--여섯-가지-전략)의 ④ 비관적 락).
 
-### 7-2. 락 대기 타임아웃 — 1205는 문장만 롤백한다 (함정)
+### 7-2. 락 대기 타임아웃 — 1205는 문장만 롤백한다 (주의할 점)
 
 락을 무한정 기다리지는 않는다. MySQL은 [`innodb_lock_wait_timeout`](https://dev.mysql.com/doc/refman/8.0/en/innodb-parameters.html#sysvar_innodb_lock_wait_timeout)(기본 50초. 이 실습의 `my.cnf`는 10초, 두 세션 실험은 세션마다 1~2초로 더 줄였다)이 지나면 `ERROR 1205`를 낸다.
-여기에 함정이 하나 있다. B가 1단계로 id=2에 +10, 2단계로 id=1에 -10(A가 잠가 둠 → 1205)을 하고 **그냥 COMMIT**하면 어떻게 될까.
+여기에 주의할 점이 하나 있다. B가 1단계로 id=2에 +10, 2단계로 id=1에 -10(A가 잠가 둠 → 1205)을 하고 **그냥 COMMIT**하면 어떻게 될까.
 
 **실험 준비** (`sql/m03_lock_timeout.sh`)
 
@@ -642,7 +642,7 @@ READ COMMITTED로 바꾸면:
 
 ### 7-5. 인덱스가 없으면 훑은 행을 전부 잠근다
 
-InnoDB의 행 락은 사실 **인덱스 항목에 거는 락**이다([Record Locks](https://dev.mysql.com/doc/refman/8.0/en/innodb-locking.html#innodb-record-locks)). 조건에 쓸 인덱스가 없으면 테이블 전체를 훑으며 **훑은 모든 행**을 잠근다([MySQL 8.0 Locks Set by Different SQL Statements](https://dev.mysql.com/doc/refman/8.0/en/innodb-locks-set.html)).
+InnoDB의 행 락은 실은 **인덱스 항목에 거는 락**이다([Record Locks](https://dev.mysql.com/doc/refman/8.0/en/innodb-locking.html#innodb-record-locks)). 조건에 쓸 인덱스가 없으면 테이블 전체를 훑으며 **훑은 모든 행**을 잠근다([MySQL 8.0 Locks Set by Different SQL Statements](https://dev.mysql.com/doc/refman/8.0/en/innodb-locks-set.html)).
 
 A가 `UPDATE members SET point = point + 100 WHERE status = 'VIP'`(VIP는 2번 한 명, `status`에 인덱스 없음)를 하고 커밋 전에, B가 **상관없는 3번 회원**을 고친다.
 
@@ -764,10 +764,10 @@ public void inner(String message) {
 ```
 
 바깥에서 프록시를 거친 호출은 트랜잭션 안에서 예외 → 롤백 → 로그 없음. `this.inner()` 자기 호출은 **트랜잭션이 아예 없었다**(`활성=false`). 저장은 autocommit으로 즉시 커밋됐고, 예외가 나도 되돌릴 게 없다.
-같은 함정이 둘 더 있다.
+같은 문제가 둘 더 있다.
 
 - **`private` 메서드**: 바깥에서 부를 수 없으니 늘 자기 호출이고, 트랜잭션이 없다.
-- **`final` 메서드**: "트랜잭션만 빠진다"로 끝나지 않는다. 프록시(CGLIB가 만든 자식 클래스)가 `final` 메서드를 덮어쓸 수 없어서, 호출이 **프록시 객체 자신**의 메서드로 간다. 프록시 객체는 생성자를 거치지 않고 만들어져 필드가 비어 있다([Spring 6.2 AOP 프록시 설명](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/core/aop/proxying.adoc)). 그래서 메서드가 주입받은 필드를 쓰면 **NPE(NullPointerException)**, 안 쓰면 트랜잭션 없이 조용히 끝난다.
+- **`final` 메서드**: "트랜잭션만 빠진다"로 끝나지 않는다. 프록시(CGLIB가 만든 자식 클래스)가 `final` 메서드를 덮어쓸 수 없어서, 호출이 **프록시 객체 자신**의 메서드로 간다. 프록시 객체는 생성자를 거치지 않고 만들어져 필드가 비어 있다([Spring 6.2 AOP 프록시 설명](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/core/aop/proxying.adoc)). 그래서 메서드가 주입받은 필드를 쓰면 **NPE(NullPointerException)**, 안 쓰면 트랜잭션 없이 티 나지 않게 끝난다.
 
 ```text
 (Spring 6.2.19 · 가짜 트랜잭션 매니저로 따로 확인, 2026-12-25)
@@ -949,7 +949,7 @@ NESTED는 JDBC 저장점(savepoint)으로 구현되는데, Hibernate와 쓰는 `
 
 주의할 점:
 
-- AFTER_COMMIT 리스너 안에서 DB에 쓰려면 **새 트랜잭션**(`REQUIRES_NEW`)이 필요하다. 원래 트랜잭션은 이미 커밋돼서 끝났다([`TransactionSynchronization.afterCommit` 문서](https://github.com/spring-projects/spring-framework/blob/v6.2.19/spring-tx/src/main/java/org/springframework/transaction/support/TransactionSynchronization.java#L150-L166)). 없으면 어떻게 되는지(오류 없이 사라질 수 있다)는 [커밋 노트 6-1절](../commit/concept.md#6-1-함정-둘--트랜잭션이-없을-때-리스너-안에서-db에-쓸-때)이 MySQL로 쟀다.
+- AFTER_COMMIT 리스너 안에서 DB에 쓰려면 **새 트랜잭션**(`REQUIRES_NEW`)이 필요하다. 원래 트랜잭션은 이미 커밋돼서 끝났다([`TransactionSynchronization.afterCommit` 문서](https://github.com/spring-projects/spring-framework/blob/v6.2.19/spring-tx/src/main/java/org/springframework/transaction/support/TransactionSynchronization.java#L150-L166)). 없으면 어떻게 되는지(오류 없이 사라질 수 있다)는 [커밋 노트 6-1절](../commit/concept.md#6-1-주의할-점-둘--트랜잭션이-없을-때-리스너-안에서-db에-쓸-때)이 MySQL로 쟀다.
 - 리스너가 실패해도 원래 트랜잭션은 이미 커밋됐다. "주문은 됐는데 메일은 안 나갔다"를 어떻게 다룰지(재시도, 나중에 보내기)는 따로 설계해야 한다. 정말 둘 다 보장해야 하면 **트랜잭셔널 아웃박스** 패턴(같은 트랜잭션에서 "보낼 메시지" 테이블에 기록 → 별도 작업이 읽어 발송)을 쓴다. AFTER_COMMIT 발송은 커밋 직후에 죽으면 메시지를 잃는다(`kill -9` 60번에 12번). 실험과 구조는 [두 번 쓰기 노트 4절](../dual-write/concept.md#4-트랜잭셔널-아웃박스--사라지지-않게)에 있다.
 
 ---
@@ -988,7 +988,7 @@ NESTED는 JDBC 저장점(savepoint)으로 구현되는데, Hibernate와 쓰는 `
   ⑥ 원자적 UPDATE               50     0     0     16
 ```
 
-(돌릴 때마다 ①②의 숫자는 달라진다. "안 맞음"이 나온다는 모양이 핵심이다. 시간은 H2 인메모리라 아주 작다.)
+(돌릴 때마다 ①②의 숫자는 달라진다. "안 맞음"이 나온다는 모양을 본다. 시간은 H2 인메모리라 아주 작다.)
 
 같은 실험을 Docker의 MySQL 8.0에서 돌리면(`-Pdb=mysql`, runbook ⑧ 같은 Spring 실험을 MySQL로) 이렇게 나왔다.
 
@@ -1000,7 +1000,7 @@ NESTED는 JDBC 저장점(savepoint)으로 구현되는데, Hibernate와 쓰는 `
 | ⑤ 재시도 횟수   | 149번      | 244번                |
 | ⑥ 원자적 UPDATE | 16ms       | 90ms                 |
 
-틀리는 전략은 DB를 바꿔도 틀리고, 맞는 전략은 DB를 바꿔도 맞다. 바뀐 건 시간뿐이다. MySQL은 네트워크를 거치고 디스크에 로그를 쓰는 진짜 DB라 H2보다 약 3~6배(2.7~6.4배) 느렸다.
+틀리는 전략은 DB를 바꿔도 틀리고, 맞는 전략은 DB를 바꿔도 맞다. 바뀐 건 시간뿐이다. MySQL은 네트워크를 거치고 디스크에 로그를 쓰는 실제 DB라 H2보다 약 3~6배(2.7~6.4배) 느렸다.
 
 ### 13-2. ① 잠금 없음 — 100건 팔고 87개 남음
 
@@ -1018,7 +1018,7 @@ public boolean naive(long id) {
 여러 스레드가 동시에 100을 읽고 각자 99를 쓴다. 3-4의 **갱신 분실**이 대량으로 일어났다. 100건이 "판매 성공"을 받았는데 재고는 13개만 줄었다. 재고 50개일 때는 **100건이 다 팔렸다**(초과 판매).
 JPA 변경 감지가 만드는 `UPDATE ... SET quantity = 99`는 **계산 결과(절댓값)** 를 쓰기 때문에, 기다렸다가 쓰든 말든 남의 갱신을 덮어쓴다.
 
-### 13-3. ② `synchronized`를 `@Transactional` 메서드에 — 함정
+### 13-3. ② `synchronized`를 `@Transactional` 메서드에 — 문제
 
 ```java
 // notes/tx/lab/StockService.java · synchronizedInsideTx() · 일부
@@ -1207,7 +1207,7 @@ spring.jpa.properties.hibernate.connection.provider_disables_autocommit=true
 같은 실험을 MySQL로 돌리자(runbook ⑧ 같은 Spring 실험을 MySQL로) H2에서는 멀쩡했던 **동시 요청 5개에서 1건이 실패**했다. 세 번 돌려 세 번 다 그랬다.
 5개 × 2 = 10개라 풀 10개에 딱 맞는데, 왜 모자랐을까?
 
-범인은 `AuditLog`의 `@GeneratedValue`(전략 생략 = AUTO)였다.
+원인은 `AuditLog`의 `@GeneratedValue`(전략 생략 = AUTO)였다.
 
 - Hibernate 6의 AUTO는 **시퀀스**를 쓴다([Hibernate 6.6 사용자 가이드 "Interpreting AUTO"](https://github.com/hibernate/hibernate-orm/blob/6.6.53/documentation/src/main/asciidoc/userguide/chapters/domain/identifiers.adoc)). H2 · PostgreSQL에는 진짜 시퀀스가 있다.
 - MySQL에는 시퀀스가 없다. 그래서 Hibernate는 `tx_audit_log_seq`라는 **테이블로 시퀀스를 흉내 낸다**. 번호를 받을 때마다 `SELECT ... FOR UPDATE`와 `UPDATE`를 한다([Hibernate 6.6 `TableStructure`](https://github.com/hibernate/hibernate-orm/blob/6.6.53/hibernate-core/src/main/java/org/hibernate/id/enhanced/TableStructure.java#L306-L312)).

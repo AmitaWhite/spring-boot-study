@@ -11,7 +11,7 @@
 - `type` 사다리: const → eq_ref → ref → range → index → ALL
 - `FORMAT=TREE`는 예상이고 `EXPLAIN ANALYZE`는 실제로 돌려 본 값이다
 - 일하는 양을 숫자로 세는 법: `Handler_read_*` 카운터
-- **`EXPLAIN ANALYZE`는 쿼리를 진짜로 실행한다** — 운영 DB에서 왜 위험한가
+- **`EXPLAIN ANALYZE`는 쿼리를 실제로 실행한다** — 운영 DB에서 왜 위험한가
 
 ## 먼저 예측해 보기
 
@@ -78,7 +78,7 @@ p      eq_ref  PRIMARY              tuning.o.product_id     1
  =값      PK 하나   여러 건   스캔     전체 훑기  전체 훑기
 ```
 
-- **`index`도 사실상 전부 읽는다.** 테이블 대신 그보다 작은 인덱스를 처음부터 끝까지 읽을 뿐이다.
+- **`index`도 실제로는 전부 읽는다.** 테이블 대신 그보다 작은 인덱스를 처음부터 끝까지 읽을 뿐이다.
   `COUNT(*)`가 PK 대신 `idx_orders_customer`를 고른 이유도 크기다.
   가장 작은 인덱스는 16.5MB이고 PK(테이블 본체)는 36.6MB다(02 실습).
 - `ALL`이라고 해서 언제나 나쁜 것도 아니다. 1년치처럼 많이 읽어야 할 때는 풀 스캔이 더 빠르다(02 실습).
@@ -174,7 +174,7 @@ o      ref   idx_orders_customer     24   5.26     Using where
               └ 첫 행이 나오기까지 걸린 시간(ms)
 ```
 
-- **`loops`가 핵심이다.** 안쪽 `Index lookup`은 `loops=202`, 곧 제주 고객 수만큼 실행됐다.
+- **`loops`를 먼저 본다.** 안쪽 `Index lookup`은 `loops=202`, 곧 제주 고객 수만큼 실행됐다.
   이 노드가 일한 총량은 **rows × loops = 25.1 × 202 ≈ 5,070건**이다.
 - `rows=0.683`처럼 소수가 나오는 건 "평균"이라서다. 202번 돌았고 그중 일부만 한 건씩 나왔다.
 - 추정 2,011명 vs 실제 202명. 여기서도 `region`에 근거 통계가 없어 10%로 잡았다.
@@ -216,7 +216,7 @@ Handler_read_rnd_next           500001                 0
 
 ---
 
-## 5. EXPLAIN ANALYZE는 진짜로 실행한다
+## 5. EXPLAIN ANALYZE는 실제로 실행한다
 
 ### 5-1. SLEEP — 시간이 그대로 걸린다
 
@@ -290,7 +290,7 @@ trx_rows_modified                  0         0
 | Q1  | const(PK) → ref(customer) → range(하루) → index(COUNT) → ALL(status)             |
 | Q2  | 아니다. 추정 약 49,800건(10%) vs 실제 4,969건. 근거 통계가 없으면 10%로 가정한다 |
 | Q3  | 가장 작은 보조 인덱스(`idx_orders_customer`, `type=index`, `Using index`)        |
-| Q4  | 3.01초. 진짜로 실행한다                                                          |
+| Q4  | 3.01초. 실제로 실행한다                                                          |
 | Q5  | 남는다. `touch_log` 0 → 5                                                        |
 | Q6  | 데이터는 바뀌지 않는다(`rows_modified 0`). 락은 64행에 잡힌다                    |
 
@@ -299,10 +299,10 @@ trx_rows_modified                  0         0
 | 엔진       | 실행 계획 보기                                 | 실제 실행 통계                                    |
 | ---------- | ---------------------------------------------- | ------------------------------------------------- |
 | Oracle     | `EXPLAIN PLAN FOR` + `DBMS_XPLAN.DISPLAY`      | `DBMS_XPLAN.DISPLAY_CURSOR(..., 'ALLSTATS LAST')` |
-| PostgreSQL | `EXPLAIN`                                      | `EXPLAIN (ANALYZE, BUFFERS)` — 역시 진짜 실행     |
+| PostgreSQL | `EXPLAIN`                                      | `EXPLAIN (ANALYZE, BUFFERS)` — 역시 실제 실행     |
 | Impala     | `EXPLAIN` (fragment · exchange 단위 분산 계획) | 실행 후 `PROFILE`, `SUMMARY`                      |
 
-- PostgreSQL의 `EXPLAIN ANALYZE`도 진짜로 실행한다. 그래서 DML은 `BEGIN; EXPLAIN ANALYZE ...; ROLLBACK;`으로 감싸는 것이 관례다.
+- PostgreSQL의 `EXPLAIN ANALYZE`도 실제로 실행한다. 그래서 DML은 `BEGIN; EXPLAIN ANALYZE ...; ROLLBACK;`으로 감싸는 것이 관례다.
 - Oracle의 `EXPLAIN PLAN`은 "예상"이다. 실제로 쓰인 계획은 커서 캐시(`DISPLAY_CURSOR`)에서 본다. MySQL에서 이와 비슷한 것이 `EXPLAIN ANALYZE`다.
 - Impala는 단일 서버 DB와 달리 계획이 **여러 노드에 나뉜 조각(fragment)** 으로 나온다.
   그래서 "어느 노드에서 데이터가 얼마나 오갔나(exchange)"가 중요하다. 자세한 비교는 [concept.md §9](../concept.md#9-엔진-지도--oltp-dbms와-하둡-계열은-무엇이-다른가)에 있다.

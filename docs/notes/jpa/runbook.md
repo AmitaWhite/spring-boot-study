@@ -15,7 +15,7 @@
 - [SQL을 어떻게 세나](#sql을-어떻게-세나)
 - [① 영속성 컨텍스트](#-영속성-컨텍스트)
 - [② N+1과 해결책](#-n1과-해결책)
-- [③ fetch join의 함정 — 페이징, 컬렉션 두 개](#-fetch-join의-함정--페이징-컬렉션-두-개)
+- [③ fetch join의 문제 — 페이징, 컬렉션 두 개](#-fetch-join의-문제--페이징-컬렉션-두-개)
 - [④ 1만 건 INSERT](#-1만-건-insert)
 - [⑤ 벌크 UPDATE, LazyInitializationException](#-벌크-update-lazyinitializationexception)
 - [⑥ 같은 실험을 MySQL로](#-같은-실험을-mysql로)
@@ -182,7 +182,7 @@ DB: H2 2.3.232
 
 ---
 
-## ③ fetch join의 함정 — 페이징, 컬렉션 두 개
+## ③ fetch join의 문제 — 페이징, 컬렉션 두 개
 
 ### ③-1. 컬렉션 fetch join + 페이징
 
@@ -356,7 +356,7 @@ DB: H2 2.3.232
 
 ## ⑥ 같은 실험을 MySQL로
 
-H2는 SQL 한 번이 메서드 호출처럼 싸서 N+1과 배치의 차이가 작게 보인다. 진짜 DB 서버에서 다시 돌린다.
+H2는 SQL 한 번이 메서드 호출처럼 싸서 N+1과 배치의 차이가 작게 보인다. 실제 DB 서버에서 다시 돌린다.
 
 ### ⑥-1. MySQL 띄우기
 

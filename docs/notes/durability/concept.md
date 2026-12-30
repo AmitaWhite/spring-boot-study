@@ -183,7 +183,7 @@ flush는 "캐시에 있는 사용자 데이터 + **그걸 찾는 데 필요한 �
 
 ### 4-3. PLP — 엔터프라이즈 SSD의 fsync가 빠른 이유
 
-서버용 SSD에는 **PLP(Power-Loss Protection)** 가 있다. 커패시터에 전기를 모아 두었다가 정전되면 그 전기로 DRAM 내용을 NAND에 내린다. 캐시가 사실상 비휘발이니 펌웨어가 Flush를 즉시 완료 처리하거나, 아예 "휘발성 캐시 없음"으로 광고한다. 그래서 PLP SSD의 `fsync`는 수십 µs, 소비자 SSD는 수 ms다. **DB 서버에 소비자 SSD를 쓰면 커밋 지연이 10~100배 나빠지는** 이유가 이것이다.
+서버용 SSD에는 **PLP(Power-Loss Protection)** 가 있다. 커패시터에 전기를 모아 두었다가 정전되면 그 전기로 DRAM 내용을 NAND에 내린다. 캐시가 실제로는 비휘발이니 펌웨어가 Flush를 즉시 완료 처리하거나, 아예 "휘발성 캐시 없음"으로 광고한다. 그래서 PLP SSD의 `fsync`는 수십 µs, 소비자 SSD는 수 ms다. **DB 서버에 소비자 SSD를 쓰면 커밋 지연이 10~100배 나빠지는** 이유가 이것이다.
 
 ### 4-4. 찢어진 쓰기 (torn write)
 
@@ -437,7 +437,7 @@ PostgreSQL 16을 컨테이너 볼륨 위에 띄우고 `pgbench -N`을 돌렸다.
 
 **실험 준비** — 돌리는 명령은 `./docs/notes/durability/bench/e5_pgbench.sh matrix 20 3`이고, 아래 `commit_delay` 표는 `delay 20 3 0 600 2000`이다. 처음 한 번 `pgbench -i -s 10`이 pgbench 기본 표를 만든다(`pgbench_accounts` 100만 행 등, 약 150MB). `-N`의 한 트랜잭션은 `pgbench_accounts` 한 행을 고치고 읽은 뒤 `pgbench_history`에 한 행을 넣는다. 런마다 설정을 `ALTER SYSTEM` + `pg_reload_conf()`로 바꾸고(재시작 없음), `CHECKPOINT` 뒤 `pg_stat_wal`을 리셋하고 시작한다. 순서는 `synchronous_commit` on → off, 각각 클라이언트 1 → 4 → 16이고, 이것을 3회 반복한다. [9-1절 그룹 커밋](#9-1-왜-스레드를-늘리면-1l을-넘나)대로라면 클라이언트가 늘수록 k가 1보다 커져야 한다.
 
-핵심 지표는 **k = 커밋 수 ÷ WAL fsync 수**, 즉 fsync 한 번에 묻어간 커밋 수다. 둘 다 PostgreSQL 통계(`pg_stat_database.xact_commit`, `pg_stat_wal.wal_sync`)에서 읽는다.
+중심 지표는 **k = 커밋 수 ÷ WAL fsync 수**, 즉 fsync 한 번에 묻어간 커밋 수다. 둘 다 PostgreSQL 통계(`pg_stat_database.xact_commit`, `pg_stat_wal.wal_sync`)에서 읽는다.
 
 | `synchronous_commit` | 클라이언트 | TPS                    | 평균 지연 | **k**    |
 | -------------------- | ---------- | ---------------------- | --------- | -------- |
@@ -572,13 +572,13 @@ Redis AOF(append-only file)의 `appendfsync`도 같은 축 위에 있다. `alway
 - **"잃는다"와 "깨진다"는 다르다.** `synchronous_commit=off`나 tc=2는 최근 커밋 몇 개를 잃지만 DB는 일관된 상태로 복구된다. `fsync=off`, `full_page_writes=off`, doublewrite 끔은 **DB 자체가 깨질 수 있다.** 앞의 것은 업무 판단으로 고를 수 있지만 뒤의 것은 거의 언제나 잘못이다. PostgreSQL 문서도 `synchronous_commit=off`를 `fsync=off`의 안전한 대안으로 소개한다.
 - **W\* 열은 설정으로 막을 수 없다.** 아래 층이 flush를 무시하거나 약하게 바꾸면, 소프트웨어가 할 수 있는 건 없다. 5-3절 맥 실측의 맥(기본 `fsync`만 쓰는 MySQL과 PostgreSQL 기본값)과 [11절](#11-컨테이너--vm-위의-fsync--flush는-어디서-멈추나)의 컨테이너(게스트의 FLUSH가 맥 SSD 캐시까지 안 닿을 수 있다)가 이 열에 들어갈 수 있는 환경이다.
 
-> 노트북은 배터리가 있어 W가 드물고, 클라우드 VM은 호스트가 VM을 죽이는 O가 W보다 흔하다. 클라우드의 블록 스토리지는 보통 여러 대에 복제한 뒤 쓰기 완료를 알리므로, VM 입장의 "W"는 사실상 스토리지 서비스의 내구성 약속으로 바뀐다. **어떤 장애를 막고 싶은지 먼저 정하고**, 그다음에 설정을 고르자.
+> 노트북은 배터리가 있어 W가 드물고, 클라우드 VM은 호스트가 VM을 죽이는 O가 W보다 흔하다. 클라우드의 블록 스토리지는 보통 여러 대에 복제한 뒤 쓰기 완료를 알리므로, VM 입장의 "W"는 실제로는 스토리지 서비스의 내구성 약속으로 바뀐다. **어떤 장애를 막고 싶은지 먼저 정하고**, 그다음에 설정을 고르자.
 
 ---
 
 ## 11. 컨테이너 · VM 위의 fsync — flush는 어디서 멈추나
 
-9절 그룹 커밋 실측의 DB들은 모두 OrbStack 컨테이너 안에서 돌았다. 맥의 Docker는 사실 **리눅스 VM 안**에서 돈다. 그러니 컨테이너의 `fsync`는 층을 몇 개 더 지난다. 경로는 데이터를 어디에 두느냐에 따라 셋으로 갈린다.
+9절 그룹 커밋 실측의 DB들은 모두 OrbStack 컨테이너 안에서 돌았다. 맥의 Docker는 실은 **리눅스 VM 안**에서 돈다. 그러니 컨테이너의 `fsync`는 층을 몇 개 더 지난다. 경로는 데이터를 어디에 두느냐에 따라 셋으로 갈린다.
 
 ```text
 컨테이너 프로세스 fsync()
@@ -717,7 +717,7 @@ dtrace: failed to initialize dtrace: DTrace requires additional privileges
 이 숫자들에서 나오는 결론은 일곱 가지다. 괄호는 맞춰 볼 질문 번호다.
 
 1. **"sync"라는 이름은 아무것도 보장하지 않는다.** 같은 JDK, 같은 맥에서 `FileDescriptor.sync()`는 32µs, `FileChannel.force()`는 20.9ms다. 약 650배(C로 잰 `fsync` 대 `F_FULLFSYNC`는 700배) 차이는 하는 일이 다르기 때문이다. 앞의 것은 드라이브 캐시를 비우지 않는다. (질문 2)
-2. **내구성의 진짜 가격은 디바이스 flush다.** 페이지 캐시에서 드라이브로 보내는 건 싸고(30µs), 드라이브 캐시를 매체까지 비우는 게 비싸다(20.9ms). 소비자 SSD에서 커밋이 느린 이유가 이것이다. (질문 3)
+2. **내구성의 실제 가격은 디바이스 flush다.** 페이지 캐시에서 드라이브로 보내는 건 싸고(30µs), 드라이브 캐시를 매체까지 비우는 게 비싸다(20.9ms). 소비자 SSD에서 커밋이 느린 이유가 이것이다. (질문 3)
 3. **크기가 바뀌는 쓰기는 비싸다.** 같은 4KiB라도 append는 덮어쓰기의 3.5배다. 메타데이터까지 내려야 해서다. DB가 로그 파일을 미리 할당해 두는 이유다. (질문 4)
 4. **`O_DIRECT`는 내구성이 아니다.** 컨테이너에서 `O_DIRECT` 쓰기는 디바이스 FLUSH를 **0번** 냈다. (질문 5)
 5. **안전한 파일 교체에는 `fsync`가 두 번 필요하다.** 파일 하나, 디렉터리 하나. 빼먹은 대가는 6절의 2009년 사건과 ALICE 논문이 보여 준다. (질문 6)

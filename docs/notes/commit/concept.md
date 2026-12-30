@@ -29,7 +29,7 @@
 > 측정 환경: MacBook Pro 2018 (Intel i5-8259U, 4코어 8스레드, RAM 8GB) · macOS 15 · Docker(OrbStack) · MySQL 8.0.46(기본 설정: binlog 켬, `sync_binlog=1`, `innodb_flush_log_at_trx_commit=1`) · Spring Boot 3.5.15 · Connector/J 9.7.0 · JDK 21. 앱은 맥에서, MySQL은 컨테이너에서 돈다(데이터는 named volume).
 > 3 ~ 5절(커밋 횟수 · 큰 트랜잭션 · 동시 커밋)은 각 시나리오를 처음부터 끝까지 **세 번** 돌렸다(회차마다 Spring을 새로 띄우고 표를 비운다). 6절(커밋 뒤 메일)은 세 번 모두 같은 출력이었다. 원본은 runbook에 있다.
 > 이 노트의 숫자는 **컨테이너 안 MySQL의 fsync** 값이다. 운영 서버의 SSD · 클라우드 디스크에서는 절대값이 다르다. 비율과 모양을 본다. 그 차이는 [내구성 노트 11절 "컨테이너 · VM 위의 fsync"](../durability/concept.md#11-컨테이너--vm-위의-fsync--flush는-어디서-멈추나)에서 다뤘다.
-> 초안을 검토자 둘(초보 독자 · 사실과 실험)이 따로 읽었다. [4절 큰 트랜잭션](#4-큰-트랜잭션--커밋-한-번이-길어지면)의 "binlog 때문"은 검토 뒤 binlog를 끈 대조 실험으로 확인했고, [6-1절 함정 둘](#6-1-함정-둘--트랜잭션이-없을-때-리스너-안에서-db에-쓸-때)은 검토에서 나온 질문을 실험으로 바꾼 것이다. 받은 지적과 받지 않은 지적은 [review.md](review.md)에 있다.
+> 검토 기록은 [review.md](review.md)에 있다.
 
 ## 보는 순서 (추천)
 
@@ -279,7 +279,7 @@ binlog를 끄자 100만 행 `COMMIT`이 **한 행짜리 커밋과 같은 크기*
 
 주문을 저장하고 메일을 보내는 서비스다. 메일 다음에 포인트 적립이 있고, 그게 실패할 수 있다.
 
-예제가 바뀐다. 3 ~ 5절은 시간을 재려고 같은 행을 잔뜩 넣었지만, 여기서는 커밋 순간과 메일의 앞뒤를 보려고 주문 한 건만 저장한다. 표는 같은 `orders`이고, 주문은 `item`이 `A-100`인 한 행이다. 메일은 진짜로 보내지 않는다. 아래 코드의 `mail`(`FakeMail`)은 "✉ 메일 발송" 한 줄을 찍고 세기만 한다. 포인트 적립도 실제 표가 없다. `pointFails`가 `true`면 예외를 던져 실패를 흉내 낸다.
+예제가 바뀐다. 3 ~ 5절은 시간을 재려고 같은 행을 잔뜩 넣었지만, 여기서는 커밋 순간과 메일의 앞뒤를 보려고 주문 한 건만 저장한다. 표는 같은 `orders`이고, 주문은 `item`이 `A-100`인 한 행이다. 메일은 실제로 보내지 않는다. 아래 코드의 `mail`(`FakeMail`)은 "✉ 메일 발송" 한 줄을 찍고 세기만 한다. 포인트 적립도 실제 표가 없다. `pointFails`가 `true`면 예외를 던져 실패를 흉내 낸다.
 
 > [트랜잭션 노트 12절 "커밋된 다음에 할 일"](../transactions/concept.md#12-커밋된-다음에-할-일--트랜잭션-이벤트)에서 H2로 이미 본 내용이다. 여기서는 실제 MySQL에서, 메일이 나가는 줄을 **커밋이 실제로 일어나는 순간**과 나란히 찍어 본다. 3 ~ 5절에서 본 "커밋"이 코드의 어느 줄 뒤에 오는지 눈으로 확인하려는 것이다.
 
@@ -373,7 +373,7 @@ public void on(OrderPlaced e) { mail.send(e.item() + " 주문 완료"); }
 - 커밋이 끝나고 메일을 보내기 전에 프로세스가 죽으면, 그 메일은 영영 안 나간다. 보낼 일이 메모리에만 있었다. [두 번 쓰기 노트 3절 "저장과 발송 사이에서 죽이기"](../dual-write/concept.md#3-실험--저장과-발송-사이에서-죽이기)에서는 이 틈을 `kill -9`로 60번 찔러 12번 잃었다. 잃으면 안 되는 일은 같은 트랜잭션에 "보낼 일"을 적어 두는 **아웃박스**를 쓴다([같은 노트 4절 트랜잭셔널 아웃박스](../dual-write/concept.md#4-트랜잭셔널-아웃박스--사라지지-않게)).
 - 리스너는 같은 스레드에서 돈다. 메일 서버가 3초 걸리면 요청도 3초 늦게 끝난다(커밋은 이미 됐다). 그 시간이 문제면 리스너에 `@Async`를 붙이거나 아웃박스로 간다.
 
-### 6-1. 함정 둘 — 트랜잭션이 없을 때, 리스너 안에서 DB에 쓸 때
+### 6-1. 주의할 점 둘 — 트랜잭션이 없을 때, 리스너 안에서 DB에 쓸 때
 
 같은 실험에 경우 넷을 더했다(세 번 모두 같은 결과, runbook ④ order).
 
@@ -408,7 +408,7 @@ public void on(MailLogged e) { jdbc.update("INSERT INTO mail_log ..."); }
 | (마) 리스너에서 `REQUIRES_NEW`로 INSERT | mail_log 1건                                                 | mail_log 1건                  |
 | (바) 리스너(메일)가 예외를 던짐         | 주문 1건 · 메일 0통. **호출한 쪽은 정상 반환**, 로그만 남음  | 같음                          |
 
-**(다)** `@TransactionalEventListener`는 진행 중인 트랜잭션에 붙어서 "커밋되면 불러 줘"를 예약한다. 트랜잭션이 없으면 예약할 곳이 없어서 **조용히 건너뛴다**(오류도 경고도 없었다). [`fallbackExecution = true`](https://docs.spring.io/spring-framework/docs/6.2.x/javadoc-api/org/springframework/transaction/event/TransactionalEventListener.html#fallbackExecution())를 주면 트랜잭션이 없을 때 바로 부른다. "메일이 안 나간다"는 문의가 오면 먼저 볼 곳이다. 같은 클래스 안에서 `this.place()`로 불러 `@Transactional`이 빠진 경우도 여기에 해당한다.
+**(다)** `@TransactionalEventListener`는 진행 중인 트랜잭션에 붙어서 "커밋되면 불러 줘"를 예약한다. 트랜잭션이 없으면 예약할 곳이 없어서 **말없이 건너뛴다**(오류도 경고도 없었다). [`fallbackExecution = true`](https://docs.spring.io/spring-framework/docs/6.2.x/javadoc-api/org/springframework/transaction/event/TransactionalEventListener.html#fallbackExecution())를 주면 트랜잭션이 없을 때 바로 부른다. "메일이 안 나간다"는 문의가 오면 먼저 볼 곳이다. 같은 클래스 안에서 `this.place()`로 불러 `@Transactional`이 빠진 경우도 여기에 해당한다.
 
 **(라)는 남았지만 믿으면 안 된다.** 리스너 안에서 찍어 보면 이렇다.
 
@@ -493,7 +493,7 @@ public void importAll(List<Row> rows) {          // @Transactional 없음
 `tx`는 `TransactionTemplate`이다(3절 ③ 100행마다 커밋이 이 모양이다). 별도 빈에 `@Transactional` 메서드를 두고 불러도 된다. `progress.markDone`은 "마지막으로 끝낸 id"를 표 한 줄에 적는 것이다. 청크와 같은 트랜잭션이니, 중간에 죽으면 둘 다 남거나 둘 다 없다. 다시 시작할 때 그 id 다음부터 읽으면 된다.
 
 - 청크 크기는 **행 수보다 트랜잭션 크기(binlog 바이트)** 로 생각한다. 4절에서 `COMMIT` 시간은 binlog 쪽 일이었다(끄면 사라졌다). 행이 크면 같은 1,000행이라도 binlog가 커진다. 다만 이 실험은 행 크기가 고정이라 "행 수"와 "바이트"를 따로 가르지는 못했다.
-- 청크마다 "어디까지 했는지"를 같은 트랜잭션에 함께 적어 두면, 중간에 죽어도 거기서부터 다시 할 수 있다. Spring Batch의 청크 처리(`chunk(1000)`)가 정확히 이 모양이다(커밋 지점마다 진행 상태를 저장한다. [Spring Batch 5.2 "ExecutionContext"](https://docs.spring.io/spring-batch/reference/5.2/domain.html#executioncontext)).
+- 청크마다 "어디까지 했는지"를 같은 트랜잭션에 함께 적어 두면, 중간에 죽어도 거기서부터 다시 할 수 있다. Spring Batch의 청크 처리(`chunk(1000)`)가 이 모양이다(커밋 지점마다 진행 상태를 저장한다. [Spring Batch 5.2 "ExecutionContext"](https://docs.spring.io/spring-batch/reference/5.2/domain.html#executioncontext)).
 - 왕복도 줄이려면 JDBC 배치(3절 ④)를 같이 쓴다. MySQL은 접속 문자열에 `rewriteBatchedStatements=true`가 있어야 배치가 한 문장으로 묶인다. MyBatis는 `ExecutorType.BATCH`로 배치를 쓰는데, 오류가 `flush` 때로 미뤄지는 점을 조심한다([실패 신호 노트 7-1절](../failure-signals/concept.md#7-1-batch-실행기--숫자도-실패-위치도-달라진다)).
 
 **설정으로 줄이는 길도 있다.** `innodb_flush_log_at_trx_commit=2` · `sync_binlog=0`이면 커밋이 fsync를 기다리지 않아 몇 배에서 수십 배 빨라진다. 대신 OS가 죽거나 전원이 나가면 redo 쪽은 최근 약 1초의 커밋을 잃고([`innodb_flush_log_at_trx_commit`](https://dev.mysql.com/doc/refman/8.0/en/innodb-parameters.html#sysvar_innodb_flush_log_at_trx_commit)), binlog에서는 커밋된 트랜잭션이 빠질 수 있다(레플리카 · 시점 복구와 어긋남. [`sync_binlog`](https://dev.mysql.com/doc/refman/8.0/en/replication-options-binary-log.html#sysvar_sync_binlog)). 앱 개발자가 혼자 정할 일이 아니고, 무엇을 잃는지는 [내구성 노트 10절](../durability/concept.md#10-손실을-허용하는-설정--정확히-무엇을-잃나)에 정리돼 있다.
@@ -517,7 +517,7 @@ public void importAll(List<Row> rows) {          // @Transactional 없음
 - [ ] `@TransactionalEventListener`(AFTER_COMMIT)로 옮겼다면, 그 일이 사라져도 되는가? 프로세스가 커밋 직후에 죽으면 그 일은 일어나지 않는다. 잃으면 안 되면 아웃박스다([두 번 쓰기 노트 4절](../dual-write/concept.md#4-트랜잭셔널-아웃박스--사라지지-않게)).
 - [ ] AFTER_COMMIT 리스너 안에서 다시 DB에 쓰나? 그러면 `@Transactional(propagation = REQUIRES_NEW)`가 붙어 있나? 없으면 그 INSERT는 어느 커밋에도 속하지 않고, 풀 설정에 따라 오류 없이 사라진다(6-1절 (라)).
 - [ ] 커밋 뒤 리스너가 실패하면 누가 아나? 호출한 쪽은 정상 반환을 받는다. 로그를 보거나, 실패를 다시 시도할 곳(아웃박스 · 재시도 표)이 있어야 한다(6-1절 (바)).
-- [ ] `publishEvent`를 부르는 메서드가 정말 트랜잭션 안인가? 아니면 `@TransactionalEventListener`는 조용히 안 불린다(6-1절 (다)).
+- [ ] `publishEvent`를 부르는 메서드가 정말 트랜잭션 안인가? 아니면 `@TransactionalEventListener`는 에러 없이 안 불린다(6-1절 (다)).
 
 **느린 쓰기를 조사할 때**
 
