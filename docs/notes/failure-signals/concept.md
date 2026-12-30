@@ -36,7 +36,7 @@
 > 측정 환경: MacBook Pro 2018 (Intel i5-8259U, 4코어 8스레드, RAM 8GB) · macOS 15 · Docker(OrbStack) · MySQL 8.0.46 · PostgreSQL 16.14 · Spring Boot 3.5.15 · MyBatis 3.5.19 · mybatis-spring 3.0.5 · H2 2.3.232 · Connector/J 9.7.0 · pgjdbc 42.7.11 · JDK 21.
 > 결과는 실행할 때마다 같다(행 수 · 예외 이름 · 플래그). 시간을 재는 실험이 아니라서 흔들릴 곳이 없다. `signals`를 MySQL에서 네 번 돌려 출력이 글자 하나까지 같았다.
 > 모든 시나리오를 H2와 MySQL에서 돌렸고, 이 노트의 실패(중복 키 · 빈 값 · 없는 쿠폰)에서는 결과가 같았다. 다른 곳은 7절 (2)(MySQL 드라이버 설정)과 8절 로그의 DB 오류 문구뿐이다. PostgreSQL은 결과가 크게 달라서 6-2 · 6-3절에 따로 모았다.
-> 초안을 검토자 넷(초보 독자 · 실무자 · 실험 비평 · 사실)이 따로 읽었고, 지적에 따라 실험을 더하고 결론을 고쳤다 — [review.md](review.md).
+> 검토 기록은 [review.md](review.md)에 있다.
 
 ## 보는 순서 (추천)
 
@@ -361,7 +361,7 @@ public void tx(Order o) {
 - **(b)** 안쪽에 `@Transactional`이 있다. 예외가 그 프록시를 지나가면서 "참여 중인 트랜잭션이 실패했다"고 rollback-only를 찍었다. 바깥이 잡아도 표시는 남고, 커밋하려는 순간 롤백 + `UnexpectedRollbackException`([Spring 6.2 문서 "Understanding PROPAGATION_REQUIRED"](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/data-access/transaction/declarative/tx-propagation.adoc?plain=1#L39-L47)). [트랜잭션 10-1 REQUIRED 바깥 catch](../transactions/concept.md#10-1-required-안쪽이-실패했는데-바깥이-catch하면--unexpectedrollbackexception)과 같은 결과를 MyBatis에서 다시 본 것이다.
 - **(c)** 호출은 안쪽 프록시를 지났지만(TRACE 로그에 `Getting · Completing transaction for [TxItemService.saveAllQuietly]`가 찍힌다), 예외가 **프록시 밖으로 나가지 않았다.** 표시가 안 찍히고 (a)와 같은 결과다.
 - **(d)** 예외가 안쪽 프록시를 빠져나갔는데도 표시가 안 찍혔다. 체크 예외는 [기본 롤백 규칙](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/data-access/transaction/declarative/rolling-back.adoc?plain=1#L71-L73)(언체크 · `Error`)에 안 걸려서, 프록시가 "이 메서드는 정상 커밋"으로 처리한다. 참여 중이니 커밋은 바깥이 하고, 바깥은 잡고 끝났으니 커밋. [3-2절 `throws Exception`은 선언일 뿐](#3-2-throws-exception은-선언일-뿐이다)의 ③(체크 예외면 커밋)과 같은 규칙이다.
-- **(e)** 호출자는 **정상 반환**을 받았는데 DB에는 아무것도 없다. 가장 바깥 트랜잭션에서 직접 찍은 표시는 `UnexpectedRollbackException` 없이 조용히 롤백된다([`AbstractPlatformTransactionManager.commit`](https://github.com/spring-projects/spring-framework/blob/v6.2.19/spring-tx/src/main/java/org/springframework/transaction/support/AbstractPlatformTransactionManager.java#L742-L755)이 표시를 보고 롤백한 뒤 그냥 돌아온다). API는 "주문 완료"를 응답하고 DB에는 주문이 없는, 찾기 아주 어려운 버그가 된다. 실패를 알리려면 직접 예외를 던진다.
+- **(e)** 호출자는 **정상 반환**을 받았는데 DB에는 아무것도 없다. 가장 바깥 트랜잭션에서 직접 찍은 표시는 `UnexpectedRollbackException` 없이 롤백된다([`AbstractPlatformTransactionManager.commit`](https://github.com/spring-projects/spring-framework/blob/v6.2.19/spring-tx/src/main/java/org/springframework/transaction/support/AbstractPlatformTransactionManager.java#L742-L755)이 표시를 보고 롤백한 뒤 그냥 돌아온다). API는 "주문 완료"를 응답하고 DB에는 주문이 없는, 찾기 아주 어려운 버그가 된다. 실패를 알리려면 직접 예외를 던진다.
 
 정리하면 rollback-only는 **롤백 규칙에 맞는 예외가 참여 중인 트랜잭션 경계(`@Transactional` 프록시, `TransactionTemplate`)를 빠져나갈 때** 찍힌다(기본 설정에서. [`globalRollbackOnParticipationFailure`](https://github.com/spring-projects/spring-framework/blob/v6.2.19/spring-tx/src/main/java/org/springframework/transaction/support/AbstractPlatformTransactionManager.java#L898-L907) 기본값이 `true`). 코드가 `setRollbackOnly()`로 직접 찍을 수도 있다. MyBatis mapper(`SqlSessionTemplate`)는 경계가 아니라서 예외를 바꿔 올려 줄 뿐 표시하지 않는다.
 
@@ -548,10 +548,10 @@ PostgreSQL이 떠 있어야 한다. 6-2에서 띄우지 않았다면 레포 루�
 (긴 줄을 접었고 가운데 두 경우를 줄였다. 전체는 [runbook ⑨ PostgreSQL에서 Java로](runbook.md#-postgresql에서-java로).)
 
 - **④** 포인트 서비스가 중복 키를 삼키고 `false`를 돌려줬다. 그다음 단계인 쿠폰 UPDATE가 "트랜잭션이 이미 실패했다"(25P02)로 거부됐다. 호출자가 받은 예외는 **`CouponMapper`를 가리킨다.** 쿠폰은 아무 잘못이 없다.
-- **⑥ 고친 뒤** 9절에서 만드는 고친 메서드(서비스의 `false`와 예외를 단계 이름을 붙인 예외 하나로 바꾸는 `FixedOrderFacade`, [9절](#9-고치기--통합-메서드에서-실패-신호를-하나로))도 같은 함정에 걸린다. 상품 서비스가 삼키고 `true`를 돌려줬고, 다음 단계(배송지)가 25P02로 실패해서 **"배송지 단계 실패"**로 감쌌다. 단계 이름이 틀렸다.
-- 진짜 위치는 **원인 사슬의 맨 아래**에 남아 있다. pgjdbc가 25P02 예외에 처음 실패(23505, `point_log_pkey` · `order_item_pkey`)를 cause로 붙여 준다. 스택 트레이스라면 마지막 `Caused by:`다([기초 08 5절 cause](../basics/08-exceptions.md#5-감쌀-때-cause를-넘긴다)). Spring은 25P02를 분류하지 못해 `UncategorizedSQLException`으로 올린다.
+- **⑥ 고친 뒤** 9절에서 만드는 고친 메서드(서비스의 `false`와 예외를 단계 이름을 붙인 예외 하나로 바꾸는 `FixedOrderFacade`, [9절](#9-고치기--통합-메서드에서-실패-신호를-하나로))도 같은 문제에 걸린다. 상품 서비스가 삼키고 `true`를 돌려줬고, 다음 단계(배송지)가 25P02로 실패해서 **"배송지 단계 실패"**로 감쌌다. 단계 이름이 틀렸다.
+- 실제 위치는 **원인 사슬의 맨 아래**에 남아 있다. pgjdbc가 25P02 예외에 처음 실패(23505, `point_log_pkey` · `order_item_pkey`)를 cause로 붙여 준다. 스택 트레이스라면 마지막 `Caused by:`다([기초 08 5절 cause](../basics/08-exceptions.md#5-감쌀-때-cause를-넘긴다)). Spring은 25P02를 분류하지 못해 `UncategorizedSQLException`으로 올린다.
 
-**다음 단계가 없으면 조용히 롤백된다.** 5절 바깥 catch와 6-1절 반복문 실험을 PostgreSQL로 돌린 결과다. 명령은 `-Pscenario=catch` · `-Pscenario=loop`에 `-Pargs='--fl.db=postgres'`를 붙인 것이다([runbook ⑨ PostgreSQL에서 Java로](runbook.md#-postgresql에서-java로)). 테이블과 순서는 5절 · 6-1절 그대로다.
+**다음 단계가 없으면 예외 없이 롤백된다.** 5절 바깥 catch와 6-1절 반복문 실험을 PostgreSQL로 돌린 결과다. 명령은 `-Pscenario=catch` · `-Pscenario=loop`에 `-Pargs='--fl.db=postgres'`를 붙인 것이다([runbook ⑨ PostgreSQL에서 Java로](runbook.md#-postgresql에서-java로)). 테이블과 순서는 5절 · 6-1절 그대로다.
 
 | 실험                                     | MySQL · H2      | PostgreSQL (기본)                             | 호출자 (PostgreSQL) |
 | ---------------------------------------- | --------------- | --------------------------------------------- | ------------------- |
@@ -717,7 +717,7 @@ MySQL이 떠 있어야 한다. 6-2에서 띄우지 않았다면 레포 루트에
 
 - `insert-Inline`의 `-Inline`은 "따로 지정한 파라미터 맵이 없어서 MyBatis가 만든 것"이라는 이름표다([`MapperBuilderAssistant`](https://github.com/mybatis/mybatis-3/blob/mybatis-3.5.19/src/main/java/org/apache/ibatis/builder/MapperBuilderAssistant.java#L306-L309)). XML mapper에도 똑같이 붙는다. XML mapper면 `may exist in` 줄에 XML 파일 경로가 나온다.
 - `The error occurred while setting parameters`는 **실행 중에 난 실패에도** 그대로 찍힌다. MyBatis가 파라미터를 넣을 때 이 문구를 적고, 실행 단계에서 바꾸지 않기 때문이다([`DefaultParameterHandler`](https://github.com/mybatis/mybatis-3/blob/mybatis-3.5.19/src/main/java/org/apache/ibatis/scripting/defaults/DefaultParameterHandler.java#L63)). 파라미터 바인딩을 의심하기 전에 `Cause:` 줄을 본다.
-  그런데 ⓑ의 진짜 문제는 정보량이 아니다. **삼켰다**는 것이다. 롤백이 안 되고(3절 ④처럼 반쪽 커밋), 호출자는 성공으로 안다. 그리고 스택이 없어서 **어느 서비스의 어느 줄**에서 불렀는지는 모른다. 같은 mapper를 여러 서비스가 부르면 찾기 어렵다.
+  그런데 ⓑ의 실제 문제는 정보량이 아니다. **삼켰다**는 것이다. 롤백이 안 되고(3절 ④처럼 반쪽 커밋), 호출자는 성공으로 안다. 그리고 스택이 없어서 **어느 서비스의 어느 줄**에서 불렀는지는 모른다. 같은 mapper를 여러 서비스가 부르면 찾기 어렵다.
 
 ⓓ만 "몇 번째 항목인가"를 남긴다. DB는 키 값만 알지, 그게 요청 목록의 몇 번째였는지는 모른다. 그 맥락은 **반복문을 도는 코드만 안다.** 감싸는 자리가 그래서 반복문 안이다.
 
@@ -725,7 +725,7 @@ MySQL이 떠 있어야 한다. 6-2에서 띄우지 않았다면 레포 루트에
 >
 > 감싸는 메시지보다 먼저 새는 곳이 있다. **DB 오류 메시지에도 키 값이 들어간다**(위의 `Duplicate entry '1-A'`). 유일 키가 이메일 · 휴대폰 번호인 테이블이면 `log.error("…", e)` 한 줄로 개인정보가 남는다. mapper 로거를 DEBUG로 켜면 나오는 `==> Parameters:` 줄도 같다([MyBatis 로깅 문서](https://mybatis.org/mybatis-3/logging.html): SQL은 DEBUG에서 찍힌다). 운영에서 상시로 켜지 않는다.
 
-### 8-2. 트랜잭션 로그 — 로거 이름 함정
+### 8-2. 트랜잭션 로그 — 틀리기 쉬운 로거 이름
 
 롤백이 **언제, 왜** 결정됐는지는 트랜잭션 매니저의 DEBUG 로그에 나온다. 5절 (b)를 로그를 켜고 다시 돌린다.
 
@@ -979,7 +979,7 @@ public class OrderSaveException extends RuntimeException {   // 언체크
 - [ ] 같은 클래스 안의 `this.` 호출, 다른 스레드로 넘기는 코드가 없는지 본다([트랜잭션 8-2](../transactions/concept.md#8-2-자기-호출--프록시를-안-거치면-transactional은-없는-것) · 4절)
 - [ ] `if (insert(...) == 0)`을 실패 처리로 믿지 않는다. 평범한 insert의 실패는 예외다(7절)
 - [ ] MySQL에서 행 수로 "바뀌었나"를 판단하면 `useAffectedRows` 설정을 확인한다(7절)
-- [ ] PostgreSQL이면 SQL 오류를 잡고 계속하는 코드를 모두 찾는다. 다음 단계가 엉뚱하게 실패하거나 조용히 롤백된다(6-3)
+- [ ] PostgreSQL이면 SQL 오류를 잡고 계속하는 코드를 모두 찾는다. 다음 단계가 엉뚱하게 실패하거나 예외 없이 롤백된다(6-3)
 - [ ] 예외를 감쌀 때 cause와 "몇 번째 · 무엇"을 붙인다. 개인정보는 넣지 않는다(8-1)
 - [ ] 로그는 한 번만 남긴다. 던지면 경계에서, 삼키면 그 자리에서 `e`를 통째로. 층마다 찍고 다시 던지면 같은 스택이 여러 번 남는다
 - [ ] 롤백 원인을 찾을 때는 매니저 빈 클래스 이름으로 DEBUG + `transaction.interceptor` TRACE를 잠깐 켠다(8-2)
@@ -1035,7 +1035,7 @@ int saveLogs(long id, List<String> lines) {      // (다)
 | 바깥이 `setRollbackOnly()`하고 끝나면? (5) | 호출자는 **정상 반환**, DB에는 아무것도 없다                                        |
 | List 5건 중 3번째가 실패하면? (6-1)        | 반복문 **안**에서 잡으면 4행, **밖**에서 잡으면 2행, 안 잡으면 0행                  |
 | 실패 뒤에 계속 넣어도 되나? (6-2)          | MySQL · H2는 된다. PostgreSQL은 기본 설정에서 `COMMIT`이 `ROLLBACK`이 된다          |
-| PostgreSQL에서 SQL 오류를 삼키면? (6-3)    | 다음 단계가 실패해 엉뚱한 mapper를 가리킨다. 다음 단계가 없으면 조용히 롤백         |
+| PostgreSQL에서 SQL 오류를 삼키면? (6-3)    | 다음 단계가 실패해 엉뚱한 mapper를 가리킨다. 다음 단계가 없으면 예외 없이 롤백      |
 | insert 반환값 `== 0`으로 실패를 잡나? (7)  | 못 잡는다. 실패는 예외로 온다. 0은 "조건에 맞는 행 없음"                            |
 | 같은 값으로 UPDATE하면? (7)                | MySQL 기본 설정은 1, `useAffectedRows=true`면 0                                     |
 | BATCH 실행기에서는? (7-1)                  | 반환값 `-2147482646`. 실패는 다음 flush(커밋 등) 때 터진다                          |
@@ -1048,7 +1048,7 @@ int saveLogs(long id, List<String> lines) {      // (다)
 1. **코드가 롤백을 일으키는 길은 둘뿐이다.** 경계까지 나온 롤백 규칙에 맞는 예외(기본은 언체크), rollback-only 표시. `false` · 0 · `null` · 기본 설정의 체크 예외 · 로그는 전부 "성공"이다. 그 밖에 커밋 자체가 실패하는 경우(7-1 BATCH)와 DB가 트랜잭션을 깨는 경우(6-2 PostgreSQL)가 있다.
 2. **`catch`는 SQL을 되돌리지 않는다.** 실패 앞까지 실행된 저장은 롤백만이 되돌린다.
 3. **`@Transactional`이 없어도 참여한다.** 트랜잭션은 스레드에 붙는다. 안쪽에 `@Transactional`이 있느냐는 "바깥이 잡았을 때" 결과를 뒤집는다.
-4. **DB가 실패 뒤의 동작을 정한다.** MySQL · H2는 실패한 문장만 취소한다. PostgreSQL은 기본 설정에서 트랜잭션 전체를 망가뜨린다. 삼킨 실패는 다음 단계에서 엉뚱한 mapper로 터지거나, 커밋이 조용히 롤백된다.
+4. **DB가 실패 뒤의 동작을 정한다.** MySQL · H2는 실패한 문장만 취소한다. PostgreSQL은 기본 설정에서 트랜잭션 전체를 망가뜨린다. 삼킨 실패는 다음 단계에서 엉뚱한 mapper로 터지거나, 커밋이 예외 없이 롤백된다.
 5. **mapper 반환값은 실패 신호가 아니다.** 실패는 예외로 오고, 0은 "조건에 맞는 행 없음"이며, 숫자는 드라이버 설정 · 실행기에 따라 바뀐다.
 6. **위치는 감싸는 사람이 남긴다.** MyBatis가 mapper와 SQL을 붙여 주지만, "몇 번째 무엇"은 반복문을 도는 코드만 안다.
 7. **삼킨 실패는 바깥에서 못 고친다.** 통합 메서드에서 신호를 번역하면 여섯이 롤백으로 바뀌지만, 하나는 서비스를 고쳐야 한다. 그리고 `false`가 일부러 넣은 선택 단계라면 번역은 업무 동작을 바꾼다.
@@ -1057,7 +1057,7 @@ int saveLogs(long id, List<String> lines) {      // (다)
 
 - [트랜잭션 8 ~ 10절](../transactions/concept.md#8-spring-transactional은-어떻게-동작하나--프록시) — 프록시 · 롤백 규칙 · 전파 (JPA판)
 - [기초 08. 자바 예외](../basics/08-exceptions.md)
-- [review.md](review.md) — 검토자 넷의 지적과 바뀐 결론
+- [review.md](review.md) — 검토 지적과 바뀐 결론
 - [두 번 쓰기](../dual-write/concept.md) — 커밋은 됐는데 그 뒤 일이 실패하는 경우
 - [외부 호출 · 장애 전파](../resilience/concept.md) — 실패가 서비스 경계를 넘어 퍼질 때
 - [MyBatis-Spring 문서](https://mybatis.org/spring/sqlsession.html) — `SqlSessionTemplate`, 예외 번역

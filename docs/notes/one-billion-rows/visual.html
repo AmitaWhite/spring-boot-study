@@ -116,7 +116,7 @@ São Paulo;21.0</pre>
 <h3>CPU를 어디에 썼을까요?</h3>
 <p>JFR(JDK에 들어 있는 프로파일러)로 CPU 시간을 어디에 썼는지 봤어요.</p>
 <div class="multiples cols-2">
-  <figure><h3>V0 편한 API</h3><p class="sub">어느 하나가 범인이 아니라 전부 조금씩 느려요.</p><div id="jfr0"></div><p class="cost"><span class="tag real">실측</span> 막대 길이 = JFR 샘플 비율</p></figure>
+  <figure><h3>V0 편한 API</h3><p class="sub">어느 하나가 원인이 아니라 전부 조금씩 느려요.</p><div id="jfr0"></div><p class="cost"><span class="tag real">실측</span> 막대 길이 = JFR 샘플 비율</p></figure>
   <figure><h3>V1 바이트로 읽기</h3><p class="sub">이름 String 만들기가 남은 비용의 큰 몫이에요.</p><div id="jfr1"></div><p class="cost"><b>대가</b> — V1은 입력 형식을 안다고 가정해요. 지수 표기나 소수 둘째 자리가 오면 틀린 답이 나와요.</p></figure>
 </div>
 <p><b>실무에서는</b> 로그 파싱이나 DTO 변환처럼 줄마다 문자열을 새로 만드는 코드가 같은 비용을 내요.</p>
@@ -177,7 +177,7 @@ São Paulo;21.0</pre>
 </details>
 
 <!-- ───────── 3장 ───────── -->
-<h2 id="ch3" data-short="GC"><span class="step">3장</span>GC가 범인일까요?</h2>
+<h2 id="ch3" data-short="GC"><span class="step">3장</span>GC가 원인일까요?</h2>
 <p>V2는 1억 줄 동안 쓰레기 객체를 엄청나게 만들어요. 2.5초 중 GC 때문에 앱이 <b>멈춘</b> 시간은 얼마일까요?</p>
 <div class="choices" id="p3">
   <button data-v="half">절반 이상</button>
@@ -222,7 +222,7 @@ Terminating due to java.lang.OutOfMemoryError: Java heap space</pre>
   <figure><h3>ZGC</h3><p class="sub">앱을 거의 멈추지 않고 동시에 치워요.</p><div id="gcZ"></div><p class="cost"><b>대가</b> — 멈춤을 줄이려고 객체를 읽을 때마다 검사를 넣고, GC 스레드가 코어를 나눠 써요. 처리량을 내주고 짧은 멈춤을 사요. <span class="tag fig">그림</span></p></figure>
   <figure><h3>Epsilon</h3><p class="sub">아무것도 치우지 않아요.</p><div id="gcE"></div><p class="cost"><b>대가</b> — 쓰레기를 만드는 프로그램은 메모리가 바닥나면 죽어요. 시간이 아니라 실패예요.</p></figure>
 </div>
-<p>GC 선택은 <b>처리량과 멈춤 시간 사이의 거래</b>예요. 그리고 이 작업의 진짜 해법은 GC를 고르는 게 아니라 <b>할당을 없애는 것</b>이에요. 4장에서 해요.</p>
+<p>GC 선택은 <b>처리량과 멈춤 시간 사이의 거래</b>예요. 그리고 이 작업의 실제 해법은 GC를 고르는 게 아니라 <b>할당을 없애는 것</b>이에요. 4장에서 해요.</p>
 <p><b>실무에서는</b> 요청마다 짧은 지연이 중요하고 힙이 큰 웹 서버라면 결론이 ZGC 쪽으로 뒤집힐 수 있어요.</p>
 <details><summary>GC 6종 전체 · 로그 세는 법 · 할당이 없으면</summary>
   <table><tr><th>GC (V2, 1억 줄)</th><th class="r">real</th></tr><tbody id="gcTab"></tbody></table>
@@ -338,13 +338,13 @@ Terminating due to java.lang.OutOfMemoryError: Java heap space</pre>
 </div>
 <p class="readout" id="p6n">하나를 골라 두면 아래에서 맞춰 볼 수 있어요.</p>
 <figure id="jitFig">
-  <div class="seg" id="jitSeg"><button data-v="core" aria-pressed="true">핵심 5개</button><button data-v="all">전체 11개</button></div>
+  <div class="seg" id="jitSeg"><button data-v="core" aria-pressed="true">주요 5개</button><button data-v="all">전체 11개</button></div>
   <canvas id="jit"></canvas>
   <figcaption>V6를 1스레드 · 1천만 줄로 돌린 <code>-XX:+PrintCompilation</code> 로그예요. 옅은 파랑 = C1 코드, 진한 파랑 = C2 코드, 빗금 = 인터프리터로 돌아감, 회색 마름모 = 옛 코드 은퇴, 빨간 마름모 = 버림(deopt). <b>OSR</b>은 도는 중인 루프를 멈추지 않고 번역된 코드로 갈아 끼우는 거예요. <span class="tag real">실측</span></figcaption>
 </figure>
 <div class="actions"><button class="primary" id="show6">실측 공개</button></div>
 <div class="reveal" id="r6">
-  <div class="kicker">핵심 루프가 C2 코드로 넘어간 시각 <span class="tag real">실측</span></div>
+  <div class="kicker">주요 루프가 C2 코드로 넘어간 시각 <span class="tag real">실측</span></div>
   <div class="big"><span class="c1">97ms</span></div>
   <p data-verdict></p>
 </div>
@@ -377,7 +377,7 @@ Terminating due to java.lang.OutOfMemoryError: Java heap space</pre>
   <table><tr><th>데이터</th><th class="r">V5 기본</th><th class="r">V5 -Xint</th><th class="r">V3 기본</th><th class="r">V3 -Xint</th></tr>
   <tr><td>1M 줄</td><td class="r">0.13</td><td class="r">0.89</td><td class="r">0.17</td><td class="r">0.27</td></tr>
   <tr><td>10M 줄</td><td class="r">0.23</td><td class="r">2.68</td><td class="r">—</td><td class="r">—</td></tr></table>
-  <p>인터프리터만 쓰면(<code>-Xint</code>) V5가 V3보다 느려요. <code>Unsafe.getLong</code> · <code>numberOfTrailingZeros</code>가 기계어 한 줄이 아니라 진짜 메서드 호출이 되거든요. “최적화된 코드”는 JIT을 전제로 한 최적화예요.</p>
+  <p>인터프리터만 쓰면(<code>-Xint</code>) V5가 V3보다 느려요. <code>Unsafe.getLong</code> · <code>numberOfTrailingZeros</code>가 기계어 한 줄이 아니라 실제 메서드 호출이 되거든요. “최적화된 코드”는 JIT을 전제로 한 최적화예요.</p>
   <p>인라이닝(호출 자리에 메서드 본문을 붙여 넣기): C1은 35바이트를 넘는 메서드를 넣지 않아서 <code>fastLine</code>(249바이트)은 “too large”예요. C2는 자주 불리면 325바이트까지 넣어서 <code>work</code> 안에 <code>fastLine</code>, 그 안에 <code>Table.add</code>(180바이트)까지 펼쳐요. 붙여 넣은 뒤에야 범위 검사 제거 · 탈출 분석 같은 최적화가 메서드 경계를 넘어 작동해요.</p>
 </details>
 
@@ -650,7 +650,7 @@ const gcline = Kit.canvas('#gcline', (g, W) => {
   g.textAlign = 'left'; g.fillStyle = C.text; Kit.text(g, gcZoom > 1 ? '주황 = GC 멈춤 (20배로 부풀림)' : '파랑 = 일하는 시간, 주황 = GC 멈춤', 0, 10, W);
 }, { height: () => 78 });
 Kit.seg('#gcSeg', { onChange: (v) => { gcZoom = +v; gcline.redraw(); } });
-onShow('#show3', () => P.p3.reveal('#r3', `2.5초 중 2% 안팎이에요. Young GC는 46~48번이었어요. <b>GC는 범인이 아니었어요.</b> 비싼 건 객체를 <b>만드는 쪽</b>이에요.`));
+onShow('#show3', () => P.p3.reveal('#r3', `2.5초 중 2% 안팎이에요. Young GC는 46~48번이었어요. <b>GC는 원인이 아니었어요.</b> 비싼 건 객체를 <b>만드는 쪽</b>이에요.`));
 const heap = new Kit.Stage('#heap', {
   rate: 1, init() {}, step() {}, done() { return this.t >= M.gc.epsT; },
   height: () => 150,
@@ -829,7 +829,7 @@ const EV = [
   [88, 0, '88ms — 기록이 쌓이자 C2가 공들인 버전을 내놔요.', 1],
   [93, 1, '93ms — <code>work</code>는 한 번 불리면 루프를 수백만 번 돌아요. 루프 도중에 C1 코드로 갈아 끼워요(OSR).', 0],
   [94, 2, '94ms — 다음 조각에서 <code>work</code>를 새로 부를 때 쓸 C1 버전이에요.', 0],
-  [97, 1, '97ms — 도는 중인 <code>work</code> 루프가 C2 코드로 갈아타요. 핵심 경로가 전부 C2가 됐어요.', 1],
+  [97, 1, '97ms — 도는 중인 <code>work</code> 루프가 C2 코드로 갈아타요. 주요 경로가 전부 C2가 됐어요.', 1],
   [99, 0, '99ms — C2 버전이 있으니 <code>fastLine</code>의 C1 버전은 은퇴해요. 정상적인 교대예요.', 0],
   [108, 1, '108ms — OSR C1 버전도 은퇴해요.', 0],
   [153, 1, '153ms — C2가 만든 OSR 코드를 <b class="bad">버려요(deopt)</b>. 잠시 인터프리터로 돌아가요. 이유는 아래에서 봐요.', 1],

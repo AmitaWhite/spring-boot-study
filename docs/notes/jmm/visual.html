@@ -99,7 +99,7 @@ y = 1;  r.r2 = x;</pre>
   <p data-verdict></p>
 </div>
 <h3><span class="step">장면</span>쓰기 대기열</h3>
-<p>범인은 코어마다 있는 <b>쓰기 대기열</b>(store buffer)이에요. 코어는 쓸 값을 대기열에 넣고 <b>바로 다음 명령으로</b> 가요. 대기열에 있는 값은 아직 캐시에 안 갔으니 다른 코어에게 안 보여요. 한 단계씩 넘겨 봐요.</p>
+<p>원인은 코어마다 있는 <b>쓰기 대기열</b>(store buffer)이에요. 코어는 쓸 값을 대기열에 넣고 <b>바로 다음 명령으로</b> 가요. 대기열에 있는 값은 아직 캐시에 안 갔으니 다른 코어에게 안 보여요. 한 단계씩 넘겨 봐요.</p>
 <figure id="sbFig">
   <div id="sbSvg"></div>
   <p class="readout" id="sbNote"></p>
@@ -146,7 +146,7 @@ Y.getAcquire()
 <p>release는 <b>앞쪽</b>만, acquire는 <b>뒤쪽</b>만 묶어요. 둘 사이의 "쓰기 → 읽기"는 약속 밖이라 쓰기 대기열이 그대로 일해요. <code>volatile</code>은 달라요. 자바 메모리 모델(JMM)은 <code>volatile</code> 읽기 · 쓰기끼리는 모든 스레드가 <b>하나의 같은 순서</b>로 보게 약속하고, 그 약속을 지키려고 JVM은 <code>volatile</code> 쓰기 뒤에 쓰기 대기열을 <b>비워요</b>. 인터프리터끼리 설정에서도 0이었어요.</p>
 <details><summary>AcquireRelease가 절반쯤으로 줄어든 이유 — 설정별로 보면</summary>
   <div id="sbConfTable"></div>
-  <p class="small">C2끼리는 <code>Plain</code>과 비슷하고, C2가 아닌 칸에서 거의 0이에요. JDK 21의 <code>Unsafe.java</code>를 보면 <code>putIntRelease</code>는 <code>putIntVolatile</code>을, <code>getIntAcquire</code>는 <code>getIntVolatile</code>을 불러요. C2가 아닌 경로에서는 사실상 <code>volatile</code>로 돈 것으로 봐요. 실제 서버의 뜨거운 코드는 C2로 도니, 기준은 C2 칸이에요. <span class="tag real">실측 · 2회차</span></p>
+  <p class="small">C2끼리는 <code>Plain</code>과 비슷하고, C2가 아닌 칸에서 거의 0이에요. JDK 21의 <code>Unsafe.java</code>를 보면 <code>putIntRelease</code>는 <code>putIntVolatile</code>을, <code>getIntAcquire</code>는 <code>getIntVolatile</code>을 불러요. C2가 아닌 경로에서는 실제로는 <code>volatile</code>로 돈 것으로 봐요. 실제 서버의 뜨거운 코드는 C2로 도니, 기준은 C2 칸이에요. <span class="tag real">실측 · 2회차</span></p>
 </details>
 
 <h3><span class="step">해 볼 거리</span>(1, 1)은 왜 늘었을까요?</h3>

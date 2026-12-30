@@ -81,7 +81,7 @@
 <p><b>힙이 꽉 찬 채로 살아 있는 게 더 곤란해요.</b> 큰 요청은 실패하는데 작은 헬스 체크는 통과하니, 쿠버네티스는 이 파드를 정상으로 보고 계속 요청을 보내요. <code>-XX:+ExitOnOutOfMemoryError</code>를 주면 첫 OOM에서 종료 코드 3으로 끝나고, 쿠버네티스(또는 재시작 정책)가 다시 띄워요.</p>
 <p><b>90%는 힙이 다 차기 전에 죽었어요.</b> 힙에 약 80MB가 남았는데 상자가 먼저 찼어요. 로그는 한 줄도 없고 <code>OOMKilled=true</code>만 남아요. 더 재 보니 80%는 2번 중 1번, 85%는 2번 모두 137이었어요. 이 앱의 경계는 80% 근처예요.</p>
 <p><b>G1으로 바꾸면 좀비가 더 나빠져요.</b> 같은 75%를 G1으로 돌리니 Tomcat이 연결을 받는 스레드까지 OOM으로 죽어서, <code>/ping</code>도 health도 30초 넘게 답하지 않았어요. 그런데 컨테이너는 <code>running</code>이었어요. <span class="tag real">실측 · 2회 + 지켜보기 1회</span></p>
-<p class="small muted"><b>함정</b> — Docker는 <code>--memory-swap</code>을 안 주면 제한만큼 스왑을 더 열어 줘요. 맥의 VM에는 스왑이 있고 운영 노드는 대개 없어요. 스왑을 열어 두면 같은 90%가 137 대신 자바 OOM으로 끝났어요(스왑 35 ~ 40MB). 경계를 잴 때는 스왑을 꺼요. <a href="concept.md#4-두-가지-죽음--자바-oom과-137">노트 4절</a></p>
+<p class="small muted"><b>주의할 점</b> — Docker는 <code>--memory-swap</code>을 안 주면 제한만큼 스왑을 더 열어 줘요. 맥의 VM에는 스왑이 있고 운영 노드는 대개 없어요. 스왑을 열어 두면 같은 90%가 137 대신 자바 OOM으로 끝났어요(스왑 35 ~ 40MB). 경계를 잴 때는 스왑을 꺼요. <a href="concept.md#4-두-가지-죽음--자바-oom과-137">노트 4절</a></p>
 
 <!-- 3장 -->
 <h2 id="native" data-short="힙 밖"><span class="step">3장</span>힙 말고는 무엇이 메모리를 쓸까요?</h2>

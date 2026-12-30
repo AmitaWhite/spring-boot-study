@@ -163,7 +163,7 @@ public static class Plain {
 
 </details>
 
-[거짓 공유 노트 2-2절](../false-sharing/concept.md#2-2-캐시-라인에는-주인이-하나다)에서 본 **쓰기 대기열**(store buffer)이 범인이다. 코어는 쓸 값을 대기열에 넣고 **바로 다음 명령으로** 간다. 대기열에 있는 값은 아직 캐시에 안 갔으니 다른 코어에게 안 보인다([인텔 SDM 3A권](https://cdrdv2-public.intel.com/929359/253668-093-sdm-vol-3a.pdf) 14.10절 · 11.2.3.5절, 아래 `(0, 0)`과 같은 예는 [x86-TSO 논문](https://www.cl.cam.ac.uk/~pes20/weakmemory/cacm.pdf)의 SB).
+[거짓 공유 노트 2-2절](../false-sharing/concept.md#2-2-캐시-라인에는-주인이-하나다)에서 본 **쓰기 대기열**(store buffer)이 원인이다. 코어는 쓸 값을 대기열에 넣고 **바로 다음 명령으로** 간다. 대기열에 있는 값은 아직 캐시에 안 갔으니 다른 코어에게 안 보인다([인텔 SDM 3A권](https://cdrdv2-public.intel.com/929359/253668-093-sdm-vol-3a.pdf) 14.10절 · 11.2.3.5절, 아래 `(0, 0)`과 같은 예는 [x86-TSO 논문](https://www.cl.cam.ac.uk/~pes20/weakmemory/cacm.pdf)의 SB).
 
 ```text
 코어 A: x = 1 → A의 대기열에 넣음
@@ -240,7 +240,7 @@ release는 **앞쪽**만, acquire는 **뒤쪽**만 묶는다. 둘 사이의 "쓰
 | C1/C1                   | 0.43%   | 0건              |
 | Interpreter/Interpreter | 1.44%   | 0.03%            |
 
-C2끼리는 `Plain`과 비슷하다. C2가 아닌 칸에서 거의 0이다. JDK 21의 `Unsafe.java`를 열어 보면 [`putIntRelease`](https://github.com/openjdk/jdk/blob/jdk-21-ga/src/java.base/share/classes/jdk/internal/misc/Unsafe.java#L2244-L2248)는 `putIntVolatile`을, [`getIntAcquire`](https://github.com/openjdk/jdk/blob/jdk-21-ga/src/java.base/share/classes/jdk/internal/misc/Unsafe.java#L2180-L2184)는 `getIntVolatile`을 부른다. C2가 아닌 경로에서는 사실상 `volatile`로 돈 것으로 본다. 실제 서버의 뜨거운 코드는 C2로 돈다. 그러니 기준은 C2 칸이다.
+C2끼리는 `Plain`과 비슷하다. C2가 아닌 칸에서 거의 0이다. JDK 21의 `Unsafe.java`를 열어 보면 [`putIntRelease`](https://github.com/openjdk/jdk/blob/jdk-21-ga/src/java.base/share/classes/jdk/internal/misc/Unsafe.java#L2244-L2248)는 `putIntVolatile`을, [`getIntAcquire`](https://github.com/openjdk/jdk/blob/jdk-21-ga/src/java.base/share/classes/jdk/internal/misc/Unsafe.java#L2180-L2184)는 `getIntVolatile`을 부른다. C2가 아닌 경로에서는 실제로는 `volatile`로 돈 것으로 본다. 실제 서버의 뜨거운 코드는 C2로 돈다. 그러니 기준은 C2 칸이다.
 
 </details>
 
@@ -636,7 +636,7 @@ PlainConfig config;
 
 </details>
 
-이 실험은 **음성 대조군**이다. x86 HotSpot에서는 이 모양이 구조적으로 0이 나오는 것으로 본다(사실 검토). x86은 쓰기끼리 순서를 안 바꾸고(TSO), 이 실험에서 JIT도 두 쓰기를 바꾸지 않았다.
+이 실험은 **음성 대조군**이다. x86 HotSpot에서는 이 모양이 구조적으로 0이 나오는 것으로 본다. x86은 쓰기끼리 순서를 안 바꾸고(TSO), 이 실험에서 JIT도 두 쓰기를 바꾸지 않았다.
 
 **"이 맥에서 안 보인다"는 "보장된다"가 아니다.** 이 모양에서는 안 잡혔을 뿐이다. 3절에서 본 것처럼 JIT가 순서를 바꾸면 x86에서도 나올 수 있다. 다른 CPU · JVM에서는 어떨지도 모른다. JMM이 허락하므로 **어떤 JVM · CPU에서든 나올 수 있다고 가정한다.** ARM에서 실제로 나오는지는 재지 않았다.
 

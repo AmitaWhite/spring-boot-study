@@ -295,7 +295,7 @@ C08Test             #1 재사용                       7ms  1/1
 합계: 클래스 8개 · 테스트 10개(통과 10) · 컨텍스트 새로 뜸 2번 · 닫힘 0번
 ```
 
-6번이 2번이 됐다. 목 묶음 하나와 목 없는 C07 하나다. C07까지 부모를 상속시키면 `miss`는 1이 되지만 C07이 목의 기본값 0을 받아 깨진다(`expected: 4500 but was: 0`, 검토 실측). 진짜 빈이 필요한 테스트는 목 없는 묶음으로 따로 모은다.
+6번이 2번이 됐다. 목 묶음 하나와 목 없는 C07 하나다. C07까지 부모를 상속시키면 `miss`는 1이 되지만 C07이 목의 기본값 0을 받아 깨진다(`expected: 4500 but was: 0`, 다시 돌려 확인). 진짜 빈이 필요한 테스트는 목 없는 묶음으로 따로 모은다.
 
 같은 컨텍스트를 여러 클래스가 같이 써도 목의 스텁은 다음 클래스로 새지 않는다. `@MockitoBean`은 기본으로 테스트가 끝날 때마다 목을 초기화한다(`reset = MockReset.AFTER`, [`MockitoBean` 소스](https://github.com/spring-projects/spring-framework/blob/v6.2.19/spring-test/src/main/java/org/springframework/test/context/bean/override/mockito/MockitoBean.java#L193-L199)). 새지 않는 건 `@MockitoBean`으로 만든 목만이다. 공통 `@TestConfiguration`에서 `@Bean`으로 `Mockito.mock(...)`을 돌려주면 리셋 표시가 없어 Spring이 초기화하지 않고([`MockReset.get`](https://github.com/spring-projects/spring-framework/blob/v6.2.19/spring-test/src/main/java/org/springframework/test/context/bean/override/mockito/MockReset.java#L101-L118)이 `NONE`, 소스) 스텁이 다음 클래스로 샌다. 상속이 불편하면 클래스에 `@MockitoBean(types = {PriceClient.class, MailSender.class})`를 단 조합 애너테이션을 만들어 붙여도 같은 키가 된다(Spring 6.2.2부터, [`MockitoBean.types` 소스](https://github.com/spring-projects/spring-framework/blob/v6.2.19/spring-test/src/main/java/org/springframework/test/context/bean/override/mockito/MockitoBean.java#L148-L155). 재지 않았다).
 
@@ -455,7 +455,7 @@ S3DataJpaTest       #1 새로        87   1968ms   3146ms  1/1
 
 - **S2(웹 슬라이스)는 절반으로 줄었다.** S3(JPA 슬라이스)는 빈이 가장 적은데 S1의 5분의 4쯤이었다. 시간은 빈 수가 아니라 **무엇을 띄우느냐**를 따랐다. 뜨는 데 걸린 시간으로 보면 JPA를 뺀 S2가 1.6초, 웹을 뺀 S3가 0.7초 줄었다. 이 앱에서 무거운 쪽은 JPA(Hibernate의 엔티티 분석 · 스키마 생성)이고, S3는 그것을 그대로 띄운다.
 - S2의 "서비스"는 진짜가 아니라 `@MockitoBean`으로 넣은 목이다. 리포지토리 · DB는 없다.
-- S3의 DB 주소가 바뀌었다. 앱 설정은 `jdbc:h2:mem:app-…`인데 `@DataJpaTest`에서는 `jdbc:h2:mem:<uuid>`다. `@DataJpaTest`에 붙은 `@AutoConfigureTestDatabase`가 기본으로 DataSource를 내장 DB로 바꾼다([`replace = NON_TEST`](https://github.com/spring-projects/spring-boot/blob/v3.5.15/spring-boot-project/spring-boot-test-autoconfigure/src/main/java/org/springframework/boot/test/autoconfigure/jdbc/AutoConfigureTestDatabase.java#L59), 소스). 앱 설정(`application.properties`)이 MySQL이어도 H2로 바뀐다. Testcontainers로 띄운 DB는 3.4부터 그대로 둔다([`Replace.NON_TEST` 문서 주석](https://github.com/spring-projects/spring-boot/blob/v3.5.15/spring-boot-project/spring-boot-test-autoconfigure/src/main/java/org/springframework/boot/test/autoconfigure/jdbc/AutoConfigureTestDatabase.java#L74-L89)). 그리고 `@DataJpaTest`에는 `@Transactional`이 붙어 있어([`DataJpaTest` 소스](https://github.com/spring-projects/spring-boot/blob/v3.5.15/spring-boot-project/spring-boot-test-autoconfigure/src/main/java/org/springframework/boot/test/autoconfigure/orm/jpa/DataJpaTest.java#L51-L52)) 테스트마다 트랜잭션 안에서 돌고 롤백된다(`테스트 안 트랜잭션: true`). 롤백되는 테스트가 제약 위반 · 지연 로딩 실패를 숨기는 [6절 테스트의 `@Transactional`](#6-테스트의-transactional이-숨기는-것)의 함정을 그대로 갖는다.
+- S3의 DB 주소가 바뀌었다. 앱 설정은 `jdbc:h2:mem:app-…`인데 `@DataJpaTest`에서는 `jdbc:h2:mem:<uuid>`다. `@DataJpaTest`에 붙은 `@AutoConfigureTestDatabase`가 기본으로 DataSource를 내장 DB로 바꾼다([`replace = NON_TEST`](https://github.com/spring-projects/spring-boot/blob/v3.5.15/spring-boot-project/spring-boot-test-autoconfigure/src/main/java/org/springframework/boot/test/autoconfigure/jdbc/AutoConfigureTestDatabase.java#L59), 소스). 앱 설정(`application.properties`)이 MySQL이어도 H2로 바뀐다. Testcontainers로 띄운 DB는 3.4부터 그대로 둔다([`Replace.NON_TEST` 문서 주석](https://github.com/spring-projects/spring-boot/blob/v3.5.15/spring-boot-project/spring-boot-test-autoconfigure/src/main/java/org/springframework/boot/test/autoconfigure/jdbc/AutoConfigureTestDatabase.java#L74-L89)). 그리고 `@DataJpaTest`에는 `@Transactional`이 붙어 있어([`DataJpaTest` 소스](https://github.com/spring-projects/spring-boot/blob/v3.5.15/spring-boot-project/spring-boot-test-autoconfigure/src/main/java/org/springframework/boot/test/autoconfigure/orm/jpa/DataJpaTest.java#L51-L52)) 테스트마다 트랜잭션 안에서 돌고 롤백된다(`테스트 안 트랜잭션: true`). 롤백되는 테스트가 제약 위반 · 지연 로딩 실패를 숨기는 [6절 테스트의 `@Transactional`](#6-테스트의-transactional이-숨기는-것)의 문제를 그대로 갖는다.
 
 전체 묶음에서는 이야기가 달라진다. 세 클래스를 이름순으로, 역순으로 한 JVM에서 돌리면 이렇다.
 
@@ -576,7 +576,7 @@ L3TxClearTest       #1 재사용                      19ms  1/1
 
 같은 `job.report(teamId)`가 L1(`@Transactional`)에서는 초록, L2(트랜잭션 없음, 운영과 같은 길)에서는 `LazyInitializationException`이다. 운영에서는 서비스의 트랜잭션이 끝나면 영속성 컨텍스트가 닫히고, 그 뒤에 컬렉션을 건드리면 읽을 길이 없다([JPA 10-1절](../jpa/concept.md#10-1-메모장이-닫힌-뒤-프록시를-건드리면)). 테스트에서는 테스트 트랜잭션이 끝까지 열려 있어 영속성 컨텍스트도 열려 있다.
 
-L1은 사실 DB에서 읽지도 않았다. 같은 트랜잭션에서 방금 저장한 팀 객체를 1차 캐시(영속성 컨텍스트가 id로 기억해 둔 객체)에서 그대로 받았다. 팀 쪽 목록을 채우는 편의 메서드를 넣기 전에는 L1이 `l1 팀 0명`으로 깨졌다([런북 "⑧ 지연 로딩 — lazy"](runbook.md#-지연-로딩--lazy)). DB에서 읽었다면 2명이었다. L3은 저장 뒤 `em.flush()`와 `em.clear()`로 영속성 컨텍스트를 비워 팀을 DB에서 다시 읽게 했다. 그래도 초록이다. 지연 로딩이 열린 트랜잭션 안에서 돌았기 때문이다. **테스트의 트랜잭션이 열려 있는 한, 비워도 이 실패는 안 드러난다.**
+L1은 실은 DB에서 읽지도 않았다. 같은 트랜잭션에서 방금 저장한 팀 객체를 1차 캐시(영속성 컨텍스트가 id로 기억해 둔 객체)에서 그대로 받았다. 팀 쪽 목록을 채우는 편의 메서드를 넣기 전에는 L1이 `l1 팀 0명`으로 깨졌다([런북 "⑧ 지연 로딩 — lazy"](runbook.md#-지연-로딩--lazy)). DB에서 읽었다면 2명이었다. L3은 저장 뒤 `em.flush()`와 `em.clear()`로 영속성 컨텍스트를 비워 팀을 DB에서 다시 읽게 했다. 그래도 초록이다. 지연 로딩이 열린 트랜잭션 안에서 돌았기 때문이다. **테스트의 트랜잭션이 열려 있는 한, 비워도 이 실패는 안 드러난다.**
 
 </details>
 

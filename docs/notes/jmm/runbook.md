@@ -216,7 +216,7 @@ stress 설정은 무작위 배치를 고르는 시드를 포크마다 하나 받
 | C1/C1                 | 0.43%         | 0 (19,986,451판 중) |
 | 인터프리터/인터프리터 | 1.44%         | 0.03% (4,105건)     |
 
-C2끼리는 `Plain`에 가깝고, C2가 없는 칸은 거의 0이다. JDK 21.0.10의 `jdk/internal/misc/Unsafe.java`(JDK `src.zip`)를 보면 `putIntRelease`는 `putIntVolatile`을, `getIntAcquire`는 `getIntVolatile`을 부른다. C2가 아닌 경로에서는 release · acquire가 사실상 `volatile`로 돈 것으로 본다. 그래서 `AcquireRelease`의 인터프리터 칸 숫자는 "CPU가 바꿨다"의 증거로 쓰지 않는다. CPU의 증거는 `Plain`의 인터프리터 칸이다. 1회차의 인터프리터끼리 칸은 41건이었다(위 "컴파일 설정 14가지"의 단서).
+C2끼리는 `Plain`에 가깝고, C2가 없는 칸은 거의 0이다. JDK 21.0.10의 `jdk/internal/misc/Unsafe.java`(JDK `src.zip`)를 보면 `putIntRelease`는 `putIntVolatile`을, `getIntAcquire`는 `getIntVolatile`을 부른다. C2가 아닌 경로에서는 release · acquire가 실제로는 `volatile`로 돈 것으로 본다. 그래서 `AcquireRelease`의 인터프리터 칸 숫자는 "CPU가 바꿨다"의 증거로 쓰지 않는다. CPU의 증거는 `Plain`의 인터프리터 칸이다. 1회차의 인터프리터끼리 칸은 41건이었다(위 "컴파일 설정 14가지"의 단서).
 
 `StoreBuffer.Volatile` 2회차. 1회차는 `-v` 없이 돌려 숫자가 안 찍혔고, `Failed tests: No matches`로 통과했다.
 
