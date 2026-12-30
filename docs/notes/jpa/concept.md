@@ -6,7 +6,7 @@ JPA를 쓰면 "SQL을 안 써도 된다"고 배우지만, 실제로는 **SQL이 
 
 - 영속성 컨텍스트가 무엇을 기억하고, 언제 SQL을 내보내는지 (1차 캐시, 변경 감지, 쓰기 지연, flush)
 - N+1 문제(목록 1번 + 줄마다 1번씩 쿼리가 더 나가는 것)가 왜 생기고, 해결책 네 가지가 각각 SQL을 몇 번으로 줄이는지
-- fetch join의 함정 — 페이징이 메모리에서 일어나고, 컬렉션 두 개를 한 번에 못 가져오는 이유
+- fetch join의 문제 — 페이징이 메모리에서 일어나고, 컬렉션 두 개를 한 번에 못 가져오는 이유
 - 1만 건 INSERT가 방법에 따라 몇십 배 차이 나는 이유, 그리고 IDENTITY(DB의 자동 증가 컬럼으로 id를 받는 전략, [4-4 쓰기 지연](#4-4-쓰기-지연--insert는-모아-뒀다가-나간다))가 배치를 막는 이유
 - 벌크 UPDATE 뒤에 남는 옛 값, 트랜잭션이 끝난 뒤 생기는 `LazyInitializationException`과 OSIV(요청이 끝날 때까지 영속성 컨텍스트를 열어 두는 Spring Boot 기본 설정, [10-2 OSIV](#10-2-osiv--spring-boot가-기본으로-켜-두는-것))
 
@@ -18,7 +18,7 @@ JPA를 쓰면 "SQL을 안 써도 된다"고 배우지만, 실제로는 **SQL이 
 >
 > - [05. 데이터베이스](../basics/05-database.md) — 테이블 · 조인 · 인덱스, JDBC · JPA · Spring Data의 층(8절), 커넥션 (**가장 중요**)
 > - [트랜잭션 노트 8~11절](../transactions/concept.md#8-spring-transactional은-어떻게-동작하나--프록시) — `@Transactional`이 프록시로 커넥션과 트랜잭션을 묶는 방식
-> - [04. 네트워크](../basics/04-network.md) — "왕복 한 번"이 왜 비싼지 (N+1이 느린 진짜 이유)
+> - [04. 네트워크](../basics/04-network.md) — "왕복 한 번"이 왜 비싼지 (N+1이 느린 실제 이유)
 > - 용어가 막히면 [용어집](../basics/glossary.md)
 
 <!-- 인용 블록 구분 -->
@@ -34,7 +34,7 @@ JPA를 쓰면 "SQL을 안 써도 된다"고 배우지만, 실제로는 **SQL이 
 | 2    | 2~4절: ORM, 연관관계, 영속성 컨텍스트                  | 이 문서 + visual 「영속성 컨텍스트」 탭                      | 35분 |
 | 3    | runbook ①: 영속성 컨텍스트 실험                        | [runbook.md](runbook.md)                                     | 10분 |
 | 4    | 5~6절: N+1과 해결책                                    | 이 문서 + runbook ② N+1과 해결책 + visual 「N+1」 탭         | 35분 |
-| 5    | 7절: fetch join의 함정 (페이징, 컬렉션 두 개)          | 이 문서 + runbook ③ fetch join의 함정                        | 25분 |
+| 5    | 7절: fetch join의 문제 (페이징, 컬렉션 두 개)          | 이 문서 + runbook ③ fetch join의 문제                        | 25분 |
 | 6    | 8절: 1만 건 INSERT                                     | 이 문서 + runbook ④ 1만 건 INSERT + visual 「INSERT」 탭     | 25분 |
 | 7    | 9~10절: 벌크 UPDATE, LazyInitializationException, OSIV | 이 문서 + runbook ⑤ 벌크 UPDATE, LazyInitializationException | 25분 |
 | 8    | runbook ⑥: 같은 실험을 MySQL로 — 왕복 비용이 보인다    | [runbook.md](runbook.md)                                     | 20분 |
@@ -51,7 +51,7 @@ JPA를 쓰면 "SQL을 안 써도 된다"고 배우지만, 실제로는 **SQL이 
 4. [영속성 컨텍스트 — JPA의 작업용 메모장](#4-영속성-컨텍스트--jpa의-작업용-메모장)
 5. [지연 로딩과 N+1](#5-지연-로딩과-n1)
 6. [N+1 해결책 네 가지](#6-n1-해결책-네-가지)
-7. [fetch join의 함정](#7-fetch-join의-함정)
+7. [fetch join의 문제](#7-fetch-join의-문제)
 8. [1만 건 INSERT — 배치와 IDENTITY](#8-1만-건-insert--배치와-identity)
 9. [벌크 UPDATE는 메모장을 건너뛴다](#9-벌크-update는-메모장을-건너뛴다)
 10. [LazyInitializationException과 OSIV](#10-lazyinitializationexception과-osiv)
@@ -154,7 +154,7 @@ public class PurchaseOrder {
 
 - **외래 키(FK)** 는 "다른 테이블의 행 번호를 적어 둔 컬럼"이다([basics/05 2절 관계형 DB 기본](../basics/05-database.md#2-관계형-db-기본--테이블--키--sql)). `jpa_orders.customer_id`가 그것이다.
 - **`mappedBy`**: "외래 키는 상대편(`OrderLine.order`)이 관리한다"는 표시다. 외래 키를 가진 쪽을 **연관관계의 주인**이라고 한다. `order.getLines().add(line)`만 하고 `line.setOrder(order)`를 안 하면 DB에는 아무것도 안 바뀐다. DB에 쓰는 건 주인 쪽이다.
-- **기본 로딩**: 하나짜리 연관(`@ManyToOne`, `@OneToOne`)의 기본이 EAGER(즉시)라는 점이 함정이다. JPQL로 목록을 읽으면 EAGER는 N+1을 앞당겨 일으킨다([5-4 EAGER로 바꾸면 해결될까](#5-4-eager로-바꾸면-해결될까--아니다)). 실무 규칙은 거의 하나로 정리된다. **모든 연관을 LAZY로 두고, 필요한 곳에서 한 번에 가져온다([6절 N+1 해결책 네 가지](#6-n1-해결책-네-가지)).**
+- **기본 로딩**: 하나짜리 연관(`@ManyToOne`, `@OneToOne`)의 기본이 EAGER(즉시)라는 것이 문제다. JPQL로 목록을 읽으면 EAGER는 N+1을 앞당겨 일으킨다([5-4 EAGER로 바꾸면 해결될까](#5-4-eager로-바꾸면-해결될까--아니다)). 실무 규칙은 거의 하나로 정리된다. **모든 연관을 LAZY로 두고, 필요한 곳에서 한 번에 가져온다([6절 N+1 해결책 네 가지](#6-n1-해결책-네-가지)).**
 
 ---
 
@@ -257,7 +257,7 @@ Spring에서는 보통 **트랜잭션 하나 = 영속성 컨텍스트 하나**�
     2. select count(si1_0.id) from jpa_sequence_items si1_0
 ```
 
-(**JPQL**은 JPA의 쿼리 언어다. 테이블 · 컬럼이 아니라 **엔티티 클래스와 필드 이름**으로 쓴다 — `select count(si) from SequenceItem si`. Hibernate가 이걸 진짜 SQL로 번역해 보낸다.)
+(**JPQL**은 JPA의 쿼리 언어다. 테이블 · 컬럼이 아니라 **엔티티 클래스와 필드 이름**으로 쓴다 — `select count(si) from SequenceItem si`. Hibernate가 이걸 실제 SQL로 번역해 보낸다.)
 
 **flush**는 쓰기 대기열과 변경 감지 결과를 SQL로 만들어 DB에 보내는 일이다. 커밋이 아니다. flush된 변경도 커밋 전까지는 롤백될 수 있다.
 
@@ -431,7 +431,7 @@ JPQL에 `join fetch`를 쓰면 SQL 한 번에 JOIN으로 연관까지 가져와�
 
 - (B)처럼 **컬렉션**을 join fetch 하면 주문 1건이 상품 줄 3행으로 불어난다. DB는 600행을 돌려줬지만 결과는 주문 200건이다. Hibernate 6은 엔티티 결과의 중복을 **메모리에서 자동으로** 걸러 준다. 예전(5.x) 글에서 보던 `select distinct o ...`는 이제 필요 없다(쓰면 SQL에 DISTINCT가 그대로 붙는다).
 - `join fetch`는 inner join이다. 고객이 없는(`customer_id`가 null인) 주문은 결과에서 빠진다. 빠지면 안 되면 `left join fetch`를 쓴다.
-- 단, 중복을 거르는 건 행을 **받은 뒤**다. 네트워크로 온 행 수(600)는 줄지 않는다. 이 "곱해진 행" 때문에 컬렉션 fetch join에 페이징을 걸면 메모리에서 자르고, 컬렉션 두 개는 한 번에 못 가져온다([7절 fetch join의 함정](#7-fetch-join의-함정)).
+- 단, 중복을 거르는 건 행을 **받은 뒤**다. 네트워크로 온 행 수(600)는 줄지 않는다. 이 "곱해진 행" 때문에 컬렉션 fetch join에 페이징을 걸면 메모리에서 자르고, 컬렉션 두 개는 한 번에 못 가져온다([7절 fetch join의 문제](#7-fetch-join의-문제)).
 
 ### 6-2. `@EntityGraph` — 어노테이션으로 쓰는 join fetch
 
@@ -494,7 +494,7 @@ em.createQuery("""
 
 ---
 
-## 7. fetch join의 함정
+## 7. fetch join의 문제
 
 ### 7-1. 컬렉션 fetch join + 페이징 = 메모리에서 페이징
 
@@ -586,7 +586,7 @@ spring:
       com.example.demo.notes.jpa.domain.Customer.orders]
 ```
 
-**bag**은 Hibernate가 "순서 정보도 없고 중복도 허용하는 컬렉션"을 부르는 말이다. `@OrderColumn` 없는 `List`가 bag으로 매핑된다. 두 컬렉션을 한 SQL로 JOIN하면 행이 **고객 × 주문 × 쿠폰**으로 곱해지는데, bag은 중복을 허용하니 "주문1이 두 번 나온 게 쿠폰 때문인지, 진짜 주문이 두 건인지" 구분할 수 없다. 그래서 Hibernate가 아예 거부한다. (JPA API로 실행하면 `IllegalArgumentException`으로 한 번 감싸져 나온다.)
+**bag**은 Hibernate가 "순서 정보도 없고 중복도 허용하는 컬렉션"을 부르는 말이다. `@OrderColumn` 없는 `List`가 bag으로 매핑된다. 두 컬렉션을 한 SQL로 JOIN하면 행이 **고객 × 주문 × 쿠폰**으로 곱해지는데, bag은 중복을 허용하니 "주문1이 두 번 나온 게 쿠폰 때문인지, 실제로 주문이 두 건인지" 구분할 수 없다. 그래서 Hibernate가 아예 거부한다. (JPA API로 실행하면 `IllegalArgumentException`으로 한 번 감싸져 나온다.)
 
 인터넷에서 흔히 보는 해법은 "`List`를 `Set`으로 바꿔라"다. 예외는 사라진다. 하지만 **행이 곱해지는 건 그대로**다.
 
@@ -676,7 +676,7 @@ Hibernate에서는 `hibernate.jdbc.batch_size=50`(실험은 `Session#setJdbcBatc
 
 ### 8-3. IDENTITY는 배치가 안 된다
 
-②는 배치를 켰는데도 호출이 10,000번이다. [4-4 쓰기 지연](#4-4-쓰기-지연--insert는-모아-뒀다가-나간다)에서 본 이유 그대로다. IDENTITY는 id를 알려고 **persist마다 INSERT를 즉시 실행**해야 하니 모아 둘 대기열 자체가 없다. Hibernate는 IDENTITY 엔티티의 INSERT 배치를 조용히 꺼 버린다(경고도 없다).
+②는 배치를 켰는데도 호출이 10,000번이다. [4-4 쓰기 지연](#4-4-쓰기-지연--insert는-모아-뒀다가-나간다)에서 본 이유 그대로다. IDENTITY는 id를 알려고 **persist마다 INSERT를 즉시 실행**해야 하니 모아 둘 대기열 자체가 없다. Hibernate는 IDENTITY 엔티티의 INSERT 배치를 말없이 꺼 버린다(경고도 없다).
 
 대량 INSERT가 중요한 테이블이라면 선택지는 셋이다. SEQUENCE(pooled)를 쓰거나, id를 앱에서 만들거나(UUID 등. 이때는 [4-6 준영속](#4-6-준영속--트랜잭션-밖에서-고치면-아무-일도-없다) 끝 인용에서 본 `Persistable`. UUID는 버전이 중요하다. 무작위인 v4는 표가 버퍼 풀을 넘으면 무너지고, 시간순인 v7 · TSID는 괜찮았다. [쓰기 경로 노트 4절 버퍼 풀을 넘으면](../write-path/concept.md#4-버퍼-풀을-넘으면--uuidv4만-무너진다) · [6절 JPA에서 — PK 방식이 배치와 SELECT를 정한다](../write-path/concept.md#6-jpa에서--pk-방식이-배치와-select를-정한다)), JPA를 거치지 않고 ⑤처럼 JdbcTemplate으로 넣는다.
 
@@ -706,7 +706,7 @@ insert into t (a, b) values (1, 'x'), (2, 'y'), ... (50, 'z');
 
 첫 표에서 ③④(SEQUENCE)는 ①(IDENTITY)보다 **느리게** 나왔다(6.5~7.5초 vs 4.4초). 다만 MySQL 쪽 시간은 실행마다 편차가 크다(③은 rewrite와 상관없는 방식인데 두 번째 표에서는 4.3초였다). 흔들리지 않는 비교는 두 번째 표의 ④(995ms)와 ⑤(218ms)다. 둘 다 JDBC 배치 + 재작성인데 ④가 4배 이상 느리다. 차이는 "기타 400"뿐이다.
 
-[4-4 쓰기 지연](#4-4-쓰기-지연--insert는-모아-뒀다가-나간다)에서 봤듯 MySQL에는 시퀀스가 없어서 Hibernate는 **시퀀스 흉내 테이블**을 쓴다. 50개마다 번호를 받으러 가는데(1만 행 ÷ 50 = 200번), 이 번호 받기는 **별도 커넥션의 별도 트랜잭션**으로 한다(SELECT + UPDATE + **COMMIT**). 본 트랜잭션이 롤백돼도 번호가 중복되지 않게, 그리고 시퀀스 행의 락을 본 트랜잭션 내내 쥐지 않게 하려는 설계다. 이 "보이지 않는 별도 커넥션"은 [트랜잭션 노트 14-2 커넥션 풀 데드락](../transactions/concept.md#14-2-커넥션-풀-데드락--requires_new를-동시에-10개)에서 커넥션 풀을 마르게 한 범인이기도 했다.
+[4-4 쓰기 지연](#4-4-쓰기-지연--insert는-모아-뒀다가-나간다)에서 봤듯 MySQL에는 시퀀스가 없어서 Hibernate는 **시퀀스 흉내 테이블**을 쓴다. 50개마다 번호를 받으러 가는데(1만 행 ÷ 50 = 200번), 이 번호 받기는 **별도 커넥션의 별도 트랜잭션**으로 한다(SELECT + UPDATE + **COMMIT**). 본 트랜잭션이 롤백돼도 번호가 중복되지 않게, 그리고 시퀀스 행의 락을 본 트랜잭션 내내 쥐지 않게 하려는 설계다. 이 "보이지 않는 별도 커넥션"은 [트랜잭션 노트 14-2 커넥션 풀 데드락](../transactions/concept.md#14-2-커넥션-풀-데드락--requires_new를-동시에-10개)에서 커넥션 풀을 마르게 한 원인이기도 했다.
 
 MySQL은 커밋마다 redo 로그(변경 기록)를 디스크에 **fsync**한다([basics/02 7-2절 쓰기도 일단 캐시에](../basics/02-os.md#7-2-쓰기도-일단-캐시에--그래서-db는-fsync를-한다), 기본 설정 `innodb_flush_log_at_trx_commit=1`). 즉 1만 행을 넣으면서 **디스크 동기화를 200번** 기다린 셈이다. 확인하려고 한 번만 이 설정을 2(커밋 때 OS에만 넘기고 fsync는 1초마다)로 바꿔 rewrite를 켠 채 돌렸더니(명령과 전체 출력은 runbook ⑥-4 1만 건 INSERT의 "진단") ④가 995ms → **492ms**로 절반이 됐다(⑤는 218 → 171ms). 계산해 보면 번호 받기 한 번에 (995 − 218) ÷ 200 ≈ 3.9ms가 들었고, fsync를 미루자 (492 − 171) ÷ 200 ≈ 1.6ms가 됐다. **번호 받기 비용의 절반 이상이 커밋의 디스크 동기화**였다는 뜻이다.
 
@@ -952,7 +952,7 @@ OSIV 켜짐 (기본값)
 3. **EAGER는 해결책이 아니다.** JPQL에서는 N+1을 앞당길 뿐이고, 안 써도 비용을 낸다. 모두 LAZY로 두고 필요한 곳에서 가져온다.
 4. **해결책: join fetch · `@EntityGraph`(SQL 1번), 배치 페치(1 + N/100), DTO 프로젝션(가장 가볍다).** 전역 배치 페치를 기본으로 깔고, 필요한 곳에 join fetch.
 5. **컬렉션 join fetch는 행을 곱한다.** 그래서 페이징은 메모리에서 일어나고(HHH90003004), 두 개를 한 번에 하면 예외가 나거나(bag) 행이 a×b×c로 분다(Set).
-6. **IDENTITY는 INSERT 배치를 막는다.** id를 알려면 INSERT를 해 봐야 하기 때문이다. MySQL은 드라이버 재작성(`rewriteBatchedStatements`)까지 켜야 진짜로 한 번에 간다. IDENTITY saveAll 4.4초 → JdbcTemplate 배치 + 재작성 0.22초(재작성만 놓고 보면 ⑤ JdbcTemplate 배치 4.2초 → 0.22초).
+6. **IDENTITY는 INSERT 배치를 막는다.** id를 알려면 INSERT를 해 봐야 하기 때문이다. MySQL은 드라이버 재작성(`rewriteBatchedStatements`)까지 켜야 실제로 한 번에 간다. IDENTITY saveAll 4.4초 → JdbcTemplate 배치 + 재작성 0.22초(재작성만 놓고 보면 ⑤ JdbcTemplate 배치 4.2초 → 0.22초).
 7. **벌크 연산은 메모장을 건너뛴다.** DB를 다시 읽어도 메모장의 옛 객체가 이긴다. `clearAutomatically = true`.
 8. **프록시는 영속성 컨텍스트가 살아 있을 때만 쓸 수 있다.** OSIV는 그 수명을 요청 끝까지 늘려서 예외를 숨기는 대신 커넥션을 오래 쥔다. 끄고, 서비스 안에서 DTO를 만들어 내보내자.
 

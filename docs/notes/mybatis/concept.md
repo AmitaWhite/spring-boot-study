@@ -117,7 +117,7 @@ Docker(이 맥은 OrbStack)를 켜 둔다. 첫 실행은 MySQL 컨테이너를 �
 - `${}`는 입력이 SQL의 일부가 되어 `name = '' OR '1'='1'`이 됐다. 조건이 항상 참이라 **전체 5행**이 왔다. 이것이 SQL 인젝션이다.
 - `#{}`는 입력 전체가 문자열 값 하나로 남았다. 작은따옴표가 `''`로 바뀌어(이스케이프) 이름이 `' OR '1'='1`인 회원을 찾았고, 그런 회원은 없어서 0행이다.
 
-**서버는 `?`를 받지 않았다.** 받은 것은 값이 이미 들어간 완성된 SQL이다(`Query`). MySQL 드라이버(Connector/J)는 기본 설정에서 `?`에 값을 **드라이버 안에서** 이스케이프해 끼워 넣고 문장 하나로 보낸다. 이것을 클라이언트 쪽 준비문(client-side prepared statement)이라 한다([Connector/J 문서 `useServerPrepStmts`](https://dev.mysql.com/doc/connector-j/en/connector-j-connp-props-prepared-statements.html), 기본값 false). 준비문은 `PreparedStatement`를 말한다. 안전한 이유는 "서버가 값을 따로 받아서"가 아니라 "드라이버가 값을 문자열 리터럴 하나로 감싸서"다. 서버의 준비문 카운터(`Com_stmt_prepare`)도 이 검색에서 0이었다(검토자 실험, [review.md](review.md)).
+**서버는 `?`를 받지 않았다.** 받은 것은 값이 이미 들어간 완성된 SQL이다(`Query`). MySQL 드라이버(Connector/J)는 기본 설정에서 `?`에 값을 **드라이버 안에서** 이스케이프해 끼워 넣고 문장 하나로 보낸다. 이것을 클라이언트 쪽 준비문(client-side prepared statement)이라 한다([Connector/J 문서 `useServerPrepStmts`](https://dev.mysql.com/doc/connector-j/en/connector-j-connp-props-prepared-statements.html), 기본값 false). 준비문은 `PreparedStatement`를 말한다. 안전한 이유는 "서버가 값을 따로 받아서"가 아니라 "드라이버가 값을 문자열 리터럴 하나로 감싸서"다. 서버의 준비문 카운터(`Com_stmt_prepare`)도 이 검색에서 0이었다(다시 돌려 확인, [review.md](review.md)).
 
 [기초 05 8-1절 JDBC](../basics/05-database.md#8-1-jdbc--맨-아래-표준)의 "값을 '값으로만' 보낸다"는 값이 **SQL 문법으로 해석되지 않는다**는 뜻이다. 서버가 `?`를 받는다는 뜻은 아니다. MyBatis 로그의 `Preparing: … ?`도 같은 오해를 부른다. 출력의 (8)은 매퍼 로그를 켜고 같은 검색을 했다.
 
@@ -170,7 +170,7 @@ WHERE name LIKE CONCAT('%', #{q}, '%')
 
 입력 `i`는 kim · choi 2행, `' OR '1'='1`은 0행이었다. 서버가 받은 SQL은 `LIKE CONCAT('%', ''' OR ''1''=''1', '%')`다. 입력은 값 자리를 벗어나지 못했다.
 
-따옴표 안에 `#{}`를 넣으면(`'%#{q}%'`) `?`가 문자열 안에 묻혀 자리표시자로 보이지 않는다. 그래서 `Parameter index out of range`가 난다(검토자 실험). 이 오류를 피하려고 `${}`로 바꾸지 말고 `CONCAT`을 쓴다.
+따옴표 안에 `#{}`를 넣으면(`'%#{q}%'`) `?`가 문자열 안에 묻혀 자리표시자로 보이지 않는다. 그래서 `Parameter index out of range`가 난다(다시 돌려 확인). 이 오류를 피하려고 `${}`로 바꾸지 말고 `CONCAT`을 쓴다.
 
 ### 2-2. ORDER BY 자리 — 열 이름을 받을 때
 
@@ -270,9 +270,9 @@ IN (#{csv}), csv = "1,2,3"
       version for the right syntax to use near 'ORDER BY id' at line 3
 ```
 
-- `IN (#{csv})`는 **오류 없이 1행**이다. 서버는 `IN ('1,2,3')`, 곧 문자열 값 하나를 받았다. MySQL은 숫자 열 `id`와 비교하려고 이 문자열을 숫자로 바꾸면서([MySQL 8.0 형 변환](https://dev.mysql.com/doc/refman/8.0/en/type-conversion.html)) 앞의 `1`만 읽었다. 같은 SQL을 MySQL 클라이언트에서 치고 `SHOW WARNINGS`를 보면 `1292 Truncated incorrect DOUBLE value: '1,2,3'`이 있다([runbook ① 검색 두 방식](runbook.md#-검색-두-방식--sql)). 2-2 ORDER BY 자리에서 본 `ORDER BY 'age'`와 같은 모양의 함정이다. 오류 없이 **틀린 결과**를 준다.
+- `IN (#{csv})`는 **오류 없이 1행**이다. 서버는 `IN ('1,2,3')`, 곧 문자열 값 하나를 받았다. MySQL은 숫자 열 `id`와 비교하려고 이 문자열을 숫자로 바꾸면서([MySQL 8.0 형 변환](https://dev.mysql.com/doc/refman/8.0/en/type-conversion.html)) 앞의 `1`만 읽었다. 같은 SQL을 MySQL 클라이언트에서 치고 `SHOW WARNINGS`를 보면 `1292 Truncated incorrect DOUBLE value: '1,2,3'`이 있다([runbook ① 검색 두 방식](runbook.md#-검색-두-방식--sql)). 2-2 ORDER BY 자리에서 본 `ORDER BY 'age'`와 같은 모양의 문제다. 오류 없이 **틀린 결과**를 준다.
 - 목록은 `<foreach>`로 펼친다. 값마다 `?`가 하나씩 생긴다.
-- **빈 목록이면 문법 오류다.** `IN` 뒤가 비어 `IN ORDER BY id`가 된다. 같은 이유로 빈 목록을 `<foreach>` INSERT([3절 1만 행 넣기](#3-1만-행-넣기--반복문--foreach--batch)의 (b) 방식)에 넘기면 `VALUES` 뒤가 빈다(검토자 실험). 매퍼를 부르기 전에 서비스에서 빈 목록을 거른다.
+- **빈 목록이면 문법 오류다.** `IN` 뒤가 비어 `IN ORDER BY id`가 된다. 같은 이유로 빈 목록을 `<foreach>` INSERT([3절 1만 행 넣기](#3-1만-행-넣기--반복문--foreach--batch)의 (b) 방식)에 넘기면 `VALUES` 뒤가 빈다(다시 돌려 확인). 매퍼를 부르기 전에 서비스에서 빈 목록을 거른다.
 
 </details>
 
@@ -465,9 +465,9 @@ MyBatis는 `addBatch()`로 모아서 `executeBatch()` 한 번을 불렀다. 하�
 | 256KB, BATCH + rewrite                | 10,000 | -          | 성공 (INSERT **2**)           |
 
 - **기본 설정에서는 65,535개 한도에 안 걸렸다.** 2절에서 본 대로 드라이버가 값을 끼워 넣은 SQL 문자열 하나를 보내기 때문이다. 서버 입장에서 자리표시자가 없다.
-- **서버 쪽 준비문인데도 성공했다.** general log를 보니 1만 행은 `Prepare` · `Execute`로 갔지만, 2만 행은 `Prepare` 없이 `Query` 하나로 갔다(이 답 끝의 general log). 서버가 준비를 거절하자 드라이버가 **조용히 클라이언트 쪽으로 바꿨다.** 이것을 막는 `emulateUnsupportedPstmts=false`([Connector/J 문서](https://dev.mysql.com/doc/connector-j/en/connector-j-connp-props-prepared-statements.html))를 주자 그제야 `Prepared statement contains too many placeholders`로 실패했다. 서버는 준비 요청을 받고 거절했다. 서버의 `Com_stmt_prepare`는 1 올랐고, 실패의 오류 번호는 서버 오류 1390이었다(검토자 실험).
+- **서버 쪽 준비문인데도 성공했다.** general log를 보니 1만 행은 `Prepare` · `Execute`로 갔지만, 2만 행은 `Prepare` 없이 `Query` 하나로 갔다(이 답 끝의 general log). 서버가 준비를 거절하자 드라이버가 **알리지 않고 클라이언트 쪽으로 바꿨다.** 이것을 막는 `emulateUnsupportedPstmts=false`([Connector/J 문서](https://dev.mysql.com/doc/connector-j/en/connector-j-connp-props-prepared-statements.html))를 주자 그제야 `Prepared statement contains too many placeholders`로 실패했다. 서버는 준비 요청을 받고 거절했다. 서버의 `Com_stmt_prepare`는 1 올랐고, 실패의 오류 번호는 서버 오류 1390이었다(검토자 실험).
 - **패킷 한도는 기본 설정에서도 걸린다.** 256KB로 줄이자 1만 행 한 문장(428,949바이트)은 드라이버가 보내기 전에 `Packet for query is too large`로 거절했다. 테이블에는 0행이 남았다. 1,000행씩 나누면 됐다.
-- BATCH + rewrite는 패킷 한도에 맞춰 **드라이버가 알아서** 두 문장으로 나눴다. foreach는 크기를 직접 나눠야 하고, rewrite는 드라이버가 나눈다. 드라이버가 나누는 기준은 패킷 크기다. 자리표시자 수로는 나누지 않는다. 서버 쪽 준비문 + rewrite로 2만 행을 넣었을 때도 위 foreach처럼 몰래 클라이언트 쪽으로 바뀌어 성공했다(검토자 실험).
+- BATCH + rewrite는 패킷 한도에 맞춰 **드라이버가 알아서** 두 문장으로 나눴다. foreach는 크기를 직접 나눠야 하고, rewrite는 드라이버가 나눈다. 드라이버가 나누는 기준은 패킷 크기다. 자리표시자 수로는 나누지 않는다. 서버 쪽 준비문 + rewrite로 2만 행을 넣었을 때도 위 foreach처럼 몰래 클라이언트 쪽으로 바뀌어 성공했다(다시 돌려 확인).
 
 두 번째 항목의 general log다. `--mb.trace=true`로 돌린 실행(`emulateUnsupportedPstmts=false` 경우를 더하기 전)에서 서버 쪽 준비문 커넥션(429번)의 줄만 옮겼다(접속 직후 두 줄은 runbook에서도 뺐다). 첫 묶음이 1만 행(`Prepare` · `Execute`), 둘째 묶음이 2만 행(`Query` 하나), 셋째 묶음이 1,000행씩이다.
 
@@ -501,9 +501,9 @@ MyBatis는 `addBatch()`로 모아서 `executeBatch()` 한 번을 불렀다. 하�
 
 3절 표의 "키" 열이 모두 `1/10000, 0, 연속`이었다. 반복문 · foreach · BATCH · BATCH + rewrite 모두, 넣은 뒤 1만 개 객체의 id가 1 ~ 10000으로 순서대로 채워졌다.
 
-이 id는 서버가 행마다 알려 준 값이 아니다. 드라이버가 첫 id([`LAST_INSERT_ID()`](https://dev.mysql.com/doc/refman/8.0/en/information-functions.html#function_last-insert-id))에서 시작해 **영향받은 행 수만큼** 더해 **계산**한다([Connector/J 9.7.0 `StatementImpl.getGeneratedKeysInternal`](https://github.com/mysql/mysql-connector-j/blob/9.7.0/src/main/user-impl/java/com/mysql/cj/jdbc/StatementImpl.java#L1572) 소스). 그래서 여러 행을 한 문장으로 보낸 (b) · (d)의 "연속"은 구조상 늘 참이다. 이 열은 "id가 채워졌다"까지만 보여 주고, "DB의 id와 같다"는 보여 주지 않는다. 평범한 INSERT는 8스레드가 동시에 8만 행을 넣어도 드라이버 키와 DB id가 모두 맞았다(검토자 실험).
+이 id는 서버가 행마다 알려 준 값이 아니다. 드라이버가 첫 id([`LAST_INSERT_ID()`](https://dev.mysql.com/doc/refman/8.0/en/information-functions.html#function_last-insert-id))에서 시작해 **영향받은 행 수만큼** 더해 **계산**한다([Connector/J 9.7.0 `StatementImpl.getGeneratedKeysInternal`](https://github.com/mysql/mysql-connector-j/blob/9.7.0/src/main/user-impl/java/com/mysql/cj/jdbc/StatementImpl.java#L1572) 소스). 그래서 여러 행을 한 문장으로 보낸 (b) · (d)의 "연속"은 구조상 늘 참이다. 이 열은 "id가 채워졌다"까지만 보여 주고, "DB의 id와 같다"는 보여 주지 않는다. 평범한 INSERT는 8스레드가 동시에 8만 행을 넣어도 드라이버 키와 DB id가 모두 맞았다(다시 돌려 확인).
 
-영향받은 행 수가 넣은 행 수와 다르면 계산이 틀린다. 아래는 이미 있는 `b`와 함께 `a, b, c` 3행을 넣은 결과다(검토자 · 팀장 실험, 1회).
+영향받은 행 수가 넣은 행 수와 다르면 계산이 틀린다. 아래는 이미 있는 `b`와 함께 `a, b, c` 3행을 넣은 결과다(다시 돌려 확인, 1회).
 
 | 문장                                        | 드라이버 반환 · 키           | 결과                                                      |
 | ------------------------------------------- | ---------------------------- | --------------------------------------------------------- |
@@ -513,9 +513,9 @@ MyBatis는 `addBatch()`로 모아서 `executeBatch()` 한 번을 불렀다. 하�
 
 두 번째 줄은 flush 때 예외로 터진다. 이미 돌고 있던 upsert BATCH가, 접속 문자열에 rewrite를 더한 날부터 실패할 수 있다는 뜻이다.
 
-**BATCH의 id는 flush 때 채워진다.** BATCH 실행기는 SQL을 모았다가 flush 때 보낸다. flush는 커밋 직전, 같은 세션에서 select를 하기 직전, `flushStatements()`를 부를 때다([`BatchExecutor`](https://github.com/mybatis/mybatis-3/blob/mybatis-3.5.19/src/main/java/org/apache/ibatis/executor/BatchExecutor.java#L87)의 `doQuery`가 맨 앞에서 `flushStatements()`를 부른다). id는 `doFlushStatements`가 `executeBatch()` 뒤에 채운다([소스](https://github.com/mybatis/mybatis-3/blob/mybatis-3.5.19/src/main/java/org/apache/ibatis/executor/BatchExecutor.java#L126)). 3행으로 보면 flush 전에는 `null` 셋, 뒤에는 1 · 2 · 3이었다(검토자 실험). 트랜잭션 밖에서 BATCH 매퍼를 부르면 mybatis-spring이 호출마다 커밋한다([mybatis-spring 3.0.5 문서 원본](https://github.com/mybatis/spring/blob/mybatis-spring-3.0.5/src/site/markdown/transactions.md)). 모으지 않는다. 그래도 반환값은 행 수가 아니라 `-2147482646`이다(검토자 실험, [실패 신호 노트 7-1 BATCH 실행기](../failure-signals/concept.md#7-1-batch-실행기--숫자도-실패-위치도-달라진다)). "BATCH로 바꿨는데 안 빨라진다"면 `@Transactional`이 걸렸는지부터 본다.
+**BATCH의 id는 flush 때 채워진다.** BATCH 실행기는 SQL을 모았다가 flush 때 보낸다. flush는 커밋 직전, 같은 세션에서 select를 하기 직전, `flushStatements()`를 부를 때다([`BatchExecutor`](https://github.com/mybatis/mybatis-3/blob/mybatis-3.5.19/src/main/java/org/apache/ibatis/executor/BatchExecutor.java#L87)의 `doQuery`가 맨 앞에서 `flushStatements()`를 부른다). id는 `doFlushStatements`가 `executeBatch()` 뒤에 채운다([소스](https://github.com/mybatis/mybatis-3/blob/mybatis-3.5.19/src/main/java/org/apache/ibatis/executor/BatchExecutor.java#L126)). 3행으로 보면 flush 전에는 `null` 셋, 뒤에는 1 · 2 · 3이었다(다시 돌려 확인). 트랜잭션 밖에서 BATCH 매퍼를 부르면 mybatis-spring이 호출마다 커밋한다([mybatis-spring 3.0.5 문서 원본](https://github.com/mybatis/spring/blob/mybatis-spring-3.0.5/src/site/markdown/transactions.md)). 모으지 않는다. 그래도 반환값은 행 수가 아니라 `-2147482646`이다(다시 돌려 확인, [실패 신호 노트 7-1 BATCH 실행기](../failure-signals/concept.md#7-1-batch-실행기--숫자도-실패-위치도-달라진다)). "BATCH로 바꿨는데 안 빨라진다"면 `@Transactional`이 걸렸는지부터 본다.
 
-**배치 중 한 행이 실패하면** 기본과 rewrite가 다르다. `a, b, a(중복), c`를 자동 커밋 BATCH로 넣었다(검토자 실험).
+**배치 중 한 행이 실패하면** 기본과 rewrite가 다르다. `a, b, a(중복), c`를 자동 커밋 BATCH로 넣었다(다시 돌려 확인).
 
 | 설정    | 실패한 배치의 행별 결과 | DB에 남은 행 |
 | ------- | ----------------------- | ------------ |
@@ -588,7 +588,7 @@ N+1은 부모 한 줄에 자식이 여러 줄 딸린 표 두 개가 있어야 �
 
 ### 4-1. 상품을 안 쓰는 `toString`도 상품을 읽었다
 
-(6)이 101번인 것이 함정이다. `Order.toString()`은 `"Order#" + id`만 돌려주고 상품에 손대지 않는다. 그런데도 주문마다 상품 select가 나갔다. 주문 하나에 `toString` 한 번이면 그 주문의 상품 select가 한 번 나간다. 100개를 찍으니 100번이었다.
+(6)이 101번인 것이 주의할 점이다. `Order.toString()`은 `"Order#" + id`만 돌려주고 상품에 손대지 않는다. 그런데도 주문마다 상품 select가 나갔다. 주문 하나에 `toString` 한 번이면 그 주문의 상품 select가 한 번 나간다. 100개를 찍으니 100번이었다.
 
 MyBatis의 lazy 객체는 특정 메서드가 불리면 **아직 안 읽은 lazy 속성을 전부** 읽는다. 그 메서드 목록이 설정 `lazyLoadTriggerMethods`이고, 기본값은 `equals` · `clone` · `hashCode` · `toString`이다(MyBatis 3.5.19의 `Configuration`을 `javap`로 확인, [MyBatis 설정 문서](https://mybatis.org/mybatis-3/configuration.html#settings)). 메서드 몸통이 무엇을 쓰는지와 상관없다. 그래서 다음 코드도 N+1이 된다. 첫째만 (6)으로 쟀다. 나머지는 같은 트리거 목록에서 나온 추론이다(재지 않았다).
 
@@ -622,13 +622,13 @@ general log로도 그렇게 보였다([runbook ⑤ N+1](runbook.md#-n1--nplus1) 
 
 트랜잭션이 `COMMIT` · `SET autocommit=1`로 끝난 뒤, 상품 select 100개가 **자동 커밋으로 하나씩** 나갔다. 커넥션 번호는 트랜잭션 때와 같았다. 풀이 방금 돌려받은 커넥션을 다시 내준 것이다.
 
-그래서 이 100번은 원래 트랜잭션의 스냅숏이 아니라 **하나하나가 따로 된 읽기**다. 주문과 상품이 같은 시점의 데이터라는 보장이 없다. 그 사이 커밋된 변경이 보인다. 예외가 안 나니 편해 보이지만, 컨트롤러나 JSON 변환처럼 **트랜잭션 밖의 어디서든** N+1이 조용히 생긴다는 뜻이기도 하다.
+그래서 이 100번은 원래 트랜잭션의 스냅숏이 아니라 **하나하나가 따로 된 읽기**다. 주문과 상품이 같은 시점의 데이터라는 보장이 없다. 그 사이 커밋된 변경이 보인다. 예외가 안 나니 편해 보이지만, 컨트롤러나 JSON 변환처럼 **트랜잭션 밖의 어디서든** N+1이 티 나지 않게 생긴다는 뜻이기도 하다.
 
 ### 4-3. 조인 + LIMIT은 주문을 자른다
 
 (8)은 조인 쿼리에 `LIMIT 10`을 붙였다. "주문 10개"를 원했지만 **주문 4개, 상품 10개**가 왔다. `LIMIT`은 주문이 아니라 **조인 결과 행**을 센다. 한 주문이 3행이니 10행은 3 + 3 + 3 + 1이다. 넷째 주문은 상품 3개 중 **1개만** 들고 왔다. 예외도 경고도 없다.
 
-조인 + `resultMap`은 N+1을 1로 줄이지만, 페이지를 자를 때는 "주문 id만 먼저 `LIMIT`으로 고르고, 그 id들로 상품을 읽는" 두 단계로 나눈다(재지 않았다). JPA의 같은 함정은 [JPA 노트 7-1절 컬렉션 fetch join + 페이징](../jpa/concept.md#7-1-컬렉션-fetch-join--페이징--메모리에서-페이징)이다. JPA는 경고를 찍고 메모리에서 잘랐고, MyBatis는 SQL을 그대로 보내 **틀린 결과**를 준다.
+조인 + `resultMap`은 N+1을 1로 줄이지만, 페이지를 자를 때는 "주문 id만 먼저 `LIMIT`으로 고르고, 그 id들로 상품을 읽는" 두 단계로 나눈다(재지 않았다). JPA의 같은 문제는 [JPA 노트 7-1절 컬렉션 fetch join + 페이징](../jpa/concept.md#7-1-컬렉션-fetch-join--페이징--메모리에서-페이징)이다. JPA는 경고를 찍고 메모리에서 잘랐고, MyBatis는 SQL을 그대로 보내 **틀린 결과**를 준다.
 
 MyBatis의 `RowBounds`로 페이지를 자르면 SQL에 `LIMIT`이 붙지 않는다. 결과를 받으면서 앞의 offset만큼 `rs.next()`로 건너뛴다. 메모리 페이징이다([`DefaultResultSetHandler.skipRows`](https://github.com/mybatis/mybatis-3/blob/mybatis-3.5.19/src/main/java/org/apache/ibatis/executor/resultset/DefaultResultSetHandler.java#L391) 소스).
 
@@ -810,8 +810,8 @@ PR에서 이런 코드를 보면 물어볼 것.
 | `<association>`(1:1)과 `columnPrefix`              | 조인 결과에 같은 열 이름이 겹칠 때                                                                                                                                                                                                                                           |
 | `<resultMap>`에서 `<id>`를 빼면                    | 조인 결과가 이상하게 묶이거나 느릴 때. `<id>`가 묶는 기준이다                                                                                                                                                                                                                |
 | `allowMultiQueries`                                | `;`로 문장 여러 개를 한 번에 보내고 싶을 때. 기본값은 꺼짐([Connector/J 문서](https://dev.mysql.com/doc/connector-j/en/connector-j-connp-props-security.html))이고, 켜면 `${}` 자리에 문장을 하나 더 붙일 수 있다(둘 다 재지 않았다)                                         |
-| `#{x}`가 `null`일 때 · `jdbcType`                  | 선택 조건을 받는 매퍼를 쓸 때. `name = NULL`은 0행이다(검토자 실험). `<if>`나 `IS NULL`로 쓴다                                                                                                                                                                               |
-| PageHelper · `RowBounds`와 `<collection>`의 조합   | 조인 + 페이징 도구를 쓸 때. 4-3 조인 + LIMIT과 같은 함정으로 보이지만 확인하지 않았다                                                                                                                                                                                        |
+| `#{x}`가 `null`일 때 · `jdbcType`                  | 선택 조건을 받는 매퍼를 쓸 때. `name = NULL`은 0행이다(다시 돌려 확인). `<if>`나 `IS NULL`로 쓴다                                                                                                                                                                            |
+| PageHelper · `RowBounds`와 `<collection>`의 조합   | 조인 + 페이징 도구를 쓸 때. 4-3 조인 + LIMIT과 같은 문제로 보이지만 확인하지 않았다                                                                                                                                                                                          |
 | `BatchExecutorException`과 BATCH의 반환값          | BATCH에서 몇 행이 들어갔는지 알아야 할 때 → [실패 신호 노트 7-1 BATCH 실행기](../failure-signals/concept.md#7-1-batch-실행기--숫자도-실패-위치도-달라진다)                                                                                                                   |
 | PostgreSQL 드라이버의 `reWriteBatchedInserts`      | PostgreSQL에서 BATCH를 빠르게 할 때([pgjdbc 문서](https://jdbc.postgresql.org/documentation/use/))                                                                                                                                                                           |
 | `cachePrepStmts` · `prepStmtCacheSize`             | `useServerPrepStmts=true`를 운영에 켤지 정할 때([Connector/J 문서](https://dev.mysql.com/doc/connector-j/en/connector-j-connp-props-performance-extensions.html))                                                                                                            |

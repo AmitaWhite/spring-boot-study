@@ -170,7 +170,7 @@
 </div>
 <h3><span class="step">처방</span>메일은 커밋이 끝난 뒤에</h3>
 <p>(나)는 메일을 직접 보내지 않고 <b>사건</b>만 남겨요(<code>publishEvent</code>). <code>@TransactionalEventListener</code>가 커밋이 끝난 뒤에만 메일을 보내요. 롤백되면 부르지 않아요.</p>
-<p>함정이 둘 있어요. 트랜잭션 밖에서 <code>publishEvent</code>를 부르면 리스너가 <b>아예 안 불려요</b>. 리스너 안에서 DB에 쓰려면 <code>@Transactional(propagation = REQUIRES_NEW)</code>가 필요해요. 없으면 그 INSERT는 어느 커밋에도 속하지 않아요. 커넥션 풀을 <code>auto-commit=false</code>로 두면 오류 없이 사라졌어요 <span class="tag real">실측</span>. <a href="concept.md#6-1-함정-둘--트랜잭션이-없을-때-리스너-안에서-db에-쓸-때">노트 6-1절</a></p>
+<p>주의할 점이 둘 있어요. 트랜잭션 밖에서 <code>publishEvent</code>를 부르면 리스너가 <b>아예 안 불려요</b>. 리스너 안에서 DB에 쓰려면 <code>@Transactional(propagation = REQUIRES_NEW)</code>가 필요해요. 없으면 그 INSERT는 어느 커밋에도 속하지 않아요. 커넥션 풀을 <code>auto-commit=false</code>로 두면 오류 없이 사라졌어요 <span class="tag real">실측</span>. <a href="concept.md#6-1-주의할-점-둘--트랜잭션이-없을-때-리스너-안에서-db에-쓸-때">노트 6-1절</a></p>
 <p class="small muted">대가 — 커밋이 끝나고 메일을 보내기 전, 그 짧은 틈에 프로세스가 죽으면 메일은 영영 안 나가요. 잃으면 안 되는 일이면 같은 트랜잭션에 "보낼 일"을 적어 두는 아웃박스를 써요. <a href="../dual-write/concept.md">두 번 쓰기 노트</a> · <a href="concept.md#6-커밋-뒤에-할-일--메일은-언제-나가나">노트 6절</a></p>
 
 <!-- 정리 -->

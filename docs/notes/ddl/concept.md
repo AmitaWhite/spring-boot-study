@@ -8,10 +8,10 @@
 - **4절 `ALTER`마다 고르는 방법** — INSTANT · INPLACE · COPY. 무엇이 쓰기를 막나
 - **5절 배포 중의 스키마 변경** — 옛 MyBatis 매퍼가 깨지는 `ALTER`와 expand/contract(늘리고 → 옮기고 → 줄이기)
 - **6절 새 열 채우기** — `UPDATE` 한 번이 읽기까지 세우는 이유
-- **7절 INSTANT의 64번 한도** — 한도에 닿으면 조용히 재구성으로
+- **7절 INSTANT의 64번 한도** — 한도에 닿으면 알리지 않고 재구성으로
 - **8절 온라인 DDL의 로그 한도** — 한참 하던 `ALTER`가 도중에 실패
 
-예제는 끝까지 주문 테이블 `orders` 하나다. 열은 `id` · `user_id` · `status` · `amount` · `memo` · `created_at`이고, 대개 100만 행이다([2-4절 실험 장치와 함정](#2-4-실험-장치와-함정)). 절마다 바뀌는 것은 이 표에 거는 `ALTER`와 앱 흉내 부하뿐이다. 새로 더하는 열은 대개 `note`이고, 5절은 `memo`를 `note`로 바꾸는 일을 예제로 쓴다. 크기나 이름이 다른 표(4절의 1행짜리 `orders_probe`, 5절의 10만 행, 8절의 200만 행)는 그 자리에서 밝힌다.
+예제는 끝까지 주문 테이블 `orders` 하나다. 열은 `id` · `user_id` · `status` · `amount` · `memo` · `created_at`이고, 대개 100만 행이다([2-4절 실험 장치와 주의할 점](#2-4-실험-장치와-주의할-점)). 절마다 바뀌는 것은 이 표에 거는 `ALTER`와 앱 흉내 부하뿐이다. 새로 더하는 열은 대개 `note`이고, 5절은 `memo`를 `note`로 바꾸는 일을 예제로 쓴다. 크기나 이름이 다른 표(4절의 1행짜리 `orders_probe`, 5절의 10만 행, 8절의 200만 행)는 그 자리에서 밝힌다.
 
 이 노트를 위해 받은 것은 라이브러리 하나(`org.mybatis:mybatis`)다. 실험 전용 소스 세트(`src/ddl`)에만 넣었다. Docker 이미지는 이미 있던 `mysql:8.0`을 썼다.
 
@@ -27,7 +27,7 @@
 
 - MacBook Pro 2018 — Intel i5-8259U(4코어 8스레드), RAM 8GB, macOS 15.8.3, 전원 연결
 - 실험 프로그램은 맥에서 직접 돈다. JDK 21.0.10 (Corretto) · HikariCP(Boot 3.5.15에 든 것) · MyBatis 3.5.19 · MySQL Connector/J
-- MySQL은 OrbStack(맥 위의 리눅스 VM)의 컨테이너다. `mysql:8.0` = MySQL 8.0.46. 장치는 [2-4절 실험 장치와 함정](#2-4-실험-장치와-함정)에 모았다
+- MySQL은 OrbStack(맥 위의 리눅스 VM)의 컨테이너다. `mysql:8.0` = MySQL 8.0.46. 장치는 [2-4절 실험 장치와 주의할 점](#2-4-실험-장치와-주의할-점)에 모았다
 - 반복 횟수는 표마다 적었다. 대부분 조건마다 1번이다
 
 ## 목차
@@ -37,11 +37,11 @@
   - [2-1. 메타데이터 락 — 테이블 "설계도"에 거는 락](#2-1-메타데이터-락--테이블-설계도에-거는-락)
   - [2-2. `ALTER`를 하는 세 가지 방법 — INSTANT · INPLACE · COPY](#2-2-alter를-하는-세-가지-방법--instant--inplace--copy)
   - [2-3. 배포 중에는 옛 코드와 새 코드가 함께 돈다](#2-3-배포-중에는-옛-코드와-새-코드가-함께-돈다)
-  - [2-4. 실험 장치와 함정](#2-4-실험-장치와-함정)
+  - [2-4. 실험 장치와 주의할 점](#2-4-실험-장치와-주의할-점)
 - [3. 0.06초짜리 `ALTER`가 서비스를 20초 세운다 — 메타데이터 락 대기열](#3-006초짜리-alter가-서비스를-20초-세운다--메타데이터-락-대기열)
   - [3-1. 장치](#3-1-장치)
   - [3-2. 결과](#3-2-결과)
-  - [3-3. 범인 찾기](#3-3-범인-찾기)
+  - [3-3. 원인 찾기](#3-3-원인-찾기)
   - [3-4. 막는 법 — 기다리는 시간에 상한을](#3-4-막는-법--기다리는-시간에-상한을)
   - [3-5. 온라인 DDL도 끝에서 선다](#3-5-온라인-ddl도-끝에서-선다)
   - [3-6. 읽는 법](#3-6-읽는-법)
@@ -79,7 +79,7 @@
 
 1. 개발 DB에서 0.06초에 끝난 `ALTER TABLE orders ADD COLUMN …`을 건다. 5초 전부터 `BEGIN; SELECT …` 뒤 아무것도 안 하는 트랜잭션이 하나 있다. 그사이 들어온 `orders` 요청은 실패할까, 기다릴까? `SELECT`만 하는 요청도 그럴까? ([3절](#3-006초짜리-alter가-서비스를-20초-세운다--메타데이터-락-대기열))
 2. `ALTER`가 기다리는 시간의 상한(`lock_wait_timeout`) 기본값은 몇 초 · 몇 분 · 몇 시간 · 그보다 길다 중 무엇일까? 1번을 줄이려면 이 값을 어디에서 바꿀까 — 전역, 아니면 `ALTER`를 거는 세션만? ([3-4절](#3-4-막는-법--기다리는-시간에-상한을))
-3. 1번 상황에서 범인 트랜잭션은 "느린 쿼리" 목록에 보일까? ([3-3절](#3-3-범인-찾기))
+3. 1번 상황에서 원인 트랜잭션은 "느린 쿼리" 목록에 보일까? ([3-3절](#3-3-원인-찾기))
 4. `ALGORITHM=INPLACE, LOCK=NONE`(온라인 DDL)으로 테이블을 다시 만드는 **도중에** 긴 트랜잭션이 시작됐다. 서비스는 멈출까? ([3-5절](#3-5-온라인-ddl도-끝에서-선다))
 5. 다음 다섯 중 그동안 쓰기를 **내내** 막은 것은 무엇일까? 열 추가(끝에) · 보조 인덱스 추가 · `VARCHAR(50)` → `(60)` · `VARCHAR(50)` → `(70)` · `INT` → `BIGINT` ([4-2절](#4-2-결과))
 6. 5번에서 쓰기를 막은 `ALTER` 동안 **읽기**는 평소와 같았을까? 아니라면 무엇을 기다렸을까? ([4-3절](#4-3-읽는-법))
@@ -125,7 +125,7 @@
 - 누군가 DB 도구에서 자동 커밋을 끈 채 `SELECT`를 해 두고 자리를 비운다
 - 커넥션 풀에 `BEGIN`만 된 채로 돌아간 연결
 
-`ALTER`가 기다리는 시간의 상한은 `lock_wait_timeout`이다. 기본값은 **31,536,000초(1년)**다. 사실상 무한이다.
+`ALTER`가 기다리는 시간의 상한은 `lock_wait_timeout`이다. 기본값은 **31,536,000초(1년)**다. 실제로는 무한이다.
 
 ### 2-2. `ALTER`를 하는 세 가지 방법 — INSTANT · INPLACE · COPY
 
@@ -168,7 +168,7 @@ ALTER TABLE orders ADD INDEX idx_status (status), ALGORITHM=INPLACE, LOCK=NONE;
 
 여기서 `memo`의 이름을 `note`로 바꾸면 옛 서버의 이 `INSERT`는 그 순간부터 실패한다. 그래서 한 번에 바꾸지 않고 **늘리고(expand) → 옮기고 → 줄이는(contract)** 순서로 나눈다. [5-4절 expand/contract](#5-4-expandcontract--memo를-note로-일곱-단계)에서 단계마다 옛 · 새 매퍼를 함께 돌려 본다.
 
-### 2-4. 실험 장치와 함정
+### 2-4. 실험 장치와 주의할 점
 
 **컨테이너 하나.** `mysql:8.0`(8.0.46)을 `127.0.0.1:18307`에 띄운다. 이름은 `ddl-lab-mysql`이고, DB 이름은 `ddllab`이다. 데이터는 메모리(tmpfs)에 두고, 바이너리 로그(복제 · 복구에 쓰는 변경 기록)는 끈다(`--skip-log-bin`). 버퍼 풀(InnoDB가 페이지를 올려 두는 메모리)은 512MB, 컨테이너 메모리는 2GB다.
 
@@ -182,7 +182,7 @@ ALTER TABLE orders ADD INDEX idx_status (status), ALGORITHM=INPLACE, LOCK=NONE;
 - 100ms마다 두 가지를 본다. MDL을 기다리는 세션 수(`processlist`의 `Waiting for table metadata lock`)와, 커넥션을 기다리는 요청 수(Hikari)
 - 부하기가 제 시각에 못 보낸 실행(송신 지연 p99 1ms 초과, 또는 최대가 송신 간격의 5배 초과)은 버린다
 
-**함정 몇 가지.**
+**주의할 점 몇 가지.**
 
 - 맥의 Docker는 VM 안에서 돈다. 데이터가 메모리에 있어서 디스크를 쓰는 서버보다 `COPY` · 재구성이 빠르다. **시간의 절대값보다 "무엇이 막히나"를 본다.**
 - 100만 행은 운영 테이블보다 작을 수 있다. 행 수에 비례하는 방법(INPLACE · COPY)의 시간은 행 수를 곱해 어림한다. 비례하지 않는 것(INSTANT · MDL 대기)은 테이블 크기와 상관없다.
@@ -197,7 +197,7 @@ ALTER TABLE orders ADD INDEX idx_status (status), ALGORITHM=INPLACE, LOCK=NONE;
 - **긴 트랜잭션**: 5초에 `BEGIN; SELECT id, amount FROM orders WHERE id = 1;` 뒤 아무것도 안 하다가 30초에 `COMMIT`
 - **`ALTER`**: 10초에 `ALTER TABLE orders ADD COLUMN note VARCHAR(20) NULL`. 끝에 열 추가라 `INSTANT`다([4-2절 결과](#4-2-결과) 표의 첫 줄)
 
-**실험 준비** — `orders`는 처음에 한 번만 100만 행을 만들고, 조건 사이에는 앞 조건이 더한 `note` 열만 지운다(runbook 1절 무엇을 고정했나). 긴 트랜잭션은 부하의 커넥션 풀 밖의 별도 연결이다. 자동 커밋을 끄고 `SELECT` 한 번 뒤 기다린다. `ALTER`도 풀 밖의 별도 연결로 건다. 조건 3에서는 15초에 진단 쿼리를 돌린다(3-3절 범인 찾기). 명령은 runbook 2절 mdl에 있다.
+**실험 준비** — `orders`는 처음에 한 번만 100만 행을 만들고, 조건 사이에는 앞 조건이 더한 `note` 열만 지운다(runbook 1절 무엇을 고정했나). 긴 트랜잭션은 부하의 커넥션 풀 밖의 별도 연결이다. 자동 커밋을 끄고 `SELECT` 한 번 뒤 기다린다. `ALTER`도 풀 밖의 별도 연결로 건다. 조건 3에서는 15초에 진단 쿼리를 돌린다(3-3절 원인 찾기). 명령은 runbook 2절 mdl에 있다.
 
 | 조건 | 긴 트랜잭션 | `ALTER`                                                    |
 | ---- | ----------- | ---------------------------------------------------------- |
@@ -250,7 +250,7 @@ ALTER TABLE orders ADD INDEX idx_status (status), ALGORITHM=INPLACE, LOCK=NONE;
 
 조건 2(긴 트랜잭션만)는 아무 문제가 없다. 조건 1(`ALTER`만)도 짧다. **둘이 겹칠 때만** 터진다. 그래서 개발 DB에서 `ALTER`를 미리 돌려 보면 "0.06초, 문제없음"으로 보인다.
 
-### 3-3. 범인 찾기
+### 3-3. 원인 찾기
 
 조건 3의 15초(줄이 선 지 5초)에 진단 쿼리 넷을 돌렸다. 운영 DB에서 `ALTER`가 안 끝날 때 그대로 쓸 수 있다(`'ddllab'` · `'orders'`만 바꾼다). `performance_schema` · `sys`는 읽기 권한이, 남의 세션을 보는 `processlist`는 `PROCESS` 권한이 있어야 한다. 운영 DB 계정에는 없을 수 있으니 미리 한 번 돌려 본다.
 
@@ -436,7 +436,7 @@ WHERE trx_started < NOW() - INTERVAL 10 SECOND;
 
 **세 무리로 나뉜다.**
 
-- **INSTANT(0.06 ~ 0.09초)** — 열 추가 · 삭제 · 이름 바꾸기. 그래도 **50 ~ 90ms 동안은 멈췄다.** 처음에는 "배타 MDL을 잡고 데이터 사전을 고치는 동안이라 행 수와 상관없다"고 적었는데, 검토자가 자기 데이터와 맞지 않는다고 짚었다. 같은 INSTANT가 10만 행인 5절 배포 실험(compat)에서는 0.012 ~ 0.016초, 64번 되풀이([7절](#7-instant에는-횟수-한도가-있다--64번))에서는 평균 11ms였다. 그래서 갈라 봤다(runbook 11-1 INSTANT의 50ms는 무엇인가).
+- **INSTANT(0.06 ~ 0.09초)** — 열 추가 · 삭제 · 이름 바꾸기. 그래도 **50 ~ 90ms 동안은 멈췄다.** 처음에는 "배타 MDL을 잡고 데이터 사전을 고치는 동안이라 행 수와 상관없다"고 적었는데, 이 노트의 다른 측정과 맞지 않았다. 같은 INSTANT가 10만 행인 5절 배포 실험(compat)에서는 0.012 ~ 0.016초, 64번 되풀이([7절](#7-instant에는-횟수-한도가-있다--64번))에서는 평균 11ms였다. 그래서 갈라 봤다(runbook 11-1 INSTANT의 50ms는 무엇인가).
 
 ```text
 INSTANT 열 추가 (막 만든 표)        ALTER 시간   그동안 요청 최대
@@ -470,7 +470,7 @@ INT → BIGINT, 1초 창     요청       p99   MDL 대기  풀 대기
 
 `utf8mb4`에서는 `VARCHAR(63)`까지가 한 무리다. 이 경계는 문자 집합에 따라 다르다(`utf8mb3`면 85자, `latin1`이면 255자). 경계를 **넘어가는** 늘리기만 COPY다. 이미 넘은 `VARCHAR(100)`을 `(200)`으로 늘리는 것은 길이 칸이 2바이트 그대로라 INPLACE였고, 테이블도 다시 만들지 않았다(작은 표로 확인, runbook 11-5 작은 표 — 방법과 재구성 여부).
 
-**`MODIFY`는 열을 통째로 다시 정의한다.** 리뷰에서 자주 놓치는 함정이다. `memo VARCHAR(50) NOT NULL DEFAULT 'm' COMMENT '메모'`에 `MODIFY memo VARCHAR(60)`만 적으면 이렇게 된다(작은 표로 확인).
+**`MODIFY`는 열을 통째로 다시 정의한다.** 리뷰에서 자주 놓치는 점이다. `memo VARCHAR(50) NOT NULL DEFAULT 'm' COMMENT '메모'`에 `MODIFY memo VARCHAR(60)`만 적으면 이렇게 된다(작은 표로 확인).
 
 ```text
 `memo` varchar(60) DEFAULT NULL,
@@ -486,7 +486,7 @@ INT → BIGINT, 1초 창     요청       p99   MDL 대기  풀 대기
 
 ### 4-4. 운영 DB에 `ALTER`를 걸기 전에
 
-`ALGORITHM`과 `LOCK`을 **적어서** 건다. 생각한 방법으로 못 하면 바로 오류가 나고 아무것도 안 바뀐다. 적지 않으면 MySQL이 조용히 COPY를 고른다.
+`ALGORITHM`과 `LOCK`을 **적어서** 건다. 생각한 방법으로 못 하면 바로 오류가 나고 아무것도 안 바뀐다. 적지 않으면 MySQL이 알리지 않고 COPY를 고른다.
 
 ```sql
 -- 설명용 예시 — 실제 코드는 AlgoLab.java · OPS(varchar70) · TRY
@@ -699,7 +699,7 @@ ALTER 동안 쓰기 최대 11.1ms · 읽기 최대 24.2ms · 실패 {}
 
 ### 7-2. 읽는 법
 
-- 한도에 닿으면, `ALGORITHM`을 안 적은 `ALTER`는 **조용히** 재구성으로 바뀐다. 오류 없이 성공했다(경고는 보지 않았다). MySQL 문서는 `ALGORITHM=INSTANT`를 적은 경우가 거절된다고만 적고, 안 적은 경우가 재구성으로 넘어가는 것은 이 버전(8.0.46)에서 확인한 동작이다. 100만 행에서 4초였으니, 큰 테이블이면 몇 분짜리 `ALTER`가 된다. INPLACE라 읽기 · 쓰기는 계속되지만, [3-5절 온라인 DDL도 끝에서 선다](#3-5-온라인-ddl도-끝에서-선다)에서 본 것처럼 끝에서 긴 트랜잭션을 만나면 멈춘다.
+- 한도에 닿으면, `ALGORITHM`을 안 적은 `ALTER`는 **알리지 않고** 재구성으로 바뀐다. 오류 없이 성공했다(경고는 보지 않았다). MySQL 문서는 `ALGORITHM=INSTANT`를 적은 경우가 거절된다고만 적고, 안 적은 경우가 재구성으로 넘어가는 것은 이 버전(8.0.46)에서 확인한 동작이다. 100만 행에서 4초였으니, 큰 테이블이면 몇 분짜리 `ALTER`가 된다. INPLACE라 읽기 · 쓰기는 계속되지만, [3-5절 온라인 DDL도 끝에서 선다](#3-5-온라인-ddl도-끝에서-선다)에서 본 것처럼 끝에서 긴 트랜잭션을 만나면 멈춘다.
 - 이름 바꾸기(`RENAME COLUMN`)는 버전을 늘리지 않았다. 작은 표에서 세 번 바꿔도 0이었고, 열 하나를 더하자 1이 됐다(runbook 10절 작은 표로 한 확인).
 - 64번은 많아 보이지만, 마이그레이션이 쌓인 오래된 테이블이나 "열을 넣었다 뺐다" 하는 개발 DB에서는 닿을 수 있다. 큰 `ALTER` 전에 한 번 본다.
 
@@ -743,7 +743,7 @@ Please try again.
 
 ### 8-2. 읽는 법
 
-- **실패는 로그가 한도를 넘는 순간 났다. 끝이 아니다.** 처음에는 100만 행만 보고 "끝 무렵에 실패한다"고 적었다(성공 3.84초, 실패 3.2 ~ 3.3초). 검토자가 "끝에서 실패하는지, 넘는 순간 실패하는지 가르지 못한다"고 짚어서 200만 행으로 돌렸다. 재구성은 8.10초로 길어졌는데 실패는 똑같이 3.2 ~ 3.3초였다. 실패 시각을 정한 것은 테이블 크기가 아니라 **쓰기 양**이다. 그때까지 한 재구성은 모두 버려진다. 쓰기가 많으면 일찍, 적으면 늦게 실패한다. 늦을수록 버리는 일이 많다.
+- **실패는 로그가 한도를 넘는 순간 났다. 끝이 아니다.** 처음에는 100만 행만 보고 "끝 무렵에 실패한다"고 적었다(성공 3.84초, 실패 3.2 ~ 3.3초). "끝에서 실패하는지, 넘는 순간 실패하는지"를 가를 수 없어서 200만 행으로 돌렸다. 재구성은 8.10초로 길어졌는데 실패는 똑같이 3.2 ~ 3.3초였다. 실패 시각을 정한 것은 테이블 크기가 아니라 **쓰기 양**이다. 그때까지 한 재구성은 모두 버려진다. 쓰기가 많으면 일찍, 적으면 늦게 실패한다. 늦을수록 버리는 일이 많다.
 - **100만 행 1MB에서 한 번은 성공했다**(5번 중 1번, 3.77초). 이유는 가르지 못했다. 64KB는 4번 모두 실패했다. 한도 근처에서는 같은 조건에서도 결과가 갈릴 수 있다.
 - **이 실험의 앱 쪽에서는 아무 일도 없었다.** 쓰기는 모두 성공했다. 그래서 `ALTER`를 건 사람이 결과를 보지 않으면 모른다. 다만 이 실험의 쓰기는 한 문장씩 자동 커밋이었다. MySQL 문서에 따르면 한도를 넘을 때 **커밋 전이던 DML(`INSERT` · `UPDATE` · `DELETE`)은 함께 롤백된다**([`innodb_online_alter_log_max_size`](https://dev.mysql.com/doc/refman/8.0/en/innodb-parameters.html#sysvar_innodb_online_alter_log_max_size)). 긴 트랜잭션으로 쓰는 배치라면 그 배치가 실패할 수 있다(재지 않았다).
 - 한 행씩 고치는 `UPDATE`(초당 1,000번)로 돌린 스모크 실행은 64KB 한도로도 실패하지 않았다. 다만 그 실행은 세 줄 모두 부하기가 밀려 버린 것이라 참고로만 본다(runbook 5절 onlinelog). MySQL 문서는 변경 로그가 `innodb_sort_buffer_size`(기본 1MB) 단위로 늘어난다고 적는다. 그래서 작은 쓰기는 첫 1MB 안에 머물러 한도와 비교되지 않았을 것으로 보지만, 확인하지는 않았다.
@@ -799,14 +799,14 @@ Please try again.
 | ----- | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- | --- |
 | 1     | 0.06초짜리 `ALTER`가 서비스를 세울 수 있나 | 앞에 열린 트랜잭션이 있으면 그렇다. 20초 동안 그 테이블의 모든 요청이 멈췄다(p99 19.8초, 실패 0)                                             | 3   |
 | 2     | 어떻게 막나                                | `ALTER` 세션에만 `lock_wait_timeout = 3`(기본은 1년). 멈춤이 3초로 줄었다. 실패하면 쉬었다가 다시                                            | 3-4 |
-| 3     | 범인은 어떻게 찾나                         | `sys.schema_table_lock_waits`의 `blocking_pid`, `innodb_trx`의 `trx_query = NULL`(놀고 있는 트랜잭션). `Sleep`이라 느린 쿼리 목록에 없다     | 3-3 |
+| 3     | 원인은 어떻게 찾나                         | `sys.schema_table_lock_waits`의 `blocking_pid`, `innodb_trx`의 `trx_query = NULL`(놀고 있는 트랜잭션). `Sleep`이라 느린 쿼리 목록에 없다     | 3-3 |
 | 4     | 온라인 DDL은 안전한가                      | 도중에는 그렇다. 끝에 배타 락이 필요해서, 도중에 시작한 긴 트랜잭션을 만나면 똑같이 멈춘다(21초)                                             | 3-5 |
 | 5 · 6 | 어떤 `ALTER`가 쓰기를 막나                 | 타입 바꾸기 · 최대 255바이트를 넘어가는 `VARCHAR` 늘리기(`utf8mb4` 63자 이하 → 64자 이상)는 COPY. 4.7초 내내 쓰기가, 풀이 차서 읽기도 멈췄다 | 4   |
 | —     | 열 추가 · 삭제는                           | INSTANT(0.01 ~ 0.06초). 막 만든 100만 행 표의 첫 `ALTER`는 50ms쯤 멈췄다(적응형 해시 인덱스를 끄면 사라짐)                                   | 4   |
 | 7     | 배포 중에 `ALTER`하면 옛 서버는            | 이름 바꾸기 · 삭제는 옛 매퍼를 깨뜨린다. `SELECT *`는 오류 없이 `null`을 돌려줬다(249번 모두)                                                | 5   |
 | —     | 이름은 어떻게 바꾸나                       | expand → 채우기 → 읽기 옮기기 → 쓰기 옮기기 → contract. 일곱 단계 모두 실패 0                                                                | 5-4 |
 | 8     | 새 열 채우기는                             | `UPDATE` 한 문장은 14.5초 동안 쓰기와 **읽기까지** 12초씩 세웠다(풀 고갈). 1,000행씩 나누면 시간은 비슷하고 영향은 수 ms                     | 6   |
-| 9     | INSTANT는 몇 번이든 되나                   | 테이블마다 64번. 그 뒤 `ALGORITHM` 없는 `ALTER`는 조용히 테이블을 다시 만든다(0.06 → 4.2초)                                                  | 7   |
+| 9     | INSTANT는 몇 번이든 되나                   | 테이블마다 64번. 그 뒤 `ALGORITHM` 없는 `ALTER`는 알리지 않고 테이블을 다시 만든다(0.06 → 4.2초)                                             | 7   |
 | 10    | 온라인 DDL이 실패할 수도 있나              | 도중의 쓰기가 변경 로그 한도를 넘는 순간 실패하고 전부 되돌린다(한도를 낮춰 재현)                                                            | 8   |
 
 숫자는 대부분 조건마다 1번 돌린 값이다. 4절 INSTANT의 50ms는 3번, 8절의 100만 행 실패는 한도마다 4 ~ 5번 돌렸다(횟수는 각 절의 표).
@@ -816,7 +816,7 @@ Please try again.
 **가장 먼저 가져갈 것 세 가지.**
 
 1. `ALTER`를 거는 세션에는 `SET SESSION lock_wait_timeout = 3`. 기본은 1년이다.
-2. `ALGORITHM=INSTANT`(안 되면 `INPLACE, LOCK=NONE`)를 적어서 건다. MySQL이 조용히 COPY를 고르지 못하게.
+2. `ALGORITHM=INSTANT`(안 되면 `INPLACE, LOCK=NONE`)를 적어서 건다. MySQL이 알리지 않고 COPY를 고르지 못하게.
 3. 매퍼는 열을 적는다. 열 이름 바꾸기 · 삭제는 배포 여러 번에 나눈다.
 
 ## 지금은 건너뛰어도 되는 것
@@ -835,7 +835,7 @@ Please try again.
 | MySQL 8.0 레퍼런스 — [Online DDL Performance and Concurrency](https://dev.mysql.com/doc/refman/8.0/en/innodb-online-ddl-performance.html) · [Online DDL Limitations](https://dev.mysql.com/doc/refman/8.0/en/innodb-online-ddl-limitations.html)                                                                                                                            | 시작 · 끝의 배타 MDL, 변경 로그를 원문으로 볼 때                                                                                                               |
 | MySQL 8.0 레퍼런스 — [`lock_wait_timeout`](https://dev.mysql.com/doc/refman/8.0/en/server-system-variables.html#sysvar_lock_wait_timeout) · [`innodb_online_alter_log_max_size`](https://dev.mysql.com/doc/refman/8.0/en/innodb-parameters.html#sysvar_innodb_online_alter_log_max_size)                                                                                    | 기본값 · 범위 · 전역인지 세션인지 확인할 때                                                                                                                    |
 | MySQL 8.0 레퍼런스 — [`metadata_locks` 표](https://dev.mysql.com/doc/refman/8.0/en/performance-schema-metadata-locks-table.html) · [`sys.schema_table_lock_waits`](https://dev.mysql.com/doc/refman/8.0/en/sys-schema-table-lock-waits.html) · [`INNODB_TABLES`](https://dev.mysql.com/doc/refman/8.0/en/information-schema-innodb-tables-table.html)(`TOTAL_ROW_VERSIONS`) | 3-3절 진단 쿼리 · 7절 쿼리의 열 뜻을 찾을 때                                                                                                                   |
-| MyBatis 레퍼런스 — [설정: `mapUnderscoreToCamelCase` · `autoMappingUnknownColumnBehavior`](https://mybatis.org/mybatis-3/configuration.html#settings)                                                                                                                                                                                                                       | 결과의 모르는 열을 조용히 버리지 않게 하고 싶을 때 → [5-3절](#5-3-읽는-법)                                                                                     |
+| MyBatis 레퍼런스 — [설정: `mapUnderscoreToCamelCase` · `autoMappingUnknownColumnBehavior`](https://mybatis.org/mybatis-3/configuration.html#settings)                                                                                                                                                                                                                       | 결과의 모르는 열을 경고 없이 버리지 않게 하고 싶을 때 → [5-3절](#5-3-읽는-법)                                                                                  |
 | Danilo Sato, [ParallelChange](https://martinfowler.com/bliki/ParallelChange.html) (martinfowler.com) — expand/contract(parallel change) 패턴을 설명한 글                                                                                                                                                                                                                    | expand/contract를 열 말고 API · 코드에도 쓰고 싶을 때                                                                                                          |
 
 ### 이 노트가 재지 못한 것

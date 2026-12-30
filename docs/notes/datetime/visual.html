@@ -109,7 +109,7 @@
 <details><summary><code>TIMESTAMP</code>에는 끝이 있어요 — 2038년</summary>
   <p><code>TIMESTAMP</code>는 순간을 에포크 초로 적어서 2038-01-19 03:14:07 UTC까지만 들어가요. 한도는 1초 단위로 정확했어요 <span class="tag real">실측 · 3회</span>.</p>
   <pre id="y2038"></pre>
-  <p>엄격 모드를 끄면 오류 대신 <b>0이 조용히</b> 들어가요. 만료일 · 구독 종료일처럼 먼 미래 날짜를 받는 열이 <code>TIMESTAMP</code>면, 그 날짜가 들어오는 날 실패해요. <a href="concept.md#3-2-timestamp의-끝--2038년">노트 3-2절</a></p>
+  <p>엄격 모드를 끄면 오류 대신 <b>0이 티 나지 않게</b> 들어가요. 만료일 · 구독 종료일처럼 먼 미래 날짜를 받는 열이 <code>TIMESTAMP</code>면, 그 날짜가 들어오는 날 실패해요. <a href="concept.md#3-2-timestamp의-끝--2038년">노트 3-2절</a></p>
 </details>
 <h3><span class="step">질문</span></h3>
 <p>이제 자바에서 넣어요. JVM은 서울, MySQL 세션은 UTC, 접속 문자열에 드라이버 설정은 없어요. 순간 X(서울 10:00)를 <code>Timestamp</code> · <code>Instant</code> · <code>OffsetDateTime</code> · <code>ZonedDateTime</code>으로 만들어 <code>setObject</code>로 <code>TIMESTAMP</code> 열에 넣어요. 서버가 가진 순간은 X와 몇 시간 차이 날까요?</p>
@@ -188,7 +188,7 @@
   <figcaption><span class="tag real">실측 · 3회</span> 서버 전역 <code>time_zone = '+09:00'</code>(실험 동안만 바꾸고 되돌렸어요). 세 번 모두 같았어요.</figcaption>
 </figure>
 <p>서버와 JVM이 둘 다 서울이니 (A) 기본값이 맞았어요. 하지만 <b>UTC JVM 앱이 읽으면 여전히 +9h</b>예요. 앱을 시간대 없이 컨테이너로 옮기는 날 다시 틀려요. (D) <code>SERVER</code>는 두 서버에서 모두 세 칸이 0이었어요. 드라이버가 서버 세션의 시간대를 알아내거든요. 대신 <code>DATETIME</code>의 글자는 서버를 따라 바뀌었어요(UTC 서버 <code>01:00</code>, 서울 서버 <code>10:00</code>). 단, (D)는 <b>접속할 때</b> 읽은 값을 믿어요. 연결 뒤에 <code>SET time_zone='+09:00'</code>(커넥션 풀의 초기화 SQL 같은 것)을 보내면 드라이버는 모르고 −9h였어요 <span class="tag real">실측 · 3회</span>.</p>
-<h3><span class="step">함정</span>설정을 바꾸면 — 이미 쌓인 행</h3>
+<h3><span class="step">주의</span>설정을 바꾸면 — 이미 쌓인 행</h3>
 <p>그럼 맞는 설정으로 바꾸면 끝일까요? 서울 JVM 앱이 (A)와 (C)로 <code>Timestamp</code> X를 한 행씩 넣었어요(UTC 서버). 그 열을 설정이 다른 서울 JVM 앱이 <code>getTimestamp</code>로 읽어요. "(A)+s"는 (A)로 연결한 뒤 세션을 <code>+09:00</code>으로 바꾼 것으로, 서버 전역을 서울로 "고친" 뒤의 새 연결을 흉내 냈어요.</p>
 <figure>
   <div class="seg" id="chgSeg">
@@ -328,7 +328,7 @@ LocalDateTime start =
   <figcaption><span class="tag real">실측 · 3회</span> 둘 다 소수 자리가 없는 열이에요. 세 번 모두 글자까지 같았어요.</figcaption>
 </figure>
 <p>MySQL은 남는 자리를 <b>반올림</b>해요. <code>.5</code>부터 올려요. 12-31 23:59:59.6의 주문은 다음 해 1월 1일 0시로 적혀서 12월 매출 집계에서 빠져요. 자바 <code>LocalDateTime</code> 23:59:59.600을 <code>setObject</code>로 넣어도 같았어요. 드라이버는 <code>'.6'</code>을 그대로 보냈고, 반올림은 서버가 했어요. <code>created_at &lt; '2027-01-01'</code>로 12-31 주문을 세면 0건이었어요 <span class="tag real">실측</span>.</p>
-<p><code>TIME_TRUNCATE_FRACTIONAL</code>은 서버 · 세션의 <code>sql_mode</code>라 DB 전체에 걸려요. <code>sql_mode</code>를 이것 하나로 <b>덮어쓰면</b> 엄격 모드가 빠져, 2장의 2038 오류가 조용한 <code>0000-00-00</code>이 됐어요 <span class="tag real">검토 실측</span>. 먼저 쓸 것은 앱의 <code>truncatedTo</code>예요.</p>
+<p><code>TIME_TRUNCATE_FRACTIONAL</code>은 서버 · 세션의 <code>sql_mode</code>라 DB 전체에 걸려요. <code>sql_mode</code>를 이것 하나로 <b>덮어쓰면</b> 엄격 모드가 빠져, 2장의 2038 오류가 조용한 <code>0000-00-00</code>이 됐어요 <span class="tag real">별도 실측</span>. 먼저 쓸 것은 앱의 <code>truncatedTo</code>예요.</p>
 <h3><span class="step">장면</span>저장하고 다시 읽어 <code>equals</code></h3>
 <p><code>LocalDateTime.now()</code> 1,000개를 세 열에 넣고 다시 읽어 <code>equals</code>로 비교했어요.</p>
 <figure>
@@ -345,8 +345,8 @@ LocalDateTime start =
   <p class="readout" id="nanoNote"></p>
   <figcaption><span class="tag real">실측 · 3회</span> 드라이버 층의 글자는 general log 그대로예요. 날짜는 2026-12-24예요.</figcaption>
 </figure>
-<p>드라이버가 나노초를 마이크로초로 <b>반올림</b>해서 보냈어요(드라이버 소스). 읽은 값이 넣은 값과 달라 <code>equals</code>가 <code>false</code>예요. 같은 리눅스 컨테이너에서 <code>LocalDateTime.now()</code> 1,000개를 <code>DATETIME(6)</code>에 넣고 다시 읽으면 3회 <b>0 ~ 1 / 1,000</b>만 같았어요(맥은 1,000 / 1,000) <span class="tag real">검토 실측</span>. "맥에서는 통과하는 테스트가 리눅스에서 깨진다"예요(실제 CI는 재지 않았어요).</p>
-<p><span class="mark"><b>넣기 전에</b> 열의 자릿수에 맞춰 <code>truncatedTo</code>로 자르면 같았어요.</span> 기댓값만 자르고 넣은 값은 그대로 두면 드라이버의 반올림 때문에 516 / 1,000만 같았어요 <span class="tag real">검토 실측</span>.</p>
+<p>드라이버가 나노초를 마이크로초로 <b>반올림</b>해서 보냈어요(드라이버 소스). 읽은 값이 넣은 값과 달라 <code>equals</code>가 <code>false</code>예요. 같은 리눅스 컨테이너에서 <code>LocalDateTime.now()</code> 1,000개를 <code>DATETIME(6)</code>에 넣고 다시 읽으면 3회 <b>0 ~ 1 / 1,000</b>만 같았어요(맥은 1,000 / 1,000) <span class="tag real">별도 실측</span>. "맥에서는 통과하는 테스트가 리눅스에서 깨진다"예요(실제 CI는 재지 않았어요).</p>
+<p><span class="mark"><b>넣기 전에</b> 열의 자릿수에 맞춰 <code>truncatedTo</code>로 자르면 같았어요.</span> 기댓값만 자르고 넣은 값은 그대로 두면 드라이버의 반올림 때문에 516 / 1,000만 같았어요 <span class="tag real">별도 실측</span>.</p>
 <p class="small muted">실무에서는 — 시각을 0자리 <code>DATETIME</code>에 넣는 코드면 "반올림돼 다음 날로 넘어가도 되나?"를 물어요. 저장한 시각을 다시 읽어 <code>equals</code>로 비교하는 테스트는 넣기 전에 <code>truncatedTo</code>했는지 봐요. <a href="concept.md#6-소수-초--버릴까-올릴까">노트 6절</a> · <a href="concept.md#6-1-나노초까지-있는-시계라면">6-1절</a></p>
 
 <!-- 7장 -->
@@ -387,7 +387,7 @@ LocalDateTime start =
   <thead><tr><th>클라이언트</th><th class="r">오프셋 없음</th><th class="r">+09:00</th></tr></thead>
   <tbody id="cliRows"></tbody>
 </table>
-<p>표의 숫자는 "읽은 순간 − X"예요. 오프셋 없는 글자는 클라이언트마다 다른 순간이 됐고, 오프셋을 붙인 글자는 어디서나 같았어요. 자바스크립트 <code>new Date("2026-12-24T10:00:00")</code>도 같았어요. 맥의 Node에서 <code>TZ</code>만 바꿔 쟀더니 서울 0 · UTC +9h · LA +17h였어요 <span class="tag real">검토 실측 · 브라우저는 재지 않음</span>.</p>
+<p>표의 숫자는 "읽은 순간 − X"예요. 오프셋 없는 글자는 클라이언트마다 다른 순간이 됐고, 오프셋을 붙인 글자는 어디서나 같았어요. 자바스크립트 <code>new Date("2026-12-24T10:00:00")</code>도 같았어요. 맥의 Node에서 <code>TZ</code>만 바꿔 쟀더니 서울 0 · UTC +9h · LA +17h였어요 <span class="tag real">별도 실측 · 브라우저는 재지 않음</span>.</p>
 <details><summary>다른 매퍼 · <code>Date</code>는 지금은 건너뛰어도 돼요</summary>
   <ul>
     <li>테스트에서 직접 만든 <code>new ObjectMapper()</code>는 <code>java.time</code> 넷을 아예 못 썼어요(<code>InvalidDefinitionException</code>). Boot의 매퍼와 설정이 달라요. Boot의 빈을 주입받아요.</li>
@@ -436,7 +436,7 @@ LocalDateTime start =
     <li>3장의 "UTC JVM 앱"은 같은 맥에서 <code>TimeZone.setDefault</code>로 흉내 낸 것이에요. 시간대를 주지 않은 JVM 컨테이너가 <code>Etc/UTC</code>인 것은 <code>eclipse-temurin:21-jdk</code> 하나에서만 쟀어요.</li>
     <li>5장의 가로줄은 표에 적힌 벽시계 글자의 시각이라, 두 표의 같은 주문이 서로 다른 자리에 놓여요. 순간으로는 같은 주문이에요.</li>
     <li>모든 숫자는 MySQL 8.0.46 · Connector/J 9.7.0 · 드라이버 설정 기본값에서 시작했어요. 접속 문자열에 이미 시간대 설정이 있는 앱은 3장의 해당 줄을 봐요. 서버 쪽 준비문(<code>useServerPrepStmts=true</code>)에서의 변환은 재지 않았어요.</li>
-    <li>"검토 실측"은 노트를 검토하며 따로 잰 값이에요(리눅스 왕복 <code>equals</code> · Node · <code>sql_mode</code> 덮어쓰기). 이 레포의 시나리오로 다시 돌릴 수 있는 것은 아니에요.</li>
+    <li>"별도 실측"은 노트를 만들며 따로 잰 값이에요(리눅스 왕복 <code>equals</code> · Node · <code>sql_mode</code> 덮어쓰기). 이 레포의 시나리오로 다시 돌릴 수 있는 것은 아니에요.</li>
     <li>확인하지 못한 것 — 실제 CI 러너, 브라우저의 자바스크립트, 서버 전역 설정을 바꿀 때 커넥션 풀의 기존 연결, MyBatis를 거친 경우(소스로만 봤어요). <a href="review.md">검토 기록</a></li>
   </ul>
 </details>

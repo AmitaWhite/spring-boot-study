@@ -54,7 +54,7 @@
 <p><b>조건 둘이 겹칠 때만 터져요.</b> 긴 트랜잭션만(1.26ms), <code>ALTER</code>만(0.06초, p99 1.73ms)은 문제가 없었어요. 그래서 개발 DB에서 미리 돌려 보면 "문제없음"으로 보여요. 쿼리 타임아웃이 없으니 오류 로그에도 안 남아요.</p>
 
 <!-- 2장 -->
-<h2 id="fix" data-short="범인 · 막는 법"><span class="step">2장</span>범인을 찾고, 기다림에 상한을</h2>
+<h2 id="fix" data-short="원인 · 막는 법"><span class="step">2장</span>원인을 찾고, 기다림에 상한을</h2>
 <p>줄이 선 지 5초에 진단 쿼리를 돌렸어요. 운영 DB에서 <code>ALTER</code>가 안 끝날 때 그대로 써요.</p>
 <div class="reveal show">
   <div class="kicker"><code>sys.schema_table_lock_waits</code> · <code>innodb_trx</code> <span class="tag real">실측</span></div>
@@ -83,7 +83,7 @@ ALTER TABLE orders ADD COLUMN note VARCHAR(20) NULL;</code></pre>
   </figure>
   <p id="t2text"></p>
 </div>
-<p><a href="concept.md#3-3-범인-찾기">노트 3-3 · 3-4절</a></p>
+<p><a href="concept.md#3-3-원인-찾기">노트 3-3 · 3-4절</a></p>
 
 <!-- 3장 -->
 <h2 id="algo" data-short="INSTANT · COPY"><span class="step">3장</span><code>ALTER</code>마다 막는 것이 달라요</h2>
@@ -106,7 +106,7 @@ ALTER TABLE orders ADD COLUMN note VARCHAR(20) NULL;</code></pre>
   </figure>
   <p id="t3text"></p>
 </div>
-<p><b><code>ALGORITHM</code>을 적어서 걸어요.</b> 적은 방법으로 못 하는 변경은 아무것도 안 바꾸고 바로 오류로 끝나요. 적지 않으면 MySQL이 조용히 COPY를 골라요. <a href="concept.md#4-alter마다-mysql이-고르는-방법">노트 4절</a></p>
+<p><b><code>ALGORITHM</code>을 적어서 걸어요.</b> 적은 방법으로 못 하는 변경은 아무것도 안 바꾸고 바로 오류로 끝나요. 적지 않으면 MySQL이 알리지 않고 COPY를 골라요. <a href="concept.md#4-alter마다-mysql이-고르는-방법">노트 4절</a></p>
 <h3><span class="step">질문</span></h3>
 <p>그럼 안전하게 모든 <code>ALTER</code>에 <code>ALGORITHM=INPLACE</code>를 적기로 해요. 끝에 열 하나 더하기(혼자 걸면 INSTANT로 0.06초)에 적으면요?</p>
 <div class="choices" id="p3b">
@@ -180,7 +180,7 @@ ALTER TABLE orders ADD COLUMN note VARCHAR(20) NULL;</code></pre>
 </div>
 
 <!-- 7장 -->
-<h2 id="limits" data-short="한도 둘"><span class="step">7장</span>조용히 바뀌는 것 두 가지</h2>
+<h2 id="limits" data-short="한도 둘"><span class="step">7장</span>알리지 않고 바뀌는 것 두 가지</h2>
 <p>INSTANT 열 추가 · 삭제에는 테이블마다 <b>64번</b> 한도가 있어요. 64번을 채운 테이블에 <code>ALGORITHM</code>을 안 적고 열을 하나 더 더해요.</p>
 <h3><span class="step">질문</span></h3>
 <div class="choices" id="p7">

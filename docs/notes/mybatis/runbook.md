@@ -177,7 +177,7 @@ docker exec mb-lab-mysql mysql -uroot -plab mblab -t \
 
 - (7)의 `Execute` 줄은 general log가 값을 채워 보여 주는 것이다. 네트워크로는 `?`가 든 문장(`Prepare`)과 값이 따로 갔다.
 - (8)은 매퍼 로거만 DEBUG로 켰다. `[log]` 줄이 MyBatis 로그다. `?`가 든 SQL과 값을 따로 찍지만, 서버가 받은 것은 그 아래 `Query` 한 줄이다.
-- 서버 준비문 카운터로 본 확인은 검토자 실험(E1)이다. 기본 설정에서 이 검색 한 번의 `Com_stmt_prepare` · `Com_stmt_execute`는 0이었고, `useServerPrepStmts=true`에서는 1 · 1이었다([review.md](review.md)).
+- 서버 준비문 카운터로 본 확인은 다시 돌린 실험(E1)이다. 기본 설정에서 이 검색 한 번의 `Com_stmt_prepare` · `Com_stmt_execute`는 0이었고, `useServerPrepStmts=true`에서는 1 · 1이었다([review.md](review.md)).
 
 ## ② 1만 행 넣기 — insert
 
@@ -297,7 +297,7 @@ concept 3-3절. 경우마다 1회, 성공 · 실패만 본다. 끝에 `max_allow
 
 1만 행(첫 묶음)은 `Prepare`(`?`가 보인다) · `Execute`(값이 보인다)로 갔다. 2만 행(둘째 묶음)은 `Prepare` 없이 `Query` 하나로 갔다. 서버가 준비를 거절하자 드라이버가 클라이언트 쪽 준비문으로 바꿔 보낸 것이다. 셋째 묶음은 1,000행씩 20문장이라 다시 `Prepare` · `Execute`가 이어진다.
 
-거절된 `Prepare`는 general log에 남지 않았다. 그래도 서버는 받고 거절했다. 검토자 실험(E3)에서 2만 행 × 4열을 서버 쪽 준비문으로 보냈을 때 `Com_stmt_prepare`가 1 올랐고 `Com_stmt_execute`는 그대로였다. `emulateUnsupportedPstmts=false`면 드라이버가 바꾸지 않고 `Prepared statement contains too many placeholders`를 그대로 올린다((2')). 그 오류 번호는 서버 오류 1390이었다(E3).
+거절된 `Prepare`는 general log에 남지 않았다. 그래도 서버는 받고 거절했다. 다시 돌린 실험(E3)에서 2만 행 × 4열을 서버 쪽 준비문으로 보냈을 때 `Com_stmt_prepare`가 1 올랐고 `Com_stmt_execute`는 그대로였다. `emulateUnsupportedPstmts=false`면 드라이버가 바꾸지 않고 `Prepared statement contains too many placeholders`를 그대로 올린다((2')). 그 오류 번호는 서버 오류 1390이었다(E3).
 
 ## ④ 서버가 받은 문장 — trace
 
@@ -399,7 +399,7 @@ concept 4절. 경우마다 예열 1회 뒤 3회. select 수는 `Com_select` 증�
 1353 Query | SET autocommit=0
 ```
 
-목록을 읽은 트랜잭션은 `COMMIT` · `SET autocommit=1`로 끝났다. 상품 select 100개는 그 뒤에 트랜잭션 없이(자동 커밋) 하나씩 나갔다. 커넥션 번호는 같다. lazy가 select마다 풀에서 빌린 커넥션이 방금 돌려준 그 커넥션이었다. 검토자 실험(E2)의 trace도 같은 모양이었다. 이 trace 실행의 select 수도 위 표와 같았다(시간은 general log를 켠 탓에 다르다).
+목록을 읽은 트랜잭션은 `COMMIT` · `SET autocommit=1`로 끝났다. 상품 select 100개는 그 뒤에 트랜잭션 없이(자동 커밋) 하나씩 나갔다. 커넥션 번호는 같다. lazy가 select마다 풀에서 빌린 커넥션이 방금 돌려준 그 커넥션이었다. 다시 돌린 실험(E2)의 trace도 같은 모양이었다. 이 trace 실행의 select 수도 위 표와 같았다(시간은 general log를 켠 탓에 다르다).
 
 ## ⑥ 1차 캐시 — cache
 
@@ -451,11 +451,11 @@ RR + 사이에 같은 세션 update  kim    kim    false     2    3
 | 기본 설정의 `#{}`는 값이 들어간 SQL로 간다                     | general log의 `Query` 줄(①)                                                                                                                                                                                                       |
 | MyBatis SIMPLE 실행기는 `PreparedStatement.execute()`를 부른다 | `javap -c`로 `PreparedStatementHandler.update` 확인                                                                                                                                                                               |
 | `execute()` 앞마다 드라이버가 읽기 전용을 묻는다               | general log(④)와 Connector/J 9.7.0 `ClientPreparedStatement` 소스. `execute()`는 쓰는 문장이면 `isReadOnly()`로 서버에 묻고, `executeUpdate()`는 `isReadOnly(false)`로 기억한 값만 본다. `executeBatch()`는 배치마다 한 번 묻는다 |
-| 생성 키는 드라이버가 계산한다                                  | Connector/J `StatementImpl.getGeneratedKeysInternal` 소스(`LAST_INSERT_ID()` + 행 수). `INSERT IGNORE` · upsert에서 밀리는 것은 검토자 · 팀장 실험(1회)                                                                           |
+| 생성 키는 드라이버가 계산한다                                  | Connector/J `StatementImpl.getGeneratedKeysInternal` 소스(`LAST_INSERT_ID()` + 행 수). `INSERT IGNORE` · upsert에서 밀리는 것은 다시 돌려 확인(1회)                                                                               |
 | 서버 쪽 준비문이 한도를 넘으면 드라이버가 몰래 바꾼다          | general log(③)와 `emulateUnsupportedPstmts=false`의 실패((2'))                                                                                                                                                                    |
 | `lazyLoadTriggerMethods` 기본값                                | `javap -c`로 `Configuration`의 문자열 넷 확인. `aggressiveLazyLoading`은 초기값이 없어 `false`                                                                                                                                    |
 | 트랜잭션 밖 lazy가 예외 없이 읽는 이유                         | MyBatis `ResultLoader` 소스(닫혔거나 다른 스레드면 `newExecutor()`), mybatis-spring `SpringManagedTransaction` → `DataSourceUtils.getConnection`. general log(⑤ 아래)에서 자동 커밋으로 select마다 나감                           |
-| BATCH의 id가 flush 때 채워지는가                               | MyBatis `BatchExecutor.doFlushStatements` 소스(`executeBatch()` 뒤 키 채우기), 검토자 실험(flush 전 `null` 셋, 뒤 1 · 2 · 3)                                                                                                      |
+| BATCH의 id가 flush 때 채워지는가                               | MyBatis `BatchExecutor.doFlushStatements` 소스(`executeBatch()` 뒤 키 채우기), 다시 돌려 확인(flush 전 `null` 셋, 뒤 1 · 2 · 3)                                                                                                   |
 | `IN (#{csv})`가 1행인 이유                                     | MySQL 경고 1292(① 아래). 문자열을 숫자로 바꾸며 앞의 1만 읽었다                                                                                                                                                                   |
 | 실제 네트워크에서 (a) · (c)가 더 벌어진다                      | **추론.** 왕복 수에 비례한다고 보았다. 재지 않았다                                                                                                                                                                                |
 

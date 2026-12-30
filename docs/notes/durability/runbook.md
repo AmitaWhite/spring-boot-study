@@ -421,7 +421,7 @@ Non-sync'ed 8kB writes:
         write                             58962.636 ops/sec      17 usecs/op
 ```
 
-(bind mount와 tmpfs의 `vdb stat` 줄은 뺐다. 실행 중 FLUSH 증가가 4~8회로 사실상 0이다.)
+(bind mount와 tmpfs의 `vdb stat` 줄은 뺐다. 실행 중 FLUSH 증가가 4~8회로 거의 0이다.)
 
 volume의 `fdatasync`(리눅스 기본) 약 1,176µs의 절반, 약 600µs가 E5에서 시험할 `commit_delay` 후보값이다. `fsync_writethrough`는 리눅스에 없어 `n/a`다. 맥에서 PostgreSQL을 돌리면 이 줄이 `F_FULLFSYNC`의 값이 된다.
 

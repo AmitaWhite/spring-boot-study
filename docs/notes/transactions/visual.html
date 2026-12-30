@@ -75,7 +75,7 @@
   <figcaption>스레드 둘이 같은 행을 고치는 순서예요. 시간은 눈금 없이 순서만 그렸어요. <span class="tag fig">그림</span></figcaption>
 </figure>
 <p>읽고 → 계산하고 → 써요. 그 사이에 남이 끼면 남이 쓴 값을 덮어써요. 이걸 <b>갱신 분실</b>(lost update)이라고 해요.</p>
-<p>JPA의 변경 감지(<code>stock.decrease()</code> 뒤 커밋)가 정확히 이 모양이에요. 커밋할 때 <code>UPDATE … SET quantity = 99</code>처럼 <span class="mark">계산 결과를 그대로</span> 쓰거든요. 그래서 실무에서 가장 흔한 동시성 버그예요.</p>
+<p>JPA의 변경 감지(<code>stock.decrease()</code> 뒤 커밋)가 이 모양이에요. 커밋할 때 <code>UPDATE … SET quantity = 99</code>처럼 <span class="mark">계산 결과를 그대로</span> 쓰거든요. 그래서 실무에서 가장 흔한 동시성 버그예요.</p>
 <details>
   <summary>실험 조건과 코드</summary>
   <p>재고 행 하나에 주문 100건을 스레드 32개로 동시에 보냈어요(<code>./gradlew -q txLab -Pscenario=stock</code>, H2 인메모리). 재고를 50개로 줄이면 주문 100건이 <b>다 팔렸어요</b>(판매 100 · 남음 33, 초과 판매). 돌릴 때마다 숫자는 달라지지만 "안 맞는다"는 모양은 같아요.</p>
@@ -304,7 +304,7 @@ public boolean naive(long id) {
 </details>
 <details>
   <summary>서버가 여러 대면 — Redis 락</summary>
-  <p>③은 서버 한 대에서만 맞아요. 여러 대면 Redis 락(<code>SET key token NX PX 1000</code>)을 떠올리기 쉬운데, 함정이 있어요. A의 락이 1초 뒤 만료된 사이 B가 락을 잡았고, 일을 마친 A가 <code>DEL</code>했어요.</p>
+  <p>③은 서버 한 대에서만 맞아요. 여러 대면 Redis 락(<code>SET key token NX PX 1000</code>)을 떠올리기 쉬운데, 문제가 있어요. A의 락이 1초 뒤 만료된 사이 B가 락을 잡았고, 일을 마친 A가 <code>DEL</code>했어요.</p>
   <figure id="f3r">
     <div class="seg" id="s3r"><button data-v="del" aria-pressed="true">그냥 DEL</button><button data-v="lua">토큰 비교 Lua</button></div>
     <canvas></canvas>
@@ -353,14 +353,14 @@ public boolean naive(long id) {
 </figure>
 <p>기본 규칙은 <b>언체크 예외(RuntimeException · Error)에만 롤백</b>이에요. 체크 예외도 롤백하려면 <code>@Transactional(rollbackFor = Exception.class)</code>를 적어요.</p>
 
-<h3>프록시가 조용히 빗나가는 네 곳</h3>
+<h3>프록시가 티 나지 않게 빗나가는 네 곳</h3>
 <div class="multiples cols-2">
   <figure>
     <h3>자기 호출 <code>this.inner()</code></h3>
     <p class="sub">같은 클래스 안에서 부르면 프록시를 안 지나가요.</p>
     <ol class="rail"><li class="done">outer()</li><li class="quiet">프록시</li><li class="bad">inner()</li></ol>
     <div class="result"><div><strong>트랜잭션 없음</strong>예외가 났는데 로그가 남음</div></div>
-    <p class="cost"><b>고치기</b> — 트랜잭션이 필요한 메서드를 다른 빈으로 분리해요. <b>대가</b>: 클래스가 하나 늘어요. <code>private</code> 메서드도 같은 함정이에요. <code>final</code> 메서드는 더 나빠서, 필드를 쓰면 NPE가 나요.</p>
+    <p class="cost"><b>고치기</b> — 트랜잭션이 필요한 메서드를 다른 빈으로 분리해요. <b>대가</b>: 클래스가 하나 늘어요. <code>private</code> 메서드도 같은 문제예요. <code>final</code> 메서드는 더 나빠서, 필드를 쓰면 NPE가 나요.</p>
   </figure>
   <figure>
     <h3>예외를 catch해서 삼킴</h3>

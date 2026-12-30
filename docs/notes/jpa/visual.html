@@ -137,7 +137,7 @@ for (PurchaseOrder o : orders) print(o.getLines().size());</pre>
 
 <!-- ═════════ 3장 · 줄이는 법 ═════════ -->
 <h2 id="fix" data-short="줄이는 법"><span class="step">3장</span>N+1을 줄이는 법</h2>
-<p>가장 먼저 떠오르는 생각은 "미루지 말고 처음부터 같이 가져오면 되지 않을까?"예요. 그게 <b>EAGER</b>(즉시 로딩)예요. 사실 <code>@ManyToOne</code>의 기본값이 EAGER예요.</p>
+<p>가장 먼저 떠오르는 생각은 "미루지 말고 처음부터 같이 가져오면 되지 않을까?"예요. 그게 <b>EAGER</b>(즉시 로딩)예요. 실은 <code>@ManyToOne</code>의 기본값이 EAGER예요.</p>
 <p>힌트 하나. 목록 조회(<code>findAll()</code>, <code>@Query</code>)는 <b>JPQL</b>로 나가요. 테이블 대신 엔티티 이름으로 쓰는 JPA의 쿼리 언어예요. Hibernate는 JPQL을 글자 그대로 SQL로 옮겨요.</p>
 <p>연관을 EAGER로 바꾸고 주문 200건 목록을 가져오면, 상품 줄을 <b>읽지 않아도</b> SQL은 몇 번일까요?</p>
 <div class="choices" id="p3">
@@ -292,7 +292,7 @@ for (PurchaseOrder o : orders) print(o.getLines().size());</pre>
     fetch join (in-memory pagination was about to be applied, but
     'hibernate.query.fail_on_pagination_over_collection_fetch' is
     enabled)</pre>
-  <p><code>List</code> 컬렉션 두 개를 한 번에 join fetch하면 아예 예외가 나요. 순서도 중복 구분도 없는 컬렉션(<b>bag</b>)이 둘이면, 곱해진 행에서 진짜 개수를 알 수 없거든요. <code>Set</code>으로 바꾸면 예외는 사라지지만 행 곱셈은 그대로예요.</p>
+  <p><code>List</code> 컬렉션 두 개를 한 번에 join fetch하면 아예 예외가 나요. 순서도 중복 구분도 없는 컬렉션(<b>bag</b>)이 둘이면, 곱해진 행에서 실제 개수를 알 수 없거든요. <code>Set</code>으로 바꾸면 예외는 사라지지만 행 곱셈은 그대로예요.</p>
   <pre class="err">java.lang.IllegalArgumentException
 ← 원인 org.hibernate.loader.MultipleBagFetchException
     cannot simultaneously fetch multiple bags:
@@ -337,9 +337,9 @@ for (PurchaseOrder o : orders) print(o.getLines().size());</pre>
   <div class="big"><span class="c1">호출 <span data-m="batch.on.1.1">10,000</span>번</span></div>
   <p data-verdict></p>
 </div>
-<p>배치를 켰는데 하나씩 갔어요. 경고도 없어요. 바로 위 IDENTITY 장면 그대로예요. id를 알려면 INSERT를 해 봐야 하니 <span class="mark">모아 둘 대기열 자체가 없어요.</span> Hibernate는 IDENTITY의 INSERT 배치를 조용히 꺼요.</p>
+<p>배치를 켰는데 하나씩 갔어요. 경고도 없어요. 바로 위 IDENTITY 장면 그대로예요. id를 알려면 INSERT를 해 봐야 하니 <span class="mark">모아 둘 대기열 자체가 없어요.</span> Hibernate는 IDENTITY의 INSERT 배치를 말없이 꺼요.</p>
 <p>위 그림에서 SEQUENCE로 바꿔 보세요. 알약(호출)은 200번으로 줄어요. 그런데 "재작성 끔"이면 상자(서버가 받은 INSERT)는 여전히 1만 개예요. MySQL 드라이버는 배치를 받아도 기본으로 서버에 한 줄씩 보내거든요. <code>rewriteBatchedStatements=true</code>를 켜야 드라이버가 50개를 <code>insert … values (…), (…), …</code> 한 문장으로 다시 써요.</p>
-<p class="small muted">함정 — Hibernate SQL 로그에는 재작성을 켜도 INSERT가 한 줄씩 찍혀요. 다시 쓰는 일은 그보다 아래인 드라이버에서 일어나거든요.</p>
+<p class="small muted">주의할 점 — Hibernate SQL 로그에는 재작성을 켜도 INSERT가 한 줄씩 찍혀요. 다시 쓰는 일은 그보다 아래인 드라이버에서 일어나거든요.</p>
 
 <h3>세 가지 방법의 시간</h3>
 <p>MySQL, 재작성을 켠 상태에서 1만 건을 넣는 데 걸린 시간이에요.</p>
@@ -410,7 +410,7 @@ for (PurchaseOrder o : orders) print(o.getLines().size());</pre>
     <p class="sub">벌크 뒤에 아무것도 안 해요.</p>
     <canvas id="b1"></canvas>
     <div class="result"><div><strong class="bad">× 옛 값</strong>다시 조회한 등급</div><div><span class="tag real">실측</span></div></div>
-    <p class="cost"><b>대가</b> — 예외도 없이 조용히 틀린 값이에요.</p>
+    <p class="cost"><b>대가</b> — 예외도 없이 틀린 값이에요.</p>
   </figure>
   <figure>
     <h3><code>em.clear()</code> 후 조회</h3>

@@ -501,7 +501,7 @@ COMMIT
 
 Spring에서는 `Propagation.NESTED`가 이 저장점을 쓴다. JPA에서는 안 되지만([트랜잭션 10-3](../transactions/concept.md#10-3-nested--jpa에서는-안-된다)), MyBatis가 쓰는 JDBC 트랜잭션 매니저([`JdbcTransactionManager`](https://github.com/spring-projects/spring-framework/blob/v6.2.19/spring-jdbc/src/main/java/org/springframework/jdbc/support/JdbcTransactionManager.java#L53), `DataSourceTransactionManager`의 자식)에서는 된다([`JpaTransactionManager` 소스 설명](https://github.com/spring-projects/spring-framework/blob/v6.2.19/spring-orm/src/main/java/org/springframework/orm/jpa/JpaTransactionManager.java#L94-L103): "JPA itself does not support nested transactions").
 
-다른 DB 오류도 같은 질문이 걸린다. MySQL의 락 대기 타임아웃(1205)은 문장 하나만, 데드락은 트랜잭션 전체를 되돌린다([InnoDB 오류 처리 문서](https://dev.mysql.com/doc/refman/8.0/en/innodb-error-handling.html) · [트랜잭션 7-2](../transactions/concept.md#7-2-락-대기-타임아웃--1205는-문장만-롤백한다-함정) · [7-3](../transactions/concept.md#7-3-데드락--mysql은-즉시-postgresql은-1초-뒤)).
+다른 DB 오류도 같은 질문이 걸린다. MySQL의 락 대기 타임아웃(1205)은 문장 하나만, 데드락은 트랜잭션 전체를 되돌린다([InnoDB 오류 처리 문서](https://dev.mysql.com/doc/refman/8.0/en/innodb-error-handling.html) · [트랜잭션 7-2](../transactions/concept.md#7-2-락-대기-타임아웃--1205는-문장만-롤백한다-주의할-점) · [7-3](../transactions/concept.md#7-3-데드락--mysql은-즉시-postgresql은-1초-뒤)).
 
 ### 6-3. PostgreSQL에서 Java로 — 삼킨 실패가 다음 단계에서 터진다
 
