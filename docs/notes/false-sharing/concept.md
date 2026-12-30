@@ -14,7 +14,7 @@
 
 실험은 절마다 작은 자바 클래스 하나다(모두 `src/fs/java/com/example/demo/notes/fs/` 아래). 1절은 `Math.sqrt` 한 번(`Naive` · `Sqrt`), 2절은 스레드마다 자기 칸 하나를 올리는 `long` 배열(`Pad` · `PadAtomic` · `PadAlign`), 3절은 모든 스레드가 함께 올리는 카운터 하나(`Counter`), 4절은 필드 둘짜리 통계 객체(`Fields`), 5절은 3절 카운터 사이에 다른 일을 끼운 것(`CounterWork`)이다.
 
-> 검토 기록은 [review.md](review.md)에 있다.
+> 검토에서 2-3(실행마다 다른 숫자의 원인 — 배열이 놓인 위치), 4절(객체 크기 288 → 416바이트), 5절(어림 계산을 실측으로)이 바뀌었다. 검토 기록은 [review.md](review.md)에 있다.
 
 > **먼저 읽으면 좋은 것**
 >
