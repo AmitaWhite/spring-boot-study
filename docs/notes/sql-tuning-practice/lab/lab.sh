@@ -7,6 +7,7 @@
 #   sql                mysql 클라이언트 열기 (tpch 데이터베이스)
 #   q "SQL"            SQL 한 줄 실행하고 결과 보기
 #   file 파일.sql      파일 하나 실행
+#   run 이름           튜토리얼 조회 실행 (sql/tutorial/이름.sql, 예: run 03_orphans)
 #   check 번호 파일.sql   내 쿼리를 답안과 맞춰 보기 (check.sh)
 #   counts             테이블별 행 수
 #   down               내리기 (데이터는 볼륨에 남습니다)
@@ -70,9 +71,10 @@ case "$cmd" in
   sql)    docker exec -it -e MYSQL_PWD=practice "$C" mysql -uroot tpch ;;
   q)      mysqlx -t -e "$1" ;;
   file)   mysqlx -t < "$1" ;;
+  run)    mysqlx -t < "$LAB/sql/tutorial/$1.sql" ;;
   check)  bash "$LAB/check.sh" "$@" ;;
   counts) counts ;;
   down)   (cd "$LAB" && docker compose down) ;;
   reset)  (cd "$LAB" && docker compose down -v) ;;
-  *) sed -n '2,15p' "$0"; exit 1 ;;
+  *) sed -n '2,16p' "$0"; exit 1 ;;
 esac
