@@ -42,7 +42,7 @@
 - **어드바이스**(advice): 고른 메서드에 끼워 넣는 코드다. `@Around`는 앞뒤를 감싼다. 안에서 `pjp.proceed()`를 부르면 진짜 메서드가 돈다.
 - **묶기**(binding): 포인트컷에 이름을 쓰고 같은 이름의 매개변수를 어드바이스에 두면, 붙은 어노테이션 객체가 그 매개변수로 들어온다([Spring Framework 6.2.19 레퍼런스 원본 "Passing Parameters to Advice"](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/core/aop/ataspectj/advice.adoc)). 값(`value()`)을 쓸 때의 모양이다.
 
-이 노트의 주인공이다(줄였다. 전체는 `Timed.java` · `Aspects.java` · `Services.java`).
+이 노트의 중심이다(줄였다. 전체는 `Timed.java` · `Aspects.java` · `Services.java`).
 
 ```java
 // Timed.java · 어노테이션 선언 (import 생략)
@@ -198,7 +198,7 @@ Spring AOP는 **빈인 애스펙트**만 읽는다. (2) 스캔하는 `reader` �
 | (3-c) `ShortNameOtherAspect` | `@annotation(Timed)`                           | 같은 짧은 이름. 애스펙트는 다른 패키지, `Timed`를 import했다 |
 | (3-d) `BindTypoAspect`       | `@annotation(time)` · 매개변수 `Timed timed`   | 묶을 이름과 매개변수 이름이 다르다                    |
 
-**예측**: 넷 중 줄이 찍히는 것은? 틀린 것은 앱 시작이 실패할까, 조용히 0줄일까? 1-2 질문 2다.
+**예측**: 넷 중 줄이 찍히는 것은? 틀린 것은 앱 시작이 실패할까, 에러 없이 0줄일까? 1-2 질문 2다.
 
 <details>
 <summary>답 펼치기 (같은 실행의 (3), 앞 둘)</summary>
@@ -236,7 +236,7 @@ Spring AOP는 **빈인 애스펙트**만 읽는다. (2) 스캔하는 `reader` �
 
 ### 2-3. `@EnableAspectJAutoProxy`가 필요한가
 
-같은 실행의 (1)은 `@EnableAspectJAutoProxy` 없이도 1줄이었다. **Boot에서는 안 붙여도 된다**([Spring Boot 3.5 레퍼런스 "Aspect-Oriented Programming"](https://docs.spring.io/spring-boot/3.5/reference/features/aop.html)). `AopAutoConfiguration`이 aspectjweaver가 있고 `spring.aop.auto`가 `false`가 아니면 켜고, CGLIB 프록시(`proxyTargetClass=true`)를 기본으로 정한다([spring-boot 3.5.15 `AopAutoConfiguration` 소스](https://github.com/spring-projects/spring-boot/blob/v3.5.15/spring-boot-project/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/aop/AopAutoConfiguration.java#L47-L66)). `spring.aop.auto=false`면 조용히 0줄이다(runbook ② 읽는 쪽의 (4) `spring.aop.auto=false`).
+같은 실행의 (1)은 `@EnableAspectJAutoProxy` 없이도 1줄이었다. **Boot에서는 안 붙여도 된다**([Spring Boot 3.5 레퍼런스 "Aspect-Oriented Programming"](https://docs.spring.io/spring-boot/3.5/reference/features/aop.html)). `AopAutoConfiguration`이 aspectjweaver가 있고 `spring.aop.auto`가 `false`가 아니면 켜고, CGLIB 프록시(`proxyTargetClass=true`)를 기본으로 정한다([spring-boot 3.5.15 `AopAutoConfiguration` 소스](https://github.com/spring-projects/spring-boot/blob/v3.5.15/spring-boot-project/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/aop/AopAutoConfiguration.java#L47-L66)). `spring.aop.auto=false`면 에러 없이 0줄이다(runbook ② 읽는 쪽의 (4) `spring.aop.auto=false`).
 
 ### 2-4. 직접 해 보기 — 누가 읽는지 찾기
 
@@ -344,7 +344,7 @@ public static class Warmup {                     // 다른 빈
 | 부르기                         | 줄          | 왜                                                                                                   |
 | ------------------------------ | ----------- | ---------------------------------------------------------------------------------------------------- |
 | `final` · 필드 씀              | 0 · **NPE** | 덮어쓸 수 없어서 호출이 **프록시 객체 자신**의 `fin()`으로 간다. 프록시 객체의 `repo`는 `null`이다   |
-| `final` · 필드 안 씀           | 0           | 같은 길인데 필드를 안 쓰니 멀쩡히 끝난다. 줄만 조용히 빠진다                                        |
+| `final` · 필드 안 씀           | 0           | 같은 길인데 필드를 안 쓰니 멀쩡히 끝난다. 줄만 에러 없이 빠진다                                        |
 | `new`로 만든 객체              | 0           | 빈이 아니니 프록시도 없다                                                                            |
 | `static`                       | 0           | 객체를 거치지 않는 호출이라 가로챌 곳이 없다                                                         |
 | 자기 `@PostConstruct`에서      | 0           | `this.` 호출이다. 게다가 그 시점에는 프록시가 아직 없다                                              |
@@ -489,7 +489,7 @@ public Object around(ProceedingJoinPoint pjp, TimedNoRet t)
 - **(3) 묶으면 돌지 않는다.** 묶으려면 실행 중 어노테이션 객체가 있어야 한다. 이유는 DEBUG 로그에만 있다(`does not have runtime retention`, runbook ④-3 DEBUG 로그).
 - **(4) 내 스테레오타입은 오류 없이 빈 0개다.** 쓰는 쪽에서야 드러난다.
 
-세 증상이 다 다르다. 돌다가 NPE, 조용히 0줄, 빈 0개. [8-1 안 먹을 때 보는 순서](#8-1-안-먹을-때-보는-순서)로는 3단계(포인트컷이 읽혔나)지만, 어노테이션 파일 하나만 열면 끝나는 확인이니 **먼저 눈으로 봐도 된다.**
+세 증상이 다 다르다. 돌다가 NPE, 에러 없이 0줄, 빈 0개. [8-1 안 먹을 때 보는 순서](#8-1-안-먹을-때-보는-순서)로는 3단계(포인트컷이 읽혔나)지만, 어노테이션 파일 하나만 열면 끝나는 확인이니 **먼저 눈으로 봐도 된다.**
 
 (NPE 메시지가 변수 이름까지 알려 주는 것은 JDK 14에 들어와([JEP 358](https://openjdk.org/jeps/358)) 15부터 기본인([JDK 15 릴리스 노트](https://www.oracle.com/java/technologies/javase/15-relnote-issues.html#JDK-8233014)) "helpful NPE" 덕이다.)
 
@@ -518,7 +518,7 @@ public interface OrderMapper {           // 구현 클래스가 없다 (5-1)
 }
 ```
 
-`OrderMapper`는 `FactoryBean`이 `Proxy.newProxyInstance`로 만든 JDK 프록시를 빈으로 내놓는다. MyBatis 매퍼([MyBatis-Spring "Getting Started"](https://mybatis.org/spring/getting-started.html): 매퍼는 구현 클래스가 아니라 인터페이스여야 한다) · Spring Data 리포지토리처럼 **인터페이스만 있는 빈**의 모양이다(진짜 mybatis-spring은 띄우지 않았다).
+`OrderMapper`는 `FactoryBean`이 `Proxy.newProxyInstance`로 만든 JDK 프록시를 빈으로 내놓는다. MyBatis 매퍼([MyBatis-Spring "Getting Started"](https://mybatis.org/spring/getting-started.html): 매퍼는 구현 클래스가 아니라 인터페이스여야 한다) · Spring Data 리포지토리처럼 **인터페이스만 있는 빈**의 모양이다(실제 mybatis-spring은 띄우지 않았다).
 
 `where`는 `PayService` 묶음을 (1) Boot 기본값(CGLIB), (2) `spring.aop.proxy-target-class=false`(JDK 동적 프록시), (3) (2)에서 애스펙트만 묶는 모양으로 띄우고, (4) 매퍼 모양, (5) `@Transactional` · `@Cacheable`의 읽는 쪽을 본다. 이 절의 예측(5-1 ~ 5-3)을 **먼저 다 적고** 한 번 돌린다.
 
@@ -839,7 +839,7 @@ ERROR [[dispatcherServlet]] Servlet.service() for servlet [dispatcherServlet] �
 | 새 `@interface` (런타임에 읽힌다)                            | `@Retention(RUNTIME)`이 있나? 없으면 애스펙트는 돌다가 NPE, 묶기는 0줄, 스테레오타입은 빈 0개(4절)          |
 | 새 `@Aspect`                                                 | `@Component`가 있나? 프록시와 어드바이저를 확인하는 테스트가 있나?(2-1 · 8-1)                               |
 | 공통 jar에 든 `@Aspect @Component`                           | 앱의 스캔 범위 안인가? 자동 설정 imports나 `@Import`로 등록하나?(2-1)                                       |
-| 포인트컷의 짧은 이름 · 손으로 친 패키지                      | 오타면 조용히 0줄이다. 패키지까지 다 썼나?(2-2)                                                             |
+| 포인트컷의 짧은 이름 · 손으로 친 패키지                      | 오타면 에러 없이 0줄이다. 패키지까지 다 썼나?(2-2)                                                             |
 | 예외를 잡는 어드바이스                                       | 다시 던지나? `@Transactional`과 같이 걸리면 커밋이 될 수 있다. `@Order`를 적었나?(3-2)                      |
 | 어노테이션을 인터페이스 메서드에만 붙임                      | 구현 클래스가 있는 빈이면 내 `@annotation` 애스펙트는 0줄이다. 읽는 쪽이 인터페이스까지 찾나?(5-1, 7)       |
 | 어드바이스 안의 `signature.getMethod().getAnnotation(…)`     | JDK 프록시에서 `null`이다. 매개변수로 묶었나?(5-2)                                                          |
@@ -889,7 +889,7 @@ ERROR [[dispatcherServlet]] Servlet.service() for servlet [dispatcherServlet] �
 **이 노트가 확인하지 못한 것**
 
 - **다른 버전.** 실행은 Spring 6.2.19뿐이다(다른 버전은 같은 `catch`를 코드로 본 것까지).
-- **레포 앱(`src/main`)에 애스펙트를 걸어 띄우기**, **진짜 MyBatis 매퍼 · 실제 DB 트랜잭션**(5-1은 흉내 · 속성 조회, 3-2는 가짜 매니저로 이 구성 하나), 애스펙트와 `@Transactional`의 시간 측정 범위, 테스트 슬라이스(문서 근거), WebFlux.
+- **레포 앱(`src/main`)에 애스펙트를 걸어 띄우기**, **실제 MyBatis 매퍼 · 실제 DB 트랜잭션**(5-1은 흉내 · 속성 조회, 3-2는 가짜 매니저로 이 구성 하나), 애스펙트와 `@Transactional`의 시간 측정 범위, 테스트 슬라이스(문서 근거), WebFlux.
 
 **더 보기**
 

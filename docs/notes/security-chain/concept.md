@@ -14,7 +14,7 @@ HTTP Basic(요청마다 아이디 · 비밀번호를 헤더에 실어 보내는 
 
 절차는 [runbook.md](runbook.md), 그림은 [visual.html](visual.html).
 
-> 초안을 수준이 다른 검토자 셋(초보 독자 · 사실과 실험 · 실무)이 따로 읽었다. 검토에서 2-3(진입점과 `Accept`), 4-3(Basic도 CSRF 대상), 7절(천장은 물리 코어 4개의 bcrypt)이 고쳐졌고, 3-2(`/admin` 하나만 막으면) · 7-2(로그인할 때 한 번)와 직접 해 보기 둘(4-1 · 5절)이 생겼다. 받은 지적과 받지 않은 지적은 [review.md](review.md)에 있다.
+> 검토 기록은 [review.md](review.md)에 있다.
 
 > **먼저 읽으면 좋은 것**
 >
@@ -402,7 +402,7 @@ POST /orders (user:pw, CSRF 켬, 오류 디스패치만 누구나) → 403
   본문: {"timestamp":"…","status":403,"error":"Forbidden",…
 ```
 
-진짜 이유인 403이 보인다. 3절 401과 403에서 본 `user → /admin` 403이 401로 안 바뀐 것은 그때는 인증이 **먼저** 끝나 있었기 때문이다(인증 결과가 요청 속성에 남아 오류 디스패치에서도 보인다, 3-1 TRACE 로그의 `already authenticated` — [레퍼런스 "RequestAttributeSecurityContextRepository"](https://docs.spring.io/spring-security/reference/6.5/servlet/authentication/persistence.html#requestattributesecuritycontextrepository), Basic 필터의 기본값은 [6.5.11 소스 `BasicAuthenticationFilter` 111줄](https://github.com/spring-projects/spring-security/blob/6.5.11/web/src/main/java/org/springframework/security/web/authentication/www/BasicAuthenticationFilter.java#L111)).
+실제 이유인 403이 보인다. 3절 401과 403에서 본 `user → /admin` 403이 401로 안 바뀐 것은 그때는 인증이 **먼저** 끝나 있었기 때문이다(인증 결과가 요청 속성에 남아 오류 디스패치에서도 보인다, 3-1 TRACE 로그의 `already authenticated` — [레퍼런스 "RequestAttributeSecurityContextRepository"](https://docs.spring.io/spring-security/reference/6.5/servlet/authentication/persistence.html#requestattributesecuritycontextrepository), Basic 필터의 기본값은 [6.5.11 소스 `BasicAuthenticationFilter` 111줄](https://github.com/spring-projects/spring-security/blob/6.5.11/web/src/main/java/org/springframework/security/web/authentication/www/BasicAuthenticationFilter.java#L111)).
 
 > **직접 해 보기.** 실험 코드 `Chains.java`의 `Csrf` 클래스는 설정 `sec.error=dispatch`일 때 위 줄을 넣는다. TRACE를 다시 보면 마지막 줄이 `Secured POST /error`, 응답이 403으로 바뀐다.
 >
@@ -755,7 +755,7 @@ POST /login → 302 (대조 1번)
 **9-1. PR 리뷰 질문** — 보안 설정을 바꾸는 PR을 쓰거나 리뷰할 때.
 
 - [ ] 주소 패턴이 하위 주소까지 덮나(`/admin` vs `/admin/**`)? 규칙은 위에서부터 처음 맞는 줄이 이긴다.
-- [ ] `/error`가 막혀 있어서 진짜 오류(403 · 500)가 401로 보이지 않나? 연다면 `/error` 주소가 아니라 오류 디스패치(`dispatcherTypeMatchers(ERROR)`)만 여나?
+- [ ] `/error`가 막혀 있어서 실제 오류(403 · 500)가 401로 보이지 않나? 연다면 `/error` 주소가 아니라 오류 디스패치(`dispatcherTypeMatchers(ERROR)`)만 여나?
 - [ ] CSRF를 끄는 이유가 "브라우저가 알아서 붙이는 인증 정보(쿠키 · Basic · 쿠키에 담은 토큰)가 하나도 없다"인가? 그냥 "POST가 막혀서"가 아닌가?
 - [ ] 브라우저 없는 API인데 401마다 세션(`JSESSIONID`)이 생기지 않나(`STATELESS`)?
 - [ ] 보안 체인에 넣은 필터가 `@Bean`이면 서블릿 등록을 껐거나 `OncePerRequestFilter`인가?
@@ -771,7 +771,7 @@ POST /login → 302 (대조 1번)
 
 1. Spring Security는 서블릿 필터 **하나**이고, 안에서 필터 목록을 차례로 돈다. 인증은 앞에서, 판정은 맨 끝(`AuthorizationFilter`)에서 한다. 그래서 틀린 비밀번호는 공개 주소에서도 401이다.
 2. 401은 "누구인지 모른다", 403은 "아는데 안 된다". 같은 거절도 브라우저(`Accept: text/html`)면 302 `/login`이다.
-3. 인증보다 앞에서 거절되면(CSRF · URL 방화벽), 오류 디스패치에서 익명이 되어 403이 **401로 덮인다.** 오류 디스패치만 열면 진짜 이유가 보인다. 이유 모를 401은 TRACE 로그로 몇 번째 필터인지 본다.
+3. 인증보다 앞에서 거절되면(CSRF · URL 방화벽), 오류 디스패치에서 익명이 되어 403이 **401로 덮인다.** 오류 디스패치만 열면 실제 이유가 보인다. 이유 모를 401은 TRACE 로그로 몇 번째 필터인지 본다.
 4. CSRF는 브라우저가 알아서 붙이는 인증 정보(쿠키 · Basic)를 노린다. "POST만 401 · 403"이면 CSRF부터 본다.
 5. `Filter`를 `@Bean`으로 만들고 체인에도 넣으면 두 번 돈다. 체인 뒤의 필터는 거절된 요청을 못 본다.
 6. "지금 사용자"는 ThreadLocal에 산다. 다른 스레드에선 비고, 물려받기 모드는 스레드 풀 · 공용 풀에서 **남의 사용자**를 남긴다.

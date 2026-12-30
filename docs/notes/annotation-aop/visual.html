@@ -106,7 +106,7 @@ public Object around(
 <p>틀린 경우는 <span class="mark">모두 앱이 뜨고 0줄이었어요.</span> 시작 실패도 WARN도 없어요. 이유는 DEBUG 로그에만 있어요. <code>-Pargs='--logging.level.org.springframework.aop=debug'</code>로 켜면 이렇게 찍혀요.</p>
 <pre class="wrap" id="rejected"></pre>
 <p><code>AspectJExpressionPointcut</code>이 포인트컷을 읽다 난 예외를 잡아 DEBUG로만 남기고 "안 맞음"으로 쳐요. 그러니 포인트컷에는 <b>패키지까지 다</b> 써요. 짧은 이름은 같은 패키지일 때만 찾았어요.</p>
-<p class="small muted">실무에서는 — 새 <code>@Aspect</code>가 보이면 "<code>@Component</code>가 있나요? 스캔 범위 안인가요?"를, 손으로 친 포인트컷이 보이면 "오타면 조용히 0줄이에요. 어드바이저 목록을 확인하는 테스트가 있나요?"를 물어요. 진단은 <code>isAopProxy</code>가 아니라 <code>((Advised) 빈).getAdvisors()</code>로 해요(마지막 단계). <a href="concept.md#2-읽는-쪽이-있나--애스펙트--포인트컷--자동-설정">노트 2절</a> · <a href="runbook.md#-읽는-쪽--reader">런북 ②</a></p>
+<p class="small muted">실무에서는 — 새 <code>@Aspect</code>가 보이면 "<code>@Component</code>가 있나요? 스캔 범위 안인가요?"를, 손으로 친 포인트컷이 보이면 "오타면 에러 없이 0줄이에요. 어드바이저 목록을 확인하는 테스트가 있나요?"를 물어요. 진단은 <code>isAopProxy</code>가 아니라 <code>((Advised) 빈).getAdvisors()</code>로 해요(마지막 단계). <a href="concept.md#2-읽는-쪽이-있나--애스펙트--포인트컷--자동-설정">노트 2절</a> · <a href="runbook.md#-읽는-쪽--reader">런북 ②</a></p>
 
 <!-- ═════════════ 2장 ═════════════ -->
 <h2 id="call" data-short="호출 경로"><span class="step">2장</span>호출이 겉옷을 지나갈까요?</h2>
@@ -178,7 +178,7 @@ public Object around(
   <p class="readout" id="v3n"></p>
   <figcaption><span class="tag real">실측</span> 런북 ④예요. 점선 알약은 "클래스 파일에는 있지만 실행 중 리플렉션에는 안 보이는" 어노테이션이에요.</figcaption>
 </figure>
-<p>세 증상이 다 달라요. <b>돌다가 NPE, 조용히 0줄, 빈 0개.</b> 클래스 파일을 직접 여는 AspectJ의 이름 매칭만 어노테이션을 봤어요. 어노테이션 파일 하나만 열면 끝나는 확인이니, 안 먹으면 <code>@Retention(RUNTIME)</code>부터 눈으로 봐도 돼요.</p>
+<p>세 증상이 다 달라요. <b>돌다가 NPE, 에러 없이 0줄, 빈 0개.</b> 클래스 파일을 직접 여는 AspectJ의 이름 매칭만 어노테이션을 봤어요. 어노테이션 파일 하나만 열면 끝나는 확인이니, 안 먹으면 <code>@Retention(RUNTIME)</code>부터 눈으로 봐도 돼요.</p>
 <p class="small muted">실무에서는 — 런타임에 읽히는 새 <code>@interface</code>가 보이면 "<code>@Retention(RUNTIME)</code>이 있나요?"를 물어요. <a href="concept.md#4-살아-있나--retention을-깜빡하면">노트 4절</a> · <a href="runbook.md#-보존-정책--retention">런북 ④</a></p>
 
 <!-- ═════════════ 4장 ═════════════ -->
@@ -208,7 +208,7 @@ public Object around(
   </div>
   <div id="v4"></div>
   <p class="readout" id="v4n"></p>
-  <figcaption><span class="tag real">실측</span> 런북 ⑤예요. 속 빈 칸은 인터페이스예요. 매퍼 모양은 진짜 mybatis-spring이 아니라 같은 모양의 흉내예요.</figcaption>
+  <figcaption><span class="tag real">실측</span> 런북 ⑤예요. 속 빈 칸은 인터페이스예요. 매퍼 모양은 실제 mybatis-spring이 아니라 같은 모양의 흉내예요.</figcaption>
 </figure>
 <p>줄이 찍혀도 끝이 아니에요. 어드바이스 <b>안에서</b> 값을 꺼낼 때 JDK 프록시면 받은 <code>Method</code>가 인터페이스 쪽이에요. <code>charge()</code>를 JDK 프록시로 불렀을 때예요.</p>
 <pre id="jdkMethod"></pre>
@@ -317,7 +317,7 @@ public @interface TimedOrder {
     <li><code>final</code>에서 화살표가 겉옷 안에서 끝나는 것은 NPE 메시지(<code>this.repo is null</code>)와 CGLIB의 DEBUG 로그를 보고 그린 설명이에요.</li>
     <li>3장 "내 스테레오타입"은 호출이 아니라 패키지 스캔이 읽는 쪽이라 화살표가 없어요.</li>
     <li>6장의 실선 상자는 프록시가 아니에요. 이 실험의 컨트롤러는 프록시가 아니었어요.</li>
-    <li>확인하지 못한 것 — 다른 Spring 버전(실행은 6.2.19뿐), 레포 앱에 애스펙트를 걸어 띄우기, 진짜 MyBatis 매퍼 · 실제 DB 트랜잭션(3-2는 가짜 매니저), 테스트 슬라이스, WebFlux. <a href="concept.md#9-핵심-정리--지금은-건너뛰어도-되는-것">노트 9절</a></li>
+    <li>확인하지 못한 것 — 다른 Spring 버전(실행은 6.2.19뿐), 레포 앱에 애스펙트를 걸어 띄우기, 실제 MyBatis 매퍼 · 실제 DB 트랜잭션(3-2는 가짜 매니저), 테스트 슬라이스, WebFlux. <a href="concept.md#9-핵심-정리--지금은-건너뛰어도-되는-것">노트 9절</a></li>
   </ul>
 </details>
 <details><summary>실험 환경 · 출처</summary>
@@ -392,7 +392,7 @@ const M = {
     { t: 'static 메서드', aspects: [{ name: '[timed]', hook: 'miss' }], caller: '바깥 코드', wrap: 'cglib', bean: CS([{ m: 'static stat()', badge: '@Timed' }]), mark: 'none', n: 0, lines: [],
       say: '<code>CallService.stat()</code> → <code>"static"</code> · 찍힌 줄 0. 객체를 거치지 않고 클래스로 바로 가는 호출이라, 겉옷이 가로챌 곳이 없어요.' },
     { t: 'final · 필드 안 씀', aspects: [{ name: '[timed]', hook: 'miss' }], caller: '바깥 코드', wrap: 'cglib', bean: CS([{ m: 'final finNoField()', badge: '@Timed' }]), path: 'stop', mark: 'skip', n: 0, lines: [],
-      say: '<code>calls.finNoField()</code> → <code>"final · 필드 안 씀"</code> · 찍힌 줄 0. <code>final</code>은 덮어쓸 수 없어서 호출이 겉옷 객체 <b>자신</b>의 메서드로 가요. 화살표가 겉옷 안에서 끝나요. 필드를 안 쓰니 멀쩡히 끝나고, 줄만 조용히 빠져요.' },
+      say: '<code>calls.finNoField()</code> → <code>"final · 필드 안 씀"</code> · 찍힌 줄 0. <code>final</code>은 덮어쓸 수 없어서 호출이 겉옷 객체 <b>자신</b>의 메서드로 가요. 화살표가 겉옷 안에서 끝나요. 필드를 안 쓰니 멀쩡히 끝나고, 줄만 에러 없이 빠져요.' },
     { t: 'final · 필드 씀', aspects: [{ name: '[timed]', hook: 'miss' }], caller: '바깥 코드', wrap: 'cglib', bean: CS([{ m: 'final fin()', badge: '@Timed' }]), path: 'stop', mark: 'x', n: 'NPE', lines: [{ t: 'NullPointerException', c: 'bad' }],
       say: '<code>calls.fin()</code>도 같은 길인데, 이번 메서드는 필드 <code>repo</code>를 써요. 겉옷 객체는 생성자를 거치지 않고 만들어져서 필드가 비어 있어요. <code>this.repo</code>가 <code>null</code>이라 NPE예요.' },
   ],

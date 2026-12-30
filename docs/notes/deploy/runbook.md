@@ -360,7 +360,7 @@ grep -h 'job-failed' build/deploy-lab/logs/a4-await-100-1.log | head -3
 
 ### 6-1. 검토 뒤 추가 — 가상 스레드 + await-termination
 
-검토자가 "가상 스레드에 기다리기를 켠 대조군이 없다"고 짚어 추가로 돌렸다(약 1분). `--dl.server=`로 대상 앱에 설정을 더 넘긴다. 여러 번 줄 수 있고, `-Pargs` 안에서는 줄을 바꿔도 된다(fish · zsh 모두 따옴표 안의 줄바꿈을 그대로 넘긴다).
+가상 스레드에 기다리기를 켠 대조군이 없어서 추가로 돌렸다(약 1분). `--dl.server=`로 대상 앱에 설정을 더 넘긴다. 여러 번 줄 수 있고, `-Pargs` 안에서는 줄을 바꿔도 된다(fish · zsh 모두 따옴표 안의 줄바꿈을 그대로 넘긴다).
 
 ```bash
 ./gradlew -q deployLab -Pscenario=async -Pargs='--dl.conds=5

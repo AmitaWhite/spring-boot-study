@@ -639,7 +639,7 @@ ERROR ByteBuddyProxyFactory - HHH000143: Bytecode enhancement failed because no 
 | `@EqualsAndHashCode` · `@Getter` · `@Data` · `@ToString`은 SOURCE, `@NonNull` · `@Generated`는 CLASS | 실측(② (6)) |
 | 실행 클래스패스에 lombok이 없어도 생성된 `equals`가 돈다 | 실측(② (7), 클래스패스 확인) |
 | `callSuper` 경고 문구 · `@Data`도 경고 | 실측(③ (1) · (3)) |
-| `lombok.equalsAndHashCode.callSuper` 기본은 `warn`과 같다 · `skip`은 조용히 안 부른다 · `call`이면 경고 없이 `super` 호출 | 실측(③ (1) · (5), 설정 없음과 `warn`의 결과가 같다) |
+| `lombok.equalsAndHashCode.callSuper` 기본은 `warn`과 같다 · `skip`은 경고 없이 안 부른다 · `call`이면 경고 없이 `super` 호출 | 실측(③ (1) · (5), 설정 없음과 `warn`의 결과가 같다) |
 | `lombok.data.flagUsage = error`면 컴파일 에러 | 실측(③ (6)) |
 | `@lombok.Generated`는 기본으로 붙는다 | 실측(③ (7)) |
 | 부모 필드가 빠져 `HashSet`에서 값이 사라진다 | 실측(④ (1)) |

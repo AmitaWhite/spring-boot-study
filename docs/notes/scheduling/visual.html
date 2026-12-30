@@ -235,7 +235,7 @@ for (id : ids) {        // 한 건 = 트랜잭션
   <p class="readout" id="v5n"></p>
   <figcaption><span class="tag real">실측 · 3번</span> 첫 번째 반복의 시각이에요. 시각은 cron이 가리킨 초부터예요. SKIP LOCKED의 막대 마디는 10건 묶음 하나예요.</figcaption>
 </figure>
-<p>(a) · (c)는 먼저 잡은 쪽만 일했고, 진 쪽은 <b>조용히 건너뛰었어요.</b> 어느 서버가 이길지는 반복마다 달랐어요. ShedLock은 진 쪽 로그를 DEBUG로만 남겨서 기본 로그 수준에서는 한 줄도 없어요. (b)는 "한 번만"이 아니라 "<b>둘이 나눠 한 번씩</b>"이라 시간도 절반이었어요.</p>
+<p>(a) · (c)는 먼저 잡은 쪽만 일했고, 진 쪽은 <b>알리지 않고 건너뛰었어요.</b> 어느 서버가 이길지는 반복마다 달랐어요. ShedLock은 진 쪽 로그를 DEBUG로만 남겨서 기본 로그 수준에서는 한 줄도 없어요. (b)는 "한 번만"이 아니라 "<b>둘이 나눠 한 번씩</b>"이라 시간도 절반이었어요.</p>
 <p><span class="mark">상태 조건 한 줄이면 락이 없어도 두 번 지급은 0이었어요.</span> <code>UPDATE … WHERE id = ? AND settled = 0</code>으로 바꾸고, 1행이 바뀌었을 때만 지급 행을 넣었어요. 다른 서버가 이미 끝낸 주문은 0행이 바뀌거든요. 같은 일을 여러 번 해도 결과가 한 번과 같은 성질을 <b>멱등</b>이라 해요(<a href="../dual-write/visual.html">두 번 쓰기 visual</a>). 락은 "대개 한 번"을, 멱등은 "두 번 돌아도 괜찮음"을 만들어요.</p>
 
 <h3><span class="step">비교</span>금방 끝나는 작업 — B만 0.5초 늦게 깨어나면</h3>
@@ -273,7 +273,7 @@ for (id : ids) {        // 한 건 = 트랜잭션
   <p class="readout" id="v6n"></p>
   <figcaption><span class="tag real">실측</span> 첫 번째 반복의 1 ~ 6회예요. 가로는 회차예요(한 회 약 0.3초). "같은 연결"은 <code>ConnectionCallback</code>으로 연결 하나를 쥐고 잡고 놓은 것이에요.</figcaption>
 </figure>
-<p>풀에 여유가 있으면 방금 돌려준 연결이 다시 와서 <b>우연히 맞아요.</b> 로컬 · 테스트가 여기에 해당해요. 풀이 바쁘면 놓기가 다른 연결로 가서 <code>RELEASE_LOCK = 0</code>(남의 락)을 받고, 락은 웹 요청을 처리하는 연결에 <b>남아요</b>(빗금). 그 뒤로는 같은 서버도 <code>GET_LOCK = 0</code>을 받아 <span class="mark">작업이 조용히 멈춰요.</span></p>
+<p>풀에 여유가 있으면 방금 돌려준 연결이 다시 와서 <b>우연히 맞아요.</b> 로컬 · 테스트가 여기에 해당해요. 풀이 바쁘면 놓기가 다른 연결로 가서 <code>RELEASE_LOCK = 0</code>(남의 락)을 받고, 락은 웹 요청을 처리하는 연결에 <b>남아요</b>(빗금). 그 뒤로는 같은 서버도 <code>GET_LOCK = 0</code>을 받아 <span class="mark">작업이 에러 없이 멈춰요.</span></p>
 <p>앱을 끝내 연결이 닫히자 풀렸어요. 앱이 살아 있으면 그 연결이 은퇴할 때(Hikari <code>maxLifetime</code> 기본 30분)까지 남을 거예요 <span class="tag est">추정</span>.</p>
 <p class="small muted">실무에서는 — 연결 하나를 직접 쥐거나(<code>ConnectionCallback</code>) 트랜잭션 하나 안에서 잡고 놓아요. 커밋은 <code>GET_LOCK</code>을 풀지 않으니 놓기를 빠뜨리면 똑같이 새요. <code>RELEASE_LOCK</code>의 반환값도 봐요. <a href="concept.md#5-4-get_lock을-jdbctemplate으로-잡고-놓으면">노트 5-4절</a> · <a href="runbook.md#-get_lock과-커넥션-풀--poollock">런북 ⑨</a></p>
 
@@ -355,7 +355,7 @@ for (id : ids) {        // 한 건 = 트랜잭션
 <!-- ═════════════ 정리 ═════════════ -->
 <h2 id="wrap" data-short="정리"><span class="step">정리</span>이제 할 수 있는 것</h2>
 <ul class="take">
-  <li><b>Boot의 스케줄러는 기본 스레드 하나예요.</b> 긴 작업 하나가 나머지를 조용히 막아요. 작업이 둘 이상이면 <code>pool.size</code>를 줘요.</li>
+  <li><b>Boot의 스케줄러는 기본 스레드 하나예요.</b> 긴 작업 하나가 나머지를 티 나지 않게 막아요. 작업이 둘 이상이면 <code>pool.size</code>를 줘요.</li>
   <li><b>같은 작업은 기본으로 겹치지 않아요.</b> <code>fixedRate</code>는 밀린 회차를 몰아 채우고, <code>@Async</code> · 가상 스레드의 <code>fixedRate</code> · <code>cron</code>은 겹쳐요. cron에는 <code>zone</code>을 적어요.</li>
   <li><b>예외는 ERROR 한 줄을 남기고 다음 회차는 돌아요.</b> 안 돈 것은 아무것도 안 남기니 마지막 성공 시각으로 알림을 걸어요.</li>
   <li><b>서버가 둘이면 일도 둘이에요.</b> 락은 도는 동안만 잡혀 있고, 풀 연결 · 시계 · 죽은 서버에서 새요. 멱등이 먼저, 락은 그다음이에요.</li>

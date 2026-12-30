@@ -723,7 +723,7 @@ ERROR [[dispatcherServlet]] Servlet.service() for servlet [dispatcherServlet] in
 | 내 스테레오타입은 `RUNTIME`이 아니면 빈이 안 된다                           | 실측(④ (4)) + 소스 `MergedAnnotationReadingVisitor.get`(spring-core 6.2.19, 클래스 파일을 읽다 보이지 않는 어노테이션이면 `if (!visible) return null`)      |
 | helpful NPE 메시지 · `jdk.proxyN` 패키지                                    | JDK 문서 근거: 메시지는 JDK 14에 들어와 15부터 기본, `jdk.proxyN`은 JDK 16부터. 이 노트는 21만 돌렸다                                                      |
 | 구현 클래스가 있는 빈에서 `@annotation`은 인터페이스 메서드를 못 본다(CGLIB · JDK) | 실측(⑤ (1) · (2) `pay.pay()` 0줄)                                                                                                                    |
-| 인터페이스만 있는 빈(매퍼 모양)에서는 걸린다                                | 실측(⑤ (4) 이름 · 묶기 둘 다 1줄). 진짜 mybatis-spring · Spring Data는 띄우지 않았다                                                                       |
+| 인터페이스만 있는 빈(매퍼 모양)에서는 걸린다                                | 실측(⑤ (4) 이름 · 묶기 둘 다 1줄). 실제 mybatis-spring · Spring Data는 띄우지 않았다                                                                       |
 | `@Transactional` · `@Cacheable`은 인터페이스 메서드까지 찾는다              | 실측(⑤ (5) 속성 조회). 실제 트랜잭션 · 캐시는 돌리지 않았다                                                                                                |
 | JDK 프록시에서 `signature.getMethod()`는 인터페이스 메서드                  | 실측(⑤ (2) `PayApi.charge()`)                                                                                                                              |
 | 묶으면 JDK 프록시에서도 값이 온다                                           | 실측(⑤ (3) `[timed:구현]`)                                                                                                                                 |

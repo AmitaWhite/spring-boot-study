@@ -753,7 +753,7 @@ Spring Boot 2.6부터 `spring.main.allow-circular-references`의 기본값이 `f
 ./gradlew bootRun --args='--spring.main.allow-circular-references=true'
 ```
 
-이번에는 `Started DemoApplication`까지 뜬다. 생성자에서 서로를 요구하지 않으니, 일단 빈 껍데기로 둘 다 만들고 필드는 나중에 채워 넣을 수 있기 때문이다. 하지만 **문제가 사라진 게 아니라 숨은 것**이다. 설정 한 줄로 기본 안전장치를 끄면 필드 주입은 고리를 조용히 통과시키고, 생성자 주입은 그래도 막아 준다. 이것이 개념 8장에서 생성자 주입을 권장한 이유다.
+이번에는 `Started DemoApplication`까지 뜬다. 생성자에서 서로를 요구하지 않으니, 일단 빈 껍데기로 둘 다 만들고 필드는 나중에 채워 넣을 수 있기 때문이다. 하지만 **문제가 사라진 게 아니라 숨은 것**이다. 설정 한 줄로 기본 안전장치를 끄면 필드 주입은 고리를 에러 없이 통과시키고, 생성자 주입은 그래도 막아 준다. 이것이 개념 8장에서 생성자 주입을 권장한 이유다.
 
 > ⚠️ 확인 후 `CycleDemo.java`를 삭제한다.
 
