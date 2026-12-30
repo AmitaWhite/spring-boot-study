@@ -1,6 +1,6 @@
 # 튜토리얼 02. 세팅 — TPC-H 데이터를 만들어 MySQL에 넣기
 
-> [README](../README.md) · [01 데이터셋 고르기](01-datasets.md) · **02 세팅**
+> [README](../README.md) · [01 데이터셋](01-datasets.md) · **02 세팅** · [03 엔티티 · 릴레이션](03-entities.md) · [04 테이블 특성](04-profile.md)
 
 이 장을 마치면 MySQL 8.0 컨테이너 안에 TPC-H 데이터 약 430만 행이 들어가 있고, 내 쿼리를 답안과 맞춰 보는 `check.sh`를 쓸 수 있게 됩니다. 명령은 모두 레포 루트에서 실행해요.
 
@@ -242,4 +242,4 @@ bash docs/notes/sql-tuning-practice/lab/lab.sh reset
 
 ## 다음
 
-03 엔티티 · 릴레이션 분석에서 이 여덟 테이블이 어떻게 이어지는지 직접 찾아 ERD를 그립니다(다음 묶음).
+[03 엔티티 · 릴레이션 분석](03-entities.md)에서 이 테이블들이 어떻게 이어지는지 직접 찾아 ERD를 그립니다.
