@@ -1,8 +1,8 @@
 # 검증 규칙을 직접 만들 때 — `@Constraint` · null · 클래스 레벨 · 그룹 · 메시지 · 빈 주입 · 공유 인스턴스
 
-> **실무 노트** — [예외가 HTTP 응답이 될 때 3절](../error-response/concept.md#3-valid-실패--본문--경로-변수--validated)이 `@NotBlank` · `@Email` 같은 **이미 있는** 제약으로 400을 만들었다. 이 노트는 제약을 **직접** 만든다. 휴대폰 번호 `@Phone`, 비밀번호 확인 `@PasswordMatch`, 이메일 중복 `@UniqueEmail`을 만들고, 컴파일은 되는데 조용히 빠지거나 500이 되는 곳을 하나씩 잰다.
+> **실무 노트** — [예외가 HTTP 응답이 될 때 3절](../error-response/concept.md#3-valid-실패--본문--경로-변수--validated)이 `@NotBlank` · `@Email` 같은 **이미 있는** 제약으로 400을 만들었다. 이 노트는 제약을 **직접** 만든다. 휴대폰 번호 `@Phone`, 비밀번호 확인 `@PasswordMatch`, 이메일 중복 `@UniqueEmail`을 만들고, 컴파일은 되는데 에러 없이 빠지거나 500이 되는 곳을 하나씩 잰다.
 
-`@Phone`을 만들어 붙였는데 틀린 번호가 그냥 들어온다. 또는 400이 와야 할 요청에 500이 나간다. 검증이 실패하는 길은 둘이다. **조용히 통과**(위반 0건)하거나, **검증 자체가 예외**로 터진다. 어느 쪽인지는 붙인 코드만 봐서는 안 보인다.
+`@Phone`을 만들어 붙였는데 틀린 번호가 그냥 들어온다. 또는 400이 와야 할 요청에 500이 나간다. 검증이 실패하는 길은 둘이다. **에러 없이 통과**(위반 0건)하거나, **검증 자체가 예외**로 터진다. 어느 쪽인지는 붙인 코드만 봐서는 안 보인다.
 
 가져갈 것은 셋이다. 검증이 안 먹을 때 보는 **순서**([12-1 표](#12-1-검증이-안-먹을-때-보는-순서)), 내 제약의 **관례**(null은 통과 · 위반은 필드에 · 상태 없는 검사기), 그리고 **누가 검사기를 만드느냐**(Spring · 직접 · JPA)에 따라 결과가 달라진다는 것이다.
 
@@ -658,7 +658,7 @@ POST /orders …
 
 </details>
 
-- **`@Valid`가 없는 `home` · `items`는 안을 안 봤다.** 조용히 0건이다. 요청 DTO 안의 DTO · 목록에는 `@Valid`를 단다([명세 5.1.3절](https://jakarta.ee/specifications/bean-validation/3.0/jakarta-bean-validation-spec-3.0.html#constraintdeclarationvalidationprocess-requirements-graphvalidation), `List<@Valid Item>`으로 원소에 달아도 된다).
+- **`@Valid`가 없는 `home` · `items`는 안을 안 봤다.** 에러 없이 0건이다. 요청 DTO 안의 DTO · 목록에는 `@Valid`를 단다([명세 5.1.3절](https://jakarta.ee/specifications/bean-validation/3.0/jakarta-bean-validation-spec-3.0.html#constraintdeclarationvalidationprocess-requirements-graphvalidation), `List<@Valid Item>`으로 원소에 달아도 된다).
 - **`List<@Phone String>`은 `@Valid` 없이도 원소마다 돈다.** 원소 자리에 붙인 제약이라서다(`TYPE_USE`, [기초 12 4절 @Target](../basics/12-annotations.md#4-target--어디에-붙일-수-있나), [HV 8.0.3 레퍼런스 원본 2장 Container element constraints](https://github.com/hibernate/hibernate-validator/blob/8.0.3.Final/documentation/src/main/asciidoc/ch02.asciidoc)). 그래서 `@Phone`의 `@Target`에 `TYPE_USE`를 넣었다.
 - 경로는 HV에서 `phones[1].<list element>`, Spring 필드 오류에서 `phones[1]`이다.
 

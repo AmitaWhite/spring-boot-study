@@ -165,7 +165,7 @@ public void setB(B b) { this.b = b; }</pre>
     <tr><td><code>true</code></td><td class="bad">× 그래도 기동 실패</td><td class="wait">✓ 기동 성공 — 고리가 숨어요</td></tr>
   </table>
   <pre class="err" data-m="cycleTrue"></pre>
-  <p>필드 주입은 빈 껍데기를 먼저 만들어 서로 건네줄 수 있어서, 안전장치를 끄면 조용히 통과해요. 생성자 주입은 생성자가 끝나야 객체가 생기니 건네줄 껍데기가 없어요. 누가 설정 한 줄로 안전장치를 꺼도 생성자 주입은 끝까지 고리를 잡아 줘요.</p>
+  <p>필드 주입은 빈 껍데기를 먼저 만들어 서로 건네줄 수 있어서, 안전장치를 끄면 에러 없이 통과해요. 생성자 주입은 생성자가 끝나야 객체가 생기니 건네줄 껍데기가 없어요. 누가 설정 한 줄로 안전장치를 꺼도 생성자 주입은 끝까지 고리를 잡아 줘요.</p>
   <p>앱이 안 켜지는 건 나쁜 게 아니에요. 설계 문제를 배포 전에 알려 주는 신호예요. 처방은 세 가지예요.</p>
   <ul>
     <li><code>@Lazy</code>로 한쪽에 대리 객체를 먼저 넣어요 — 실제로 기동은 돼요. 하지만 임시방편이에요.</li>
@@ -419,7 +419,7 @@ public class DataLoader implements ApplicationRunner {   // 권하는 형태
     <p class="cost"><b>대가</b> — 만들어 건네준 뒤 목록에서 지워요. <code>@PreDestroy</code>를 달아 둔 프로토타입을 2번 만들고 앱을 꺼도 정리 콜백은 <b class="bad">× 0번</b>이에요. 커넥션처럼 정리가 필요한 자원을 두면 안 돼요. <span class="tag real">실측</span></p></figure>
   <figure><h3>프로토타입을 바로 주입</h3><p class="sub"><code>@Autowired PrototypeCounter c;</code></p>
     <div class="row"><span class="bean">#1</span><span class="arr">처음 한 번만</span></div>
-    <div class="result"><div><strong>사실상 1개</strong>주입 때 굳어요</div><div><span class="tag fig">그림</span></div></div>
+    <div class="result"><div><strong>실은 1개</strong>주입 때 굳어요</div><div><span class="tag fig">그림</span></div></div>
     <p class="cost"><b>대가</b> — 의도와 달라도 티가 안 나요. 매번 새것이 필요하면 <code>ObjectProvider</code>로 꺼내요.</p></figure>
 </div>
 <details><summary>펼침: 응답 원문과 다른 스코프</summary>
@@ -560,7 +560,7 @@ productService       com.example.demo.product.ProductService</pre>
 <p class="small muted">concept 6장의 조합 표예요. <span class="tag fig">그림</span></p>
 
 
-<h3>비교 — <code>@Component</code> 4형제의 진짜 차이</h3>
+<h3>비교 — <code>@Component</code> 4형제의 실제 차이</h3>
 <div class="multiples cols-4">
   <figure><h3><code>@Service</code></h3><p class="sub">덧붙는 기능: <b>없음</b></p>
     <div class="row"><span class="bean">ProductService</span></div>

@@ -170,8 +170,8 @@ b = new OrderDto("lee", 1L);</pre>
   <p class="readout" id="v3n"></p>
   <figcaption><span class="tag real">실측</span> 결과 줄은 런북 ④ (1) ~ (3) · ⑤ (3)이에요. <span class="tag calc">계산</span> 칸 번호는 Lombok 식(곱하는 수 59)과 칸 번호 식으로 냈어요. <span class="tag fig">그림</span> "부모 equals 없음"의 칸 위치는 그림이에요(부모가 <code>Object</code>의 <code>hashCode</code>를 써요).</figcaption>
 </figure>
-<p><code>callSuper</code>의 기본값은 <code>false</code>예요. 생성 코드는 <b>자기 클래스의 필드</b>(<code>orderId</code>)만 봐요. 그러니 두 주문의 해시가 같고, 같은 칸에서 <code>equals</code>도 <code>true</code>라 <code>lee</code>의 주문이 조용히 버려졌어요.</p>
-<p>반대 함정도 있어요. 부모에 값 <code>equals</code>가 없는데 <code>callSuper = true</code>를 붙이면 <code>super.equals</code>가 <code>Object.equals</code>, 곧 <code>==</code>예요. 값이 똑같아도 늘 "다르다"예요. <code>onlyExplicitlyIncluded = true</code>인데 <code>@Include</code>를 하나도 안 붙이면 모든 객체가 같아요. 이건 경고도 없었어요.</p>
+<p><code>callSuper</code>의 기본값은 <code>false</code>예요. 생성 코드는 <b>자기 클래스의 필드</b>(<code>orderId</code>)만 봐요. 그러니 두 주문의 해시가 같고, 같은 칸에서 <code>equals</code>도 <code>true</code>라 <code>lee</code>의 주문이 에러 없이 버려졌어요.</p>
+<p>반대 문제도 있어요. 부모에 값 <code>equals</code>가 없는데 <code>callSuper = true</code>를 붙이면 <code>super.equals</code>가 <code>Object.equals</code>, 곧 <code>==</code>예요. 값이 똑같아도 늘 "다르다"예요. <code>onlyExplicitlyIncluded = true</code>인데 <code>@Include</code>를 하나도 안 붙이면 모든 객체가 같아요. 이건 경고도 없었어요.</p>
 <p class="small muted">실무에서는 — <code>extends</code>가 있는 클래스의 <code>@EqualsAndHashCode</code> · <code>@Data</code>를 보면 "<code>callSuper</code>를 정했나요? <code>true</code>라면 부모가 값 <code>equals</code>를 갖나요?"를 물어요. 경고를 없애려고 아무 데나 <code>true</code>를 붙이지 않아요. <a href="concept.md#3-부모와-자식--callsuper--canequal">노트 3절</a> · <a href="concept.md#4-비교할-필드-고르기--exclude와-include">4절</a> · <a href="runbook.md#-부모와-자식--parent">런북 ④</a></p>
 
 <!-- ═════════════ 4장 ═════════════ -->

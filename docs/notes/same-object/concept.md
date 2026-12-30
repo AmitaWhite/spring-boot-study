@@ -276,7 +276,7 @@ this is intentional, add '@EqualsAndHashCode(callSuper=false)' to your type.
   HashSet 에 a, b → size 1 · 남은 createdBy [kim]
 ```
 
-`callSuper`의 기본값은 `false`다([Lombok 1.18.46 소스](https://github.com/projectlombok/lombok/blob/v1.18.46/src/core/lombok/EqualsAndHashCode.java#L65), [Lombok `@EqualsAndHashCode` 문서](https://projectlombok.org/features/EqualsAndHashCode)). 생성 코드는 **자기 클래스의 필드(`orderId`)만** 비교한다. 작성자가 다른 두 주문이 같다고 나와서 `lee`의 주문이 `Set`에서 조용히 버려졌다.
+`callSuper`의 기본값은 `false`다([Lombok 1.18.46 소스](https://github.com/projectlombok/lombok/blob/v1.18.46/src/core/lombok/EqualsAndHashCode.java#L65), [Lombok `@EqualsAndHashCode` 문서](https://projectlombok.org/features/EqualsAndHashCode)). 생성 코드는 **자기 클래스의 필드(`orderId`)만** 비교한다. 작성자가 다른 두 주문이 같다고 나와서 `lee`의 주문이 `Set`에서 에러 없이 버려졌다.
 
 `@EqualsAndHashCode(callSuper = true)`로 고치면 생성 코드에 두 줄이 생긴다(delombok, runbook ② Lombok이 심는 코드 (8)).
 
@@ -289,7 +289,7 @@ int result = super.hashCode();           // hashCode 의 시작값(1 대신)
 
 </details>
 
-### 3-2. 반대 함정 — 부모에 `equals`가 없는데 `callSuper = true`
+### 3-2. 반대 문제 — 부모에 `equals`가 없는데 `callSuper = true`
 
 ```java
 // family/NoEqBase.java · family/NoEqChild.java (생성자 생략)
@@ -749,7 +749,7 @@ lombok.equalsAndHashCode.callSuper = call
 lombok.data.flagUsage = error
 ```
 
-- `callSuper = call`: 경고 없이 부모의 `equals` · `hashCode`를 부른다. 3-2의 반대 함정(부모에 `equals`가 없으면 늘 `false`)은 그대로 남는다. 기본값은 `warn`(3-1의 경고)이다([Lombok `@EqualsAndHashCode` 문서](https://projectlombok.org/features/EqualsAndHashCode)의 설정 키).
+- `callSuper = call`: 경고 없이 부모의 `equals` · `hashCode`를 부른다. 3-2의 반대 문제(부모에 `equals`가 없으면 늘 `false`)은 그대로 남는다. 기본값은 `warn`(3-1의 경고)이다([Lombok `@EqualsAndHashCode` 문서](https://projectlombok.org/features/EqualsAndHashCode)의 설정 키).
 - `data.flagUsage = error`: `@Data`를 쓴 곳이 컴파일 에러 `Use of @Data is flagged according to lombok configuration.`가 된다. 엔티티 패키지 폴더에 두면 7-1의 사고를 컴파일에서 막는다.
 
 ---

@@ -100,7 +100,7 @@ payload: {"sub":"kim","role":"USER","exp":1798157700,"iat":1798156800
 
 내용까지 가려야 한다면 서명 대신 암호화하는 형식(JWE, [RFC 7516](https://www.rfc-editor.org/rfc/rfc7516))이 따로 있다. 이 노트는 재지 않았다. 대부분은 "가릴 것을 넣지 않는다"로 푼다.
 
-> **해 볼 것.** 브라우저에서 쓰고 있는 아무 서비스의 개발자 도구 → 네트워크 탭에서 `Authorization: Bearer ey…` 헤더를 찾는다. 없으면(세션 쿠키를 쓰는 서비스가 많다) 위 답 펼치기 (1)의 토큰을 쓴다(runbook ① 토큰을 풀어 보기 — see에도 있다). 76자마다 줄이 끊겨 있으니 이어 붙인다. 가운데 조각을 `echo '<조각>' | base64 -d`로 푼다. 조각 길이가 4의 배수가 아니면 macOS의 `base64 -d`는 **경고 없이** 끝 몇 글자를 버린다(초보 검토자가 확인). 출력이 `}`로 끝나지 않으면 뒤에 `=`를 한두 개 붙여 다시 푼다. 무엇이 들어 있는지 본다.
+> **해 볼 것.** 브라우저에서 쓰고 있는 아무 서비스의 개발자 도구 → 네트워크 탭에서 `Authorization: Bearer ey…` 헤더를 찾는다. 없으면(세션 쿠키를 쓰는 서비스가 많다) 위 답 펼치기 (1)의 토큰을 쓴다(runbook ① 토큰을 풀어 보기 — see에도 있다). 76자마다 줄이 끊겨 있으니 이어 붙인다. 가운데 조각을 `echo '<조각>' | base64 -d`로 푼다. 조각 길이가 4의 배수가 아니면 macOS의 `base64 -d`는 **경고 없이** 끝 몇 글자를 버린다(다시 확인). 출력이 `}`로 끝나지 않으면 뒤에 `=`를 한두 개 붙여 다시 푼다. 무엇이 들어 있는지 본다.
 
 ---
 
@@ -429,7 +429,7 @@ CSRF를 켰는데 왜 통과했나. 소스에 답이 있다(6.5.11, 바이트코
 - `OAuth2ResourceServerConfigurer.init` → `registerDefaultCsrfOverride`(350 ~ 354행): CSRF 설정에 `ignoringRequestMatchers(this.requestMatcher)`를 더한다. 곧 "Bearer 토큰이 있는 요청은 CSRF 검사에서 뺀다"
 - 같은 클래스 `configure`(281 ~ 283행): 그 `requestMatcher`(`BearerTokenRequestMatcher`)에 **내가 넣은 `bearerTokenResolver`를 그대로** 넣는다
 
-헤더 토큰이면 이 면제가 맞다. 브라우저는 헤더를 알아서 붙이지 않으니 다른 사이트가 위조할 수 없다(부모 4-3 CSRF는 언제 필요한가 표의 셋째 줄 "코드가 헤더에 넣는 `Bearer` 토큰"). 그런데 resolver를 쿠키용으로 바꾸면 **"쿠키가 있는 요청"이 CSRF 면제가 된다.** 쿠키는 브라우저가 알아서 붙이는 인증 정보다. 부모 4-3 표의 첫 줄 "쿠키에 담은 토큰 → 켠다"가 설정 한 줄로 조용히 꺼진 셈이다. 다른 사이트의 폼이 내 사이트로 POST를 보내면 쿠키가 따라와 200이 될 수 있다(추론 — 다른 출처 페이지에서 보내는 브라우저 실험은 하지 않았다). `SameSite`가 갈림길이다. 문서에 따르면 Chrome은 `SameSite`가 없는 쿠키를 `Lax`로 다뤄([Chromium "SameSite Updates"](https://www.chromium.org/updates/same-site/)) 다른 사이트의 폼 POST에 붙이지 않는 경우가 많다. 프런트와 API의 사이트가 달라 `SameSite=None`을 쓰면 그대로 열린다. `Lax` · `Strict`여도 같은 사이트(형제 서브도메인)에서 오는 요청은 막지 못한다(모두 추론, 브라우저로 재지 않았다). 그러니 `SameSite`만 믿지 않는다.
+헤더 토큰이면 이 면제가 맞다. 브라우저는 헤더를 알아서 붙이지 않으니 다른 사이트가 위조할 수 없다(부모 4-3 CSRF는 언제 필요한가 표의 셋째 줄 "코드가 헤더에 넣는 `Bearer` 토큰"). 그런데 resolver를 쿠키용으로 바꾸면 **"쿠키가 있는 요청"이 CSRF 면제가 된다.** 쿠키는 브라우저가 알아서 붙이는 인증 정보다. 부모 4-3 표의 첫 줄 "쿠키에 담은 토큰 → 켠다"가 설정 한 줄로 경고 없이 꺼진 셈이다. 다른 사이트의 폼이 내 사이트로 POST를 보내면 쿠키가 따라와 200이 될 수 있다(추론 — 다른 출처 페이지에서 보내는 브라우저 실험은 하지 않았다). `SameSite`가 갈림길이다. 문서에 따르면 Chrome은 `SameSite`가 없는 쿠키를 `Lax`로 다뤄([Chromium "SameSite Updates"](https://www.chromium.org/updates/same-site/)) 다른 사이트의 폼 POST에 붙이지 않는 경우가 많다. 프런트와 API의 사이트가 달라 `SameSite=None`을 쓰면 그대로 열린다. `Lax` · `Strict`여도 같은 사이트(형제 서브도메인)에서 오는 요청은 막지 못한다(모두 추론, 브라우저로 재지 않았다). 그러니 `SameSite`만 믿지 않는다.
 
 그러니 토큰을 쿠키로 옮기는 PR이면 **CSRF 토큰 없는 POST를 하나 보내 거절되는지** 직접 확인한다. curl 한 줄이면 된다. 실험 서버를 쿠키 모드로 띄워 둔 채 보낸 결과다(runbook ⑥ curl로 직접 — serve).
 
@@ -520,7 +520,7 @@ PR에서 이런 코드를 보면 물어볼 것.
 **더 보기**
 
 - [runbook.md](runbook.md) — 명령 · 원본 출력 · 단서(확인한 것과 소스 · 추론)
-- [review.md](review.md) — 검토자 셋의 지적과 팀장 재확인
+- [review.md](review.md) — 검토 기록
 - [visual.html](visual.html) — 장마다 그림 하나
 - 실험 코드: [`src/jwt/java/com/example/demo/notes/jwt/`](../../../src/jwt/java/com/example/demo/notes/jwt/README.md)
 

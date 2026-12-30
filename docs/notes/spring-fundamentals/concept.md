@@ -43,8 +43,8 @@
 4. `@PostConstruct` 메서드 안에서 같은 클래스의 `@Transactional` 메서드를 부르면 트랜잭션이 걸릴까? ([3절](#이-왜-중요한가--프록시))
 5. `ApplicationReadyEvent` 리스너에서 예외가 났다. 이미 `Started DemoApplication` 로그가 찍힌 뒤라면 앱은 계속 돌까? ([4절](#applicationreadyevent에서-예외가-나면))
 6. `@RestController`의 메서드가 `Iterable<Coffee>`를 돌려주면 누가 JSON으로 바꿀까? `@Controller`만 붙이고 `String`을 돌려주면 그 문자열은 어떻게 될까? ([5절](#5-요청-처리-흐름--dispatcherservlet) · [6절](#6-어노테이션-지도--무엇--무엇--무엇))
-7. `@Service`를 붙인 `ProductService`와 `@Repository`를 붙인 `ProductRepository`는 컨테이너 안에서 똑같은 모습일까? `/actuator/beans`의 `type`이 같을까? ([6절](#스테레오타입-4형제--진짜-차이) · runbook 실습 4)
-8. prototype 스코프 빈을 싱글톤 컨트롤러에 `@Autowired`로 주입했다. 요청마다 새 객체를 받을까? ([7절](#prototype의-함정))
+7. `@Service`를 붙인 `ProductService`와 `@Repository`를 붙인 `ProductRepository`는 컨테이너 안에서 똑같은 모습일까? `/actuator/beans`의 `type`이 같을까? ([6절](#스테레오타입-4형제--실제-차이) · runbook 실습 4)
+8. prototype 스코프 빈을 싱글톤 컨트롤러에 `@Autowired`로 주입했다. 요청마다 새 객체를 받을까? ([7절](#prototype의-문제))
 9. A와 B가 서로를 생성자로 받는다(순환 참조). 기동될까? `spring.main.allow-circular-references=true`를 켜면? 둘 다 필드 주입이었다면? ([8절](#순환-참조) · runbook 실습 9)
 
 ---
@@ -74,7 +74,7 @@ public class DataLoader {
 
 두 가지 서로 다른 실패가 있고, `final` 유무에 따라 갈린다.
 
-**실험 준비** — [runbook 실습 1 생성자 인자를 없애면 무슨 일이 생기는가](runbook.md#실습-1--생성자-인자를-없애면-무슨-일이-생기는가)에서 `DataLoader.java`를 아래처럼 잠깐 고친다. (1)은 `./gradlew compileJava`, (2)는 `./gradlew bootRun`으로 확인하고 원래대로 되돌린다. 아래 출력은 runbook에 실린 출력의 핵심 줄이다.
+**실험 준비** — [runbook 실습 1 생성자 인자를 없애면 무슨 일이 생기는가](runbook.md#실습-1--생성자-인자를-없애면-무슨-일이-생기는가)에서 `DataLoader.java`를 아래처럼 잠깐 고친다. (1)은 `./gradlew compileJava`, (2)는 `./gradlew bootRun`으로 확인하고 원래대로 되돌린다. 아래 출력은 runbook에 실린 출력의 주요 줄이다.
 
 **(1) `final`을 유지한 채 인자를 없앤 경우 → 컴파일 에러**
 
@@ -409,7 +409,7 @@ Spring MVC의 **프런트 컨트롤러**로, 모든 HTTP 요청이 여기를 거
 
 ## 6. 어노테이션 지도 — 무엇 + 무엇 = 무엇
 
-핵심 질문이었던 "`@Component`에 뭘 덧붙이면 이게 되는가"에 대한 답.
+중심 질문이었던 "`@Component`에 뭘 덧붙이면 이게 되는가"에 대한 답.
 
 ### 스테레오타입 계층
 
@@ -456,7 +456,7 @@ class B { }
 
 `@ResponseBody`가 없으면 반환한 `String`이 **뷰 이름**으로 해석되어 템플릿을 찾으러 간다([Spring 레퍼런스 "Return Values"](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/web/webmvc/mvc-controller/ann-methods/return-types.adoc)의 `String` 줄). `@ResponseBody`가 있으면 `HttpMessageConverter`를 태워 **응답 본문 그 자체**로 쓴다([Spring 레퍼런스 "`@ResponseBody`"](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/web/webmvc/mvc-controller/ann-methods/responsebody.adoc)).
 
-### 스테레오타입 4형제 — 진짜 차이
+### 스테레오타입 4형제 — 실제 차이
 
 여기서부터 예제가 `product` 패키지로 바뀐다. `coffee`에는 `@Service`도, 직접 만든 `@Repository` 클래스도 없어서다(`CoffeeRepository`는 Spring Data가 구현체를 만드는 인터페이스다). `product`는 세 층이 다 있다. `ProductController`(`@RestController`) → `ProductService`(`@Service`) → `ProductRepository`(`@Repository`)이고, `ProductRepository`는 DB 대신 `HashMap<Integer, Product>`에 상품을 담는다. 맵은 빈 채로 시작하고 `POST /products`로 넣은 순서대로 1, 2, … 번호가 붙는다. `Product`는 `name` · `price` · `description` 세 필드짜리 값 객체다.
 
@@ -488,7 +488,7 @@ class B { }
 | `@Value("${key:기본값}")`           | 프로퍼티 값 하나 주입                                     |
 | `@ConfigurationProperties(prefix=)` | 여러 값을 객체로 묶어 주입 (타입 안전, 값이 많을 때 권장) |
 | `@Profile("dev")`                   | 특정 프로파일에서만 빈 등록                               |
-| `@ConditionalOnMissingBean` 등      | 조건부 등록. **자동 설정의 핵심 도구**                    |
+| `@ConditionalOnMissingBean` 등      | 조건부 등록. **자동 설정의 주요 도구**                    |
 
 ```java
 // GreetingController.java · name 필드
@@ -554,7 +554,7 @@ public class ProductRepository {
 
 연습용 인메모리 저장소로는 의도된 동작이지만, 싱글톤 빈에 가변 상태를 두면 이런 일이 생긴다는 것은 알아둬야 한다. 실무의 `@Service`/`@Repository`가 **필드로 다른 빈만 갖고 데이터를 갖지 않는** 이유가 이것이다.
 
-### prototype의 함정
+### prototype의 문제
 
 ```java
 // 설명용 예시 (레포에 없음)
@@ -562,7 +562,7 @@ public class ProductRepository {
 private PrototypeCounter counter;   // ⚠️ 컨트롤러 생성 시 딱 한 번만 주입됨
 ```
 
-prototype 빈을 싱글톤 빈에 그냥 주입하면, **주입 시점에 한 번 만들어진 인스턴스가 계속 재사용**되어 사실상 싱글톤이 된다(위 "Bean Scopes"의 "Singleton Beans with Prototype-bean Dependencies": 주입은 싱글톤을 만들 때 한 번뿐이다). 매번 새 객체가 필요하면 `ObjectProvider`로 꺼내 써야 한다.
+prototype 빈을 싱글톤 빈에 그냥 주입하면, **주입 시점에 한 번 만들어진 인스턴스가 계속 재사용**되어 실제로는 싱글톤이 된다(위 "Bean Scopes"의 "Singleton Beans with Prototype-bean Dependencies": 주입은 싱글톤을 만들 때 한 번뿐이다). 매번 새 객체가 필요하면 `ObjectProvider`로 꺼내 써야 한다.
 
 ```java
 // 설명용 예시 (레포에 없음) — 실제 코드는 LifecycleController.java · scope()
@@ -643,7 +643,7 @@ The dependencies of some of the beans in the application context form a cycle:
 | `false` (기본)              | 기동 실패   | 기동 실패                        |
 | `true`                      | 기동 실패   | **기동 성공** — 고리가 숨어 버림 |
 
-필드·세터 주입은 빈 껍데기 객체를 먼저 만들어 서로에게 건네준 뒤 필드를 나중에 채울 수 있어서, 설정을 켜면 조용히 통과한다. 생성자 주입은 생성자가 끝나야 객체가 생기므로 건네줄 껍데기가 없어 설정을 켜도 실패한다(`Despite circular references being allowed, the dependency cycle between beans could not be broken.`). 누가 설정 한 줄로 안전장치를 꺼도 생성자 주입은 끝까지 고리를 잡아 준다.
+필드·세터 주입은 빈 껍데기 객체를 먼저 만들어 서로에게 건네준 뒤 필드를 나중에 채울 수 있어서, 설정을 켜면 에러 없이 통과한다. 생성자 주입은 생성자가 끝나야 객체가 생기므로 건네줄 껍데기가 없어 설정을 켜도 실패한다(`Despite circular references being allowed, the dependency cycle between beans could not be broken.`). 누가 설정 한 줄로 안전장치를 꺼도 생성자 주입은 끝까지 고리를 잡아 준다.
 
 임시 회피는 `@Lazy`(진짜 객체 대신 프록시를 먼저 주입 — [Spring 레퍼런스 "Classpath Scanning"](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/core/beans/classpath-scanning.adoc)의 주입 지점 `@Lazy` 설명)지만, 근본 해결은 공통 로직을 제3의 빈으로 분리하는 것이다.
 
@@ -705,7 +705,7 @@ public class ProductService {
 public class ProductRepository { ... }
 ```
 
-[6장 스테레오타입 4형제](#스테레오타입-4형제--진짜-차이)에서 본 대로 **둘 다 등록은 되지만** `@Repository`가 맞다. 예외 변환이 붙고 계층이 드러난다. 주석은 지워도 된다.
+[6장 스테레오타입 4형제](#스테레오타입-4형제--실제-차이)에서 본 대로 **둘 다 등록은 되지만** `@Repository`가 맞다. 예외 변환이 붙고 계층이 드러난다. 주석은 지워도 된다.
 
 ### 💡 3. `DataLoader`의 `@PostConstruct`
 
