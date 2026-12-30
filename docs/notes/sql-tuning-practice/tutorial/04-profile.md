@@ -461,4 +461,4 @@ SELECT table_name, column_name, column_type, character_set_name
 
 ## 다음
 
-1부는 여기까지입니다. 2부에서는 이 데이터로 15가지 패턴을 하나씩 풉니다. 패턴 1 ~ 5는 **인덱스를 못 타게 만드는 WHERE**를 다루는 다음 묶음에서 이어져요.
+1부는 여기까지입니다. 2부에서는 이 데이터로 15가지 패턴을 하나씩 풉니다. [패턴 01](../patterns/01-function-on-column.md)부터 시작하세요.
