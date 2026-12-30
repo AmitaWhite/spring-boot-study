@@ -160,7 +160,7 @@ Verify return code: 0 (ok)</pre>
   </div>
   <div id="v3"></div>
   <p class="readout" id="v3n"></p>
-  <figcaption><span class="tag real">실측</span> 런북 3이에요. 오류 글자는 원본에서 핵심만 옮겼어요. IP 주소는 컨테이너 네트워크가 정한 값이라 바뀔 수 있어요.</figcaption>
+  <figcaption><span class="tag real">실측</span> 런북 3이에요. 오류 글자는 원본에서 주요 줄만 옮겼어요. IP 주소는 컨테이너 네트워크가 정한 값이라 바뀔 수 있어요.</figcaption>
 </figure>
 <p>읽는 법은 세 갈래예요.</p>
 <ul>
@@ -323,7 +323,7 @@ Verify return code: 0 (ok)</pre>
   <div id="v8"></div>
   <figcaption><span class="tag real">실측</span> 노트 5-3의 표예요. 왼쪽 작은 두 칸이 사슬(리프 · 중간)이에요. 꽉 차면 받아서 검사함, 점선이면 재개로 건너뜀이에요. p50은 3회의 범위예요.</figcaption>
 </figure>
-<p>JDK는 host가 비어 있으면 <b>소켓이 붙은 주소의 문자열</b>을 써요(<code>SSLSocketImpl.useImplicitHost</code>). <code>127.0.0.1</code>로 붙었으니 "127.0.0.1"이 들어가고, 세션 캐시의 열쇠(호스트:포트)가 두 줄에서 같아져요. 진짜 전체 핸드셰이크를 보려면 캐시에 없는 이름을 매번 줘야 했어요. 원래 <code>KeepAliveLab</code>도 디버그 로그로 세 보니 "전체 핸드셰이크" 줄이 3,000번 중 <b>2,999번 재개</b>였어요.</p>
+<p>JDK는 host가 비어 있으면 <b>소켓이 붙은 주소의 문자열</b>을 써요(<code>SSLSocketImpl.useImplicitHost</code>). <code>127.0.0.1</code>로 붙었으니 "127.0.0.1"이 들어가고, 세션 캐시의 열쇠(호스트:포트)가 두 줄에서 같아져요. 실제 전체 핸드셰이크를 보려면 캐시에 없는 이름을 매번 줘야 했어요. 원래 <code>KeepAliveLab</code>도 디버그 로그로 세 보니 "전체 핸드셰이크" 줄이 3,000번 중 <b>2,999번 재개</b>였어요.</p>
 <h3><span class="step">비교</span>1.3의 재개는 왜 덜 줄어드나</h3>
 <figure>
   <div id="v8b"></div>
@@ -887,7 +887,7 @@ segView('#s10', (v) => {
 const table = (h, rows) => '<table><thead><tr>' + h.map((x) => '<th>' + x + '</th>').join('') +
   '</tr></thead><tbody>' + rows.map((r) => '<tr>' + r.map((c) => '<td>' + c + '</td>').join('') + '</tr>').join('') + '</tbody></table>';
 $('rawTables').innerHTML =
-  '<p class="small">거절 장면 (런북 3, openssl 번호 · 자바 핵심)</p>' +
+  '<p class="small">거절 장면 (런북 3, openssl 번호 · 자바 주요 줄)</p>' +
   table(['장면', 'openssl', '자바'], [
     ['leaf-only', '20', 'PKIX path building failed'],
     ['wrong-name', '62', 'No subject alternative DNS name …'],

@@ -67,7 +67,7 @@
   <div id="keySvg"></div>
   <figcaption><span class="tag fig">그림</span> 이 페이지의 기호예요. 모양의 뜻은 다른 노트의 그림과 같아요. 이 페이지에서 <b class="c1">파란 공</b>은 요청(스트림), <b class="c2">자홍 공</b>은 3장의 빠른 요청 <code>/fast</code>예요.</figcaption>
 </figure>
-<p class="small muted">실험은 맥(OrbStack) 위의 컨테이너들로 했어요. nginx 컨테이너가 서버이고, 그 뒤에 파이썬으로 짠 작은 백엔드가 있어요. 지연과 손실은 <code>tc netem</code>(리눅스가 패킷을 늦추거나 버리게 하는 기능)으로 nginx 쪽 응답 방향에만 걸었어요. <a href="concept.md#2-실험-무대">노트 2절</a></p>
+<p class="small muted">실험은 맥(OrbStack) 위의 컨테이너들로 했어요. nginx 컨테이너가 서버이고, 그 뒤에 파이썬으로 짠 작은 백엔드가 있어요. 지연과 손실은 <code>tc netem</code>(리눅스가 패킷을 늦추거나 버리게 하는 기능)으로 nginx 쪽 응답 방향에만 걸었어요. <a href="concept.md#2-실험-환경">노트 2절</a></p>
 
 <!-- ═════════════ 1장 ═════════════ -->
 <h2 id="first" data-short="연결 몇 개"><span class="step">1장</span>요청 100개를 한꺼번에, 연결은 몇 개일까요?</h2>
@@ -108,7 +108,7 @@
 <p>자바 <code>HttpClient</code>를 <code>HTTP_2</code>로 두고 <b>평문</b> <code>http://</code> 주소의 nginx(<code>http2 on</code>)를 부르면, 응답의 <code>version()</code>은 무엇일까요?</p>
 <div class="choices" id="p2">
   <button data-v="h2">HTTP_2 — 그렇게 설정했으니까요</button>
-  <button data-v="h11">HTTP_1_1 — 조용히 1.1로 가요</button>
+  <button data-v="h11">HTTP_1_1 — 말없이 1.1로 가요</button>
   <button data-v="ex">예외 — 평문에서는 HTTP/2를 못 해요</button>
 </div>
 <p class="readout" id="p2n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
@@ -358,7 +358,7 @@ accept: */*</pre>
 <h2 id="wrap" data-short="정리"><span class="step">정리</span>이제 할 수 있는 것</h2>
 <ul class="take">
   <li><b>HTTP/2는 연결 하나에 요청 여럿을 실어요.</b> 느린 응답 뒤의 줄(HTTP 단 HOL)과 연결 수를 줄여요. 그래도 TCP의 느린 시작은 그대로예요.</li>
-  <li><b>자바 <code>HTTP_2</code>는 "할 수 있으면"이에요.</b> 연결 없이 몰아 보내면 연결이 요청 수만큼, 평문 nginx에는 조용히 1.1이에요. <code>version()</code>으로 확인해요.</li>
+  <li><b>자바 <code>HTTP_2</code>는 "할 수 있으면"이에요.</b> 연결 없이 몰아 보내면 연결이 요청 수만큼, 평문 nginx에는 알리지 않고 1.1로 가요. <code>version()</code>으로 확인해요.</li>
   <li><b>손실에서 느린 쪽은 버전이 아니라 연결 1개였어요.</b> 연결 하나에 몰면 혼잡 창도 하나예요.</li>
   <li><b>HTTP/3는 이 실험에서 빠르지 않았어요.</b> UDP가 막히면 TCP로 넘어가기는 클라이언트의 일이에요.</li>
   <li><b>프록시 뒤의 앱은 보통 HTTP/1.1을 받아요.</b> gRPC는 <code>grpc_pass</code>로 끝까지 HTTP/2예요.</li>
@@ -377,7 +377,7 @@ accept: */*</pre>
     <li>4장의 "3.7 ~ 6.6배"는 노트가 회차끼리 나눈 값이고, 5장의 "초당 400KB · 8초 · 1.4초"는 노트의 Mathis 식 어림(크기만 봄)이에요.</li>
     <li>6장의 Alt-Svc 옮기기 장면은 RFC가 적은 순서를 그린 거예요. 브라우저의 실제 전환은 노트가 확인하지 못했어요. 61초는 aioquic 하나의 값이에요.</li>
     <li>9장 8-4의 로드밸런서 쏠림은 노트가 실험하지 않은 추론이에요.</li>
-    <li>확인하지 못한 것 — 같은 클라이언트 · 같은 보내는 쪽으로 h2 대 h3, 다른 JDK 버전의 <code>HttpClient</code>, 진짜 gRPC 서버(<code>grpc_pass</code>의 위는 h2c를 받는 nginx였어요), 요청 · ACK 쪽 손실이나 몰려서 나는 손실, UDP가 일부만 막힐 때. <a href="concept.md#11-점검-표--핵심-정리--지금은-건너뛰어도-되는-것">노트 11절</a></li>
+    <li>확인하지 못한 것 — 같은 클라이언트 · 같은 보내는 쪽으로 h2 대 h3, 다른 JDK 버전의 <code>HttpClient</code>, 실제 gRPC 서버(<code>grpc_pass</code>의 위는 h2c를 받는 nginx였어요), 요청 · ACK 쪽 손실이나 몰려서 나는 손실, UDP가 일부만 막힐 때. <a href="concept.md#11-점검-표--핵심-정리--지금은-건너뛰어도-되는-것">노트 11절</a></li>
   </ul>
 </details>
 <details><summary>실험 환경 · 출처</summary>
@@ -755,7 +755,7 @@ segView('#s7', (v) => {
     foot: ['설정: ' + d.cfg] });
   $('v7').innerHTML = svg(r.h, r.s, '손님, 프록시, 위 앱과 위로 가는 버전');
   $('v7n').innerHTML = `${esc(d.px)} <code>${esc(d.cfg)}</code> → 위가 받은 버전 <b>${esc(d.up)}</b>` +
-    (v === 'ng' ? '. 이 실험의 위는 진짜 gRPC 서버가 아니라 h2c를 받는 nginx라, "끝까지 HTTP/2로 가는가"만 확인했어요.' : '');
+    (v === 'ng' ? '. 이 실험의 위는 실제 gRPC 서버가 아니라 h2c를 받는 nginx라, "끝까지 HTTP/2로 가는가"만 확인했어요.' : '');
 });
 
 /* ── 8장: 끊김 · GOAWAY ── */

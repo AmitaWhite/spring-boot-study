@@ -71,7 +71,7 @@ zsh라면 `export JAVA_HOME=$HOME/.sdkman/candidates/java/17.0.18-amzn`. 이후 
 | 포트        | 무엇                                     |
 | ----------- | ---------------------------------------- |
 | 8080        | 평소 앱 (건드리지 않는다)                |
-| 8081        | `threads` 프로필 — MVC 실험의 주인공     |
+| 8081        | `threads` 프로필 — MVC 실험의 중심       |
 | 8082        | WebFlux 앱 (`./gradlew bootRunReactive`) |
 | 8083        | ⑤ 로드밸런싱용 두 번째 인스턴스          |
 | 8090 · 8443 | ⑤ nginx 컨테이너 (http · https)          |
@@ -398,7 +398,7 @@ docs/notes/thread-model/load.sh 'localhost:8081/threads/slow?ms=4000' 10 -m 60
 **왜 이런 결과인가**
 
 - 10개가 세 부류로 갈린다: Tomcat이 처리(`connections=2/2`) 2개 · 커널 대기열(`qlen 2`) 2개 · **아무 데도 못 들어간 6개**.
-- 못 들어간 6개는 `Connection refused`가 아니라 **Timeout**이다. macOS는 대기열이 차면 SYN을 **조용히 버린다**(응답도 거절도 안 함). 클라이언트는 SYN을 재전송하며 기다리다 3초에 포기했다.
+- 못 들어간 6개는 `Connection refused`가 아니라 **Timeout**이다. macOS는 대기열이 차면 SYN을 **말없이 버린다**(응답도 거절도 안 함). 클라이언트는 SYN을 재전송하며 기다리다 3초에 포기했다.
 - 타임아웃이 없으면 재전송하다 결국 들어가지만, 재전송 간격이 점점 벌어져서 **서버가 비어도 3초를 놀렸다**(16s → 19s). 커널 대기열이 넘치면 지연이 "조금"이 아니라 초 단위로 튄다.
 - `connections=2/2` — 한도에 닿으면 ③의 "+1"이 없다. Acceptor가 세 번째 자리를 잡으려다 막혀서다.
 
@@ -880,7 +880,7 @@ docs/notes/thread-model/load.sh 'localhost:8081/threads/locked?ms=1000' 20
   ≈  1s   20  ████████████████████
 ```
 
-터미널 A에 범인이 찍혀 있다:
+터미널 A에 원인이 찍혀 있다:
 
 ```text
 VirtualThread[#47,tomcat-handler-2]/runnable@ForkJoinPool-1-worker-4

@@ -276,7 +276,7 @@ get(@PathVariable @Min(1) long id)</pre>
   <div id="oSvg"></div>
   <p class="readout" id="oNote"></p>
   <ol class="log" id="oLog"></ol>
-  <figcaption><span class="tag real">실측 · 5회</span> 바이트 수까지 매번 같았어요. 290 · 291번째는 상태만 찍어서 길은 옅게 그렸어요. 막대의 "실패 전 바이트"(약 8,166 · 8,195)는 사실 검토가 셌어요. 8KB 선은 Tomcat 기본 버퍼(소스 <code>OutputBuffer</code>)예요.</figcaption>
+  <figcaption><span class="tag real">실측 · 5회</span> 바이트 수까지 매번 같았어요. 290 · 291번째는 상태만 찍어서 길은 옅게 그렸어요. 막대의 "실패 전 바이트"(약 8,166 · 8,195)는 따로 돌려 셌어요. 8KB 선은 Tomcat 기본 버퍼(소스 <code>OutputBuffer</code>)예요.</figcaption>
 </figure>
 <p><span class="mark">문턱은 약 8KB였어요.</span> 실패 전까지 쓴 JSON이 버퍼를 넘었느냐로 500과 200이 갈렸어요. 커밋 전이면 부모 처리기가 500 ProblemDetail로 바꿔요. 다만 <code>Content-Type</code>은 쓰기 시작할 때 붙은 <code>application/json</code>이 남았어요. <code>problem+json</code>으로 오류를 가르는 클라이언트는 이 500을 놓쳐요.</p>
 <p>커밋 뒤면 부모 처리기는 "이미 커밋됐다"는 WARN만 찍고 손을 떼요. 괄호를 닫은 것은 Spring의 JSON 변환기예요. 실패해도 JSON 생성기를 닫는데, 그때 Jackson이 열린 <code>}</code> · <code>]</code>를 마저 써요. 그래서 <b>상태도 200, JSON도 정상</b>이라 클라이언트가 실패를 알 방법이 없어요.</p>
@@ -419,7 +419,7 @@ ResponseEntity&lt;…&gt; all(Exception e)
     <li>이 페이지에는 시뮬레이션 모형이 없어요. 길 그림은 <b>요청이 어느 자리를 어떤 순서로 거쳤는지</b>만 보여 줘요. 선의 길이 · 간격은 시간이 아니에요.</li>
     <li>실험이 직접 찍은 것은 상태 · <code>Content-Type</code> · 본문 · 그 요청 동안의 WARN 이상 로그 · 디스패처 서블릿이 받은 예외 이름이에요. 리졸버 셋의 순서와 "물었지만 모름"은 소스(<code>WebMvcConfigurationSupport</code>)를 읽고 그린 설명이에요.</li>
     <li>"호출 전 ×"는 컨트롤러 메서드가 불리기 전, 인자를 만들거나 검증하는 단계에서 던졌다는 뜻이에요. 4xx의 WARN 줄은 240자에서 잘라 모은 요약이에요.</li>
-    <li>4장의 290 · 291번째는 상태만 찍었어요. 그래서 길은 옅게, 로그 수는 비워 뒀어요. 막대의 바이트 수는 사실 검토가 센 값이고, 약 8KB는 기본 버퍼일 때예요. 압축(gzip) · 버퍼 설정을 바꾸면 달라질 수 있어요.</li>
+    <li>4장의 290 · 291번째는 상태만 찍었어요. 그래서 길은 옅게, 로그 수는 비워 뒀어요. 막대의 바이트 수는 따로 돌려 센 값이고, 약 8KB는 기본 버퍼일 때예요. 압축(gzip) · 버퍼 설정을 바꾸면 달라질 수 있어요.</li>
     <li>확인하지 못한 것 — 리버스 프록시(nginx 등)가 5xx 본문을 바꾸는 경우, HTTP/2, WebFlux, <code>HttpClient</code> 말고 다른 클라이언트의 반응. <a href="review.md">검토 기록</a></li>
   </ul>
 </details>

@@ -398,7 +398,7 @@ X509v3 Basic Constraints: critical
     CA:TRUE
 ```
 
-받은 것은 발급자 ≠ 주체이니 중간이다(서버가 보냈어야 했다). 루트는 발급자 = 주체다. `CA:TRUE`는 둘 다라 "CA다"까지만 알려 준다. 이 실습의 `otherca.pem`은 확장을 api와 같이 써서 AIA가 실습 중간을 가리킨다. 받은 것의 주체(`TLS Lab Intermediate CA`)가 리프의 발급자(`Other Lab Root CA`)와 달라 이 방법으로는 가를 수 없다. 실제 인증서는 AIA가 진짜 발급자를 가리킨다.
+받은 것은 발급자 ≠ 주체이니 중간이다(서버가 보냈어야 했다). 루트는 발급자 = 주체다. `CA:TRUE`는 둘 다라 "CA다"까지만 알려 준다. 이 실습의 `otherca.pem`은 확장을 api와 같이 써서 AIA가 실습 중간을 가리킨다. 받은 것의 주체(`TLS Lab Intermediate CA`)가 리프의 발급자(`Other Lab Root CA`)와 달라 이 방법으로는 가를 수 없다. 실제 인증서는 AIA가 원래 발급자를 가리킨다.
 
 출처 메모: AIA 기본값 · 허용 목록의 소스 위치(concept 3-1에서 옮김). `enableAIAcaIssuers` 기본값은 맥 JDK 21.0.10의 `lib/src.zip` 안 `java.base/sun/security/provider/certpath/Builder.java`에서 확인했다. `USE_AIA = GetBooleanAction.privilegedGetProperty("com.sun.security.enableAIAcaIssuers")`이고, 주석은 "Currently disabled by default for compatibility reasons"다. 맥의 Corretto 21.0.10 소스(`URICertStore.java`)에도 `com.sun.security.allowedAIALocations`가 있다.
 
@@ -621,7 +621,7 @@ New, TLSv1.2, Cipher is ECDHE-ECDSA-AES256-GCM-SHA384
 Reused, TLSv1.2, Cipher is ECDHE-ECDSA-AES256-GCM-SHA384
 ```
 
-**함정 하나.** 첫 연결을 `</dev/null`로 바로 끊으면 1.3 티켓을 받기 전에 닫힐 수 있다. `2>/dev/null`을 빼고 다섯 번 돌렸다(09:10 회차).
+**주의할 점 하나.** 첫 연결을 `</dev/null`로 바로 끊으면 1.3 티켓을 받기 전에 닫힐 수 있다. `2>/dev/null`을 빼고 다섯 번 돌렸다(09:10 회차).
 
 ```bash
 for i in 1 2 3 4 5; do

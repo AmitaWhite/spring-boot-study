@@ -215,7 +215,7 @@ bash scenes.sh cn-only ip      # 골라서
 <details>
 <summary>결과 (3회 같음. 자바는 맨 안쪽 원인만, 전체는 runbook 3 거절 장면들)</summary>
 
-curl은 모두 `curl: (60) …`, openssl은 `Verify return code`, 자바는 원인 사슬의 핵심만 옮겼다.
+curl은 모두 `curl: (60) …`, openssl은 `Verify return code`, 자바는 원인 사슬의 주요 줄만 옮겼다.
 
 | 장면 | curl | openssl | 자바 `HttpClient` |
 | --- | --- | --- | --- |
@@ -502,7 +502,7 @@ host=127.0.0.1 평균 2.58ms  p50 2.44ms  p99 4.62ms
 | **`null`** | 0 | **2,000** | 2.60 ~ 2.87ms | 2.55 ~ 2.64ms |
 | `"127.0.0.1"` | 0 | **2,000** | 2.57 ~ 2.82ms | 2.43 ~ 2.52ms |
 
-**`null`도 전부 재개됐다.** JDK는 host가 비어 있으면 소켓이 붙은 주소의 문자열을 쓴다(`SSLSocketImpl.useImplicitHost`. IP로 만든 주소라 원래 이름이 없고, 역방향 DNS는 기본으로 믿지 않는다. [runbook 5-3 자바 — Resume.java](runbook.md#5-3-자바--resumejava)). `new InetSocketAddress("127.0.0.1", port)`로 붙었으니 "127.0.0.1"이 들어가고, 세션 캐시의 열쇠(호스트:포트)가 두 줄에서 같아진다. 진짜 전체 핸드셰이크를 보려면 캐시에 없는 이름을 매번 줘야 했다(첫 줄, `h0` · `h1` · …).
+**`null`도 전부 재개됐다.** JDK는 host가 비어 있으면 소켓이 붙은 주소의 문자열을 쓴다(`SSLSocketImpl.useImplicitHost`. IP로 만든 주소라 원래 이름이 없고, 역방향 DNS는 기본으로 믿지 않는다. [runbook 5-3 자바 — Resume.java](runbook.md#5-3-자바--resumejava)). `new InetSocketAddress("127.0.0.1", port)`로 붙었으니 "127.0.0.1"이 들어가고, 세션 캐시의 열쇠(호스트:포트)가 두 줄에서 같아진다. 실제 전체 핸드셰이크를 보려면 캐시에 없는 이름을 매번 줘야 했다(첫 줄, `h0` · `h1` · …).
 
 원래 `KeepAliveLab`도 디버그 로그를 켜고 워밍업 포함 연결 3,000번 가운데 재개된 수를 셌다(맥, 2회 같음, [keepalive-debug.sh](lab/keepalive-debug.sh)). "전체 핸드셰이크" 줄은 **2,999번이 재개**, "세션 재개" 줄은 **3,000번** 모두 재개였다. 남은 1번은 그 줄의 첫 연결이다. 맨 처음 프로토콜을 찍는 `protocolOf`가 1.3 티켓을 받기 전에 닫아 캐시가 비어 있었던 것으로 보인다(추론). 두 줄의 시간 차이(3.18ms · 2.80ms)는 전체 대 재개의 차이가 아니었다.
 
