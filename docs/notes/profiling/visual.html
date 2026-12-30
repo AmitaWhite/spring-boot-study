@@ -123,7 +123,7 @@
   <div class="big" id="r2big"></div>
   <p data-verdict></p>
 </div>
-<h3><span class="step">함정</span>스레드 덤프의 RUNNABLE</h3>
+<h3><span class="step">주의</span>스레드 덤프의 RUNNABLE</h3>
 <p>스레드 덤프를 0.5초 간격으로 10장 찍었더니 10장 모두 이랬어요 <span class="tag real">실측 · 한 번</span>.</p>
 <ol class="log">
   <li data-k="quiet">"main" … cpu=1905.48ms elapsed=7.56s</li>
@@ -133,7 +133,7 @@
   <li data-k="quiet">at …DbBatch.slow(DbBatch.java:63)</li>
 </ol>
 <p>상태는 <b>RUNNABLE</b>인데 맨 위는 소켓 읽기예요. 자바는 네트워크를 기다리는 스레드도 RUNNABLE로 보여요. 상태 대신 맨 위 프레임을 보고, 두 장의 <code>cpu=</code> · <code>elapsed=</code> 차이를 나눠요(첫 장과 열째 장: 0.73초 ÷ 6.1초 = 0.12). 한 장의 값은 스레드가 생긴 뒤부터 쌓인 것이라 시작 시간이 섞여요.</p>
-<h3><span class="step">함정</span>JFR 소켓 이벤트가 비어 있어요</h3>
+<h3><span class="step">주의</span>JFR 소켓 이벤트가 비어 있어요</h3>
 <p>JFR은 소켓 읽기를 <b>10ms보다 오래 걸린 것만</b> 남겨요(<code>profile</code> 설정). 짧은 읽기 8만 번 중 남은 건 <b id="sockEv"></b>이었어요. 문턱을 0으로 내리면 <b id="sockAll"></b>이 다 남지만, 기록 파일이 0.45MB에서 3.8MB로 커지고 CPU도 20 ~ 30% 더 썼어요 <span class="tag real">실측 · 실행 3번</span>.</p>
 <p class="small muted">실무에서는 — "DB가 안 보이니 DB 문제는 아니다"가 가장 흔한 오판이에요. 반복문 안의 쿼리 · 외부 호출을 세고, 한 번 시간 × 횟수를 곱해 봐요. 고친 판(1,000개씩 <code>IN</code>)은 <b id="dbFixed"></b>이었어요. <a href="concept.md#4-고객-이름-붙이기-배치--주문마다-쿼리-한-번">노트 4절</a></p>
 
@@ -280,7 +280,7 @@ const modeBars = Kit.bars('#modeBars', modeRows.map(([label, sub]) => ({ label, 
 $('waitShow').addEventListener('click', () => {
   modeBars.update(modeRows.map(([label, sub, a, color]) => Object.assign({ label, sub, color }, pct(a))));
   $('r2big').innerHTML = '<span class="quiet">' + mid(M.db.cpuRead0).toFixed(0) + '%</span> → <span class="wait">' + mid(M.db.wallRead0).toFixed(0) + '%</span>';
-  q2.reveal('#r2', 'CPU 모드는 "CPU를 쓴 1.9초"만 나눠요(기록한 두 라운드, 약 15초 동안). 그 안에서는 드라이버 코드가 커서 드라이버가 범인처럼 보여요. 기다린 13초는 wall 모드에서야 보여요.');
+  q2.reveal('#r2', 'CPU 모드는 "CPU를 쓴 1.9초"만 나눠요(기록한 두 라운드, 약 15초 동안). 그 안에서는 드라이버 코드가 커서 드라이버가 원인처럼 보여요. 기다린 13초는 wall 모드에서야 보여요.');
 });
 
 /* 3장 */

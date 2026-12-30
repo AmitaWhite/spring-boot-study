@@ -95,7 +95,7 @@ cd -
 
 서비스 안에서 `TransactionSynchronizationManager.isActualTransactionActive()`와 `getCurrentTransactionName()`을 찍는다. 출력은 [concept 4절](concept.md#4-참여--transactional이-없는-서비스도-같은-트랜잭션인가).
 
-처음에는 커넥션(세션) 번호도 찍었는데 뺐다. 트랜잭션 없이 불러도 커넥션 풀이 같은 커넥션을 다시 내주는 경우가 많아서, "번호가 같다"가 참여의 증거가 되지 못했다. 검토자가 다시 재 봐도 MySQL에서 트랜잭션 안 · 밖이 같은 번호였다. 대신 (b) · (c)의 **남은 행 수**(2 대 0)로 참여를 보인다. (a)의 `트랜잭션=true` 줄은 "트랜잭션이 걸린 스레드에서 돌았다"까지만 보여 준다.
+처음에는 커넥션(세션) 번호도 찍었는데 뺐다. 트랜잭션 없이 불러도 커넥션 풀이 같은 커넥션을 다시 내주는 경우가 많아서, "번호가 같다"가 참여의 증거가 되지 못했다. 다시 재 봐도 MySQL에서 트랜잭션 안 · 밖이 같은 번호였다. 대신 (b) · (c)의 **남은 행 수**(2 대 0)로 참여를 보인다. (a)의 `트랜잭션=true` 줄은 "트랜잭션이 걸린 스레드에서 돌았다"까지만 보여 준다.
 
 ---
 
@@ -187,7 +187,7 @@ SELECT COUNT(*) AS rows_left FROM t;
 
 읽는 법: psql은 명령마다 서버가 돌려준 **명령 태그**를 찍는다. `COMMIT;` 아래 줄이 `COMMIT`이면 커밋, **`ROLLBACK`이면 서버가 커밋 요청을 롤백으로 처리했다**는 뜻이다. `ROLLBACK TO SAVEPOINT` 아래의 `ROLLBACK`은 저장점까지만 되돌렸다는 태그다.
 
-함정 하나: 처음에는 `docker exec … psql … 2>&1`로 바깥에서 출력을 합쳤는데, 표준 출력과 오류 출력의 순서가 섞여 `ERROR`가 엉뚱한 문장 아래 찍혔다. 스크립트는 컨테이너 **안에서** `sh -c '… 2>&1'`로 합친다.
+주의할 점 하나: 처음에는 `docker exec … psql … 2>&1`로 바깥에서 출력을 합쳤는데, 표준 출력과 오류 출력의 순서가 섞여 `ERROR`가 엉뚱한 문장 아래 찍혔다. 스크립트는 컨테이너 **안에서** `sh -c '… 2>&1'`로 합친다.
 
 ---
 
@@ -278,7 +278,7 @@ H2에서는 `Cause:` 부분이 `JdbcSQLIntegrityConstraintViolationException: Un
 
 `The error occurred while setting parameters`는 이 실패가 실행 중에 났는데도 찍혔다. MyBatis가 파라미터를 넣을 때 이 문구를 적고 실행 단계에서 바꾸지 않아서다(`DefaultParameterHandler`).
 
-(2) 트랜잭션 로그: `LoggingSystem`으로 실행 중에 로그 수준을 바꾼다. 로그 형식은 `FailLab`에서 `      [log] %logger{0}: %msg%n`으로 줄였다. 출력은 [concept 8-2](concept.md#8-2-트랜잭션-로그--로거-이름-함정). 이 실험의 매니저는 Spring Boot가 만든 `JdbcTransactionManager`다. 매니저를 직접 `@Bean`으로 만드는 프로젝트라면 로거 이름이 그 클래스다.
+(2) 트랜잭션 로그: `LoggingSystem`으로 실행 중에 로그 수준을 바꾼다. 로그 형식은 `FailLab`에서 `      [log] %logger{0}: %msg%n`으로 줄였다. 출력은 [concept 8-2](concept.md#8-2-트랜잭션-로그--틀리기-쉬운-로거-이름). 이 실험의 매니저는 Spring Boot가 만든 `JdbcTransactionManager`다. 매니저를 직접 `@Bean`으로 만드는 프로젝트라면 로거 이름이 그 클래스다.
 
 ---
 
@@ -288,7 +288,7 @@ H2에서는 `Cause:` 부분이 `JdbcSQLIntegrityConstraintViolationException: Un
 ./gradlew -q failLab -Pscenario=fix
 ```
 
-①과 같은 경우들을 `FixedOrderFacade`로 돌린다. 출력은 [concept 9절](concept.md#9-고치기--통합-메서드에서-실패-신호를-하나로). 끝에 "⑧ 상품 안 잡음"을 `require`의 두 버전(값을 받는 V1, 람다를 받는 V2)으로 한 번씩 더 돌린다. V1은 첫 초안의 코드이고, 검토자가 단계 이름이 빠지는 빈틈을 실험으로 찾아서 V2로 고쳤다.
+①과 같은 경우들을 `FixedOrderFacade`로 돌린다. 출력은 [concept 9절](concept.md#9-고치기--통합-메서드에서-실패-신호를-하나로). 끝에 "⑧ 상품 안 잡음"을 `require`의 두 버전(값을 받는 V1, 람다를 받는 V2)으로 한 번씩 더 돌린다. V1은 첫 초안의 코드이고, 단계 이름이 빠지는 빈틈을 실험으로 찾아서 V2로 고쳤다.
 
 ---
 
@@ -320,7 +320,7 @@ MySQL · H2로 돌리면 3 · 9절과 같아서 찍을 예외가 거의 없다.
 
 `autosave=always`로 `signals` · `catch` · `loop` · `where`를 돌린 출력은 MySQL 출력과 첫 줄(DB 이름 · 접속 설정)만 달랐다. 저장점 비용(왕복 수 · 시간)은 재지 않았다.
 
-함정 하나: `loop`의 `커밋 예외 없음`은 "커밋이 성공했다"가 아니다. PostgreSQL 기본 설정에서는 `커밋 예외 없음, 남은 행 0`이 찍힌다. 서버가 `COMMIT`을 `ROLLBACK`으로 처리했는데 이 버전의 드라이버는 예외를 내지 않았다. 행은 꼭 따로 센다.
+주의할 점 하나: `loop`의 `커밋 예외 없음`은 "커밋이 성공했다"가 아니다. PostgreSQL 기본 설정에서는 `커밋 예외 없음, 남은 행 0`이 찍힌다. 서버가 `COMMIT`을 `ROLLBACK`으로 처리했는데 이 버전의 드라이버는 예외를 내지 않았다. 행은 꼭 따로 센다.
 
 ---
 

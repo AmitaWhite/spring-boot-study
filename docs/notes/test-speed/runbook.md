@@ -294,7 +294,7 @@ Spring 캐시 통계: size=3 · maxSize=32 · hit=177 · miss=3
 
 (09:31:51 실행, 끝 11줄)
 
-C07까지 부모를 상속시키면 `miss`는 1이 되지만 `realPrice`가 `expected: 4500 but was: 0`으로 깨진다(초보 검토자 실측, 이 레포 밖 사본).
+C07까지 부모를 상속시키면 `miss`는 1이 되지만 `realPrice`가 `expected: 4500 but was: 0`으로 깨진다(다시 돌려 확인, 이 레포 밖 사본).
 
 `mockbase`의 C02가 다른 재사용 클래스(6 ~ 15ms)보다 긴 107 ~ 131ms인 것은 `MemberService.join`이 처음 INSERT를 보내서다(추론: C01은 가격만 묻는다).
 
@@ -843,9 +843,9 @@ missCount = 1
 | `@Sql`은 테스트 트랜잭션이 있으면 그 안에서 돈다(기본 `INFERRED`)                                     | 소스: `SqlConfig.TransactionMode` 문서 주석. 재지 않았다                                               |
 | JUnit은 따로 정하지 않으면 클래스를 정렬하지 않는다                                                   | 소스: `ClassOrderer.DEFAULT_ORDER_PROPERTY_NAME` 문서 주석                                             |
 | `ClassOrderer.Random`은 `Collections.shuffle(…, new Random(seed))`, 기본 seed는 `System.nanoTime()`   | 소스: `ClassOrderer.Random` · `RandomOrdererUtils`(junit-jupiter-api 5.12.2)                           |
-| 붙은 seed에 클래스 4개면 맨 뒤 자리가 늘 같다                                                         | 실측: `new Random(seed).nextInt(4)`가 seed 1 ~ 100 · 20261225 ~ 20261325에서 모두 2, `nextInt(5)`는 퍼짐(팀장 · 사실 검토자). 범위가 2의 거듭제곱이면 윗비트를 쓴다(소스: `java.util.Random.nextInt`) |
+| 붙은 seed에 클래스 4개면 맨 뒤 자리가 늘 같다                                                         | 실측: `new Random(seed).nextInt(4)`가 seed 1 ~ 100 · 20261225 ~ 20261325에서 모두 2, `nextInt(5)`는 퍼짐. 범위가 2의 거듭제곱이면 윗비트를 쓴다(소스: `java.util.Random.nextInt`) |
 | Gradle `test`도 기본으로 JVM 하나에서 클래스를 차례로 돌린다                                          | Gradle 문서(`forkEvery` 0 · `maxParallelForks` 1이 기본). 재지 않았다. 출력이 콘솔이 아니라 XML · 보고서로 가는 것은 확인했다 |
-| 첫 컨텍스트의 2 ~ 3초는 클래스를 처음 읽는 일과 덜 데워진 코드에 몰린 값                              | 실측: `diff`에서 첫 컨텍스트 동안 클래스 8,971개, 뒤의 새 컨텍스트 6개는 합쳐 72개를 읽었다(`-Xlog:class+load`, 사실 검토자). 무엇이 첫째든 첫째만 2초대(실측). 둘의 몫은 나누지 않았다(추론) |
-| 슬라이스도 `@SpringBootTest`도 `contextLoader`는 `SpringBootContextLoader`                             | 소스: `SpringBootTestContextBootstrapper.getDefaultContextLoaderClass` · TRACE(사실 검토자). 다른 칸은 `propertySourceProperties` · `contextCustomizers` |
+| 첫 컨텍스트의 2 ~ 3초는 클래스를 처음 읽는 일과 덜 데워진 코드에 몰린 값                              | 실측: `diff`에서 첫 컨텍스트 동안 클래스 8,971개, 뒤의 새 컨텍스트 6개는 합쳐 72개를 읽었다(`-Xlog:class+load`). 무엇이 첫째든 첫째만 2초대(실측). 둘의 몫은 나누지 않았다(추론) |
+| 슬라이스도 `@SpringBootTest`도 `contextLoader`는 `SpringBootContextLoader`                             | 소스: `SpringBootTestContextBootstrapper.getDefaultContextLoaderClass` · TRACE. 다른 칸은 `propertySourceProperties` · `contextCustomizers` |
 | `-Xshare:off`가 첫 컨텍스트 값을 키웠을 수 있다                                                         | 추론. 기본 `./gradlew test`는 클래스 공유 아카이브를 켠 채 돈다. 재지 않았다                          |
 | 큰 앱 · 실제 DB에서의 값                                                                              | 재지 않았다                                                                                            |

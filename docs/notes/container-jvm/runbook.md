@@ -4,7 +4,7 @@
 
 > **먼저 읽으면 좋은 것**
 >
-> - [concept.md](concept.md) — 이 런북의 결과를 해석한 본문. 특히 concept 2-6절의 실험 장치와 함정
+> - [concept.md](concept.md) — 이 런북의 결과를 해석한 본문. 특히 concept 2-6절의 실험 장치와 주의할 점
 > - [02. 운영체제 6 · 7절](../basics/02-os.md#6-가상-메모리--vsz와-rss-중-무엇이-실제-사용량일까) — RSS · 페이지 캐시
 > - 용어가 막히면 [용어집](../basics/glossary.md#컨테이너-jvm)
 
@@ -118,7 +118,7 @@ env JAVA_HOME=$HOME/.sdkman/candidates/java/17.0.18-amzn \
 
 - 표 아래에 "반복 사이에 값이 달랐다"는 줄이 없으면 2번 모두 같았다는 뜻이다. 이 실행에는 없었다.
 - Serial 줄의 병렬 GC 0은 "쓰지 않는 값"이다.
-- `swap.max` 열은 `--memory-swap`을 주지 않은 이 시나리오에서 모두 메모리 제한과 같았다(예: `-m 512m` → 512). concept 2-6절의 스왑 함정이다.
+- `swap.max` 열은 `--memory-swap`을 주지 않은 이 시나리오에서 모두 메모리 제한과 같았다(예: `-m 512m` → 512). concept 2-6절의 스왑 문제다.
 
 ## 3. watch — 실행 중에 제한 바꾸기
 
@@ -440,7 +440,7 @@ docker image rm eclipse-temurin:21-jdk
 
 ## 14. 검토 뒤 확인 실험
 
-3인 검토의 지적 중 결론을 바꿀 수 있는 것을 2026-12-15 20시 40분 ~ 58분에 한 번에 확인했다(약 18분). `CtrLab`의 시나리오가 아니라 손으로 쓴 셸 스크립트였다. 핵심 명령만 옮긴다. 결과와 해석은 concept 4-3 · 5-2 · 6 · 7 · 8-3 · 9 · 10절에 있다. `CP`는 `'/app/classes:/app/lib/*'`, 패키지는 `com.example.demo.notes.ctr`를 줄여 `…ctr`로 적었다.
+검토 지적 중 결론을 바꿀 수 있는 것을 2026-12-15 20시 40분 ~ 58분에 한 번에 확인했다(약 18분). `CtrLab`의 시나리오가 아니라 손으로 쓴 셸 스크립트였다. 주요 명령만 옮긴다. 결과와 해석은 concept 4-3 · 5-2 · 6 · 7 · 8-3 · 9 · 10절에 있다. `CP`는 `'/app/classes:/app/lib/*'`, 패키지는 `com.example.demo.notes.ctr`를 줄여 `…ctr`로 적었다.
 
 **GC 스레드가 원인인가** (concept 9절, 각 3회):
 

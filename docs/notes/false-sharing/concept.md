@@ -14,7 +14,7 @@
 
 실험은 절마다 작은 자바 클래스 하나다(모두 `src/fs/java/com/example/demo/notes/fs/` 아래). 1절은 `Math.sqrt` 한 번(`Naive` · `Sqrt`), 2절은 스레드마다 자기 칸 하나를 올리는 `long` 배열(`Pad` · `PadAtomic` · `PadAlign`), 3절은 모든 스레드가 함께 올리는 카운터 하나(`Counter`), 4절은 필드 둘짜리 통계 객체(`Fields`), 5절은 3절 카운터 사이에 다른 일을 끼운 것(`CounterWork`)이다.
 
-> 초안을 수준이 다른 검토자 셋(초보 독자 · 사실과 실험 · 실무)이 따로 읽었다. 검토에서 2-3(실행마다 다른 숫자의 원인 — 배열이 놓인 위치), 4절(객체 크기 288 → 416바이트), 5절(어림 계산을 실측으로)이 바뀌었다. 무엇을 받고 무엇을 받지 않았는지는 [review.md](review.md)에 있다.
+> 검토에서 2-3(실행마다 다른 숫자의 원인 — 배열이 놓인 위치), 4절(객체 크기 288 → 416바이트), 5절(어림 계산을 실측으로)이 바뀌었다. 검토 기록은 [review.md](review.md)에 있다.
 
 > **먼저 읽으면 좋은 것**
 >
@@ -76,16 +76,16 @@ for (int i = 0; i < n; i++) {
 
 결과를 버린 쪽은 3라운드부터 0.00ns다. 1,000만 번이 수십 µs 안에 끝났다는 뜻이다. `sqrt`가 공짜가 된 게 아니다. JIT 컴파일러가 "결과를 아무도 안 쓰니 계산할 필요가 없다"고 보고 **반복문을 통째로 지웠다**(dead code elimination). 1 · 2라운드 숫자가 들쭉날쭉한 건 JIT가 컴파일했다가 되돌리고 다시 컴파일하는 중이라서다. 같은 코드인데 언제 쟀느냐에 따라 숫자가 바뀐다.
 
-짧은 코드를 손으로 재면 이런 함정이 여럿 있다.
+짧은 코드를 손으로 재면 이런 문제가 여럿 있다.
 
-| 함정                    | 무슨 일                                             |
+| 문제                    | 무슨 일                                             |
 | ----------------------- | --------------------------------------------------- |
 | 예열 전 측정            | 처음엔 인터프리터로 돈다. JIT가 끝나면 몇 배 빨라짐([JDK 21 HotSpot 가이드 "Tiered Compilation"](https://docs.oracle.com/en/java/javase/21/vm/java-hotspot-virtual-machine-performance-enhancements.html#GUID-85BA7DE7-4AF9-47D9-BFCF-379230C66412)) |
 | 결과를 버림             | JIT가 계산을 지운다(위 실험)                        |
 | 상수를 넣음             | JIT가 미리 계산해 둔다(상수 접기, [JMH 예제 `JMHSample_10_ConstantFold`](https://github.com/openjdk/jmh/blob/1.37/jmh-samples/src/main/java/org/openjdk/jmh/samples/JMHSample_10_ConstantFold.java#L46-L56)) |
 | 한 JVM에서 여러 개를 잼 | 앞 실험의 JIT 결정이 뒤 실험에 남는다([`JMHSample_12_Forking`](https://github.com/openjdk/jmh/blob/1.37/jmh-samples/src/main/java/org/openjdk/jmh/samples/JMHSample_12_Forking.java#L46-L53)) |
 
-**JMH**(Java Microbenchmark Harness)는 OpenJDK가 만든 측정 도구로, 이 함정들을 대신 막아 준다. 예열 라운드를 따로 돌리고, 실험마다 새 JVM을 띄우고(포크), 메서드가 **돌려준 값을 받아서** JIT가 지우지 못하게 한다(Blackhole, [`JMHSample_08_DeadCode`](https://github.com/openjdk/jmh/blob/1.37/jmh-samples/src/main/java/org/openjdk/jmh/samples/JMHSample_08_DeadCode.java#L46-L56)). 쓰는 법은 메서드에 `@Benchmark`를 붙이는 것뿐이다.
+**JMH**(Java Microbenchmark Harness)는 OpenJDK가 만든 측정 도구로, 이 문제들을 대신 막아 준다. 예열 라운드를 따로 돌리고, 실험마다 새 JVM을 띄우고(포크), 메서드가 **돌려준 값을 받아서** JIT가 지우지 못하게 한다(Blackhole, [`JMHSample_08_DeadCode`](https://github.com/openjdk/jmh/blob/1.37/jmh-samples/src/main/java/org/openjdk/jmh/samples/JMHSample_08_DeadCode.java#L46-L56)). 쓰는 법은 메서드에 `@Benchmark`를 붙이는 것뿐이다.
 
 ```java
 // Sqrt.java · dropped() · returned()
@@ -493,7 +493,7 @@ Instance size: 32 bytes
 0. **먼저 [배치가 느릴 때](../profiling/concept.md)의 순서로 본다.** 스레드를 늘렸는데 안 빨라지는 원인은 대부분 DB · I/O · 커넥션 풀 크기 · 락 · GC다. CPU를 쓰고 있고, 프로파일러에서 카운터나 공유 객체 줄이 뜨거울 때만 1단계로 간다.
 1. 여러 스레드가 **같이 쓰는 값**이 있는지 본다. 같은 값이면 진짜 공유(3절 카운터), 다른 값인데 가까이 있으면 거짓 공유(2절 배열 칸 · 4절 객체 필드)다.
 2. 고칠 때는 **나눠서 쓰고 나중에 합친다.** 스레드마다 지역 변수에 모았다가 끝에 한 번 더하기, `LongAdder`, 스트림의 `count()` · `reduce` · `collect`.
-3. 패딩(`@Contended`, 빈 필드)은 마지막이다. 메모리를 13배까지 늘리고, 옵션 없이는 조용히 무시된다.
+3. 패딩(`@Contended`, 빈 필드)은 마지막이다. 메모리를 13배까지 늘리고, 옵션이 없으면 경고 없이 무시된다.
 4. 고친 뒤에는 **실제 작업**(배치 전체 시간, 처리량)으로 전후를 잰다. JMH는 고친 조각 하나만 따로 볼 때 쓴다. JMH에서 10배가 나와도 앱에서는 0%일 수 있다(위 표).
 
 ---
@@ -530,7 +530,7 @@ PR에서 이런 코드를 보면 물어볼 것.
 2. 다른 값이라도 **같은 줄**에 있으면 코어끼리 줄을 뺏고 뺏긴다. 이것이 거짓 공유다. 줄 경계 하나로 결과가 4 ~ 5배 달라질 수 있다.
 3. 일반 쓰기는 쓰기 대기열 덕분에 손해가 30 ~ 45%다. 원자 연산과 `volatile` 쓰기는 대기열을 비우고 기다려서, (스레드 4개에서) **8 ~ 12배**가 된다.
 4. 여러 스레드가 세기만 하는 카운터는 `LongAdder`(또는 Micrometer). 새 값을 받아 써야 하면 `AtomicLong`.
-5. `@Contended`는 JDK 내부용이라 옵션 없이는 **조용히 무시된다.** 켜면 객체가 32 → 416바이트가 된다.
+5. `@Contended`는 JDK 내부용이라 옵션이 없으면 **경고 없이 무시된다.** 켜면 객체가 32 → 416바이트가 된다.
 6. 짧은 코드는 JMH로 잰다. 결과를 돌려주고, 예열하고, 두 번 이상 잰다.
 7. 사이에 0.2µs만 일이 있어도 차이는 사라졌다. **먼저 실제 작업에서 재고, 그다음 고친다.**
 

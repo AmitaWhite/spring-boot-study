@@ -229,7 +229,7 @@ class C04Test extends MockedBase { … }</pre>
 </figure>
 <p>시간은 빈 수가 아니라 <span class="mark">무엇을 띄우느냐</span>를 따랐어요. 이 앱에서 무거운 쪽은 JPA(Hibernate의 엔티티 분석 · 스키마 생성)이고, S3는 그것을 그대로 띄워요. 한 JVM에서 돌리면 무엇이든 <b>첫 번째</b>가 2 ~ 3초를 냈고, 두 번째부터는 앱 전체도 1초 아래였어요.</p>
 <p>묶음 전체에서는 <b>슬라이스 하나하나가 다른 캐시 키</b>예요. <code>@WebMvcTest(A.class)</code>와 <code>@WebMvcTest(B.class)</code>도 달라요. 앱 전체가 1초 안에 다시 뜨는 앱에서 컨트롤러마다 슬라이스를 만들면 묶음 시간이 오히려 늘 수 있어요 <span class="tag est">추정</span>.</p>
-<p class="small muted">실무에서는 — <code>@DataJpaTest</code>는 DataSource를 내장 DB(H2)로 바꾸고 테스트마다 롤백해요. 앱 설정(<code>application.properties</code>)이 MySQL이어도 H2로 바뀌어요. 6장의 함정을 그대로 가져요. <a href="concept.md#5-슬라이스--webmvctest--datajpatest">노트 5절</a> · <a href="runbook.md#-슬라이스--slice">런북 ⑥</a></p>
+<p class="small muted">실무에서는 — <code>@DataJpaTest</code>는 DataSource를 내장 DB(H2)로 바꾸고 테스트마다 롤백해요. 앱 설정(<code>application.properties</code>)이 MySQL이어도 H2로 바뀌어요. 6장의 문제를 그대로 가져요. <a href="concept.md#5-슬라이스--webmvctest--datajpatest">노트 5절</a> · <a href="runbook.md#-슬라이스--slice">런북 ⑥</a></p>
 
 <!-- ═════════════ 6장 ═════════════ -->
 <h2 id="tx" data-short="테스트의 @Transactional"><span class="step">6장</span>테스트의 @Transactional은 무엇을 숨길까요?</h2>

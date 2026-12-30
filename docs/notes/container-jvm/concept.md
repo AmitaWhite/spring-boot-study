@@ -31,7 +31,7 @@
 - MacBook Pro 2018 — Intel i5-8259U(4코어 8스레드), RAM 8GB, macOS 15.8.3, 전원 연결
 - Docker는 OrbStack이다. 맥 위에 리눅스 VM 하나를 띄우고 그 안에서 컨테이너를 돌린다. VM은 CPU 8개(하이퍼스레드 포함) · 메모리 3.9GB · 스왑 4.9GB · 리눅스 커널 7.0 · cgroup v2(커널이 프로세스 묶음마다 자원 몫을 정하는 장치, 2-1절)다
 - 이미지 `eclipse-temurin:21-jdk` — JDK 21.0.13.1 (Temurin, Ubuntu 기반) · Spring Boot 3.5.15
-- 실험마다 컨테이너를 새로 띄운다. 반복 횟수는 표마다 적었다. 장치와 함정은 [2-6절 실험 장치와 함정](#2-6-실험-장치와-함정)에 모았다
+- 실험마다 컨테이너를 새로 띄운다. 반복 횟수는 표마다 적었다. 장치와 주의할 점은 [2-6절 실험 장치와 주의할 점](#2-6-실험-장치와-주의할-점)에 모았다
 
 ## 목차
 
@@ -42,7 +42,7 @@
   - [2-3. 두 가지 OOM](#2-3-두-가지-oom)
   - [2-4. 힙 밖 메모리](#2-4-힙-밖-메모리)
   - [2-5. 쿠버네티스의 requests · limits는 무엇이 되나](#2-5-쿠버네티스의-requests--limits는-무엇이-되나)
-  - [2-6. 실험 장치와 함정](#2-6-실험-장치와-함정)
+  - [2-6. 실험 장치와 주의할 점](#2-6-실험-장치와-주의할-점)
 - [3. JVM이 보는 것](#3-jvm이-보는-것)
   - [3-1. 제한마다 정해진 값](#3-1-제한마다-정해진-값)
   - [3-2. 하이퍼스레드 조건은 쓰이지 않는다](#3-2-하이퍼스레드-조건은-쓰이지-않는다)
@@ -205,13 +205,13 @@ JVM의 **NMT**(Native Memory Tracking, `-XX:NativeMemoryTracking=summary` + `jcm
 
 쿠버네티스에서 cgroup은 더 여러 단계다(QoS 등급 · 파드 · 컨테이너. QoS 등급은 requests · limits를 어떻게 줬는지로 나눈 파드 등급이다, [쿠버네티스 문서 Pod Quality of Service Classes](https://kubernetes.io/docs/concepts/workloads/pods/pod-qos/)). 이 노트는 Docker 한 단계에서 쟀다.
 
-### 2-6. 실험 장치와 함정
+### 2-6. 실험 장치와 주의할 점
 
 - **OrbStack VM은 진짜 리눅스 서버가 아니다.** 제한을 주지 않으면 JVM은 VM의 메모리(3.9GB)와 CPU(8개)를 본다. 맥의 8GB가 아니다. VM의 CPU 8개는 맥의 4코어 × 하이퍼스레드 2개이고, macOS와 같이 쓴다. 그래서 이 노트의 CPU 실험은 "전용 CPU"가 아니라 "나눠 쓰는 CPU" 위에서 잰 값이다.
-- **스왑 함정** — Docker는 `--memory-swap`을 주지 않으면 **메모리 제한만큼 스왑을 더** 허락한다(`memory.swap.max` = 제한, [Docker 문서 "--memory-swap details"](https://docs.docker.com/engine/containers/resource_constraints/#--memory-swap-details)). 이 VM에는 스왑이 4.9GB 있다. 그러면 메모리 실험의 경계가 조용히 밀린다. 그래서 4절의 한 줄(기본값을 보여 주는 줄)만 빼고 모든 실험에 `--memory-swap`을 `-m`과 같게 주고, 시작할 때 `memory.swap.max`가 0인지 확인한다. 쿠버네티스 노드는 대개 스왑이 꺼져 있다(kubelet의 `failSwapOn` 기본값이 true다, [kubelet 설정 문서](https://kubernetes.io/docs/reference/config-api/kubelet-config.v1beta1/#kubelet-config-k8s-io-v1beta1-KubeletConfiguration)).
+- **스왑 문제** — Docker는 `--memory-swap`을 주지 않으면 **메모리 제한만큼 스왑을 더** 허락한다(`memory.swap.max` = 제한, [Docker 문서 "--memory-swap details"](https://docs.docker.com/engine/containers/resource_constraints/#--memory-swap-details)). 이 VM에는 스왑이 4.9GB 있다. 그러면 메모리 실험의 경계가 티 나지 않게 밀린다. 그래서 4절의 한 줄(기본값을 보여 주는 줄)만 빼고 모든 실험에 `--memory-swap`을 `-m`과 같게 주고, 시작할 때 `memory.swap.max`가 0인지 확인한다. 쿠버네티스 노드는 대개 스왑이 꺼져 있다(kubelet의 `failSwapOn` 기본값이 true다, [kubelet 설정 문서](https://kubernetes.io/docs/reference/config-api/kubelet-config.v1beta1/#kubelet-config-k8s-io-v1beta1-KubeletConfiguration)).
 - **cpuset과 하이퍼스레드** — VM 안에서는 CPU 0과 1이 한 물리 코어의 하이퍼스레드 둘로 보인다(`/sys/devices/system/cpu/cpu0/topology/thread_siblings_list` = `0-1`). 그래서 cpuset 조건은 짝이 아닌 `0,2`로 했다. 그런데 검토 뒤 정해진 계산을 두 스레드로 돌려 보니 `0,1`과 `0,2`가 똑같았다(28.5ms, 2회씩). VM의 CPU는 macOS가 물리 코어에 그때그때 올리는 것이라, VM이 보여 주는 짝 정보가 실제 배치를 보장하지 않는다. 진짜 리눅스 서버라면 `0,1`은 "코어 1개 남짓"일 수 있다.
 - **이 VM의 커널은 커널 메모리를 상자에 매기지 않는다** — 커널 시작 옵션에 `cgroup.memory=nokmem,nosocket`이 있다. 그래서 스레드의 커널 스택 · 소켓 버퍼 같은 커널 쪽 메모리가 `memory.current`에 잡히지 않는다([6절](#6-힙은-멀쩡한데-죽는다)의 스레드 2,000개에서 `memory.stat`의 `kernel_stack`이 0이었다). 보통의 리눅스 노드는 이것도 매긴다([커널 문서 Memory 절](https://docs.kernel.org/admin-guide/cgroup-v2.html#memory)이 커널 자료 구조 · TCP 소켓 버퍼를 센다고 적는다). 그래서 이 노트의 137 경계는 운영 노드보다 조금 너그럽다. 스레드 · 연결이 많은 앱일수록 차이가 크다.
-- **CPU 7은 쉬는 칸이다** — 같은 시작 옵션에 `isolcpus=7`이 있다. 커널이 보통의 스레드를 CPU 7에 올리지 않는다. 그래서 쿼터 조건의 스레드는 사실상 CPU 7개에 흩어진다(JVM은 8개로 센다).
+- **CPU 7은 쉬는 칸이다** — 같은 시작 옵션에 `isolcpus=7`이 있다. 커널이 보통의 스레드를 CPU 7에 올리지 않는다. 그래서 쿼터 조건의 스레드는 실제로는 CPU 7개에 흩어진다(JVM은 8개로 센다).
 - **`jcmd`도 JVM이다.** 컨테이너 안에서 `jcmd`를 돌리면 그 프로세스도 같은 cgroup에 잡힌다. 5절의 NMT 실험은 cgroup 파일을 `jcmd`보다 먼저 읽었다.
 - **이미지는 `docker build` 없이 만들었다.** 받아 둔 이미지로 컨테이너를 만들고 `docker cp`로 클래스 · 라이브러리 · 레포 앱 jar를 넣은 뒤 `docker commit`했다. 네트워크에 묻지 않으려고다.
 - 장치는 `src/ctr`에 있다. 맥에서 도는 `CtrLab`이 컨테이너를 띄우고 결과를 모은다. 컨테이너 안에서는 `Probe`(3절) · `CtrApp`(4 · 5 · 10절, web + actuator만 있는 작은 Boot 앱) · `Hog`(6 · 7절) · `Burst`(8절) · `GcWork`(9절)가 돈다. 실행법은 [런북](runbook.md).
@@ -291,7 +291,7 @@ jdk21u의 `os::is_server_class_machine()`에는 조건이 하나 더 있다. CPU
 
 그런데 3-1절 표에서 `--cpus=1.5`(2개)도 `ActiveProcessorCount=3`도 G1이었다. JVM은 이 VM의 CPU를 "코어당 스레드 2개"로 읽는데도 그렇다(`jcmd VM.info`의 `CPU:` 줄에 `2 threads per core`가 찍힌다).
 
-이유는 순서다. JDK 21에서 GC를 고르는 일(`Arguments::apply_ergo`)은 CPU 정보를 읽는 일(`VM_Version_init`)보다 **먼저** 돈다. x86에서 그보다 앞서 도는 `VM_Version::early_initialize()`는 비어 있다. 그래서 GC를 고를 때 "코어당 스레드 수"는 아직 기본값 1이고, 하이퍼스레드 조건은 늘 건너뛴다. 기획 단계에서 검토자 두 명이 이 코드를 읽고 "하이퍼스레드면 G1에 CPU 4개가 필요하다"고 예측했는데, 실행 순서를 보지 않아서 틀렸다([review.md](review.md)).
+이유는 순서다. JDK 21에서 GC를 고르는 일(`Arguments::apply_ergo`)은 CPU 정보를 읽는 일(`VM_Version_init`)보다 **먼저** 돈다. x86에서 그보다 앞서 도는 `VM_Version::early_initialize()`는 비어 있다. 그래서 GC를 고를 때 "코어당 스레드 수"는 아직 기본값 1이고, 하이퍼스레드 조건은 늘 건너뛴다. 기획 단계에서 이 코드를 읽고 "하이퍼스레드면 G1에 CPU 4개가 필요하다"고 예측했는데, 실행 순서를 보지 않아서 틀렸다([review.md](review.md)).
 
 정리하면 JDK 21에서 G1이 골라지는 조건은 "CPU 2개 이상, 메모리 1792MB 이상"이다. AMD는 같은 x86 코드를 타서 결과가 같고, ARM64 등은 이 값("코어당 스레드 수")을 아예 설정하지 않아 마찬가지로 조건이 쓰이지 않는다(소스 기준, 재지는 않았다).
 
@@ -323,7 +323,7 @@ jdk21u의 `os::is_server_class_machine()`에는 조건이 하나 더 있다. CPU
 | 90%, 스왑 기본값               | 462MB   | 432MB       | 511 ~ 512MB (+스왑 35 ~ 40MB) | 자바 OOM, 살아 있음              | —         | 200     |
 | 50% + `ExitOnOutOfMemoryError` | 256MB   | 232MB       | 347 ~ 361MB                   | 자바 OOM 뒤 종료                 | **3**     | —       |
 
-"스왑 기본값"만 `--memory-swap`을 주지 않았다. 나머지는 스왑을 껐다(2-6절 스왑 함정). 붙잡은 양은 마지막으로 성공한 응답의 값이다. 한 조건이 끝나기까지 1 ~ 3초였다.
+"스왑 기본값"만 `--memory-swap`을 주지 않았다. 나머지는 스왑을 껐다(2-6절 스왑 문제). 붙잡은 양은 마지막으로 성공한 응답의 값이다. 한 조건이 끝나기까지 1 ~ 3초였다.
 
 자바 OOM의 로그는 이렇게 남았다(앞부분).
 
@@ -351,7 +351,7 @@ Terminating due to java.lang.OutOfMemoryError: Java heap space
 
 ### 4-3. 확인 실험 — 경계와 G1
 
-검토자가 "경계가 75%와 90% 사이 어디인지 모르고, GC가 바뀌면 경계도 움직인다"고 짚어서 같은 방법으로 더 쟀다(각 2회).
+경계가 75%와 90% 사이 어디인지 모르고, GC가 바뀌면 경계도 움직일 수 있어서 같은 방법으로 더 쟀다(각 2회).
 
 **실험 준비** — 4-1과 같은 장치(`CtrApp`, `-m 512m --cpus=2`, 스왑 끔, 실패할 때까지 `/leak?mb=8`)에서 `MaxRAMPercentage`만 80 · 85%로 바꿨다. G1 75%는 GC를 G1로 바꾼 것이다(512MB 상자의 기본은 Serial이다).
 
@@ -490,7 +490,7 @@ Terminating due to java.lang.OutOfMemoryError: Java heap space
 
 ### 8-3. 확인 실험 — 계산량을 고정하면 · 배경 일이 있으면
 
-검토자 둘이 짚었다. 하나는 "Burst의 일은 CPU 시간이라, 스레드 8개가 하이퍼스레드 짝을 나눠 쓰며 느리게 계산해도 같은 일로 센다"는 것, 하나는 "폭주 사이에 늘 쉬니 매번 예산이 가득 찬 채로 시작한다"는 것이다. 둘 다 쿼터에 유리한 조건이다.
+두 가지를 짚어 둔다. 하나는 "Burst의 일은 CPU 시간이라, 스레드 8개가 하이퍼스레드 짝을 나눠 쓰며 느리게 계산해도 같은 일로 센다"는 것, 하나는 "폭주 사이에 늘 쉬니 매번 예산이 가득 찬 채로 시작한다"는 것이다. 둘 다 쿼터에 유리한 조건이다.
 
 **계산량을 고정하면.** 스레드마다 같은 횟수(1,000만 번)의 정수 계산을 하는 작은 프로그램(`W.java`, [런북 14절 검토 뒤 확인 실험](runbook.md#14-검토-뒤-확인-실험))으로 다시 쟀다. 조건은 8-1의 쿼터 2(주기 100ms)와 cpuset 0,2 둘이다. 이 계산을 스레드 8개로 cpuset 2개에서 돌리면 87ms이니, 혼자 돌 때 CPU 약 170ms어치의 일이다. 폭주 60번(앞 10번 버림) × 2회.
 
@@ -535,7 +535,7 @@ Terminating due to java.lang.OutOfMemoryError: Java heap space
 - **일이 바뀌면 순서가 바뀐다.** 검토 뒤 `--cpus=1`에서 두 가지를 더 쟀다(3회씩). 살아 있는 데이터를 10MB로 줄이면 **G1 1.89 ~ 1.92초, Serial 2.30 ~ 2.31초**로 G1이 빨랐다. 힙을 768MB로 키우면(`-m 1g`, 살아 있는 데이터 100MB) Serial 2.61 ~ 2.84초, G1 2.72 ~ 3.48초로 비슷했다. "작은 컨테이너에서는 Serial"은 규칙이 아니라 출발점이다.
 - **쿼터 아래서 G1의 멈춤은 길어지지만, 끝나는 시간은 같았다.** 멈춤 합은 cpuset 1개에서 2.75초, 쿼터에서 3.5초였다. 그런데 벽시계는 5.40초(5.32 ~ 5.45)와 5.48초(5.36 ~ 5.62)로 거의 같았다. 쿼터에서는 앱 · 동시 GC · JIT 스레드가 여러 CPU에서 같이 돌다 예산을 써서 GC 도중에 막히고(538 ~ 645ms), cpuset에서는 같은 일이 한 CPU를 순서대로 나눠 쓰며 멈춤 밖에서 시간을 먹는다고 본다.
 - **쿼터 아래서 GC 스레드를 8개로 늘리면 가장 나쁘다.** `ActiveProcessorCount=8`은 G1 병렬 스레드 8개를 만든다. 벽시계는 Serial의 약 3배, 가장 긴 멈춤은 주기 100ms에 가까운 94 ~ 98ms였다. 프로세스 CPU 시간도 벽시계와 같이 약 3초 늘었다. 멈춰서 논 시간이 아니라 **더 쓴 CPU 시간**이다.
-- **원인은 "쿼터 + 병렬 GC 스레드"였다.** 검토자가 "쿼터 탓이 아니라 스레드가 많은 탓일 수 있다"고 짚어서 갈라 봤다(3회씩). 같은 `ActiveProcessorCount=8`을 쿼터 없이 CPU 하나(cpuset)에 묶으면 **5.56 ~ 5.74초**로 보통 G1과 같았다. 쿼터 1개에 `-XX:ParallelGCThreads=8`만 주면 **8.59 ~ 8.78초**로 `ActiveProcessorCount=8`(이번에 8.49 ~ 8.68초)과 같았다. 병렬 GC 스레드 8개가 여러 CPU에서 동시에 돌면 서로 일을 나누고 기다리는 데 CPU를 더 쓰고, 그 시간이 1개분 예산에서 빠진다고 본다(그 내역은 재지 않았다). "CPU를 더 잡아 주면 빠르겠지" 하고 넣는 옵션이 쿼터 아래서는 반대로 작동한다.
+- **원인은 "쿼터 + 병렬 GC 스레드"였다.** 쿼터 탓이 아니라 스레드가 많은 탓일 수도 있어서 갈라 봤다(3회씩). 같은 `ActiveProcessorCount=8`을 쿼터 없이 CPU 하나(cpuset)에 묶으면 **5.56 ~ 5.74초**로 보통 G1과 같았다. 쿼터 1개에 `-XX:ParallelGCThreads=8`만 주면 **8.59 ~ 8.78초**로 `ActiveProcessorCount=8`(이번에 8.49 ~ 8.68초)과 같았다. 병렬 GC 스레드 8개가 여러 CPU에서 동시에 돌면 서로 일을 나누고 기다리는 데 CPU를 더 쓰고, 그 시간이 1개분 예산에서 빠진다고 본다(그 내역은 재지 않았다). "CPU를 더 잡아 주면 빠르겠지" 하고 넣는 옵션이 쿼터 아래서는 반대로 작동한다.
 - **이 일은 GC가 대부분인 일이다.** Serial에서도 2.8초 중 1.7초가 GC 멈춤이다. 할당이 적은 보통 앱에서는 차이가 이보다 작다. 그리고 힙이 수 GB로 크면 G1의 짧은 멈춤이 이점이 된다. 처리량만 쟀고, 요청 하나하나의 꼬리 지연(Serial의 60ms대 멈춤이 p99에 얹히는 것)은 재지 않았다.
 
 ## 10. CPU 수와 시작 시간
@@ -645,7 +645,7 @@ Terminating due to java.lang.OutOfMemoryError: Java heap space
 
 - [런북](runbook.md) — 이 노트의 실험을 다시 돌리는 법과 원본 출력
 - [visual](visual.html) — 그림으로 보는 요약
-- [검토 기록](review.md) — 3인 검토와 확인 실험
+- [검토 기록](review.md) — 검토와 확인 실험
 - 실험 코드: [`src/ctr/java/com/example/demo/notes/ctr/`](../../../src/ctr/java/com/example/demo/notes/ctr/README.md)
 - 이전 노트 → [배포 생명주기](../deploy/concept.md) — 종료 신호 · 시작 시간. 이 노트의 137과 10절이 거기서 이어진다
 - 다음 노트 → [배치가 느릴 때](../profiling/concept.md) — 느린 것이 CPU를 쓰는 건지, 기다리는 건지부터 가른다
