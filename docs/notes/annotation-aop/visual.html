@@ -90,7 +90,7 @@ public Object around(
   <button data-v="warn">앱은 뜨고 WARN 로그가 남아요</button>
   <button data-v="quiet">앱은 뜨고 WARN도 없이 0줄이에요</button>
 </div>
-<p class="readout" id="p1n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p1n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="b1">▶ 결과 보기</button></p>
 <div class="reveal" id="r1">
   <div class="kicker">포인트컷 <code>@annotation(…aop.Timd)</code> · <code>orders.place()</code> <span class="tag real">실측</span></div>
@@ -121,7 +121,7 @@ public Object around(
   <button data-v="zero">0줄이에요</button>
   <button data-v="ex">예외가 나요</button>
 </div>
-<p class="readout" id="p2n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p2n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="b2">▶ 결과 보기</button></p>
 <div class="reveal" id="r2">
   <div class="kicker"><code>calls.fin()</code> — <code>final</code> · 필드 씀 <span class="tag real">실측</span></div>
@@ -159,7 +159,7 @@ public Object around(
   <button data-v="1">1줄</button>
   <button data-v="boot">앱 시작이 실패해요</button>
 </div>
-<p class="readout" id="p3n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p3n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="b3">▶ 결과 보기</button></p>
 <div class="reveal" id="r3">
   <div class="kicker"><code>@annotation(…TimedNoRet)</code> · <code>noRet.a()</code> <span class="tag real">실측</span></div>
@@ -191,7 +191,7 @@ public Object around(
   <button data-v="zero">0줄</button>
   <button data-v="split">CGLIB면 0줄, JDK면 1줄</button>
 </div>
-<p class="readout" id="p4n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p4n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="b4">▶ 결과 보기</button></p>
 <div class="reveal" id="r4">
   <div class="kicker"><code>pay.pay()</code> — 인터페이스 메서드에만 <code>@Timed</code> <span class="tag real">실측</span></div>
@@ -233,7 +233,7 @@ public @interface TimedOrder {
   <button data-v="yes">고른다 — 위에 @Timed가 있으니까요</button>
   <button data-v="no">못 고른다</button>
 </div>
-<p class="readout" id="p5n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p5n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="b5">▶ 결과 보기</button></p>
 <div class="reveal" id="r5">
   <div class="kicker"><code>meta.place()</code> — <code>@TimedOrder("주문")</code> <span class="tag real">실측</span></div>
@@ -263,7 +263,7 @@ public @interface TimedOrder {
   <button data-v="404">404 — 없는 주소니까요</button>
   <button data-v="500">500</button>
 </div>
-<p class="readout" id="p6n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p6n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="b6">▶ 결과 보기</button></p>
 <div class="reveal" id="r6">
   <div class="kicker"><code>GET /naive/nope</code> <span class="tag real">실측</span></div>

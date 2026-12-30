@@ -77,7 +77,7 @@ in.read();        // 1바이트 답</pre>
   <button data-v="split">split만 수십 ms</button>
   <button data-v="two">split · buffered 둘 다 수십 ms</button>
 </div>
-<p class="readout" id="p1n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p1n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="nagleShow">▶ 200번 주고받기</button></p>
 <div class="reveal" id="r1">
   <div class="kicker">split · 왕복 200번의 p50 · 3회 <span class="tag real">실측</span></div>
@@ -120,7 +120,7 @@ in.read();        // 1바이트 답</pre>
   <button data-v="client">늘 클라이언트 쪽 — 연결을 건 쪽이니까요</button>
   <button data-v="closer">먼저 닫은 쪽</button>
 </div>
-<p class="readout" id="p2n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p2n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="closeShow">▶ 20,000번씩 돌려 보기</button></p>
 <div class="reveal" id="r2">
   <div class="kicker">TIME_WAIT가 남은 곳 · 3회 <span class="tag real">실측</span></div>
@@ -153,7 +153,7 @@ in.read();        // 1바이트 답</pre>
   <button data-v="wall">1,000번 언저리에서 예외로 멈춰요</button>
   <button data-v="none">처음부터 안 돼요</button>
 </div>
-<p class="readout" id="p3n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p3n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="portShow">▶ 5,000번 보내 보기</button></p>
 <div class="reveal" id="r3">
   <div class="kicker">클라이언트가 먼저 닫음 · 성공한 횟수 · 3회 <span class="tag real">실측</span></div>
@@ -199,7 +199,7 @@ in.read();        // 1바이트 답</pre>
   <button data-v="refused">바로 Connection refused를 받아요 — 서버가 못 받으니까요</button>
   <button data-v="timeout">3초 동안 기다리다 타임아웃이 나요</button>
 </div>
-<p class="readout" id="p4n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p4n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="blShow">▶ 연결 여섯 개 시도하기</button></p>
 <div class="reveal" id="r4">
   <div class="kicker">대기열이 찬 뒤의 연결 · 3회 <span class="tag real">실측</span></div>
@@ -236,7 +236,7 @@ in.read();        // 1바이트 답</pre>
   <button data-v="3">약 3초</button>
   <button data-v="5">5초 넘게 — 다음 자리까지 밀려요</button>
 </div>
-<p class="readout" id="p5n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p5n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="acShow">▶ 여섯 번 돌려 보기</button></p>
 <div class="reveal" id="r6">
   <div class="kicker">연결 4의 connect · 6회 <span class="tag real">실측</span></div>

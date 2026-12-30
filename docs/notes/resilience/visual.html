@@ -43,7 +43,7 @@
   <button data-v="slow">조금 느려지지만 대부분 성공해요</button>
   <button data-v="fail">대부분 실패해요</button>
 </div>
-<p class="readout" id="p1n">하나를 골라 두면, 뒤에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p1n">하나를 골라 두면, 뒤에서 실제 결과와 맞춰 볼 수 있어요.</p>
 
 <h3><span class="step">무대</span>그림 읽는 법</h3>
 <p>이 글의 그림은 끝까지 기호가 같아요. 이것만 기억하면 돼요.</p>
@@ -171,7 +171,7 @@ try { return ResponseEntity.ok(callDownstream()); } finally { bulkhead.release()
   <button data-v="ten">10초를 다 기다리고 성공해요</button>
   <button data-v="inf">영원히 기다려요</button>
 </div>
-<p class="readout" id="p2n">하나를 골라 두면, 장면 뒤에서 비교해 드려요.</p>
+<p class="readout" id="p2n">하나를 골라 두면, 장면 뒤에서 맞춰 볼 수 있어요.</p>
 
 <h3><span class="step">장면</span>바이트와 타이머</h3>
 <figure>
@@ -244,7 +244,7 @@ spring.http.client.read-timeout=3s</pre>
   <button data-v="ten">5~10개 — 풀이 알아서 제한해요</button>
   <button data-v="all">200개</button>
 </div>
-<p class="readout" id="p3n">하나를 골라 두면, 장면 뒤에서 비교해 드려요.</p>
+<p class="readout" id="p3n">하나를 골라 두면, 장면 뒤에서 맞춰 볼 수 있어요.</p>
 
 <h3><span class="step">장면</span>200개가 한꺼번에</h3>
 <figure>
@@ -377,7 +377,7 @@ HttpRequest req = HttpRequest.newBuilder(uri)
   <button data-v="half">절반쯤</button>
   <button data-v="quarter">4분의 1쯤</button>
 </div>
-<p class="readout" id="p5n">하나를 골라 두면, 장면 뒤에서 비교해 드려요.</p>
+<p class="readout" id="p5n">하나를 골라 두면, 장면 뒤에서 맞춰 볼 수 있어요.</p>
 
 <h3><span class="step">장면</span>1장과 같은 그림, 이번에는 외부 서버 안</h3>
 <figure>
@@ -433,7 +433,7 @@ HttpRequest req = HttpRequest.newBuilder(uri)
   <button data-v="half">절반쯤(125건)</button>
   <button data-v="all">250건 그대로</button>
 </div>
-<p class="readout" id="p6n">하나를 골라 두면, 장면 끝에서 비교해 드려요.</p>
+<p class="readout" id="p6n">하나를 골라 두면, 장면 끝에서 맞춰 볼 수 있어요.</p>
 
 <h3><span class="step">장면</span>1초씩 넘겨 보기</h3>
 <figure id="brFig">

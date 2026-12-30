@@ -72,7 +72,7 @@
   <button data-v="10">10개</button>
   <button data-v="14">14개</button>
 </div>
-<p class="readout" id="p1n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p1n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="b1">▶ 결과 보기</button></p>
 <div class="reveal" id="r1">
   <div class="kicker"><code>ok</code> — GET 하나, <code>Connection: close</code> <span class="tag real">실측 · 3회 같음</span></div>
@@ -130,7 +130,7 @@
   <button data-v="eof">셋 다 read() = -1</button>
   <button data-v="mix">장면마다 달라요</button>
 </div>
-<p class="readout" id="p2n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p2n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="b2">▶ 결과 보기</button></p>
 <div class="reveal" id="r2">
   <div class="kicker">세 장면 × 3회 <span class="tag real">실측 · 3회 같음</span></div>
@@ -163,7 +163,7 @@
   <button data-v="r">write는 성공하고, 서버가 RST로 답해요</button>
   <button data-v="ok">서버가 그 요청에도 응답해요</button>
 </div>
-<p class="readout" id="p3n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p3n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="b3">▶ 결과 보기</button></p>
 <div class="reveal" id="r3">
   <div class="kicker"><code>stale</code> — 2초에 닫힌 연결을 3초에 다시 씀 <span class="tag real">실측 · 3회 같음</span></div>
@@ -188,7 +188,7 @@
   <button data-v="3">3번</button>
   <button data-v="6">6번 이상</button>
 </div>
-<p class="readout" id="p4n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p4n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="b4">▶ 결과 보기</button></p>
 <div class="reveal" id="r4">
   <div class="kicker"><code>ctimeout</code> — SYN-ACK를 모두 버림, connect 타임아웃 3초 <span class="tag real">실측 · 4회 같음</span></div>
@@ -222,7 +222,7 @@
   <button data-v="200">200ms 언저리</button>
   <button data-v="1s">1초 — RFC 6298이 권하는 최솟값</button>
 </div>
-<p class="readout" id="p5n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p5n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="b5">▶ 결과 보기</button></p>
 <div class="reveal" id="r5">
   <div class="kicker">지연 없음, 클라이언트 · 서버 모두 <span class="tag real">실측 · 5회</span></div>
@@ -253,7 +253,7 @@
   <button data-v="first">ok는 서버, keep은 클라이언트</button>
   <button data-v="cc">둘 다 클라이언트 — 연결을 건 쪽이니까요</button>
 </div>
-<p class="readout" id="p6n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p6n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="b6">▶ 결과 보기</button></p>
 <div class="reveal" id="r6">
   <div class="kicker"><code>ok</code> · <code>keep</code> 뒤 1초, 양쪽 <code>ss -tan</code> <span class="tag real">실측 · 3회 같음</span></div>
@@ -284,7 +284,7 @@
   <button data-v="2">new 약 200ms · keep 약 100ms</button>
   <button data-v="3">new 약 300ms · keep 약 100ms</button>
 </div>
-<p class="readout" id="p7n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p7n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="b7">▶ 결과 보기</button></p>
 <div class="reveal" id="r7">
   <div class="kicker">delay 100ms, 20번의 p50(4회 범위의 대략값) <span class="tag real">실측</span></div>
@@ -315,7 +315,7 @@
   <button data-v="2">p50은 그대로, p99가 수 ms</button>
   <button data-v="3">p50은 그대로, p99가 수백 ms</button>
 </div>
-<p class="readout" id="p8n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p8n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="b8">▶ 결과 보기</button></p>
 <div class="reveal" id="r8">
   <div class="kicker">loss 5%, keep 500번 <span class="tag real">실측 · 11회 범위</span></div>

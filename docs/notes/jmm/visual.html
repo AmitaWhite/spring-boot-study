@@ -68,7 +68,7 @@ y = 1;  r.r2 = x;</pre>
   <button data-v="never">한 번도 안 나와요 — 누군가는 먼저 1을 쓰니까요</button>
   <button data-v="some">가끔 나와요</button>
 </div>
-<p class="readout" id="p1n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p1n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <figure>
   <div class="actions"><button class="primary" id="boardShow">▶ 수억 판 세어 보기</button></div>
   <div id="boardSvg"></div>
@@ -91,7 +91,7 @@ y = 1;  r.r2 = x;</pre>
   <button data-v="no">안 나와요 — JIT가 손대지 않았으니까요</button>
   <button data-v="yes">나와요</button>
 </div>
-<p class="readout" id="p2n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p2n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="interpShow">인터프리터끼리 결과 보기</button></p>
 <div class="reveal" id="r2">
   <div class="kicker">인터프리터 / 인터프리터 · (0, 0) · 1회차 <span class="tag real">실측</span></div>
@@ -189,7 +189,7 @@ r.r2 = data;</pre>
   <button data-v="zero">0건이에요 — x86이 안 바꾸니까요</button>
   <button data-v="some">나와요</button>
 </div>
-<p class="readout" id="p5n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p5n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p>아래 격자는 컴파일 설정 14칸이에요. 줄이 쓰는 쪽(writer), 열이 읽는 쪽(reader)이 무엇으로 돌았는지예요. 점 하나가 한 번 돌린 회차예요.</p>
 <figure>
   <div class="seg" id="gaSeg">
@@ -271,7 +271,7 @@ x++;
   <button data-v="drop">크게 줄어요 — volatile이니까요</button>
   <button data-v="leak">비슷하게 새요</button>
 </div>
-<p class="readout" id="p7n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p7n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="lostShow">두 번 돌려 보기</button></p>
 <figure>
   <div id="lostBars"></div>
@@ -348,7 +348,7 @@ r1 = (c == null) ? -1 : c.timeout;</pre>
   <button data-v="allowed">0건이지만, JMM은 허락해요</button>
   <button data-v="seen">가끔 나와요</button>
 </div>
-<p class="readout" id="p9n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p9n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="pubShow">두 번 돌려 보기</button></p>
 <div class="reveal" id="r9">
   <div class="kicker">Plain · Final의 0 · 두 번 <span class="tag real">실측</span></div>

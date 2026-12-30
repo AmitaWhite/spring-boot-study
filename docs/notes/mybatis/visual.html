@@ -70,7 +70,7 @@ WHERE name = '${name}'</pre>
   <button data-v="same">값이 들어간 SQL 한 줄, <code>${}</code>와 글자까지 같아요</button>
   <button data-v="diff">값이 들어간 SQL이지만 <code>${}</code>와는 달라요</button>
 </div>
-<p class="readout" id="p1n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p1n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="bindShow">▶ 서버 로그 열어 보기</button></p>
 <div class="reveal" id="r1">
   <div class="kicker"><code>#{}</code> · 입력 kim · 서버가 받은 것(general log) <span class="tag real">실측</span></div>
@@ -151,7 +151,7 @@ public void loop(List&lt;Item&gt; items) {
   <button data-v="2m">약 2만</button>
   <button data-v="one">1개 — 트랜잭션이 하나니까요</button>
 </div>
-<p class="readout" id="p2n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p2n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="insShow">▶ 1만 행 넣어 보기</button></p>
 <div class="reveal" id="r2">
   <div class="kicker">(a) 반복문 · 서버가 받은 문장(<code>Questions</code> 증가분) · 예열 뒤 3회 <span class="tag real">실측</span></div>
@@ -229,7 +229,7 @@ public void loop(List&lt;Item&gt; items) {
   <button data-v="1">1번 — 상품에 손대지 않았으니까요</button>
   <button data-v="101">101번 — 주문마다 상품을 읽어요</button>
 </div>
-<p class="readout" id="p3n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p3n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="npShow">▶ 주문 100개 찍어 보기</button></p>
 <div class="reveal" id="r3">
   <div class="kicker">lazy · 주문마다 <code>toString()</code> · select 수 · 예열 뒤 3회 <span class="tag real">실측</span></div>
@@ -275,7 +275,7 @@ Member b = mapper.findById(1);</pre>
   <button data-v="c1">kim · 1번</button>
   <button data-v="c2">kim · 2번</button>
 </div>
-<p class="readout" id="p4n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p4n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="cacheShow">▶ 두 번 읽어 보기</button></p>
 <div class="reveal" id="r4">
   <div class="kicker">트랜잭션 안(REPEATABLE READ) · 둘째 이름 · 서버가 받은 <code>findById</code> 수(general log) · 3회 <span class="tag real">실측</span></div>

@@ -79,7 +79,7 @@
   <button data-v="6">6개 — 브라우저처럼 여섯 개쯤 열어요</button>
   <button data-v="100">100개 — 요청마다 새 연결이에요</button>
 </div>
-<p class="readout" id="p1n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p1n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="b1">▶ 결과 보기</button></p>
 <div class="reveal" id="r1">
   <div class="kicker">B — <code>HTTP_2</code>, 연결이 아직 없을 때 100개 <span class="tag real">실측 · 3회 같음</span></div>
@@ -111,7 +111,7 @@
   <button data-v="h11">HTTP_1_1 — 조용히 1.1로 가요</button>
   <button data-v="ex">예외 — 평문에서는 HTTP/2를 못 해요</button>
 </div>
-<p class="readout" id="p2n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p2n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="b2">▶ 결과 보기</button></p>
 <div class="reveal" id="r2">
   <div class="kicker">자바 <code>HTTP_2</code> → 평문 nginx 18441(<code>http2 on</code>) <span class="tag real">실측 · 3회 같음</span></div>
@@ -150,7 +150,7 @@ HTTP2-Settings: AAEAAEAAAAIAAAAAAAMAAAAAAAQBAAAAAAUAAEAAAAYABgAA
   <button data-v="100">100ms 남짓 — 연결을 하나 더 맺는 값이에요</button>
   <button data-v="2s">2초 넘게 — 빈 연결을 기다려요</button>
 </div>
-<p class="readout" id="p3n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p3n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="b3">▶ 결과 보기</button></p>
 <div class="reveal" id="r3">
   <div class="kicker">HTTP/1.1, 연결 6개 상한 — <code>/fast</code>가 걸린 시간 <span class="tag real">실측 · 3회</span></div>
@@ -183,7 +183,7 @@ HTTP2-Settings: AAEAAEAAAAIAAAAAAAMAAAAAAAQBAAAAAAUAAEAAAAYABgAA
   <button data-v="same">비슷해요 — 같은 망이니까요</button>
   <button data-v="h1">HTTP/1.1 연결 6개 — 관이 여럿이에요</button>
 </div>
-<p class="readout" id="p4n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p4n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="b4">▶ 결과 보기</button></p>
 <div class="reveal" id="r4">
   <div class="kicker">손실 5% · 지연 20ms · 32KB × 100, HTTP/2 연결 1개가 HTTP/1.1 연결 6개보다 <span class="tag calc">계산 · 회차끼리</span></div>
@@ -218,7 +218,7 @@ HTTP2-Settings: AAEAAEAAAAIAAAAAAAMAAAAAAAQBAAAAAAUAAEAAAAYABgAA
   <button data-v="conn">연결 수를 따라가요 — HTTP/1.1 연결 1개는 느리고, HTTP/2 연결 100개는 빨라요</button>
   <button data-v="same">넷 다 비슷해요</button>
 </div>
-<p class="readout" id="p5n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p5n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="b5">▶ 결과 보기</button></p>
 <div class="reveal" id="r5">
   <div class="kicker">손실 5%, 넷을 나란히 <span class="tag real">실측 · 3회</span></div>
@@ -244,7 +244,7 @@ HTTP2-Settings: AAEAAEAAAAIAAAAAAAMAAAAAAAQBAAAAAAUAAEAAAAYABgAA
   <button data-v="few">몇 초 안에 포기해요</button>
   <button data-v="min">1분쯤 붙들고 있다 실패해요</button>
 </div>
-<p class="readout" id="p6n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p6n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="b6">▶ 결과 보기</button></p>
 <div class="reveal" id="r6">
   <div class="kicker">nginx 쪽에서 UDP를 버릴 때, aioquic이 실패하기까지 <span class="tag real">실측 · 3회</span></div>
@@ -276,7 +276,7 @@ HTTP2-Settings: AAEAAEAAAAIAAAAAAAMAAAAAAAQBAAAAAAUAAEAAAAYABgAA
   <button data-v="h11">HTTP/1.1 — 위로는 따로 정해요</button>
   <button data-v="h10">HTTP/1.0 — 옛 기본값이에요</button>
 </div>
-<p class="readout" id="p7n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p7n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="b7">▶ 결과 보기</button></p>
 <div class="reveal" id="r7">
   <div class="kicker">nginx(손님 쪽 h2) → 백엔드, <code>proxy_http_version</code> 기본 <span class="tag real">실측 · 3회 같음</span></div>
@@ -332,7 +332,7 @@ accept: */*</pre>
   <button data-v="conn">연결을 하나 더 열어요</button>
   <button data-v="fail">넘친 만큼 실패해요</button>
 </div>
-<p class="readout" id="p9n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p9n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="b9">▶ 결과 보기</button></p>
 <div class="reveal" id="r9">
   <div class="kicker">자바 <code>HTTP_2</code>, 연결 1개, 1초 요청 300개 <span class="tag real">실측 · 3회 같음</span></div>

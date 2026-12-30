@@ -40,7 +40,7 @@
   <button data-v="half">절반쯤 — 트랜잭션은 롤백돼요</button>
   <button data-v="none">0개 — 신호를 받으면 끊겨요</button>
 </div>
-<p class="readout" id="p1n">하나를 골라 두면, 뒤에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p1n">하나를 골라 두면, 뒤에서 실제 결과와 맞춰 볼 수 있어요.</p>
 
 <div class="reveal" id="r1">
   <div class="kicker">기본 설정, 처리 중이던 요청 중 끝까지 간 것 <span class="tag real">실측 · 3회 모두</span></div>
@@ -79,7 +79,7 @@
   <button data-v="half">절반쯤 — 이미 열린 keep-alive 연결은 살아 있으니까요</button>
   <button data-v="refused">거의 100% — 하나도 안 통해요</button>
 </div>
-<p class="readout" id="p2n">하나를 골라 두면, 뒤에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p2n">하나를 골라 두면, 뒤에서 실제 결과와 맞춰 볼 수 있어요.</p>
 
 <div class="reveal" id="r2">
   <div class="kicker">SIGTERM 뒤 LB가 빼기 전에 보낸 요청 중 실패, 새 연결 GET <span class="tag real">실측 · 5회 합계</span></div>
@@ -170,7 +170,7 @@
   <button data-v="same">110 ~ 120개 — 기본처럼 어딘가에서 잘려요</button>
   <button data-v="zero">0개 — 하나도 안 남아요</button>
 </div>
-<p class="readout" id="p4n">하나를 골라 두면, 뒤에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p4n">하나를 골라 두면, 뒤에서 실제 결과와 맞춰 볼 수 있어요.</p>
 
 <div class="reveal" id="r4">
   <div class="kicker">await-termination 60초, 작업 200개 중 DB에 남은 것 <span class="tag real">실측 · 3회 모두</span></div>
@@ -238,7 +238,7 @@
   <button data-v="c1">C1만 — JIT를 가볍게</button>
 </div>
 <p class="small muted"><b>JIT</b>는 자주 도는 코드를 실행 중에 기계어로 바꾸는 JVM의 컴파일러예요. 빨리 대충 하는 C1, 오래 걸려도 잘 하는 C2 두 단계가 있어요. 아래 <b>fat jar</b>는 라이브러리 jar들을 안에 품은 jar 하나, <b>추출한 jar</b>는 그걸 폴더로 풀어 둔 것이에요.</p>
-<p class="readout" id="p6n">하나를 골라 두면, 뒤에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p6n">하나를 골라 두면, 뒤에서 실제 결과와 맞춰 볼 수 있어요.</p>
 
 <div class="reveal" id="r6">
   <div class="kicker">ready까지 걸린 시간, 추출한 jar → AppCDS <span class="tag real">실측 · 10회 중앙값</span></div>

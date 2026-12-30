@@ -50,7 +50,7 @@ void 일반_회원_2만원() {
   <button data-v="value" data-label="금액이 다른 빨강">빨강 — 금액이 달라요</button>
   <button data-v="crash" data-label="계산 전에 터지는 빨강">빨강 — 계산도 하기 전에 터져요</button>
 </div>
-<p class="readout" id="p1n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p1n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="naiveShow">돌려 보기</button></p>
 <div class="reveal" id="r1">
   <div class="kicker">테스트 결과 <span class="tag real">실측</span></div>
@@ -121,7 +121,7 @@ void reset() { Seams.reset(); }                  // 운영 값으로 되돌린�
   <button data-v="same">네 — 같은 "오늘"이니까요</button>
   <button data-v="diff">아니요 — 날짜가 갈릴 때가 있어요</button>
 </div>
-<p class="readout" id="pTzn">하나를 골라 두면, 아래에서 비교해 드려요.</p>
+<p class="readout" id="pTzn">하나를 골라 두면, 아래에서 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="tzShow">시간대를 바꿔 돌려 보기</button></p>
 <div class="reveal" id="rTz">
   <div class="kicker">서울 12월 26일(토) 0시 30분, 같은 순간 <span class="tag real">실측</span></div>
@@ -138,7 +138,7 @@ void reset() { Seams.reset(); }                  // 운영 값으로 되돌린�
   <button data-v="few">한두 개</button>
   <button data-v="half">절반쯤</button>
 </div>
-<p class="readout" id="p2n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p2n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="parShow">10번씩 돌려 보기</button></p>
 <div class="multiples cols-2">
   <figure>
@@ -186,7 +186,7 @@ CharacterizationTest &gt; 빈_주문() FAILED
   <button data-v="some">줄지만 0은 아니에요</button>
   <button data-v="same">락이 없을 때와 비슷해요</button>
 </div>
-<p class="readout" id="pLockn">하나를 골라 두면, 아래에서 비교해 드려요.</p>
+<p class="readout" id="pLockn">하나를 골라 두면, 아래에서 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="lockShow">5번 돌려 보기</button></p>
 <div class="reveal" id="rLock">
   <div class="kicker">골든 마스터만 락 없이, 5번 <span class="tag real">실측</span></div>
@@ -232,7 +232,7 @@ CharacterizationTest &gt; 빈_주문() FAILED
   <button data-v="rg" data-label="① 빨강 ② 초록">① 빨강 ② 초록 — 동작이 바뀐 걸 못 가려요</button>
   <button data-v="rr" data-label="① 빨강 ② 빨강">① 빨강 ② 빨강</button>
 </div>
-<p class="readout" id="p3n">하나를 골라 두면, 아래에서 비교해 드려요.</p>
+<p class="readout" id="p3n">하나를 골라 두면, 아래에서 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="keepShow">답 보기</button></p>
 <div class="reveal" id="r3">
   <div class="kicker">3,000으로 적으면: 지금 코드 → fix 판 <span class="tag real">실측</span></div>
@@ -256,7 +256,7 @@ CharacterizationTest &gt; 빈_주문() FAILED
   <button data-v="few">한두 개</button>
   <button data-v="zero">0개</button>
 </div>
-<p class="readout" id="p7n">하나를 골라 두면, 아래에서 비교해 드려요.</p>
+<p class="readout" id="p7n">하나를 골라 두면, 아래에서 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="r7Show">r7 돌려 보기</button></p>
 <div class="reveal" id="rR7">
   <div class="kicker">r7을 잡은 동작 고정 테스트 <span class="tag real">실측</span></div>
@@ -280,7 +280,7 @@ CharacterizationTest &gt; 빈_주문() FAILED
   <button data-v="some">두세 판</button>
   <button data-v="zero">0판</button>
 </div>
-<p class="readout" id="p4n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p4n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="implShow">여덟 판 돌려 보기</button></p>
 <div class="reveal" id="r4">
   <div class="kicker">예제 3개가 잡은 판 <span class="tag real">실측</span></div>
@@ -370,7 +370,7 @@ CharacterizationTest &gt; 빈_주문() FAILED
   <button data-v="ship" data-label="배송비가 가린 음수">쿠폰 뺀 금액은 음수인데, 배송비를 더해 0 이상이 된 주문</button>
   <button data-v="round">반올림 차이</button>
 </div>
-<p class="readout" id="p5n">하나를 골라 두면, 아래에서 비교해 드려요.</p>
+<p class="readout" id="p5n">하나를 골라 두면, 아래에서 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="fixShow">#8 풀어 보기</button></p>
 <div class="reveal" id="r5">
   <div class="kicker">#8의 기록 → fix <span class="tag calc">계산</span></div>

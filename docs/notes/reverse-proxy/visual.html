@@ -78,7 +78,7 @@
   <button data-v="504">504 — 본문이 끝까지 안 왔으니까요</button>
   <button data-v="200">200 — 이미 나간 헤더 그대로예요</button>
 </div>
-<p class="readout" id="p1n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p1n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="b1">▶ 결과 보기</button></p>
 <div class="reveal" id="r1">
   <div class="kicker">헤더를 보낸 뒤 끊는 백엔드, nginx 기본 <span class="tag real">실측 · 2번 같음</span></div>
@@ -114,7 +114,7 @@
   <button data-v="ex">5초까지 일하다 응답을 쓸 때 예외가 나요</button>
   <button data-v="go">5초까지 일하고, 예외도 없어요</button>
 </div>
-<p class="readout" id="p2n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p2n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="b2">▶ 결과 보기</button></p>
 <div class="reveal" id="r2">
   <div class="kicker">손님 10초 · 프록시 2초 · 앱 5초 <span class="tag real">실측 · 2번 같음</span></div>
@@ -150,7 +150,7 @@
   <button data-v="192">192.168.215.1 — nginx가 본 진짜 손님</button>
   <button data-v="1234">1.2.3.4 — 손님이 지어낸 값</button>
 </div>
-<p class="readout" id="p3n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p3n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="b3">▶ 결과 보기</button></p>
 <div class="reveal" id="r3">
   <div class="kicker">nginx 덧붙임 · native · 위조 1.2.3.4 <span class="tag real">실측 · 2번 같음</span></div>
@@ -186,7 +186,7 @@
   <button data-v="get">GET만 B로, POST는 다시 안 보내요</button>
   <button data-v="none">둘 다 안 보내요 — A가 받았으니까요</button>
 </div>
-<p class="readout" id="p4n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p4n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="b4">▶ 결과 보기</button></p>
 <div class="reveal" id="r4">
   <div class="kicker">A가 처리 후 끊음 · B는 backup, nginx 기본 <span class="tag real">실측 · 2번 같음</span></div>
@@ -222,7 +222,7 @@
   <button data-v="8">8개</button>
   <button data-v="20">20개 — 요청마다 새 연결</button>
 </div>
-<p class="readout" id="p5n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p5n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="b5">▶ 결과 보기</button></p>
 <div class="reveal" id="r5">
   <div class="kicker">nginx 1.31.10 기본값, 요청 20개 <span class="tag real">실측 · 2번 같음</span></div>
@@ -255,7 +255,7 @@
   <button data-v="spring">Spring이 막아요 — 앱 로그에 예외</button>
   <button data-v="pass">통과해요 — 10MB까지 되니까요</button>
 </div>
-<p class="readout" id="p6n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p6n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="b6">▶ 결과 보기</button></p>
 <div class="reveal" id="r6">
   <div class="kicker">멀티파트 2MiB 파일, nginx 기본 <span class="tag real">실측 · 2번 같음</span></div>
@@ -299,7 +299,7 @@
   <button data-v="502">502</button>
   <button data-v="504">504</button>
 </div>
-<p class="readout" id="p7n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p7n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="b7">▶ 결과 보기</button></p>
 <div class="reveal" id="r7">
   <div class="kicker">server.shutdown=graceful, 0.25초마다 보낸 짧은 요청 <span class="tag real">실측 · 2번 같은 모양</span></div>
@@ -328,7 +328,7 @@
   <button data-v="504">504, 60초쯤 — nginx와 같아요</button>
   <button data-v="200">200, 65초쯤 — 끝까지 기다려요</button>
 </div>
-<p class="readout" id="p8n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p8n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="b8">▶ 결과 보기</button></p>
 <div class="reveal" id="r8">
   <div class="kicker">65초 요청, nginx · Caddy 기본값에 동시에 <span class="tag real">실측 · 2번 같음</span></div>

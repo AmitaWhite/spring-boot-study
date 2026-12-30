@@ -74,7 +74,7 @@
   <button data-v="9">9시간</button>
   <button data-v="18">18시간</button>
 </div>
-<p class="readout" id="p1n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p1n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="zoneShow">▶ 되돌려 보기</button></p>
 <div class="reveal" id="r1">
   <div class="kicker">서울 JVM의 LDT → UTC JVM이 순간으로 · 실제 순간과의 차이 · 3회 <span class="tag real">실측</span></div>
@@ -118,7 +118,7 @@
   <button data-v="p9">+9시간</button>
   <button data-v="m9">−9시간</button>
 </div>
-<p class="readout" id="p2n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p2n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="drvShow">▶ 넣어 보기</button></p>
 <div class="reveal" id="r2">
   <div class="kicker">서울 JVM · UTC 세션 · 설정 없음 · <code>TIMESTAMP</code>의 서버 순간 − X · 3회 <span class="tag real">실측</span></div>
@@ -168,7 +168,7 @@
   <button data-v="p9">+9시간</button>
   <button data-v="m9">−9시간</button>
 </div>
-<p class="readout" id="p3n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p3n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="cmbShow">▶ 서버를 서울로 바꿔 보기</button></p>
 <div class="reveal" id="r3">
   <div class="kicker">서울 서버 · (C) <code>serverTimezone=UTC</code> · <code>TIMESTAMP</code>의 서버 순간 − X · 3회 <span class="tag real">실측</span></div>
@@ -214,7 +214,7 @@
   <button data-v="10">10:00 — JDBC처럼 그대로 가요</button>
   <button data-v="01">01:00</button>
 </div>
-<p class="readout" id="p4n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p4n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="jpaShow">▶ JPA로 저장해 보기</button></p>
 <div class="reveal" id="r4">
   <div class="kicker">JPA · (C) · <code>LocalDateTime</code> 10:00 → <code>DATETIME</code> · 3회 <span class="tag real">실측</span></div>
@@ -255,7 +255,7 @@
   <button data-v="1">1 ~ 2건</button>
   <button data-v="0">0건</button>
 </div>
-<p class="readout" id="p5n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p5n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="todayShow">▶ 세어 보기</button></p>
 <div class="reveal" id="r5">
   <div class="kicker">서울 13:00 · <code>orders_utc</code> · <code>CURDATE()</code>(세션 UTC) · 잡힌 오늘 주문 · 3회 <span class="tag real">실측</span></div>
@@ -305,7 +305,7 @@ LocalDateTime start =
   <button data-v="next">다음 날 00:00:00</button>
   <button data-v="err">오류</button>
 </div>
-<p class="readout" id="p6n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p6n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="fracShow">▶ 넣어 보기</button></p>
 <div class="reveal" id="r6">
   <div class="kicker"><code>DATETIME</code>(0자리) ← <code>'2026-12-31 23:59:59.6'</code> · 3회 <span class="tag real">실측</span></div>
@@ -364,7 +364,7 @@ LocalDateTime start =
   <button data-v="kst">서울 10:00으로 읽어요 — JVM이 서울이니까요</button>
   <button data-v="ex">예외</button>
 </div>
-<p class="readout" id="p7n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p7n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="readShow">▶ 읽어 보기</button></p>
 <div class="reveal" id="r7">
   <div class="kicker">Boot 기본 매퍼 · <code>"2026-12-24T10:00:00"</code> → <code>Instant</code> · 3회 <span class="tag real">실측</span></div>

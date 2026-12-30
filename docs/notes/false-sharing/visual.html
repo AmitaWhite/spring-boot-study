@@ -48,7 +48,7 @@ for (int i = 0; i &lt; n; i++)
   <button data-v="drop">버린 쪽이 점점 작아져요</button>
   <button data-v="use">쓴 쪽이 점점 작아져요</button>
 </div>
-<p class="readout" id="p1n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p1n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <figure>
   <div class="actions"><button class="primary" id="naiveRun">▶ 다섯 라운드 돌려 보기</button></div>
   <div id="naiveSvg"></div>
@@ -113,7 +113,7 @@ public double returned() {
   <button data-v="less">1개일 땐 같고, 4개면 stride 1이 덜 늘어요</button>
   <button data-v="slow">4개면 stride 1이 1개보다 느려요</button>
 </div>
-<p class="readout" id="p2n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p2n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="padShow">일반 long으로 재 보기</button></p>
 <figure>
   <div class="seg" id="expSeg">
@@ -136,7 +136,7 @@ public double returned() {
   <button data-v="bit">조금 커요</button>
   <button data-v="slow">1개보다 작아요</button>
 </div>
-<p class="readout" id="p21n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p21n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="atomicShow">원자 연산으로 바꿔 보기</button></p>
 <div class="reveal" id="r21">
   <div class="kicker">PadAtomic · stride 1 · 스레드 1개 → 4개 <span class="tag real">실측</span></div>
@@ -212,7 +212,7 @@ public synchronized void synchronizedLong() {
   <button data-v="same">비슷해요</button>
   <button data-v="down">줄어요</button>
 </div>
-<p class="readout" id="p3n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p3n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p>비교 대상으로 <code>LongAdder</code>도 넣었어요. JDK가 주는 카운터로, 경합이 생기면 값을 여러 칸에 나눠 더해요(아래).</p>
 <p><button class="primary" id="counterShow">스레드 1 · 2 · 4 · 8로 돌려 보기</button></p>
 <figure id="counterFig" hidden>
@@ -279,7 +279,7 @@ public synchronized void synchronizedLong() {
   <button data-v="plain">일반 long 쪽 — 30% 안팎</button>
   <button data-v="atomic">원자 연산 쪽 — 몇 배</button>
 </div>
-<p class="readout" id="p4n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p4n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="fieldsShow">두 스레드로 돌려 보기</button></p>
 <figure>
   <div id="fieldsBars"></div>
@@ -304,7 +304,7 @@ public synchronized void synchronizedLong() {
   <button data-v="some">줄지만 몇 배는 남아요</button>
   <button data-v="gone">거의 같아져요</button>
 </div>
-<p class="readout" id="p5n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p5n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <figure>
   <div class="seg" id="workSeg">
     <button data-v="0" aria-pressed="true">사이의 일 0</button>
