@@ -1,0 +1,26 @@
+# SQL 튜닝 연습 환경 — docs/notes/sql-tuning-practice
+#
+# 직접 부르지 말고 ./lab.sh 를 씁니다(up · gen · load · sql · check · down).
+# 이미지는 mysql:8.0 (처음이면 약 800MB 를 받습니다).
+name: stp   # 볼륨 · 네트워크 이름 앞머리(다른 노트의 lab 폴더와 겹치지 않게)
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: stp-mysql
+    environment:
+      # 로컬 연습 전용 비밀번호. 실제 서버에는 이렇게 두지 않습니다.
+      MYSQL_ROOT_PASSWORD: practice
+      MYSQL_DATABASE: tpch
+      TZ: Asia/Seoul
+    ports:
+      - "3311:3306"   # 다른 노트의 실습(3307 ~ 3310)과 겹치지 않게
+    volumes:
+      - ./my.cnf:/etc/mysql/conf.d/practice.cnf:ro
+      - ./sql:/sql:ro
+      - ./data:/tpch:ro   # 생성기가 만든 .tbl 파일 (lab.sh load 가 읽습니다)
+      - stp-data:/var/lib/mysql
+    # 버퍼 풀 1G + 연결 · 정렬 · performance_schema 여유
+    mem_limit: 1800m
+
+volumes:
+  stp-data:
