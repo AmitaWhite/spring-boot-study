@@ -37,7 +37,7 @@
   <button data-v="100">100번 — 캐시만 안 걸려요</button>
   <button data-v="err">오류가 나요</button>
 </div>
-<p class="readout" id="p1n">하나를 골라 두면, 실제 결과를 보여 드려요.</p>
+<p class="readout" id="p1n">하나를 골라 두면, 실제 결과가 나와요.</p>
 <div class="reveal" id="r1">
   <div class="kicker"><code>final</code> 메서드 <span class="tag real">실측</span></div>
   <div class="big"><span class="bad">NullPointerException</span> · DB 조회 0번</div>
@@ -60,7 +60,7 @@
   <button data-v="99">99명 — 첫 사용자 것을 다 받아요</button>
   <button data-v="err">오류가 나서 아무도 못 받아요</button>
 </div>
-<p class="readout" id="p2n">하나를 골라 두면, 뒤에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p2n">하나를 골라 두면, 뒤에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <div class="reveal" id="r2">
   <div class="kicker">키에 userId가 빠짐 <span class="tag real">실측 · 셈</span></div>
   <div class="big"><span class="bad">99명</span> · DB 조회 1번 · 오류 0</div>
@@ -96,7 +96,7 @@
   <button data-v="some">몇십 번</button>
   <button data-v="many">200번 넘게</button>
 </div>
-<p class="readout" id="p4n">하나를 골라 두면, 실제 결과를 보여 드려요.</p>
+<p class="readout" id="p4n">하나를 골라 두면, 실제 결과가 나와요.</p>
 <div class="reveal" id="r4">
   <div class="kicker">바깥 <code>@Transactional</code> → 다른 빈 <code>@CacheEvict</code> · 지연 주입 <span class="tag real">실측</span></div>
   <div class="big"><span class="bad" id="r4v"></span></div>
@@ -141,7 +141,7 @@
   <button data-v="10">10번쯤 — 서버 스레드마다 조금씩</button>
   <button data-v="100">약 100번 그대로</button>
 </div>
-<p class="readout" id="p5n">하나를 골라 두면, 실제 결과를 보여 드려요.</p>
+<p class="readout" id="p5n">하나를 골라 두면, 실제 결과가 나와요.</p>
 <div class="reveal" id="r5">
   <div class="kicker"><code>sync = true</code> · Redis 캐시 · Spring Data Redis 3.5 <span class="tag real">실측</span></div>
   <div class="big"><span class="bad">102.6번</span> · 방어 없음(102.0번)과 같음</div>
@@ -167,7 +167,7 @@
   <button data-v="slow">조금 느려져요 — 수백 ms</button>
   <button data-v="hang">/ping도 십몇 초씩 기다려요</button>
 </div>
-<p class="readout" id="p6n">하나를 골라 두면, 실제 결과를 보여 드려요.</p>
+<p class="readout" id="p6n">하나를 골라 두면, 실제 결과가 나와요.</p>
 <div class="reveal" id="r6">
   <div class="kicker">기본값 · CLIENT PAUSE 20초 · 장애 중 <code>/ping</code> <span class="tag real">실측</span></div>
   <div class="big"><span class="bad" id="r6v"></span></div>

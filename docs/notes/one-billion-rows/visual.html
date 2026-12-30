@@ -71,7 +71,7 @@ São Paulo;21.0</pre>
   <button data-v="arr">HashMap 대신 배열 몇 개</button>
   <button data-v="swar">바이트를 8개씩 한꺼번에 비교하기</button>
 </div>
-<p class="readout" id="p0n">하나를 골라 두면 1장 끝에서 비교해 드려요.</p>
+<p class="readout" id="p0n">하나를 골라 두면 1장 끝에서 맞춰 볼 수 있어요.</p>
 
 <h3>그림 읽는 법</h3>
 <p>이 글의 그림은 끝까지 같은 기호를 써요.</p>
@@ -138,7 +138,7 @@ São Paulo;21.0</pre>
   <button data-v="3">3배쯤</button>
   <button data-v="slow">오히려 느려짐</button>
 </div>
-<p class="readout" id="p2n">하나를 골라 두면 아래에서 비교해 드려요.</p>
+<p class="readout" id="p2n">하나를 골라 두면 아래에서 맞춰 볼 수 있어요.</p>
 <figure id="cutFig">
   <canvas id="cut"></canvas>
   <figcaption>파일을 크기로 8등분하면 경계가 줄 한가운데를 잘라요. 그래서 각 경계를 “다음 줄바꿈 바로 뒤”로 밀어요. 스레드마다 자기 HashMap에 모으고, 끝에 한 번 합쳐요. <span class="tag fig">그림</span></figcaption>
@@ -184,7 +184,7 @@ São Paulo;21.0</pre>
   <button data-v="20">20% 정도</button>
   <button data-v="2">2% 정도</button>
 </div>
-<p class="readout" id="p3n">하나를 골라 두면 아래에서 비교해 드려요.</p>
+<p class="readout" id="p3n">하나를 골라 두면 아래에서 맞춰 볼 수 있어요.</p>
 <p>GC 로그 앞부분이에요. 줄 끝의 ms가 앱이 멈춘 시간이에요.</p>
 <pre>[0.162s] GC(0) Pause Young (Normal) (G1 Evacuation Pause) <mark>40M-&gt;17M</mark>(130M) 2.234ms
 [0.222s] GC(1) Pause Young (Normal) (G1 Evacuation Pause) <mark>92M-&gt;17M</mark>(130M) 0.927ms
@@ -273,7 +273,7 @@ Terminating due to java.lang.OutOfMemoryError: Java heap space</pre>
   <button data-v="8">8번 — 전부 확인</button>
   <button data-v="0">0번</button>
 </div>
-<p class="readout" id="p5n">하나를 골라 두면 아래에서 비교해 드려요.</p>
+<p class="readout" id="p5n">하나를 골라 두면 아래에서 맞춰 볼 수 있어요.</p>
 <p>먼저 두 가지만 알면 돼요. 8바이트를 <code>long</code> 하나로 읽으면 <b>첫 바이트가 맨 오른쪽</b>에 와요(리틀 엔디언 — 작은 쪽 끝부터 놓는 방식). 그리고 16진수 두 자리가 1바이트예요. 기초: <a href="../basics/01-computer.md#2-5-엔디언--여러-바이트를-어떤-순서로-놓나">01 엔디언</a> · <a href="../basics/01-computer.md#2-2-16진수--바이트를-사람이-읽는-방법">01 16진수</a></p>
 <figure id="semiFig">
   <div class="bytes" id="semiT"></div>
@@ -336,7 +336,7 @@ Terminating due to java.lang.OutOfMemoryError: Java heap space</pre>
   <button data-v="mid">절반쯤 지나서</button>
   <button data-v="late">끝날 때쯤</button>
 </div>
-<p class="readout" id="p6n">하나를 골라 두면 아래에서 비교해 드려요.</p>
+<p class="readout" id="p6n">하나를 골라 두면 아래에서 맞춰 볼 수 있어요.</p>
 <figure id="jitFig">
   <div class="seg" id="jitSeg"><button data-v="core" aria-pressed="true">핵심 5개</button><button data-v="all">전체 11개</button></div>
   <canvas id="jit"></canvas>
@@ -395,7 +395,7 @@ Terminating due to java.lang.OutOfMemoryError: Java heap space</pre>
   <button data-v="2">2등</button>
   <button data-v="last">꼴찌</button>
 </div>
-<p class="readout" id="p7n">하나를 골라 두면 아래에서 비교해 드려요.</p>
+<p class="readout" id="p7n">하나를 골라 두면 아래에서 맞춰 볼 수 있어요.</p>
 <figure>
   <div class="seg" id="fSeg"><button data-v="small">파일 1.33GB</button><button data-v="big" aria-pressed="true">파일 13.3GB</button></div>
   <div class="actions"><button class="primary" data-play="pages">▶ 재생</button><button data-reset="pages">처음으로</button></div>

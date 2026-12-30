@@ -35,7 +35,7 @@
   <button data-v="slow">조금 느려져요 — 수십 ms</button>
   <button data-v="wait">A가 끝날 때까지 기다려요</button>
 </div>
-<p class="readout" id="p1n">하나를 골라 두면, 실제 결과를 보여 드려요.</p>
+<p class="readout" id="p1n">하나를 골라 두면, 실제 결과가 나와요.</p>
 <div class="reveal" id="r1">
   <div class="kicker">긴 트랜잭션 + <code>ALTER</code> <span class="tag real">실측</span></div>
   <div class="big"><span class="bad">20초 멈춤</span> · p99 19.8초 · 실패 0</div>
@@ -71,7 +71,7 @@ ALTER TABLE orders ADD COLUMN note VARCHAR(20) NULL;</code></pre>
   <button data-v="many">3초씩 몇 번 멈춰요</button>
   <button data-v="none">안 멈춰요 — 3초 만에 포기하니까요</button>
 </div>
-<p class="readout" id="p2n">하나를 골라 두면, 실제 결과를 보여 드려요.</p>
+<p class="readout" id="p2n">하나를 골라 두면, 실제 결과가 나와요.</p>
 <div class="reveal" id="r2">
   <div class="kicker">3초에 포기 · 5초마다 다시 <span class="tag real">실측</span></div>
   <div class="big">3초 멈춤 × 3번 · 4번째에 <span class="ok">0.02초 성공</span></div>
@@ -95,7 +95,7 @@ ALTER TABLE orders ADD COLUMN note VARCHAR(20) NULL;</code></pre>
   <button data-v="slow">조금 느려져요 — 수십 ms</button>
   <button data-v="stop">끝날 때까지 멈춰요</button>
 </div>
-<p class="readout" id="p3n">하나를 골라 두면, 실제 결과를 보여 드려요.</p>
+<p class="readout" id="p3n">하나를 골라 두면, 실제 결과가 나와요.</p>
 <div class="reveal" id="r3">
   <div class="kicker"><code>INT</code> → <code>BIGINT</code> · COPY <span class="tag real">실측</span></div>
   <div class="big"><span class="bad">4.7초 동안 쓰기 멈춤</span> · 읽기도 4.6초</div>
@@ -114,7 +114,7 @@ ALTER TABLE orders ADD COLUMN note VARCHAR(20) NULL;</code></pre>
   <button data-v="rebuild">테이블을 다시 만들어 몇 초 걸려요</button>
   <button data-v="err">오류가 나요 — INSTANT로 할 수 있는 변경이라서요</button>
 </div>
-<p class="readout" id="p3bn">하나를 골라 두면, 실제 결과를 보여 드려요.</p>
+<p class="readout" id="p3bn">하나를 골라 두면, 실제 결과가 나와요.</p>
 <div class="reveal" id="r3b">
   <div class="kicker"><code>ADD COLUMN …, ALGORITHM=INPLACE</code> <span class="tag real">실측</span></div>
   <div class="big">0.06초 → <span class="bad">3.84초 재구성</span></div>
@@ -137,7 +137,7 @@ ALTER TABLE orders ADD COLUMN note VARCHAR(20) NULL;</code></pre>
   <button data-v="ok">정상이에요 — <code>*</code>라서 있는 열을 다 가져와요</button>
   <button data-v="null">오류는 없는데 값이 비어 와요</button>
 </div>
-<p class="readout" id="p4n">하나를 골라 두면, 실제 결과를 보여 드려요.</p>
+<p class="readout" id="p4n">하나를 골라 두면, 실제 결과가 나와요.</p>
 <div class="reveal" id="r4">
   <div class="kicker">이름 바꾸기 뒤 <code>SELECT *</code> <span class="tag real">실측</span></div>
   <div class="big"><span class="bad">249번 모두 <code>memo = null</code></span> · 오류 0</div>
@@ -167,7 +167,7 @@ ALTER TABLE orders ADD COLUMN note VARCHAR(20) NULL;</code></pre>
   <button data-v="slow">조금 느려져요 — 수십 ms</button>
   <button data-v="wait">읽기도 10초 넘게 기다려요</button>
 </div>
-<p class="readout" id="p6n">하나를 골라 두면, 실제 결과를 보여 드려요.</p>
+<p class="readout" id="p6n">하나를 골라 두면, 실제 결과가 나와요.</p>
 <div class="reveal" id="r6">
   <div class="kicker"><code>UPDATE</code> 한 문장 · 100만 행 <span class="tag real">실측</span></div>
   <div class="big"><span class="bad">읽기 최대 12.2초</span> · 쓰기 최대 13.9초</div>
@@ -188,7 +188,7 @@ ALTER TABLE orders ADD COLUMN note VARCHAR(20) NULL;</code></pre>
   <button data-v="fast">성공해요 — 평소처럼 0.01초</button>
   <button data-v="rebuild">성공해요 — 몇 초 걸려서</button>
 </div>
-<p class="readout" id="p7n">하나를 골라 두면, 실제 결과를 보여 드려요.</p>
+<p class="readout" id="p7n">하나를 골라 두면, 실제 결과가 나와요.</p>
 <div class="reveal" id="r7">
   <div class="kicker">INSTANT 64번 뒤 · <code>ALGORITHM</code> 없이 <span class="tag real">실측</span></div>
   <div class="big">0.008초 → <span class="bad">4.2초</span> · 오류 없음</div>

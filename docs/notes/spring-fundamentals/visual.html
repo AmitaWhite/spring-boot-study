@@ -76,7 +76,7 @@
   <button data-v="boot">앱을 켤 때 터져요</button>
   <button data-v="req">첫 요청이 올 때 터져요</button>
 </div>
-<p class="readout" id="p1n">하나를 골라 두면 뒤에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p1n">하나를 골라 두면 뒤에서 실제 결과와 맞춰 볼 수 있어요.</p>
 
 <h3>그림 읽는 법</h3>
 <p>먼저 낱말 두 개를 정해 둘게요.</p>
@@ -196,7 +196,7 @@ public class ProductService {
   <button data-v="b">(A) → Tomcat → (B) — 빈부터 만들고 웹 서버를 켠다</button>
   <button data-v="c">(B) → (A) → Tomcat — 시작 작업부터 한다</button>
 </div>
-<p class="readout" id="p2n">하나를 골라 두면 뒤에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p2n">하나를 골라 두면 뒤에서 실제 결과와 맞춰 볼 수 있어요.</p>
 
 <h3>장면 — 켜지는 길, 네 정거장</h3>
 <figure id="s2">
@@ -290,7 +290,7 @@ public class DataLoader implements ApplicationRunner {   // 권하는 형태
   <button data-v="b">생성자 주입만 들어 있음 — 필드 주입은 null</button>
   <button data-v="c">둘 다 들어 있음 — 컨테이너가 미리 다 채워 두니까</button>
 </div>
-<p class="readout" id="p3n">하나를 골라 두면 뒤에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p3n">하나를 골라 두면 뒤에서 실제 결과와 맞춰 볼 수 있어요.</p>
 
 <h3>장면 — 빈 하나의 정거장</h3>
 <figure id="s3">
@@ -373,7 +373,7 @@ public class DataLoader implements ApplicationRunner {   // 권하는 형태
   <button data-v="b">싱글톤만 같은 객체</button>
   <button data-v="c">둘 다 매번 새 객체</button>
 </div>
-<p class="readout" id="p4n">하나를 골라 두면 뒤에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p4n">하나를 골라 두면 뒤에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p class="small muted">결과에 나오는 <code>identityHashCode</code>는 JVM이 객체마다 붙이는 번호예요. 같은 객체면 같은 번호예요. <code>ObjectProvider.getObject()</code>는 컨테이너에게 "하나 줘" 하고 그때그때 꺼내는 방법이에요.</p>
 
 <h3>장면 — 요청 두 번</h3>
@@ -446,7 +446,7 @@ public class DataLoader implements ApplicationRunner {   // 권하는 형태
   <button data-v="json">변환기(Jackson)가 JSON으로 바꿨다</button>
   <button data-v="str">toString() 결과를 그대로 보냈다</button>
 </div>
-<p class="readout" id="p5n">하나를 골라 두면 뒤에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p5n">하나를 골라 두면 뒤에서 실제 결과와 맞춰 볼 수 있어요.</p>
 
 <h3>장면 — 요청 하나가 지나는 관문</h3>
 <p><b>DispatcherServlet</b>은 모든 HTTP 요청이 거치는 Spring의 입구예요. 그림의 회색 띠가 그 안이에요. 관문은 Spring이 맡고, <b class="c1">★컨트롤러</b>만 내가 쓴 코드예요.</p>
@@ -534,7 +534,7 @@ public @interface Service { }</pre>
   <button data-v="one">둘 중 하나만 원래 클래스와 다르다</button>
   <button data-v="both">둘 다 원래 클래스와 다르다</button>
 </div>
-<p class="readout" id="p6n">하나를 골라 두면 뒤에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p6n">하나를 골라 두면 뒤에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <div class="actions"><button class="primary" id="b6">▶ 컨테이너에 물어보기</button></div>
 <div class="reveal" id="r6">
   <div class="kicker"><code>/actuator/beans</code>가 알려 준 실제 타입 <span class="tag real">실측</span></div>

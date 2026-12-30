@@ -80,7 +80,7 @@ String bad() {
   <button data-v="400">400 — 입력값이 잘못됐다는 예외니까요</button>
   <button data-v="500">500</button>
 </div>
-<p class="readout" id="p1n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p1n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="basicShow">▶ 보내 보기</button></p>
 <div class="reveal" id="r1">
   <div class="kicker">GET /bad · advice 없음 <span class="tag real">실측</span></div>
@@ -153,7 +153,7 @@ get(@PathVariable @Min(1) long id)</pre>
   <button data-v="500">500</button>
   <button data-v="200">200 — 검사가 안 돼요</button>
 </div>
-<p class="readout" id="p2n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p2n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="validShow">▶ 보내 보기</button></p>
 <div class="reveal" id="r2">
   <div class="kicker">GET /v/members/0 · advice 없음 <span class="tag real">실측</span></div>
@@ -199,7 +199,7 @@ get(@PathVariable @Min(1) long id)</pre>
   <button data-v="404">404 — 없는 주소는 없는 주소니까요</button>
   <button data-v="500">500</button>
 </div>
-<p class="readout" id="p3n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p3n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="adviceShow">▶ 불러 보기</button></p>
 <div class="reveal" id="r3">
   <div class="kicker">GET /nope · NaiveAdvice <span class="tag real">실측</span></div>
@@ -257,7 +257,7 @@ get(@PathVariable @Min(1) long id)</pre>
   <button data-v="ok">200 + 파싱되는 JSON</button>
   <button data-v="conn">연결 오류</button>
 </div>
-<p class="readout" id="p4n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p4n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="outShow">▶ 불러 보기</button></p>
 <div class="reveal" id="r4">
   <div class="kicker">GET /rows?n=5000&amp;failAt=4000 · ApiErrors <span class="tag real">실측 · 5회</span></div>
@@ -320,7 +320,7 @@ public void placeChecked(String item)
   <button data-v="0">0행 — 오류 응답이 나갔으니까요</button>
   <button data-v="1">1행</button>
 </div>
-<p class="readout" id="p5n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p5n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="txShow">▶ 보내 보기</button></p>
 <div class="reveal" id="r5">
   <div class="kicker">POST /orders/checked → 409 · orders 행 <span class="tag real">실측</span></div>
@@ -357,7 +357,7 @@ ResponseEntity&lt;…&gt; all(Exception e)
   <button data-v="2">2줄</button>
   <button data-v="3">3줄</button>
 </div>
-<p class="readout" id="p6n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p6n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="logShow">▶ 불러 보기</button></p>
 <div class="reveal" id="r6">
   <div class="kicker">GET /boom · advice가 찍고 다시 던짐 <span class="tag real">실측</span></div>

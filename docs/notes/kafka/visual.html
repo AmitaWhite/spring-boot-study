@@ -87,7 +87,7 @@
   <button data-v="9">9개 — 커밋이 없으니 처음부터</button>
   <button data-v="0">0개</button>
 </div>
-<p class="readout" id="p1n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p1n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="b1">▶ 결과 보기</button></p>
 <div class="reveal" id="r1">
   <div class="kicker">새 그룹 g3, <code>--from-beginning</code> 없음 <span class="tag real">실측 · 1번</span></div>
@@ -122,7 +122,7 @@
   <button data-v="some">일부</button>
   <button data-v="zero">0개</button>
 </div>
-<p class="readout" id="p2n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p2n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="b2">▶ 결과 보기</button></p>
 <div class="reveal" id="r2">
   <div class="kicker">팔로워 둘을 멈추고 보낸 뒤 리더 죽이기 · acks=1 <span class="tag real">실측 · 3번 같음</span></div>
@@ -161,7 +161,7 @@ log.info("주문 이벤트 보냄");</code></pre>
   <button data-v="half">절반쯤</button>
   <button data-v="less">그보다 적어요</button>
 </div>
-<p class="readout" id="p3n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p3n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="b3">▶ 결과 보기</button></p>
 <div class="reveal" id="r3">
   <div class="kicker">send() 100,000번 → 곧바로 halt <span class="tag real">실측 · 5번 범위</span></div>
@@ -210,7 +210,7 @@ log.info("주문 이벤트 보냄");</code></pre>
   <button data-v="lose">잃어요 — 처리 전에 커밋되니까요</button>
   <button data-v="dup">두 번 받아요</button>
 </div>
-<p class="readout" id="p5n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p5n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="b5">▶ 결과 보기</button></p>
 <div class="reveal" id="r5">
   <div class="kicker">enable.auto.commit=true · 처리 600번쯤에서 kill -9 <span class="tag real">실측 · 3번 같은 모양</span></div>
@@ -246,7 +246,7 @@ log.info("주문 이벤트 보냄");</code></pre>
   <button data-v="drop">몇 번 하고 버려요</button>
   <button data-v="stop">컨테이너가 멈춰요</button>
 </div>
-<p class="readout" id="p6n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p6n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="b6">▶ 결과 보기</button></p>
 <div class="reveal" id="r6">
   <div class="kicker">오류 처리기 빈 없음 · "4"에서만 예외 <span class="tag real">실측 · 3번 같음</span></div>
@@ -278,7 +278,7 @@ log.info("주문 이벤트 보냄");</code></pre>
   <button data-v="skip">곧바로 건너뛰어요</button>
   <button data-v="loop">넘어가지 못해요</button>
 </div>
-<p class="readout" id="p7n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p7n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="b7">▶ 결과 보기</button></p>
 <div class="reveal" id="r7">
   <div class="kicker">JsonDeserializer만, 5초 동안 <span class="tag real">실측 · 3번 같은 모양</span></div>
@@ -310,7 +310,7 @@ log.info("주문 이벤트 보냄");</code></pre>
   <button data-v="no">안 생겨요 — 보낸 순서대로니까요</button>
   <button data-v="yes">생겨요</button>
 </div>
-<p class="readout" id="p8n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p8n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="b8">▶ 결과 보기</button></p>
 <div class="reveal" id="r8">
   <div class="kicker">키 없이 send(topic, 값) · 값 약 1KB <span class="tag real">실측 · 3번 범위</span></div>
@@ -342,7 +342,7 @@ log.info("주문 이벤트 보냄");</code></pre>
   <button data-v="few">몇 초</button>
   <button data-v="min">1분 가까이</button>
 </div>
-<p class="readout" id="p9n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p9n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="b9">▶ 결과 보기</button></p>
 <div class="reveal" id="r9">
   <div class="kicker">B를 kill -9 · B가 맡던 파티션 셋 <span class="tag real">실측 · 3번 범위</span></div>

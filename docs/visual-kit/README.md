@@ -251,7 +251,7 @@ iso.value;  iso.set('rr');   // 'kit:change' 이벤트도 나와요
   <button data-v="ok">괜찮다 — /local은 외부 API를 안 부르니까</button>
   <button data-v="fail">대부분 실패한다</button>
 </div>
-<p class="readout" id="predictNote">하나를 골라 두면 뒤에서 비교해 드려요.</p>
+<p class="readout" id="predictNote">골라 두면 뒤에서 맞춰 볼 수 있어요.</p>
 …
 <div class="reveal" id="reveal">
   <div class="kicker">실제로 돌려 본 결과

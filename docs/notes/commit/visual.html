@@ -64,7 +64,7 @@
   <button data-v="same">②와 거의 같아요</button>
   <button data-v="slow">②보다 훨씬 느려요 — 커밋이 10배니까요</button>
 </div>
-<p class="readout" id="p1n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p1n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <figure id="loopFig">
   <div id="loopBars"></div>
   <figcaption><span class="tag real">실측 · 3회 범위</span> 막대는 세 번 중 가운데 값, 수염은 가장 빠른 것과 느린 것이에요. 눈금은 로그예요.</figcaption>
@@ -93,7 +93,7 @@
   <button data-v="bit">조금 느려져요 — 10ms쯤</button>
   <button data-v="wait">큰 커밋이 끝날 때까지 기다려요</button>
 </div>
-<p class="readout" id="p2n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p2n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <figure id="bigFig">
   <div id="bigBars"></div>
   <figcaption><span class="tag real">실측 · 3회 범위</span> 큰 트랜잭션을 혼자 돌렸을 때 <code>COMMIT</code> 한 번이 걸린 시간이에요. 커밋할 때 binlog에 쓰는 양이 행 수를 따라 늘어요. 100만 행은 한 번 6초까지 튀었어요.</figcaption>
@@ -124,7 +124,7 @@
   <button data-v="more">몇 배 늘지만 16배는 아니에요</button>
   <button data-v="x16">16배예요</button>
 </div>
-<p class="readout" id="p3n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p3n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <div class="multiples cols-2">
   <figure><h3>초당 커밋</h3><p class="sub">전체 처리량</p>
     <div id="tpsBars"></div>
@@ -154,7 +154,7 @@
   <button data-v="no">안 나가요 — 트랜잭션이 롤백됐으니까요</button>
   <button data-v="yes">이미 나갔어요</button>
 </div>
-<p class="readout" id="p4n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p4n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <div class="seg" id="segA">
   <button data-v="a" aria-pressed="true">(가) 메서드 안에서 메일</button>
   <button data-v="b" aria-pressed="false">(나) 커밋 뒤에 메일</button>

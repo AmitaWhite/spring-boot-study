@@ -84,7 +84,7 @@ public @interface Phone {
   <button data-v="first">그 DTO를 처음 검사할 때</button>
   <button data-v="never">안 터져요 — 값이 맞으니까요</button>
 </div>
-<p class="readout" id="p1n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p1n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="b1">▶ 보내 보기</button></p>
 <div class="reveal" id="r1">
   <div class="kicker">POST /no-groups · 맞는 번호 · 두 번 <span class="tag real">실측 · 3회 같음</span></div>
@@ -123,7 +123,7 @@ public @interface Phone {
   <button data-v="0">0건</button>
   <button data-v="ex">예외 — 1장처럼 설정 오류예요</button>
 </div>
-<p class="readout" id="p2n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p2n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="b2">▶ 검사해 보기</button></p>
 <div class="reveal" id="r2">
   <div class="kicker">FormNoRet("abc") · 검증기 직접 <span class="tag real">실측 · 3회 같음</span></div>
@@ -160,7 +160,7 @@ return pattern.matcher(value)
   <button data-v="2">2건</button>
   <button data-v="0">0건</button>
 </div>
-<p class="readout" id="p3n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p3n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="b3">▶ 검사해 보기</button></p>
 <div class="reveal" id="r3">
   <div class="kicker">Required("") · 검증기 직접 <span class="tag real">실측 · 3회 같음</span></div>
@@ -207,7 +207,7 @@ return false;</pre>
   <button data-v="empty">빈 목록 []</button>
   <button data-v="500">응답이 500이라 errors가 없어요</button>
 </div>
-<p class="readout" id="p4n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p4n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="b4">▶ 보내 보기</button></p>
 <div class="reveal" id="r4">
   <div class="kicker">POST /join-a · 400 응답의 errors <span class="tag real">실측 · 3회 같음</span></div>
@@ -250,7 +250,7 @@ create(@RequestBody
   <button data-v="200">200</button>
   <button data-v="500">500</button>
 </div>
-<p class="readout" id="p5n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p5n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="b5">▶ 보내 보기</button></p>
 <div class="reveal" id="r5">
   <div class="kicker">POST /posts · @Validated(OnCreate.class) <span class="tag real">실측 · 3회 같음</span></div>
@@ -292,7 +292,7 @@ create(@RequestBody
   <button data-v="npe">예외</button>
   <button data-v="skip">검사기가 안 불려요</button>
 </div>
-<p class="readout" id="p6n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p6n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="b6">▶ 검사해 보기</button></p>
 <div class="reveal" id="r6">
   <div class="kicker">buildDefaultValidatorFactory() · JoinForm("lee@example.com") <span class="tag real">실측 · 3회 같음</span></div>

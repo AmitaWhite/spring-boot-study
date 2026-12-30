@@ -78,7 +78,7 @@ b = new EqOnly("kim");</pre>
   <button data-v="23">②③만</button>
   <button data-v="none">하나도 없어요</button>
 </div>
-<p class="readout" id="p1n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p1n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="b1">▶ 결과 보기</button></p>
 <div class="reveal" id="r1">
   <div class="kicker">EqOnly("kim") 두 개 <span class="tag real">실측 · 3번 같음</span></div>
@@ -113,7 +113,7 @@ m.setName("lee");   // 넣은 뒤에 바꿈</pre>
   <button data-v="1">1 — 같은 객체니까 안 들어가요</button>
   <button data-v="2">2</button>
 </div>
-<p class="readout" id="p2n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p2n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="b2">▶ 결과 보기</button></p>
 <div class="reveal" id="r2">
   <div class="kicker">Mutable, 넣은 뒤 이름을 바꾸고 다시 add <span class="tag real">실측 · 3번 같음</span></div>
@@ -151,7 +151,7 @@ b = new OrderDto("lee", 1L);</pre>
   <button data-v="2">2 — 작성자가 다르니까요</button>
   <button data-v="1">1</button>
 </div>
-<p class="readout" id="p3n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p3n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="b3">▶ 결과 보기</button></p>
 <div class="reveal" id="r3">
   <div class="kicker">OrderDto(kim, 1) · OrderDto(lee, 1) <span class="tag real">실측 · 3번 같음</span></div>
@@ -194,7 +194,7 @@ class Team {
   <button data-v="so">StackOverflowError — 끝없이 돌아요</button>
   <button data-v="int">정수 하나</button>
 </div>
-<p class="readout" id="p4n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p4n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="b4">▶ 결과 보기</button></p>
 <div class="reveal" id="r4">
   <div class="kicker">새 EntityManager에서 find(Team) 뒤 team.hashCode() <span class="tag real">실측 · 3번 같음</span></div>
@@ -239,7 +239,7 @@ px = em2.getReference(
   <button data-v="3">③ real.equals(px)</button>
   <button data-v="4">④ px.equals(real)</button>
 </div>
-<p class="readout" id="p5n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p5n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="b5">▶ 결과 보기</button></p>
 <div class="reveal" id="r5">
   <div class="kicker">SQL이 처음 나간 줄 <span class="tag real">실측 · 3번 같음</span></div>
@@ -276,7 +276,7 @@ class Ticket {
   <button data-v="true">true — 같은 객체니까요</button>
   <button data-v="false">false</button>
 </div>
-<p class="readout" id="p6n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p6n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="b6">▶ 결과 보기</button></p>
 <div class="reveal" id="r6">
   <div class="kicker">persist 앞뒤 c가 있어야 할 칸 <span class="tag real">실측 · 3번 같음</span></div>
@@ -308,7 +308,7 @@ class Ticket {
   <button data-v="B">B. 비즈니스 키</button>
   <button data-v="C">C. 재정의 안 함</button>
 </div>
-<p class="readout" id="p7n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p7n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="b7">▶ 결과 보기</button></p>
 <div class="reveal" id="r7">
   <div class="kicker">다른 EntityManager에서 읽은 같은 행, equals <span class="tag real">실측 · 3번 같음</span></div>
@@ -387,7 +387,7 @@ static Class&lt;?&gt; realClass(
   <button data-v="persist">persist 후 커밋</button>
   <button data-v="find">다른 EntityManager에서 find</button>
 </div>
-<p class="readout" id="p8n">하나를 골라 두면, 아래에서 실제 결과와 비교해 드려요.</p>
+<p class="readout" id="p8n">하나를 골라 두면, 아래에서 실제 결과와 맞춰 볼 수 있어요.</p>
 <p><button class="primary" id="b8">▶ 결과 보기</button></p>
 <div class="reveal" id="r8">
   <div class="kicker">새 EntityManager에서 find(Coupon.class, 1L) <span class="tag real">실측 · 3번 같음</span></div>
