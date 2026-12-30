@@ -24,7 +24,7 @@ Docker와 이미지 `redis:7-alpine` · `mysql:8.0`이 있어야 한다. 실험 
 | `evict`    | 지우는 순서 타임라인 · 방법 10가지의 낡은 값 수               | 7절   |
 | `stampede` | 만료 한 번의 DB 조회, 막는 법, TTL 지터, 남은 잠금            | 8절   |
 | `outage`   | Redis를 멈추거나 끌 때 상품 API · `/ping`                     | 9절   |
-| `policy`   | 진짜 Redis의 `maxmemory` · 교체 정책                          | 10절  |
+| `policy`   | 실제 Redis의 `maxmemory` · 교체 정책                          | 10절  |
 | `cost`     | `KEYS` · `SCAN` · 큰 값 · 큰 키 삭제가 옆 연결을 붙잡는 시간  | 11절  |
 
 | 파일 · 폴더            | 하는 일                                                                                     |

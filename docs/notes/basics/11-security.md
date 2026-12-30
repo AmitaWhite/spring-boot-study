@@ -25,7 +25,7 @@
 ./gradlew -q runMain -Pmain=com.example.demo.notes.basics.SecurityDemo -Pargs=2
 ```
 
-> 측정: MacBook Pro 2018 · macOS 15 · JDK 21(21.0.10, Amazon Corretto) · H2 2.3.232. 2026-12-25. 절마다 세 번 돌렸다. 2 · 4절은 세 번 출력이 같았고, 3절은 솔트 · 암호문(매번 무작위)과 시간만 달랐다. 시간은 세 번의 범위를 적었다. 4절의 깃 실험은 임시 폴더에 만든 빈 저장소에서, 5절의 `dependencyInsight`는 이 레포에서 돌렸다(Gradle 8, Spring Boot 3.5.15). 초안을 검토자 셋(초보 독자, 사실 · 실험, 실무)이 읽고 지적한 것을 반영했다.
+> 측정: MacBook Pro 2018 · macOS 15 · JDK 21(21.0.10, Amazon Corretto) · H2 2.3.232. 2026-12-25. 절마다 세 번 돌렸다. 2 · 4절은 세 번 출력이 같았고, 3절은 솔트 · 암호문(매번 무작위)과 시간만 달랐다. 시간은 세 번의 범위를 적었다. 4절의 깃 실험은 임시 폴더에 만든 빈 저장소에서, 5절의 `dependencyInsight`는 이 레포에서 돌렸다(Gradle 8, Spring Boot 3.5.15). 검토 기록은 [review-11.md](review-11.md)에 있다.
 
 ---
 

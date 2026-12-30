@@ -38,7 +38,7 @@ book-practice/  책을 따라 직접 쓰는 별도 Gradle 프로젝트
 | 스레드 모델 — Tomcat 풀 · acceptCount · nginx · WebFlux · 가상 스레드 · C10K                                          | [concept](docs/notes/thread-model/concept.md) · [runbook](docs/notes/thread-model/runbook.md) · [visual](docs/notes/thread-model/visual.html)                      |
 | └ 심화: Java 메모리 모델 — 쓰고 나서 읽기 · JIT가 바꾸는 순서 · volatile과 happens-before · 안전한 공개 (JCStress)    | [concept](docs/notes/jmm/concept.md) · [runbook](docs/notes/jmm/runbook.md) · [visual](docs/notes/jmm/visual.html)                                                 |
 | └ 실무: 리버스 프록시 앞에서 — 502 · 504 · 499 · 진짜 클라이언트 IP · POST 재시도 · keepalive · 413 · reload · Caddy 기본값 | [concept](docs/notes/reverse-proxy/concept.md) · [runbook](docs/notes/reverse-proxy/runbook.md) · [visual](docs/notes/reverse-proxy/visual.html) |
-| └ 심화: HTTP/2 · HTTP/3 — ALPN · h2c · HTTP 단 HOL과 TCP 단 HOL · QUIC · 프록시 뒤의 버전 · 자바 `HttpClient`의 함정 | [concept](docs/notes/http2/concept.md) · [runbook](docs/notes/http2/runbook.md) · [visual](docs/notes/http2/visual.html) |
+| └ 심화: HTTP/2 · HTTP/3 — ALPN · h2c · HTTP 단 HOL과 TCP 단 HOL · QUIC · 프록시 뒤의 버전 · 자바 `HttpClient`에서 주의할 점 | [concept](docs/notes/http2/concept.md) · [runbook](docs/notes/http2/runbook.md) · [visual](docs/notes/http2/visual.html) |
 | 외부 호출과 장애 전파 — 타임아웃 · 커넥션 풀 · 재시도 · 서킷 브레이커                                                 | [concept](docs/notes/resilience/concept.md) · [runbook](docs/notes/resilience/runbook.md) · [visual](docs/notes/resilience/visual.html)                            |
 | └ 실무: TLS/HTTPS — 인증서가 거절될 때 — 사슬 읽기 · PKIX · 이름 · 만료 · 신뢰 저장소 · 세션 재개 · mTLS | [concept](docs/notes/tls/concept.md) · [runbook](docs/notes/tls/runbook.md) · [visual](docs/notes/tls/visual.html) |
 | └ 실무: DNS — 이름이 주소가 되기까지 — JVM은 30초 · `-Dnetworkaddress.cache.ttl`은 무시 · 리졸버 TTL · 연결은 옛 IP에 남는다 · 없는 이름의 캐시 · ndots:5 | [concept](docs/notes/dns/concept.md) · [runbook](docs/notes/dns/runbook.md) · [visual](docs/notes/dns/visual.html) |
@@ -64,7 +64,7 @@ book-practice/  책을 따라 직접 쓰는 별도 Gradle 프로젝트
 | 복제 지연 — readOnly 라우팅 · 옛 값 곡선 · GTID 대기 · 세미 동기                                   | [concept](docs/notes/replication/concept.md) · [runbook](docs/notes/replication/runbook.md) · [visual](docs/notes/replication/visual.html)             |
 | 샤딩 — 파티셔닝 먼저 · 샤드 키 · 다시 나누기 · 샤드를 넘는 조회 · 전역 ID                          | [concept](docs/notes/sharding/concept.md) · [runbook](docs/notes/sharding/runbook.md) · [visual](docs/notes/sharding/visual.html)                                                                  |
 | 백업과 시점 복구 — 쓰는 중에 뜨는 덤프 · 사고 이벤트 찾기 · binlog 이어 붙이기 · 새 서버에서 옮기기 · 잘린 백업 | [concept](docs/notes/backup/concept.md) · [runbook](docs/notes/backup/runbook.md) |
-| 캐시 — `@Cacheable` 함정 · 키 · 직렬화 · 지우는 순서 · 스탬피드 · Redis 장애 · 교체 정책           | [concept](docs/notes/cache/concept.md) · [runbook](docs/notes/cache/runbook.md) · [visual](docs/notes/cache/visual.html)                               |
+| 캐시 — `@Cacheable`이 안 걸리는 호출 · 키 · 직렬화 · 지우는 순서 · 스탬피드 · Redis 장애 · 교체 정책 | [concept](docs/notes/cache/concept.md) · [runbook](docs/notes/cache/runbook.md) · [visual](docs/notes/cache/visual.html)                               |
 | └ 심화: SIEVE — LRU보다 단순한 교체 알고리즘 · 약한 곳 · 여러 스레드                               | [concept](docs/notes/sieve/concept.md) · [runbook](docs/notes/sieve/runbook.md) · [visual](docs/notes/sieve/visual.html)                               |
 | └ 실무: Redis를 하나 더 알 때 — 한 스레드와 SLOWLOG · 큰 키(HGETALL · DEL · UNLINK) · 기본 타임아웃 60초와 공유 커넥션 · 비동기 복제 · 장애 조치에서 잃는 쓰기 · WAIT | [concept](docs/notes/redis/concept.md) · [runbook](docs/notes/redis/runbook.md) · [visual](docs/notes/redis/visual.html) |
 
@@ -86,7 +86,7 @@ book-practice/  책을 따라 직접 쓰는 별도 Gradle 프로젝트
 | 컨테이너 안의 JVM — 힙 비율 · GC 선택 · 자바 OOM과 137 · 힙 밖 메모리 · CPU 쿼터                                                      | [concept](docs/notes/container-jvm/concept.md) · [runbook](docs/notes/container-jvm/runbook.md) · [visual](docs/notes/container-jvm/visual.html)          |
 | 배치가 느릴 때 — CPU냐 기다림이냐 · self와 포함 · 불꽃 그래프 · wall 모드 · 락 · 떠 있는 JVM에 붙기                                   | [concept](docs/notes/profiling/concept.md) · [runbook](docs/notes/profiling/runbook.md) · [visual](docs/notes/profiling/visual.html)                      |
 | └ 심화: 10억 행 집계(1BRC) — JVM 최적화 · JIT · GC · mmap · SWAR · GraalVM                                                            | [concept](docs/notes/one-billion-rows/concept.md) · [runbook](docs/notes/one-billion-rows/runbook.md) · [visual](docs/notes/one-billion-rows/visual.html) |
-| └ 심화: 거짓 공유 · 카운터 · JMH — 자기 칸만 썼는데 느려진다 · AtomicLong vs LongAdder · @Contended가 조용히 무시될 때 · nanoTime 0ns | [concept](docs/notes/false-sharing/concept.md) · [runbook](docs/notes/false-sharing/runbook.md) · [visual](docs/notes/false-sharing/visual.html)          |
+| └ 심화: 거짓 공유 · 카운터 · JMH — 자기 칸만 썼는데 느려진다 · AtomicLong vs LongAdder · @Contended가 경고 없이 무시될 때 · nanoTime 0ns | [concept](docs/notes/false-sharing/concept.md) · [runbook](docs/notes/false-sharing/runbook.md) · [visual](docs/notes/false-sharing/visual.html)          |
 
 **코드 · 테스트** — 테스트 없는 코드를 안전하게 고칠 때
 

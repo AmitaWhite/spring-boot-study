@@ -25,7 +25,7 @@
 ./gradlew -q runMain -Pmain=com.example.demo.notes.basics.FileDemo -Pargs=1
 ```
 
-**2 · 3 · 4절은 컨테이너 안에서 돌린다.** 디스크를 진짜로 채우거나 열린 파일 한도를 넘기는 실험이라, 내 컴퓨터 대신 크기와 한도를 작게 준 리눅스 컨테이너에서 한다. 서버(리눅스)에서 보게 될 메시지와도 같다. 이미지는 [컨테이너 JVM 노트](../container-jvm/concept.md)에서 쓴 `eclipse-temurin:21-jdk`이고, Docker가 필요하다. 먼저 한 번 컴파일해 둔다.
+**2 · 3 · 4절은 컨테이너 안에서 돌린다.** 디스크를 실제로 채우거나 열린 파일 한도를 넘기는 실험이라, 내 컴퓨터 대신 크기와 한도를 작게 준 리눅스 컨테이너에서 한다. 서버(리눅스)에서 보게 될 메시지와도 같다. 이미지는 [컨테이너 JVM 노트](../container-jvm/concept.md)에서 쓴 `eclipse-temurin:21-jdk`이고, Docker가 필요하다. 먼저 한 번 컴파일해 둔다.
 
 ```bash
 # 컴파일만 한다 (결과는 build/classes/java/main)
@@ -43,7 +43,7 @@
 | `--ulimit nofile=256:256`                   | 열린 파일 한도. 앞이 soft(지금 적용되는 값), 뒤가 hard(올릴 수 있는 최대). 둘을 같게 주는 이유는 JVM이 시작할 때 soft를 hard까지 스스로 올리기 때문이다([4절 Too many open files](#4-too-many-open-files)) |
 | `--user 1000:1000 -w /tmp`                  | root가 아닌 사용자로, `/tmp`에서 돈다. root는 권한을 무시해서 [4절](#4-too-many-open-files)의 `Permission denied` 비교가 안 보인다                                                                         |
 
-> 측정: MacBook Pro 2018 · macOS 15(APFS) · JDK 21 (Corretto) / 컨테이너는 OrbStack · `eclipse-temurin:21-jdk`(21.0.13.1). 2026-12-23. 1 ~ 4절은 세 번 돌려 출력이 같았고(4절은 pipe · socket 번호만 달랐다), 5절은 세 번의 숫자를 모두 적었다. 초안을 검토자 둘(초보 독자, 사실 · 실험)이 읽고 지적한 것을 반영했다 — [review-09.md](review-09.md).
+> 측정: MacBook Pro 2018 · macOS 15(APFS) · JDK 21 (Corretto) / 컨테이너는 OrbStack · `eclipse-temurin:21-jdk`(21.0.13.1). 2026-12-23. 1 ~ 4절은 세 번 돌려 출력이 같았고(4절은 pipe · socket 번호만 달랐다), 5절은 세 번의 숫자를 모두 적었다. 검토 기록은 [review-09.md](review-09.md)에 있다.
 
 ---
 
@@ -171,7 +171,7 @@ docker run --rm -v "$PWD/build/classes/java/main:/app:ro" \
 
 **예측**: 두 가지.
 
-1. 꽉 찼을 때 자바는 조용히 덜 쓰고 넘어갈까, 예외를 낼까? 예외라면 클래스 이름은?
+1. 꽉 찼을 때 자바는 에러 없이 덜 쓰고 넘어갈까, 예외를 낼까? 예외라면 클래스 이름은?
 2. 꽉 찬 상태에서 `Files.writeString(settings, "mode=on\n")`을 부르면, 예외가 난 뒤 `settings.properties`는 어떤 상태일까?
 
 ```bash
@@ -199,7 +199,7 @@ docker run --rm -v "$PWD/build/classes/java/main:/app:ro" \
 1. **예외다.** `IOException: No space left on device`. 운영체제의 오류 이름으로는 `ENOSPC`다([man 3 errno](https://man7.org/linux/man-pages/man3/errno.3.html), [man 2 write](https://man7.org/linux/man-pages/man2/write.2.html#ERRORS)). 메시지가 같으니 로그에서 이 문장으로 찾는다.
 2. **파일은 생겼는데 비어 있다(0바이트).** 파일 만들기(이름 달기)는 블록이 거의 필요 없어서 성공하고, 내용 쓰기에서 실패했다. 예외를 잡고 넘어가면 **빈 설정 파일**이 남는다. 다음 재시작에 앱이 이 파일을 읽으면? 설정 파일을 덮어쓰다 도중에 죽어도 반쪽 파일이 남는다. 막는 길은 임시 파일에 다 쓴 뒤 이름을 바꾸는 것이다([5절 반쯤 쓴 파일](#5-반쯤-쓴-파일--덮어쓰기-대신-이름-바꾸기)).
 
-- 끝까지 채워야 이렇게 된다. 검토자가 tmpfs 대신 실제 파일시스템(20MB ext4)에서 1MB씩만 쓰는 첫 버전을 돌리자, 1MB가 안 되는 틈이 남아 설정 파일 쓰기는 **성공**했다. 덩어리를 줄여 끝까지 채우면 ext4에서도 0바이트 파일이 남았다. ext4는 root용 예약 공간(만들 때 기본 5%, [man 8 mke2fs](https://man7.org/linux/man-pages/man8/mke2fs.8.html)의 `-m`)이 있어서, 일반 사용자에게 남은 공간이 0이어도 `df`의 숫자로는 0이 아니게 보일 수 있다.
+- 끝까지 채워야 이렇게 된다. tmpfs 대신 실제 파일시스템(20MB ext4)에서 1MB씩만 쓰는 첫 버전을 다시 돌려 보니, 1MB가 안 되는 틈이 남아 설정 파일 쓰기는 **성공**했다. 덩어리를 줄여 끝까지 채우면 ext4에서도 0바이트 파일이 남았다. ext4는 root용 예약 공간(만들 때 기본 5%, [man 8 mke2fs](https://man7.org/linux/man-pages/man8/mke2fs.8.html)의 `-m`)이 있어서, 일반 사용자에게 남은 공간이 0이어도 `df`의 숫자로는 0이 아니게 보일 수 있다.
 - 디스크가 차면 실패하는 건 로그만이 아니다. 같은 디스크를 쓰는 모든 것, 즉 업로드 임시 파일, DB(같은 디스크라면), 심지어 로그를 남기려는 다른 프로그램까지 같이 멈춘다. 공간을 비우면 바로 다시 된다(마지막 줄).
 - 그래서 디스크는 **꽉 차기 전에** 알림을 건다(예: 80%). 로그 롤링에 개수 · 전체 크기 상한을 둔다([Spring Boot 3.5 로그 파일 롤링](https://docs.spring.io/spring-boot/3.5/reference/features/logging.html#features.logging.file-rotation)의 `max-history` · `total-size-cap`).
 
@@ -293,7 +293,7 @@ ls /proc/<pid>/fd | wc -l                     # 지금 열린 수
 
 열린 수가 시간이 갈수록 계속 늘기만 한다면 어딘가에서 새고 있다.
 
-`limits`를 읽을 때 하나 조심한다. 리눅스의 JVM은 시작할 때 soft 한도를 hard 한도까지 스스로 올린다(`-XX:+MaxFDLimit`, 기본으로 켜짐, [JDK 21 `java` 명령 문서](https://docs.oracle.com/en/java/javase/21/docs/specs/man/java.html#advanced-runtime-options-for-java)). 검토자가 `--ulimit nofile=256:1024`로 띄우자 자바 프로세스의 한도는 1024였다. 셸의 `ulimit -n`(soft)과 자바가 실제로 받은 값이 다를 수 있으니 `/proc/<pid>/limits`([man 5 proc_pid_limits](https://man7.org/linux/man-pages/man5/proc_pid_limits.5.html))로 본다. 실험이 soft · hard를 같게 준 이유다.
+`limits`를 읽을 때 하나 조심한다. 리눅스의 JVM은 시작할 때 soft 한도를 hard 한도까지 스스로 올린다(`-XX:+MaxFDLimit`, 기본으로 켜짐, [JDK 21 `java` 명령 문서](https://docs.oracle.com/en/java/javase/21/docs/specs/man/java.html#advanced-runtime-options-for-java)). `--ulimit nofile=256:1024`로 띄워 보니 자바 프로세스의 한도는 1024였다. 셸의 `ulimit -n`(soft)과 자바가 실제로 받은 값이 다를 수 있으니 `/proc/<pid>/limits`([man 5 proc_pid_limits](https://man7.org/linux/man-pages/man5/proc_pid_limits.5.html))로 본다. 실험이 soft · hard를 같게 준 이유다.
 
 **직접 고쳐 보기.** 아래 메서드는 부를 때마다 fd를 하나씩 샌다. 고쳐 본다.
 
@@ -377,7 +377,7 @@ Files.move(tmp, conf, StandardCopyOption.ATOMIC_MOVE);  // 이름을 바꿔 덮�
 - 조건: 임시 파일은 **같은 폴더**에 만든다. 다른 디스크로의 이동은 복사 + 지우기가 되어 한 번에 일어나지 않는다. `ATOMIC_MOVE`면 예외가 난다. 컨테이너의 `/tmp`에서 마운트한 폴더로 옮길 때가 흔한 예다. 같은 이미지에서 `/tmp`에서 tmpfs로 옮기자 `AtomicMoveNotSupportedException: /tmp/a.tmp -> /data/a: Invalid cross-device link`가 났다.
 - 이름을 바꾸기 전에 이미 파일을 열어 둔 쪽은 계속 옛 내용을 읽는다. 2절과 같은 원리(이름과 내용은 따로)다.
 - 설정 파일 말고도 같은 패턴이 필요한 곳: 업로드한 파일을 저장할 때, 배치가 만든 CSV를 다른 시스템이 폴더에서 집어 갈 때(반쪽 CSV를 집어 가지 않게).
-- 첫 버전의 실험은 두 방법을 데우지 않고 돌려서, 먼저 돈 덮어쓰기가 덜 읽었다(약 700번 대 1,580번). 검토자가 순서를 바꾸자 뒤집혔다. JIT 예열 차이였다. 지금은 미리 한 번씩 돌린 뒤 잰다.
+- 첫 버전의 실험은 두 방법을 데우지 않고 돌려서, 먼저 돈 덮어쓰기가 덜 읽었다(약 700번 대 1,580번). 순서를 바꿔 다시 돌리자 뒤집혔다. JIT 예열 차이였다. 지금은 미리 한 번씩 돌린 뒤 잰다.
 
 **전원이 나가는 경우는 다르다.** `kill -9`는 프로세스만 죽인다. 이미 운영체제에 넘긴 내용은 살아 있다([02. 운영체제 7-6절 프로세스 크래시 · OS 크래시 · 정전](02-os.md#7-6-무엇이-무엇을-지우나--프로세스-크래시--os-크래시--정전)). 정전까지 견디려면 이름을 바꾸기 전에 임시 파일을 `fsync`해야 한다. 그 이야기는 [내구성 노트 6-1 rename은 원자적이지만 내구적이지 않다](../durability/concept.md#6-1-rename은-원자적이지만-내구적이지-않다)에 있다.
 

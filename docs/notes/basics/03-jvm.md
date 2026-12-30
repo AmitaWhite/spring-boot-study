@@ -112,7 +112,7 @@ JVM은 **스택 머신**이다. 값을 "피연산자 스택"([JVMS 21 2.6.2절](
 
 ### `count++`는 한 줄이 아니다
 
-`increment()`의 핵심은 이 세 단계다.
+`increment()`에서 볼 것은 이 세 단계다.
 
 ```text
 getfield  count    ← ① 메모리에서 count 를 읽는다
@@ -130,7 +130,7 @@ putfield  count    ← ③ 결과를 메모리에 쓴다
 ```
 
 이게 **경쟁 조건**이고, DB에서 똑같은 일이 일어나는 게 **갱신 분실(lost update)** 이다.
-"재고를 읽고 → 자바에서 1 빼고 → 저장"하는 코드는 `count++`와 정확히 같은 구조다. → [06. 동시성](06-concurrency.md), [트랜잭션 노트](../transactions/concept.md)
+"재고를 읽고 → 자바에서 1 빼고 → 저장"하는 코드는 `count++`와 같은 구조다. → [06. 동시성](06-concurrency.md), [트랜잭션 노트](../transactions/concept.md)
 
 ---
 
@@ -660,8 +660,8 @@ java -Xms256m -Xmx256m -Xlog:gc Alloc.java | grep -c 'Pause Young'
 | `count++`        | 읽기 · 더하기 · 쓰기 세 단계. 동시에 하면 값이 사라진다        |
 | JIT              | 뜨거운 코드를 기계어로. 그래서 워밍업이 필요하다               |
 | 스택             | 스레드마다. 지역 변수 · 호출 기록. 다른 스레드가 못 본다       |
-| 힙               | 모든 객체. 모든 스레드가 공유 → 동시성 문제의 무대             |
-| `==` vs `equals` | 참조형은 항상 `equals`. `Integer` 캐시(-128~127) 함정          |
+| 힙               | 모든 객체. 모든 스레드가 공유 → 동시성 문제가 생기는 곳        |
+| `==` vs `equals` | 참조형은 항상 `equals`. `Integer` 캐시(-128~127) 주의          |
 | GC 루트 · 도달성 | 닿을 수 없으면 쓰레기. 자바의 누수 = 쓸데없이 계속 가리키는 것 |
 | Young · Old      | 대부분 금방 죽는다 → Young만 자주, 싸게 치운다                 |
 | Stop-the-world   | GC 중 앱 정지. Full GC가 잦으면 누수 의심                      |

@@ -345,7 +345,7 @@ try (Res r = new Res()) {                // close() 가 "close 에서 던짐"
 1. **`finally`는 `return`으로 나가도 돈다**([JLS 21 14.20.2절](https://docs.oracle.com/javase/specs/jls/se21/html/jls-14.html#jls-14.20.2)). 값은 이미 정해 두고, `finally`를 돈 다음 돌려준다.
 2. **예외로 나가도 돈다.** `finally`를 돈 다음 예외가 그대로 위로 올라간다. 자원 정리를 `finally`에 두는 이유다.
 3. **예외가 사라졌다.** `finally` 안의 `return`이 던져지던 예외를 덮어쓴다. 컴파일러는 막지 않는다. 기본 설정의 `javac`는 경고도 안 하고, `-Xlint:finally`를 줘야 `finally clause cannot complete normally` 경고가 나온다([JDK 21 `javac` 문서](https://docs.oracle.com/en/java/javase/21/docs/specs/man/javac.html#examples-of-using--xlint-keys) `finally` 항목. JDK 17로 확인. 데모 코드의 `@SuppressWarnings("finally")`는 그 경고를 끄는 표시다). IDE는 대개 기본으로 경고한다. `finally`에는 `return`을 쓰지 않는다.
-4. **본문 예외가 주인공이고, `close()` 예외는 그 안에 `suppressed`로 붙는다**([JDK 21 `Throwable.addSuppressed` 문서](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Throwable.html#addSuppressed%28java.lang.Throwable%29)). 원인(본문)이 정리 단계 예외에 덮이지 않게 한 장치다. 직접 `try-finally`로 닫으면 `close()` 예외가 본문 예외를 덮어쓴다. try-with-resources를 쓰는 이유 중 하나다.
+4. **본문 예외가 중심이고, `close()` 예외는 그 안에 `suppressed`로 붙는다**([JDK 21 `Throwable.addSuppressed` 문서](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Throwable.html#addSuppressed%28java.lang.Throwable%29)). 원인(본문)이 정리 단계 예외에 덮이지 않게 한 장치다. 직접 `try-finally`로 닫으면 `close()` 예외가 본문 예외를 덮어쓴다. try-with-resources를 쓰는 이유 중 하나다.
 
 </details>
 
@@ -373,7 +373,7 @@ static void startApp(int way) {
 
 실험 준비: `loadConfig()`는 `readFile("app.yml")`을 부르고, `readFile`은 언제나 `IOException("app.yml 이 없다")`를 던진다. `section5()`가 `way`를 0 · 1 · 2로 바꿔 `startApp`을 세 번 부르고, 받은 예외의 스택 트레이스를 찍는다. 출력에서는 `case 0`이 (a), `case 1`이 (b), `default`(2)가 (c)로 찍힌다.
 
-**예측**: 세 방법 중 스택 트레이스에 `readFile`(진짜 원인이 난 곳)이 나오는 것은 몇 개일까?
+**예측**: 세 방법 중 스택 트레이스에 `readFile`(실제 원인이 난 곳)이 나오는 것은 몇 개일까?
 
 적었으면 돌린다.
 
@@ -483,7 +483,7 @@ java.lang.NullPointerException: Cannot invoke "String.toUpperCase()"
 
 (NPE 메시지는 한 줄인데 접었다.)
 
-- 진짜 원인은 "없는 회원: 42"인데, 예외로 남은 건 **`greet`의 NPE**다. `lookup`도 `IllegalArgumentException`도 스택에 없다. 로그에 메시지는 남았지만(`e.getMessage()`), 어느 줄에서 왜 났는지(스택)와 예외 종류는 사라졌다. 로그가 수천 줄이면 이 한 줄과 NPE를 이어 붙이기도 어렵다.
+- 실제 원인은 "없는 회원: 42"인데, 예외로 남은 건 **`greet`의 NPE**다. `lookup`도 `IllegalArgumentException`도 스택에 없다. 로그에 메시지는 남았지만(`e.getMessage()`), 어느 줄에서 왜 났는지(스택)와 예외 종류는 사라졌다. 로그가 수천 줄이면 이 한 줄과 NPE를 이어 붙이기도 어렵다.
 - 실패를 `null`(또는 `false`, 빈 리스트)로 바꿔 돌려주면, 실패는 **값처럼 위로 흘러가다가 엉뚱한 곳에서** 터진다. 터지는 곳이 멀수록 원인을 찾기 어렵다.
 - 터지지 않으면 더 나쁘다. `false`를 아무도 확인하지 않으면 실패한 줄 모르고 다음 단계가 진행된다. 트랜잭션 안이라면 **실패한 몫만 빠진 채 나머지가 커밋된다.** [실패 신호 노트](../failure-signals/concept.md)가 그 장면을 MyBatis로 재현한다.
 

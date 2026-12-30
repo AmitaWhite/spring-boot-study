@@ -4,7 +4,7 @@
 
 | 파일 | 하는 일 |
 | --- | --- |
-| `Phone` · `PhoneValidator` | 이 노트의 주인공. 휴대폰 번호 모양만 보고 `null`은 통과시킨다. 실험 코드가 섞이지 않은 깨끗한 검사기라, 지우고 다시 써 보는 연습 대상이다(1 · 3절, 12-2) |
+| `Phone` · `PhoneValidator` | 이 노트의 중심. 휴대폰 번호 모양만 보고 `null`은 통과시킨다. 실험 코드가 섞이지 않은 깨끗한 검사기라, 지우고 다시 써 보는 연습 대상이다(1 · 3절, 12-2) |
 | `Counting` | 8절 전용. 검사기 공장을 바꿔 `PhoneValidator` 자리에 세는 하위 클래스를 넣고 인스턴스 수 · `initialize` 수를 센다 |
 | `Broken` | `message` · `groups` · `payload`를 하나씩 뺀 제약, `@Retention`을 뺀 제약, `@Phone Long`(2절) |
 | `Pw` | 클래스 레벨 `@PasswordMatch` 세 구현(A `return false`만 · B ①②③ · C ②③)과 DTO(4절) |

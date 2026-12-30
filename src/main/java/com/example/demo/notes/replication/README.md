@@ -17,7 +17,7 @@ MySQL 두 대(원본 · 레플리카)는 [`docs/notes/replication/docker-compose
 | ---------- | ----------------- | ------------------------------------------------------------------------------------------------- | ---- |
 | `routing`  | `lab/RoutingLab`  | readOnly 라우팅 조립 셋에서 메서드가 어느 서버로 갔나. 레플리카에 써 버리면 복제가 멈추는 장면    | 3절  |
 | `stale`    | `lab/StaleLab`    | 쓰고 바로 · Δ ms 뒤에 레플리카에서 읽으면 옛 값인 비율. 탐침으로 잰 "보이기까지 걸린 시간"        | 4절  |
-| `gauge`    | `lab/GaugeLab`    | Seconds_Behind_Source · 하트비트 · performance_schema 가 진짜 지연을 맞히나. 큰 트랜잭션 · 과부하 | 5절  |
+| `gauge`    | `lab/GaugeLab`    | Seconds_Behind_Source · 하트비트 · performance_schema 가 실제 지연을 맞히나. 큰 트랜잭션 · 과부하 | 5절  |
 | `snapshot` | `lab/SnapshotLab` | 레플리카 readOnly 트랜잭션에서 기다렸다가 다시 읽기. REPEATABLE READ 와 READ COMMITTED            | 6절  |
 | `decide`   | `lab/DecideLab`   | 레플리카 값으로 결정하는 코드 셋: 가입 중복 확인 · 낙관적 잠금 재시도 · 재고 절대값 갱신          | 7절  |
 | `mitigate` | `lab/MitigateLab` | 레플리카만 · 원본만 · 원본 고정 N초 · GTID 대기 · 버전 비교 — 옛 값 · 읽기 시간 · 원본 비율       | 8절  |

@@ -26,7 +26,7 @@
 
 > 명령 블록에서 `#` 뒤는 설명이다. fish · bash는 그대로 붙여 넣어도 되고, zsh는 기본 설정에서 줄 끝의 `#`을 명령의 일부로 읽으므로([zsh `INTERACTIVE_COMMENTS` 옵션](https://zsh.sourceforge.io/Doc/Release/Options.html#index-INTERACTIVE_005fCOMMENTS)) 먼저 `setopt interactivecomments`를 한 번 친다(oh-my-zsh는 [이미 켜 둔다](https://github.com/ohmyzsh/ohmyzsh/blob/master/lib/misc.zsh)).
 
-> 측정: MacBook Pro 2018 · macOS 15 · Docker(OrbStack, 엔진 29.8.2) · `eclipse-temurin:21-jdk`(21.0.13.1, Ubuntu 26.04). 2026-12-23. 절마다 세 번 돌려 출력이 같았다(3절 PID 1 실험의 `docker stop` 시간만 ±0.1초). 초안을 검토자 둘(초보 독자, 사실 · 실험)이 읽고 지적한 것을 반영했다 — [review-10.md](review-10.md).
+> 측정: MacBook Pro 2018 · macOS 15 · Docker(OrbStack, 엔진 29.8.2) · `eclipse-temurin:21-jdk`(21.0.13.1, Ubuntu 26.04). 2026-12-23. 절마다 세 번 돌려 출력이 같았다(3절 PID 1 실험의 `docker stop` 시간만 ±0.1초). 검토 기록은 [review-10.md](review-10.md)에 있다.
 
 ---
 
@@ -324,7 +324,7 @@ docker rm c10w
 | 참고: Dockerfile `CMD java …` (셸 형식)                         | sh          | 6        | 10.2 ~ 10.3초 | 137       | **없다**  |
 | 참고: Dockerfile `ENTRYPOINT ["sh", "-c", "java $JAVA_OPTS …"]` | sh          | 6        | 10.2 ~ 10.3초 | 137       | **없다**  |
 | 참고: `bash -c "echo 시작; java …"`                             | java        | 1        | 0.2 ~ 0.3초   | 143       | 돌았다    |
-| 참고: `#!/bin/bash` 스크립트 파일 (검토자 1회)                  | bash        | 6        | 10.3초        | 137       | **없다**  |
+| 참고: `#!/bin/bash` 스크립트 파일 (1회만 돌림)                  | bash        | 6        | 10.3초        | 137       | **없다**  |
 
 </details>
 
@@ -339,12 +339,12 @@ docker rm c10w
 **고치는 법은 자바를 PID 1로 만드는 것이다.**
 
 - Dockerfile은 대괄호(exec 형식)로, **맨 앞을 `java`로** 쓴다: `ENTRYPOINT ["java", "-jar", "/app.jar"]`. 셸을 거치지 않고 자바가 바로 PID 1이 된다(가). ([Dockerfile 문서의 `ENTRYPOINT`](https://docs.docker.com/reference/dockerfile/#entrypoint)도 셸 형식이면 PID 1이 아니라 신호를 못 받는다고 적는다.)
-- 시작 스크립트가 필요하면 마지막 줄에 **`exec`** 를 붙인다: `exec java -jar /app.jar`. `exec`는 셸이 자기 자리를 그 명령에게 넘겨주는 것이라([POSIX 셸 2.9.1.6절](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/V3_chap02.html#tag_19_09_01_06)), 자바가 셸의 PID(1)를 물려받는다(다). 사실 이 이미지도 그렇게 한다. `eclipse-temurin` 이미지는 시작 스크립트(`/__cacert_entrypoint.sh`)가 먼저 뜨고, 마지막 줄 `exec "$@"`로 우리 명령에 자리를 넘긴다. (가)의 자바가 PID 1인 이유다.
+- 시작 스크립트가 필요하면 마지막 줄에 **`exec`** 를 붙인다: `exec java -jar /app.jar`. `exec`는 셸이 자기 자리를 그 명령에게 넘겨주는 것이라([POSIX 셸 2.9.1.6절](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/V3_chap02.html#tag_19_09_01_06)), 자바가 셸의 PID(1)를 물려받는다(다). 이 이미지도 실은 그렇게 한다. `eclipse-temurin` 이미지는 시작 스크립트(`/__cacert_entrypoint.sh`)가 먼저 뜨고, 마지막 줄 `exec "$@"`로 우리 명령에 자리를 넘긴다. (가)의 자바가 PID 1인 이유다.
 - 쿠버네티스의 `command:` · `args:`도 셸 없이 바로 실행한다. 거기에 `sh -c`를 직접 쓰면 같은 문제가 생긴다([쿠버네티스 문서는 셸이 필요할 때 `/bin/sh -c`로 감싸라고 한다](https://kubernetes.io/docs/tasks/inject-data-application/define-command-argument-container/)).
 
 **`--init`은 만능이 아니다.** [`--init`](https://docs.docker.com/reference/cli/docker/container/run/#init)은 작은 init 프로그램(`docker-init`, tini)을 PID 1로 세우고, 받은 신호를 **바로 아래 자식 하나**에게 넘긴다([tini README](https://github.com/krallin/tini)). (라)는 그 자식이 자바라서 잘 됐다. (마)는 자식이 `sh`라서 `sh`만 SIGTERM으로 죽었다. 그러자 `docker-init`도 끝났고, PID 1이 끝나면 커널이 컨테이너에 남은 프로세스를 SIGKILL로 정리한다. 자바는 신호를 받아 보지도 못했다. 0.2초 만에 143으로 끝나 **정상 종료처럼 보이지만**, 이 143은 `sh`가 SIGTERM으로 죽은 것을 `docker-init`이 셸 관례대로 128 + 15로 계산해 돌려준 값이다([bash 매뉴얼 Exit Status](https://www.gnu.org/software/bash/manual/html_node/Exit-Status.html) · [tini v0.19.0 소스](https://github.com/krallin/tini/blob/v0.19.0/src/tini.c#L572-L577)). 종료 코드만으로 판단하지 말고, 앱 로그에 Spring Boot의 종료 줄(`Commencing graceful shutdown` 등)이 있는지 본다.
 
-**셸이 알아서 `exec`를 해 주길 기대하지 않는다.** 이 이미지의 `sh`인 dash 0.5.12는 명령이 하나뿐이어도 `exec`로 바꾸지 않았다. bash(5.3)는 `bash -c "…"`처럼 **명령 문자열**로 줄 때 마지막 명령을 스스로 `exec`로 바꿔 자바가 PID 1이 됐다. 하지만 `#!/bin/bash` **스크립트 파일**로 띄우면 바꾸지 않았다(검토자 확인). 스크립트를 bash로 바꿔도 고쳐지지 않는다. `exec`를 직접 쓴다.
+**셸이 알아서 `exec`를 해 주길 기대하지 않는다.** 이 이미지의 `sh`인 dash 0.5.12는 명령이 하나뿐이어도 `exec`로 바꾸지 않았다. bash(5.3)는 `bash -c "…"`처럼 **명령 문자열**로 줄 때 마지막 명령을 스스로 `exec`로 바꿔 자바가 PID 1이 됐다. 하지만 `#!/bin/bash` **스크립트 파일**로 띄우면 바꾸지 않았다(다시 돌려 확인). 스크립트를 bash로 바꿔도 고쳐지지 않는다. `exec`를 직접 쓴다.
 
 > 대괄호 형식은 셸을 거치지 않아서 `$JAVA_OPTS` · `$PROFILE` 같은 환경 변수가 펼쳐지지 않는다. 그래서 `sh -c`를 쓰게 되는 일이 많다. 셸 없이 넘기는 길이 있다. JVM 옵션은 JVM이 직접 읽는 환경 변수 [`JAVA_TOOL_OPTIONS`](https://docs.oracle.com/en/java/javase/21/docs/specs/jvmti.html#tooloptions)로(`docker run -e JAVA_TOOL_OPTIONS=-Xmx256m …` → 시작할 때 `Picked up JAVA_TOOL_OPTIONS: -Xmx256m`이 찍히고 최대 힙이 256MB가 됐다), Spring 설정은 [Spring Boot가 직접 읽는 환경 변수](https://docs.spring.io/spring-boot/3.5/reference/features/external-config.html#features.external-config.typesafe-configuration-properties.relaxed-binding.environment-variables)로(`SPRING_PROFILES_ACTIVE=prod` → `spring.profiles.active`) 넘긴다.
 
@@ -410,7 +410,7 @@ docker run -d --name c10w -e JAVA_TOOL_OPTIONS=-Xmx256m c10img
 exec java -jar /app.jar --spring.profiles.active=$PROFILE
 ```
 
-검토자가 `-e PROFILE=prod`로 돌려 `starting with profile prod` 뒤 PID 1이 `java`, 0.2초, 143, 훅 있음을 확인했다. 첫 줄을 `#!/bin/bash`로 바꾸는 것은 답이 아니다(3절 답 펼치기 표의 마지막 줄, `#!/bin/bash` 스크립트 파일).
+`-e PROFILE=prod`로 다시 돌려 `starting with profile prod` 뒤 PID 1이 `java`, 0.2초, 143, 훅 있음을 확인했다. 첫 줄을 `#!/bin/bash`로 바꾸는 것은 답이 아니다(3절 답 펼치기 표의 마지막 줄, `#!/bin/bash` 스크립트 파일).
 
 (3) 대괄호 안의 맨 앞이 `sh`라서 PID 1은 `sh`다. `["sh", "-c", "exec java $JAVA_OPTS -jar /app.jar"]`처럼 `exec`를 넣거나, `["java", "-jar", "/app.jar"]`로 쓰고 옵션은 `JAVA_TOOL_OPTIONS`로 넘긴다.
 
@@ -446,7 +446,7 @@ exec java -jar /app.jar --spring.profiles.active=$PROFILE
 | 메모리 · CPU 제한과 JVM                     | 컨테이너가 137로 죽거나, 힙 크기 · GC가 예상과 다를 때                                       | [컨테이너 JVM 노트](../container-jvm/concept.md)                                                                                                                                                                              |
 | 종료 예산 · `preStop` · 로드밸런서와의 순서 | 자바가 PID 1인데도 배포 때 요청이 끊길 때                                                    | [배포 생명주기 노트](../deploy/concept.md)                                                                                                                                                                                    |
 | PID 1의 다른 일 — 좀비 프로세스 거두기      | 앱이 자식 프로세스를 많이 띄우고 `ps`에 `<defunct>`가 쌓일 때                                | [`--init`](https://docs.docker.com/reference/cli/docker/container/run/#init)([tini](https://github.com/krallin/tini)) 문서                                                                                                    |
-| 셸 스크립트의 `trap`과 신호                 | 시작 스크립트가 종료 때 정리 작업을 해야 할 때. `trap`이 있으면 143인데 훅 없음이 될 수 있다 | [review-10.md](review-10.md)의 검토자 실험                                                                                                                                                                                    |
+| 셸 스크립트의 `trap`과 신호                 | 시작 스크립트가 종료 때 정리 작업을 해야 할 때. `trap`이 있으면 143인데 훅 없음이 될 수 있다 | [review-10.md](review-10.md)의 추가 실험                                                                                                                                                                                      |
 | 네트워크 종류(bridge · host)와 DNS          | 리눅스에서 `host.docker.internal`이 없거나, 컨테이너가 호스트 서버에 못 닿을 때              | [Docker 문서 "Networking"](https://docs.docker.com/engine/network/)                                                                                                                                                           |
 | 볼륨과 바인드 마운트의 권한                 | 볼륨에 쓰다가 `Permission denied`가 날 때(컨테이너 사용자와 소유자가 다름)                   | [Docker 문서 "Volumes"](https://docs.docker.com/engine/storage/volumes/), [09 4절 "Too many open files"](09-files-disk.md#4-too-many-open-files)의 괄호 표                                                                    |
 

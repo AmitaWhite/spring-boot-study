@@ -19,7 +19,7 @@
 7. [데드락 — 서로를 영원히 기다리기](#7-데드락--서로를-영원히-기다리기)
 8. [가시성 — 바꾼 값이 다른 스레드에 보일까](#8-가시성--바꾼-값이-다른-스레드에-보일까)
 9. [스레드 안전하게 짜는 습관](#9-스레드-안전하게-짜는-습관)
-10. [같은 문제, 세 개의 무대 — JVM · DB · 서버 여러 대](#10-같은-문제-세-개의-무대--jvm--db--서버-여러-대)
+10. [같은 문제, 세 곳 — JVM · DB · 서버 여러 대](#10-같은-문제-세-곳--jvm--db--서버-여러-대)
 11. [정리](#11-정리)
 
 ---
@@ -273,7 +273,7 @@ void increment() {
 
 **JVM 하나만 막는다.** `synchronized`는 그 JVM 안의 스레드끼리만 막는다. 서버를 2대로 늘리면 각 서버가 자기 열쇠를 갖고 있으니 소용없다. 여러 서버 사이는 **DB 락이나 Redis 같은 분산 락**이 필요하다([Redis 문서 "Distributed Locks with Redis"](https://redis.io/docs/latest/develop/clients/patterns/distributed-locks/)).
 
-**트랜잭션보다 안쪽에 두면 틀린다.** `@Transactional` 메서드에 `synchronized`를 붙이면, 락이 풀린 **다음에** 커밋이 일어난다(커밋은 메서드를 감싼 프록시가 한다, [Spring Framework 6.2 레퍼런스 "Understanding the Spring Framework's Declarative Transaction Implementation" (v6.2.19 원본)](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/data-access/transaction/declarative/tx-decl-explained.adoc)). 그 틈에 다음 스레드가 들어와 아직 커밋 안 된(옛) 값을 읽는다. [트랜잭션 노트 13절 재고 실험](../transactions/concept.md#13-재고-100개-주문-100건--여섯-가지-전략)의 전략 ② synchronized (tx 안)가 이 함정이다(재고 50개인데 98개 판매).
+**트랜잭션보다 안쪽에 두면 틀린다.** `@Transactional` 메서드에 `synchronized`를 붙이면, 락이 풀린 **다음에** 커밋이 일어난다(커밋은 메서드를 감싼 프록시가 한다, [Spring Framework 6.2 레퍼런스 "Understanding the Spring Framework's Declarative Transaction Implementation" (v6.2.19 원본)](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/data-access/transaction/declarative/tx-decl-explained.adoc)). 그 틈에 다음 스레드가 들어와 아직 커밋 안 된(옛) 값을 읽는다. [트랜잭션 노트 13절 재고 실험](../transactions/concept.md#13-재고-100개-주문-100건--여섯-가지-전략)의 전략 ② synchronized (tx 안)가 이 문제다(재고 50개인데 98개 판매).
 
 ---
 
@@ -463,7 +463,7 @@ if (!stop) {
 3. **Spring 싱글톤 빈에 상태(필드)를 두지 않는다.** 빈 하나를 모든 요청 스레드가 공유한다([Spring Framework 6.2 레퍼런스 "Bean Scopes"의 Singleton (v6.2.19 원본)](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/core/beans/factory-scopes.adoc)). 주입받는 의존성(`final` 필드)만 둔다.
 4. **스레드 안전한 도구를 쓴다.** `HashMap`([JDK 21 `HashMap` 문서](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/HashMap.html): "not synchronized") 대신 `ConcurrentHashMap`, `int` 카운터 대신 `AtomicLong`/`LongAdder`.
 5. **스레드마다 따로 가질 것은 `ThreadLocal`에.** 스레드별 보관함이다. Spring은 `@Transactional`이 연 **DB 커넥션을 `ThreadLocal`에 묶어 둔다**([Spring 6.2 `DataSourceTransactionManager` 문서](https://docs.spring.io/spring-framework/docs/6.2.x/javadoc-api/org/springframework/jdbc/datasource/DataSourceTransactionManager.html)). 그래서 같은 스레드에서 부른 리포지토리들이 같은 커넥션(같은 트랜잭션)을 쓴다. 반대로, 트랜잭션 안에서 **새 스레드를 만들면 그 스레드는 트랜잭션 밖**이다([Spring Framework 6.2 레퍼런스 (v6.2.19 원본)](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/data-access/transaction/declarative/tx-decl-explained.adoc): "does not propagate to newly started threads").
-   `ThreadLocal`을 직접 쓸 때 함정이 둘 있다.
+   `ThreadLocal`을 직접 쓸 때 주의할 점이 둘 있다.
    - **다 쓰면 `finally`에서 `remove()`한다.** Tomcat은 스레드를 풀에서 돌려 쓴다. 값을 남겨 두면 그 스레드가 받는 **다음 요청**이 앞 요청의 값을 본다.
    - **다른 스레드로 넘어가면 안 보인다.** `@Async`, `CompletableFuture.supplyAsync` 같은 *Async 단계 안에서는 비어 있다(`thenApply` 같은 non-async 단계는 부른 스레드에서 돌 수도 있다, [JDK 21 `CompletableFuture` 문서](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/CompletableFuture.html)). `parallelStream()`은 부른 스레드도 일부 원소를 처리해서, 될 때도 있고 안 될 때도 있다.
 
@@ -472,7 +472,7 @@ if (!stop) {
 
 ---
 
-## 10. 같은 문제, 세 개의 무대 — JVM · DB · 서버 여러 대
+## 10. 같은 문제, 세 곳 — JVM · DB · 서버 여러 대
 
 이 레포의 트랜잭션 노트는 아래 표의 가운데 · 오른쪽 열을 실험한다.
 
@@ -486,7 +486,7 @@ if (!stop) {
 | 가시성         | `volatile`, happens-before      | 격리 수준 (커밋 안 된 걸 보나? 남이 커밋한 걸 언제 보나?) | [복제 지연](../replication/concept.md#4-방금-쓴-걸-못-읽는다) (방금 쓴 걸 다른 노드가 못 봄) |
 | 기다리는 한도  | `tryLock(timeout)`              | `innodb_lock_wait_timeout`, `NOWAIT`, `SKIP LOCKED`       | 락 획득 재시도 횟수 · 시간                                                                   |
 
-한 무대에서 익힌 감각이 다른 무대에서 그대로 통한다. 다만 **무대가 커질수록 "실패"가 정상적인 결과**가 된다(DB는 데드락 피해자를 롤백하고, 분산 락은 만료되고, 네트워크는 끊긴다). 그래서 바깥으로 갈수록 **재시도와 멱등성**이 중요해진다.
+한 곳에서 익힌 감각이 다른 곳에서 그대로 통한다. 다만 **범위가 커질수록 "실패"가 정상적인 결과**가 된다(DB는 데드락 피해자를 롤백하고, 분산 락은 만료되고, 네트워크는 끊긴다). 그래서 바깥으로 갈수록 **재시도와 멱등성**이 중요해진다.
 
 ### 10-1. 동시에 넣으면 id 순서가 섞인다
 
@@ -588,7 +588,7 @@ public class CommitOrder {
 | 거짓 공유 · `LongAdder` (1-1)                               | 스레드마다 자기 변수만 쓰는데도 스레드를 늘릴수록 느려지거나, 카운터 하나에 스레드가 몰릴 때 | [거짓 공유 노트](../false-sharing/concept.md)                                             |
 | happens-before와 순서 뒤집힘 (8-3)                          | 락이나 `volatile` 없이 "준비됐나" 깃발 · 설정을 스레드끼리 넘기는 코드를 리뷰할 때           | [Java 메모리 모델 노트](../jmm/concept.md)                                                |
 | DB 데드락과 재시도 (7-4)                                    | 로그에 MySQL `1213 Deadlock found`가 찍힐 때                                                 | [트랜잭션 7-3절](../transactions/concept.md#7-3-데드락--mysql은-즉시-postgresql은-1초-뒤) |
-| 서버 여러 대의 무대 — 분산 락 · `WATCH` (10절 표 오른쪽 열) | 서버를 두 대 이상 띄워 JVM 안의 락으로는 중복을 못 막을 때                                   | [트랜잭션 15절](../transactions/concept.md#15-서버가-여러-대일-때--redis-분산-락)         |
+| 서버 여러 대 — 분산 락 · `WATCH` (10절 표 오른쪽 열) | 서버를 두 대 이상 띄워 JVM 안의 락으로는 중복을 못 막을 때                                   | [트랜잭션 15절](../transactions/concept.md#15-서버가-여러-대일-때--redis-분산-락)         |
 | 커밋 순서대로 퍼 가기 — CDC (10-1 끝)                       | 새 행을 빠짐없이 퍼 가는 배치나 릴레이를 만들 때                                             | [두 번 쓰기 4-2절](../dual-write/concept.md#4-2-릴레이를-만드는-두-가지-방법)             |
 
 다음: [07. 웹](07-web.md) — 요청 하나가 Tomcat의 스레드 하나에 올라타는 곳. 이 장의 `ThreadLocal` · 공유 필드가 거기서 다시 나온다.
