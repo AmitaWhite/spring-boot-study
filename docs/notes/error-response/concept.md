@@ -713,7 +713,7 @@ Spring Security의 401 · 403도 필터에서 정해진다. 그쪽은 Security�
 상태 코드와 헤더는 본문보다 먼저 나간다. 한번 클라이언트로 보낸 뒤에는 되돌릴 수 없다. 이 시점을 **응답 커밋**이라 한다(6절 트랜잭션에서 나오는 트랜잭션 커밋과 다른 말이다). Tomcat은 본문을 응답 버퍼(기본 8KB, 소스 [`OutputBuffer`](https://github.com/apache/tomcat/blob/10.1.55/java/org/apache/catalina/connector/OutputBuffer.java#L51))에 모으다가, 버퍼가 차거나 `flush`하면 응답을 커밋한다. 본문은 조각(chunk)으로 나눠 보내고(`Transfer-Encoding: chunked`), 마지막에 빈 조각으로 끝을 알린다([RFC 9112 7.1절](https://www.rfc-editor.org/rfc/rfc9112#section-7.1)).
 
 - **20행 중 10번째**(약 230바이트를 쓴 뒤)의 실패는 버퍼 안이었다. 응답 커밋 전이라 부모 처리기가 500 ProblemDetail로 바꿨고, 4-1 `ApiErrors`가 오버라이드한 `handleExceptionInternal`이 ERROR 한 줄을 남겼다. 그런데 **`Content-Type`은 `application/json`**이었다. 변환기가 쓰기 시작하며 붙인 헤더가 남았다. 디스패처 서블릿이 `setHeader(…, null)`로 지우려 하지만 Tomcat 10.1은 `null` 값을 무시한다(소스 [`DispatcherServlet.processHandlerException`](https://github.com/spring-projects/spring-framework/blob/v6.2.19/spring-webmvc/src/main/java/org/springframework/web/servlet/DispatcherServlet.java#L1343-L1350) · Tomcat [`Response.setHeader`](https://github.com/apache/tomcat/blob/10.1.55/java/org/apache/catalina/connector/Response.java#L1254-L1258)).
-- **문턱은 약 8KB였다.** 같은 5,000행에서 290번째 실패는 500, 291번째 실패는 200이었다. 실패 전까지 쓴 JSON이 Tomcat 버퍼를 넘느냐로 갈렸다(사실 검토에서 바이트를 셌다). runbook ⑦의 문턱 측정 줄이다.
+- **문턱은 약 8KB였다.** 같은 5,000행에서 290번째 실패는 500, 291번째 실패는 200이었다. 실패 전까지 쓴 JSON이 Tomcat 버퍼를 넘느냐로 갈렸다(따로 돌려 바이트를 셌다). runbook ⑦의 문턱 측정 줄이다.
 
   ```text
   ---- 응답 커밋 문턱: 몇 번째 행에서 실패하면 200 이 되나 ----
@@ -723,7 +723,7 @@ Spring Security의 401 · 403도 필터에서 정해진다. 그쪽은 Security�
 
 - **5,000행 중 4,000번째**는 이미 약 12만 바이트를 쓴 뒤였다. 상태 200은 나갔다. 부모 처리기는 "이미 커밋됐다"는 WARN만 찍고 손을 뗐다. **클라이언트는 200과 파싱되는 JSON 배열 4,000개를 받았다.** 마지막 행은 `name`이 없고, 4,001 ~ 5,000번째 행은 없다.
   - 괄호를 닫은 것은 Spring의 JSON 변환기다. 실패해도 생성기(`JsonGenerator`, JSON을 한 토큰씩 쓰는 객체)를 try-with-resources로 닫고, 그때 Jackson의 `AUTO_CLOSE_JSON_CONTENT`(기본 켜짐)가 열린 `}` · `]`를 썼다(소스 [`AbstractJackson2HttpMessageConverter`](https://github.com/spring-projects/spring-framework/blob/v6.2.19/spring-web/src/main/java/org/springframework/http/converter/json/AbstractJackson2HttpMessageConverter.java#L454) · [`JsonGenerator`](https://github.com/FasterXML/jackson-core/blob/jackson-core-2.21.4/src/main/java/com/fasterxml/jackson/core/JsonGenerator.java#L85-L95)). 이 기능을 끄고 돌리면 121,766바이트에서 끊겨 `JsonEOFException`으로 파싱되지 않았다(runbook ⑦-2 auto-close-json-content=false).
-  - 커밋 뒤의 예외는 "처리됨"으로 끝나 Tomcat까지 가지 않았다. 그래서 연결도 정상 종료였다. advice를 빼도, `problemdetails` 설정만 켜도 똑같이 200 · 배열 4,000개였다(사실 검토에서 잰 결과).
+  - 커밋 뒤의 예외는 "처리됨"으로 끝나 Tomcat까지 가지 않았다. 그래서 연결도 정상 종료였다. advice를 빼도, `problemdetails` 설정만 켜도 똑같이 200 · 배열 4,000개였다(따로 돌려 잰 결과).
 - **`/flushed`**는 클라이언트가 10바이트를 받은 뒤 `IOException: closed`를 받았다. `unknown`이 응답 커밋을 보고 다시 던지자 Tomcat이 ERROR를 찍고, 커밋된 응답에 `/error`를 덧붙이려다(`text/plain`이라 실패) 연결을 바로 끊었다. "뭔가 잘못됐다"는 신호로 일부러 끊는다(소스 [`StandardHostValve`의 `CLOSE_NOW`](https://github.com/apache/tomcat/blob/10.1.55/java/org/apache/catalina/core/StandardHostValve.java#L352-L368)).
 
 5,000행 경우가 가장 위험하다. **상태도 200, JSON도 정상이라 클라이언트가 실패를 알 방법이 없다.** 큰 목록은 직렬화 전에 실패할 일을 끝낸다. getter에서 계산 · 지연 로딩을 하지 않고, 응답용 DTO를 컨트롤러 안에서 다 채운 뒤 돌려준다. 그리고 목록 크기를 페이지로 자른다.
@@ -938,10 +938,10 @@ PR에서 이런 코드를 보면 물어볼 것.
 | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `ErrorController` · `ErrorAttributes`를 직접 바꾸기             | 필터 · Security에서 난 오류까지 `/error` 본문을 내 형식으로 맞춰야 할 때(5-1). 재지 않았다                                                                         |
 | 검증 메시지 국제화(`MessageSource`, 메시지 키)                  | 4-1의 `Accept-Language` 문장 대신 내 문장을 쓰고 싶을 때                                                                                                           |
-| `spring-boot-starter-validation` 없이 `@Valid`                  | 검증이 조용히 안 될 때. 검증기 구현체가 없으면 검사하지 않는다([Boot 문서](https://docs.spring.io/spring-boot/3.5/reference/io/validation.html) 기준, 재지 않았다) |
+| `spring-boot-starter-validation` 없이 `@Valid`                  | 검증이 빠져도 모를 때. 검증기 구현체가 없으면 검사하지 않는다([Boot 문서](https://docs.spring.io/spring-boot/3.5/reference/io/validation.html) 기준, 재지 않았다)  |
 | `spring.mvc.log-resolved-exception=true`                        | 4-1 뒤 사라진 4xx 로그를 다시 보고 싶을 때. advice가 처리한 예외마다 WARN 1줄, 5xx는 ERROR + WARN 2줄이 됐다(runbook ④-2 log-resolved-exception=true)              |
 | `spring.jackson.generator.auto-close-json-content=false`        | 5-2의 잘린 JSON을 클라이언트 파서가 알아채게 하고 싶을 때. HTTP는 여전히 200이다(runbook ⑦-2 auto-close-json-content=false)                                        |
-| 클라이언트가 끊었을 때의 예외(`AsyncRequestNotUsableException`) | `Exception`을 잡아 찍는 advice에서 끊김마다 ERROR가 쌓일 때. 4-1처럼 상속하면 부모가 조용히 넘긴다(실무 검토에서 잰 결과)                                          |
+| 클라이언트가 끊었을 때의 예외(`AsyncRequestNotUsableException`) | `Exception`을 잡아 찍는 advice에서 끊김마다 ERROR가 쌓일 때. 4-1처럼 상속하면 부모가 말없이 넘긴다(따로 돌려 잰 결과)                                              |
 | DB 제약 위반(`DataIntegrityViolationException`)                 | "이미 가입된 이메일" 같은 동시 요청을 409로 바꿀지 정할 때. 4-1에서는 500이다(재지 않았다)                                                                         |
 | 요청 전체 로그를 하나로 묶기(MDC · traceId)                     | `errorId`가 advice 한 줄에만 붙어 서비스 로그와 묶이지 않을 때 → [관측 비용 노트](../observability/concept.md)                                                     |
 | 내 예외 계층 설계(업무 예외의 `code` 체계)                      | 프로젝트의 오류 코드 표를 정할 때 → [기초 08 지금은 건너뛰어도 되는 것](../basics/08-exceptions.md#지금은-건너뛰어도-되는-것)                                      |
@@ -952,7 +952,7 @@ PR에서 이런 코드를 보면 물어볼 것.
 - **커밋 문턱의 설정 의존.** 약 8KB는 기본 버퍼일 때다. `server.tomcat` 설정이나 압축(gzip)을 켜면 달라질 수 있다.
 - **HTTP/2.** 클라이언트를 HTTP/1.1로 고정했다. 5-2의 연결 끊김이 HTTP/2에서 어떻게 보이는지는 모른다. → [HTTP/2 노트](../http2/concept.md) 8-2절이 nginx 뒤 백엔드가 응답 중간에 끊는 경우를 쟀다(`Received RST_STREAM`). Tomcat이 직접 끊는 경우는 아니다.
 - **클라이언트 라이브러리마다의 반응.** 끊긴 응답을 `HttpClient`로만 읽었다. WebFlux(리액티브 스택)도 보지 않았다.
-- **advice 없이 5,000행.** 5-2의 "advice를 빼도 같았다"는 사실 검토의 실험이고, 이 노트의 시나리오에는 없다.
+- **advice 없이 5,000행.** 5-2의 "advice를 빼도 같았다"는 따로 돌린 확인 실험이고, 이 노트의 시나리오에는 없다.
 
 **더 보기**
 

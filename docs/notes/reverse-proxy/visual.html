@@ -65,7 +65,7 @@
   <figcaption><span class="tag fig">그림</span> 이 페이지의 기호예요. 모양의 뜻은 다른 노트의 그림과 같아요.</figcaption>
 </figure>
 <p><b>게이트웨이 오류</b>(5xx 중 502 · 504)는 프록시가 "내 뒤의 서버 때문에 실패했다"고 말하는 코드예요. 앱이 직접 낸 500과 달라요. <span class="mark">앱 로그에 아무것도 없어도 나올 수 있어요.</span></p>
-<p class="small muted">실험은 맥에서 돌렸어요. nginx · Caddy는 OrbStack(맥에서 Docker 컨테이너를 돌리는 프로그램) 컨테이너로 뜨고, Spring 앱은 맥의 <code>127.0.0.1:18361</code>에 떠요. 앱이 본 nginx 주소는 <code>127.0.0.1</code>, nginx가 본 손님 주소는 <code>192.168.215.1</code>이에요. 둘 다 사설 대역이라는 점이 3장에서 중요해져요. 처리 중 끊기를 만들려고 소켓으로 짠 작은 백엔드(<code>RawBackend</code>)도 따로 뒀어요. <a href="concept.md#2-실험-무대">노트 2절</a></p>
+<p class="small muted">실험은 맥에서 돌렸어요. nginx · Caddy는 OrbStack(맥에서 Docker 컨테이너를 돌리는 프로그램) 컨테이너로 뜨고, Spring 앱은 맥의 <code>127.0.0.1:18361</code>에 떠요. 앱이 본 nginx 주소는 <code>127.0.0.1</code>, nginx가 본 손님 주소는 <code>192.168.215.1</code>이에요. 둘 다 사설 대역이라는 점이 3장에서 중요해져요. 처리 중 끊기를 만들려고 소켓으로 짠 작은 백엔드(<code>RawBackend</code>)도 따로 뒀어요. <a href="concept.md#2-실험-환경">노트 2절</a></p>
 
 <!-- ═════════════ 1장 ═════════════ -->
 <h2 id="gw" data-short="502 · 504"><span class="step">1장</span>502와 504, 어디서 끊겼을까요?</h2>

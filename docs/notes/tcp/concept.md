@@ -21,7 +21,7 @@
 > - [기초 04의 5절 백로그](../basics/04-network.md#5-백로그--서버가-아직-못-받은-연결) — [4절 서버가 accept를 미루면](#4-서버가-accept를-미루면)의 accept 대기열
 > - [스레드 모델 5절](../thread-model/concept.md#5-acceptcount까지-차면--os-커널이-하는-일) — 맥에서 accept 대기열이 찼을 때. [4절](#4-서버가-accept를-미루면)에서 비교한다
 
-환경: 맥(Intel i5-8259U) 위의 OrbStack(맥에서 Linux 컨테이너를 띄우는 도구), Linux 커널 7.2.12, 이미지 `eclipse-temurin:21-jdk`. 맥에서 바로 돌린 비교(`tcpLocal`)는 레포 툴체인 JDK 21이다. 2026-12-24에 쟀다. 주 측정은 **세 번씩** 돌렸고, 오래 걸리는 몇 개는 한 번이다(표마다 적는다). 검토자가 따로 돌린 확인 실험은 "검토자 실험"이라고 적는다([review.md](review.md)). 모두 같은 기계 안(루프백) 연결이라 왕복 시간이 거의 0이다. 실제 네트워크에서는 여기에 왕복 시간이 더해진다.
+환경: 맥(Intel i5-8259U) 위의 OrbStack(맥에서 Linux 컨테이너를 띄우는 도구), Linux 커널 7.2.12, 이미지 `eclipse-temurin:21-jdk`. 맥에서 바로 돌린 비교(`tcpLocal`)는 레포 툴체인 JDK 21이다. 2026-12-24에 쟀다. 주 측정은 **세 번씩** 돌렸고, 오래 걸리는 몇 개는 한 번이다(표마다 적는다). 따로 돌린 확인 실험은 "다시 돌려 확인"이라고 적는다([review.md](review.md)). 모두 같은 기계 안(루프백) 연결이라 왕복 시간이 거의 0이다. 실제 네트워크에서는 여기에 왕복 시간이 더해진다.
 
 ## 목차
 
@@ -118,7 +118,7 @@ split    왕복 200번  p50  41.70ms  p90  42.99ms  최대  44.06ms
 | `one`      | 0.03 · 0.03 · 0.03        | 0.05 · 0.05 · 0.05 |
 | `buffered` | 0.04 · 0.03 · 0.04        | (재지 않음)        |
 
-Linux의 `split`만 **41.6 ~ 41.8ms**다. 나머지보다 1,000배 넘게 느리다. 가끔 느린 게 아니라 **매번** 느리다. 검토자가 200번을 하나하나 찍어 보니(검토자 실험, 3회) 첫 왕복만 0.2 ~ 0.4ms였고, 나머지 199번은 모두 40.5ms 이상이었다. p90(200번 중 느린 쪽 10%가 시작되는 값)은 42.73 ~ 42.99ms다.
+Linux의 `split`만 **41.6 ~ 41.8ms**다. 나머지보다 1,000배 넘게 느리다. 가끔 느린 게 아니라 **매번** 느리다. 200번을 하나하나 찍어 보니(다시 돌려 확인, 3회) 첫 왕복만 0.2 ~ 0.4ms였고, 나머지 199번은 모두 40.5ms 이상이었다. p90(200번 중 느린 쪽 10%가 시작되는 값)은 42.73 ~ 42.99ms다.
 
 `buffered`도 `write`를 두 번 하지만 빠르다. 버퍼가 두 조각을 모아 두었다가 `flush()` 때 한 번에 내보내기 때문이다.
 
@@ -165,7 +165,7 @@ write(몸)                        보낼 답이 없으니 ACK를 미룬다
 이 장면이 생기려면 조건이 셋 다 맞아야 한다. 작은 쓰기를 **연달아** 하고, `TCP_NODELAY`가 꺼져 있고, 상대가 **다 받아야** 답한다.
 
 - 맨 `java.net.Socket`은 `TCP_NODELAY`가 꺼져 있다([JDK 21 `StandardSocketOptions.TCP_NODELAY`](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/StandardSocketOptions.html#TCP_NODELAY)). 노트의 `split`이 바로 그것이다.
-- 검토자가 라이브러리 소스에서 찾아본 기본값은 모두 **켜짐**이었다(소스로 확인, 실행은 안 함). Tomcat 10.1.55([Tomcat 10.1 HTTP 커넥터 문서](https://tomcat.apache.org/tomcat-10.1-doc/config/http.html#Attributes_Standard%20Implementation_tcpNoDelay) `tcpNoDelay`), JDK `HttpURLConnection` · `java.net.http.HttpClient`, Apache HttpClient 5, Netty(NIO 채널), Lettuce, MySQL Connector/J, pgjdbc.
+- 라이브러리 소스에서 찾아본 기본값은 모두 **켜짐**이었다(소스로 확인, 실행은 안 함). Tomcat 10.1.55([Tomcat 10.1 HTTP 커넥터 문서](https://tomcat.apache.org/tomcat-10.1-doc/config/http.html#Attributes_Standard%20Implementation_tcpNoDelay) `tcpNoDelay`), JDK `HttpURLConnection` · `java.net.http.HttpClient`, Apache HttpClient 5, Netty(NIO 채널), Lettuce, MySQL Connector/J, pgjdbc.
 - 그래서 의심할 곳은 직접 만든 소켓 코드(길이 헤더를 `write`하고 본문을 따로 `write`하는 식)와, 누군가 `TCP_NODELAY`를 끈 설정이다.
 
 단서는 숫자의 모양이다.
@@ -319,7 +319,7 @@ TIME_WAIT 소켓: 1,000개
 
 그럼 서버가 먼저 닫게 바꾸면 해결일까? TIME_WAIT가 서버로 **옮겨 갔다**(3-1 TIME_WAIT는 어느 쪽에 남나의 둘째 표). 서버 쪽 TIME_WAIT는 서버가 듣는 포트(9090) 하나에 붙어 있어 서버의 임시 포트를 쓰지 않는다. 그래서 해는 작다. 다만 클라이언트가 연결을 매번 새로 여는 비용(3-1에서 잰 8 ~ 10배)은 그대로다.
 
-먼저 할 일은 **닫을 일을 줄이는 것**, 즉 연결 재사용이다. `keep`은 5,000번에 TIME_WAIT 1개였다. HTTP 클라이언트 객체를 한 번 만들어 재사용하고(부모 5절), 커넥션 풀을 쓰는 이유다([부모 6절 커넥션 풀](../resilience/concept.md#6-커넥션-풀--상한과-대기열)). 재사용이 조용히 깨지는 흔한 곳도 있다. `HttpURLConnection`(`new RestTemplate()`의 기본, [Spring 6.2 `HttpAccessor.setRequestFactory`](https://docs.spring.io/spring-framework/docs/6.2.x/javadoc-api/org/springframework/http/client/support/HttpAccessor.html#setRequestFactory(org.springframework.http.client.ClientHttpRequestFactory)))은 쉬는 연결을 목적지마다 5개까지만 보관한다([JDK 21 네트워크 속성](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/doc-files/net-properties.html) `http.maxConnections` 기본 5, 부모 6절). 같은 곳을 동시에 그보다 많이 부르면 넘친 연결은 쓰고 닫힌다.
+먼저 할 일은 **닫을 일을 줄이는 것**, 즉 연결 재사용이다. `keep`은 5,000번에 TIME_WAIT 1개였다. HTTP 클라이언트 객체를 한 번 만들어 재사용하고(부모 5절), 커넥션 풀을 쓰는 이유다([부모 6절 커넥션 풀](../resilience/concept.md#6-커넥션-풀--상한과-대기열)). 재사용이 티 나지 않게 깨지는 흔한 곳도 있다. `HttpURLConnection`(`new RestTemplate()`의 기본, [Spring 6.2 `HttpAccessor.setRequestFactory`](https://docs.spring.io/spring-framework/docs/6.2.x/javadoc-api/org/springframework/http/client/support/HttpAccessor.html#setRequestFactory(org.springframework.http.client.ClientHttpRequestFactory)))은 쉬는 연결을 목적지마다 5개까지만 보관한다([JDK 21 네트워크 속성](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/doc-files/net-properties.html) `http.maxConnections` 기본 5, 부모 6절). 같은 곳을 동시에 그보다 많이 부르면 넘친 연결은 쓰고 닫힌다.
 
 ### 3-4. 천천히 보내면, 그리고 목적지가 둘이면
 
@@ -349,7 +349,7 @@ TIME_WAIT 소켓: 1,000개
 
 기본 설정에서는 **다 됐다.** 이 컨테이너의 기본값 `net.ipv4.tcp_tw_reuse=2`는 **루프백 연결에 한해** 1초 지난 TIME_WAIT 포트를 새 연결에 다시 쓴다([커널 문서 `tcp_tw_reuse` · `tcp_tw_reuse_delay`](https://docs.kernel.org/networking/ip-sysctl.html#tcp-variables)). 초당 400번이면 1초 전 포트가 계속 풀린다. 이 설정을 0으로 끄면 계산대로 1,000번째에서 멈춘다.
 
-3-3 포트 범위 실험이 1,000번에서 멈춘 것은 1,000번을 0.2초 안에 몰아서 1초 지난 TIME_WAIT가 하나도 없었기 때문이다. 3-1 실험의 TIME_WAIT가 20,000개가 아니라 14,1xx개였던 것도 같은 이유다. 커널은 범위의 짝수 포트(14,116개)부터 쓰고, 1초 지난 것을 돌려 썼다(포트 홀짝은 검토자 실험에서 셌다). `tcp_tw_reuse=0`이면 20,000개가 다 남는다(runbook ② 요청마다 새 연결, 세 번).
+3-3 포트 범위 실험이 1,000번에서 멈춘 것은 1,000번을 0.2초 안에 몰아서 1초 지난 TIME_WAIT가 하나도 없었기 때문이다. 3-1 실험의 TIME_WAIT가 20,000개가 아니라 14,1xx개였던 것도 같은 이유다. 커널은 범위의 짝수 포트(14,116개)부터 쓰고, 1초 지난 것을 돌려 썼다(포트 홀짝은 다시 돌려 확인하며 셌다). `tcp_tw_reuse=0`이면 20,000개가 다 남는다(runbook ② 요청마다 새 연결, 세 번).
 
 </details>
 
@@ -441,10 +441,10 @@ try (ServerSocket ss = new ServerSocket(9090, backlog)) {
         SocketTimeoutException: Connect timed out
 ```
 
-- **세 개**가 바로 성공했다. 대기열 2보다 하나 많다(3회 모두). 커널이 "가득 찼나"를 `>`로 비교해서, backlog개가 차 있어도 하나가 더 들어간다(커널 소스 [`sk_acceptq_is_full()`](https://github.com/torvalds/linux/blob/v7.2/include/net/sock.h#L1102), 검토자가 확인).
+- **세 개**가 바로 성공했다. 대기열 2보다 하나 많다(3회 모두). 커널이 "가득 찼나"를 `>`로 비교해서, backlog개가 차 있어도 하나가 더 들어간다(커널 소스 [`sk_acceptq_is_full()`](https://github.com/torvalds/linux/blob/v7.2/include/net/sock.h#L1102), 다시 확인).
 - 넷째부터는 거절이 아니라 **3초 동안 아무 대답이 없다가** 타임아웃이 났다.
 
-맥에서 본 [스레드 모델 5절 acceptCount까지 차면](../thread-model/concept.md#5-acceptcount까지-차면--os-커널이-하는-일)과 같은 모양이다. 대기열이 차면 커널은 새 **SYN**(연결하자는 첫 패킷)을 조용히 버린다([커널 문서 snmp_counter](https://docs.kernel.org/networking/snmp_counter.html#tcpextlistenoverflows-and-tcpextlistendrops)). **RST**(연결을 거절하거나 끊는 신호)도 보내지 않는다. `Connection refused`는 RST를 받았다는 뜻이다. 그 포트에서 아무도 listen하지 않거나([man 2 connect](https://man7.org/linux/man-pages/man2/connect.2.html#ERRORS) `ECONNREFUSED`), 중간에서 누가 거절했을 때 난다. 둘을 헷갈리면 "서버가 없다"와 "서버가 바쁘다"를 헷갈린다.
+맥에서 본 [스레드 모델 5절 acceptCount까지 차면](../thread-model/concept.md#5-acceptcount까지-차면--os-커널이-하는-일)과 같은 모양이다. 대기열이 차면 커널은 새 **SYN**(연결하자는 첫 패킷)을 말없이 버린다([커널 문서 snmp_counter](https://docs.kernel.org/networking/snmp_counter.html#tcpextlistenoverflows-and-tcpextlistendrops)). **RST**(연결을 거절하거나 끊는 신호)도 보내지 않는다. `Connection refused`는 RST를 받았다는 뜻이다. 그 포트에서 아무도 listen하지 않거나([man 2 connect](https://man7.org/linux/man-pages/man2/connect.2.html#ERRORS) `ECONNREFUSED`), 중간에서 누가 거절했을 때 난다. 둘을 헷갈리면 "서버가 없다"와 "서버가 바쁘다"를 헷갈린다.
 
 </details>
 
@@ -539,7 +539,7 @@ try (ServerSocket ss = new ServerSocket(9090, backlog)) {
 
 </details>
 
-그럼 1초 간격이 끝까지 갈까? 검토자가 SYN을 다시 보낸 시각을 직접 찍었다(검토자 실험, 1회). 처음 다섯 번은 1초 간격, 그 뒤로는 두 배씩 벌어진다. 이 커널의 기본값([커널 문서](https://docs.kernel.org/networking/ip-sysctl.html#tcp-variables) `tcp_syn_retries` 6, `tcp_syn_linear_timeouts` 4)에서는 모두 **10번**을 다시 보내고 포기한다.
+그럼 1초 간격이 끝까지 갈까? SYN을 다시 보낸 시각을 직접 찍었다(다시 돌려 확인, 1회). 처음 다섯 번은 1초 간격, 그 뒤로는 두 배씩 벌어진다. 이 커널의 기본값([커널 문서](https://docs.kernel.org/networking/ip-sysctl.html#tcp-variables) `tcp_syn_retries` 6, `tcp_syn_linear_timeouts` 4)에서는 모두 **10번**을 다시 보내고 포기한다.
 
 ```text
 SYN      간격    보낸 시각(초)
@@ -557,7 +557,7 @@ SYN      간격    보낸 시각(초)
 포기      64초   (131)     ← 4-2의 "Connection timed out"
 ```
 
-괄호 안은 간격을 더한 계산값이고, 67초와 131초는 커널 문서([ip-sysctl](https://docs.kernel.org/networking/ip-sysctl.html#tcp-variables) `tcp_syn_retries`)에 적힌 값과 같다. 이 노트의 실측은 132.7 ~ 136.1초(runbook ⑧ 타임아웃 없이 · ⑨ tcp_abort_on_overflow=1)로 131초보다 1.7 ~ 5.1초 늦다. 긴 타이머가 반올림되어 늦게 울린 것으로 본다(**추정**). 연결 셋을 끝까지 기다린 실험에서 서버가 버린 SYN이 33개(= 3 × 11)로 셌다(검토자 실험, 1회). 첫 SYN 1번 + 재전송 10번과 맞는다.
+괄호 안은 간격을 더한 계산값이고, 67초와 131초는 커널 문서([ip-sysctl](https://docs.kernel.org/networking/ip-sysctl.html#tcp-variables) `tcp_syn_retries`)에 적힌 값과 같다. 이 노트의 실측은 132.7 ~ 136.1초(runbook ⑧ 타임아웃 없이 · ⑨ tcp_abort_on_overflow=1)로 131초보다 1.7 ~ 5.1초 늦다. 긴 타이머가 반올림되어 늦게 울린 것으로 본다(**추정**). 연결 셋을 끝까지 기다린 실험에서 서버가 버린 SYN이 33개(= 3 × 11)로 셌다(다시 돌려 확인, 1회). 첫 SYN 1번 + 재전송 10번과 맞는다.
 
 [스레드 모델 5절 "타임아웃을 안 걸면?"](../thread-model/concept.md#타임아웃을-안-걸면--늦게라도-들어간다-대신-손해를-본다)은 맥에서 "재전송 간격이 재시도할수록 벌어져서" 서버가 빈 뒤 3초나 늦게 들어갔다. 그 장면은 간격이 이미 벌어진 뒤쪽 재전송에서 났을 수 있다. 맥 쪽 간격은 이 노트에서 재지 않았다. 어느 쪽이든 결론은 같다. SYN이 버려지면 지연은 "조금 늦는" 게 아니라 **초 단위로 튄다.**
 

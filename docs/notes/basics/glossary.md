@@ -851,7 +851,7 @@ Spring Security가 요청을 막고 들여보내는 방법.
 
 | 용어 | 뜻 | 자세히 |
 | --- | --- | --- |
-| upstream (업스트림) | 프록시가 요청을 넘기는 뒤쪽 서버. nginx의 `upstream { server …; }` 블록이 그 묶음이다 | [리버스 프록시 2](../reverse-proxy/concept.md#2-실험-무대) |
+| upstream (업스트림) | 프록시가 요청을 넘기는 뒤쪽 서버. nginx의 `upstream { server …; }` 블록이 그 묶음이다 | [리버스 프록시 2](../reverse-proxy/concept.md#2-실험-환경) |
 | 502 · 504 | 둘 다 "프록시가 upstream에서 제대로 못 받았다". 502는 연결 거절 · 응답 없이 끊김, 504는 기다리다 시간 초과. 어느 단계였는지는 nginx error.log 구절의 끝(`while connecting` · `while reading response header`)이 알려 준다 | [리버스 프록시 3](../reverse-proxy/concept.md#3-502와-504--프록시가-무엇을-못-받았나) |
 | 499 | nginx만 쓰는 코드. 응답 전에 손님이 먼저 연결을 끊었다. 앱은 그와 상관없이 끝까지 일한다 | [리버스 프록시 4](../reverse-proxy/concept.md#4-타임아웃-사슬--프록시가-포기한-뒤의-앱) |
 | `X-Forwarded-For` | 프록시가 "앞에서 받은 주소"를 쌓아 가는 헤더. 왼쪽이 가장 먼 쪽이고, 손님이 지어서 보낼 수 있다 | [리버스 프록시 5](../reverse-proxy/concept.md#5-진짜-클라이언트-ip--x-forwarded-for를-누가-믿나) |
@@ -874,7 +874,7 @@ Spring Security가 요청을 막고 들여보내는 방법.
 | `Alt-Svc` | "같은 내용을 이 프로토콜 · 포트로도 준다"는 응답 헤더(RFC 7838). `h3=":443"; ma=86400`을 받은 클라이언트가 다음부터 HTTP/3로 옮긴다 | [HTTP/2 6](../http2/concept.md#6-http3--udp-위의-quic) |
 | RST_STREAM · GOAWAY | HTTP/2에서 스트림 하나만 닫는 프레임과, "이 번호까지만 처리하고 새 스트림은 받지 않는다"며 연결을 정리하는 프레임 | [HTTP/2 8-2](../http2/concept.md#8-2-연결-하나의-운명--rst_stream--goaway--끊김) |
 | `MAX_CONCURRENT_STREAMS` | 서버가 SETTINGS로 알리는 "연결 하나에 동시 스트림 몇 개까지"(nginx 기본 128). 넘기면 자바 21 `HttpClient`는 넘친 요청을 예외로 끝낸다 | [HTTP/2 8-3](../http2/concept.md#8-3-동시-스트림-상한--자바-httpclient가-넘치면) |
-| netem | 리눅스 `tc`로 패킷을 늦추거나 버리게 하는 기능. 실험에서 지연 · 손실을 만든다 | [HTTP/2 2](../http2/concept.md#2-실험-무대) |
+| netem | 리눅스 `tc`로 패킷을 늦추거나 버리게 하는 기능. 실험에서 지연 · 손실을 만든다 | [HTTP/2 2](../http2/concept.md#2-실험-환경) |
 
 ## Redis
 

@@ -137,10 +137,10 @@
   <p data-verdict></p>
 </div>
 
-<p>Tomcat의 줄은 사실 세 개예요. 각자 다른 설정으로 조절되고, <span class="mark">꽉 찼을 때 증상이 전부 달라요</span>.</p>
+<p>Tomcat의 줄은 실은 세 개예요. 각자 다른 설정으로 조절되고, <span class="mark">꽉 찼을 때 증상이 전부 달라요</span>.</p>
 <ul>
   <li><b>워커 칸</b> <code>server.tomcat.threads.max</code> — 기본 200. 다 차면 executor 큐로 가요.</li>
-  <li><b>Tomcat 안의 줄(executor 큐)</b> <code>threads.max-queue-capacity</code> — 기본 2,147,483,647. 사실상 안 차요. 응답이 느려질 뿐이에요.</li>
+  <li><b>Tomcat 안의 줄(executor 큐)</b> <code>threads.max-queue-capacity</code> — 기본 2,147,483,647. 거의 안 차요. 응답이 느려질 뿐이에요.</li>
   <li><b>연결</b> <code>server.tomcat.max-connections</code> — 기본 8192. 여기 닿아야 Tomcat이 새 연결 받기(<code>accept()</code>)를 멈춰요.</li>
   <li><b>커널 대기열</b> <code>server.tomcat.accept-count</code> — 기본 100. Tomcat이 아직 안 받은 연결을 OS가 대신 잡아 두는 줄이에요. 이것까지 차면 3장이에요.</li>
 </ul>
@@ -150,7 +150,7 @@
   <summary>그래서 어떤 값을 만지나요</summary>
   <ul>
     <li>대부분은 <code>threads.max</code>만 봐요. 줄 두 개(executor 큐, 커널 대기열)는 느려진 걸 버티는 장치지 처리량을 늘리지 않아요.</li>
-    <li>executor 큐가 사실상 무제한이라, 응답이 느려지면 요청이 거절되지 않고 계속 쌓여요. 그러면 클라이언트 타임아웃이 먼저 터져요. 빨리 실패시키고 싶으면 <code>max-queue-capacity</code>를 줄이거나 앞단(nginx, 게이트웨이)에서 제한해요.</li>
+    <li>executor 큐가 거의 무제한이라, 응답이 느려지면 요청이 거절되지 않고 계속 쌓여요. 그러면 클라이언트 타임아웃이 먼저 터져요. 빨리 실패시키고 싶으면 <code>max-queue-capacity</code>를 줄이거나 앞단(nginx, 게이트웨이)에서 제한해요.</li>
     <li>로그의 <code>connections=7</code>은 요청 6개 + 1이에요. Tomcat의 Acceptor가 다음 연결을 받기 전에 연결 카운터를 먼저 하나 올려 두거든요(<code>LimitLatch</code>). 한도에 닿으면 이 +1이 사라져요(3장의 <code>2/2</code>).</li>
   </ul>
   <table>
@@ -190,7 +190,7 @@
 </div>
 
 <pre class="err">Failed to connect to localhost port 8081 after N ms: Timeout was reached (6건)</pre>
-<p>macOS는 커널 대기열이 꽉 차면 새 SYN을 <b>조용히 버려요</b>. "거절"(RST)도, "좋아"(SYN-ACK)도 답하지 않아요. 클라이언트는 서버가 대답이 없으니 SYN을 다시 보내며 기다리다가 3초에 포기해요. <a href="../basics/04-network.md#4-tcp--연결을-맺고-끊는-법">기초 04 — TCP 연결</a></p>
+<p>macOS는 커널 대기열이 꽉 차면 새 SYN을 <b>말없이 버려요</b>. "거절"(RST)도, "좋아"(SYN-ACK)도 답하지 않아요. 클라이언트는 서버가 대답이 없으니 SYN을 다시 보내며 기다리다가 3초에 포기해요. <a href="../basics/04-network.md#4-tcp--연결을-맺고-끊는-법">기초 04 — TCP 연결</a></p>
 <p><code>Connection refused</code>는 <b>아무도 그 포트를 듣고 있지 않을 때</b>(서버가 죽었거나 아직 안 떴을 때) 나는 에러예요. 증상만 보고 둘을 구분할 수 있어야 해요.</p>
 <p>몇 개가 어디로 가는지는 숫자로 따라갈 수 있어요. 끌어 보세요.</p>
 <p class="sentence">
@@ -355,7 +355,7 @@
     <tr><td>WebFlux, <code>boundedElastic</code>으로 넘김</td><td class="r">2.1s</td><td>80 → 20</td><td class="r">105</td><td>80</td></tr>
   </table>
   <ul>
-    <li><b>WebFlux의 진짜 비용</b>은 끝까지 논블로킹이어야 한다는 거예요. JDBC · JPA는 블로킹이라 R2DBC로 바꿔야 하고, 쓰는 라이브러리가 하나라도 블로킹이면 13.2초가 돼요.</li>
+    <li><b>WebFlux의 실제 비용</b>은 끝까지 논블로킹이어야 한다는 거예요. JDBC · JPA는 블로킹이라 R2DBC로 바꿔야 하고, 쓰는 라이브러리가 하나라도 블로킹이면 13.2초가 돼요.</li>
     <li>WebFlux에서는 요청을 받은 스레드와 이어서 처리한 스레드가 달라요(<code>accepted on reactor-http-nio-4, resumed on parallel-1</code>). 그래서 <code>ThreadLocal</code>(MDC 로그 추적, 트랜잭션 컨텍스트)이 저절로 따라오지 않아요.</li>
     <li><code>boundedElastic</code>은 블로킹 코드를 위한 탈출구지만 결국 스레드 풀로 돌아간 거예요. 상한이 코어 × 10 = 80이라 100개 중 20개는 두 번째 파도예요.</li>
     <li><b>가상 스레드는 <code>jstack</code>에 안 나와요.</b> 부하 중 <code>jstack</code>에는 캐리어 <code>ForkJoinPool-1-worker-*</code> 7개뿐이었어요. <code>jcmd &lt;pid&gt; Thread.dump_to_file -format=text &lt;파일&gt;</code>로 뜨면 <code>"tomcat-handler-204" virtual</code> 100개가 보여요. <code>ThreadMXBean.getThreadCount()</code>도 가상 스레드를 세지 않아요.</li>
@@ -392,7 +392,7 @@
 </div>
 
 <p>JDK 21에서는 <code>synchronized</code> 블록 안에서 기다리면, 가상 스레드가 캐리어에 붙어 버려요. 이것을 <b>pinning</b>이라고 해요. 칸이 8개뿐이니 동시에 8개까지만 진행돼요. 락 경쟁이 없는데도 8개씩 줄을 선다면 원인은 pinning이에요.</p>
-<p><code>-Djdk.tracePinnedThreads=short</code>로 띄우면 범인이 찍혀요.</p>
+<p><code>-Djdk.tracePinnedThreads=short</code>로 띄우면 원인이 찍혀요.</p>
 <pre class="warn">VirtualThread[#47,tomcat-handler-2]/runnable@ForkJoinPool-1-worker-4 reason:MONITOR
     com.example.demo.notes.threads.web.SlowController.pinned(SlowController.java:49) &lt;== monitors:1</pre>
 <div class="multiples cols-2">
@@ -718,7 +718,7 @@ const f2 = Kit.canvas('#f2cv', (g, W) => {
   const y = frameA(g, W, snap1, {});
   if (f2i === 2) {
     g.font = Kit.font(12); g.fillStyle = C.muted; g.textAlign = 'left';
-    const notes = ['기본 100 · 차면 새 연결을 버려요', '연결 기본 8192 · 차면 accept() 중단', '줄 기본 21억 · 사실상 안 차요', '칸 기본 200 · 차면 줄로'];
+    const notes = ['기본 100 · 차면 새 연결을 버려요', '연결 기본 8192 · 차면 accept() 중단', '줄 기본 21억 · 거의 안 차요', '칸 기본 200 · 차면 줄로'];
     notes.forEach((t, i) => g.fillText('· ' + t, 0, y + 14 + i * 18));
   }
 }, { height: (W) => frameH(W, snap1, { inner: f2i === 0 }) + (f2i === 2 ? 82 : 4) });

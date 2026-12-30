@@ -91,7 +91,7 @@ in.read();        // 1바이트 답</pre>
   <p class="readout" id="nagleNote"></p>
   <figcaption><span class="tag fig">그림</span> 화살표 사이 간격은 그림용이에요. 두 기다림 막대가 겹친 구간이 약 40ms예요.</figcaption>
 </figure>
-<p>서로 상대가 먼저 움직이기를 기다리다가 <span class="mark">서버의 타이머가 끝을 내요.</span> 검토자가 200번을 하나씩 찍어 보니, 첫 왕복만 빨랐고 나머지 199번은 모두 40.5ms 이상이었어요 <span class="tag real">검토자 실험 · 3회</span>. 맨 아래가 40ms 타이머에 붙어 있는 거예요.</p>
+<p>서로 상대가 먼저 움직이기를 기다리다가 <span class="mark">서버의 타이머가 끝을 내요.</span> 200번을 하나씩 찍어 보니, 첫 왕복만 빨랐고 나머지 199번은 모두 40.5ms 이상이었어요 <span class="tag real">다시 돌려 확인 · 3회</span>. 맨 아래가 40ms 타이머에 붙어 있는 거예요.</p>
 <h3><span class="step">비교</span>고치는 법 셋</h3>
 <p>같은 틀에서 하나씩 바꿔 봐요. 아래 줄의 숫자는 각 모드의 p50이에요.</p>
 <figure>
@@ -108,7 +108,7 @@ in.read();        // 1바이트 답</pre>
 <details><summary>맥에서는 왜 안 느렸을까요?</summary>
   <p>같은 <code>split</code>이 이 맥 루프백에서는 p50 0.05 ~ 0.09ms였어요 <span class="tag real">실측 · 3회</span>. 이유는 확인하지 못했어요. 그래서 이 노트의 숫자는 Linux에서 재요. 로컬에서 재현이 안 된다고 Nagle을 후보에서 지우지 않아요.</p>
 </details>
-<p class="small muted">실무에서는 — 검토자가 라이브러리 소스에서 본 <code>TCP_NODELAY</code> 기본값은 Tomcat · JDK HTTP 클라이언트 · Apache HttpClient 5 · Netty · Lettuce · MySQL Connector/J · pgjdbc 모두 켜짐이었어요(실행은 안 함). 맨 <code>java.net.Socket</code>은 꺼져 있어요. 직접 만든 소켓 코드나 누군가 끈 설정을 의심해요. 단서는 <b>요청 크기와 상관없이 40ms 남짓에 계단처럼</b> 몰리는 응답 시간이에요. <a href="concept.md#2-1-무엇이-무엇을-기다렸나">노트 2-1절</a> · <a href="concept.md#2-2-실무에서는-어디서-만나나">2-2절</a></p>
+<p class="small muted">실무에서는 — 라이브러리 소스에서 본 <code>TCP_NODELAY</code> 기본값은 Tomcat · JDK HTTP 클라이언트 · Apache HttpClient 5 · Netty · Lettuce · MySQL Connector/J · pgjdbc 모두 켜짐이었어요(실행은 안 함). 맨 <code>java.net.Socket</code>은 꺼져 있어요. 직접 만든 소켓 코드나 누군가 끈 설정을 의심해요. 단서는 <b>요청 크기와 상관없이 40ms 남짓에 계단처럼</b> 몰리는 응답 시간이에요. <a href="concept.md#2-1-무엇이-무엇을-기다렸나">노트 2-1절</a> · <a href="concept.md#2-2-실무에서는-어디서-만나나">2-2절</a></p>
 
 <!-- 2장 -->
 <h2 id="timewait" data-short="TIME_WAIT"><span class="step">2장</span>끊은 연결의 흔적은 어느 쪽에 남을까요?</h2>
@@ -213,7 +213,7 @@ in.read();        // 1바이트 답</pre>
   <p class="readout" id="blNote"></p>
   <figcaption><span class="tag fig">그림</span> <span class="tag real">실측 · 3회</span> 연결 4만 그렸어요. 연결 5 · 6도 같은 모양이에요. 오른쪽 위 칸은 대기열이고, 점선 칸이 "하나 더"예요.</figcaption>
 </figure>
-<p>대기열이 차면 커널은 새 SYN을 <b>조용히 버려요</b>. 거절 신호인 <b>RST</b>도 보내지 않아요. 클라이언트는 답이 없으니 SYN을 다시 보내고, 그사이 자바가 건 3초 타이머가 먼저 끊었어요. 서버에서 버린 SYN을 세는 커널 카운터 <code>ListenOverflows</code>는 이 실험 전후로 0 → 9였어요(연결 셋 × SYN 세 번) <span class="tag real">실측 · 3회</span>.</p>
+<p>대기열이 차면 커널은 새 SYN을 <b>말없이 버려요</b>. 거절 신호인 <b>RST</b>도 보내지 않아요. 클라이언트는 답이 없으니 SYN을 다시 보내고, 그사이 자바가 건 3초 타이머가 먼저 끊었어요. 서버에서 버린 SYN을 세는 커널 카운터 <code>ListenOverflows</code>는 이 실험 전후로 0 → 9였어요(연결 셋 × SYN 세 번) <span class="tag real">실측 · 3회</span>.</p>
 <p><code>Connection refused</code>는 RST를 받았다는 뜻이에요. 그 포트에서 아무도 listen하지 않거나 중간에서 누가 거절했을 때 나요. <span class="mark">바쁜 서버는 거절이 아니라 타임아웃으로 보여요.</span> 둘을 헷갈리면 "서버가 없다"와 "서버가 바쁘다"를 헷갈려요.</p>
 <h3><span class="step">원리</span>타임아웃을 안 걸면</h3>
 <p>이번에는 대기열 1에 connect 타임아웃을 <b>안 걸었어요</b>. 대기열이 찬 뒤의 연결은 누가, 언제 끊을까요?</p>
@@ -257,10 +257,10 @@ in.read();        // 1바이트 답</pre>
 <h3><span class="step">해 볼 거리</span>1초씩일까, 두 배씩일까</h3>
 <p>재전송 간격이 1초 → 2초 → 4초처럼 <b>두 배씩</b> 벌어진다고(지수 백오프) 쳐 봐요. 연결 5(3.12초 시작, 5.02초에 자리)는 몇 초 걸려야 할까요? 계산해 본 뒤 위 그림에서 "간격이 두 배씩이라면"을 눌러 봐요. 연결 4와 6은 두 방식 모두 3초 무렵이 나와서 갈라 주지 못하고, <b>연결 5가 갈라 줘요.</b></p>
 <h3><span class="step">원리</span>1초 간격이 끝까지 갈까요?</h3>
-<p>검토자가 SYN을 다시 보낸 시각을 직접 찍었어요. 4장의 "타임아웃 없음"과 같은 판(대기열 1)이에요.</p>
+<p>SYN을 다시 보낸 시각을 직접 찍었어요. 4장의 "타임아웃 없음"과 같은 판(대기열 1)이에요.</p>
 <figure>
   <div id="fullSvg"></div>
-  <figcaption><span class="tag real">검토자 실험 · 1회</span> <span class="tag calc">계산</span> 1.04 ~ 11.21초는 첫 SYN부터 잰 재전송 시각, 괄호는 간격을 더한 계산값이에요. 포기 시각 136.1초는 4장 실험의 연결 하나예요. 6초부터 아래쪽은 시간을 줄여 그렸어요.</figcaption>
+  <figcaption><span class="tag real">다시 돌려 확인 · 1회</span> <span class="tag calc">계산</span> 1.04 ~ 11.21초는 첫 SYN부터 잰 재전송 시각, 괄호는 간격을 더한 계산값이에요. 포기 시각 136.1초는 4장 실험의 연결 하나예요. 6초부터 아래쪽은 시간을 줄여 그렸어요.</figcaption>
 </figure>
 <p>처음 다섯 번은 1초 간격, 그 뒤로는 두 배씩 벌어져요. 이 커널의 기본값(<code>tcp_syn_retries</code> 6, <code>tcp_syn_linear_timeouts</code> 4)에서는 모두 <b>10번</b> 다시 보내고 포기해요. 커널 문서의 포기 시각은 131초인데 실측은 132.7 ~ 136.1초였어요. 긴 타이머가 반올림되어 늦게 울린 것으로 봐요 <span class="tag est" data-conf="중간">추정</span>.</p>
 <p>connect 타임아웃도 이 시각표에 맞춰 봐요. 연결 4는 셋째 재전송으로 3.06 ~ 3.11초에 들어갔어요. 4장처럼 <b>정확히 3초</b>로 걸었다면 막 들어가려던 연결을 잘랐을 거예요. 타임아웃은 재전송 시각(1 · 2 · 3 · 4 · 5초 …)에 딱 맞추지 말고, 기다려 줄 재전송 다음으로 조금 넉넉하게 잡아요.</p>
@@ -272,7 +272,7 @@ in.read();        // 1바이트 답</pre>
   /^TcpExt:/ { split($0, h) }' \
   /proc/net/netstat</pre>
 <details><summary>메모 — tcp_abort_on_overflow=1이어도 RST가 오지 않았어요</summary>
-  <p>스레드 모델 노트는 이 값을 1로 바꾸면 RST로 바로 실패한다고 적었어요. 같은 실험(대기열 2, 타임아웃 없음)에 이 값만 바꿨더니 연결 셋 모두 2분 넘게 기다린 뒤 <code>Connection timed out</code>이었어요 <span class="tag real">실측 · 1회</span>. 대기열이 처음부터 차 있으면 커널은 SYN 단계에서 버리고, 이 설정은 handshake 마지막 ACK를 처리할 때만 봐서 끼어들 자리가 없어요(검토자가 커널 소스로 본 해석). <a href="runbook.md#-tcp_abort_on_overflow1">런북 ⑨</a></p>
+  <p>스레드 모델 노트는 이 값을 1로 바꾸면 RST로 바로 실패한다고 적었어요. 같은 실험(대기열 2, 타임아웃 없음)에 이 값만 바꿨더니 연결 셋 모두 2분 넘게 기다린 뒤 <code>Connection timed out</code>이었어요 <span class="tag real">실측 · 1회</span>. 대기열이 처음부터 차 있으면 커널은 SYN 단계에서 버리고, 이 설정은 handshake 마지막 ACK를 처리할 때만 봐서 끼어들 자리가 없어요(커널 소스로 본 해석). <a href="runbook.md#-tcp_abort_on_overflow1">런북 ⑨</a></p>
 </details>
 <p class="small muted">실무에서는 — connect 지연이 1초 · 2초 · 3초처럼 <b>초 단위로 튀면</b> "조금 느리다"가 아니라 SYN이 버려졌다고 봐요. <a href="concept.md#4-3-자리가-나면-바로-들어갈까">노트 4-3절</a></p>
 

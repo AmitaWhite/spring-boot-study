@@ -155,7 +155,7 @@
 
 <!-- ═════════════ 4장 ═════════════ -->
 <h2 id="stale" data-short="쉬던 연결"><span class="step">4장</span>서버가 먼저 닫은 연결에 요청을 쓰면?</h2>
-<p>연결 풀에서 꺼낸 연결이 사실은 서버가 이미 닫은 것일 때예요. <b>stale</b>은 첫 요청 뒤 3초를 쉬어요. 서버는 응답한 뒤 2초를 쉬면 닫아요.</p>
+<p>연결 풀에서 꺼낸 연결이 실은 서버가 이미 닫은 것일 때예요. <b>stale</b>은 첫 요청 뒤 3초를 쉬어요. 서버는 응답한 뒤 2초를 쉬면 닫아요.</p>
 <h3><span class="step">질문</span></h3>
 <p>3초 뒤 클라이언트가 같은 연결로 요청을 <code>write</code>하면 어떻게 될까요?</p>
 <div class="choices" id="p3">
@@ -208,7 +208,7 @@
   <figcaption><span class="tag real">실측</span> 런북 ③ · ④예요. <span class="tag fig">그림</span> 버려진 SYN-ACK와 ARP 답은 캡처에 없어요. netem이 <code>tcpdump</code>보다 앞에서 버려서 서버 쪽 캡처에도 한 줄도 없었어요. 서버가 답을 만들었다고 보고 ×로 그렸어요.</figcaption>
 </figure>
 <p><b>silent</b>에서 서버 <b>커널은</b> 요청에 ACK했어요. 서버 <b>앱이</b> 답하지 않았을 뿐이에요. 1초 뒤 클라이언트가 포기하고 FIN을 보냈어요. <span class="mark">읽기 타임아웃 자체는 선 위에 패킷을 남기지 않아요.</span></p>
-<p><b>타임아웃이 없으면</b> 첫 SYN과 재전송 10번, 모두 11개가 나갔어요. 처음 다섯 번은 1초 간격, 그 뒤 두 배씩이에요. 약 133초에 <code>Connection timed out</code>이었고 끝에 RST · FIN은 없었어요. 커널은 조용히 포기해요. 그동안 자바 스레드는 <code>connect()</code>에 붙잡혀 있어요.</p>
+<p><b>타임아웃이 없으면</b> 첫 SYN과 재전송 10번, 모두 11개가 나갔어요. 처음 다섯 번은 1초 간격, 그 뒤 두 배씩이에요. 약 133초에 <code>Connection timed out</code>이었고 끝에 RST · FIN은 없었어요. 커널은 알리지 않고 포기해요. 그동안 자바 스레드는 <code>connect()</code>에 붙잡혀 있어요.</p>
 <p><b>버리는 범위가 넓으면</b> SYN이 한 번도 나가지 않았어요. 같은 서브넷에서는 IP 패킷 전에 ARP로 "이 IP의 하드웨어 주소는?"을 물어요. 답까지 버려지니 세 번 묻고 3.1초에 <code>No route to host</code>였어요. 같은 서브넷의 꺼진 기계는 이렇게, 라우터 너머에서 버리는 방화벽은 SYN만 되풀이하는 모양으로 보여요.</p>
 <p class="small muted">실무에서는 — "느리다"를 가를 때 두 간격을 견줘요. <b>왕복</b>은 <code>[S]</code> → <code>[S.]</code> 간격이나 6장의 <code>rtt</code>로, <b>상대가 일한 시간</b>은 "요청의 마지막 패킷 → 응답의 첫 데이터"로 재요. 뒤가 훨씬 길면 상대 쪽이 느려요. <code>Connect timed out</code>이면 보안 그룹 · 상대 허용 목록(내 쪽 NAT IP)을 물어요. <a href="concept.md#3-3-대답이-없을-때">노트 3-3절</a> · <a href="concept.md#3-4-syn에-대답이-없을-때">3-4절</a> · <a href="concept.md#3-5-버리는-범위가-넓으면--arp">3-5절</a> · <a href="runbook.md#-syn에-대답이-없을-때">런북 ④</a></p>
 
