@@ -216,8 +216,10 @@ bash docs/notes/sql-tuning-practice/lab/lab.sh check 00 /tmp/my00.sql
 ## 7. 정리하기
 
 ```bash
-bash docs/notes/sql-tuning-practice/lab/lab.sh down    # 내리기 (데이터는 남습니다)
-bash docs/notes/sql-tuning-practice/lab/lab.sh reset   # 데이터까지 지우기
+# 내리기 (데이터는 남습니다)
+bash docs/notes/sql-tuning-practice/lab/lab.sh down
+# 데이터까지 지우기
+bash docs/notes/sql-tuning-practice/lab/lab.sh reset
 ```
 
 생성 파일은 `lab/data/`에 남습니다. 필요 없으면 그 폴더를 지워도 돼요. 다시 `gen`하면 똑같이 만들어집니다.
