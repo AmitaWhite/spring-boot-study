@@ -35,8 +35,8 @@
 </div>
 <p class="readout" id="predictNote">하나를 골라 두면, 뒤에서 실제 결과와 맞춰 볼 수 있어요.</p>
 
-<!-- ───────── 무대 · 범례 ───────── -->
-<h2 id="stage"><span class="step">무대</span>그림 읽는 법</h2>
+<!-- ───────── 준비 · 범례 ───────── -->
+<h2 id="stage"><span class="step">준비</span>그림 읽는 법</h2>
 <p>이 글의 그림은 끝까지 모양이 같아요. 기호 다섯 개만 기억하면 돼요.</p>
 <div class="legend">
   <span class="sw c1"></span><span><b class="c1">파란 공</b> — /dep 요청 (이 페이지의 c1)</span>
@@ -350,7 +350,7 @@ class Sim {
   localOk() { return this.locals.filter((r) => r.state === 'ok').length; }
 }
 
-// ───────── 무대: Kit.Stage 를 상속해 init · step · done · height · draw 만 채워요 ─────────
+// ───────── 재생 화면: Kit.Stage 를 상속해 init · step · done · height · draw 만 채워요 ─────────
 class Cascade extends Kit.Stage {
   init() { this.sim = new Sim(this.opts.params()); }
   step() { this.sim.step(); }

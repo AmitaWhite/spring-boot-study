@@ -171,7 +171,7 @@ Spring 캐시 통계: size=7 · maxSize=32 · hit=316 · miss=7
 - Spring 테스트는 한 번 띄운 컨텍스트를 **캐시**에 넣어 두고, 설정이 같은 다음 테스트 클래스에 다시 준다([Spring 6.2 레퍼런스 "Context Caching"](https://github.com/spring-projects/spring-framework/blob/v6.2.19/framework-docs/modules/ROOT/pages/testing/testcontext-framework/ctx-management/caching.adoc)). `same`이 1번인 이유다.
 - **7번 떴다.** 같은 한 줄을 붙인 B03 · B04는 하나를 같이 썼고, 아무것도 안 붙인 B10은 B01의 #1을 다시 받았다. 순서가 떨어져 있어도 캐시에 남아 있으면 받는다.
 - **B07은 B05와 값이 같은데도 새로 떴다.** 값을 적는 자리가 달라 키가 달랐다. 두 키는 [2-3절 캐시 키는 무엇으로 만드나](#2-3-캐시-키는-무엇으로-만드나)에서 나란히 본다.
-- **두 번째부터는 0.26 ~ 0.44초였다**(3회 범위). 첫 컨텍스트가 뜨는 동안 이 JVM은 클래스 약 9,000개를 처음 읽었고, 뒤의 새 컨텍스트 6개는 합쳐 72개였다(`-Xlog:class+load`, 검토 실측). 첫째가 2.6 ~ 3.8초인 것은 클래스 읽기와 덜 데워진 코드가 첫째에 몰려서다(둘의 몫은 나누지 않았다). [5절 슬라이스](#5-슬라이스--webmvctest--datajpatest)에서 순서를 뒤집어 보면 어느 클래스든 맨 처음 뜬 것만 2 ~ 3초였다.
+- **두 번째부터는 0.26 ~ 0.44초였다**(3회 범위). 첫 컨텍스트가 뜨는 동안 이 JVM은 클래스 약 9,000개를 처음 읽었고, 뒤의 새 컨텍스트 6개는 합쳐 72개였다(`-Xlog:class+load`, 별도 실측). 첫째가 2.6 ~ 3.8초인 것은 클래스 읽기와 덜 데워진 코드가 첫째에 몰려서다(둘의 몫은 나누지 않았다). [5절 슬라이스](#5-슬라이스--webmvctest--datajpatest)에서 순서를 뒤집어 보면 어느 클래스든 맨 처음 뜬 것만 2 ~ 3초였다.
 - `hit`는 테스트가 컨텍스트를 달라고 할 때마다 센다. 테스트 하나에도 여러 번 묻는다. 컨텍스트 수는 `miss`로 읽는다.
 - 끝까지 캐시에 남은 컨텍스트는 닫히지 않는다. 7개가 HikariCP 연결 풀(DB 연결을 미리 열어 두고 빌려 주는 것)을 각각 10개씩, **DB 연결 70개**를 쥐고 있었다. 힙도 컨텍스트 1개일 때 26MB, 7개일 때 47MB였다.
 
@@ -687,7 +687,7 @@ seed 3: O1 O3 O4 O2       seed 7: O3 O1 O4 O2
 seed 4: O3 O4 O1 O2       seed 8: O3 O4 O1 O2
 ```
 
-8번 중 4번 O3가 깨졌다. **O1은 한 번도 안 깨졌다.** 여덟 번 모두 O2가 맨 뒤였기 때문이다. JUnit은 `Collections.shuffle(목록, new java.util.Random(seed))`로 섞는다([`ClassOrderer.Random` 소스](https://github.com/junit-team/junit5/blob/r5.12.2/junit-jupiter-api/src/main/java/org/junit/jupiter/api/ClassOrderer.java#L230-L238)). 섞기 전 순서는 `[O3, O1, O2, O4]`로 이름순이 아니었다(검토 실측). 그런데 `new java.util.Random(seed).nextInt(4)`가 seed 1 ~ 8에서 모두 2였다(실측, 1 ~ 100과 20261225 ~ 20261325도 모두 2). `nextInt`는 범위가 2의 거듭제곱(4 · 8 · 16 …)이면 난수의 윗비트를 쓰는데([JDK 21 `Random.nextInt(int)` 문서](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/Random.html#nextInt(int))), 붙어 있는 seed의 첫 난수는 윗비트가 거의 같다. 그래서 맨 뒤 자리가 늘 같았다(범위 5면 seed 1 ~ 8에서도 0 ~ 4로 퍼졌다, 실측). 섞기는 **찾는 도구**일 뿐이고, 돌린 횟수만큼만 찾는다. seed는 1, 2, 3이나 빌드 번호처럼 붙은 수를 쓰지 않는다.
+8번 중 4번 O3가 깨졌다. **O1은 한 번도 안 깨졌다.** 여덟 번 모두 O2가 맨 뒤였기 때문이다. JUnit은 `Collections.shuffle(목록, new java.util.Random(seed))`로 섞는다([`ClassOrderer.Random` 소스](https://github.com/junit-team/junit5/blob/r5.12.2/junit-jupiter-api/src/main/java/org/junit/jupiter/api/ClassOrderer.java#L230-L238)). 섞기 전 순서는 `[O3, O1, O2, O4]`로 이름순이 아니었다(별도 실측). 그런데 `new java.util.Random(seed).nextInt(4)`가 seed 1 ~ 8에서 모두 2였다(실측, 1 ~ 100과 20261225 ~ 20261325도 모두 2). `nextInt`는 범위가 2의 거듭제곱(4 · 8 · 16 …)이면 난수의 윗비트를 쓰는데([JDK 21 `Random.nextInt(int)` 문서](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/Random.html#nextInt(int))), 붙어 있는 seed의 첫 난수는 윗비트가 거의 같다. 그래서 맨 뒤 자리가 늘 같았다(범위 5면 seed 1 ~ 8에서도 0 ~ 4로 퍼졌다, 실측). 섞기는 **찾는 도구**일 뿐이고, 돌린 횟수만큼만 찾는다. seed는 1, 2, 3이나 빌드 번호처럼 붙은 수를 쓰지 않는다.
 
 내 프로젝트에서는 `src/test/resources/junit-platform.properties`에 한 줄을 적으면 `./gradlew test`가 섞어 돈다([JUnit 5.12.2 사용자 가이드 "Configuration Parameters"](https://docs.junit.org/5.12.2/user-guide/#running-tests-config-params)).
 

@@ -34,7 +34,7 @@
   <p class="small muted"><b>실무 노트</b>예요. <code>./gradlew test</code>가 몇 분씩 걸릴 때, 테스트 하나를 더했더니 전체가 느려졌을 때, CI에서만 순서 따라 깨질 때 봐요. 부모는 <a href="../legacy-seams/visual.html">테스트 없는 코드 바꾸기 visual</a>이에요. 먼저 보면 좋은 것: <a href="../spring-fundamentals/concept.md#2-애플리케이션-부팅-순서">Spring 기초 2절 — 앱이 뜨는 순서</a> · <a href="../jpa/concept.md#4-5-flush--메모장을-db에-반영하는-순간">JPA 4-5절 — flush</a></p>
 </header>
 
-<!-- ═════════════ 무대 ═════════════ -->
+<!-- ═════════════ 준비 ═════════════ -->
 <h2 id="stage" data-short="그림 읽기"><span class="step">먼저</span>컨텍스트 줄 하나로 따라가요</h2>
 <p><b>테스트 컨텍스트</b>는 테스트가 쓰는 스프링 앱 하나(<code>ApplicationContext</code>, 빈을 담은 컨테이너)예요. 앱을 띄우는 일은 비싸서, Spring 테스트는 한 번 띄운 컨텍스트를 <b>캐시</b>에 넣어 두고 다음 테스트 클래스에 다시 줘요.</p>
 <p>이 글의 그림은 모두 아래 <b>컨텍스트 줄</b> 하나예요. 테스트 클래스가 도는 순서대로 왼쪽에서 오른쪽으로 놓여요. 클래스마다 컨텍스트를 새로 띄웠는지, 캐시에서 받았는지, 끝나고 닫았는지를 그려요. 장마다 묶음과 조건만 바뀌어요.</p>
@@ -470,7 +470,7 @@ const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
 $('envNote').textContent = M.env;
 $('envFull').textContent = M.envFull;
 
-/* ── 무대: 컨텍스트 줄 (viewBox 폭 320) ──
+/* ── 기본 그림: 컨텍스트 줄 (viewBox 폭 320) ──
    줄 이름 칸 0 ~ 54, 클래스 칸 58 ~ 318. 줄: 목 · 클래스 · 컨텍스트 · 뜨는 데 · 결과 · 남긴 것 · 캐시 */
 const VW = 320, X0 = 58, X1 = 318;
 const TMAX = 3.2, BAR = 36;

@@ -465,7 +465,7 @@ MyBatis는 `addBatch()`로 모아서 `executeBatch()` 한 번을 불렀다. 하�
 | 256KB, BATCH + rewrite                | 10,000 | -          | 성공 (INSERT **2**)           |
 
 - **기본 설정에서는 65,535개 한도에 안 걸렸다.** 2절에서 본 대로 드라이버가 값을 끼워 넣은 SQL 문자열 하나를 보내기 때문이다. 서버 입장에서 자리표시자가 없다.
-- **서버 쪽 준비문인데도 성공했다.** general log를 보니 1만 행은 `Prepare` · `Execute`로 갔지만, 2만 행은 `Prepare` 없이 `Query` 하나로 갔다(이 답 끝의 general log). 서버가 준비를 거절하자 드라이버가 **알리지 않고 클라이언트 쪽으로 바꿨다.** 이것을 막는 `emulateUnsupportedPstmts=false`([Connector/J 문서](https://dev.mysql.com/doc/connector-j/en/connector-j-connp-props-prepared-statements.html))를 주자 그제야 `Prepared statement contains too many placeholders`로 실패했다. 서버는 준비 요청을 받고 거절했다. 서버의 `Com_stmt_prepare`는 1 올랐고, 실패의 오류 번호는 서버 오류 1390이었다(검토자 실험).
+- **서버 쪽 준비문인데도 성공했다.** general log를 보니 1만 행은 `Prepare` · `Execute`로 갔지만, 2만 행은 `Prepare` 없이 `Query` 하나로 갔다(이 답 끝의 general log). 서버가 준비를 거절하자 드라이버가 **알리지 않고 클라이언트 쪽으로 바꿨다.** 이것을 막는 `emulateUnsupportedPstmts=false`([Connector/J 문서](https://dev.mysql.com/doc/connector-j/en/connector-j-connp-props-prepared-statements.html))를 주자 그제야 `Prepared statement contains too many placeholders`로 실패했다. 서버는 준비 요청을 받고 거절했다. 서버의 `Com_stmt_prepare`는 1 올랐고, 실패의 오류 번호는 서버 오류 1390이었다(노트를 만들며 따로 돌린 실험).
 - **패킷 한도는 기본 설정에서도 걸린다.** 256KB로 줄이자 1만 행 한 문장(428,949바이트)은 드라이버가 보내기 전에 `Packet for query is too large`로 거절했다. 테이블에는 0행이 남았다. 1,000행씩 나누면 됐다.
 - BATCH + rewrite는 패킷 한도에 맞춰 **드라이버가 알아서** 두 문장으로 나눴다. foreach는 크기를 직접 나눠야 하고, rewrite는 드라이버가 나눈다. 드라이버가 나누는 기준은 패킷 크기다. 자리표시자 수로는 나누지 않는다. 서버 쪽 준비문 + rewrite로 2만 행을 넣었을 때도 위 foreach처럼 몰래 클라이언트 쪽으로 바뀌어 성공했다(다시 돌려 확인).
 

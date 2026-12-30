@@ -25,7 +25,7 @@
   .kf-box.dead { fill: none; stroke: var(--quiet); stroke-dasharray: 3 2; }  /* 점선 빈 상자 = 아무도 없는 자리 (SPEC 7-1) */
   .kf-slot { fill: var(--surface-2); stroke: var(--line); stroke-width: 1; }  /* 칸 = 로그의 자리(오프셋) */
   .kf-hol { fill: none; stroke: var(--quiet); stroke-width: 1.5; stroke-dasharray: 3 2; }  /* 점선 빈 모양 = 아무것도 차지하지 않음 */
-  .kf-ghost { opacity: .35; }                                                /* 옅음 = 지난 것 · 이 장의 주인공이 아닌 일 */
+  .kf-ghost { opacity: .35; }                                                /* 옅음 = 지난 것 · 이 장에서 보지 않는 일 */
   .kf-band { fill: var(--bad); opacity: .14; }                               /* 띠 = 바깥에서 벌어진 일(멈춤) */
   .kf-hatch { fill: url(#kf-hatch); stroke: var(--wait); stroke-width: 1.2; } /* 빗금 = 자리를 쥔 채 기다림 */
   .kf-hatch-bg { fill: var(--surface); }
@@ -62,7 +62,7 @@
   <p class="small muted"><b>실무 노트</b>예요. <code>KafkaTemplate</code> · <code>@KafkaListener</code>를 처음 쓸 때, 메시지가 빠지거나 두 번 처리됐을 때 봐요. 부모는 <a href="../dual-write/visual.html">두 번 쓰기와 중복 visual</a>이에요. 먼저 보면 좋은 것: <a href="../basics/13-scale.md#4-3-큐와-로그--kafka가-로그인-이유">기초 13 4-3 — 큐와 로그</a> · <a href="../dual-write/concept.md#2-4-전달-보장-세-가지--정확히-한-번은-어디서-오나">두 번 쓰기 2-4 — 전달 보장 세 가지</a></p>
 </header>
 
-<!-- ═════════════ 무대 ═════════════ -->
+<!-- ═════════════ 준비 ═════════════ -->
 <h2 id="stage" data-short="그림 읽기"><span class="step">먼저</span>프로듀서 → 브로커 셋 → 컨슈머 그룹</h2>
 <p><b>토픽</b>은 이름 붙은 로그예요. 토픽은 <b>파티션</b>이라는 조각으로 나뉘고, 파티션 안의 자리 번호가 <b>오프셋</b>이에요. 파티션마다 복제본이 셋 있어요. 하나가 <b>리더</b>로 쓰기를 받고, 나머지 <b>팔로워</b>가 리더를 따라 복사해요.</p>
 <p>이 글의 그림은 모두 아래 한 줄이에요. 보내는 <b>프로듀서</b>, 받아 두는 <b>브로커</b> 셋, 읽어 가는 <b>컨슈머 그룹</b>이요. 장마다 리더를 죽이거나 · 팔로워를 얼리거나 · 컨슈머를 <code>kill -9</code>하면서 공이 어디서 사라지고 어디서 두 번 생기는지만 바꿔요.</p>
@@ -697,7 +697,7 @@ function ask(n, answer, html) {
 }
 const segView = (sel, fn) => { const s = Kit.seg(sel, { onChange: fn }); fn(s.value); return s; };
 
-/* ── 무대 ── */
+/* ── 기본 그림 ── */
 const STAGE = [
   '프로듀서가 메시지를 보내요. 이 파티션의 <b>리더</b>(브로커 1)가 받아 자기 로그 끝 칸에 써요.',
   '<b>팔로워</b>(브로커 2 · 3)가 리더를 따라 복사해요. 잘 따라오는 복제본이 <b>ISR</b>이에요. <code>acks=all</code>이면 ISR이 모두 받은 뒤에야 "성공"이라고 답해요.',
@@ -737,7 +737,7 @@ new Kit.Stepper('#stageFig', { steps: STAGE, list: '#stageList', auto: 2200, onS
 (function key() {
   const rows = [
     [(x, y) => R(x - 9, y - 10, 18, 20, 'kf-slot', 2) + ball(x, y, 'c1'), '공 — 메시지 한 건', '칸은 로그의 자리(오프셋)'],
-    [(x, y) => ball(x, y, 'ghost'), '옅은 공 — 지난 것', '이미 커밋한 것 · 주인공이 아닌 일'],
+    [(x, y) => ball(x, y, 'ghost'), '옅은 공 — 지난 것', '이미 커밋한 것 · 지금 보지 않는 일'],
     [(x, y) => ball(x, y, 'hol'), '점선 빈 공 — 없음', '복사 못 받음 · 쓰지 않음 · 빈 버퍼'],
     [(x, y) => ball(x, y, 'x'), '× — 잃음 · 실패 · 죽음', '"성공"이었는데 없는 메시지 등'],
     [(x, y) => ball(x, y, 'c2'), '자홍 — 두 번째', '두 번 온 메시지 · 컨슈머 B'],

@@ -38,7 +38,7 @@
   <p class="small muted"><b>실무 노트</b>예요. <a href="../jpa/visual.html#np">JPA 성능 visual</a>이 던진 "쿼리가 몇 번 나가나"를 MyBatis로 다시 물어요. 먼저 읽으면 좋은 것: <a href="../basics/05-database.md#8-1-jdbc--맨-아래-표준">기초 05 8-1절 — JDBC와 <code>?</code> 자리표시자</a> · <a href="../jpa/concept.md#5-2-n1--목록-1번--하나씩-n번">JPA 노트 5-2절 — N+1</a> · <a href="../cache/concept.md#3-3-덤--mybatis-1차-캐시">캐시 노트 3-3절 — MyBatis 1차 캐시</a></p>
 </header>
 
-<!-- 무대 -->
+<!-- 준비 -->
 <h2 id="stage" data-short="그림 읽기"><span class="step">먼저</span>그림 하나로 따라가요</h2>
 <p>이 글의 그림은 모두 같은 틀이에요. <b>위에서 아래로 세 층</b>이에요. 맨 위가 우리 코드와 MyBatis, 가운데가 MySQL 드라이버(Connector/J), 맨 아래가 MySQL 서버예요. 층 사이 화살표는 아래 층으로 넘긴 것이고, 서버 층 오른쪽 위 숫자는 서버 쪽에서 센 값이에요. 한 단계씩 넘겨 봐요.</p>
 <figure id="introFig">
@@ -386,7 +386,7 @@ const $ = (id) => document.getElementById(id);
 $('envNote').textContent = M.env;
 const num = (n) => Kit.num(n);
 
-/* ── 무대: 자바 · MyBatis ─ 드라이버 ─ MySQL 서버 세 층 (viewBox 폭 320, 글자 12px 이상) ── */
+/* ── 기본 그림: 자바 · MyBatis ─ 드라이버 ─ MySQL 서버 세 층 (viewBox 폭 320, 글자 12px 이상) ── */
 const VW = 320, X0 = 4, FW = 312, TX = 16;
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const T = (x, y, s, cls = '', a = '') => `<text x="${x}" y="${y}"${a ? ` text-anchor="${a}"` : ''}${cls ? ` class="${cls}"` : ''}>${esc(s)}</text>`;

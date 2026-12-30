@@ -532,7 +532,7 @@ $('atomicShow').addEventListener('click', () => {
     M.padAtomic.s8[0][0] + ' → ' + M.padAtomic.s8[1][0] + ' → ' + M.padAtomic.s8[2][0] + '). 4개에서 차이는 8 ~ 12배예요. 일반 <code>long</code>에서는 30%였어요.');
 });
 
-/* ── 3장: 핑퐁 무대 ── */
+/* ── 3장: 핑퐁 그림 ── */
 const PP = { end: 7.2, cycle: 1.2, write: 0.6, req: 0.15, move: 0.45, every: 0.15, first: 0.075 };
 let ppMode = '1';
 const writesUpTo = (u) => (u < PP.first ? 0 : Math.min(4, Math.floor((u - PP.first) / PP.every + 1e-9) + 1));

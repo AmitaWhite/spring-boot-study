@@ -25,8 +25,8 @@
   <p class="small muted" id="envNote"></p>
 </header>
 
-<!-- 무대 -->
-<h2 id="stage" data-short="무대"><span class="step">무대</span>보안은 서블릿 필터 하나예요</h2>
+<!-- 준비 -->
+<h2 id="stage" data-short="준비"><span class="step">준비</span>보안은 서블릿 필터 하나예요</h2>
 <p>요청은 Tomcat → 필터들 → <code>DispatcherServlet</code> → 컨트롤러 순으로 지나가요(<a href="../basics/07-web.md#3-요청이-서블릿에-닿기까지">기초 07 3절</a>). Spring Security는 이 "필터들" 자리에 <b>필터 하나</b>를 끼워요. 그 필터가 안에 필터 목록을 들고 있어요.</p>
 <ol class="rail">
   <li class="done">Tomcat</li>

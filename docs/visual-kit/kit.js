@@ -94,7 +94,7 @@ K.canvas = (el, draw, opts = {}) => {
   return view;
 };
 
-/* ── 무대: 재생 · 배속 · 처음으로 · 끝 알림 (README 9). this.t = 흐른 모형 시간 ── */
+/* ── 재생 화면: 재생 · 배속 · 처음으로 · 끝 알림 (README 9). this.t = 흐른 모형 시간 ── */
 K.stages = {};
 class Stage {
   constructor(el, opts = {}) {
@@ -160,7 +160,7 @@ document.addEventListener('click', (e) => {
   const ids = (b.dataset.play ?? b.dataset.speed ?? b.dataset.reset).split(/\s+/);
   for (const id of ids) {
     const st = K.stages[id];
-    if (!st) { console.warn('Kit: 무대 없음', id); continue; }
+    if (!st) { console.warn('Kit: 재생 화면 없음', id); continue; }
     if (act === 'play') st.play();
     else if (act === 'reset') st.reset();
     else {

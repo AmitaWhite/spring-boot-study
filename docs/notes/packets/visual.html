@@ -24,7 +24,7 @@
   .pk-ln.bold { stroke-width: 2.6; }
   .pk-ln.dash { stroke-dasharray: 4 3; }          /* 선의 점선 = 끝까지 가지 않은 길 (SPEC 7-1) */
   .pk-x { stroke: var(--bad); stroke-width: 2.2; stroke-linecap: round; }
-  .pk-ghost { opacity: .32; }                      /* 옅음 = 이 장의 주인공이 아닌 패킷 */
+  .pk-ghost { opacity: .32; }                      /* 옅음 = 이 장에서 보지 않는 패킷 */
   .pk-hl { fill: var(--hl); }
   .pk-waitbar { fill: var(--wait); fill-opacity: .28; stroke: var(--wait); stroke-width: 1.2; }
   .pk-brk { fill: none; stroke: var(--muted); stroke-width: 1.2; }
@@ -46,7 +46,7 @@
   <p class="small muted"><b>실무 노트</b>예요. 부모는 <a href="../resilience/visual.html">외부 호출과 장애 전파 visual</a>이에요. 그 노트가 자바 쪽 시간으로 잰 연결 · 읽기 타임아웃을 여기서는 패킷으로 봐요. 먼저 보면 좋은 것: <a href="../basics/04-network.md#4-2-연결-맺기--3-way-handshake">기초 04 4-2절 — 3-way handshake</a> · <a href="../tcp/visual.html">TCP 연결이 느릴 때 visual</a></p>
 </header>
 
-<!-- ═════════════ 무대 ═════════════ -->
+<!-- ═════════════ 준비 ═════════════ -->
 <h2 id="stage" data-short="그림 읽기"><span class="step">먼저</span>두 컨테이너 사이의 시간선</h2>
 <p>실험은 컨테이너 둘로 했어요. <b>클라이언트 컨테이너</b>가 자바로 요청을 보내면서 <code>tcpdump</code>로 패킷을 뜨고, <b>서버 컨테이너</b>는 포트마다 다르게 굴어요(대답하기 · 끊기 · 대답 안 하기). 둘은 Docker 네트워크 하나에 붙어 있어서 왕복이 1ms 안쪽이에요.</p>
 <p>이 글의 그림은 모두 아래 틀이에요. 왼쪽 줄이 클라이언트, 오른쪽 줄이 서버이고, <b>위에서 아래로 시간</b>이 흘러요. 화살표 하나가 패킷 하나예요. 왼쪽 숫자는 클라이언트에서 뜬 시각(ms)이라, 화살표가 <b>클라이언트 줄에 닿는 쪽</b>에 적었어요.</p>
@@ -712,7 +712,7 @@ function ask(n, answer, html) {
 }
 const segView = (sel, fn) => { const s = Kit.seg(sel, { onChange: fn }); fn(s.value); return s; };
 
-/* ── 무대 · 기호 ── */
+/* ── 기본 그림 · 기호 ── */
 (function map() {
   const rows = [
     { f: 'c', t: '0.000', flag: 'S', lab: 'SYN', note: '연결하자' },

@@ -21,7 +21,7 @@
   .so-cell.look { fill: var(--surface); stroke: var(--c1); stroke-width: 2; }
   .so-cell.hot { stroke: var(--wait); stroke-width: 2; }
   .so-hol { fill: none; stroke-width: 1.5; stroke-dasharray: 3 2; } /* 점선 빈 공 = 아무것도 차지하지 않음 (SPEC 7-1) */
-  .so-ghost { opacity: .35; }                                      /* 옅음 = 이 장의 주인공이 아님 */
+  .so-ghost { opacity: .35; }                                      /* 옅음 = 이 장에서 보지 않음 */
   .so-box { fill: var(--surface); stroke: var(--line); stroke-width: 1.5; }
   .so-box.bad { stroke: var(--bad); }
   .so-ln { fill: none; stroke: var(--text); stroke-width: 1.5; }
@@ -43,7 +43,7 @@
   <p class="small muted"><b>실무 노트</b>예요. Lombok을 DTO · 엔티티에 붙이는 PR을 쓰거나 리뷰할 때, <code>Set</code>에서 값이 사라지거나 늘어날 때 봐요. 부모는 <a href="../jpa/visual.html">JPA 성능 visual</a>이에요. 먼저 보면 좋은 것: <a href="../basics/03-jvm.md#5-1-hashmap이-한-번-찾을-때--칸--해시--충돌">기초 03 5-1 — HashMap이 한 번 찾을 때</a></p>
 </header>
 
-<!-- ═════════════ 무대 ═════════════ -->
+<!-- ═════════════ 준비 ═════════════ -->
 <h2 id="stage" data-short="그림 읽기"><span class="step">먼저</span>HashSet은 칸 16개예요</h2>
 <p><code>HashSet</code>은 안에 <b>칸</b>(버킷) 배열을 둬요. 처음엔 16칸이에요. 객체를 넣을 때 <code>hashCode()</code>로 정수를 하나 받고, 그 정수로 칸 번호를 골라요. 찾을 때도 같은 식으로 칸을 고르고, <span class="mark">그 칸 안에서만 <code>equals</code>를 불러요.</span></p>
 <figure id="stageFig">
@@ -579,7 +579,7 @@ function ask(n, answer, html) {
 }
 const segView = (sel, fn) => { const s = Kit.seg(sel, { onChange: fn }); fn(s.value); return s; };
 
-/* ── 그림 읽기: 무대 ── */
+/* ── 그림 읽기: 기본 그림 ── */
 const mu = M.mutable;
 const STAGE = [
   `객체 m(이름 kim)을 넣어요. 먼저 <code>m.hashCode()</code>를 불러요 → <b>${mu.hash1}</b>`,

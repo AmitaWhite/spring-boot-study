@@ -268,7 +268,7 @@ none에서 앱이 받은 헤더는 `xff=[1.2.3.4, 192.168.215.1]`(덧붙임) · 
 | 환경 변수 없음                                                | `127.0.0.1`       | `http://127.0.0.1:18360/items/1` |
 | `KUBERNETES_SERVICE_HOST=x` · `KUBERNETES_SERVICE_PORT=1`     | **`1.2.3.4`**     | `https://127.0.0.1/items/1`      |
 
-쿠버네티스는 파드마다 이 두 환경 변수를 넣어 준다. Spring Boot는 이 둘이 있으면 쿠버네티스 위라고 보고, 전략을 적지 않았으면 native로 켠다(팀장이 Spring Boot 3.5.15 소스로 확인: `CloudPlatform`이 `NONE`이 아니면 forward 헤더를 쓴다).
+쿠버네티스는 파드마다 이 두 환경 변수를 넣어 준다. Spring Boot는 이 둘이 있으면 쿠버네티스 위라고 보고, 전략을 적지 않았으면 native로 켠다(Spring Boot 3.5.15 소스로 확인: `CloudPlatform`이 `NONE`이 아니면 forward 헤더를 쓴다).
 
 Tomcat `RemoteIpValve`가 믿는 프록시(`internal-proxies`)의 기본값은 정규식이다. 줄이면 `10/8 · 192.168/16 · 169.254/16 · 127/8 · 100.64/10 · 172.16/12 · ::1 · fe80::/10 · fc00::/7`이었다(runbook ③ 진짜 IP의 첫 줄에 원문). 사설 대역과 루프백이 전부 들어 있다.
 
