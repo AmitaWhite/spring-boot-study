@@ -213,6 +213,8 @@ bash docs/notes/sql-tuning-practice/lab/lab.sh check 00 /tmp/my00.sql
 
 시간은 기계와 그때의 부하에 따라 달라집니다. 노트의 숫자와 몇 배 차이가 나도 이상한 것이 아니에요. 반면 **읽은 행은 데이터와 계획이 같으면 거의 같습니다.** 그래서 2부에서는 시간과 함께 읽은 행을 꼭 같이 봅니다.
 
+**읽은 행이 일을 다 세지 못하는 경우가 있습니다.** `ROWS_EXAMINED`는 서브쿼리나 파생 테이블(`FROM (SELECT …)`)을 임시 테이블로 먼저 만들 때 읽은 행을 세지 않아요. 직접 재 보면 주문 75만 행을 고객마다 묶는 `SELECT COUNT(*) FROM (SELECT o_custkey, COUNT(*) FROM orders GROUP BY o_custkey) t`가 읽은 행 49,999(묶은 결과의 행 수)로 나오고, 시간은 123ms가 걸립니다. 그래서 읽은 행은 적은데 시간이 오래 걸리면 `EXPLAIN`에서 `DERIVED` · `SUBQUERY` · `MATERIALIZED` 줄을 찾아봅니다. 2부 패턴 06 · 08 · 09 · 10에서 이 경우를 만나요.
+
 ## 7. 정리하기
 
 ```bash
