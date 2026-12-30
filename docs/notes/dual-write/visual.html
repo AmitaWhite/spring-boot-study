@@ -20,7 +20,7 @@
   <p class="lede">주문을 DB에 저장하고, "주문됨" 메시지를 보내요. 코드로는 두 줄이지만 <b>서로 다른 두 곳</b>에 쓰는 일이에요. 그 사이에서 서버가 죽으면 무엇이 사라지고 무엇이 두 번 일어나는지, <code>kill -9</code>로 직접 찔러 봐요.</p>
   <nav class="chips" data-auto></nav>
   <p class="readtime" data-readtime></p>
-  <p class="small muted">모든 실험은 MacBook Pro 2018 한 대에서 했어요. 메시지 브로커와 결제 대행사(PG)는 같은 맥 안의 가짜예요. 기본 DB는 H2이고, DB마다 다른 부분은 MySQL 8.0으로 한 번 더 쟀어요. 각 실험은 3회 반복했어요(MySQL 쪽 확인 몇 가지는 1 ~ 2회). 숫자는 검토자 셋이 한 번 더 확인했어요.</p>
+  <p class="small muted">모든 실험은 MacBook Pro 2018 한 대에서 했어요. 메시지 브로커와 결제 대행사(PG)는 같은 맥 안의 가짜예요. 기본 DB는 H2이고, DB마다 다른 부분은 MySQL 8.0으로 한 번 더 쟀어요. 각 실험은 3회 반복했어요(MySQL 쪽 확인 몇 가지는 1 ~ 2회). 숫자는 다시 돌려 확인했어요.</p>
 </header>
 
 <!-- 1장 -->
@@ -157,9 +157,9 @@
 </figure>
 <pre class="err" id="dlk"></pre>
 <p>MySQL은 데드락을 바로 알아채고 한쪽을 롤백해요. 이 기록의 희생자는 <b>이미 브로커로 보낸</b> B였어요. B의 10건은 NEW로 돌아가고, 다음 워커가 또 보내요. 희생자가 아직 안 보낸 A였다면 중복은 없어요. 그래서 데드락 수와 중복 묶음 수가 달라요. 검토 뒤 따로 재 보니 중복은 늘 "10 × 보낸 뒤 롤백된 수"였고, <code>(status, id)</code> 인덱스를 빼자 데드락이 0이 됐어요 <span class="tag real">실측 · MySQL 2회</span>. 아웃박스가 "최소 한 번"인 이유가 크래시만은 아니에요. 데드락 · 커넥션 끊김 · 타임아웃처럼 <b>보낸 뒤 커밋이 실패하는 모든 경우</b>가 중복이 돼요.</p>
-<details><summary>실측 원본 표 · H2의 함정</summary>
+<details><summary>실측 원본 표 · H2의 문제</summary>
   <table id="t2"></table>
-  <p><b>H2의 함정.</b> H2 2.3.232에서 <code>(status, id)</code> 인덱스를 타는 <code>… ORDER BY id LIMIT 10 FOR UPDATE SKIP LOCKED</code>는, 앞쪽 10행이 다른 세션에 잠겨 있으면 <b>빈 결과</b>를 돌려줬어요. 인덱스가 없으면 11~20행을 제대로 줬어요. "LIMIT을 먼저 하고 잠긴 행을 나중에 뺀다"고 짐작했는데, A가 5행만 쥐어도 빈 결과라서 그 짐작은 틀렸어요. 원인은 아직 몰라요. 그래서 워커가 빈손일 때 "남은 행이 있나"를 한 번 더 보고 다시 시도하게 했어요(표의 "빈손"). MySQL은 거의 빈손이 없었어요.</p>
+  <p><b>H2의 문제.</b> H2 2.3.232에서 <code>(status, id)</code> 인덱스를 타는 <code>… ORDER BY id LIMIT 10 FOR UPDATE SKIP LOCKED</code>는, 앞쪽 10행이 다른 세션에 잠겨 있으면 <b>빈 결과</b>를 돌려줬어요. 인덱스가 없으면 11~20행을 제대로 줬어요. "LIMIT을 먼저 하고 잠긴 행을 나중에 뺀다"고 짐작했는데, A가 5행만 쥐어도 빈 결과라서 그 짐작은 틀렸어요. 원인은 아직 몰라요. 그래서 워커가 빈손일 때 "남은 행이 있나"를 한 번 더 보고 다시 시도하게 했어요(표의 "빈손"). MySQL은 거의 빈손이 없었어요.</p>
   <p>재현은 <a href="runbook.md#4-relay--릴레이-워커-여러-개">런북 4절</a>이에요.</p>
 </details>
 
@@ -299,7 +299,7 @@
 <details><summary>설계 포인트 · 실측 원본</summary>
   <ul>
     <li><b>응답을 저장해요.</b> 재시도한 클라이언트는 결과(결제 번호)를 알아야 해요.</li>
-    <li><b>요청 지문을 저장해요.</b> 같은 키에 다른 본문이 오면 클라이언트 버그예요. 조용히 첫 응답을 주면 버그가 숨어요.</li>
+    <li><b>요청 지문을 저장해요.</b> 같은 키에 다른 본문이 오면 클라이언트 버그예요. 알리지 않고 첫 응답을 주면 버그가 숨어요.</li>
     <li><b>키에는 기한이 있어요.</b> Stripe 문서(API v1)는 24시간 넘은 키를 자동으로 지운다고 적어 두었어요 <a class="tag lit" href="https://docs.stripe.com/api/idempotent_requests">문헌 · Stripe</a>.</li>
     <li><b>임대 시간은 충분히 길게.</b> 너무 짧으면 아직 살아서 처리 중인 요청을 다른 요청이 넘겨받아요.</li>
   </ul>
@@ -366,7 +366,7 @@ em.merge(detached);</pre>
     <pre>PATCH /products/1
 {"name": "…"}</pre>
     <div class="result"><div><strong>✓ 남음</strong>B는 200 <span class="tag real">실측</span></div></div>
-    <p class="cost"><b>대가</b> — 둘이 <b>같은 필드</b>를 고치면 여전히 뒤쪽이 조용히 이겨요.</p>
+    <p class="cost"><b>대가</b> — 둘이 <b>같은 필드</b>를 고치면 여전히 뒤쪽이 경고 없이 이겨요.</p>
   </figure>
   <figure>
     <h3>트랜잭션이 겹치면</h3>

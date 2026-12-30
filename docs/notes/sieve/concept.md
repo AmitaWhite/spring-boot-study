@@ -22,7 +22,7 @@ SIEVE는 "아니다"라고 답한 알고리즘이다. NSDI(네트워크 · 분�
 
 > **이 노트와 실무의 거리**
 >
-> - **Redis에서는 SIEVE를 고를 수 없다.** Redis의 교체 정책은 `noeviction` · `allkeys-lru` · `allkeys-lfu` · `allkeys-random` · `volatile-*` 계열뿐이다(캐시 노트 10-2절 "진짜 Redis").
+> - **Redis에서는 SIEVE를 고를 수 없다.** Redis의 교체 정책은 `noeviction` · `allkeys-lru` · `allkeys-lfu` · `allkeys-random` · `volatile-*` 계열뿐이다(캐시 노트 10-2절 "실제 Redis").
 > - **Spring에서 로컬 캐시를 쓰면 대개 Caffeine이다.** `@EnableCaching`에 `spring.cache.type=caffeine`을 주면 Boot가 `CaffeineCacheManager`를 만든다. Caffeine은 SIEVE가 아니라 W-TinyLFU를 쓴다([8-2절](#8-2-spring의-로컬-캐시는-대개-caffeine이다)). 둘을 4 · 5절에서 견준다. Zipf에서는 거의 같고, 되풀이 고리에서는 Caffeine이 크게 앞선다.
 > - 그래서 SIEVE를 **직접 고를 일**은 드물다. 캐시를 직접 짜거나, SIEVE를 받아들인 라이브러리를 쓸 때다. 이 노트에서 가져갈 것은 둘이다. ① "LRU가 기본"은 끝이 아니다. ② 교체 정책이 좋다는 주장을 **어떤 요청 모양에서** 쟀는지 묻는 법이다.
 
@@ -169,7 +169,7 @@ CLOCK은 G에서 **A**를 버린다. LRU와 같다. SIEVE는 E를 버렸다([3-1
 
 </details>
 
-논문 그림 1은 두 알고리즘의 쫓아내기 코드를 나란히 놓는다. 몇 줄이 다르지만(어디서 출발하나, hand를 기억하나) 핵심은 하나다. CLOCK은 살린 객체를 "head로 옮기고", SIEVE는 "건너뛴다". 이 차이가 [4-2절 Zipf 결과](#4-2-결과)의 표에서 갈린다. s = 1.0에서 LRU보다 미스를 CLOCK은 1.8 ~ 3.2%, SIEVE는 16 ~ 18% 줄였다.
+논문 그림 1은 두 알고리즘의 쫓아내기 코드를 나란히 놓는다. 몇 줄이 다르지만(어디서 출발하나, hand를 기억하나) 주요 차이는 하나다. CLOCK은 살린 객체를 "head로 옮기고", SIEVE는 "건너뛴다". 이 차이가 [4-2절 Zipf 결과](#4-2-결과)의 표에서 갈린다. s = 1.0에서 LRU보다 미스를 CLOCK은 1.8 ~ 3.2%, SIEVE는 16 ~ 18% 줄였다.
 
 ### 2-4. 자바로 짜면
 
@@ -276,7 +276,7 @@ s    크기   FIFO   LRU  CLOCK  SIEVE  S3-FIFO  Caffeine
 1.0  10%    42.3  47.1   49.6   69.3     71.1      74.8
 ```
 
-LRU의 캐시는 1/3 ~ 1/2만 진짜 인기 객체로 차 있다. 나머지는 인기 순위 밖인데 마침 최근에 불린 객체다. SIEVE는 그 비율을 약 70%로 올린다. 다른 s의 값은 [런북 6절 hand — hand 위치 · 인기 객체 비율](runbook.md#6-hand--hand-위치--인기-객체-비율)에 있다.
+LRU의 캐시는 1/3 ~ 1/2만 실제 인기 객체로 차 있다. 나머지는 인기 순위 밖인데 마침 최근에 불린 객체다. SIEVE는 그 비율을 약 70%로 올린다. 다른 s의 값은 [런북 6절 hand — hand 위치 · 인기 객체 비율](runbook.md#6-hand--hand-위치--인기-객체-비율)에 있다.
 
 ## 4. Zipf에서 얼마나 덜 놓치나
 
@@ -292,7 +292,7 @@ LRU의 캐시는 1/3 ~ 1/2만 진짜 인기 객체로 차 있다. 나머지는 �
 | CLOCK    | 2-3절. SIEVE와 한 군데 다르다                                                                                                                                                                                            |
 | SIEVE    | 2절                                                                                                                                                                                                                      |
 | S3-FIFO  | 같은 연구 모임의 SOSP 2023 알고리즘. 작은 FIFO(10%)에 먼저 넣고, 그 안에서 두 번 이상 다시 불린 것(freq > 1)만 큰 FIFO(90%)로 옮긴다. 작은 FIFO에서 쫓겨난 키를 기억하는 유령 큐도 있다. 논문 알고리즘 1을 그대로 옮겼다 |
-| Caffeine | 진짜 라이브러리 3.2.3. `maximumSize`만 주고, 정리 작업을 같은 스레드에서 하게 했다(`executor(Runnable::run)`). 방식은 W-TinyLFU(8절)                                                                                     |
+| Caffeine | 실제 라이브러리 3.2.3. `maximumSize`만 주고, 정리 작업을 같은 스레드에서 하게 했다(`executor(Runnable::run)`). 방식은 W-TinyLFU(8절)                                                                                     |
 
 정책 구현은 "뻔하지만 느린 참조 구현"과 견줘 확인했다. SIEVE · CLOCK · LRU · FIFO는 무작위 요청 줄 200개에서 적중 · 미스가 하나도 다르지 않았다. OPT는 모든 정책보다 미스가 적거나 같았다([런북 2절 check — 구현 점검](runbook.md#2-check--구현-점검)).
 
@@ -614,7 +614,7 @@ Caffeine                11.6         85.1
 
 Redis의 `maxmemory-policy`는 `noeviction` · `allkeys-lru` · `allkeys-lfu` · `allkeys-random` · `volatile-lru` · `volatile-lfu` · `volatile-random` · `volatile-ttl`이다(8.6부터 "가장 오래 안 고친" 키를 버리는 `*-lrm`이 더 있다). FIFO · CLOCK · SIEVE는 없다. 그리고 Redis의 LRU는 무작위로 몇 개를 뽑아 그중 가장 오래된 것을 버리는 근사다(캐시 노트 10-1절 시뮬레이션).
 
-캐시 노트 10-2절에서 진짜 Redis로 잰 결과가 이 노트와 같은 방향이다. 크기 5%, Zipf(1.0)에서 적중률이 `allkeys-lfu` 71.2%, `allkeys-lru` 62.7%로 LFU가 8.5%p 높았다(미스 비율로는 28.8% 대 37.3%). Redis의 LFU는 키마다 "얼마나 자주"를 작은 카운터로 세고 시간이 지나면 줄인다. 한 번 불린 키를 먼저 버린다는 점에서 이 노트의 SIEVE · S3-FIFO · Caffeine과 같은 쪽에 선다. **Redis를 캐시 전용으로 쓰고 적중률이 아쉽다면 먼저 `allkeys-lfu`를 재 본다.**
+캐시 노트 10-2절에서 실제 Redis로 잰 결과가 이 노트와 같은 방향이다. 크기 5%, Zipf(1.0)에서 적중률이 `allkeys-lfu` 71.2%, `allkeys-lru` 62.7%로 LFU가 8.5%p 높았다(미스 비율로는 28.8% 대 37.3%). Redis의 LFU는 키마다 "얼마나 자주"를 작은 카운터로 세고 시간이 지나면 줄인다. 한 번 불린 키를 먼저 버린다는 점에서 이 노트의 SIEVE · S3-FIFO · Caffeine과 같은 쪽에 선다. **Redis를 캐시 전용으로 쓰고 적중률이 아쉽다면 먼저 `allkeys-lfu`를 재 본다.**
 
 ### 8-2. Spring의 로컬 캐시는 대개 Caffeine이다
 
