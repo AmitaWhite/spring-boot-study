@@ -142,4 +142,4 @@ SELECT o.o_orderkey, o.o_orderno, o.o_orderdate, o.o_totalprice
 
 ## 다음
 
-패턴 6 ~ 10은 여기까지입니다. 패턴 11 ~ 15(존재 확인 · 정렬 · 집계 · 파생 테이블 · 읽는 열)는 다음 묶음에서 이어져요.
+[패턴 11](11-count-to-exists.md) — "있는지"만 알면 되는데 건수를 세는 쿼리.
