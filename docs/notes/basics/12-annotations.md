@@ -31,7 +31,7 @@
 
 컴파일이 되는지 묻는 실험(1 · 2 · 4 · 6절)은 `javac`를 코드 안에서 불러(`javax.tools.JavaCompiler`) 결과만 찍는다. [08장 3절 체크 예외와 언체크 예외](08-exceptions.md#3-체크-예외와-언체크-예외--컴파일러가-강제하느냐)와 같은 방식이다. 조각마다 따로 컴파일하고, 출력의 "n번 줄"은 그 조각의 첫 줄을 1번으로 센 번호다. 노트의 조각에 `// n번 줄`을 달아 두었다. 조각을 옮긴 코드 블록 첫 줄의 파일 주석(`// AnnotationDemo.java · …`)은 조각에 들어 있지 않으니 줄 번호에 세지 않는다.
 
-> 측정: MacBook Pro 2018 · macOS 15 · JDK 21(21.0.10, Amazon Corretto) · Spring Boot 3.5.15. 2026-12-25. 절마다 세 번 돌렸고 세 번 출력이 같았다. 이 레포의 Gradle은 JDK 17로 떠도 컴파일 · 실행은 toolchain의 JDK 21로 한다. 첫 실행에는 컴파일 안내(`Note: …`)가 먼저 찍힐 수 있다(javac가 `@Deprecated`를 읽은 흔적이다. [3-3 셋을 누가 쓰나](#3-3-셋을-누가-쓰나)에서 다시 본다). `javap`도 JDK 21 것이다.
+> 측정: MacBook Pro 2018 · macOS 15 · JDK 21(21.0.10, Amazon Corretto) · Spring Boot 3.5.15. 2026-12-25. 절마다 세 번 돌렸고 세 번 출력이 같았다. 이 레포의 Gradle은 JDK 17로 떠도 컴파일 · 실행은 toolchain의 JDK 21로 한다. 첫 실행에는 컴파일 안내(`Note: …`)가 먼저 찍힐 수 있다(javac가 `@Deprecated`를 읽은 흔적이다. [3-3 셋을 누가 쓰나](#3-3-셋을-누가-쓰나)에서 다시 본다). `javap`도 JDK 21 것이다. 검토 기록은 [review-12.md](review-12.md)에 있다.
 
 ---
 
