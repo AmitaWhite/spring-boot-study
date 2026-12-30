@@ -36,7 +36,7 @@
 <h3>그림 읽는 법</h3>
 <p>이 글의 그림은 끝까지 같은 틀을 써요. 왼쪽은 우리 앱, 오른쪽은 DB, 가운데는 둘 사이를 오가는 길이에요. 기호는 장마다 필요한 것만 하나씩 늘어나요. 지금은 셋이에요.</p>
 <div class="legend">
-  <span class="sw box c1"></span><span><b class="c1">파란 알약</b> — SQL 한 번이에요. 앱에서 DB로 갔다가 결과를 들고 돌아오는 왕복 하나예요. 이 페이지의 주인공이에요</span>
+  <span class="sw box c1"></span><span><b class="c1">파란 알약</b> — SQL 한 번이에요. 앱에서 DB로 갔다가 결과를 들고 돌아오는 왕복 하나예요. 이 페이지가 가장 많이 다루는 것이에요</span>
   <span class="sw cell quiet"></span><span><b>흰 카드</b> — 엔티티 객체(<code>Customer</code> 같은 자바 객체)예요</span>
   <span class="sw cell ok"></span><span><b class="ok">초록 테두리</b> — DB에 가지 않고 메모장에서 꺼냈다는 뜻이에요</span>
 </div>
@@ -776,7 +776,7 @@ Kit.bars('#bH2', [
   { label: 'join fetch', sub: 'MySQL · SQL 1', value: M.np.B.fetch[1], color: 'c1', text: M.np.B.fetch[1] + 'ms' },
 ]);
 
-// 3장 미니 무대: SQL 알약 n개 + 받은 행 타일(타일 하나 = 20행)
+// 3장 작은 그림: SQL 알약 n개 + 받은 행 타일(타일 하나 = 20행)
 function miniOpts(row) {
   const [sql, , , rows] = row, D = 0.6;
   return {

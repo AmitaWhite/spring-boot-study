@@ -53,7 +53,7 @@
   <p class="small muted"><b>실무 노트</b>예요. DB 장애 조치 · 블루그린 배포 뒤에도 앱이 옛 기계로 갈 때, 방금 만든 레코드가 안 보일 때, "로컬에선 되는데"일 때 봐요. 부모는 <a href="../resilience/visual.html">외부 호출과 장애 전파 visual</a>이에요. 먼저 보면 좋은 것: <a href="../resilience/concept.md#5-연결은-비싸다--keep-alive--tls--time_wait">외부 호출 5절 — 연결을 다시 쓰는 이유</a> · <a href="../resilience/concept.md#6-커넥션-풀--상한과-대기열">6절 — 커넥션 풀</a> · <a href="../basics/10-container.md#2-컨테이너-안의-localhost">기초 10 2절 — 컨테이너 안의 localhost</a></p>
 </header>
 
-<!-- ═════════════ 무대 ═════════════ -->
+<!-- ═════════════ 준비 ═════════════ -->
 <h2 id="stage" data-short="그림 읽기"><span class="step">먼저</span>이름은 세 층을 지나 주소가 돼요</h2>
 <p>앱이 <code>db.lab.test</code>의 IP를 알고 싶으면 먼저 <b>JVM 캐시</b>를 봐요. 없으면 <b>리졸버</b>(대신 물어 와 주는 DNS 서버)에게 묻고, 리졸버는 그 이름의 답을 직접 가진 <b>권한 서버</b>에게 물어 와요. 리졸버와 JVM은 받은 답을 한동안 기억해요.</p>
 <p>오른쪽은 백엔드 둘이에요. 이름이 가리키는 IP를 <b>A(.10)</b>에서 <b>B(.11)</b>로 바꾸는 게 이 글의 사건이에요. 관리형 DB의 장애 조치가 꼭 이 모양이에요. 이름은 그대로고, 가리키는 IP만 새 기계로 바뀌어요.</p>
@@ -291,14 +291,14 @@ db.lab.test.  3  IN  A  172.29.53.10</pre>
   <p class="readout" id="v7n"></p>
   <figcaption><span class="tag real">실측</span> 자바가 1ms 넘게 걸린 조회(×)와 찾은 때, 권한 서버가 받은 질문(마름모)은 런북 ⑥이에요. <span class="tag calc">계산</span> JVM 실패 캐시 줄은 조회 시각 + 10초, 리졸버 줄은 0초 + SOA TTL이에요. <span class="tag fig">그림</span> 찾은 뒤 리졸버가 쥔 시간은 재지 않아 비워 뒀어요.</figcaption>
 </figure>
-<p>SOA TTL 3600(기본)에서 <span class="mark">리졸버는 한 번도 권한 서버에 다시 묻지 않았어요.</span> 끝난 뒤 리졸버에 dig하자 SOA의 TTL이 <b>1755</b>였어요. 남은 시간이 29분이라는 뜻이에요. 권한 서버(CoreDNS)는 SOA를 저장된 그대로(TTL 3600) 실었고, 리졸버의 cache 플러그인은 MINIMUM 칸을 읽지 않고 SOA 줄의 TTL을 썼어요. 그 3600을 "없음"의 기본 상한 1800초에서 잘랐어요. 1800은 이 무대의 값이에요(쿠버네티스 기본 Corefile은 <code>cache 30</code>).</p>
+<p>SOA TTL 3600(기본)에서 <span class="mark">리졸버는 한 번도 권한 서버에 다시 묻지 않았어요.</span> 끝난 뒤 리졸버에 dig하자 SOA의 TTL이 <b>1755</b>였어요. 남은 시간이 29분이라는 뜻이에요. 권한 서버(CoreDNS)는 SOA를 저장된 그대로(TTL 3600) 실었고, 리졸버의 cache 플러그인은 MINIMUM 칸을 읽지 않고 SOA 줄의 TTL을 썼어요. 그 3600을 "없음"의 기본 상한 1800초에서 잘랐어요. 1800은 이 실험 환경의 값이에요(쿠버네티스 기본 Corefile은 <code>cache 30</code>).</p>
 <p>그 사이 JVM은 <b>11초마다</b>(실패 캐시 10초가 지난 다음 틱) 다시 물었고, 사이의 조회는 JVM 실패 캐시에서 0ms로 실패했어요. SOA TTL을 5로 낮추면 JVM 실패 캐시 10초가 남은 마지막 층이 돼요.</p>
 <p class="small muted">실무에서는 — 없는 이름은 <b>물어본 순간부터</b> 캐시돼요. 배포 스크립트 · 헬스 체크 · 사람이 dig로 "아직 없네" 한 것도 리졸버에 "없다"를 심어요. 이름은 먼저 만들고 그다음에 불러요. 만들기 전 확인은 권한 서버에 직접(<code>dig @권한서버</code>) 해요. 얼마 동안 안 보일지는 NXDOMAIN 응답의 SOA 줄 TTL이 알려 줘요. <a href="concept.md#4-없는-이름도-캐시된다">노트 4절</a> · <a href="runbook.md#-neg--없는-이름의-캐시">런북 ⑥</a></p>
 
 <!-- ═════════════ 8장 ═════════════ -->
 <h2 id="ndots" data-short="search · ndots"><span class="step">8장</span>ndots:5에서 한 번 조회하면, 질의는 몇 번 갈까요?</h2>
 <p>쿠버네티스 파드의 <code>/etc/resolv.conf</code>에는 두 줄이 더 있어요. <b>search</b>는 이름 뒤에 차례로 붙여 볼 꼬리 목록이에요. 그래서 같은 네임스페이스의 서비스를 <code>orders</code>처럼 짧게 불러요. <b>ndots</b>는 "이름에 점이 이 수보다 적으면 꼬리를 먼저 붙여 본다"예요. 쿠버네티스 예는 5예요.</p>
-<p>이 무대에서 같은 모양을 Docker 옵션으로 만들었어요. 꼬리는 <code>shop.svc.lab.test</code> · <code>svc.lab.test</code> · <code>lab.test</code>예요. <code>api.example.test</code>의 점은 2개예요.</p>
+<p>이 실험 환경에서 같은 모양을 Docker 옵션으로 만들었어요. 꼬리는 <code>shop.svc.lab.test</code> · <code>svc.lab.test</code> · <code>lab.test</code>예요. <code>api.example.test</code>의 점은 2개예요.</p>
 <h3><span class="step">질문</span></h3>
 <p><code>ndots:5</code>에서 자바가 <code>api.example.test</code>를 한 번 조회하면, 리졸버에 질의가 몇 번 갈까요?</p>
 <div class="choices" id="p8">
@@ -329,7 +329,7 @@ db.lab.test.  3  IN  A  172.29.53.10</pre>
   <figcaption><span class="tag real">실측</span> 리졸버가 받은 질의예요(런북 ⑦). 줄 하나가 이름 하나, 칸 하나가 질의 하나예요.</figcaption>
 </figure>
 <p>점이 2개라 5보다 적으니 꼬리 셋을 먼저 다 붙여 보고, 셋 다 NXDOMAIN이 난 뒤에야 원래 이름을 물었어요. 자바는 꼬리마다 A와 AAAA를 같이 물어서 <b>8번</b>, 그중 6번이 헛걸음이에요. <code>getent</code>(glibc로 조회하는 명령)는 이 컨테이너에 IPv6 주소가 없으면 AAAA를 묻지 않아 4번이었어요. 자바는 IPv4만 있는 이 컨테이너에서도 AAAA를 물었어요.</p>
-<p><span class="mark">끝에 점을 찍은 이름</span>(<code>api.example.test.</code>, FQDN)은 꼬리를 붙이지 않아 2번이었어요. 짧은 이름 <code>db</code>는 꼬리 덕분에 찾지만 앞 꼬리 둘이 헛걸음이에요. 이 무대의 헛걸음은 같은 기계 안이라 1ms 안쪽이었어요. 실제 클러스터에서는 질의마다 왕복이 붙고 DNS 서버의 부하가 몇 배가 돼요.</p>
+<p><span class="mark">끝에 점을 찍은 이름</span>(<code>api.example.test.</code>, FQDN)은 꼬리를 붙이지 않아 2번이었어요. 짧은 이름 <code>db</code>는 꼬리 덕분에 찾지만 앞 꼬리 둘이 헛걸음이에요. 이 실험 환경의 헛걸음은 같은 기계 안이라 1ms 안쪽이었어요. 실제 클러스터에서는 질의마다 왕복이 붙고 DNS 서버의 부하가 몇 배가 돼요.</p>
 <p class="small muted">실무에서는 — 줄이는 순서는 첫째, 파드 <code>dnsConfig.options</code>로 <code>ndots</code>를 낮춰요(쿠버네티스 문서의 예는 2). 둘째, 연결을 다시 써서 조회 자체를 줄여요. 셋째, 바깥 이름에 끝 점을 찍어요(TLS · <code>Host</code> 헤더를 서버 쪽이 어떻게 다루는지 확인한 뒤). <a href="concept.md#5-search와-ndots--한-번-물으면-몇-번-갈까">노트 5절</a> · <a href="runbook.md#-search--search와-ndots">런북 ⑦</a></p>
 
 <!-- ═════════════ 9장 ═════════════ -->
@@ -371,7 +371,7 @@ db.lab.test.  3  IN  A  172.29.53.10</pre>
   <li><b>리졸버는 바꾸기 전 레코드의 TTL만큼 옛 답을 들고 있어요.</b> 바꿀 레코드는 미리 TTL을 줄여 둬요.</li>
   <li><b>stale은 옛 주소를 주지만 조회마다 실패할 때까지 기다려요.</b></li>
   <li><b>연결은 이름을 몰라요.</b> IP로 연결을 찾는 JDK <code>HttpClient</code>는 따라왔고, DB 풀 흉내는 깨지거나 수명이 다 될 때까지 옛 서버에 남았어요.</li>
-  <li><b>없는 이름도 캐시돼요.</b> JVM 10초, 리졸버는 SOA로(이 무대는 1800초). 이름은 먼저 만들고 부르기 전에 확인은 권한 서버에.</li>
+  <li><b>없는 이름도 캐시돼요.</b> JVM 10초, 리졸버는 SOA로(이 실험 환경은 1800초). 이름은 먼저 만들고 부르기 전에 확인은 권한 서버에.</li>
   <li><b><code>ndots:5</code>면 바깥 이름 한 번 조회가 질의 8번이에요.</b> <code>/etc/hosts</code>는 DNS보다 먼저 이겨요.</li>
 </ul>
 <p>"DNS를 바꿨는데 아직 옛 곳"이면 바깥에서 안으로 층마다 하나씩 봐요.</p>
@@ -382,7 +382,7 @@ db.lab.test.  3  IN  A  172.29.53.10</pre>
   <li>JVM은 무엇을 쥐고 있나 — 시작 로그에 <code>Security.getProperty("networkaddress.cache.ttl")</code></li>
   <li>연결은 어디에 붙어 있나 — 서버 쪽 접속 목록 · <code>ss -tn</code>, 풀의 <code>maxLifetime</code></li>
 </ol>
-<p>손으로 해 볼 체크리스트는 <a href="concept.md#7-2-할-수-있다">노트 7-2</a>, 확인 순서의 이 무대 명령은 <a href="concept.md#7-1-dns를-바꿨는데-아직-옛-곳으로-간다--확인-순서">7-1</a>에 있어요.</p>
+<p>손으로 해 볼 체크리스트는 <a href="concept.md#7-2-할-수-있다">노트 7-2</a>, 확인 순서의 이 실험 환경 명령은 <a href="concept.md#7-1-dns를-바꿨는데-아직-옛-곳으로-간다--확인-순서">7-1</a>에 있어요.</p>
 <details><summary>실측 원본 표</summary>
   <div id="rawTables"></div>
 </details>
@@ -398,7 +398,7 @@ db.lab.test.  3  IN  A  172.29.53.10</pre>
 </details>
 <details><summary>실험 환경 · 출처</summary>
   <p id="envFull"></p>
-  <p>JVM 캐시 정책은 JDK 소스 <code>sun.net.InetAddressCachePolicy</code>, 음성 캐시 규칙은 RFC 2308, 1800초 상한은 CoreDNS cache 플러그인 문서와 소스가 근거예요 <span class="tag lit">문헌</span>. 링크는 <a href="concept.md#더-보기">노트 "더 보기"</a>와 본문에 있어요. 실험 무대는 <a href="lab/lab.sh">lab/lab.sh</a> · <a href="lab/Lookup.java">Lookup.java</a> · <a href="lab/HttpPool.java">HttpPool.java</a> · <a href="lab/DbPool.java">DbPool.java</a>예요.</p>
+  <p>JVM 캐시 정책은 JDK 소스 <code>sun.net.InetAddressCachePolicy</code>, 음성 캐시 규칙은 RFC 2308, 1800초 상한은 CoreDNS cache 플러그인 문서와 소스가 근거예요 <span class="tag lit">문헌</span>. 링크는 <a href="concept.md#더-보기">노트 "더 보기"</a>와 본문에 있어요. 실험 환경은 <a href="lab/lab.sh">lab/lab.sh</a> · <a href="lab/Lookup.java">Lookup.java</a> · <a href="lab/HttpPool.java">HttpPool.java</a> · <a href="lab/DbPool.java">DbPool.java</a>예요.</p>
 </details>
 <div class="links"><a class="chip" href="concept.md">노트 본문</a><a class="chip" href="runbook.md">런북 · 원본 출력</a><a class="chip" href="../resilience/visual.html">이전 — 외부 호출과 장애 전파</a><a class="chip" href="../latency/visual.html">다음 — 측정을 믿을 수 있나</a></div>
 
@@ -665,7 +665,7 @@ function ask(n, answer, html) {
 }
 const segView = (sel, fn) => { const s = Kit.seg(sel, { onChange: fn }); fn(s.value); return s; };
 
-/* ── 무대 · 기호 ── */
+/* ── 기본 그림 · 기호 ── */
 (function map() {
   const r = layers({
     app: { sub: 'JVM 캐시 · 30초', v: 'A' }, res: { sub: '캐시 · 레코드 TTL', v: 'A' }, auth: { sub: '영역 파일 · TTL 5', v: 'A' },

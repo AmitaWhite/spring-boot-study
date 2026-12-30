@@ -49,7 +49,7 @@
   <p class="small muted"><b>실무 노트</b>예요. API 오류 응답 형식을 정할 때, 잘못된 요청에 500이 나갈 때, advice를 PR로 올리거나 리뷰할 때 봐요. 먼저 읽으면 좋은 것: <a href="../spring-fundamentals/concept.md#5-요청-처리-흐름--dispatcherservlet">Spring 기초 5절 — 요청 처리 흐름</a> · <a href="../security-chain/visual.html">Security 필터 체인 visual</a></p>
 </header>
 
-<!-- 무대 -->
+<!-- 준비 -->
 <h2 id="stage" data-short="그림 읽기"><span class="step">먼저</span>요청이 지나는 길, 바퀴 둘</h2>
 <p>요청은 Tomcat → 필터 → 디스패처 서블릿 → 컨트롤러 순으로 들어가요(<a href="../basics/07-web.md#3-요청이-서블릿에-닿기까지">기초 07 3절</a>). 이 글의 그림은 모두 이 길 하나예요. <b>위 줄</b>이 원래 요청, <b>아래 줄</b>은 오류가 났을 때 Tomcat이 같은 요청을 <code>/error</code>로 한 번 더 보내는 바퀴예요. 이 두 번째 바퀴를 <b>오류 디스패치</b>라고 불러요.</p>
 <figure>
@@ -573,7 +573,7 @@ $('envNote').textContent = M.env;
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const logInto = (id, rows) => { $(id).innerHTML = rows.map(([k, t]) => `<li data-k="${k}">${esc(t)}</li>`).join(''); };
 
-/* ── 무대: 요청이 지나는 길 (viewBox 폭 320) ──
+/* ── 기본 그림: 요청이 지나는 길 (viewBox 폭 320) ──
    위 줄 = 요청, 가운데 = 리졸버 셋, 아래 줄 = 오류 디스패치(/error), 맨 아래 = 응답 */
 const VW = 320;
 const GEO = {
@@ -731,7 +731,7 @@ const draw = (el, o, upto = 5) => {
   $(el).innerHTML = stageSvg(S, { req: o.req, sub: o.sub, label: (o.req || '') + ' — 요청이 지나는 길' });
 };
 
-/* 무대 지도 */
+/* 기본 그림 지도 */
 (function map() {
   const S = { tom: 'map', f1: 'map', d1: 'map', c1: 'map', f2: 'map', d2: 'map', e2: 'map', pills: ['map', 'map', 'map'], lines: [], badges: [], band: null };
   let svg = stageSvg(S, { req: '요청', label: '요청이 지나는 길 지도. 위 줄 요청, 가운데 리졸버 셋, 아래 줄 /error, 맨 아래 응답' });
@@ -745,7 +745,7 @@ const draw = (el, o, upto = 5) => {
     ['er-pass', '', '요청이 지나간 자리'],
     ['er-bad', '×', '예외를 던진 곳'],
     ['er-cur', '', '예외를 받은 처리기 · 지금 자리'],
-    ['er-idle', '', '물었지만 모름 · 이 장의 주인공이 아님(옅음)'],
+    ['er-idle', '', '물었지만 모름 · 이 장에서 보지 않음(옅음)'],
     ['er-skip', '', '이번 요청은 거치지 않음(점선 · 빈 칸)'],
   ];
   let s = `<svg class="er-svg" viewBox="0 0 ${VW} ${rows.length * 26 + 52}" role="img" aria-label="그림 기호 설명">`;

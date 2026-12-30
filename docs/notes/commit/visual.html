@@ -22,7 +22,7 @@
   <p class="small muted" id="envNote"></p>
 </header>
 
-<h2 id="stage" data-short="무대"><span class="step">무대</span>커밋 한 번에 일어나는 일</h2>
+<h2 id="stage" data-short="준비"><span class="step">준비</span>커밋 한 번에 일어나는 일</h2>
 <p><code>INSERT</code>는 메모리의 페이지를 바꾸고 그 변경을 <b>로그</b>에 적어요. 데이터 자체는 나중에 천천히 디스크에 써요. 대신 <code>COMMIT</code>은 "끝났어요"라고 답하기 전에 로그가 디스크에 닿았는지 확인해요(<code>fsync</code>). 그래야 바로 뒤에 서버가 꺼져도 되살릴 수 있거든요.</p>
 <figure id="stageFig">
   <svg class="cm-svg" viewBox="0 0 360 130" role="img" aria-label="앱이 COMMIT을 보내면 MySQL이 redo 로그와 binlog를 디스크에 fsync한 뒤 OK를 돌려준다">
@@ -402,7 +402,7 @@ const hi = (a) => Math.max(...a);
 
 document.getElementById('envNote').textContent = M.env;
 
-/* 무대 */
+/* 기본 그림 */
 const commitMs = (mid(M.loop.v1) - mid(M.loop.v2)) / 999;
 const rttMs = (mid(M.loop.v2) - mid(M.loop.v4)) / 999;
 document.getElementById('commitOne').textContent = commitMs.toFixed(1) + 'ms';

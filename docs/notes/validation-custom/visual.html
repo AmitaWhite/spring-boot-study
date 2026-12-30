@@ -42,7 +42,7 @@
   <p class="small muted"><b>실무 노트</b>예요. 제약 어노테이션을 만들거나 리뷰할 때, "틀린 값이 그냥 들어와요" · "400이어야 하는데 500이에요"를 받았을 때 봐요. 부모는 <a href="../error-response/visual.html">예외가 HTTP 응답이 될 때 visual</a>이에요. 그 2 · 3장의 <code>@Valid</code> → advice → 400 길을 그대로 이어 써요.</p>
 </header>
 
-<!-- ═════════════ 무대 ═════════════ -->
+<!-- ═════════════ 준비 ═════════════ -->
 <h2 id="stage" data-short="그림 읽기"><span class="step">먼저</span>본문이 검문 칸을 지나는 길</h2>
 <p><b>제약</b>은 "이 값은 이래야 한다"는 규칙을 단 어노테이션이에요. <code>@NotBlank</code>도 제약이에요. 직접 만들 때는 둘을 써요. 어노테이션 <code>@Phone</code>과, 값을 실제로 보는 <b>검사기</b> <code>PhoneValidator</code>예요.</p>
 <pre>@Constraint(validatedBy =
@@ -388,7 +388,7 @@ $('envNote').textContent = M.env;
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const n건 = (n) => n + '건';
 
-/* ── 무대: 요청 본문 → 검문 띠(제약 칸) → 컨트롤러 | advice → 응답 (viewBox 폭 320) ── */
+/* ── 기본 그림: 요청 본문 → 검문 띠(제약 칸) → 컨트롤러 | advice → 응답 (viewBox 폭 320) ── */
 const VW = 320, H = 300;
 const Y = { req: 22, band: 66, gate: 92, row: 170, out: 220 };
 const T = (x, y, s, cls = '', a = '') => `<text x="${x}" y="${y}"${a ? ` text-anchor="${a}"` : ''}${cls ? ` class="${cls}"` : ''}>${s}</text>`;
@@ -460,7 +460,7 @@ const draw = (id, o) => { $(id).innerHTML = stage(o); };
 const DIRECT = { ctrl: 'idle', adv: 'idle', ctrlNote: 'HTTP 없이 잼', advNote: 'HTTP 없이 잼' };
 const direct = (o) => Object.assign({}, DIRECT, o);
 
-/* 무대 지도 */
+/* 기본 그림 지도 */
 draw('mapSvg', {
   req: '요청 — POST /join', body: '본문 {"phone": …}', reqSt: 'map',
   bandLabel: '@Valid — 검증기 (회색 띠)', count: '위반 n건',
@@ -478,7 +478,7 @@ draw('mapSvg', {
     ['vc-viol', '×', '위반 — 검증이 할 일을 함'],
     ['vc-boom', '×', '검증 자체가 예외로 터짐'],
     ['vc-skip', '', '안 봄 · 건너뜀 · 0건 (점선 빈 칸)'],
-    ['vc-idle', '', '이 장면의 주인공이 아님 (옅음)'],
+    ['vc-idle', '', '이 장면에서 보지 않음 (옅음)'],
     ['vc-cur', '', '응답을 정한 칸'],
   ];
   let s = `<svg class="vc-svg" viewBox="0 0 ${VW} ${rows.length * 26 + 30}" role="img" aria-label="그림 기호 설명">`;

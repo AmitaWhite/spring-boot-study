@@ -15,7 +15,7 @@
   .dt-svg .dt-qt { fill: var(--quiet-text); }
   .dt-svg .dt-halo { paint-order: stroke; stroke: var(--surface); stroke-width: 4px; stroke-linejoin: round; }
   .dt-svg .dt-floor { fill: var(--surface-2); stroke-width: 1.5; }
-  .dt-svg .dt-off { fill: none; stroke: var(--line); } /* 옅음 = 이 장의 주인공이 아닌 층 (SPEC 7-1) */
+  .dt-svg .dt-off { fill: none; stroke: var(--line); } /* 옅음 = 이 장에서 보지 않는 층 (SPEC 7-1) */
   .dt-svg .dt-pill { fill: var(--surface); stroke-width: 1.4; }
   .dt-svg .dt-arw { stroke-width: 1.8; fill: none; }
   .dt-svg .dt-axis { stroke: var(--line); stroke-width: 1.5; }
@@ -36,9 +36,9 @@
   <p class="small muted"><b>실무 노트</b>예요. 저장한 시각이 DB 콘솔에서 9시간 밀려 보이거나, "오늘 주문"이 오전에만 틀리거나, 시각을 다루는 코드를 리뷰할 때 봐요. JPA를 쓰면 4장도 봐요. 먼저 읽으면 좋은 것: <a href="../basics/05-database.md#8-1-jdbc--맨-아래-표준">기초 05 8-1절 — JDBC와 <code>?</code></a> · <a href="../mybatis/visual.html#bind">MyBatis visual 1장 — 드라이버는 값을 끼운 SQL 한 줄을 보내요</a></p>
 </header>
 
-<!-- 무대 -->
+<!-- 준비 -->
 <h2 id="stage" data-short="그림 읽기"><span class="step">먼저</span>그림 하나로 따라가요</h2>
-<p>이 글의 그림은 모두 같은 틀이에요. <b>위에서 아래로 네 층</b>이에요. 맨 위가 자바 값, 그 아래가 MySQL 드라이버(Connector/J), 그 아래가 MySQL 서버와 열, 맨 아래가 API 응답으로 나가는 JSON 글자예요. 장마다 그 장이 보는 층만 펼치고, 나머지는 <b>옅게</b> 접어 둬요(이 장의 주인공이 아닌 층). 층 오른쪽 위 알약은 그 층에서 본 결과예요. ✓는 맞음, ×는 틀림이고, "+9h"는 실제 순간보다 9시간 뒤라는 뜻이에요.</p>
+<p>이 글의 그림은 모두 같은 틀이에요. <b>위에서 아래로 네 층</b>이에요. 맨 위가 자바 값, 그 아래가 MySQL 드라이버(Connector/J), 그 아래가 MySQL 서버와 열, 맨 아래가 API 응답으로 나가는 JSON 글자예요. 장마다 그 장이 보는 층만 펼치고, 나머지는 <b>옅게</b> 접어 둬요(이 장에서 보지 않는 층). 층 오른쪽 위 알약은 그 층에서 본 결과예요. ✓는 맞음, ×는 틀림이고, "+9h"는 실제 순간보다 9시간 뒤라는 뜻이에요.</p>
 <p>낱말 둘만 먼저 정해요. <b>순간(instant)</b>은 타임라인 위의 한 점이라 어디서 보든 같아요. <b>벽시계 시각(local date-time)</b>은 "2026-12-24 10:00"처럼 벽시계가 보여 주는 글자인데, <b>어느 지역의 벽인지가 빠져 있어요</b>. 서울 오전 10시를 벽시계로 쓴 값 하나가 네 층을 지나는 모습을 넘겨 봐요.</p>
 <figure id="introFig">
   <div id="introSvg"></div>
@@ -548,7 +548,7 @@ const $ = (id) => document.getElementById(id);
 $('envNote').textContent = M.env;
 const num = (n) => Kit.num(n);
 
-/* ── 무대: 자바 값 ─ 드라이버 ─ MySQL ─ JSON 네 층 (viewBox 폭 320, 글자 12px 이상) ── */
+/* ── 기본 그림: 자바 값 ─ 드라이버 ─ MySQL ─ JSON 네 층 (viewBox 폭 320, 글자 12px 이상) ── */
 const VW = 320, X0 = 4, FW = 312, TX = 16, VX = 72;
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const T = (x, y, s, cls = '', a = '') => `<text x="${x}" y="${y}"${a ? ` text-anchor="${a}"` : ''}${cls ? ` class="${cls}"` : ''}>${esc(s)}</text>`;
@@ -574,7 +574,7 @@ function rowSvg(r, y) {
   if (r.svg) return r.svg(y);
   return T(r.x || TX, y + 13, r.t, r.c || 'dt-mono');
 }
-/* 층 하나. o.off 가 있으면 옅게 접은 층(이 장의 주인공이 아님 — SPEC 7-1 '옅음') */
+/* 층 하나. o.off 가 있으면 옅게 접은 층(이 장에서 보지 않음 — SPEC 7-1 '옅음') */
 function floor(y, kind, o) {
   const k = FLOOR[kind];
   if (!o || o.off !== undefined) {

@@ -652,7 +652,7 @@ function frameA(g, W, s, o = {}) {
 }
 function frameH(W, s, o) { return frameA(null, W, s, o); }
 
-// 재생 무대
+// 재생 화면
 class QStage extends Kit.Stage {
   init() { this.sim = new QSim(this.opts.params()); }
   step() { this.sim.step(); }

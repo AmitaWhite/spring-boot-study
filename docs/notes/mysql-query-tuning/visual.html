@@ -34,8 +34,8 @@
   <p class="small muted">측정 환경: MySQL 8.0.46 · 버퍼 풀 256MB · orders 50만 건 · 캐시가 데워진 상태. 시간은 머신마다 달라요. <b>건수와 계획의 모양</b>을 봐 주세요.</p>
 </header>
 
-<!-- ═════════════ 무대 ═════════════ -->
-<h2 id="stage" data-short="무대"><span class="step">무대</span>그림 읽는 법</h2>
+<!-- ═════════════ 준비 ═════════════ -->
+<h2 id="stage" data-short="준비"><span class="step">준비</span>그림 읽는 법</h2>
 <p>같은 50만 건 테이블인데, 어떤 쿼리는 <b>0.01초</b>, 어떤 쿼리는 <b>24초</b>가 걸려요. <span class="tag real">실측</span> 무엇이 다를까요? 그걸 보려면 MySQL이 데이터를 어떻게 들고 있는지부터 알아야 해요.</p>
 <p><b class="c2">테이블</b>은 행 전체가 PK(기본 키) 순서로 줄지어 놓인 것이에요. <b class="c1">인덱스</b>는 컬럼 하나의 값을 정렬해 둔 사본이에요. 값마다 그 행의 PK가 붙어 있어요. 책 뒤의 "찾아보기"와 비슷해요.</p>
 
@@ -635,7 +635,7 @@ const hopsFor = (lo, hi, n, k = 3) => { const h = []; for (let i = lo; i <= hi; 
 const IDX = '인덱스 (order_date 순)', TBL = '테이블 (PK 순, 행 전체)';
 const both = { tree: 0, top: {}, bot: {} };
 
-// ───────── 무대 ─────────
+// ───────── 기본 그림 ─────────
 let stageSp = null;
 const stageView = Kit.canvas('#cvStage', (g, W) => {
   const n = nCells(W), i = stageSp ? stageSp.i : 0, t = cellOf('2025-12-01', n);

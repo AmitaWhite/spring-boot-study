@@ -23,7 +23,7 @@
   .tl-card.hol { fill: none; stroke: var(--quiet); stroke-width: 1.5; stroke-dasharray: 4 3; }   /* 점선 빈 칸 = 빠진 자리 · 없음 (SPEC 7-1) */
   .tl-box { fill: var(--surface); stroke: var(--line); stroke-width: 1.5; }
   .tl-store { fill: var(--surface-2); }
-  .tl-cell { fill: var(--quiet); opacity: .45; }                       /* 옅음 = 이 장의 주인공이 아닌 다른 루트 */
+  .tl-cell { fill: var(--quiet); opacity: .45; }                       /* 옅음 = 이 장에서 보지 않는 다른 루트 */
   .tl-ln { fill: none; stroke-width: 2; }
   .tl-ln.ok { stroke: var(--ok); }
   .tl-ln.c1 { stroke: var(--c1); }
@@ -49,7 +49,7 @@
   <p class="small muted"><b>실무 노트</b>예요. 외부 API를 붙이는 첫 주, PR에 <code>trust-all</code>이 올라왔을 때, 인증서를 교체할 때 봐요. 부모는 <a href="../resilience/visual.html">외부 호출과 장애 전파 visual</a>(5절 연결은 비싸다)이에요. 먼저 보면 좋은 것: <a href="../basics/04-network.md#4-2-연결-맺기--3-way-handshake">기초 04 4-2 — 3-way handshake</a> · <a href="../basics/11-security.md#4-2-https가-지켜-주는-것--못-지켜-주는-것">기초 11 4-2 — HTTPS가 지켜 주는 것</a></p>
 </header>
 
-<!-- ═════════════ 무대 ═════════════ -->
+<!-- ═════════════ 준비 ═════════════ -->
 <h2 id="stage" data-short="그림 읽기"><span class="step">먼저</span>서버가 보낸 사슬, 클라이언트가 가진 루트</h2>
 <p><b>인증서</b>는 "이 공개 키의 주인은 <code>api.lab.test</code>예요"라는 문서에 발급자가 서명한 거예요. 발급자의 인증서는 또 그 위 발급자가 서명해요. 이렇게 이어진 것이 <b>인증서 사슬</b>이에요. 맨 아래가 서버 인증서(<b>리프</b>), 가운데가 <b>중간 CA</b>, 맨 위가 스스로 서명한 <b>루트 CA</b>예요.</p>
 <p>이 글의 그림은 모두 아래 한 장이에요. 위쪽 두 칸은 서버(nginx)가 보내는 것, 아래 회색 칸은 클라이언트(curl · openssl · 자바)가 원래 가진 <b>신뢰 저장소</b>예요. 클라이언트는 리프에서 시작해 위 칸의 발급자(<code>i:</code>)가 다음 칸의 주인(<code>s:</code>)과 같은지 이어 가고, 끝이 자기 저장소의 루트에 닿으면 믿어요. 장마다 칸 하나를 빼거나 바꿔요.</p>
@@ -626,7 +626,7 @@ function joint(yA, yB, st, note, markY) {
   if (note) s += T(CX + 6, mid + 4, esc(note), 'tl-m');
   return s;
 }
-/* 무대 — 보낸 사슬(리프 · 중간) → 저장소(루트) */
+/* 기본 그림 — 보낸 사슬(리프 · 중간) → 저장소(루트) */
 function chain(o) {
   let s = '', y = 0;
   if (o.who) { s += T(0, 14, esc(o.who), 'tl-b'); if (o.host) s += T(VW, 14, '→ ' + esc(o.host), 'tl-mono tl-m', 'end'); y = 24; }
@@ -689,7 +689,7 @@ function ask(n, answer, html) {
 }
 const segView = (sel, fn) => { const s = Kit.seg(sel, { onChange: fn }); fn(s.value); return s; };
 
-/* ── 무대 · 기호 ── */
+/* ── 기본 그림 · 기호 ── */
 draw('mapSvg', chain({ who: '클라이언트 (curl)', host: 'api.lab.test', leaf: { name: ['ok', 'SAN: api.lab.test'], date: ['ok', '12-27 ~ 01-26'] },
   store: { label: 'OS 신뢰 저장소 · 공인 113 + 실습 루트', n: 113, lab: true, have: true }, res: ['ok', '✓ 믿어요 — 요청을 보내요'] }), '서버가 보낸 리프와 중간, 클라이언트 신뢰 저장소의 루트를 잇는 사슬 그림 — 평소');
 (function key() {

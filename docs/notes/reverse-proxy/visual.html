@@ -34,7 +34,7 @@
   .rp-xm.sm { stroke-width: 1.8; }
   .rp-tl { fill: var(--surface-2); }
   .rp-track { stroke: var(--line); stroke-width: 1; }
-  .rp-ghost { opacity: .35; }                                       /* 옅음 = 하던 것만 · 주인공이 아닌 일 */
+  .rp-ghost { opacity: .35; }                                       /* 옅음 = 하던 것만 · 지금 보지 않는 일 */
   .rp-band { fill: var(--bad); opacity: .12; }                      /* 띠 = 그 구간에 바깥에서 벌어진 일 */
   .rp-skip { fill: none; stroke: var(--quiet); stroke-width: 1.5; stroke-dasharray: 3 2; }   /* 점선 빈 칸 = 건너뜀 */
   .rp-pick { fill: none; stroke: var(--text); stroke-width: 2; }
@@ -52,7 +52,7 @@
   <p class="small muted"><b>실무 노트</b>예요. 로그에 502 · 504 · 499가 찍혔을 때, <code>request.getRemoteAddr()</code>가 이상할 때, "주문이 두 번 들어갔어요"라는 말을 들었을 때 봐요. 부모는 <a href="../thread-model/visual.html">스레드 모델 visual</a>이에요. 먼저 보면 좋은 것: <a href="../basics/04-network.md#7-프록시--중간에-서는-서버">기초 04 7절 — 프록시</a> · <a href="../basics/04-network.md#8-타임아웃--언제까지-기다릴-건가">8절 — 타임아웃</a> · <a href="../basics/04-network.md#6-2-메서드와-멱등성">6-2절 — 멱등성</a></p>
 </header>
 
-<!-- ═════════════ 무대 ═════════════ -->
+<!-- ═════════════ 준비 ═════════════ -->
 <h2 id="stage" data-short="그림 읽기"><span class="step">먼저</span>손님 → 프록시 → 앱, 한 줄로 따라가요</h2>
 <p><b>리버스 프록시</b>는 손님(클라이언트) 대신 요청을 받아 뒤쪽 서버에 넘기고, 받은 응답을 손님에게 돌려주는 서버예요. 프록시 입장에서 요청을 넘길 뒤쪽 서버를 <b>upstream</b>이라고 불러요. 이 노트에서는 Spring 앱이에요.</p>
 <p>이 글의 그림은 모두 아래 한 줄이에요. 칸 사이에는 선이 두 줄 있어요. 위가 가는 요청, 아래가 돌아오는 응답이에요. 장마다 앱을 끄고 · 늦추고 · 중간에 끊고 · 헤더를 위조해 보내면서 이 줄의 어디가 끊기는지만 바꿔요.</p>
@@ -683,7 +683,7 @@ function ask(n, answer, html) {
 }
 const segView = (sel, fn) => { const s = Kit.seg(sel, { onChange: fn }); fn(s.value); return s; };
 
-/* ── 무대 · 기호 ── */
+/* ── 기본 그림 · 기호 ── */
 (function map() {
   const r = pipe({ csub: 'curl', psub: '1.31.10',
     a: { name: '앱 A', sub: 'Spring', req: 'ok', resp: 'ok' }, b: { name: '앱 B', sub: '두 번째', req: 'none' },

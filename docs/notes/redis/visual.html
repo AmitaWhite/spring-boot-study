@@ -34,7 +34,7 @@
   .rd-xm { fill: none; stroke: var(--bad); stroke-width: 2.5; stroke-linecap: round; }
   .rd-pipe { fill: var(--surface); stroke: var(--line); stroke-width: 1.5; }
   .rd-track { fill: var(--surface-2); }
-  .rd-ghost { opacity: .35; }                                       /* 옅음 = 이 장의 주인공이 아닌 일 */
+  .rd-ghost { opacity: .35; }                                       /* 옅음 = 이 장에서 보지 않는 일 */
   .rd-band { fill: var(--bad); opacity: .12; }                      /* 띠 = 그 구간에 바깥에서 벌어진 일 (네트워크 끊김) */
   .rd-vl { stroke: var(--muted); stroke-width: 1.2; stroke-dasharray: 3 3; }
 </style>
@@ -54,7 +54,7 @@
   <p class="small muted"><b>실무 노트</b>예요. Redis 지연 알람을 받았을 때, Spring Boot 기본값으로 Redis를 부를 때, Redis에 캐시가 아닌 것(세션 · 재고 · 중복 방지 키)을 넣을 때 봐요. 부모는 <a href="../cache/visual.html">캐시 visual</a>이에요. 먼저 보면 좋은 것: <a href="../cache/concept.md#11-redis-명령의-값--redis는-빠르다의-범위">캐시 노트 11절 — Redis 명령의 값</a> · <a href="../basics/13-scale.md#5-복제--같은-데이터를-여러-곳에">기초 13 5절 — 복제</a></p>
 </header>
 
-<!-- ═════════════ 무대 ═════════════ -->
+<!-- ═════════════ 준비 ═════════════ -->
 <h2 id="stage" data-short="그림 읽기"><span class="step">먼저</span>앱 → Redis 한 줄 → 레플리카 둘</h2>
 <p>Redis는 명령을 실행하는 스레드가 <b>하나</b>예요. 여러 앱 · 여러 연결에서 온 명령이 한 줄로 서고, 실행 칸에는 한 번에 하나만 들어가요. 메모리 해제처럼 뒤에서 돕는 스레드는 따로 있어요.</p>
 <p><b>레플리카</b>(replica)는 마스터(쓰기를 받는 Redis)의 쓰기를 받아 똑같이 따라 하는 Redis예요. 마스터는 쓰기를 실행하고 앱에 OK를 돌려준 <b>뒤에</b> 그 명령을 레플리카에게 흘려보내요. OK는 레플리카를 기다리지 않아요.</p>
@@ -586,7 +586,7 @@ function bars(y, rows, max) {
   return { s, h: rows.length * 24 };
 }
 
-/* 무대 한 장 */
+/* 기본 그림 한 장 */
 function stage(o) {
   let s = '', y = 0;
   const apps = o.apps || [];
@@ -637,7 +637,7 @@ function ask(n, answer, html) {
 }
 const segView = (sel, fn) => { const s = Kit.seg(sel, { onChange: fn }); fn(s.value); return s; };
 
-/* ── 무대 ── */
+/* ── 기본 그림 ── */
 (function map() {
   const r = stage({
     apps: [{ name: '앱 A', sub: '서버 1' }, { name: '앱 B', sub: '서버 2', pos: 1 }],

@@ -544,16 +544,18 @@ Handler_read_key	1
 Handler_read_next	0
 ```
 
-`FLUSH STATUS`는 `RELOAD`나 `FLUSH_STATUS` 권한이 있어야 한다. 없으면 `ERROR 1227`이 난다(검토 실측). 그때는 쿼리 앞뒤로 `SHOW SESSION STATUS LIKE 'Handler_read%'`를 읽어 뺀다.
+`FLUSH STATUS`는 `RELOAD`나 `FLUSH_STATUS` 권한이 있어야 한다. 없으면 `ERROR 1227`이 난다(별도 실측). 그때는 쿼리 앞뒤로 `SHOW SESSION STATUS LIKE 'Handler_read%'`를 읽어 뺀다.
 
 keyset 조건은 두 가지로 본다. **빠른지는** `EXPLAIN`의 `type`과 `Extra`로 본다. `range`이고 `Using filesort`가 없으면 커서 위치로 바로 간다. `ref`이고 `Extra`가 `Using where`면 앞에서부터 거른다. **맞는지는** 같은 자리의 `OFFSET` 결과와 순서까지 비교한다. 커서가 같은 초 묶음 중간에 걸린 자리(게시판 1의 `OFFSET 100000`)에서 본다. `created_at < ?`만 쓴 꼴은 `range`이면서 틀린다(④의 W).
 
 ## 단서 — 확인한 것과 추론
 
+"별도 실측"은 노트를 만들며 따로 잰 값이다. 이 레포의 시나리오 명령으로 다시 돌릴 수 있는 것은 아니다.
+
 | 문장                                                            | 근거                                                                                                                                                                   |
 | --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `OFFSET n`은 `n + size`행을 거친다                              | 확인: Handler 카운터(`key` + `next`/`prev`) · `EXPLAIN ANALYZE`의 `rows=n+20`                                                                                          |
-| 보조 인덱스에서 테이블로 가는 방문은 Handler 카운터에 안 잡힌다 | 확인: ②(2)는 테이블에 10만 번 갔는데 `key=1`. ICP가 걸러 낸 항목도 안 잡힌다(검토 실측: C 꼴 `SELECT *`는 `prev=19`, `SELECT id`는 `prev=21`)                          |
+| 보조 인덱스에서 테이블로 가는 방문은 Handler 카운터에 안 잡힌다 | 확인: ②(2)는 테이블에 10만 번 갔는데 `key=1`. ICP가 걸러 낸 항목도 안 잡힌다(별도 실측: C 꼴 `SELECT *`는 `prev=19`, `SELECT id`는 `prev=21`)                          |
 | 보조 인덱스 순서가 느린 것은 버릴 행의 테이블 방문 때문         | 확인에 가깝다: 지연 조인으로 방문만 없애자 4.4 ~ 6배 빨라졌다                                                                                                          |
 | PK 순서에서 지연 조인이 빨라진 것은 옮겨 적는 칸이 줄어서       | 확인: ③(3) SELECT 목록만 바꿔 쟀다. 칸 수에 따라 늘었다                                                                                                                |
 | 행 생성자 비교는 인덱스 범위로 쓰이지 않는다                    | 확인: 이 버전(8.0.46) · 이 인덱스에서 `ref` · `n + 20`. 앞 열을 넣은 꼴(D)도 같다. 트레이스의 범위가 `board_id = 1` 하나뿐인 것은 다시 확인했다. MySQL 8.0 문서와 같다 |
@@ -562,7 +564,7 @@ keyset 조건은 두 가지로 본다. **빠른지는** `EXPLAIN`의 `type`과 `
 | `Page`가 count를 건너뛰는 규칙                                  | 소스: Spring Data Commons 3.5.12 `PageableExecutionUtils` + general log                                                                                                |
 | `Slice`는 `size + 1`행을 읽는다                                 | 소스: Spring Data JPA 3.5.12 `JpaQueryExecution.SlicedExecution` + general log                                                                                         |
 | 웹 인자 해석기는 음수 page를 0, size를 최대 2000으로 바꾼다     | 소스: `PageableHandlerMethodArgumentResolverSupport` (재지 않았다)                                                                                                     |
-| 버퍼 풀이 작으면 지연 조인의 이득이 커진다                      | 검토 실측: 버퍼 풀 32MB 별도 서버. 이 레포 시나리오로는 재지 않았다                                                                                                    |
+| 버퍼 풀이 작으면 지연 조인의 이득이 커진다                      | 별도 실측: 버퍼 풀 32MB 별도 서버. 이 레포 시나리오로는 재지 않았다                                                                                                    |
 | 커서 시각의 밀리초 잘림 · NULL 정렬 키 · keyset + `IN`          | 별도 실측(따로 만든 테이블). 이 레포 시나리오로는 재지 않았다                                                                                                          |
 
 ## 정리

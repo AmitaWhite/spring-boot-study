@@ -51,7 +51,7 @@
   <p class="small muted"><b>기본 노트</b>예요. 데이터 정합성 줄기에서 <a href="../replication/visual.html">복제 지연</a> 다음이에요. 먼저 보면 좋은 것: <a href="../basics/13-scale.md#6-나누기--분할--파티셔닝--샤딩">기초 13 6절 — 나누기</a> · <a href="../paging/visual.html">페이징 visual</a> · <a href="../dual-write/visual.html">두 번 쓰기 visual</a></p>
 </header>
 
-<!-- ═════════════ 무대 ═════════════ -->
+<!-- ═════════════ 준비 ═════════════ -->
 <h2 id="stage" data-short="그림 읽기"><span class="step">먼저</span>앱 하나, 샤드 둘 — 최근 주문 20개</h2>
 <p><b>샤드</b>(shard)는 데이터를 나눠 담은 서버 하나예요. 주문 20만 행을 사용자 번호의 홀짝(<code>user_id % 2</code>)으로 MySQL 두 대에 나눴어요. 이 실험은 <b>앱이 샤드를 골라요</b>(앱 샤딩). 미들웨어를 써도 같은 일이 뒤에서 일어나요.</p>
 <p>이 글의 그림은 모두 아래 모양이에요. 위 상자가 앱, 아래 상자들이 샤드예요. 아래로 가는 파란 화살표가 쿼리, 위로 오는 초록 화살표가 돌려받은 행이에요. 장마다 샤드 안에 든 것과 화살표만 바꿔요.</p>
@@ -518,7 +518,7 @@ function vlink(x, y1, y2, dir, st, w = 2) {
   return '';
 }
 
-/* 무대 — 위 앱 상자 하나, 아래 샤드(노드) 상자 n개 */
+/* 기본 그림 — 위 앱 상자 하나, 아래 샤드(노드) 상자 n개 */
 function stage(o) {
   const nodes = o.nodes, n = nodes.length, gap = 10;
   const nw = (VW - gap * (n - 1)) / n;
@@ -557,7 +557,7 @@ function ask(n, answer, html) {
 }
 const segView = (sel, fn) => { const s = Kit.seg(sel, { onChange: fn }); fn(s.value); return s; };
 
-/* ── 무대 · 기호 ── */
+/* ── 기본 그림 · 기호 ── */
 function rowsGrid(total, ans, k) {
   return (x, y, w) => {
     const per = 10, dx = w / per, r = Math.min(5.5, dx / 2 - 1);
@@ -584,7 +584,7 @@ function rowsGrid(total, ans, k) {
 (function key() {
   const rows = [
     ['box', '상자 — 앱 · 샤드(MySQL 한 대, Redis 노드)', '위가 앱, 아래가 샤드'],
-    ['c1', '파란 공 — 행 · 키 하나', '이 장의 주인공'],
+    ['c1', '파란 공 — 행 · 키 하나', '이 장에서 보는 것'],
     ['quiet', '회색 공 — 답에 들지 않는 행', ''],
     ['ghost', '옅은 공 — 가져오지 않은 행 · 지난 것', ''],
     ['cell', '칸 — 파티션 · 슬롯', '행이 사는 자리'],

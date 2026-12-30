@@ -38,7 +38,7 @@
   <p class="small muted"><b>실무 노트</b>예요. 목록 · 게시판 · 검색 결과 API를 만들거나 리뷰할 때, "뒤 페이지가 느리다", "같은 글이 두 번 보인다"는 말을 들었을 때 봐요. 먼저 보면 좋은 것: <a href="../mysql-query-tuning/visual.html#stage">MySQL 쿼리 튜닝 visual — 그림 읽는 법</a>(인덱스 띠 · 테이블 띠 · 왕복) · <a href="../mysql-query-tuning/labs/02-innodb-index.md#2-커버링-인덱스--테이블에-안-간다">labs/02 2절 — 커버링 인덱스</a></p>
 </header>
 
-<!-- ═════════════ 무대 ═════════════ -->
+<!-- ═════════════ 준비 ═════════════ -->
 <h2 id="stage" data-short="그림 읽기"><span class="step">먼저</span>그림 하나로 따라가요</h2>
 <p><code>posts</code> 표 하나에 글이 100만 행 있어요. 게시판이 다섯 개인데, 게시판 1에만 60만 행이 있어요. 목록 쿼리는 이 꼴이에요.</p>
 <pre>SELECT * FROM posts WHERE board_id = 1
@@ -627,7 +627,7 @@ function overview(o, label) {
   return svg(ty + B.h, lines + A.s + lab + B.s, label);
 }
 
-// ───────── 무대 ─────────
+// ───────── 기본 그림 ─────────
 let stageSp = null;
 const drawStage = () => {
   const i = stageSp ? stageSp.i : 0;

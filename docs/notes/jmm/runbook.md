@@ -360,7 +360,7 @@ reader가 C1인 설정 하나(2회차, writer C2)와 C2인 설정 하나(2회차
 
 ## ④ 3절 — 확인 실험 (`ReaderLoadLoadFence` · `BothFences`)
 
-`ReaderLoadLoadFence`는 reader의 두 읽기 사이에 `VarHandle.loadLoadFence()`, `BothFences`는 거기에 writer의 두 쓰기 사이 `VarHandle.storeStoreFence()`까지 넣었다. `loadLoadFence`는 x86에서 기계어를 내지 않고 컴파일러만 묶는다(팀장 확인). `storeStoreFence`도 x86은 쓰기끼리 순서를 원래 지키므로, 컴파일러를 묶는 것이 주된 효과로 본다.
+`ReaderLoadLoadFence`는 reader의 두 읽기 사이에 `VarHandle.loadLoadFence()`, `BothFences`는 거기에 writer의 두 쓰기 사이 `VarHandle.storeStoreFence()`까지 넣었다. `loadLoadFence`는 x86에서 기계어를 내지 않고 컴파일러만 묶는다(노트를 만들며 따로 확인). `storeStoreFence`도 x86은 쓰기끼리 순서를 원래 지키므로, 컴파일러를 묶는 것이 주된 효과로 본다.
 
 ```bash
 ./gradlew -q jmmLab -Ptest='MessagePassing.(Reader|Both)' -Pargs='-v'

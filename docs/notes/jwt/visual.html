@@ -37,7 +37,7 @@
   <p class="small muted"><b>실무 노트</b>예요. JWT로 인증하는 API를 만들거나 리뷰할 때, "로그아웃했는데 왜 돼요?"라는 질문을 받았을 때 봐요. 부모는 <a href="../security-chain/visual.html">Security 필터 체인 visual</a>이에요. 먼저 보면 좋은 것: <a href="../security-chain/concept.md#3-401과-403--누구냐-들어가도-되냐">부모 3절 — 401과 403</a> · <a href="../security-chain/concept.md#4-3-csrf는-언제-필요한가">부모 4-3절 — CSRF는 언제 필요한가</a></p>
 </header>
 
-<!-- ═════════════ 무대 ═════════════ -->
+<!-- ═════════════ 준비 ═════════════ -->
 <h2 id="stage" data-short="그림 읽기"><span class="step">먼저</span>토큰 띠와 검문 줄로 따라가요</h2>
 <p><b>JWT</b>는 점(<code>.</code>) 둘로 나뉜 문자열 한 줄이에요. <b>헤더 · 페이로드 · 서명</b> 세 조각이고, 페이로드에는 "이 토큰이 주장하는 것"(<b>클레임</b>)이 들어 있어요. 누구인지(<code>sub</code>), 권한(<code>role</code>), 만료 시각(<code>exp</code>), 토큰 번호(<code>jti</code>) 같은 것이요.</p>
 <p>서버는 요청마다 이 한 줄을 받아 <b>검문</b>을 차례로 해요. 서명이 맞나, 시각이 맞나, 막을 목록에 있나, 권한이 되나. 이 글의 그림은 모두 위쪽 <b>토큰 띠</b>와 아래쪽 <b>검문 줄</b>이에요. 장마다 토큰이나 설정만 바꿔요.</p>

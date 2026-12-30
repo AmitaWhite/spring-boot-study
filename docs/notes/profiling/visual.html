@@ -23,7 +23,7 @@
   <p class="small muted" id="envNote"></p>
 </header>
 
-<h2 id="stage" data-short="무대"><span class="step">무대</span>걸린 시간과 쓴 CPU 시간</h2>
+<h2 id="stage" data-short="준비"><span class="step">준비</span>걸린 시간과 쓴 CPU 시간</h2>
 <p>같은 7초라도 속은 달라요. 하나는 7초 내내 계산하고, 하나는 잠깐 계산하고 오래 기다리기를 반복해요. 벽시계로 잰 시간은 같은데 <b>CPU가 실제로 일한 시간</b>이 달라요.</p>
 <figure>
   <svg class="pf-svg" viewBox="0 0 360 112" role="img" aria-label="정규식 배치는 띠가 CPU로 꽉 차 있고, N+1 배치는 짧은 일과 긴 기다림이 번갈아 나온다">
@@ -224,7 +224,7 @@ const $ = (id) => document.getElementById(id);
 
 $('envNote').textContent = M.env;
 
-/* 무대 — 기다리는 배치의 띠: 일 1 : 기다림 7 */
+/* 기본 그림 — 기다리는 배치의 띠: 일 1 : 기다림 7 */
 (function stripe() {
   const g = $('waitStripe');
   const ns = 'http://www.w3.org/2000/svg';

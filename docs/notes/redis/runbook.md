@@ -379,7 +379,7 @@ master    connected_slaves:2
 | `connect-timeout` 기본 10초 | **소스.** Boot `LettuceConnectionConfiguration`(194행 근처): `getConnectTimeout()`이 있을 때만 소켓 옵션에 넣는다. 없으면 Lettuce `SocketOptions.DEFAULT_CONNECT_TIMEOUT = 10`(36행). 재지 않았다 |
 | 클러스터 토폴로지 자동 갱신 기본 꺼짐 | **소스.** Lettuce `ClusterTopologyRefreshOptions.DEFAULT_PERIODIC_REFRESH_ENABLED = false`(53행) · 적응형 트리거 기본 빈 집합(40행). Boot `RedisProperties.Lettuce.Cluster.Refresh.adaptive` 기본 `false`(534행). 재지 않았다 |
 | 풀을 켜도 일반 명령은 공유 커넥션 | **소스 설명.** `LettuceConnectionFactory` 클래스 설명: `shareNativeConnection`이 `true`면 일반 명령은 공유 커넥션, 블로킹 · 트랜잭션 명령만 provider(풀)에서 고른다. 재지 않았다 |
-| `lazyfree-lazy-expire` · `lazyfree-lazy-eviction` 기본 `no`, `client-output-buffer-limit normal 0 0 0` | 팀장이 `redis:7-alpine`에서 `CONFIG GET`으로 확인 |
+| `lazyfree-lazy-expire` · `lazyfree-lazy-eviction` 기본 `no`, `client-output-buffer-limit normal 0 0 0` | `redis:7-alpine`에서 `CONFIG GET`으로 확인 |
 | `SCAN`의 중복 · `MATCH`의 빈 응답 · `Cursor` 닫기 | **문서**(Redis 문서 SCAN, Spring Data Redis `Cursor`). 재지 않았다 |
 | `--memkeys` · `-i` | `redis-cli --help` 출력(`-i`가 `--bigkeys` · `--memkeys`에서는 100번마다 쉰다). 재지 않았다 |
 | 영속화 끈 마스터의 자동 재시작은 Sentinel이 있어도 위험 | **문서**(Replication, "Safety of replication when master has persistence turned off") |

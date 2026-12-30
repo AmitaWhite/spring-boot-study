@@ -837,7 +837,7 @@ Accept: */*
 | 느린 GET은 서버마다 다시 간다                                | 실측(④ `/slow2/` 4.01초 504, 두 서버 모두 처리 · `/slow2-t1/` 2.01초, 한 서버). `proxy_next_upstream_tries` 기본 0(제한 없음)은 문서 |
 | upstream 이름은 시작 때 한 번 푼다 · `no live upstreams`     | [upstream 문서](https://nginx.org/en/docs/http/ngx_http_upstream_module.html#resolve)의 `resolve`(1.27.3부터 무료 버전). `no live upstreams` 구절은 이 실험에서 보지 못했다 — 문서 · 경험 문장, 재지 않았다 |
 | upstream `keepalive_timeout` 기본 60초 · keepalive 경합      | upstream 문서. 경합은 재지 않았다. Tomcat 쪽 keep-alive 기본값은 설정 메타데이터에 비어 있어 확인하지 못했다 |
-| 전략을 적지 않아도 쿠버네티스에서는 native                   | 실측(③ 끝 두 묶음). 팀장이 Spring Boot 3.5.15 소스로 확인: `CloudPlatform.isUsingForwardHeaders()`는 `NONE`만 false, 전략이 없으면 감지된 플랫폼을 따른다(`TomcatWebServerFactoryCustomizer`). 쿠버네티스 감지는 `KUBERNETES_SERVICE_HOST` · `KUBERNETES_SERVICE_PORT` |
+| 전략을 적지 않아도 쿠버네티스에서는 native                   | 실측(③ 끝 두 묶음). Spring Boot 3.5.15 소스로 확인: `CloudPlatform.isUsingForwardHeaders()`는 `NONE`만 false, 전략이 없으면 감지된 플랫폼을 따른다(`TomcatWebServerFactoryCustomizer`). 쿠버네티스 감지는 `KUBERNETES_SERVICE_HOST` · `KUBERNETES_SERVICE_PORT` |
 | `Host` 위조는 `$host`로도 막히지 않는다                      | 실측(③ 각 전략 끝 줄). `server_name` · `default_server`로 막는 것은 재지 않았다 |
 | `nginx:alpine`의 멈춤 신호는 `SIGQUIT`                        | 실측(⑦ (2) `docker inspect`). 5초 요청 200, 15초 요청은 10초 대기 뒤 강제 종료로 `Empty reply` |
 | Spring `1MB` = 1,048,576바이트                               | 실측(⑥ `DataSize`, 앱 직접 1,048,577B 파일 413) |
