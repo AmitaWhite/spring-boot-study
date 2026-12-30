@@ -202,7 +202,7 @@ nginx를 새로 띄운 뒤 처음 돌린 출력이다. nginx를 끄지 않고 �
   nginx 가 B 를 다시 쓰기까지 11초 기다린다(fail_timeout 10s)
 ```
 
-1. **둘 다 5다. 어느 서버의 답도 맞지 않다.** 진짜 답 10은 어디에도 없다. nginx는 기본으로 번갈아 보낸다(가중치 라운드로빈, [upstream 문서](https://nginx.org/en/docs/http/ngx_http_upstream_module.html)). 세션이 다른 서버에서 안 보이는 것([07 6절](07-web.md#6-서버가-두-대면-세션은))과 같은 일이다.
+1. **둘 다 5다. 어느 서버의 답도 맞지 않다.** 맞는 답 10은 어디에도 없다. nginx는 기본으로 번갈아 보낸다(가중치 라운드로빈, [upstream 문서](https://nginx.org/en/docs/http/ngx_http_upstream_module.html)). 세션이 다른 서버에서 안 보이는 것([07 6절](07-web.md#6-서버가-두-대면-세션은))과 같은 일이다.
 2. **0개다.** nginx는 B에 연결하려다 거절당하면 그 요청을 **다음 서버(A)로 다시 보낸다**. 기본값 `proxy_next_upstream error timeout`의 `error`(연결 · 요청 넘기기 · 응답 헤더 읽기 중 오류) 때문이다([proxy 문서](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_next_upstream)). 실패가 1번(`max_fails=1`) 나면 그 서버를 10초(`fail_timeout=10s`) 쓰지 않아서, 첫 요청만 B에 들렀다 A로 갔다(2 ~ 10ms, nginx 로그에 `connect() failed (111: Connection refused)` 한 줄).
 3. **0이다.** 메모리의 값은 프로세스와 함께 사라진다. 배포 · 재시작 때마다 0이다.
 
@@ -462,7 +462,7 @@ id	item
 
 첫 줄은 `DROP` 직후의 레플리카다. `DROP`도 binlog의 한 줄이라 바로 따라 했다(열 대여도 열 대 모두). 둘째 묶음이 되살린 뒤 원본, 셋째가 레플리카다. 되살리기 명령은 아무것도 찍지 않고, `id item` 줄은 mysql이 찍는 열 이름 줄이다.
 
-1. **생긴다.** 되살리기도 원본의 쓰기라 binlog를 타고 갔다. `--set-gtid-purged=OFF`로 떴기 때문이다. GTID(트랜잭션 번호)를 켠 서버에서 기본값(`AUTO`)으로 뜨면 덤프에 GTID 줄(`SET @@GLOBAL.GTID_PURGED`)과 `SET @@SESSION.SQL_LOG_BIN= 0`(binlog에 안 적기)이 들어간다([mysqldump 문서](https://dev.mysql.com/doc/refman/8.0/en/mysqldump.html)). 같은 원본에 부으면 GTID 줄에서 `ERROR 3546`으로 멈추고, 그 줄만 지우고 부으면 원본에만 되살아나 레플리카는 1146 그대로다(따로 돌려 확인). **조용히 갈라진다.**
+1. **생긴다.** 되살리기도 원본의 쓰기라 binlog를 타고 갔다. `--set-gtid-purged=OFF`로 떴기 때문이다. GTID(트랜잭션 번호)를 켠 서버에서 기본값(`AUTO`)으로 뜨면 덤프에 GTID 줄(`SET @@GLOBAL.GTID_PURGED`)과 `SET @@SESSION.SQL_LOG_BIN= 0`(binlog에 안 적기)이 들어간다([mysqldump 문서](https://dev.mysql.com/doc/refman/8.0/en/mysqldump.html)). 같은 원본에 부으면 GTID 줄에서 `ERROR 3546`으로 멈추고, 그 줄만 지우고 부으면 원본에만 되살아나 레플리카는 1146 그대로다(따로 돌려 확인). **에러 없이 갈라진다.**
 2. **세 줄이다. 주문 4는 없다.** 백업은 **그 시점의 사본**이다.
 
 | 무엇 | 지켜 주는 것 | 못 지키는 것 |

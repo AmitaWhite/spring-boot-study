@@ -4,7 +4,7 @@
 
 | 파일                            | 하는 일                                                                                                                                          |
 | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `Timed`                         | 이 노트의 주인공. `@Retention(RUNTIME)` · `@Target({METHOD, TYPE})`, 요소 `value` 하나                                                           |
+| `Timed`                         | 이 노트의 중심. `@Retention(RUNTIME)` · `@Target({METHOD, TYPE})`, 요소 `value` 하나                                                             |
 | `TimedNoRet`                    | `@Retention`만 뺀 `@Timed`(4절)                                                                                                                  |
 | `TimedOrder` · `TimedOrderNoAlias` | `@Timed`를 메타로 단 합성 어노테이션. 뒤의 것은 `@AliasFor`만 없다(6절)                                                                      |
 | `Tagged` · `TaggedPlain`        | 클래스에 붙이는 꼬리표. `@Inherited`가 있고 없고만 다르다(9절 표)                                                                                |

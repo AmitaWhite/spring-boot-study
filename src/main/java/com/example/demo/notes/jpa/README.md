@@ -112,7 +112,7 @@ docker compose down -v
 
 - 시간(ms)은 참고용이다. H2 는 같은 JVM 안이라 SQL 한 번이 매우 싸서 N+1 의 차이가 작게 보인다.
   MySQL(Docker)은 SQL 마다 왕복이 붙어 차이가 커진다. 비교는 SQL 수 · 읽은 행 수를 먼저 본다.
-- `nplus1`의 ② 는 진짜 `@ManyToOne(fetch = EAGER)` 엔티티가 아니라 fetch profile 로 연관을 세션 단위로
+- `nplus1`의 ② 는 실제 `@ManyToOne(fetch = EAGER)` 엔티티가 아니라 fetch profile 로 연관을 세션 단위로
   EAGER(따로 SELECT)로 바꾼 것이다. SQL 수는 EAGER 와 같지만, 시간에는 프로필용 로더를 만드는 비용이
   붙어 ① 보다 느리게 나올 수 있다.
 - 배치 페치(`⑤`)는 `hibernate.default_batch_fetch_size` 대신 `Session#setFetchBatchSize(100)`로 세션

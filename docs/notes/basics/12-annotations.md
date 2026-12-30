@@ -31,7 +31,7 @@
 
 컴파일이 되는지 묻는 실험(1 · 2 · 4 · 6절)은 `javac`를 코드 안에서 불러(`javax.tools.JavaCompiler`) 결과만 찍는다. [08장 3절 체크 예외와 언체크 예외](08-exceptions.md#3-체크-예외와-언체크-예외--컴파일러가-강제하느냐)와 같은 방식이다. 조각마다 따로 컴파일하고, 출력의 "n번 줄"은 그 조각의 첫 줄을 1번으로 센 번호다. 노트의 조각에 `// n번 줄`을 달아 두었다. 조각을 옮긴 코드 블록 첫 줄의 파일 주석(`// AnnotationDemo.java · …`)은 조각에 들어 있지 않으니 줄 번호에 세지 않는다.
 
-> 측정: MacBook Pro 2018 · macOS 15 · JDK 21(21.0.10, Amazon Corretto) · Spring Boot 3.5.15. 2026-12-25. 절마다 세 번 돌렸고 세 번 출력이 같았다. 이 레포의 Gradle은 JDK 17로 떠도 컴파일 · 실행은 toolchain의 JDK 21로 한다. 첫 실행에는 컴파일 안내(`Note: …`)가 먼저 찍힐 수 있다(javac가 `@Deprecated`를 읽은 흔적이다. [3-3 셋을 누가 쓰나](#3-3-셋을-누가-쓰나)에서 다시 본다). `javap`도 JDK 21 것이다. 초안을 검토자 셋(초보 독자, 사실 · 실험, 실무)이 읽고 지적한 것을 반영했다.
+> 측정: MacBook Pro 2018 · macOS 15 · JDK 21(21.0.10, Amazon Corretto) · Spring Boot 3.5.15. 2026-12-25. 절마다 세 번 돌렸고 세 번 출력이 같았다. 이 레포의 Gradle은 JDK 17로 떠도 컴파일 · 실행은 toolchain의 JDK 21로 한다. 첫 실행에는 컴파일 안내(`Note: …`)가 먼저 찍힐 수 있다(javac가 `@Deprecated`를 읽은 흔적이다. [3-3 셋을 누가 쓰나](#3-3-셋을-누가-쓰나)에서 다시 본다). `javap`도 JDK 21 것이다.
 
 ---
 
@@ -141,7 +141,7 @@ class P {
       2번 줄: method does not override or implement a method from a supertype
 ```
 
-`@Override`를 빼면 조용히 컴파일되고 아무도 안 부르는 `tostring()`이 하나 늘 뿐이다. 메모 한 줄이 오타를 컴파일 에러로 바꿨다. 여러 메서드에 반복되는 일(트랜잭션 · 로그 · 검증)을 본문 밖의 짧은 선언으로 빼는 것이 어노테이션의 쓸모다.
+`@Override`를 빼면 에러 없이 컴파일되고 아무도 안 부르는 `tostring()`이 하나 늘 뿐이다. 메모 한 줄이 오타를 컴파일 에러로 바꿨다. 여러 메서드에 반복되는 일(트랜잭션 · 로그 · 검증)을 본문 밖의 짧은 선언으로 빼는 것이 어노테이션의 쓸모다.
 
 ### 1-3. "어노테이션이 먹었다"고 말할 수 있을 때
 
@@ -443,7 +443,7 @@ static class Shop {}
 </details>
 
 - **실행 중에 보이는 것은 `RUNTIME` 하나뿐이다.** `CLASS`도 `null`이다.
-- **`@Retention`을 안 쓰면 `CLASS`다**([JLS 9.6.4.2](https://docs.oracle.com/javase/specs/jls/se21/html/jls-9.html#jls-9.6.4.2)). 그래서 `NoRetention`도 `null`이다. 직접 만든 어노테이션을 리플렉션으로 읽는데 `null`이 나오면 **가장 먼저 볼 곳**이 여기다. 컴파일 에러도 경고도 없이 조용히 `null`이 나온다.
+- **`@Retention`을 안 쓰면 `CLASS`다**([JLS 9.6.4.2](https://docs.oracle.com/javase/specs/jls/se21/html/jls-9.html#jls-9.6.4.2)). 그래서 `NoRetention`도 `null`이다. 직접 만든 어노테이션을 리플렉션으로 읽는데 `null`이 나오면 **가장 먼저 볼 곳**이 여기다. 컴파일 에러도 경고도 없이 `null`이 나온다.
 
 **직접 해 보기** — 1-1의 `@Audit`을 고쳐 본다. `AnnotationDemo.java`에서 `@interface Audit`을 찾으면 바로 위에 `@Retention(RUNTIME)` 줄이 있다.
 
@@ -609,7 +609,7 @@ class O {
 
 </details>
 
-- **M은 클래스(5번 줄)와 필드(7번 줄)가 컴파일 에러다.** 메서드(8번 줄)는 된다. `@Target`은 컴파일러가 읽으니 실행하기도 전에 막힌다. 조용히 `null`이 되는 3절보다 알아채기 쉽다.
+- **M은 클래스(5번 줄)와 필드(7번 줄)가 컴파일 에러다.** 메서드(8번 줄)는 된다. `@Target`은 컴파일러가 읽으니 실행하기도 전에 막힌다. 에러 없이 `null`이 되는 3절보다 알아채기 쉽다.
 - **N · Q는 된다.** `@Target`을 안 쓰면 클래스 · 필드 · 생성자 · 매개변수 · 메서드 · 지역 변수 · 타입 매개변수처럼 무언가를 **선언하는** 자리에는 다 붙는다.
 - **O는 안 된다.** `List<@Any String>`의 `String`은 **타입을 쓰는** 자리(type context)다. `@Target`을 안 쓰면 선언 자리에는 다 붙고 타입 자리에는 하나도 안 붙는다([JLS 9.6.4.1](https://docs.oracle.com/javase/specs/jls/se21/html/jls-9.html#jls-9.6.4.1)).
 - **Q는 JDK 버전에 따라 다르다.** 같은 Q를 JDK 17의 javac로 컴파일하면 O와 같은 `not applicable in this type context`로 막힌다. JDK 21은 명세대로 받아 준다(JDK 21 이전 javac의 버그였다: [JDK 21 릴리스 노트 JDK-8303784](https://www.oracle.com/java/technologies/javase/21-relnote-issues.html#JDK-8303784)). 이 레포는 toolchain 21로 컴파일하므로 위 출력이 나온다.
@@ -939,7 +939,7 @@ static class Job {
 - ㄴ. 필드 앞에 붙여도 실제로는 타입에 붙는다. `field.getAnnotation`은 `null`이고 `field.getAnnotatedType()`에서 읽힌다([JLS 9.7.4](https://docs.oracle.com/javase/specs/jls/se21/html/jls-9.html#jls-9.7.4)).
 - ㄷ. 컨테이너의 `@Target`은 원래 것의 자리 안쪽으로, `@Retention`은 같거나 길게. 어기면 컴파일 에러다([JLS 9.6.3](https://docs.oracle.com/javase/specs/jls/se21/html/jls-9.html#jls-9.6.3)). 가장 쉬운 건 원래 것과 똑같이 쓰기다.
 - ㄹ. 실행 중 클래스패스에 그 어노테이션 클래스가 없으면 오류 없이 빠진다(검토 중 따로 확인했다. [JDK 21 `AnnotationParser`](https://github.com/openjdk/jdk/blob/jdk-21-ga/src/java.base/share/classes/sun/reflect/annotation/AnnotationParser.java#L242)).
-- ㅁ. Spring에서 내 어노테이션이 안 먹을 때(AOP와 보존 정책)와 Spring의 메타 어노테이션 합성(`@AliasFor`)은 실무 노트 [내 어노테이션이 안 먹을 때](../annotation-aop/concept.md)의 4절(`@Retention`을 깜빡하면) · 6절(합성 어노테이션)에 있다. 직접 만든 검증 제약(`@Constraint`)이 조용히 빠지는 곳은 [검증 규칙을 직접 만들 때](../validation-custom/concept.md)에 있다. Lombok이 남기는 것(`@EqualsAndHashCode`는 `SOURCE`라 사라지고 생성된 메서드와 `CLASS`인 `@lombok.Generated`만 남는다)은 실무 노트 [같은 객체란 2-1 `.class`에는 무엇이 남나](../same-object/concept.md#2-1-class에는-무엇이-남나)에 있다.
+- ㅁ. Spring에서 내 어노테이션이 안 먹을 때(AOP와 보존 정책)와 Spring의 메타 어노테이션 합성(`@AliasFor`)은 실무 노트 [내 어노테이션이 안 먹을 때](../annotation-aop/concept.md)의 4절(`@Retention`을 깜빡하면) · 6절(합성 어노테이션)에 있다. 직접 만든 검증 제약(`@Constraint`)이 경고 없이 빠지는 곳은 [검증 규칙을 직접 만들 때](../validation-custom/concept.md)에 있다. Lombok이 남기는 것(`@EqualsAndHashCode`는 `SOURCE`라 사라지고 생성된 메서드와 `CLASS`인 `@lombok.Generated`만 남는다)은 실무 노트 [같은 객체란 2-1 `.class`에는 무엇이 남나](../same-object/concept.md#2-1-class에는-무엇이-남나)에 있다.
 
 다음: [Spring 기초](../spring-fundamentals/concept.md)의 3절(⑧ 프록시)과 6절(어노테이션 지도)을 이 장의 5절(동적 프록시) · 6절(물려받기와 반복)을 옆에 두고 다시 읽는다. "`@Service`가 곧 `@Component`"가 자바가 아니라 Spring의 규칙이라는 것이 보인다. 기초의 다음 장은 [13. 서버가 한 대가 아닐 때](13-scale.md)이다.
 

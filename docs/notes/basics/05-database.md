@@ -397,7 +397,7 @@ mysql-connector-j                 JDBC 드라이버 — DB마다 다른 통신 �
 MySQL 서버
 ```
 
-위 그림의 `OrderRepository`는 서문의 `repository.save(order)`를 층별로 펼쳐 보인 설명용 이름이다. 8-1 ~ 8-3의 코드는 예제를 트랜잭션 노트의 **재고**로 바꾼다. 8-2의 함정이 그 노트의 재고 실험으로 바로 이어지기 때문이다. 재고 표는 한 행에 `id`와 남은 수량 `quantity`가 있고, 그 실험은 재고 100개에서 시작한다. 레포의 실제 표 이름은 `tx_stock`(엔티티 `Stock`)인데 여기서는 줄여 `stock`이라 쓴다.
+위 그림의 `OrderRepository`는 서문의 `repository.save(order)`를 층별로 펼쳐 보인 설명용 이름이다. 8-1 ~ 8-3의 코드는 예제를 트랜잭션 노트의 **재고**로 바꾼다. 8-2의 문제가 그 노트의 재고 실험으로 바로 이어지기 때문이다. 재고 표는 한 행에 `id`와 남은 수량 `quantity`가 있고, 그 실험은 재고 100개에서 시작한다. 레포의 실제 표 이름은 `tx_stock`(엔티티 `Stock`)인데 여기서는 줄여 `stock`이라 쓴다.
 
 ### 8-1. JDBC — 맨 아래 표준
 
@@ -417,7 +417,7 @@ try (Connection con = dataSource.getConnection();
 
 ### 8-2. JPA · Hibernate — 객체로 다루기
 
-JPA는 테이블 행을 자바 객체(**엔티티**)로 다루게 해 준다. 알아 둘 핵심 두 가지:
+JPA는 테이블 행을 자바 객체(**엔티티**)로 다루게 해 준다. 알아 둘 것 두 가지:
 
 **영속성 컨텍스트(1차 캐시)** — 트랜잭션 동안 읽은 엔티티를 기억해 둔다. 같은 id를 다시 찾으면 DB에 안 가고 기억한 객체를 준다([Jakarta Persistence 3.1 명세 3.1절](https://jakarta.ee/specifications/persistence/3.1/jakarta-persistence-spec-3.1#a1062)).
 
@@ -432,7 +432,7 @@ public void sell(long id) {
 }   // ← 메서드가 끝나 커밋할 때: UPDATE stock SET quantity = ? WHERE id = ?
 ```
 
-편하지만 함정이 있다. 이 코드는 "읽고 → 자바에서 빼고 → 나중에 쓰기"라서 [03. JVM](03-jvm.md)의 `count++`와 같은 구조다. 두 요청이 동시에 오면 하나가 사라진다(갱신 분실). 트랜잭션 노트의 재고 실험이 정확히 이 코드로 100건 중 87건을 잃어버린다.
+편하지만 주의할 점이 있다. 이 코드는 "읽고 → 자바에서 빼고 → 나중에 쓰기"라서 [03. JVM](03-jvm.md)의 `count++`와 같은 구조다. 두 요청이 동시에 오면 하나가 사라진다(갱신 분실). 트랜잭션 노트의 재고 실험이 이 코드로 100건 중 87건을 잃어버린다.
 
 ### 8-3. Spring Data JPA
 
