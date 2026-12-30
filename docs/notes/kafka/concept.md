@@ -1,6 +1,6 @@
 # Kafka — 메시지가 사라지거나 두 번 올 때 — acks · 오프셋 커밋 · 오류 처리기 · 키와 순서 · 랙
 
-> **실무 노트** — 부모는 [두 번 쓰기와 중복](../dual-write/concept.md)이다. 그 노트 [8-1절](../dual-write/concept.md#8-1-kafka)이 남긴 빈칸을 진짜 브로커 셋에 대고 잰다. `KafkaTemplate` · `@KafkaListener`를 처음 쓸 때, 메시지가 빠지거나 두 번 처리됐을 때 본다.
+> **실무 노트** — 부모는 [두 번 쓰기와 중복](../dual-write/concept.md)이다. 그 노트 [8-1절](../dual-write/concept.md#8-1-kafka)이 남긴 빈칸을 실제 브로커 셋에 대고 잰다. `KafkaTemplate` · `@KafkaListener`를 처음 쓸 때, 메시지가 빠지거나 두 번 처리됐을 때 본다.
 
 지휘하는 프로그램(이하 **지휘자**)이 브로커 셋과 Spring Boot 앱(자식 프로세스)을 띄우고, 앱이나 브로커를 죽이거나(`kill -9` · `docker kill`) 얼리며(`docker pause`) 센다. 앱 설정은 **Boot 자동 설정 그대로**, 바꾼 것만 적는다. 가져갈 것: "보냈다"를 확인하는 법(3절), 언제 커밋하고 무엇이 두 번 오는지(5절), 실패한 메시지가 가는 곳(6절), 순서가 지켜지는 범위(7절).
 
@@ -513,7 +513,7 @@ log.info("주문 이벤트 보냄");
 
 </details>
 
-**DLT를 쓸 때.** 운영 브로커는 보통 토픽 자동 생성이 꺼져 있다. DLT가 없어 보내기가 실패하면 오류 처리기가 시도 횟수를 다시 세어(`resetStateOnRecoveryFailure` 기본 `true`, 소스) 파티션이 멈춘다 — 미리 만드는 진짜 이유다(재지 않음). 쌓이면 알림, 고친 뒤 다시 넣는 길(두 번 와도 한 번만 반영하는 [5-3절 유니크 키 먼저](#5-3-두-번-와도-한-번만--유니크-키-먼저)가 전제)을 둔다. 기본 백오프는 약 5초에 10번을 끝내니 DB가 5초 넘게 죽으면 정상 메시지도 DLT로 간다 — 백오프를 늘린다.
+**DLT를 쓸 때.** 운영 브로커는 보통 토픽 자동 생성이 꺼져 있다. DLT가 없어 보내기가 실패하면 오류 처리기가 시도 횟수를 다시 세어(`resetStateOnRecoveryFailure` 기본 `true`, 소스) 파티션이 멈춘다 — 미리 만드는 실제 이유다(재지 않음). 쌓이면 알림, 고친 뒤 다시 넣는 길(두 번 와도 한 번만 반영하는 [5-3절 유니크 키 먼저](#5-3-두-번-와도-한-번만--유니크-키-먼저)가 전제)을 둔다. 기본 백오프는 약 5초에 10번을 끝내니 DB가 5초 넘게 죽으면 정상 메시지도 DLT로 간다 — 백오프를 늘린다.
 
 ### 6-1. 읽기부터 실패하면 — 독 메시지
 
@@ -754,7 +754,7 @@ spring.kafka.consumer.properties.spring.json.value.default.type=\
 
 - [ ] **노트를 닫고**, 기본 설정의 컨슈머가 처리 도중 죽으면 잃는지 두 번 받는지, 언제 다시 처리하는지 이유와 함께 말할 수 있다.
 - [ ] [`AckFirstWork.on`](../../../src/kafka/java/com/example/demo/notes/kafka/app/AckFirstWork.java)(5절 [5]의 리스너)에서 `ack.acknowledge()`를 처리 **뒤**로 옮긴다. 확인: `-Pscenario=commit -Pargs='--kafka.reps=1 --kafka.only=5'`의 빠짐이 0이 된다. 중복은 0 또는 1이다. 왜 많아야 1인지 말한다.
-- [ ] [`Sender`](../../../src/kafka/java/com/example/demo/notes/kafka/app/Sender.java)의 `halt` 앞에 버퍼를 비우는 한 줄을 넣는다(`KafkaTemplate`의 메서드). 확인: `-Pscenario=send -Pargs='--kafka.reps=1 --kafka.only=4'`가 `100,000 / 100,000`. 진짜 `kill -9` · OOM에선 이 줄도 안 돈다 — 그래서 아웃박스다.
+- [ ] [`Sender`](../../../src/kafka/java/com/example/demo/notes/kafka/app/Sender.java)의 `halt` 앞에 버퍼를 비우는 한 줄을 넣는다(`KafkaTemplate`의 메서드). 확인: `-Pscenario=send -Pargs='--kafka.reps=1 --kafka.only=4'`가 `100,000 / 100,000`. 실제 `kill -9` · OOM에선 이 줄도 안 돈다 — 그래서 아웃박스다.
 - [ ] [`LabConfig.dltErrorHandler`](../../../src/kafka/java/com/example/demo/notes/kafka/app/LabConfig.java)에서 `IllegalStateException`을 다시 시도하지 않는 예외로 등록한다(`DefaultErrorHandler`의 메서드). 확인: `-Pscenario=error -Pargs='--kafka.reps=1 --kafka.only=2'`의 `"4" 시도 1번`.
 - [ ] **노트를 닫고** PR 표의 왼쪽 열만 보고 무엇이 잘못될 수 있는지와 보여 줄 시나리오를 말할 수 있다.
 

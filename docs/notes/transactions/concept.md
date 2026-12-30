@@ -687,7 +687,7 @@ A가 `UPDATE members SET point = point + 100 WHERE status = 'VIP'`(VIP는 2번 �
 ```
 
 워커 A가 1번을 잡고 있는 동안 워커 B는 기다리지 않고 2번을 가져갔다. 같은 조건에 `NOWAIT`을 쓰면 1번이 잠겨 있어서 즉시 실패한다. PostgreSQL도 같다(`could not obtain lock on row`).
-DB 테이블 하나로 "여러 서버가 나눠 처리하는 작업 큐"를 만들 때 쓰는 표준 패턴이다([PostgreSQL 16 `SELECT`의 Locking Clause](https://www.postgresql.org/docs/16/sql-select.html#SQL-FOR-UPDATE-SHARE)). 다만 워커가 여럿이면 처리 순서가 섞이고, H2에서는 앞쪽 행이 잠겨 있으면 빈 결과가 돌아오기도 했다([두 번 쓰기 노트 4-3절](../dual-write/concept.md#4-3-실험--릴레이-워커-여러-개) · [4-5절](../dual-write/concept.md#4-5-h2의-함정--skip-locked가-빈손으로-돌아온다) · [4-6절](../dual-write/concept.md#4-6-순서--skip-locked는-순서를-섞는다)).
+DB 테이블 하나로 "여러 서버가 나눠 처리하는 작업 큐"를 만들 때 쓰는 표준 패턴이다([PostgreSQL 16 `SELECT`의 Locking Clause](https://www.postgresql.org/docs/16/sql-select.html#SQL-FOR-UPDATE-SHARE)). 다만 워커가 여럿이면 처리 순서가 섞이고, H2에서는 앞쪽 행이 잠겨 있으면 빈 결과가 돌아오기도 했다([두 번 쓰기 노트 4-3절](../dual-write/concept.md#4-3-실험--릴레이-워커-여러-개) · [4-5절](../dual-write/concept.md#4-5-h2의-문제--skip-locked가-빈손으로-돌아온다) · [4-6절](../dual-write/concept.md#4-6-순서--skip-locked는-순서를-섞는다)).
 
 ---
 

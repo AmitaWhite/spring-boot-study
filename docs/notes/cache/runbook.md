@@ -4,7 +4,7 @@
 
 > **먼저 읽으면 좋은 것**
 >
-> - [concept.md](concept.md) — 이 런북의 결과를 해석한 본문. 특히 concept 2-5절의 실험 장치와 함정
+> - [concept.md](concept.md) — 이 런북의 결과를 해석한 본문. 특히 concept 2-5절의 실험 장치와 주의할 점
 > - [지연 측정 노트](../latency/concept.md) — 열린 루프 부하와 coordinated omission. 8 · 9절의 측정 방법
 > - 용어가 막히면 [용어집](../basics/glossary.md#캐시)
 
@@ -489,11 +489,11 @@ MySQL 데이터는 tmpfs(메모리)라 컨테이너와 함께 사라진다. 볼�
 
 ## 14. 검토 뒤 확인 실험
 
-세 검토자의 지적 중 몇 분짜리 실험으로 가를 수 있는 것을 다시 돌렸다(2026-12-16 2시 8분 ~ 2시 15분, 하나씩 차례로). 검토 전체는 [review.md](review.md)에 있다.
+검토에서 나온 지적 중 몇 분짜리 실험으로 가를 수 있는 것을 다시 돌렸다(2026-12-16 2시 8분 ~ 2시 15분, 하나씩 차례로). 검토 전체는 [review.md](review.md)에 있다.
 
 ### 14-1. 타임아웃만 줄인 조건의 성공 2%는 무엇인가 — 1초 · 150ms로
 
-검토자 셈: ②에서 성공하는 것은 장애의 처음과 끝에 걸친 요청이라, 성공 수는 "타임아웃 × 초당 요청"에 비례한다. 타임아웃을 1초로 늘리면 약 5%가 나와야 한다. `SPRING_DATA_REDIS_TIMEOUT`이 실험 설정(기본 속성)을 덮는다.
+셈: ②에서 성공하는 것은 장애의 처음과 끝에 걸친 요청이라, 성공 수는 "타임아웃 × 초당 요청"에 비례한다. 타임아웃을 1초로 늘리면 약 5%가 나와야 한다. `SPRING_DATA_REDIS_TIMEOUT`이 실험 설정(기본 속성)을 덮는다.
 
 ```bash
 env SPRING_DATA_REDIS_TIMEOUT=1s ./gradlew -q cacheLab \
@@ -537,7 +537,7 @@ stop  ① 기본  성공 100%  p50 24,222ms  p99 33,671ms  /ping p99 29,616ms
 
 ### 14-3. 교체 정책 — 상한을 키 2만 개로
 
-검토자 질문: `allkeys-lru`가 낮은 것과 LFU가 높은 것은 캐시가 작을 때만인가.
+질문: `allkeys-lru`가 낮은 것과 LFU가 높은 것은 캐시가 작을 때만인가.
 
 ```bash
 ./gradlew -q cacheLab -Pscenario=policy -Pargs='--ca.fit=20000'

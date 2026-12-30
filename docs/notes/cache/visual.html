@@ -46,7 +46,7 @@
     <div id="bars1"></div>
     <figcaption>같은 id 100번 호출의 DB 조회 수 <span class="tag real">실측 · 셈 (스모크 실행과 같음)</span></figcaption>
   </figure>
-  <p><b>자기 호출 · <code>private</code>은 오류도 경고도 없어요.</b> 조회는 정상으로 끝나고 캐시만 조용히 안 걸려요. 캐시 메서드를 다른 빈으로 빼면 걸려요. 반대로 <code>protected</code> · package-private은 걸렸어요(Spring 6부터).</p>
+  <p><b>자기 호출 · <code>private</code>은 오류도 경고도 없어요.</b> 조회는 정상으로 끝나고 캐시만 말없이 안 걸려요. 캐시 메서드를 다른 빈으로 빼면 걸려요. 반대로 <code>protected</code> · package-private은 걸렸어요(Spring 6부터).</p>
 </div>
 <p class="small muted"><b>MyBatis에도 캐시가 있어요</b> — 트랜잭션 안에서 같은 조회를 두 번 하면 DB에는 한 번만 가고, <b>같은 객체</b>를 돌려줘요(트랜잭션 밖은 두 번). 같은 트랜잭션에서 MyBatis로 수정하면 이 캐시는 비워져요. <a href="concept.md#3-cacheable이-안-걸리는-호출">노트 3절</a></p>
 
@@ -65,7 +65,7 @@
   <div class="kicker">키에 userId가 빠짐 <span class="tag real">실측 · 셈</span></div>
   <div class="big"><span class="bad">99명</span> · DB 조회 1번 · 오류 0</div>
   <p data-verdict></p>
-  <p><code>key</code>를 적으면 그 값만 키가 돼요. 메서드 인자에 <code>userId</code>가 있어도 소용없어요. 오류가 하나도 없으니 <b>개인 정보 사고</b>가 조용히 나요. 사용자를 메서드 <b>안에서</b> 꺼내는 코드(<code>SecurityContextHolder</code>)는 인자만 봐서는 더 알아채기 어려워요.</p>
+  <p><code>key</code>를 적으면 그 값만 키가 돼요. 메서드 인자에 <code>userId</code>가 있어도 소용없어요. 오류가 하나도 없으니 <b>개인 정보 사고</b>가 티 나지 않게 나요. 사용자를 메서드 <b>안에서</b> 꺼내는 코드(<code>SecurityContextHolder</code>)는 인자만 봐서는 더 알아채기 어려워요.</p>
 </div>
 <details><summary>키 실수 다섯 가지 (Redis · 로컬)</summary>
   <table id="t2"></table>
@@ -195,7 +195,7 @@
 <p id="t7text"></p>
 <figure>
   <div id="bars7b"></div>
-  <figcaption>진짜 Redis, 메모리 상한에 키 약 5,000개(5%) · s=1.0일 때 정책마다 적중률 <span class="tag real">실측 · 1번</span></figcaption>
+  <figcaption>실제 Redis, 메모리 상한에 키 약 5,000개(5%) · s=1.0일 때 정책마다 적중률 <span class="tag real">실측 · 1번</span></figcaption>
 </figure>
 <p id="t7btext"></p>
 <p class="small muted"><b>더 깊이</b> — LRU보다 단순한데 덜 놓치는 알고리즘도 있어요. <a href="../sieve/visual.html">SIEVE 심화 visual</a>에서 직접 눌러 보고 LRU · Caffeine과 견줘 봐요. 이 노트를 끝낸 뒤에요.</p>
@@ -219,7 +219,7 @@
 <details><summary>그림이 보여 주는 것과 안 보여 주는 것</summary>
   <p>결론에 쓰는 숫자는 <span class="tag real">실측</span> 표시가 붙은 것뿐이에요.</p>
   <ul>
-    <li><b>모든 장</b> — Redis 왕복이 약 0.3ms인 같은 맥이에요. 진짜 서버는 네트워크 왕복이 더해져요. 클러스터 · 복제 · 장애 조치는 재지 않았어요.</li>
+    <li><b>모든 장</b> — Redis 왕복이 약 0.3ms인 같은 맥이에요. 실제 서버는 네트워크 왕복이 더해져요. 클러스터 · 복제 · 장애 조치는 재지 않았어요.</li>
     <li><b>4장</b> — 낡은 값의 수는 장치 값(리더 수 · 키 수 · 지연 20ms)에 달려 있어요. "어느 방법이 0인가"를 보는 그림이에요.</li>
     <li><b>5장</b> — 다시 만드는 시간을 <code>SLEEP</code>으로 만들었어요. 로컬 캐시는 <code>ConcurrentHashMap</code>(<code>simple</code>)이에요.</li>
     <li><b>7장</b> — Zipf 분포는 가정이에요. 실제 데이터의 적중률은 운영 지표로 봐요.</li>

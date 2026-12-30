@@ -17,7 +17,7 @@
 - [4. relay — 릴레이 워커 여러 개](#4-relay--릴레이-워커-여러-개)
   - [4-1. H2](#4-1-h2)
   - [4-2. MySQL과 데드락 기록](#4-2-mysql과-데드락-기록)
-  - [4-3. H2의 SKIP LOCKED 함정 확인](#4-3-h2의-skip-locked-함정-확인)
+  - [4-3. H2의 SKIP LOCKED 문제 확인](#4-3-h2의-skip-locked-문제-확인)
   - [4-4. 데드락 원인 확인](#4-4-데드락-원인-확인)
 - [5. consumer — 받는 쪽에서 중복 거르기](#5-consumer--받는-쪽에서-중복-거르기)
 - [6. idem — 결제 API 멱등 키](#6-idem--결제-api-멱등-키)
@@ -208,7 +208,7 @@ DB: H2 2.3.232 · CPU 8개
 ```
 
 - **순서 뒤바뀜** — 자기보다 id가 큰 메시지가 먼저 도착해 있던 메시지 수.
-- **빈손** — 워커가 한 건도 못 집은 횟수. 4-3절의 H2 함정 때문에 H2에서 많다.
+- **빈손** — 워커가 한 건도 못 집은 횟수. 4-3절의 H2 문제 때문에 H2에서 많다.
 - concept의 표는 출력 모양을 다듬기 전에 세 번 돌린 값의 중앙값이고, 위 출력은 그 뒤에 한 번 더 돌린 것이다.
 
 ### 4-2. MySQL과 데드락 기록
@@ -248,7 +248,7 @@ docker exec dw-mysql mysql -uroot -pdw -e 'SHOW ENGINE INNODB STATUS\G'
 
 출력이 길다. `LATEST DETECTED DEADLOCK` 부분에서 `*** (1) TRANSACTION:` · `*** (2) TRANSACTION:` 아래의 SQL 한 줄과 `RECORD LOCKS … index …` 줄만 보면 된다. 해석은 [concept 4-4절](concept.md#4-4-mysql에서-for-update가-중복을-만든-이유--데드락)에 있다. 데드락이 한 번도 안 났다면 이 부분이 없다.
 
-### 4-3. H2의 SKIP LOCKED 함정 확인
+### 4-3. H2의 SKIP LOCKED 문제 확인
 
 ```bash
 ./gradlew -q dualWriteLab -Pscenario=skipprobe

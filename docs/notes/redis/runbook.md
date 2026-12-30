@@ -30,7 +30,7 @@
 
 - 영속화는 끄고(`--save '' --appendonly no`), 실험용으로 `--enable-debug-command yes`를 켰다(`DEBUG SLEEP` · `DEBUG POPULATE` · `DEBUG SEGFAULT`). **운영 Redis에서는 켜지 않는다.**
 - `failover` · `wait`는 실험 중에 `docker kill` · `docker start` · `docker network disconnect/connect`를 부르고, 장면마다 처음 모양(마스터 하나 + 레플리카 둘, 빈 데이터)으로 되돌린다(`ReplicaLab.reset`).
-- **`reset`이 멈출 수 있다.** 사실 검토자가 돌렸을 때 2번 중 1번, 레플리카가 `state=wait_bgsave`에서 60초 넘게 붙지 않아 예외로 끝났다. 원인은 확인하지 않았다. 그 뒤 `reset`이 15초마다 `REPLICAOF`를 다시 보내게 고쳤고(출력에 `(reset: … 다시 보냄)` 줄이 찍힌다), 90초가 지나도 안 붙으면 예외로 끝난다. 그때는 `lab.sh down` · `up` 뒤 다시 돌린다. 고친 뒤 `failover` · `wait`를 한 번씩 다시 돌렸다(17:15 무렵, 원본은 노트 밖 scratchpad). `failover` (2) → (3) 사이의 `reset`에서 다시 보냄 줄이 4번 찍힌 뒤(약 60초) 붙었고, 두 시나리오 모두 결론(`order:1` nil · `order:2` paid · replica2가 +6.7s에 0 · `{2=100}` · `w:c` nil · +12.1s `NOREPLICAS`)이 위와 같았다. 위 출력은 고치기 전 코드다.
+- **`reset`이 멈출 수 있다.** 다시 돌렸을 때 2번 중 1번, 레플리카가 `state=wait_bgsave`에서 60초 넘게 붙지 않아 예외로 끝났다. 원인은 확인하지 않았다. 그 뒤 `reset`이 15초마다 `REPLICAOF`를 다시 보내게 고쳤고(출력에 `(reset: … 다시 보냄)` 줄이 찍힌다), 90초가 지나도 안 붙으면 예외로 끝난다. 그때는 `lab.sh down` · `up` 뒤 다시 돌린다. 고친 뒤 `failover` · `wait`를 한 번씩 다시 돌렸다(17:15 무렵, 원본은 노트 밖 scratchpad). `failover` (2) → (3) 사이의 `reset`에서 다시 보냄 줄이 4번 찍힌 뒤(약 60초) 붙었고, 두 시나리오 모두 결론(`order:1` nil · `order:2` paid · replica2가 +6.7s에 0 · `{2=100}` · `w:c` nil · +12.1s `NOREPLICAS`)이 위와 같았다. 위 출력은 고치기 전 코드다.
 - 웹 서버는 띄우지 않는다. `timeout`은 웹 없는 Spring Boot 컨텍스트를 띄운다.
 - 명령은 레포 루트에서 친다. Gradle은 JDK 17로 띄우고, 실험 코드는 툴체인 JDK 21로 빌드된다(레포 규칙).
 
@@ -314,7 +314,7 @@ replica1> GET order:2 → "paid"
 
 2번째에서 달라진 것: 부하 7.0, `docker kill`에 318ms, replica2가 비기까지 +6.5s. 나머지는 글자까지 같았다.
 
-`docker kill`은 명령 자체가 248 · 318ms 걸렸다(사실 검토자의 재현에서는 407ms). 그러니 (1)은 OK를 다 받고 **수백 ms 뒤에** 죽인 것이다. 마지막 쓰기 바로 뒤에 죽인 것은 (1b)다.
+`docker kill`은 명령 자체가 248 · 318ms 걸렸다(다시 재현했을 때는 407ms). 그러니 (1)은 OK를 다 받고 **수백 ms 뒤에** 죽인 것이다. 마지막 쓰기 바로 뒤에 죽인 것은 (1b)다.
 
 replica 쪽은 `docker exec … redis-cli`로 물었다(네트워크를 뗐다 붙이는 장면에서도 같은 길로 묻기 위해). (1b)의 "없는 쓰기"는 OK를 받은 키 10,000개를 replica1에 `EXISTS`로 하나씩 물어 셌다.
 
@@ -352,7 +352,7 @@ master    connected_slaves:2
 
 2번째에서 달라진 것: 부하 5.4, (1) p50 0.84ms · max 5.48ms, (2) 1,098ms · 1ms, (3) 1,030ms, (5) `SET mr:5`가 +5.1s, `SET mr:11`이 +11.2s에 거절 · OK 11개, `slaveN`의 주소 순서. 나머지는 같았다.
 
-(5)의 `offset=0`은 장면 (4)에서 마스터를 죽였다가 `reset`이 다시 띄운 직후라서다. 다시 뜬 마스터는 복제 오프셋 0에서 시작하고, 레플리카가 붙자마자 네트워크를 뗐으니 레플리카가 알린 위치도 0이다(사실 검토자가 같은 순서로 재현해 확인). ⑤ (2)의 `slave_repl_offset:0`도 같은 이유다.
+(5)의 `offset=0`은 장면 (4)에서 마스터를 죽였다가 `reset`이 다시 띄운 직후라서다. 다시 뜬 마스터는 복제 오프셋 0에서 시작하고, 레플리카가 붙자마자 네트워크를 뗐으니 레플리카가 알린 위치도 0이다(같은 순서로 다시 재현해 확인). ⑤ (2)의 `slave_repl_offset:0`도 같은 이유다.
 
 ## 단서 — 확인한 것과 소스 · 문서 · 추론
 

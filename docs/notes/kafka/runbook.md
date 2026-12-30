@@ -1035,7 +1035,7 @@ concept 9-2절의 고치기 셋을 실제로 해 보고 되돌렸다(`git checko
 | 할 일 | 고친 것 | 확인 명령의 결과(1회) |
 | --- | --- | --- |
 | `AckFirstWork`의 `acknowledge()`를 처리 뒤로 | `ack.acknowledge()`를 `done` 사건 뒤로 옮김 | `처리 1,000 · 중복 0 · 빠짐 0`. 한 건마다 처리 뒤 커밋이라 틈이 한 건뿐이고, 이번엔 그 틈에서 죽지 않았다 |
-| `Sender`의 `halt` 경로 | `Runtime.halt(0)` 앞에 `template.flush()` 한 줄 | `토픽에 남음 100,000 / 100,000`. `flush()`는 버퍼가 빌 때까지 기다린다. 진짜 `kill -9`에는 이 줄이 돌 기회가 없다 |
+| `Sender`의 `halt` 경로 | `Runtime.halt(0)` 앞에 `template.flush()` 한 줄 | `토픽에 남음 100,000 / 100,000`. `flush()`는 버퍼가 빌 때까지 기다린다. 실제 `kill -9`에는 이 줄이 돌 기회가 없다 |
 | `IllegalStateException`을 다시 시도하지 않게 | `addNotRetryableExceptions(IllegalStateException.class)` | `"4" 시도 1번 · 간격 ms [] · "5" 처리는 첫 실패 582ms 뒤`, DLT에 1건 |
 
 ## 정리
